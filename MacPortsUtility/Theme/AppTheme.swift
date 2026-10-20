@@ -1,96 +1,88 @@
 import SwiftUI
 import AppKit
 
-// MARK: - Platinum Grey Color Palette (light mode) + Dark mode support
+// MARK: - WhiteSur-inspired macOS palette
 
 extension Color {
     
-    // MARK: - Brand Colors (same in both modes)
+    // MARK: - Brand Colors
     
-    /// Primary brand blue - #2C5AA0
-    static let brandPrimary = Color(hex: 0x2C5AA0)
+    /// macOS system blue used for primary actions and selection.
+    static let brandPrimary = Color(hex: 0x007AFF)
     
-    /// Light blue for accents and highlights - #5B8FD9
-    static let brandLight = Color(hex: 0x5B8FD9)
+    /// Brighter blue for restrained highlights.
+    static let brandLight = Color(hex: 0x4DA3FF)
     
-    /// Accent orange for CTAs and emphasis - #E76F2E
-    static let brandAccent = Color(hex: 0xE76F2E)
+    /// Warm accent tuned for readable labels in both appearances.
+    static let brandAccent = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(red: 1.0, green: 0.62, blue: 0.04, alpha: 1.0)
+            : NSColor(red: 0.68, green: 0.30, blue: 0.0, alpha: 1.0)
+    })
     
-    /// Soft amber for secondary accents - #F2A65A
-    static let brandAmber = Color(hex: 0xF2A65A)
+    /// Soft amber for in-progress states.
+    static let brandAmber = Color(hex: 0xFFB340)
     
-    // MARK: - Background Colors (adaptive — Platinum grey in light mode)
+    // MARK: - Adaptive Surfaces
     
-    /// Primary background - Platinum grey in light, dark gray in dark
+    /// Main canvas: a cool, near-white gray in light mode and a deep neutral in dark mode.
     static let surfacePrimary = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(red: 0.11, green: 0.11, blue: 0.12, alpha: 1.0)
-            : NSColor(red: 0.867, green: 0.867, blue: 0.867, alpha: 1.0)  // #DDDDDD
+            ? NSColor(red: 0.105, green: 0.105, blue: 0.115, alpha: 1.0)
+            : NSColor(red: 0.953, green: 0.953, blue: 0.965, alpha: 1.0)
     })
     
-    /// Secondary background - darker Platinum / darker gray
+    /// Secondary grouped surface for subtle separation.
     static let surfaceSecondary = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(red: 0.18, green: 0.18, blue: 0.20, alpha: 1.0)
-            : NSColor(red: 0.780, green: 0.780, blue: 0.796, alpha: 1.0)  // #C7C7CB
+            ? NSColor(red: 0.16, green: 0.16, blue: 0.175, alpha: 1.0)
+            : NSColor(red: 0.918, green: 0.922, blue: 0.937, alpha: 1.0)
     })
     
-    /// Card/panel background - elevated surface
+    /// Elevated cards and text areas.
     static let surfaceElevated = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(red: 0.15, green: 0.15, blue: 0.16, alpha: 1.0)
-            : NSColor(red: 0.933, green: 0.933, blue: 0.933, alpha: 1.0)  // #EEEEEE
+            ? NSColor(red: 0.135, green: 0.135, blue: 0.15, alpha: 1.0)
+            : NSColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
     })
     
-    /// Medium gray for borders and dividers
+    /// Hairline borders and separators.
     static let surfaceTertiary = Color(nsColor: NSColor(name: nil) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(red: 0.35, green: 0.35, blue: 0.38, alpha: 1.0)
-            : NSColor(red: 0.604, green: 0.604, blue: 0.624, alpha: 1.0)  // #9A9A9F
+            ? NSColor(red: 0.30, green: 0.30, blue: 0.32, alpha: 1.0)
+            : NSColor(red: 0.82, green: 0.82, blue: 0.85, alpha: 1.0)
     })
     
-    // MARK: - Text Colors (adaptive)
+    // MARK: - Semantic Text Colors
     
-    /// Primary text - dark slate / light gray
-    static let textPrimary = Color(nsColor: NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(red: 0.93, green: 0.93, blue: 0.94, alpha: 1.0)
-            : NSColor(red: 0.173, green: 0.173, blue: 0.200, alpha: 1.0)
-    })
+    /// Primary and secondary labels use native adaptive system colors.
+    static let textPrimary = Color(nsColor: .labelColor)
     
-    /// Secondary text - medium gray
-    static let textSecondary = Color(nsColor: NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(red: 0.68, green: 0.68, blue: 0.70, alpha: 1.0)
-            : NSColor(red: 0.361, green: 0.361, blue: 0.400, alpha: 1.0)
-    })
+    static let textSecondary = Color(nsColor: .secondaryLabelColor)
     
-    /// Tertiary/disabled text
-    static let textTertiary = Color(nsColor: NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(red: 0.50, green: 0.50, blue: 0.53, alpha: 1.0)
-            : NSColor(red: 0.604, green: 0.604, blue: 0.643, alpha: 1.0)
-    })
+    static let textTertiary = Color(nsColor: .tertiaryLabelColor)
     
     /// Text on primary brand color
     static let textOnPrimary = Color.white
     
-    /// Text on accent color
-    static let textOnAccent = Color.white
+    /// Text on the adaptive accent fill.
+    static let textOnAccent = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .black : .white
+    })
     
     // MARK: - Semantic Colors
     
     /// Success state
-    static let statusSuccess = Color(hex: 0x4A8F4A)
+    static let statusSuccess = Color(nsColor: .systemGreen)
     
     /// Warning state
-    static let statusWarning = Color(hex: 0xE76F2E)
+    static let statusWarning = Color(nsColor: .systemOrange)
     
     /// Error state
-    static let statusError = Color(hex: 0xC44536)
+    static let statusError = Color(nsColor: .systemRed)
     
     /// Info state
-    static let statusInfo = Color(hex: 0x5B8FD9)
+    static let statusInfo = Color(nsColor: .systemBlue)
     
     // MARK: - Hex Initializer
     
@@ -116,25 +108,25 @@ extension LinearGradient {
         endPoint: .bottomTrailing
     )
     
-    /// Subtle background gradient for panels
+    /// Neutral surface fill retained for existing call sites.
     static let surfaceGradient = LinearGradient(
-        colors: [Color.surfacePrimary, Color.surfaceSecondary.opacity(0.5)],
+        colors: [Color.surfacePrimary, Color.surfacePrimary],
         startPoint: .top,
         endPoint: .bottom
     )
     
-    /// Accent gradient for CTAs
+    /// Restrained warm gradient for update actions.
     static let accentGradient = LinearGradient(
         colors: [Color.brandAmber, Color.brandAccent],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
     )
     
-    /// Toolbar/header gradient
+    /// Neutral toolbar fill retained for existing call sites.
     static let toolbarGradient = LinearGradient(
         colors: [
             Color.surfacePrimary,
-            Color.surfaceSecondary.opacity(0.3)
+            Color.surfacePrimary
         ],
         startPoint: .top,
         endPoint: .bottom
@@ -156,30 +148,30 @@ struct AppTheme {
     
     // MARK: - Corner Radius
     
-    static let radiusSM: CGFloat = 4
-    static let radiusMD: CGFloat = 8
-    static let radiusLG: CGFloat = 12
-    static let radiusXL: CGFloat = 16
+    static let radiusSM: CGFloat = 6
+    static let radiusMD: CGFloat = 10
+    static let radiusLG: CGFloat = 14
+    static let radiusXL: CGFloat = 18
     
     // MARK: - Shadows
     
     static let shadowLight = ShadowStyle(
-        color: Color.black.opacity(0.08),
-        radius: 4,
+        color: Color.black.opacity(0.045),
+        radius: 5,
         x: 0,
         y: 2
     )
     
     static let shadowMedium = ShadowStyle(
-        color: Color.black.opacity(0.12),
-        radius: 8,
+        color: Color.black.opacity(0.07),
+        radius: 10,
         x: 0,
         y: 4
     )
     
     static let shadowHeavy = ShadowStyle(
-        color: Color.black.opacity(0.16),
-        radius: 16,
+        color: Color.black.opacity(0.11),
+        radius: 20,
         x: 0,
         y: 8
     )
@@ -200,9 +192,9 @@ struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Color.textOnPrimary)
+            .foregroundStyle(isEnabled ? Color.textOnPrimary : Color.textSecondary)
             .padding(.horizontal, AppTheme.spacingLG)
-            .padding(.vertical, AppTheme.spacingMD)
+            .padding(.vertical, AppTheme.spacingSM)
             .background(
                 Group {
                     if isEnabled {
@@ -212,14 +204,9 @@ struct PrimaryButtonStyle: ButtonStyle {
                     }
                 }
             )
-            .clipShape(RoundedRectangle(cornerRadius: AppTheme.radiusMD))
-            .shadow(
-                color: isEnabled ? Color.brandPrimary.opacity(0.3) : .clear,
-                radius: configuration.isPressed ? 2 : 4,
-                y: configuration.isPressed ? 1 : 2
-            )
-            .scaleEffect(configuration.isPressed ? 0.98 : 1.0)
-            .animation(.easeInOut(duration: 0.15), value: configuration.isPressed)
+            .clipShape(RoundedRectangle(cornerRadius: AppTheme.radiusMD, style: .continuous))
+            .opacity(configuration.isPressed ? 0.88 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
@@ -231,15 +218,15 @@ struct SecondaryButtonStyle: ButtonStyle {
             .font(.subheadline.weight(.medium))
             .foregroundStyle(isEnabled ? Color.brandPrimary : Color.textTertiary)
             .padding(.horizontal, AppTheme.spacingLG)
-            .padding(.vertical, AppTheme.spacingMD)
+            .padding(.vertical, AppTheme.spacingSM)
             .background(Color.surfaceElevated)
-            .clipShape(RoundedRectangle(cornerRadius: AppTheme.radiusMD))
+            .clipShape(RoundedRectangle(cornerRadius: AppTheme.radiusMD, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: AppTheme.radiusMD)
-                    .stroke(isEnabled ? Color.brandPrimary.opacity(0.4) : Color.surfaceTertiary.opacity(0.5), lineWidth: 1)
+                RoundedRectangle(cornerRadius: AppTheme.radiusMD, style: .continuous)
+                    .stroke(isEnabled ? Color.brandPrimary.opacity(0.22) : Color.surfaceTertiary.opacity(0.5), lineWidth: 1)
             )
-            .scaleEffect(configuration.isPressed ? 0.98 : 1.0)
-            .animation(.easeInOut(duration: 0.15), value: configuration.isPressed)
+            .opacity(configuration.isPressed ? 0.82 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
@@ -249,26 +236,13 @@ struct AccentButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Color.textOnAccent)
+            .foregroundStyle(isEnabled ? Color.textOnAccent : Color.textSecondary)
             .padding(.horizontal, AppTheme.spacingLG)
-            .padding(.vertical, AppTheme.spacingMD)
-            .background(
-                Group {
-                    if isEnabled {
-                        LinearGradient.accentGradient
-                    } else {
-                        Color.surfaceTertiary
-                    }
-                }
-            )
-            .clipShape(RoundedRectangle(cornerRadius: AppTheme.radiusMD))
-            .shadow(
-                color: isEnabled ? Color.brandAccent.opacity(0.3) : .clear,
-                radius: configuration.isPressed ? 2 : 4,
-                y: configuration.isPressed ? 1 : 2
-            )
-            .scaleEffect(configuration.isPressed ? 0.98 : 1.0)
-            .animation(.easeInOut(duration: 0.15), value: configuration.isPressed)
+            .padding(.vertical, AppTheme.spacingSM)
+            .background(isEnabled ? Color.brandAccent : Color.surfaceTertiary)
+            .clipShape(RoundedRectangle(cornerRadius: AppTheme.radiusMD, style: .continuous))
+            .opacity(configuration.isPressed ? 0.88 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 }
 
@@ -296,10 +270,10 @@ struct CardStyle: ViewModifier {
         content
             .padding(padding)
             .background(Color.surfaceElevated)
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius)
-                    .stroke(Color.surfaceSecondary, lineWidth: 1)
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .stroke(Color.surfaceTertiary.opacity(0.45), lineWidth: 0.7)
             )
             .shadow(
                 color: AppTheme.shadowLight.color,
@@ -324,11 +298,11 @@ struct PanelHeaderStyle: ViewModifier {
             .padding(.horizontal, AppTheme.spacingLG)
             .padding(.vertical, AppTheme.spacingMD)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(LinearGradient.toolbarGradient)
+            .background(.regularMaterial)
             .overlay(alignment: .bottom) {
                 Rectangle()
-                    .fill(Color.surfaceSecondary)
-                    .frame(height: 1)
+                    .fill(Color.surfaceTertiary.opacity(0.45))
+                    .frame(height: 0.7)
             }
     }
 }

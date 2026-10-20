@@ -230,7 +230,7 @@ struct UpdateRowView: View {
                 
                 Image(systemName: "arrow.triangle.2.circlepath")
                     .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.textOnAccent)
             }
             
             // Port info

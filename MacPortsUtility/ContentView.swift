@@ -36,6 +36,7 @@ struct ContentView: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
+        .tint(Color.brandPrimary)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 if !portsManager.isMacPortsInstalled {
@@ -208,7 +209,7 @@ struct SidebarView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
-                .background(Color.surfaceSecondary.opacity(0.5))
+                .background(.ultraThinMaterial)
             }
         }
     }
@@ -262,7 +263,7 @@ struct StatusBarView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(LinearGradient.toolbarGradient)
+        .background(.regularMaterial)
     }
     
     private var statusColor: Color {
@@ -308,7 +309,7 @@ struct ConsoleView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
-            .background(LinearGradient.toolbarGradient)
+            .background(.regularMaterial)
             
             ScrollViewReader { proxy in
                 ScrollView {
@@ -371,13 +372,10 @@ struct MacPortsNotInstalledView: View {
             .buttonStyle(.themePrimary)
         }
         .padding(48)
-        .background(
-            Color.surfaceElevated
-                .clipShape(RoundedRectangle(cornerRadius: 24))
-        )
+        .background(Color.surfaceElevated, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 24)
-                .stroke(Color.surfaceSecondary, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(Color.surfaceTertiary.opacity(0.45), lineWidth: 0.7)
         )
         .shadow(color: Color.black.opacity(0.12), radius: 30, x: 0, y: 10)
     }

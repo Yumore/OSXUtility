@@ -6,7 +6,7 @@
   <img src="https://img.shields.io/badge/SwiftUI-Native-green" alt="SwiftUI">
 </p>
 
-A native macOS application for managing [MacPorts](https://www.macports.org/) packages with a modern, Platinum-grey–tinted interface. Search, install, update, and manage your ports without touching the command line.
+A native macOS application for managing [MacPorts](https://www.macports.org/) packages with a WhiteSur-inspired, native SwiftUI interface. Search, install, update, and manage your ports without touching the command line.
 
 ![MacPorts Utility Screenshot](screenshot.png)
 
@@ -32,7 +32,7 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 
 ### User Experience
 - **Native macOS Design** built with SwiftUI using a three-column `NavigationSplitView`
-- **Platinum Grey Light Mode** warm grey surfaces inspired by classic Mac aesthetics
+- **WhiteSur-inspired appearance** soft neutral surfaces, macOS blue accents, rounded controls, and translucent section headers
 - **Dark Mode** full dark-mode support with automatic or manual switching (System / Light / Dark)
 - **Built-in Console** toggleable panel showing live operation output (capped at 50 KB)
 - **Status Bar** persistent indicator of the current operation state
@@ -117,13 +117,16 @@ Privileged operations (install, uninstall, update, sync) use **AppleScript** to 
 
 ## Theming
 
-The app features a custom color palette inspired by enterprise software aesthetics with full dark mode support:
+The app uses a native macOS design with visual cues from the WhiteSur theme and full dark mode support:
 
-- **Brand Primary**: Professional blue (#2C5AA0)
-- **Brand Accent**: Vibrant orange (#E76F2E) for actions and highlights
-- **Adaptive Surfaces**: Automatically adjusts to system appearance
+- **Brand Primary**: macOS blue (#007AFF) for primary actions and selection
+- **Brand Accent**: Adaptive warm orange for update actions and warnings, tuned separately for light and dark appearances
+- **Adaptive Surfaces**: Cool near-white grouped surfaces in light mode and neutral dark surfaces in dark mode
+- **Native Materials**: SwiftUI materials for section headers and the sidebar appearance control
 
 Toggle between Light, Dark, and System appearance modes via the sidebar footer or the app menu.
+
+WhiteSur is a GTK theme for Linux desktops; this app uses its visual direction as inspiration while keeping its implementation in native SwiftUI. No WhiteSur theme assets are bundled.
 
 ## License
 
@@ -142,6 +145,7 @@ Contributions are welcome! Please feel free to submit a Pull Request.
 ## Acknowledgments
 
 - [MacPorts Project](https://www.macports.org/) for the incredible package management system i use for more than 15 years now!
+- [WhiteSur GTK Theme](https://github.com/vinceliuice/WhiteSur-gtk-theme) for visual inspiration.
 
 
 ## Disclaimer

@@ -29,13 +29,13 @@ struct PortRowView: View {
             
             // Port icon
             ZStack {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(portColor.gradient)
+                RoundedRectangle(cornerRadius: AppTheme.radiusSM, style: .continuous)
+                    .fill(portColor.opacity(0.14))
                     .frame(width: 36, height: 36)
                 
                 Image(systemName: portIcon)
                     .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Color.textOnPrimary)
+                    .foregroundStyle(portColor)
             }
             
             // Port info

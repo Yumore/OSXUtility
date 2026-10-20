@@ -12,10 +12,10 @@ struct PortDetailView: View {
                 // Header
                 HStack(spacing: 16) {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 16)
-                            .fill(LinearGradient.brandGradient)
+                        RoundedRectangle(cornerRadius: AppTheme.radiusLG, style: .continuous)
+                            .fill(Color.brandPrimary.gradient)
                             .frame(width: 72, height: 72)
-                            .shadow(color: Color.brandPrimary.opacity(0.3), radius: 8, x: 0, y: 4)
+                            .shadow(color: Color.brandPrimary.opacity(0.18), radius: 8, x: 0, y: 3)
                         
                         Image(systemName: "shippingbox.fill")
                             .font(.system(size: 32))
@@ -128,10 +128,10 @@ struct PortDetailView: View {
                             .padding(14)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(Color.surfaceElevated)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .clipShape(RoundedRectangle(cornerRadius: AppTheme.radiusMD, style: .continuous))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 10)
-                                    .stroke(Color.surfaceSecondary, lineWidth: 1)
+                                RoundedRectangle(cornerRadius: AppTheme.radiusMD, style: .continuous)
+                                    .stroke(Color.surfaceTertiary.opacity(0.45), lineWidth: 0.7)
                             )
                     }
                 }
