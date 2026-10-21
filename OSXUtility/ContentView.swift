@@ -24,6 +24,8 @@ struct ContentView: View {
                         ClamAVView()
                     case .clearOSX:
                         ClearOSXView()
+                    case .myHosts:
+                        MyHostsView()
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -68,7 +70,7 @@ struct ContentView: View {
             }
         }
         .overlay {
-            if !portsManager.isMacPortsInstalled {
+            if !portsManager.isMacPortsInstalled && selectedNavItem != .myHosts {
                 MacPortsNotInstalledView()
             }
         }

@@ -923,6 +923,21 @@ class PortsManager: ObservableObject {
         appendToConsole(message)
     }
 
+    func runPrivilegedCommand(_ command: String) async throws -> String {
+        let (output, error) = await runAppleScript(makePrivilegedScript(for: command))
+        guard error.isEmpty else {
+            appendToConsole("Privileged command failed: \(error)")
+            throw NSError(
+                domain: "OSXUtility.PrivilegedCommand",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: error]
+            )
+        }
+
+        appendToConsole(output)
+        return output
+    }
+
     func clearConsole() {
         consoleOutput = ""
     }

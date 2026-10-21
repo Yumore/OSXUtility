@@ -1,0 +1,157 @@
+import SwiftUI
+
+struct MyHostsView: View {
+    @EnvironmentObject private var portsManager: PortsManager
+    @StateObject private var myHostsManager = MyHostsManager()
+
+    private var isBusy: Bool {
+        myHostsManager.isUpdating || myHostsManager.isRefreshingDNS
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                header
+                actionsCard
+                statusCard
+
+                if !myHostsManager.hostsPreview.isEmpty {
+                    hostsCard
+                }
+
+                if let error = myHostsManager.errorMessage {
+                    Text(error)
+                        .font(.subheadline)
+                        .foregroundStyle(Color.statusWarning)
+                        .textSelection(.enabled)
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
+                }
+            }
+            .frame(maxWidth: 900, alignment: .leading)
+            .padding(24)
+            .frame(maxWidth: .infinity, alignment: .top)
+        }
+        .background(Color.surfacePrimary)
+        .navigationTitle("MyHosts")
+        .onChange(of: myHostsManager.latestLog) { _, message in
+            portsManager.appendConsoleLog("[MyHosts] \(message)")
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 14) {
+            Image(systemName: "network")
+                .font(.system(size: 30))
+                .foregroundStyle(Color.brandPrimary)
+                .frame(width: 56, height: 56)
+                .background(Color.brandPrimary.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("MyHosts")
+                    .font(.largeTitle.bold())
+                    .foregroundStyle(Color.textPrimary)
+                Text("Update GitHub host mappings and refresh the macOS DNS cache.")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.textSecondary)
+            }
+            Spacer()
+        }
+    }
+
+    private var actionsCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label("GitHub hosts source", systemImage: "link")
+                .font(.headline)
+                .foregroundStyle(Color.textPrimary)
+
+            Link(MyHostsManager.sourceURL.absoluteString, destination: MyHostsManager.sourceURL)
+                .font(.system(.caption, design: .monospaced))
+                .foregroundStyle(Color.brandPrimary)
+
+            HStack(spacing: 12) {
+                Button {
+                    Task { await myHostsManager.updateHosts(using: portsManager) }
+                } label: {
+                    Label("Update Hosts and Refresh DNS", systemImage: "arrow.down.to.line")
+                }
+                .buttonStyle(.themePrimary)
+                .disabled(isBusy)
+
+                Button {
+                    Task { await myHostsManager.refreshDNS(using: portsManager) }
+                } label: {
+                    Label("Refresh DNS", systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(.themeSecondary)
+                .disabled(isBusy)
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private var statusCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                if isBusy {
+                    ProgressView().controlSize(.small)
+                } else if myHostsManager.errorMessage == nil {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(Color.statusSuccess)
+                } else {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(Color.statusWarning)
+                }
+
+                Text(myHostsManager.statusMessage)
+                    .font(.headline)
+                    .foregroundStyle(Color.textPrimary)
+            }
+
+            if myHostsManager.mappingCount > 0 {
+                Text("\(myHostsManager.mappingCount) GitHub host mappings loaded")
+                    .font(.caption)
+                    .foregroundStyle(Color.textSecondary)
+            }
+
+            if let lastUpdatedAt = myHostsManager.lastUpdatedAt {
+                Text("Last updated: \(lastUpdatedAt.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.caption)
+                    .foregroundStyle(Color.textSecondary)
+            }
+
+            HStack(spacing: 14) {
+                Link("Project documentation", destination: URL(string: "https://github.com/Licoy/fetch-github-hosts")!)
+                Link("hosts.gitcdn.top", destination: URL(string: "https://hosts.gitcdn.top")!)
+            }
+            .font(.caption)
+            .tint(Color.brandPrimary)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private var hostsCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Downloaded mappings", systemImage: "text.alignleft")
+                .font(.headline)
+                .foregroundStyle(Color.textPrimary)
+
+            ScrollView {
+                Text(myHostsManager.hostsPreview)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(Color.textSecondary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(minHeight: 100, maxHeight: 320)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
+    }
+}
