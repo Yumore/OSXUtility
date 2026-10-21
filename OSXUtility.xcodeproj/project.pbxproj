@@ -48,6 +48,10 @@
 		F6B100000000000000000005 /* BeaglexPermissionScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6B200000000000000000005 /* BeaglexPermissionScanner.swift */; };
 		F6B100000000000000000006 /* BeaglexManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6B200000000000000000006 /* BeaglexManager.swift */; };
 		F6B100000000000000000007 /* BeaglexView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6B200000000000000000007 /* BeaglexView.swift */; };
+		F6C100000000000000000001 /* OSXStatsProcess.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6C200000000000000000001 /* OSXStatsProcess.swift */; };
+		F6C100000000000000000002 /* OSXStatsProcessSampler.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6C200000000000000000002 /* OSXStatsProcessSampler.swift */; };
+		F6C100000000000000000003 /* OSXStatsManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6C200000000000000000003 /* OSXStatsManager.swift */; };
+		F6C100000000000000000004 /* OSXStatsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6C200000000000000000004 /* OSXStatsView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -94,6 +98,10 @@
 		F6B200000000000000000005 /* BeaglexPermissionScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeaglexPermissionScanner.swift; sourceTree = "<group>"; };
 		F6B200000000000000000006 /* BeaglexManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeaglexManager.swift; sourceTree = "<group>"; };
 		F6B200000000000000000007 /* BeaglexView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeaglexView.swift; sourceTree = "<group>"; };
+		F6C200000000000000000001 /* OSXStatsProcess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXStatsProcess.swift; sourceTree = "<group>"; };
+		F6C200000000000000000002 /* OSXStatsProcessSampler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXStatsProcessSampler.swift; sourceTree = "<group>"; };
+		F6C200000000000000000003 /* OSXStatsManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXStatsManager.swift; sourceTree = "<group>"; };
+		F6C200000000000000000004 /* OSXStatsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXStatsView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -137,6 +145,7 @@
 				8A1B2C3D4E5F6A7B8C9D0E41 /* Port.swift */,
 				D87B40A0CB2041DCA4F83001 /* InstalledApplication.swift */,
 				F6B200000000000000000001 /* BeaglexFinding.swift */,
+				F6C200000000000000000001 /* OSXStatsProcess.swift */,
 				F6A200000000000000000001 /* MenuBarMetric.swift */,
 				F6A200000000000000000002 /* SystemMetricsSnapshot.swift */,
 			);
@@ -162,6 +171,7 @@
 				B80EBD4A079C45B1A728F104 /* ClearOSXView.swift */,
 				B445F526536740B5BB27FA8D /* MyHostsView.swift */,
 				F6B200000000000000000007 /* BeaglexView.swift */,
+				F6C200000000000000000004 /* OSXStatsView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -184,6 +194,8 @@
 				F6B200000000000000000004 /* BeaglexNetworkScanner.swift */,
 				F6B200000000000000000005 /* BeaglexPermissionScanner.swift */,
 				F6B200000000000000000006 /* BeaglexManager.swift */,
+				F6C200000000000000000002 /* OSXStatsProcessSampler.swift */,
+				F6C200000000000000000003 /* OSXStatsManager.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -311,6 +323,10 @@
 				F6B100000000000000000005 /* BeaglexPermissionScanner.swift in Sources */,
 				F6B100000000000000000006 /* BeaglexManager.swift in Sources */,
 				F6B100000000000000000007 /* BeaglexView.swift in Sources */,
+				F6C100000000000000000001 /* OSXStatsProcess.swift in Sources */,
+				F6C100000000000000000002 /* OSXStatsProcessSampler.swift in Sources */,
+				F6C100000000000000000003 /* OSXStatsManager.swift in Sources */,
+				F6C100000000000000000004 /* OSXStatsView.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0EB0 /* AppTheme.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0EC0 /* AppIconView.swift in Sources */,
 			);

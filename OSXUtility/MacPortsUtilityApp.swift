@@ -43,6 +43,7 @@ struct MacPortsUtilityApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(portsManager)
+                .environmentObject(systemMetricsMonitor)
                 .frame(minWidth: 900, minHeight: 600)
                 .preferredColorScheme(appearanceMode.colorScheme)
                 .sheet(isPresented: $showingAbout) {

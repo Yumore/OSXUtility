@@ -43,6 +43,10 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 - **Beaglex** performs local ClamAV scans of common malware locations and reviews launch items, unsigned processes with active TCP connections, and apps holding multiple sensitive permissions
 - **Review-first results** show paths and findings without deleting files; unsigned items are signals to inspect, not proof of malware
 
+### System Statistics
+- **OSXStats** shows detailed memory use, pressure, swap activity, CPU/GPU/storage/network readings, and top processes
+- **Shared sampler** keeps OSXStats compatible with the existing menu bar status monitor without starting a second system metrics polling loop
+
 ## Requirements
 
 - **macOS 14.0 (Sonoma)** or later

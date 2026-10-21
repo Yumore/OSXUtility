@@ -1,6 +1,20 @@
 import Foundation
 
 struct SystemMetricsSnapshot: Sendable {
+    enum MemoryPressure: String, Sendable {
+        case normal
+        case warning
+        case critical
+
+        var title: String {
+            switch self {
+            case .normal: return "Normal"
+            case .warning: return "Elevated"
+            case .critical: return "Critical"
+            }
+        }
+    }
+
     var cpuUsage: Double?
     var gpuUsage: Double?
     var memoryUsage: Double?
@@ -9,6 +23,21 @@ struct SystemMetricsSnapshot: Sendable {
     var fanSpeedRPM: Double?
     var networkUploadBytesPerSecond: Double?
     var networkDownloadBytesPerSecond: Double?
+    var memoryTotalBytes: UInt64?
+    var memoryUsedBytes: UInt64?
+    var memoryFreeBytes: UInt64?
+    var memoryActiveBytes: UInt64?
+    var memoryWiredBytes: UInt64?
+    var memoryCompressedBytes: UInt64?
+    var memoryPressure: MemoryPressure?
+    var swapInBytesPerSecond: Double?
+    var swapOutBytesPerSecond: Double?
+
+    var memoryUsedPercent: Double? {
+        guard let total = memoryTotalBytes, total > 0,
+              let used = memoryUsedBytes else { return nil }
+        return min(100, Double(used) / Double(total) * 100)
+    }
 
     func value(for metric: MenuBarMetric) -> String {
         switch metric {

@@ -6,13 +6,15 @@ import MachO
 actor SystemMetricsSampler {
     private var previousCPUTicks: (idle: UInt64, total: UInt64)?
     private var previousNetworkCounters: (received: UInt64, sent: UInt64, time: Date)?
+    private var previousSwapCounters: (ins: UInt64, outs: UInt64, time: Date)?
 
     func resetBaselines() {
         previousCPUTicks = nil
         previousNetworkCounters = nil
+        previousSwapCounters = nil
     }
 
-    func sample(metrics: Set<MenuBarMetric>) -> SystemMetricsSnapshot {
+    func sample(metrics: Set<MenuBarMetric>, includeDetailedMemory: Bool = false) -> SystemMetricsSnapshot {
         var snapshot = SystemMetricsSnapshot()
 
         if metrics.contains(.cpu) {
@@ -21,8 +23,23 @@ actor SystemMetricsSampler {
             previousCPUTicks = nil
         }
 
-        if metrics.contains(.memory) {
-            snapshot.memoryUsage = readMemoryUsage()
+        if metrics.contains(.memory) || includeDetailedMemory {
+            if let memory = readMemoryStatistics(includeSwapRates: includeDetailedMemory) {
+                snapshot.memoryUsage = memory.menuBarUsagePercent
+                if includeDetailedMemory {
+                    snapshot.memoryTotalBytes = memory.totalBytes
+                    snapshot.memoryUsedBytes = memory.usedBytes
+                    snapshot.memoryFreeBytes = memory.freeBytes
+                    snapshot.memoryActiveBytes = memory.activeBytes
+                    snapshot.memoryWiredBytes = memory.wiredBytes
+                    snapshot.memoryCompressedBytes = memory.compressedBytes
+                    snapshot.memoryPressure = memory.pressure
+                    snapshot.swapInBytesPerSecond = memory.swapInBytesPerSecond
+                    snapshot.swapOutBytesPerSecond = memory.swapOutBytesPerSecond
+                }
+            }
+        } else {
+            previousSwapCounters = nil
         }
 
         if metrics.contains(.storage) {
@@ -81,7 +98,7 @@ actor SystemMetricsSampler {
         return min(100, Double(activeDelta) / Double(totalDelta) * 100)
     }
 
-    private func readMemoryUsage() -> Double? {
+    private func readMemoryStatistics(includeSwapRates: Bool) -> MemoryStatistics? {
         var statistics = vm_statistics64_data_t()
         var count = mach_msg_type_number_t(
             MemoryLayout<vm_statistics64_data_t>.size / MemoryLayout<integer_t>.size
@@ -98,11 +115,80 @@ actor SystemMetricsSampler {
         let totalBytes = ProcessInfo.processInfo.physicalMemory
         guard totalBytes > 0 else { return nil }
 
-        let usedPages = UInt64(statistics.active_count)
-            + UInt64(statistics.wire_count)
-            + UInt64(statistics.compressor_page_count)
-        let usedBytes = min(totalBytes, usedPages * UInt64(pageSize))
-        return Double(usedBytes) / Double(totalBytes) * 100
+        let pageSizeBytes = UInt64(pageSize)
+        let activeBytes = UInt64(statistics.active_count) * pageSizeBytes
+        let wiredBytes = UInt64(statistics.wire_count) * pageSizeBytes
+        let compressedBytes = UInt64(statistics.compressor_page_count) * pageSizeBytes
+        let menuBarUsedBytes = min(totalBytes, activeBytes + wiredBytes + compressedBytes)
+        let freePages = UInt64(statistics.free_count) + UInt64(statistics.speculative_count)
+        let freeBytes = min(totalBytes, freePages * pageSizeBytes)
+        let usedBytes = totalBytes - freeBytes
+        let swapRates = includeSwapRates
+            ? swapActivityRates(statistics: statistics, pageSizeBytes: pageSizeBytes)
+            : (input: nil, output: nil)
+        if !includeSwapRates { previousSwapCounters = nil }
+
+        return MemoryStatistics(
+            totalBytes: totalBytes,
+            usedBytes: usedBytes,
+            freeBytes: freeBytes,
+            activeBytes: activeBytes,
+            wiredBytes: wiredBytes,
+            compressedBytes: compressedBytes,
+            menuBarUsagePercent: Double(menuBarUsedBytes) / Double(totalBytes) * 100,
+            pressure: includeSwapRates ? readMemoryPressure() : nil,
+            swapInBytesPerSecond: swapRates.input,
+            swapOutBytesPerSecond: swapRates.output
+        )
+    }
+
+    private func swapActivityRates(
+        statistics: vm_statistics64_data_t,
+        pageSizeBytes: UInt64
+    ) -> (input: Double?, output: Double?) {
+        let now = Date()
+        let current = (ins: UInt64(statistics.swapins), outs: UInt64(statistics.swapouts), time: now)
+        defer { previousSwapCounters = current }
+        guard let previousSwapCounters else { return (0, 0) }
+        let elapsed = now.timeIntervalSince(previousSwapCounters.time)
+        guard elapsed > 0,
+              current.ins >= previousSwapCounters.ins,
+              current.outs >= previousSwapCounters.outs else {
+            return (0, 0)
+        }
+
+        return (
+            input: Double(current.ins - previousSwapCounters.ins) * Double(pageSizeBytes) / elapsed,
+            output: Double(current.outs - previousSwapCounters.outs) * Double(pageSizeBytes) / elapsed
+        )
+    }
+
+    private func readMemoryPressure() -> SystemMetricsSnapshot.MemoryPressure? {
+        var level: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        guard sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &size, nil, 0) == 0 else {
+            return nil
+        }
+
+        switch level {
+        case 1: return .normal
+        case 2: return .warning
+        case 4: return .critical
+        default: return .normal
+        }
+    }
+
+    private struct MemoryStatistics {
+        let totalBytes: UInt64
+        let usedBytes: UInt64
+        let freeBytes: UInt64
+        let activeBytes: UInt64
+        let wiredBytes: UInt64
+        let compressedBytes: UInt64
+        let menuBarUsagePercent: Double
+        let pressure: SystemMetricsSnapshot.MemoryPressure?
+        let swapInBytesPerSecond: Double?
+        let swapOutBytesPerSecond: Double?
     }
 
     private func readStorageUsage() -> Double? {
