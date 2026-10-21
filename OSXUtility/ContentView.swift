@@ -22,6 +22,8 @@ struct ContentView: View {
                         UpdatesView()
                     case .clamAV:
                         ClamAVView()
+                    case .clearOSX:
+                        ClearOSXView()
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
