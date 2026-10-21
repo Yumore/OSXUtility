@@ -28,6 +28,8 @@ struct ContentView: View {
                         ClearOSXView()
                     case .myHosts:
                         MyHostsView()
+                    case .beaglex:
+                        BeaglexView()
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -72,7 +74,7 @@ struct ContentView: View {
             }
         }
         .overlay {
-            if !portsManager.isMacPortsInstalled && selectedNavItem != .myHosts {
+            if !portsManager.isMacPortsInstalled && selectedNavItem != .myHosts && selectedNavItem != .beaglex {
                 MacPortsNotInstalledView()
             }
         }

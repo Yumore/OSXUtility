@@ -17,6 +17,7 @@ final class ClamAVManager: ObservableObject {
     @Published private(set) var isUpdatingSignatures = false
     @Published private(set) var isScanning = false
     @Published private(set) var resultMessage: String?
+    @Published private(set) var detectedFiles: [(path: String, threat: String)] = []
     @Published private(set) var operationOutput = ""
     @Published private(set) var operationError: String?
 
@@ -92,6 +93,7 @@ final class ClamAVManager: ObservableObject {
     }
 
     func scan(_ targets: [URL]) async {
+        detectedFiles = []
         guard let scannerPath else {
             operationError = "ClamAV was not found. Install the ClamAV engine first."
             return
@@ -117,6 +119,7 @@ final class ClamAVManager: ObservableObject {
         do {
             let result = try await runCommand(executablePath: scannerPath, arguments: arguments)
             operationOutput = Self.trimOutput(result.output)
+            detectedFiles = Self.parseDetections(from: result.output)
 
             switch result.exitCode {
             case 0:
@@ -224,5 +227,21 @@ final class ClamAVManager: ObservableObject {
 
     private static func trimOutput(_ output: String) -> String {
         String(output.suffix(20_000)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func parseDetections(from output: String) -> [(path: String, threat: String)] {
+        output.components(separatedBy: .newlines).compactMap { line in
+            guard line.hasSuffix(" FOUND"),
+                  let separator = line.range(of: ": ", options: .backwards),
+                  let marker = line.range(of: " FOUND", options: .backwards),
+                  separator.upperBound <= marker.lowerBound else {
+                return nil
+            }
+
+            return (
+                path: String(line[..<separator.lowerBound]),
+                threat: String(line[separator.upperBound..<marker.lowerBound])
+            )
+        }
     }
 }

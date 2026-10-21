@@ -39,6 +39,10 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 - **Keyboard Shortcuts** common actions accessible from the menu bar
 - **Caching** search results, category listings, and port info are cached with a 5-minute TTL; caches auto-invalidate after installs, uninstalls, updates, or syncs
 
+### Security
+- **Beaglex** performs local ClamAV scans of common malware locations and reviews launch items, unsigned processes with active TCP connections, and apps holding multiple sensitive permissions
+- **Review-first results** show paths and findings without deleting files; unsigned items are signals to inspect, not proof of malware
+
 ## Requirements
 
 - **macOS 14.0 (Sonoma)** or later
@@ -62,7 +66,7 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 
 3. Press **⌘R** to build and run.
 
-If MacPorts is not installed, the app displays an overlay with a link to the official download page.
+If MacPorts is not installed, MacPorts pages display an overlay with a link to the official download page. Beaglex and MyHosts remain available independently.
 
 ## Architecture
 

@@ -41,6 +41,13 @@
 		B80EBD4A079C45B1A728F103 /* ClearOSXView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B80EBD4A079C45B1A728F104 /* ClearOSXView.swift */; };
 		E2CD9E2366694BB5A701F1A3 /* MyHostsManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDFB338D910D4673932E612E /* MyHostsManager.swift */; };
 		527FECDCEB854CB8994935CD /* MyHostsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B445F526536740B5BB27FA8D /* MyHostsView.swift */; };
+		F6B100000000000000000001 /* BeaglexFinding.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6B200000000000000000001 /* BeaglexFinding.swift */; };
+		F6B100000000000000000002 /* BeaglexCodeSignatureChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6B200000000000000000002 /* BeaglexCodeSignatureChecker.swift */; };
+		F6B100000000000000000003 /* BeaglexLaunchItemScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6B200000000000000000003 /* BeaglexLaunchItemScanner.swift */; };
+		F6B100000000000000000004 /* BeaglexNetworkScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6B200000000000000000004 /* BeaglexNetworkScanner.swift */; };
+		F6B100000000000000000005 /* BeaglexPermissionScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6B200000000000000000005 /* BeaglexPermissionScanner.swift */; };
+		F6B100000000000000000006 /* BeaglexManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6B200000000000000000006 /* BeaglexManager.swift */; };
+		F6B100000000000000000007 /* BeaglexView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6B200000000000000000007 /* BeaglexView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -80,6 +87,13 @@
 		B80EBD4A079C45B1A728F104 /* ClearOSXView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClearOSXView.swift; sourceTree = "<group>"; };
 		DDFB338D910D4673932E612E /* MyHostsManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyHostsManager.swift; sourceTree = "<group>"; };
 		B445F526536740B5BB27FA8D /* MyHostsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyHostsView.swift; sourceTree = "<group>"; };
+		F6B200000000000000000001 /* BeaglexFinding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeaglexFinding.swift; sourceTree = "<group>"; };
+		F6B200000000000000000002 /* BeaglexCodeSignatureChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeaglexCodeSignatureChecker.swift; sourceTree = "<group>"; };
+		F6B200000000000000000003 /* BeaglexLaunchItemScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeaglexLaunchItemScanner.swift; sourceTree = "<group>"; };
+		F6B200000000000000000004 /* BeaglexNetworkScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeaglexNetworkScanner.swift; sourceTree = "<group>"; };
+		F6B200000000000000000005 /* BeaglexPermissionScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeaglexPermissionScanner.swift; sourceTree = "<group>"; };
+		F6B200000000000000000006 /* BeaglexManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeaglexManager.swift; sourceTree = "<group>"; };
+		F6B200000000000000000007 /* BeaglexView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeaglexView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -122,6 +136,7 @@
 			children = (
 				8A1B2C3D4E5F6A7B8C9D0E41 /* Port.swift */,
 				D87B40A0CB2041DCA4F83001 /* InstalledApplication.swift */,
+				F6B200000000000000000001 /* BeaglexFinding.swift */,
 				F6A200000000000000000001 /* MenuBarMetric.swift */,
 				F6A200000000000000000002 /* SystemMetricsSnapshot.swift */,
 			);
@@ -146,6 +161,7 @@
 				F6A200000000000000000009 /* ClamAVView.swift */,
 				B80EBD4A079C45B1A728F104 /* ClearOSXView.swift */,
 				B445F526536740B5BB27FA8D /* MyHostsView.swift */,
+				F6B200000000000000000007 /* BeaglexView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -163,6 +179,11 @@
 				F6A200000000000000000005 /* SystemMetricsMonitor.swift */,
 				B80EBD4A079C45B1A728F102 /* MoleManager.swift */,
 				DDFB338D910D4673932E612E /* MyHostsManager.swift */,
+				F6B200000000000000000002 /* BeaglexCodeSignatureChecker.swift */,
+				F6B200000000000000000003 /* BeaglexLaunchItemScanner.swift */,
+				F6B200000000000000000004 /* BeaglexNetworkScanner.swift */,
+				F6B200000000000000000005 /* BeaglexPermissionScanner.swift */,
+				F6B200000000000000000006 /* BeaglexManager.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -283,6 +304,13 @@
 				B80EBD4A079C45B1A728F103 /* ClearOSXView.swift in Sources */,
 				E2CD9E2366694BB5A701F1A3 /* MyHostsManager.swift in Sources */,
 				527FECDCEB854CB8994935CD /* MyHostsView.swift in Sources */,
+				F6B100000000000000000001 /* BeaglexFinding.swift in Sources */,
+				F6B100000000000000000002 /* BeaglexCodeSignatureChecker.swift in Sources */,
+				F6B100000000000000000003 /* BeaglexLaunchItemScanner.swift in Sources */,
+				F6B100000000000000000004 /* BeaglexNetworkScanner.swift in Sources */,
+				F6B100000000000000000005 /* BeaglexPermissionScanner.swift in Sources */,
+				F6B100000000000000000006 /* BeaglexManager.swift in Sources */,
+				F6B100000000000000000007 /* BeaglexView.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0EB0 /* AppTheme.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0EC0 /* AppIconView.swift in Sources */,
 			);
