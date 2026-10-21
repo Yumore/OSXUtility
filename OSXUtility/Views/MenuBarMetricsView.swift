@@ -34,19 +34,25 @@ struct MenuBarMetricsLabel: View {
     @ViewBuilder
     private func metricLabel(_ metric: MenuBarMetric) -> some View {
         if metric == .network {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("↑\(monitor.snapshot.networkUploadText)")
-                Text("↓\(monitor.snapshot.networkDownloadText)")
+            VStack(spacing: 0) {
+                abbreviationLabel(for: metric)
+                HStack(spacing: 3) {
+                    Text("↑\(monitor.snapshot.networkUploadText)")
+                    Text("↓\(monitor.snapshot.networkDownloadText)")
+                }
+                .lineLimit(1)
             }
-            .lineLimit(1)
         } else {
             VStack(spacing: 0) {
-                Text(monitor.snapshot.value(for: metric))
-                    .lineLimit(1)
-                Text(metric.abbreviation)
-                    .font(.system(size: 8, weight: .medium, design: .monospaced))
+                abbreviationLabel(for: metric)
+                Text(monitor.snapshot.value(for: metric)).lineLimit(1)
             }
         }
+    }
+
+    private func abbreviationLabel(for metric: MenuBarMetric) -> some View {
+        Text(metric.abbreviation)
+            .font(.system(size: 8, weight: .medium, design: .monospaced))
     }
 }
 
