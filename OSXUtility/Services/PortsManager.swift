@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import OSLog
+import Security
 
 /// Manages all MacPorts operations
 @MainActor
@@ -12,6 +13,7 @@ class PortsManager: ObservableObject {
     @Published var consoleOutput: String = ""
     @Published var isMacPortsInstalled: Bool
     @Published var macPortsVersion: String = ""
+    @Published private(set) var hasSavedAdministratorPassword = false
     
     /// Global install queue - ports marked for installation from any window
     @Published var installQueue: [Port] = [] {
@@ -25,6 +27,7 @@ class PortsManager: ObservableObject {
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.mhartmann.OSXUtility", category: "PortsManager")
     private static let installQueueKey = "persistedInstallQueue"
     private static let maxConsoleLength = 50_000
+    private static let administratorPasswordService = Bundle.main.bundleIdentifier ?? "OSXUtility"
     
     // Cached regex for parsing
     private static let searchResultRegex = try! NSRegularExpression(pattern: #"^([a-zA-Z0-9._+\-]+)\s+@(\S+)\s+\(([^)]+)\)(?:\s+(.+))?$"#, options: [])
@@ -70,6 +73,7 @@ class PortsManager: ObservableObject {
     init() {
         // Check synchronously to avoid UI flash
         isMacPortsInstalled = FileManager.default.fileExists(atPath: portCommand)
+        hasSavedAdministratorPassword = (try? Self.loadAdministratorPassword()) != nil
         
         // Restore persisted install queue
         if let names = UserDefaults.standard.stringArray(forKey: Self.installQueueKey) {
@@ -89,6 +93,90 @@ class PortsManager: ObservableObject {
         UserDefaults.standard.set(names, forKey: Self.installQueueKey)
     }
     
+    func rememberAdministratorPassword(_ password: String) async throws {
+        guard !password.isEmpty else {
+            throw Self.administratorPasswordError("请输入管理员密码。")
+        }
+
+        let script = makePrivilegedScript(for: "/usr/bin/id -u", passwordOverride: password)
+        let (output, error) = await runAppleScript(script)
+        guard error.isEmpty, output.trimmingCharacters(in: .whitespacesAndNewlines) == "0" else {
+            throw Self.administratorPasswordError("密码验证失败，请确认密码正确且当前账户具有管理员权限。")
+        }
+
+        try Self.storeAdministratorPassword(password)
+        hasSavedAdministratorPassword = true
+    }
+
+    func forgetAdministratorPassword() throws {
+        try Self.deleteAdministratorPassword()
+        hasSavedAdministratorPassword = false
+    }
+
+    private static func administratorPasswordQuery() -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: administratorPasswordService,
+            kSecAttrAccount as String: NSUserName()
+        ]
+    }
+
+    private static func loadAdministratorPassword() throws -> String? {
+        var query = administratorPasswordQuery()
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status != errSecItemNotFound else { return nil }
+        guard status == errSecSuccess else {
+            throw administratorPasswordError(for: status)
+        }
+        guard let data = result as? Data,
+              let password = String(data: data, encoding: .utf8) else {
+            throw administratorPasswordError("钥匙串中的管理员密码无法读取。")
+        }
+        return password
+    }
+
+    private static func storeAdministratorPassword(_ password: String) throws {
+        let query = administratorPasswordQuery()
+        let attributes = [kSecValueData as String: Data(password.utf8)] as CFDictionary
+        let updateStatus = SecItemUpdate(query as CFDictionary, attributes)
+
+        if updateStatus == errSecItemNotFound {
+            var insertQuery = query
+            insertQuery[kSecValueData as String] = Data(password.utf8)
+            let insertStatus = SecItemAdd(insertQuery as CFDictionary, nil)
+            guard insertStatus == errSecSuccess else {
+                throw administratorPasswordError(for: insertStatus)
+            }
+        } else if updateStatus != errSecSuccess {
+            throw administratorPasswordError(for: updateStatus)
+        }
+    }
+
+    private static func deleteAdministratorPassword() throws {
+        let status = SecItemDelete(administratorPasswordQuery() as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw administratorPasswordError(for: status)
+        }
+    }
+
+    private static func administratorPasswordError(for status: OSStatus) -> NSError {
+        let message = SecCopyErrorMessageString(status, nil) as String?
+            ?? "钥匙串操作失败（\(status)）。"
+        return administratorPasswordError(message)
+    }
+
+    private static func administratorPasswordError(_ message: String) -> NSError {
+        NSError(
+            domain: "OSXUtility.AdministratorPassword",
+            code: 1,
+            userInfo: [NSLocalizedDescriptionKey: message]
+        )
+    }
+
     // MARK: - MacPorts Installation Check
     
     func checkMacPortsInstallation() async {
@@ -400,9 +488,7 @@ class PortsManager: ObservableObject {
         
         // Build a single command using quoted form of each port name
         let commands = portNames.map { "\(portCommand) install " + "'" + shellQuoted($0) + "'" }.joined(separator: " && ")
-        let script = """
-        do shell script "\(shellQuoted(commands))" with administrator privileges
-        """
+        let script = makePrivilegedScript(for: commands)
         
         let (output, error) = await runAppleScript(script)
         
@@ -455,9 +541,7 @@ class PortsManager: ObservableObject {
         appendToConsole("Uninstalling \(portNames.count) port(s): \(portNames.joined(separator: ", "))...")
         
         let commands = portNames.map { "\(portCommand) uninstall " + "'" + shellQuoted($0) + "'" }.joined(separator: " && ")
-        let script = """
-        do shell script "\(shellQuoted(commands))" with administrator privileges
-        """
+        let script = makePrivilegedScript(for: commands)
         
         let (output, error) = await runAppleScript(script)
         
@@ -511,9 +595,7 @@ class PortsManager: ObservableObject {
         appendToConsole("Updating \(portNames.count) port(s): \(portNames.joined(separator: ", "))...")
         
         let commands = portNames.map { "\(portCommand) upgrade " + "'" + shellQuoted($0) + "'" }.joined(separator: " && ")
-        let script = """
-        do shell script "\(shellQuoted(commands))" with administrator privileges
-        """
+        let script = makePrivilegedScript(for: commands)
         
         let (output, error) = await runAppleScript(script)
         
@@ -544,9 +626,7 @@ class PortsManager: ObservableObject {
         state = .updating(portName: "all outdated")
         appendToConsole("Updating all outdated ports...")
         
-        let script = """
-        do shell script "\(shellQuoted(portCommand)) upgrade outdated" with administrator privileges
-        """
+        let script = makePrivilegedScript(for: "\(portCommand) upgrade outdated")
         
         let (output, error) = await runAppleScript(script)
         
@@ -575,9 +655,7 @@ class PortsManager: ObservableObject {
         state = .syncing
         appendToConsole("Syncing port tree...")
         
-        let script = """
-        do shell script "\(shellQuoted(portCommand)) selfupdate" with administrator privileges
-        """
+        let script = makePrivilegedScript(for: "\(portCommand) selfupdate")
         
         let (output, error) = await runAppleScript(script)
         
@@ -616,6 +694,25 @@ class PortsManager: ObservableObject {
     
     // MARK: - Helper Methods
     
+    private func makePrivilegedScript(for command: String, passwordOverride: String? = nil) -> String {
+        let escapedCommand = Self.escapeAppleScriptString(command)
+        guard let password = passwordOverride ?? (try? Self.loadAdministratorPassword()) else {
+            return "do shell script \"\(escapedCommand)\" with administrator privileges"
+        }
+
+        let userName = Self.escapeAppleScriptString(NSUserName())
+        let escapedPassword = Self.escapeAppleScriptString(password)
+        return "do shell script \"\(escapedCommand)\" user name \"\(userName)\" password \"\(escapedPassword)\" with administrator privileges"
+    }
+
+    private static func escapeAppleScriptString(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+            .replacingOccurrences(of: "\n", with: "\\n")
+            .replacingOccurrences(of: "\r", with: "\\r")
+    }
+
     private func runCommand(_ arguments: [String]) async -> (output: String, error: String) {
         return await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {

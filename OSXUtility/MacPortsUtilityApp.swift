@@ -115,7 +115,7 @@ struct MacPortsUtilityApp: App {
         }
 
         Settings {
-            MonitoringPreferencesView(settings: menuBarSettings) { enabled in
+            MonitoringPreferencesView(settings: menuBarSettings, portsManager: portsManager) { enabled in
                 isMenuBarExtraInserted = enabled
             }
         }
