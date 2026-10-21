@@ -30,7 +30,7 @@ class PortsManager: ObservableObject {
     private var privilegedCommands: PrivilegedPortCommandBuilder {
         PrivilegedPortCommandBuilder(portCommand: portCommand)
     }
-    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.mhartmann.OSXUtility", category: "PortsManager")
+    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.yumore.OSXUtility", category: "PortsManager")
     private static let installQueueKey = "persistedInstallQueue"
     private static let maxConsoleLength = 50_000
     private static let cacheCleanupSucceededMarker = "MACPORTS_UTILITY_CACHE_CLEANUP_SUCCEEDED"
