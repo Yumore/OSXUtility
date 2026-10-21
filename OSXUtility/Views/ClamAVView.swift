@@ -31,6 +31,28 @@ struct ClamAVView: View {
         .task {
             await clamAVManager.refreshStatus()
         }
+        .onChange(of: clamAVManager.isUpdatingSignatures) { _, isUpdating in
+            if isUpdating {
+                appendClamAVLog("Updating virus signatures...")
+            }
+        }
+        .onChange(of: clamAVManager.isScanning) { _, isScanning in
+            if isScanning {
+                appendClamAVLog("Starting scan...")
+            }
+        }
+        .onChange(of: clamAVManager.operationOutput) { _, output in
+            guard !output.isEmpty else { return }
+            appendClamAVLog("Execution output:\n\(output)")
+        }
+        .onChange(of: clamAVManager.operationError) { _, error in
+            guard let error else { return }
+            appendClamAVLog("Error: \(error)")
+        }
+        .onChange(of: clamAVManager.resultMessage) { _, message in
+            guard let message else { return }
+            appendClamAVLog(message)
+        }
     }
 
     private var header: some View {
@@ -260,5 +282,9 @@ struct ClamAVView: View {
 
         guard panel.runModal() == .OK else { return }
         Task { await clamAVManager.scan(panel.urls) }
+    }
+
+    private func appendClamAVLog(_ message: String) {
+        portsManager.appendConsoleLog("[ClamAV] \(message)")
     }
 }

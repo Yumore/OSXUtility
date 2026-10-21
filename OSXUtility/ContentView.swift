@@ -3,7 +3,7 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject var portsManager: PortsManager
     @State private var selectedNavItem: NavigationItem = .search
-    @State private var showingConsole = false
+    @State private var showingConsole = true
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     
     var body: some View {
@@ -309,6 +309,9 @@ struct ConsoleView: View {
                     }
                 }
                 .background(Color.surfaceElevated)
+                .onAppear {
+                    proxy.scrollTo("console-bottom", anchor: .bottom)
+                }
                 .onChange(of: portsManager.consoleOutput) { _, _ in
                     proxy.scrollTo("console-bottom", anchor: .bottom)
                 }

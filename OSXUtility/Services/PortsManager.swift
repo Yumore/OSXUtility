@@ -775,6 +775,11 @@ class PortsManager: ObservableObject {
         }
     }
     
+    func appendConsoleLog(_ message: String) {
+        guard !message.isEmpty else { return }
+        appendToConsole(message)
+    }
+
     func clearConsole() {
         consoleOutput = ""
     }
