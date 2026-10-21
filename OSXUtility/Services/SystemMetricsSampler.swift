@@ -3,7 +3,7 @@ import Foundation
 import IOKit
 import MachO
 
-final class SystemMetricsSampler {
+actor SystemMetricsSampler {
     private var previousCPUTicks: (idle: UInt64, total: UInt64)?
     private var previousNetworkCounters: (received: UInt64, sent: UInt64, time: Date)?
 

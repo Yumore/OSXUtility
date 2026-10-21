@@ -22,21 +22,30 @@ final class SystemMetricsMonitor: ObservableObject {
 
     private func updatePollingState() {
         let shouldPoll = settings.isEnabled && !settings.enabledMetrics.isEmpty
-        if shouldPoll, pollingTask == nil {
+        if shouldPoll {
+            guard pollingTask == nil else { return }
             pollingTask = Task { [weak self] in
-                await self?.poll()
+                guard let self else { return }
+                await sampler.resetBaselines()
+                await poll()
             }
         } else if !shouldPoll {
             pollingTask?.cancel()
             pollingTask = nil
-            sampler.resetBaselines()
+            let sampler = sampler
+            Task {
+                await sampler.resetBaselines()
+            }
             snapshot = SystemMetricsSnapshot()
         }
     }
 
     private func poll() async {
         while !Task.isCancelled {
-            snapshot = sampler.sample(metrics: settings.enabledMetrics)
+            let enabledMetrics = settings.enabledMetrics
+            let nextSnapshot = await sampler.sample(metrics: enabledMetrics)
+            guard !Task.isCancelled else { return }
+            snapshot = nextSnapshot
             do {
                 try await Task.sleep(for: .seconds(2))
             } catch {

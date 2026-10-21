@@ -1,6 +1,6 @@
 import Foundation
 
-struct SystemMetricsSnapshot {
+struct SystemMetricsSnapshot: Sendable {
     var cpuUsage: Double?
     var gpuUsage: Double?
     var memoryUsage: Double?

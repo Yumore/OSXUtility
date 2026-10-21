@@ -1,6 +1,6 @@
 import Foundation
 
-enum MenuBarMetric: String, CaseIterable, Identifiable, Hashable {
+enum MenuBarMetric: String, CaseIterable, Identifiable, Hashable, Sendable {
     case cpu
     case gpu
     case memory

@@ -2,11 +2,18 @@ import SwiftUI
 
 struct MonitoringPreferencesView: View {
     @ObservedObject var settings: MenuBarMonitoringSettings
+    var onMonitoringEnabledChanged: (Bool) -> Void = { _ in }
 
     var body: some View {
         Form {
             Section("菜单栏监控") {
-                Toggle("启用状态栏监控", isOn: $settings.isEnabled)
+                Toggle("启用状态栏监控", isOn: Binding(
+                    get: { settings.isEnabled },
+                    set: { isEnabled in
+                        settings.isEnabled = isEnabled
+                        onMonitoringEnabledChanged(isEnabled)
+                    }
+                ))
                 Text("在 macOS 菜单栏显示实时系统指标。")
                     .font(.caption)
                     .foregroundStyle(.secondary)

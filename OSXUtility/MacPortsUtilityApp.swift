@@ -27,6 +27,7 @@ struct MacPortsUtilityApp: App {
     @StateObject private var portsManager = PortsManager()
     @StateObject private var menuBarSettings: MenuBarMonitoringSettings
     @StateObject private var systemMetricsMonitor: SystemMetricsMonitor
+    @State private var isMenuBarExtraInserted = true
     @State private var showingInstallMacPorts = false
     @State private var showingAbout = false
     @AppStorage("appearanceMode") private var appearanceMode: AppearanceMode = .system
@@ -35,6 +36,7 @@ struct MacPortsUtilityApp: App {
         let settings = MenuBarMonitoringSettings()
         _menuBarSettings = StateObject(wrappedValue: settings)
         _systemMetricsMonitor = StateObject(wrappedValue: SystemMetricsMonitor(settings: settings))
+        _isMenuBarExtraInserted = State(initialValue: settings.isEnabled)
     }
     
     var body: some Scene {
@@ -129,10 +131,12 @@ struct MacPortsUtilityApp: App {
         }
 
         Settings {
-            MonitoringPreferencesView(settings: menuBarSettings)
+            MonitoringPreferencesView(settings: menuBarSettings) { enabled in
+                isMenuBarExtraInserted = enabled
+            }
         }
 
-        MenuBarExtra(isInserted: $menuBarSettings.isEnabled) {
+        MenuBarExtra(isInserted: $isMenuBarExtraInserted) {
             MenuBarMetricsWindow()
                 .environmentObject(menuBarSettings)
                 .environmentObject(systemMetricsMonitor)
