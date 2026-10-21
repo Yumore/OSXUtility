@@ -51,13 +51,13 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 
 1. Clone the repository:
    ```bash
-   git clone https://github.com/yourusername/MacPortsUtility.git
-   cd MacPortsUtility
+   git clone https://github.com/yourusername/MacPortsUtility.git OSXUtility
+   cd OSXUtility
    ```
 
 2. Open in Xcode and build:
    ```bash
-   open MacPortsUtility.xcodeproj
+   open OSXUtility.xcodeproj
    ```
 
 3. Press **⌘R** to build and run.
@@ -67,7 +67,7 @@ If MacPorts is not installed, the app displays an overlay with a link to the off
 ## Architecture
 
 ```
-MacPortsUtility/
+OSXUtility/
 ├── MacPortsUtilityApp.swift    # App entry point, AppearanceMode enum, menu commands
 ├── ContentView.swift           # Three-column NavigationSplitView, console, status bar
 ├── AppIconView.swift           # Custom app-icon view

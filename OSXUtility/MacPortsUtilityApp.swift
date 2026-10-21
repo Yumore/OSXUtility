@@ -25,9 +25,17 @@ enum AppearanceMode: String, CaseIterable {
 @main
 struct MacPortsUtilityApp: App {
     @StateObject private var portsManager = PortsManager()
+    @StateObject private var menuBarSettings: MenuBarMonitoringSettings
+    @StateObject private var systemMetricsMonitor: SystemMetricsMonitor
     @State private var showingInstallMacPorts = false
     @State private var showingAbout = false
     @AppStorage("appearanceMode") private var appearanceMode: AppearanceMode = .system
+
+    init() {
+        let settings = MenuBarMonitoringSettings()
+        _menuBarSettings = StateObject(wrappedValue: settings)
+        _systemMetricsMonitor = StateObject(wrappedValue: SystemMetricsMonitor(settings: settings))
+    }
     
     var body: some Scene {
         WindowGroup {
@@ -119,6 +127,21 @@ struct MacPortsUtilityApp: App {
                 .keyboardShortcut("K", modifiers: .command)
             }
         }
+
+        Settings {
+            MonitoringPreferencesView(settings: menuBarSettings)
+        }
+
+        MenuBarExtra(isInserted: $menuBarSettings.isEnabled) {
+            MenuBarMetricsWindow()
+                .environmentObject(menuBarSettings)
+                .environmentObject(systemMetricsMonitor)
+        } label: {
+            MenuBarMetricsLabel()
+                .environmentObject(menuBarSettings)
+                .environmentObject(systemMetricsMonitor)
+        }
+        .menuBarExtraStyle(.window)
     }
     
     private func openMacPortsDownload() {
