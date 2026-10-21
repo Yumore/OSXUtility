@@ -7,7 +7,7 @@ struct UpdatesView: View {
     
     var body: some View {
         GeometryReader { geometry in
-            HStack(spacing: 0) {
+            HSplitView {
                 // Left: Updates list
                 VStack(spacing: 0) {
                     // Header bar
@@ -48,12 +48,7 @@ struct UpdatesView: View {
                             .accessibilityLabel("Update all \(portsManager.outdatedPorts.count) outdated ports")
                         }
                     }
-                    .padding(16)
-                    .background(Color.surfacePrimary)
-                    
-                    Rectangle()
-                        .fill(Color.surfaceSecondary)
-                        .frame(height: 1)
+                    .panelHeaderStyle()
                     
                     // Updates list
                     if portsManager.state == .checkingUpdates {
@@ -64,23 +59,23 @@ struct UpdatesView: View {
                             Spacer()
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Color.surfaceElevated)
+                        .background(Color.surfacePrimary)
                     } else if portsManager.outdatedPorts.isEmpty {
                         ContentUnavailableView {
                             Label("Up to Date", systemImage: "checkmark.circle.fill")
                         } description: {
-                            Text("All installed ports are up to date")
+                            Text("All installed ports are up to date.\nSync the port tree if you expect newer versions.")
                         } actions: {
                             Button {
                                 Task {
-                                    await portsManager.checkForUpdates()
+                                    await portsManager.syncPortTree()
                                 }
                             } label: {
-                                Text("Check Again")
+                                Text("Sync and Check")
                             }
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Color.surfaceElevated)
+                        .background(Color.surfacePrimary)
                     } else {
                         List(selection: $selectedPort) {
                             // Select all toggle
@@ -122,7 +117,7 @@ struct UpdatesView: View {
                         }
                         .listStyle(.inset(alternatesRowBackgrounds: true))
                         .scrollContentBackground(.hidden)
-                        .background(Color.surfaceElevated)
+                        .background(Color.surfacePrimary)
                     }
                     
                     // Update selected button
@@ -156,27 +151,24 @@ struct UpdatesView: View {
                         .background(Color.surfacePrimary)
                     }
                 }
-                .frame(width: max(400, geometry.size.width * 0.45))
-                .background(Color.surfaceElevated)
-                
-                // Divider between panes
-                Rectangle()
-                    .fill(Color.surfaceSecondary)
-                    .frame(width: 1)
+                .frame(
+                    minWidth: 400,
+                    idealWidth: max(400, geometry.size.width * 0.45),
+                    maxWidth: .infinity,
+                    maxHeight: .infinity
+                )
+                .background(Color.surfacePrimary)
                 
                 // Right: Port details
-                if let port = selectedPort {
-                    PortDetailView(port: port)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    ContentUnavailableView {
-                        Label("No Selection", systemImage: "sidebar.right")
-                    } description: {
-                        Text("Select a port to view details")
+                VStack(spacing: 0) {
+                    if let port = selectedPort {
+                        PortDetailView(port: port)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        EmptySelectionView(icon: "sidebar.right", message: "Select a port to view details")
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.surfacePrimary)
                 }
+                .frame(minWidth: 300, maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .navigationTitle("Updates")
@@ -223,21 +215,24 @@ struct UpdateRowView: View {
             
             // Port icon
             ZStack {
-                RoundedRectangle(cornerRadius: 10)
+                RoundedRectangle(cornerRadius: 8)
                     .fill(Color.brandAccent.gradient)
-                    .frame(width: 44, height: 44)
-                    .shadow(color: Color.brandAccent.opacity(0.3), radius: 4, x: 0, y: 2)
+                    .frame(width: 36, height: 36)
                 
                 Image(systemName: "arrow.triangle.2.circlepath")
-                    .font(.system(size: 20, weight: .medium))
+                    .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(Color.textOnAccent)
             }
             
             // Port info
             VStack(alignment: .leading, spacing: 5) {
-                Text(port.name)
-                    .font(.headline)
-                    .foregroundStyle(Color.textPrimary)
+                HStack(spacing: 6) {
+                    Text(port.name)
+                        .font(.headline)
+                        .foregroundStyle(Color.textPrimary)
+                        .lineLimit(1)
+                    UpdateBadgeView()
+                }
                 
                 HStack(spacing: 6) {
                     Text(port.installedVersion ?? "")
@@ -263,13 +258,14 @@ struct UpdateRowView: View {
                     onUpdate?()
                 } label: {
                     Label("Update", systemImage: "arrow.triangle.2.circlepath")
-                        .font(.subheadline)
+                        .font(.caption)
                 }
-                .buttonStyle(.themeSecondary)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
             }
         }
         .padding(.vertical, 10)
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 8)
         .contentShape(Rectangle())
         .onHover { hovering in
             isHovering = hovering

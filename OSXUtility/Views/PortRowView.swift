@@ -53,19 +53,12 @@ struct PortRowView: View {
                     }
                     
                     if showUpdateBadge && port.hasUpdate {
-                        Text("Update")
-                            .font(.caption2)
-                            .fontWeight(.semibold)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(Color.brandAccent)
-                            .foregroundStyle(Color.textOnAccent)
-                            .clipShape(Capsule())
+                        UpdateBadgeView()
                     }
                 }
                 
                 if !port.version.isEmpty {
-                    Text("v\(port.version)")
+                    Text(versionText)
                         .font(.subheadline)
                         .foregroundStyle(Color.textSecondary)
                 }
@@ -135,6 +128,13 @@ struct PortRowView: View {
             }
         }
         return Color.brandPrimary
+    }
+
+    private var versionText: String {
+        if port.hasUpdate, let installedVersion = port.installedVersion {
+            return "v\(installedVersion) → \(port.version)"
+        }
+        return "v\(port.version)"
     }
     
     private var portIcon: String {

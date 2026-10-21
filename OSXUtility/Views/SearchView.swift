@@ -7,16 +7,13 @@ struct SearchView: View {
     
     var body: some View {
         GeometryReader { geometry in
-            HStack(spacing: 0) {
+            HSplitView {
                 // Left: Search results list
                 VStack(spacing: 0) {
                     // Search bar
                     SearchBarView(searchText: $searchState.searchText, selectedCategory: $searchState.selectedCategory) {
                         performSearch()
                     }
-                    
-                    Divider()
-                        .background(Color(nsColor: .separatorColor))
                     
                     // Results list
                     if searchState.isSearching {
@@ -81,27 +78,24 @@ struct SearchView: View {
                         )
                     }
                 }
-                .frame(width: max(350, geometry.size.width * 0.45))
+                .frame(
+                    minWidth: 350,
+                    idealWidth: max(350, geometry.size.width * 0.45),
+                    maxWidth: .infinity,
+                    maxHeight: .infinity
+                )
                 .background(Color.surfacePrimary)
                 
-                // Divider between panes
-                Rectangle()
-                    .fill(Color.surfaceSecondary)
-                    .frame(width: 1)
-                
                 // Right: Port details
-                if let port = selectedPort {
-                    PortDetailView(port: port)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    ContentUnavailableView {
-                        Label("No Selection", systemImage: "sidebar.right")
-                    } description: {
-                        Text("Select a port to view details")
+                VStack(spacing: 0) {
+                    if let port = selectedPort {
+                        PortDetailView(port: port)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        EmptySelectionView(icon: "sidebar.right", message: "Select a port to view details")
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.surfacePrimary)
                 }
+                .frame(minWidth: 300, maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .navigationTitle("Search Ports")
@@ -171,34 +165,7 @@ struct SearchBarView: View {
             
             // Search field + button row
             HStack(spacing: 12) {
-                HStack {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(Color.textSecondary)
-                    
-                    TextField("Search ports...", text: $searchText)
-                        .textFieldStyle(.plain)
-                        .font(.body)
-                        .onSubmit {
-                            onSearch()
-                        }
-                    
-                    if !searchText.isEmpty {
-                        Button {
-                            searchText = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(Color.textTertiary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(10)
-                .background(Color.surfaceElevated)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(Color.surfaceSecondary, lineWidth: 1)
-                )
+                ThemedSearchField(placeholder: "Search ports...", text: $searchText, onSubmit: onSearch)
                 
                 Button("Search") {
                     onSearch()
@@ -207,8 +174,7 @@ struct SearchBarView: View {
                 .disabled(searchText.isEmpty)
             }
         }
-        .padding(16)
-        .background(LinearGradient.toolbarGradient)
+        .panelHeaderStyle()
     }
 }
 

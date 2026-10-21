@@ -9,6 +9,8 @@ class PortsManager: ObservableObject {
     // MARK: - Shared State (across all windows)
     @Published var installedPorts: [Port] = []
     @Published var outdatedPorts: [Port] = []
+    @Published var installedApplications: [InstalledApplication] = []
+    @Published var isRefreshingApplications = false
     @Published var state: PortOperationState = .idle
     @Published var consoleOutput: String = ""
     @Published var isMacPortsInstalled: Bool
@@ -24,9 +26,15 @@ class PortsManager: ObservableObject {
     @Published var lastError: String?
     
     private let portCommand = "/opt/local/bin/port"
+    private let applicationCatalog = ApplicationCatalog()
+    private var privilegedCommands: PrivilegedPortCommandBuilder {
+        PrivilegedPortCommandBuilder(portCommand: portCommand)
+    }
     private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.mhartmann.OSXUtility", category: "PortsManager")
     private static let installQueueKey = "persistedInstallQueue"
     private static let maxConsoleLength = 50_000
+    private static let cacheCleanupSucceededMarker = "MACPORTS_UTILITY_CACHE_CLEANUP_SUCCEEDED"
+    private static let cacheCleanupFailedMarker = "MACPORTS_UTILITY_CACHE_CLEANUP_FAILED"
     private static let administratorPasswordService = Bundle.main.bundleIdentifier ?? "OSXUtility"
     
     // Cached regex for parsing
@@ -62,12 +70,16 @@ class PortsManager: ObservableObject {
         return !name.isEmpty && name.unicodeScalars.allSatisfy { allowed.contains($0) }
     }
     
-    /// Escapes a string for safe use inside an AppleScript double-quoted string
-    private func shellQuoted(_ value: String) -> String {
-        value
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-            .replacingOccurrences(of: "'", with: "'\\''")
+    /// Builds one privileged command that removes ports first, then clears the cache for those ports.
+    private func makeUninstallAndCacheCleanupCommand(portNames: [String]) -> String {
+        let uninstallCommands = privilegedCommands.command(action: "uninstall", portNames: portNames)
+        let cleanCommands = privilegedCommands.command(action: "clean --all", portNames: portNames)
+
+        return "\(uninstallCommands) && if \(cleanCommands); then echo \(Self.cacheCleanupSucceededMarker); else echo \(Self.cacheCleanupFailedMarker); fi"
+    }
+
+    private func didClearPortCache(_ output: String) -> Bool {
+        output.contains(Self.cacheCleanupSucceededMarker)
     }
     
     init() {
@@ -92,7 +104,7 @@ class PortsManager: ObservableObject {
         let names = installQueue.map { $0.name }
         UserDefaults.standard.set(names, forKey: Self.installQueueKey)
     }
-    
+
     func rememberAdministratorPassword(_ password: String) async throws {
         guard !password.isEmpty else {
             throw Self.administratorPasswordError("请输入管理员密码。")
@@ -319,10 +331,23 @@ class PortsManager: ObservableObject {
     
     /// Enrich ports with current installed status
     private func enrichWithInstalledStatus(_ ports: [Port]) -> [Port] {
-        let installedNames = Set(installedPorts.map { $0.name })
+        let installedPortsByName = Dictionary(
+            installedPorts.map { ($0.name, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+
         return ports.map { port in
             var p = port
-            p.isInstalled = installedNames.contains(port.name)
+            guard let installedPort = installedPortsByName[port.name] else {
+                p.isInstalled = false
+                p.installedVersion = nil
+                p.hasUpdate = false
+                return p
+            }
+
+            p.isInstalled = true
+            p.installedVersion = installedPort.installedVersion
+            p.hasUpdate = installedPort.hasUpdate
             return p
         }
     }
@@ -387,6 +412,25 @@ class PortsManager: ObservableObject {
         if !state.isLoading {
             await checkForUpdates()
         }
+
+        await refreshApplications()
+    }
+
+    /// Refreshes app bundles and their ownership without changing any installed applications.
+    func refreshApplications() async {
+        guard !isRefreshingApplications else { return }
+        isRefreshingApplications = true
+        defer { isRefreshingApplications = false }
+
+        do {
+            installedApplications = try await applicationCatalog.scan()
+            appendToConsole("Found \(installedApplications.count) applications in /Applications")
+        } catch {
+            let message = "Unable to scan applications: \(error.localizedDescription)"
+            lastError = message
+            appendToConsole(message)
+            Self.logger.error("\(message)")
+        }
     }
     
     private func parseInstalledPort(_ line: String) -> Port? {
@@ -420,7 +464,15 @@ class PortsManager: ObservableObject {
         state = .checkingUpdates
         appendToConsole("Checking for outdated ports...")
         
-        let (output, _) = await runCommand([portCommand, "outdated"])
+        let (output, error) = await runCommand([portCommand, "outdated"])
+        guard error.isEmpty || error.contains("Warning") else {
+            let message = "Unable to check for updates: \(error)"
+            state = .error(message: message)
+            lastError = message
+            appendToConsole(message)
+            Self.logger.error("Update check failed: \(error)")
+            return
+        }
         
         var ports: [Port] = []
         let lines = output.components(separatedBy: "\n")
@@ -432,8 +484,31 @@ class PortsManager: ObservableObject {
         }
         
         outdatedPorts = ports
+        applyUpdateStatus(toInstalledPorts: ports)
         state = .idle
         appendToConsole("Found \(ports.count) outdated ports")
+    }
+
+    /// Mirrors update availability onto installed ports so every view can show the same status.
+    private func applyUpdateStatus(toInstalledPorts updates: [Port]) {
+        let updatesByName = Dictionary(
+            updates.map { ($0.name, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+
+        installedPorts = installedPorts.map { installedPort in
+            var port = installedPort
+            guard let update = updatesByName[port.name] else {
+                port.version = installedPort.installedVersion ?? installedPort.version
+                port.hasUpdate = false
+                return port
+            }
+
+            port.version = update.version
+            port.installedVersion = update.installedVersion ?? installedPort.version
+            port.hasUpdate = true
+            return port
+        }
     }
     
     private func parseOutdatedPort(_ line: String) -> Port? {
@@ -487,7 +562,7 @@ class PortsManager: ObservableObject {
         appendToConsole("Installing \(portNames.count) port(s): \(portNames.joined(separator: ", "))...")
         
         // Build a single command using quoted form of each port name
-        let commands = portNames.map { "\(portCommand) install " + "'" + shellQuoted($0) + "'" }.joined(separator: " && ")
+        let commands = privilegedCommands.command(action: "install", portNames: portNames)
         let script = makePrivilegedScript(for: commands)
         
         let (output, error) = await runAppleScript(script)
@@ -540,7 +615,7 @@ class PortsManager: ObservableObject {
         state = .uninstalling(portName: portNames.joined(separator: ", "))
         appendToConsole("Uninstalling \(portNames.count) port(s): \(portNames.joined(separator: ", "))...")
         
-        let commands = portNames.map { "\(portCommand) uninstall " + "'" + shellQuoted($0) + "'" }.joined(separator: " && ")
+        let commands = makeUninstallAndCacheCleanupCommand(portNames: portNames)
         let script = makePrivilegedScript(for: commands)
         
         let (output, error) = await runAppleScript(script)
@@ -553,7 +628,16 @@ class PortsManager: ObservableObject {
         } else {
             appendToConsole("Successfully uninstalled \(portNames.count) port(s)")
             appendToConsole(output)
-            state = .idle
+            if didClearPortCache(output) {
+                appendToConsole("Cleared cached files for uninstalled port(s)")
+                state = .idle
+            } else {
+                let msg = "Ports were uninstalled, but clearing their cached files failed."
+                state = .error(message: msg)
+                lastError = msg
+                appendToConsole(msg)
+                Self.logger.error("\(msg)")
+            }
         }
         
         // Refresh to detect partial success
@@ -594,7 +678,7 @@ class PortsManager: ObservableObject {
         state = .updating(portName: portNames.joined(separator: ", "))
         appendToConsole("Updating \(portNames.count) port(s): \(portNames.joined(separator: ", "))...")
         
-        let commands = portNames.map { "\(portCommand) upgrade " + "'" + shellQuoted($0) + "'" }.joined(separator: " && ")
+        let commands = privilegedCommands.command(action: "upgrade", portNames: portNames)
         let script = makePrivilegedScript(for: commands)
         
         let (output, error) = await runAppleScript(script)
@@ -836,7 +920,7 @@ class PortsManager: ObservableObject {
     }
     
     // MARK: - Helper Methods
-    
+
     private func makePrivilegedScript(for command: String, passwordOverride: String? = nil) -> String {
         let escapedCommand = Self.escapeAppleScriptString(command)
         guard let password = passwordOverride ?? (try? Self.loadAdministratorPassword()) else {
@@ -917,7 +1001,7 @@ class PortsManager: ObservableObject {
             }
         }
     }
-    
+
     func appendConsoleLog(_ message: String) {
         guard !message.isEmpty else { return }
         appendToConsole(message)

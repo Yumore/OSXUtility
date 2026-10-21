@@ -21,7 +21,7 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 ### Package Management
 - **One-click Install** install ports with a single admin authentication prompt
 - **Install Queue** select multiple ports across searches and install them all at once with drag-to-reorder support
-- **Uninstall** remove individual ports or batch-uninstall selected ones
+- **Uninstall** remove individual ports or batch-uninstall selected ones, then clear their cached build and download files
 - **Installed Ports Browser** filter by name, sort by name or version, see update badges at a glance
 
 ### Updates
@@ -110,10 +110,11 @@ Privileged operations (install, uninstall, update, sync) use **AppleScript** to 
 | List Installed | `port installed` |
 | Check Updates | `port outdated` |
 | Install | `port install <portname>` |
-| Uninstall | `port uninstall <portname>` |
+| Uninstall | `port uninstall <portname> && port clean --all <portname>` |
 | Update | `port upgrade <portname>` |
 | Sync | `port selfupdate` |
 | Port Info | `port info <portname>` |
+
 
 ## Theming
 

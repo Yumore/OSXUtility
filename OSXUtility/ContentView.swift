@@ -18,6 +18,8 @@ struct ContentView: View {
                         SearchView()
                     case .installed:
                         InstalledView()
+                    case .applications:
+                        ApplicationsView()
                     case .updates:
                         UpdatesView()
                     case .clamAV:
@@ -114,6 +116,11 @@ struct SidebarView: View {
                                 }
                                 if item == .installed {
                                     Text("\(portsManager.installedPorts.count)")
+                                        .font(.caption2)
+                                        .foregroundStyle(Color.textSecondary)
+                                }
+                                if item == .applications {
+                                    Text("\(portsManager.installedApplications.count)")
                                         .font(.caption2)
                                         .foregroundStyle(Color.textSecondary)
                                 }

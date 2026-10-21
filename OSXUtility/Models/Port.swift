@@ -4,7 +4,7 @@ import Foundation
 struct Port: Identifiable, Hashable, Equatable {
     let id: String
     let name: String
-    let version: String
+    var version: String
     let summary: String
     let categories: [String]
     var isInstalled: Bool
@@ -146,6 +146,7 @@ enum PortCategory: String, CaseIterable, Identifiable {
 enum NavigationItem: String, CaseIterable, Identifiable {
     case search = "Search"
     case installed = "Installed"
+    case applications = "Applications"
     case updates = "Updates"
     case clamAV = "ClamAV"
     case clearOSX = "ClearOSX"
@@ -157,6 +158,7 @@ enum NavigationItem: String, CaseIterable, Identifiable {
         switch self {
         case .search: return "magnifyingglass"
         case .installed: return "checkmark.circle.fill"
+        case .applications: return "app.badge"
         case .updates: return "arrow.triangle.2.circlepath"
         case .clamAV: return "cross.case.fill"
         case .clearOSX: return "sparkles"

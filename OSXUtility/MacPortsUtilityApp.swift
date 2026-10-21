@@ -68,7 +68,6 @@ struct MacPortsUtilityApp: App {
                     openMacPortsDownload()
                 }
                 .keyboardShortcut("I", modifiers: [.command, .shift])
-                
             }
             
             CommandGroup(replacing: .help) {
@@ -92,7 +91,7 @@ struct MacPortsUtilityApp: App {
             
             CommandGroup(after: .sidebar) {
                 Divider()
-                Button("Refresh Ports") {
+                Button("Refresh") {
                     Task {
                         await portsManager.refreshInstalledPorts()
                     }

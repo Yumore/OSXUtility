@@ -31,36 +31,12 @@ struct InstalledView: View {
     
     var body: some View {
         GeometryReader { geometry in
-            HStack(spacing: 0) {
+            HSplitView {
                 // Left: Installed ports list
                 VStack(spacing: 0) {
                     // Filter bar
                     HStack(spacing: 12) {
-                        HStack {
-                            Image(systemName: "magnifyingglass")
-                                .foregroundStyle(Color.textSecondary)
-                            
-                            TextField("Filter installed ports...", text: $searchText)
-                                .textFieldStyle(.plain)
-                                .font(.body)
-                            
-                            if !searchText.isEmpty {
-                                Button {
-                                    searchText = ""
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .foregroundStyle(Color.textTertiary)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(10)
-                        .background(Color.surfaceElevated)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8)
-                                .stroke(Color.surfaceSecondary, lineWidth: 1)
-                        )
+                        ThemedSearchField(placeholder: "Filter installed ports...", text: $searchText)
                         
                         Picker("Sort", selection: $sortOrder) {
                             ForEach(SortOrder.allCases, id: \.self) { order in
@@ -75,18 +51,13 @@ struct InstalledView: View {
                                 await portsManager.refreshInstalledPorts()
                             }
                         } label: {
-                            Label("Refresh Ports", systemImage: "arrow.clockwise")
+                            Label("Refresh", systemImage: "arrow.clockwise")
                         }
                         .buttonStyle(.themeSecondary)
                         .disabled(portsManager.state.isLoading)
                         .accessibilityLabel("Refresh installed ports list")
                     }
-                    .padding(16)
-                    .background(LinearGradient.toolbarGradient)
-                    
-                    Rectangle()
-                        .fill(Color.surfaceSecondary)
-                        .frame(height: 1)
+                    .panelHeaderStyle()
                     
                     // Ports list
                     if portsManager.installedPorts.isEmpty {
@@ -217,27 +188,24 @@ struct InstalledView: View {
                     .padding(.vertical, 10)
                     .background(LinearGradient.toolbarGradient)
                 }
-                .frame(width: max(350, geometry.size.width * 0.45))
+                .frame(
+                    minWidth: 350,
+                    idealWidth: max(350, geometry.size.width * 0.45),
+                    maxWidth: .infinity,
+                    maxHeight: .infinity
+                )
                 .background(Color.surfacePrimary)
                 
-                // Divider between panes
-                Rectangle()
-                    .fill(Color.surfaceSecondary)
-                    .frame(width: 1)
-                
                 // Right: Port details
-                if let port = selectedPort {
-                    PortDetailView(port: port)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    ContentUnavailableView {
-                        Label("No Selection", systemImage: "sidebar.right")
-                    } description: {
-                        Text("Select a port to view details")
+                VStack(spacing: 0) {
+                    if let port = selectedPort {
+                        PortDetailView(port: port)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        EmptySelectionView(icon: "sidebar.right", message: "Select a port to view details")
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.surfacePrimary)
                 }
+                .frame(minWidth: 300, maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .navigationTitle("Installed Ports")

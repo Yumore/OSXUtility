@@ -21,6 +21,13 @@
 		8A1B2C3D4E5F6A7B8C9D0EA0 /* PortDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A1B2C3D4E5F6A7B8C9D0EA1 /* PortDetailView.swift */; };
 		8A1B2C3D4E5F6A7B8C9D0EB0 /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A1B2C3D4E5F6A7B8C9D0EB1 /* AppTheme.swift */; };
 		8A1B2C3D4E5F6A7B8C9D0EC0 /* AppIconView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A1B2C3D4E5F6A7B8C9D0EC1 /* AppIconView.swift */; };
+		D87B40A0CB2041DCA4F83002 /* InstalledApplication.swift in Sources */ = {isa = PBXBuildFile; fileRef = D87B40A0CB2041DCA4F83001 /* InstalledApplication.swift */; };
+		D87B40A0CB2041DCA4F83004 /* ApplicationCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = D87B40A0CB2041DCA4F83003 /* ApplicationCatalog.swift */; };
+		D87B40A0CB2041DCA4F83006 /* ApplicationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D87B40A0CB2041DCA4F83005 /* ApplicationsView.swift */; };
+		D87B40A0CB2041DCA4F83008 /* PrivilegedPortCommandBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = D87B40A0CB2041DCA4F83007 /* PrivilegedPortCommandBuilder.swift */; };
+		E19A51B2CC3142EDB5A20102 /* ThemedSearchField.swift in Sources */ = {isa = PBXBuildFile; fileRef = E19A51B2CC3142EDB5A20101 /* ThemedSearchField.swift */; };
+		E19A51B2CC3142EDB5A20104 /* UpdateBadgeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E19A51B2CC3142EDB5A20103 /* UpdateBadgeView.swift */; };
+		E19A51B2CC3142EDB5A20106 /* EmptySelectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E19A51B2CC3142EDB5A20105 /* EmptySelectionView.swift */; };
 		F6A100000000000000000001 /* MenuBarMetric.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6A200000000000000000001 /* MenuBarMetric.swift */; };
 		F6A100000000000000000002 /* SystemMetricsSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6A200000000000000000002 /* SystemMetricsSnapshot.swift */; };
 		F6A100000000000000000003 /* MenuBarMonitoringSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6A200000000000000000003 /* MenuBarMonitoringSettings.swift */; };
@@ -53,6 +60,13 @@
 		8A1B2C3D4E5F6A7B8C9D0EA1 /* PortDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PortDetailView.swift; sourceTree = "<group>"; };
 		8A1B2C3D4E5F6A7B8C9D0EB1 /* AppTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTheme.swift; sourceTree = "<group>"; };
 		8A1B2C3D4E5F6A7B8C9D0EC1 /* AppIconView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconView.swift; sourceTree = "<group>"; };
+		D87B40A0CB2041DCA4F83001 /* InstalledApplication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstalledApplication.swift; sourceTree = "<group>"; };
+		D87B40A0CB2041DCA4F83003 /* ApplicationCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationCatalog.swift; sourceTree = "<group>"; };
+		D87B40A0CB2041DCA4F83005 /* ApplicationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationsView.swift; sourceTree = "<group>"; };
+		D87B40A0CB2041DCA4F83007 /* PrivilegedPortCommandBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivilegedPortCommandBuilder.swift; sourceTree = "<group>"; };
+		E19A51B2CC3142EDB5A20101 /* ThemedSearchField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemedSearchField.swift; sourceTree = "<group>"; };
+		E19A51B2CC3142EDB5A20103 /* UpdateBadgeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateBadgeView.swift; sourceTree = "<group>"; };
+		E19A51B2CC3142EDB5A20105 /* EmptySelectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmptySelectionView.swift; sourceTree = "<group>"; };
 		F6A200000000000000000001 /* MenuBarMetric.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarMetric.swift; sourceTree = "<group>"; };
 		F6A200000000000000000002 /* SystemMetricsSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemMetricsSnapshot.swift; sourceTree = "<group>"; };
 		F6A200000000000000000003 /* MenuBarMonitoringSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarMonitoringSettings.swift; sourceTree = "<group>"; };
@@ -107,6 +121,7 @@
 			isa = PBXGroup;
 			children = (
 				8A1B2C3D4E5F6A7B8C9D0E41 /* Port.swift */,
+				D87B40A0CB2041DCA4F83001 /* InstalledApplication.swift */,
 				F6A200000000000000000001 /* MenuBarMetric.swift */,
 				F6A200000000000000000002 /* SystemMetricsSnapshot.swift */,
 			);
@@ -119,9 +134,13 @@
 				8A1B2C3D4E5F6A7B8C9D0E55 /* AboutView.swift */,
 				8A1B2C3D4E5F6A7B8C9D0E61 /* SearchView.swift */,
 				8A1B2C3D4E5F6A7B8C9D0E71 /* InstalledView.swift */,
+				D87B40A0CB2041DCA4F83005 /* ApplicationsView.swift */,
 				8A1B2C3D4E5F6A7B8C9D0E81 /* UpdatesView.swift */,
 				8A1B2C3D4E5F6A7B8C9D0E91 /* PortRowView.swift */,
 				8A1B2C3D4E5F6A7B8C9D0EA1 /* PortDetailView.swift */,
+				E19A51B2CC3142EDB5A20101 /* ThemedSearchField.swift */,
+				E19A51B2CC3142EDB5A20103 /* UpdateBadgeView.swift */,
+				E19A51B2CC3142EDB5A20105 /* EmptySelectionView.swift */,
 				F6A200000000000000000006 /* MenuBarMetricsView.swift */,
 				F6A200000000000000000007 /* MonitoringPreferencesView.swift */,
 				F6A200000000000000000009 /* ClamAVView.swift */,
@@ -136,6 +155,8 @@
 			children = (
 				8A1B2C3D4E5F6A7B8C9D0E51 /* PortsManager.swift */,
 				8A1B2C3D4E5F6A7B8C9D0E53 /* SearchState.swift */,
+				D87B40A0CB2041DCA4F83003 /* ApplicationCatalog.swift */,
+				D87B40A0CB2041DCA4F83007 /* PrivilegedPortCommandBuilder.swift */,
 				F6A200000000000000000008 /* ClamAVManager.swift */,
 				F6A200000000000000000003 /* MenuBarMonitoringSettings.swift */,
 				F6A200000000000000000004 /* SystemMetricsSampler.swift */,
@@ -234,14 +255,21 @@
 				8A1B2C3D4E5F6A7B8C9D0E1F /* MacPortsUtilityApp.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E20 /* ContentView.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E40 /* Port.swift in Sources */,
+				D87B40A0CB2041DCA4F83002 /* InstalledApplication.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E50 /* PortsManager.swift in Sources */,
+				D87B40A0CB2041DCA4F83004 /* ApplicationCatalog.swift in Sources */,
+				D87B40A0CB2041DCA4F83008 /* PrivilegedPortCommandBuilder.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E52 /* SearchState.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E54 /* AboutView.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E60 /* SearchView.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E70 /* InstalledView.swift in Sources */,
+				D87B40A0CB2041DCA4F83006 /* ApplicationsView.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E80 /* UpdatesView.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E90 /* PortRowView.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0EA0 /* PortDetailView.swift in Sources */,
+				E19A51B2CC3142EDB5A20102 /* ThemedSearchField.swift in Sources */,
+				E19A51B2CC3142EDB5A20104 /* UpdateBadgeView.swift in Sources */,
+				E19A51B2CC3142EDB5A20106 /* EmptySelectionView.swift in Sources */,
 				F6A100000000000000000001 /* MenuBarMetric.swift in Sources */,
 				F6A100000000000000000002 /* SystemMetricsSnapshot.swift in Sources */,
 				F6A100000000000000000003 /* MenuBarMonitoringSettings.swift in Sources */,
