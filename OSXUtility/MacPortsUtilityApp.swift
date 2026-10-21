@@ -40,7 +40,7 @@ struct MacPortsUtilityApp: App {
     }
     
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: "main") {
             ContentView()
                 .environmentObject(portsManager)
                 .environmentObject(systemMetricsMonitor)
@@ -124,6 +124,7 @@ struct MacPortsUtilityApp: App {
             MenuBarMetricsWindow()
                 .environmentObject(menuBarSettings)
                 .environmentObject(systemMetricsMonitor)
+                .environmentObject(portsManager)
         } label: {
             MenuBarMetricsLabel()
                 .environmentObject(menuBarSettings)

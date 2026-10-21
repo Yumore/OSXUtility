@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 struct MenuBarMetricsLabel: View {
@@ -14,7 +13,11 @@ struct MenuBarMetricsLabel: View {
             if visibleMetrics.isEmpty {
                 Image(systemName: "chart.bar.xaxis")
             } else {
-                HStack(spacing: 7) {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(pressureColor)
+                        .frame(width: 6, height: 6)
+
                     ForEach(visibleMetrics) { metric in
                         if metric != visibleMetrics.first {
                             Rectangle()
@@ -29,6 +32,8 @@ struct MenuBarMetricsLabel: View {
         .font(.system(size: 10, weight: .medium, design: .monospaced))
         .foregroundStyle(.primary)
         .fixedSize()
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(accessibilitySummary)
     }
 
     @ViewBuilder
@@ -54,54 +59,32 @@ struct MenuBarMetricsLabel: View {
         Text(metric.abbreviation)
             .font(.system(size: 8, weight: .medium, design: .monospaced))
     }
-}
 
-struct MenuBarMetricsWindow: View {
-    @EnvironmentObject private var settings: MenuBarMonitoringSettings
-    @EnvironmentObject private var monitor: SystemMetricsMonitor
-
-    private var visibleMetrics: [MenuBarMetric] {
-        MenuBarMetric.allCases.filter(settings.isEnabled)
+    private func displayValue(for metric: MenuBarMetric) -> String {
+        if metric == .network {
+            return "↑\(monitor.snapshot.networkUploadText) ↓\(monitor.snapshot.networkDownloadText)"
+        }
+        return monitor.snapshot.value(for: metric)
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("系统状态")
-                .font(.headline)
+    private var accessibilitySummary: String {
+        guard !visibleMetrics.isEmpty else { return "System status. No metrics enabled." }
+        let values = visibleMetrics.map { "\($0.abbreviation) \(displayValue(for: $0))" }
+        return "System status: \(values.joined(separator: ", "))"
+    }
 
-            if visibleMetrics.isEmpty {
-                Text("所有指标均已关闭。可在偏好设置中选择要显示的项目。")
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(visibleMetrics) { metric in
-                    HStack {
-                        Text(metric.title)
-                        Spacer()
-                        if metric == .network {
-                            Text("↑\(monitor.snapshot.networkUploadText)  ↓\(monitor.snapshot.networkDownloadText)")
-                        } else {
-                            Text(monitor.snapshot.value(for: metric))
-                        }
-                    }
-                    .font(.system(.body, design: .monospaced))
-                }
+    private var pressureColor: Color {
+        if let pressure = monitor.snapshot.memoryPressure {
+            switch pressure {
+            case .normal: return Color(hex: 0x00C805)
+            case .warning: return Color(hex: 0xFFB02E)
+            case .critical: return Color(hex: 0xFF453A)
             }
-
-            Divider()
-
-            SettingsLink {
-                Label("状态栏偏好设置…", systemImage: "gearshape")
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                NSApplication.shared.terminate(nil)
-            } label: {
-                Label("退出 OSXUtility", systemImage: "power")
-            }
-            .buttonStyle(.plain)
         }
-        .padding(16)
-        .frame(width: 330)
+
+        guard let usage = monitor.snapshot.memoryUsage else { return Color.secondary }
+        if usage >= 85 { return Color(hex: 0xFF453A) }
+        if usage >= 70 { return Color(hex: 0xFFB02E) }
+        return Color(hex: 0x00C805)
     }
 }

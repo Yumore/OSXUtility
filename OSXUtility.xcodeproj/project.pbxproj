@@ -52,6 +52,8 @@
 		F6C100000000000000000002 /* OSXStatsProcessSampler.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6C200000000000000000002 /* OSXStatsProcessSampler.swift */; };
 		F6C100000000000000000003 /* OSXStatsManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6C200000000000000000003 /* OSXStatsManager.swift */; };
 		F6C100000000000000000004 /* OSXStatsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6C200000000000000000004 /* OSXStatsView.swift */; };
+		F6D100000000000000000001 /* OSXClamView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D200000000000000000001 /* OSXClamView.swift */; };
+		F6D100000000000000000002 /* MenuBarMetricsWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D200000000000000000002 /* MenuBarMetricsWindow.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -102,6 +104,8 @@
 		F6C200000000000000000002 /* OSXStatsProcessSampler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXStatsProcessSampler.swift; sourceTree = "<group>"; };
 		F6C200000000000000000003 /* OSXStatsManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXStatsManager.swift; sourceTree = "<group>"; };
 		F6C200000000000000000004 /* OSXStatsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXStatsView.swift; sourceTree = "<group>"; };
+		F6D200000000000000000001 /* OSXClamView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXClamView.swift; sourceTree = "<group>"; };
+		F6D200000000000000000002 /* MenuBarMetricsWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarMetricsWindow.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -166,8 +170,10 @@
 				E19A51B2CC3142EDB5A20103 /* UpdateBadgeView.swift */,
 				E19A51B2CC3142EDB5A20105 /* EmptySelectionView.swift */,
 				F6A200000000000000000006 /* MenuBarMetricsView.swift */,
+				F6D200000000000000000002 /* MenuBarMetricsWindow.swift */,
 				F6A200000000000000000007 /* MonitoringPreferencesView.swift */,
 				F6A200000000000000000009 /* ClamAVView.swift */,
+				F6D200000000000000000001 /* OSXClamView.swift */,
 				B80EBD4A079C45B1A728F104 /* ClearOSXView.swift */,
 				B445F526536740B5BB27FA8D /* MyHostsView.swift */,
 				F6B200000000000000000007 /* BeaglexView.swift */,
@@ -309,6 +315,7 @@
 				F6A100000000000000000004 /* SystemMetricsSampler.swift in Sources */,
 				F6A100000000000000000005 /* SystemMetricsMonitor.swift in Sources */,
 				F6A100000000000000000006 /* MenuBarMetricsView.swift in Sources */,
+				F6D100000000000000000002 /* MenuBarMetricsWindow.swift in Sources */,
 				F6A100000000000000000007 /* MonitoringPreferencesView.swift in Sources */,
 				F6A100000000000000000008 /* ClamAVManager.swift in Sources */,
 				F6A100000000000000000009 /* ClamAVView.swift in Sources */,
@@ -327,6 +334,7 @@
 				F6C100000000000000000002 /* OSXStatsProcessSampler.swift in Sources */,
 				F6C100000000000000000003 /* OSXStatsManager.swift in Sources */,
 				F6C100000000000000000004 /* OSXStatsView.swift in Sources */,
+				F6D100000000000000000001 /* OSXClamView.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0EB0 /* AppTheme.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0EC0 /* AppIconView.swift in Sources */,
 			);

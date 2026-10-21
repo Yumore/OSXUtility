@@ -2,8 +2,9 @@ import SwiftUI
 
 struct BeaglexView: View {
     @EnvironmentObject private var portsManager: PortsManager
-    @StateObject private var beaglexManager = BeaglexManager()
-    @StateObject private var clamAVManager = ClamAVManager()
+    @ObservedObject var beaglexManager: BeaglexManager
+    @ObservedObject var clamAVManager: ClamAVManager
+    var onOpenClamAV: () -> Void
 
     var body: some View {
         ScrollView {
@@ -30,7 +31,7 @@ struct BeaglexView: View {
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .background(Color.surfacePrimary)
-        .navigationTitle("Beaglex")
+        .navigationTitle("OSXClam")
         .task {
             await clamAVManager.refreshStatus()
         }
@@ -45,7 +46,7 @@ struct BeaglexView: View {
                 .background(Color.brandPrimary.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("Beaglex")
+                Text("OSXClam Security Scan")
                     .font(.largeTitle.bold())
                     .foregroundStyle(Color.textPrimary)
                 Text("Local security checks inspired by BeagleX")
@@ -67,7 +68,12 @@ struct BeaglexView: View {
                 }
             }
             .buttonStyle(.themePrimary)
-            .disabled(beaglexManager.isScanning || clamAVManager.isScanning || clamAVManager.isUpdatingSignatures)
+            .disabled(
+                beaglexManager.isScanning
+                    || clamAVManager.isScanning
+                    || clamAVManager.isUpdatingSignatures
+                    || portsManager.state.isLoading
+            )
         }
     }
 
@@ -116,7 +122,7 @@ struct BeaglexView: View {
                     .font(.subheadline)
                     .foregroundStyle(Color.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                NavigationLink(value: NavigationItem.clamAV) {
+                Button(action: onOpenClamAV) {
                     Label("Open ClamAV", systemImage: "arrow.right.circle")
                 }
                 .buttonStyle(.themeSecondary)
@@ -209,14 +215,14 @@ struct BeaglexView: View {
     }
 
     private func runSecurityScan() async {
-        portsManager.appendConsoleLog("[Beaglex] Starting local security scan…")
+        portsManager.appendConsoleLog("[OSXClam] Starting local security scan…")
         await beaglexManager.scan(using: clamAVManager)
-        portsManager.appendConsoleLog("[Beaglex] \(beaglexManager.statusMessage)")
+        portsManager.appendConsoleLog("[OSXClam] \(beaglexManager.statusMessage)")
         if !beaglexManager.malwareScanMessage.isEmpty {
-            portsManager.appendConsoleLog("[Beaglex] \(beaglexManager.malwareScanMessage)")
+            portsManager.appendConsoleLog("[OSXClam] \(beaglexManager.malwareScanMessage)")
         }
         if !clamAVManager.operationOutput.isEmpty {
-            portsManager.appendConsoleLog("[Beaglex] ClamAV output:\n\(clamAVManager.operationOutput)")
+            portsManager.appendConsoleLog("[OSXClam] ClamAV output:\n\(clamAVManager.operationOutput)")
         }
     }
 }

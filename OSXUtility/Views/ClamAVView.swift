@@ -2,7 +2,7 @@ import SwiftUI
 
 struct ClamAVView: View {
     @EnvironmentObject private var portsManager: PortsManager
-    @StateObject private var clamAVManager = ClamAVManager()
+    @ObservedObject var clamAVManager: ClamAVManager
     @State private var isInstalling = false
 
     var body: some View {
@@ -27,7 +27,7 @@ struct ClamAVView: View {
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .background(Color.surfacePrimary)
-        .navigationTitle("ClamAV")
+        .navigationTitle("OSXClam")
         .task {
             await clamAVManager.refreshStatus()
         }
@@ -64,7 +64,7 @@ struct ClamAVView: View {
                 .background(Color.brandPrimary.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("ClamAV")
+                Text("ClamAV Scanner")
                     .font(.largeTitle.bold())
                     .foregroundStyle(Color.textPrimary)
                 Text("On-demand malware scanning")
@@ -285,6 +285,6 @@ struct ClamAVView: View {
     }
 
     private func appendClamAVLog(_ message: String) {
-        portsManager.appendConsoleLog("[ClamAV] \(message)")
+        portsManager.appendConsoleLog("[OSXClam] ClamAV: \(message)")
     }
 }

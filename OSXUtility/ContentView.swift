@@ -22,14 +22,12 @@ struct ContentView: View {
                         ApplicationsView()
                     case .updates:
                         UpdatesView()
-                    case .clamAV:
-                        ClamAVView()
+                    case .osxClam:
+                        OSXClamView()
                     case .clearOSX:
                         ClearOSXView()
                     case .myHosts:
                         MyHostsView()
-                    case .beaglex:
-                        BeaglexView()
                     case .osxStats:
                         OSXStatsView()
                     }
@@ -78,7 +76,7 @@ struct ContentView: View {
         .overlay {
             if !portsManager.isMacPortsInstalled
                 && selectedNavItem != .myHosts
-                && selectedNavItem != .beaglex
+                && selectedNavItem != .osxClam
                 && selectedNavItem != .osxStats {
                 MacPortsNotInstalledView()
             }
