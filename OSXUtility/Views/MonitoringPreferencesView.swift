@@ -3,9 +3,19 @@ import SwiftUI
 struct MonitoringPreferencesView: View {
     @ObservedObject var settings: MenuBarMonitoringSettings
     var onMonitoringEnabledChanged: (Bool) -> Void = { _ in }
+    @AppStorage("appearanceMode") private var appearanceMode: AppearanceMode = .system
 
     var body: some View {
         Form {
+            Section("外观") {
+                Picker("主题", selection: $appearanceMode) {
+                    ForEach(AppearanceMode.allCases, id: \.self) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+
             Section("菜单栏监控") {
                 Toggle("启用状态栏监控", isOn: Binding(
                     get: { settings.isEnabled },
@@ -33,6 +43,6 @@ struct MonitoringPreferencesView: View {
         }
         .formStyle(.grouped)
         .padding(.top, 8)
-        .frame(minWidth: 420, minHeight: 360)
+        .frame(minWidth: 420, minHeight: 420)
     }
 }

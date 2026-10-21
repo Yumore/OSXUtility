@@ -88,7 +88,6 @@ struct ContentView: View {
 struct SidebarView: View {
     @Binding var selectedItem: NavigationItem
     @EnvironmentObject var portsManager: PortsManager
-    @AppStorage("appearanceMode") private var appearanceMode: AppearanceMode = .system
     
     var body: some View {
         List(selection: $selectedItem) {
@@ -195,25 +194,6 @@ struct SidebarView: View {
         }
         .listStyle(.sidebar)
         .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 280)
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 0) {
-                Divider()
-                HStack {
-                    Image(systemName: appearanceMode.icon)
-                        .foregroundStyle(Color.brandPrimary)
-                    Picker("Theme", selection: $appearanceMode) {
-                        ForEach(AppearanceMode.allCases, id: \.self) { mode in
-                            Text(mode.rawValue).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(.ultraThinMaterial)
-            }
-        }
     }
 }
 

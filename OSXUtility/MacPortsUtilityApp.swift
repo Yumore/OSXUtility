@@ -13,11 +13,11 @@ enum AppearanceMode: String, CaseIterable {
         }
     }
     
-    var icon: String {
+    var title: String {
         switch self {
-        case .system: return "circle.lefthalf.filled"
-        case .light: return "sun.max.fill"
-        case .dark: return "moon.fill"
+        case .system: return "跟随系统"
+        case .light: return "浅色"
+        case .dark: return "深色"
         }
     }
 }
@@ -69,22 +69,6 @@ struct MacPortsUtilityApp: App {
                 }
                 .keyboardShortcut("I", modifiers: [.command, .shift])
                 
-                Divider()
-                
-                Menu("Appearance") {
-                    ForEach(AppearanceMode.allCases, id: \.self) { mode in
-                        Button {
-                            appearanceMode = mode
-                        } label: {
-                            HStack {
-                                if appearanceMode == mode {
-                                    Image(systemName: "checkmark")
-                                }
-                                Text(mode.rawValue)
-                            }
-                        }
-                    }
-                }
             }
             
             CommandGroup(replacing: .help) {
