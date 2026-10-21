@@ -22,7 +22,7 @@ class PortsManager: ObservableObject {
     @Published var lastError: String?
     
     private let portCommand = "/opt/local/bin/port"
-    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.mhartmann.MacPortsUtility", category: "PortsManager")
+    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.mhartmann.OSXUtility", category: "PortsManager")
     private static let installQueueKey = "persistedInstallQueue"
     private static let maxConsoleLength = 50_000
     

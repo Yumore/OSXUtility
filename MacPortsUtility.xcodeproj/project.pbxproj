@@ -24,7 +24,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		8A1B2C3D4E5F6A7B8C9D0E00 /* MacPortsUtility.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MacPortsUtility.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		8A1B2C3D4E5F6A7B8C9D0E00 /* OSXUtility.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OSXUtility.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		8A1B2C3D4E5F6A7B8C9D0E10 /* MacPortsUtilityApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPortsUtilityApp.swift; sourceTree = "<group>"; };
 		8A1B2C3D4E5F6A7B8C9D0E21 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		8A1B2C3D4E5F6A7B8C9D0E31 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -56,7 +56,7 @@
 		8A1B2C3D4E5F6A7B8C9D0E01 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				8A1B2C3D4E5F6A7B8C9D0E00 /* MacPortsUtility.app */,
+				8A1B2C3D4E5F6A7B8C9D0E00 /* OSXUtility.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -128,7 +128,7 @@
 /* Begin PBXNativeTarget section */
 		8A1B2C3D4E5F6A7B8C9D0EFF /* MacPortsUtility */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 8A1B2C3D4E5F6A7B8C9D0EF4 /* Build configuration list for PBXNativeTarget "MacPortsUtility" */;
+			buildConfigurationList = 8A1B2C3D4E5F6A7B8C9D0EF4 /* Build configuration list for PBXNativeTarget "OSXUtility" */;
 			buildPhases = (
 				8A1B2C3D4E5F6A7B8C9D0EFC /* Sources */,
 				8A1B2C3D4E5F6A7B8C9D0EFD /* Frameworks */,
@@ -138,9 +138,9 @@
 			);
 			dependencies = (
 			);
-			name = MacPortsUtility;
-			productName = MacPortsUtility;
-			productReference = 8A1B2C3D4E5F6A7B8C9D0E00 /* MacPortsUtility.app */;
+			name = OSXUtility;
+			productName = OSXUtility;
+			productReference = 8A1B2C3D4E5F6A7B8C9D0E00 /* OSXUtility.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -349,8 +349,8 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = MacPortsUtility;
-				INFOPLIST_KEY_CFBundleName = MacPortsUtility;
+				INFOPLIST_KEY_CFBundleDisplayName = OSXUtility;
+				INFOPLIST_KEY_CFBundleName = OSXUtility;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Marcel Hartmann. All rights reserved.";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -358,8 +358,8 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 0.9;
-				PRODUCT_BUNDLE_IDENTIFIER = com.mhartmann.MacPortsUtility;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.mhartmann.OSXUtility;
+				PRODUCT_NAME = OSXUtility;
 				RUNTIME_EXCEPTION_ALLOW_DYLD_ENVIRONMENT_VARIABLES = NO;
 				RUNTIME_EXCEPTION_ALLOW_JIT = NO;
 				RUNTIME_EXCEPTION_ALLOW_UNSIGNED_EXECUTABLE_MEMORY = NO;
@@ -389,8 +389,8 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = MacPortsUtility;
-				INFOPLIST_KEY_CFBundleName = MacPortsUtility;
+				INFOPLIST_KEY_CFBundleDisplayName = OSXUtility;
+				INFOPLIST_KEY_CFBundleName = OSXUtility;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Marcel Hartmann. All rights reserved.";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -398,8 +398,8 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 0.9;
-				PRODUCT_BUNDLE_IDENTIFIER = com.mhartmann.MacPortsUtility;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = com.mhartmann.OSXUtility;
+				PRODUCT_NAME = OSXUtility;
 				RUNTIME_EXCEPTION_ALLOW_DYLD_ENVIRONMENT_VARIABLES = NO;
 				RUNTIME_EXCEPTION_ALLOW_JIT = NO;
 				RUNTIME_EXCEPTION_ALLOW_UNSIGNED_EXECUTABLE_MEMORY = NO;
@@ -414,7 +414,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		8A1B2C3D4E5F6A7B8C9D0EF4 /* Build configuration list for PBXNativeTarget "MacPortsUtility" */ = {
+		8A1B2C3D4E5F6A7B8C9D0EF4 /* Build configuration list for PBXNativeTarget "OSXUtility" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				8A1B2C3D4E5F6A7B8C9D0EF5 /* Debug */,

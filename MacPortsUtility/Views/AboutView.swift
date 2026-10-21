@@ -20,7 +20,7 @@ struct AboutView: View {
                 .shadow(color: Color.black.opacity(0.2), radius: 8, y: 4)
             
             // App Name
-            Text("MacPorts Utility")
+            Text("OSXUtility")
                 .font(.title)
                 .fontWeight(.bold)
                 .foregroundStyle(Color.textPrimary)

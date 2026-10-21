@@ -1,4 +1,4 @@
-# MacPorts Utility
+# OSXUtility
 
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-macOS_14+-blue" alt="Platform: macOS 14+">
@@ -8,7 +8,7 @@
 
 A native macOS application for managing [MacPorts](https://www.macports.org/) packages with a WhiteSur-inspired, native SwiftUI interface. Search, install, update, and manage your ports without touching the command line.
 
-![MacPorts Utility Screenshot](screenshot.png)
+![OSXUtility Screenshot](screenshot.png)
 
 ## Features
 
@@ -98,7 +98,7 @@ MacPortsUtility/
 
 ## How It Works
 
-MacPorts Utility wraps the `port` CLI at `/opt/local/bin/port`. It parses command output with compiled regular expressions to populate the UI.
+OSXUtility wraps the `port` CLI at `/opt/local/bin/port`. It parses command output with compiled regular expressions to populate the UI.
 
 Privileged operations (install, uninstall, update, sync) use **AppleScript** to request admin credentials via the system dialog, consolidating batch operations into a single password prompt. Port names are validated and shell-quoted before execution to prevent injection.
 

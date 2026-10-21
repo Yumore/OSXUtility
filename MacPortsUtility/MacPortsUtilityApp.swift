@@ -44,7 +44,7 @@ struct MacPortsUtilityApp: App {
         .commands {
             // Replace default About menu item
             CommandGroup(replacing: .appInfo) {
-                Button("About MacPorts Utility") {
+                Button("About OSXUtility") {
                     showingAbout = true
                 }
             }
