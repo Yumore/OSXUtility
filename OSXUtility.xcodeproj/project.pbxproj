@@ -28,6 +28,8 @@
 		F6A100000000000000000005 /* SystemMetricsMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6A200000000000000000005 /* SystemMetricsMonitor.swift */; };
 		F6A100000000000000000006 /* MenuBarMetricsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6A200000000000000000006 /* MenuBarMetricsView.swift */; };
 		F6A100000000000000000007 /* MonitoringPreferencesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6A200000000000000000007 /* MonitoringPreferencesView.swift */; };
+		F6A100000000000000000008 /* ClamAVManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6A200000000000000000008 /* ClamAVManager.swift */; };
+		F6A100000000000000000009 /* ClamAVView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6A200000000000000000009 /* ClamAVView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -54,6 +56,8 @@
 		F6A200000000000000000005 /* SystemMetricsMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemMetricsMonitor.swift; sourceTree = "<group>"; };
 		F6A200000000000000000006 /* MenuBarMetricsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarMetricsView.swift; sourceTree = "<group>"; };
 		F6A200000000000000000007 /* MonitoringPreferencesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitoringPreferencesView.swift; sourceTree = "<group>"; };
+		F6A200000000000000000008 /* ClamAVManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClamAVManager.swift; sourceTree = "<group>"; };
+		F6A200000000000000000009 /* ClamAVView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClamAVView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -112,6 +116,7 @@
 				8A1B2C3D4E5F6A7B8C9D0EA1 /* PortDetailView.swift */,
 				F6A200000000000000000006 /* MenuBarMetricsView.swift */,
 				F6A200000000000000000007 /* MonitoringPreferencesView.swift */,
+				F6A200000000000000000009 /* ClamAVView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -121,6 +126,7 @@
 			children = (
 				8A1B2C3D4E5F6A7B8C9D0E51 /* PortsManager.swift */,
 				8A1B2C3D4E5F6A7B8C9D0E53 /* SearchState.swift */,
+				F6A200000000000000000008 /* ClamAVManager.swift */,
 				F6A200000000000000000003 /* MenuBarMonitoringSettings.swift */,
 				F6A200000000000000000004 /* SystemMetricsSampler.swift */,
 				F6A200000000000000000005 /* SystemMetricsMonitor.swift */,
@@ -231,6 +237,8 @@
 				F6A100000000000000000005 /* SystemMetricsMonitor.swift in Sources */,
 				F6A100000000000000000006 /* MenuBarMetricsView.swift in Sources */,
 				F6A100000000000000000007 /* MonitoringPreferencesView.swift in Sources */,
+				F6A100000000000000000008 /* ClamAVManager.swift in Sources */,
+				F6A100000000000000000009 /* ClamAVView.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0EB0 /* AppTheme.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0EC0 /* AppIconView.swift in Sources */,
 			);

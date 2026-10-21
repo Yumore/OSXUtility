@@ -20,6 +20,8 @@ struct ContentView: View {
                         InstalledView()
                     case .updates:
                         UpdatesView()
+                    case .clamAV:
+                        ClamAVView()
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

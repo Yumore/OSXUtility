@@ -147,6 +147,7 @@ enum NavigationItem: String, CaseIterable, Identifiable {
     case search = "Search"
     case installed = "Installed"
     case updates = "Updates"
+    case clamAV = "ClamAV"
     
     var id: String { rawValue }
     
@@ -155,6 +156,7 @@ enum NavigationItem: String, CaseIterable, Identifiable {
         case .search: return "magnifyingglass"
         case .installed: return "checkmark.circle.fill"
         case .updates: return "arrow.triangle.2.circlepath"
+        case .clamAV: return "cross.case.fill"
         }
     }
 }
