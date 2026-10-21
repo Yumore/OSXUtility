@@ -646,6 +646,149 @@ class PortsManager: ObservableObject {
     }
     
     // MARK: - Sync
+
+    func reloadMacPortsSource() -> String {
+        (try? Self.readMacPortsDefaultSource()) ?? ""
+    }
+
+    func switchMacPortsSource(to source: String) async {
+        guard !state.isLoading else {
+            lastError = "Another operation is in progress. Please wait."
+            return
+        }
+        guard isMacPortsInstalled else {
+            state = .error(message: "MacPorts is not installed.")
+            return
+        }
+
+        do {
+            try Self.validateMacPortsSource(source)
+            let contents = try String(
+                contentsOfFile: "/opt/local/etc/macports/sources.conf",
+                encoding: .utf8
+            )
+            let updatedContents = try Self.replacingMacPortsDefaultSource(in: contents, with: source)
+            guard updatedContents != contents else {
+                return
+            }
+
+            state = .syncing
+            appendToConsole("Switching MacPorts port source to \(source)...")
+
+            let encodedContents = Data(updatedContents.utf8).base64EncodedString()
+            let writeCommand = "/bin/echo '\(encodedContents)' | /usr/bin/base64 -D | /usr/bin/tee '/opt/local/etc/macports/sources.conf' > /dev/null"
+            let (_, error) = await runAppleScript(makePrivilegedScript(for: writeCommand))
+            guard error.isEmpty else {
+                state = .error(message: error)
+                lastError = "Failed to change MacPorts source: \(error)"
+                appendToConsole("Error changing MacPorts source: \(error)")
+                Self.logger.error("Changing MacPorts source failed: \(error)")
+                return
+            }
+
+            appendToConsole("MacPorts source changed to \(source)")
+            state = .idle
+            await syncPortTree()
+        } catch {
+            state = .error(message: error.localizedDescription)
+            lastError = "Failed to change MacPorts source: \(error.localizedDescription)"
+            appendToConsole("Error changing MacPorts source: \(error.localizedDescription)")
+            Self.logger.error("Changing MacPorts source failed: \(error.localizedDescription)")
+        }
+    }
+
+    private static func readMacPortsDefaultSource() throws -> String? {
+        let contents = try String(contentsOfFile: "/opt/local/etc/macports/sources.conf", encoding: .utf8)
+        return contents
+            .components(separatedBy: .newlines)
+            .first(where: { macPortsDefaultSource(in: $0) != nil })
+            .flatMap(macPortsDefaultSource)
+    }
+
+    private static func replacingMacPortsDefaultSource(in contents: String, with source: String) throws -> String {
+        try validateMacPortsSource(source)
+
+        let normalizedContents = contents
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        let preservesTrailingNewline = normalizedContents.hasSuffix("\n")
+        var lines = normalizedContents.components(separatedBy: "\n")
+        if preservesTrailingNewline {
+            lines.removeLast()
+        }
+
+        let defaultLineIndices = lines.indices.filter { macPortsDefaultSource(in: lines[$0]) != nil }
+        if let firstDefaultLineIndex = defaultLineIndices.first {
+            for index in defaultLineIndices {
+                if index == firstDefaultLineIndex {
+                    lines[index] = "\(source) [default]"
+                } else {
+                    let line = lines[index]
+                    lines[index] = String(line.dropLast("[default]".count))
+                        .trimmingCharacters(in: .whitespaces)
+                }
+            }
+        } else {
+            if let lastLine = lines.last, !lastLine.isEmpty {
+                lines.append("")
+            }
+            lines.append("\(source) [default]")
+        }
+
+        let result = lines.joined(separator: "\n")
+        return preservesTrailingNewline ? result + "\n" : result
+    }
+
+    private static func macPortsDefaultSource(in line: String) -> String? {
+        let trimmedLine = line.trimmingCharacters(in: .whitespaces)
+        guard !trimmedLine.isEmpty,
+              !trimmedLine.hasPrefix("#"),
+              trimmedLine.hasSuffix("[default]") else {
+            return nil
+        }
+
+        let source = String(trimmedLine.dropLast("[default]".count))
+            .trimmingCharacters(in: .whitespaces)
+        return source.isEmpty ? nil : source
+    }
+
+    private static func validateMacPortsSource(_ source: String) throws {
+        guard source == source.trimmingCharacters(in: .whitespacesAndNewlines),
+              !source.isEmpty,
+              !source.contains(where: \.isWhitespace),
+              let components = URLComponents(string: source),
+              let scheme = components.scheme?.lowercased(),
+              ["rsync", "https", "http", "file"].contains(scheme),
+              components.user == nil,
+              components.password == nil,
+              components.query == nil,
+              components.fragment == nil,
+              components.url != nil else {
+            throw NSError(
+                domain: "OSXUtility.MacPortsSource",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "请输入有效的 rsync、HTTP、HTTPS 或 file 源地址。"]
+            )
+        }
+
+        if scheme == "file" {
+            guard components.path.hasPrefix("/"), components.host == nil || components.host?.isEmpty == true else {
+                throw NSError(
+                    domain: "OSXUtility.MacPortsSource",
+                    code: 2,
+                    userInfo: [NSLocalizedDescriptionKey: "本地源请使用绝对路径形式的 file URL。"]
+                )
+            }
+        } else {
+            guard let host = components.host, !host.isEmpty, !components.path.isEmpty else {
+                throw NSError(
+                    domain: "OSXUtility.MacPortsSource",
+                    code: 3,
+                    userInfo: [NSLocalizedDescriptionKey: "源地址必须包含服务器主机名和路径。"]
+                )
+            }
+        }
+    }
     
     func syncPortTree() async {
         guard !state.isLoading else {
