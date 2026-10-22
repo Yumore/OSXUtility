@@ -152,7 +152,7 @@ enum NavigationItem: String, CaseIterable, Identifiable {
     case osxClear = "OSXClear"
     case osxHosts = "OSXHosts"
     case osxStats = "OSXStats"
-    case smartAutomation = "Smart Automation"
+    case smartAutomation = "Automation"
     case largeFiles = "Large Files"
     case launchItems = "Launch Items"
     

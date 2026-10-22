@@ -17,7 +17,7 @@ struct BeagleXAutomationView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("Smart Automation").font(.largeTitle.bold()).foregroundStyle(Color.textPrimary)
+                    Text("Automation").font(.largeTitle.bold()).foregroundStyle(Color.textPrimary)
                     Text("Tune memory alerts and review the pressure history.").font(.subheadline).foregroundStyle(Color.textSecondary)
                 }
                 thresholdCard

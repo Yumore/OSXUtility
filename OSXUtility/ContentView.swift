@@ -34,7 +34,7 @@ struct ContentView: View {
                         OSXStatsView()
                     case .smartAutomation:
                         BeagleXAutomationView(automationManager: beagleXAutomationManager)
-                            .navigationTitle("Smart Automation")
+                            .navigationTitle("Automation")
                     case .largeFiles:
                         BeagleXLargeFilesView()
                             .navigationTitle("Large Files")

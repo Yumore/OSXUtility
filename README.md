@@ -57,7 +57,7 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 - **Login setting** lets OSXUtility register as a macOS login item
 - **Desktop overlay** optionally keeps a small CPU, RAM, and network panel visible across Spaces without taking keyboard focus
 
-BeagleX tools are available from the left sidebar. Smart Automation, Large Files, and Launch Items have direct entries; security scanning, memory monitoring, cache cleaning, and app uninstalling are combined under **OSXClam**, **OSXStats**, **OSXClear**, and **Applications**. BeagleX-specific settings are available in Settings. Scheduled scans run while OSXUtility is open; automatic memory purge is off by default.
+BeagleX tools are available from the left sidebar. Automation, Large Files, and Launch Items have direct entries; security scanning, memory monitoring, cache cleaning, and app uninstalling are combined under **OSXClam**, **OSXStats**, **OSXClear**, and **Applications**. BeagleX-specific settings are available in Settings. Scheduled scans run while OSXUtility is open; automatic memory purge is off by default.
 
 ## Requirements
 
@@ -82,7 +82,7 @@ BeagleX tools are available from the left sidebar. Smart Automation, Large Files
 
 3. Press **⌘R** to build and run.
 
-If MacPorts is not installed, MacPorts pages display an overlay with a link to the official download page. Applications, Smart Automation, Large Files, Launch Items, OSXClam, OSXStats, OSXHosts, and OSXClear remain available independently.
+If MacPorts is not installed, MacPorts pages display an overlay with a link to the official download page. Applications, Automation, Large Files, Launch Items, OSXClam, OSXStats, OSXHosts, and OSXClear remain available independently.
 
 ## Architecture
 
