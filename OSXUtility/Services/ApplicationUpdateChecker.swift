@@ -7,67 +7,77 @@ final class ApplicationUpdateChecker: @unchecked Sendable {
         self.session = session
     }
 
-    func check(applications: [InstalledApplication]) async -> [String: ApplicationUpdateResult] {
-        let applicationsToCheck = applications.filter { $0.portName == nil }
-        let shouldLoadCasks = !applicationsToCheck.isEmpty
-            && ["/opt/homebrew/Caskroom", "/usr/local/Caskroom"].contains { root in
-                FileManager.default.fileExists(atPath: root)
-            }
-        let casks = shouldLoadCasks ? ((try? await HomebrewCaskCatalog.load()) ?? []).filter {
-            HomebrewCaskCatalog.isInstalled($0.token)
-        } : []
+    func check(applications: [InstalledApplication]) async -> [String: [ApplicationUpdateResult]] {
+        let casks = applications.isEmpty ? [] : ((try? await HomebrewCaskCatalog.load()) ?? [])
 
-        return await withTaskGroup(of: (String, ApplicationUpdateResult?).self) { group in
+        typealias Candidate = (application: InstalledApplication, source: ApplicationUpdateSource, cask: HomebrewCaskRelease?)
+        let candidates: [Candidate] = applications.flatMap { application in
+            let cask = HomebrewCaskCatalog.match(for: application, in: casks)
+            var applicationCandidates: [Candidate] = []
+            if application.hasAppStoreReceipt {
+                applicationCandidates.append((application, .appStore, nil))
+            }
+            if application.sparkleFeedURL != nil {
+                applicationCandidates.append((application, .sparkle, nil))
+            }
+            if let cask {
+                applicationCandidates.append((application, .homebrew, cask))
+            }
+            return applicationCandidates
+        }
+
+        let sourceResults = await withTaskGroup(of: (String, ApplicationUpdateResult?).self) { group in
             let maximumConcurrentChecks = 6
-            let candidates = applicationsToCheck.compactMap { application -> (InstalledApplication, HomebrewCaskRelease?)? in
-                let cask = HomebrewCaskCatalog.match(for: application, in: casks)
-                guard application.hasAppStoreReceipt || application.sparkleFeedURL != nil || cask != nil else { return nil }
-                return (application, cask)
-            }
-
-            var results: [String: ApplicationUpdateResult] = [:]
+            var results: [String: [ApplicationUpdateResult]] = [:]
             var nextCandidateIndex = min(maximumConcurrentChecks, candidates.count)
             for candidate in candidates.prefix(maximumConcurrentChecks) {
                 group.addTask {
-                    (candidate.0.id, await self.check(candidate.0, cask: candidate.1))
+                    (
+                        candidate.application.id,
+                        await self.check(candidate.application, source: candidate.source, cask: candidate.cask)
+                    )
                 }
             }
 
             while let (path, result) = await group.next() {
                 if let result {
-                    results[path] = result
+                    results[path, default: []].append(result)
                 }
                 if nextCandidateIndex < candidates.count {
                     let candidate = candidates[nextCandidateIndex]
                     group.addTask {
-                        (candidate.0.id, await self.check(candidate.0, cask: candidate.1))
+                        (
+                            candidate.application.id,
+                            await self.check(candidate.application, source: candidate.source, cask: candidate.cask)
+                        )
                     }
                     nextCandidateIndex += 1
                 }
             }
             return results
         }
+
+        return sourceResults.mapValues { $0.sorted { $0.source.title < $1.source.title } }
     }
 
-    private func check(_ application: InstalledApplication, cask: HomebrewCaskRelease?) async -> ApplicationUpdateResult? {
-        if application.hasAppStoreReceipt {
-            if let result = await checkAppStore(application) {
-                return result
-            }
-        }
-
-        var sparkleFailure: ApplicationUpdateResult?
-        if let feedURL = application.sparkleFeedURL {
-            if let result = await checkSparkle(application, feedURL: feedURL) {
-                if result.status != .failed { return result }
-                sparkleFailure = result
-            }
-        }
-
-        if let cask {
+    private func check(
+        _ application: InstalledApplication,
+        source: ApplicationUpdateSource,
+        cask: HomebrewCaskRelease?
+    ) async -> ApplicationUpdateResult? {
+        switch source {
+        case .macPorts:
+            return nil
+        case .homebrew:
+            guard let cask else { return nil }
             return checkHomebrew(application, cask: cask)
+        case .sparkle:
+            guard let feedURL = application.sparkleFeedURL else { return nil }
+            return await checkSparkle(application, feedURL: feedURL)
+        case .appStore:
+            guard application.hasAppStoreReceipt else { return nil }
+            return await checkAppStore(application)
         }
-        return sparkleFailure
     }
 
     private func checkSparkle(_ application: InstalledApplication, feedURL: URL) async -> ApplicationUpdateResult? {

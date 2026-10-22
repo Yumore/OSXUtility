@@ -197,12 +197,4 @@ enum NavigationItem: String, CaseIterable, Identifiable {
         }
     }
 
-    var requiresMacPorts: Bool {
-        switch self {
-        case .search, .installed, .updates:
-            true
-        case .applications, .appUpdates, .appUninstaller, .osxClam, .osxClear, .osxHosts, .osxStats, .smartAutomation, .largeFiles, .launchItems:
-            false
-        }
-    }
 }

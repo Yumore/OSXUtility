@@ -33,8 +33,8 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 - **Visual Badges** sidebar and list badges show the number of available updates
 
 ### Application Updates
-- **Update Sources** manually check MacPorts, Sparkle appcasts, installed Homebrew Casks, and App Store receipts for newer application versions
-- **Source Filters** view applications by update provider and compare installed and latest versions
+- **Update Sources** manually check MacPorts, Sparkle appcasts, the Homebrew Cask catalog, and App Store receipts for newer application versions
+- **Mixed-source update checks** compare every available provider for each application and display each source version in the app details
 - **Provider Actions** update MacPorts ports and installed Homebrew Casks, or open the App Store update page
 - **Store Region** choose an App Store country in Preferences
 - Sparkle updates open the vendor's HTTPS update page for manual download and installation; OSXUtility does not replace arbitrary application bundles
@@ -93,7 +93,7 @@ BeagleX tools are available from the left sidebar. Automation, Large Files, and 
 
 3. Press **⌘R** to build and run.
 
-If MacPorts is not installed, MacPorts pages display an overlay with a link to the official download page. Applications, Automation, Large Files, Launch Items, OSXClam, OSXStats, OSXHosts, and OSXClear remain available independently.
+Applications remain searchable across the installed app list, and update checks query all detected sources together. If MacPorts or Homebrew is missing when an install or update action needs it, OSXUtility offers the relevant download page at that action; browsing pages does not block on a package manager.
 
 ## Architecture
 

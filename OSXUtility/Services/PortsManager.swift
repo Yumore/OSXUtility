@@ -12,7 +12,7 @@ class PortsManager: ObservableObject {
     @Published var outdatedPorts: [Port] = []
     @Published var installedApplications: [InstalledApplication] = []
     @Published var isRefreshingApplications = false
-    @Published private(set) var applicationUpdateResults: [String: ApplicationUpdateResult] = [:]
+    @Published private(set) var applicationUpdateResults: [String: [ApplicationUpdateResult]] = [:]
     @Published private(set) var isCheckingApplicationUpdates = false
     @Published private(set) var applicationUpdatesCheckedAt: Date?
     @Published var state: PortOperationState = .idle
@@ -40,6 +40,8 @@ class PortsManager: ObservableObject {
     private static let maxConsoleLength = 50_000
     private static let cacheCleanupSucceededMarker = "MACPORTS_UTILITY_CACHE_CLEANUP_SUCCEEDED"
     private static let cacheCleanupFailedMarker = "MACPORTS_UTILITY_CACHE_CLEANUP_FAILED"
+    static let missingMacPortsInstallMessage = "MacPorts is required to install MacPorts ports, but it is not installed."
+    static let missingHomebrewInstallMessage = "Homebrew is required to update this Cask, but it is not installed."
     private static let administratorPasswordService = Bundle.main.bundleIdentifier ?? "OSXUtility"
     
     // Cached regex for parsing
@@ -458,13 +460,13 @@ class PortsManager: ObservableObject {
         appendToConsole("Software update check completed; found \(outdatedApplicationsCount) application update(s)")
     }
 
-    func applicationUpdate(for application: InstalledApplication) -> ApplicationUpdateResult? {
+    func applicationUpdates(for application: InstalledApplication) -> [ApplicationUpdateResult] {
+        var results = applicationUpdateResults[application.path] ?? []
         if let portName = application.portName {
             if let port = outdatedPorts.first(where: { $0.name == portName }) {
-                return .macPorts(port)
-            }
-            if let port = installedPorts.first(where: { $0.name == portName }) {
-                return ApplicationUpdateResult(
+                results.append(.macPorts(port))
+            } else if let port = installedPorts.first(where: { $0.name == portName }) {
+                results.append(ApplicationUpdateResult(
                     source: .macPorts,
                     status: .current,
                     installedVersion: port.installedVersion ?? port.version,
@@ -472,20 +474,45 @@ class PortsManager: ObservableObject {
                     updateURL: nil,
                     caskToken: nil,
                     message: "MacPorts 未发现更高版本。"
-                )
+                ))
             }
         }
-        return applicationUpdateResults[application.path]
+        return results.sorted { $0.source.title < $1.source.title }
+    }
+
+    func applicationUpdate(for application: InstalledApplication) -> ApplicationUpdateResult? {
+        let results = applicationUpdates(for: application)
+        let available = results.filter { result in
+            guard result.isAvailable else { return false }
+            switch result.source {
+            case .macPorts:
+                return application.portName != nil
+            case .homebrew:
+                guard let token = result.caskToken else { return false }
+                return HomebrewCaskCatalog.isInstalled(token)
+            case .sparkle:
+                return result.updateURL != nil
+            case .appStore:
+                return true
+            }
+        }
+        if !available.isEmpty {
+            return available.max { lhs, rhs in
+                guard let leftVersion = lhs.latestVersion, let rightVersion = rhs.latestVersion else {
+                    return lhs.latestVersion == nil && rhs.latestVersion != nil
+                }
+                let comparison = leftVersion.compare(rightVersion, options: .numeric)
+                return comparison == .orderedAscending
+                    || (comparison == .orderedSame && lhs.source.title > rhs.source.title)
+            }
+        }
+        return results.first
     }
 
     var outdatedApplicationsCount: Int {
-        let outdatedPortNames = Set(outdatedPorts.map(\.name))
-        let macPortsAppCount = installedApplications.filter { application in
-            guard let portName = application.portName else { return false }
-            return outdatedPortNames.contains(portName)
+        installedApplications.filter { application in
+            applicationUpdates(for: application).contains(where: \.isAvailable)
         }.count
-        let externalCount = applicationUpdateResults.values.filter(\.isAvailable).count
-        return macPortsAppCount + externalCount
     }
 
     func updateHomebrewCask(_ token: String) async {
@@ -493,10 +520,13 @@ class PortsManager: ObservableObject {
             lastError = "Another operation is in progress. Please wait."
             return
         }
-        guard HomebrewCaskCatalog.isValidToken(token), HomebrewCaskCatalog.isInstalled(token),
-              let brewCommand = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]
-                .first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+        guard HomebrewCaskCatalog.isValidToken(token), HomebrewCaskCatalog.isInstalled(token) else {
             lastError = "Could not verify an installed Homebrew Cask for this application."
+            return
+        }
+        guard let brewCommand = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]
+            .first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+            lastError = Self.missingHomebrewInstallMessage
             return
         }
 
@@ -634,6 +664,12 @@ class PortsManager: ObservableObject {
         guard !state.isLoading else {
             lastError = "Another operation is in progress. Please wait."
             Self.logger.warning("installPorts blocked: another operation is in progress")
+            return
+        }
+        guard isMacPortsInstalled else {
+            state = .error(message: Self.missingMacPortsInstallMessage)
+            lastError = Self.missingMacPortsInstallMessage
+            appendToConsole(Self.missingMacPortsInstallMessage)
             return
         }
         

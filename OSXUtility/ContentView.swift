@@ -65,18 +65,6 @@ struct ContentView: View {
         .tint(Color.brandPrimary)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                if !portsManager.isMacPortsInstalled {
-                    Button {
-                        if let url = URL(string: "https://www.macports.org/install.php") {
-                            NSWorkspace.shared.open(url)
-                        }
-                    } label: {
-                        Label("Install MacPorts", systemImage: "arrow.down.circle")
-                    }
-                    .tint(.orange)
-                    .accessibilityLabel("Download and install MacPorts")
-                }
-                
                 Button {
                     Task {
                         await portsManager.syncPortTree()
@@ -89,15 +77,31 @@ struct ContentView: View {
                 .accessibilityHint("Updates the MacPorts port list")
             }
         }
-        .overlay {
-            if !portsManager.isMacPortsInstalled && selectedNavItem.requiresMacPorts {
-                MacPortsNotInstalledView()
+        .alert(
+            portsManager.lastError == PortsManager.missingMacPortsInstallMessage
+                || portsManager.lastError == PortsManager.missingHomebrewInstallMessage
+                ? "Package Manager Required"
+                : "Error",
+            isPresented: Binding(
+                get: { portsManager.lastError != nil },
+                set: { if !$0 { portsManager.lastError = nil } }
+            )
+        ) {
+            if portsManager.lastError == PortsManager.missingMacPortsInstallMessage {
+                Button("Download MacPorts") {
+                    if let url = URL(string: "https://www.macports.org/install.php") {
+                        NSWorkspace.shared.open(url)
+                    }
+                    portsManager.lastError = nil
+                }
+            } else if portsManager.lastError == PortsManager.missingHomebrewInstallMessage {
+                Button("Install Homebrew") {
+                    if let url = URL(string: "https://brew.sh/") {
+                        NSWorkspace.shared.open(url)
+                    }
+                    portsManager.lastError = nil
+                }
             }
-        }
-        .alert("Error", isPresented: Binding(
-            get: { portsManager.lastError != nil },
-            set: { if !$0 { portsManager.lastError = nil } }
-        )) {
             Button("OK", role: .cancel) {
                 portsManager.lastError = nil
             }
@@ -362,52 +366,6 @@ struct ConsoleView: View {
                 }
             }
         }
-    }
-}
-
-// MARK: - MacPorts Not Installed View
-
-struct MacPortsNotInstalledView: View {
-    var body: some View {
-        VStack(spacing: 24) {
-            ZStack {
-                Circle()
-                    .fill(LinearGradient.brandGradient)
-                    .frame(width: 88, height: 88)
-                
-                Image(systemName: "shippingbox.fill")
-                    .font(.system(size: 40))
-                    .foregroundStyle(Color.textOnPrimary)
-            }
-            .shadow(color: Color.brandPrimary.opacity(0.3), radius: 12, y: 4)
-            
-            Text("MacPorts Not Installed")
-                .font(.title)
-                .fontWeight(.bold)
-                .foregroundStyle(Color.textPrimary)
-            
-            Text("MacPorts is required to use this app.\nClick below to download and install it.")
-                .font(.body)
-                .foregroundStyle(Color.textSecondary)
-                .multilineTextAlignment(.center)
-            
-            Button {
-                if let url = URL(string: "https://www.macports.org/install.php") {
-                    NSWorkspace.shared.open(url)
-                }
-            } label: {
-                Label("Download MacPorts", systemImage: "arrow.down.circle.fill")
-                    .font(.headline)
-            }
-            .buttonStyle(.themePrimary)
-        }
-        .padding(48)
-        .background(Color.surfaceElevated, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .stroke(Color.surfaceTertiary.opacity(0.45), lineWidth: 0.7)
-        )
-        .shadow(color: Color.black.opacity(0.12), radius: 30, x: 0, y: 10)
     }
 }
 

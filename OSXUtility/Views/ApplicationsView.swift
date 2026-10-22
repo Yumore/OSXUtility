@@ -15,19 +15,11 @@ struct ApplicationsView: View {
     private enum Filter: String, CaseIterable {
         case all
         case updates
-        case macPorts
-        case homebrew
-        case sparkle
-        case appStore
 
         var title: String {
             switch self {
             case .all: return "All"
             case .updates: return "Updates"
-            case .macPorts: return "MacPorts"
-            case .homebrew: return "Homebrew"
-            case .sparkle: return "Sparkle"
-            case .appStore: return "App Store"
             }
         }
     }
@@ -43,11 +35,7 @@ struct ApplicationsView: View {
 
             switch filter {
             case .all: return true
-            case .updates: return update(for: application)?.isAvailable == true
-            case .macPorts: return application.portName != nil
-            case .homebrew: return update(for: application)?.source == .homebrew
-            case .sparkle: return application.sparkleFeedURL != nil || update(for: application)?.source == .sparkle
-            case .appStore: return application.hasAppStoreReceipt || update(for: application)?.source == .appStore
+            case .updates: return portsManager.applicationUpdates(for: application).contains(where: \.isAvailable)
             }
         }
     }
@@ -152,12 +140,11 @@ struct ApplicationsView: View {
                                                 ?? (application.hasAppStoreReceipt ? "App Store receipt found" : "No update source identified"))
                                             .font(.caption)
                                             .foregroundStyle(Color.textSecondary)
-                                        if let result = update(for: application) {
-                                            Text(result.isAvailable
-                                                 ? "\(result.source.title): \(result.installedVersion ?? "?") → \(result.latestVersion ?? "?")"
-                                                 : "\(result.source.title): \(result.message)")
+                                        let sourceResults = portsManager.applicationUpdates(for: application)
+                                        if !sourceResults.isEmpty {
+                                            Text(sourceResults.map(sourceStatusLabel).joined(separator: " · "))
                                                 .font(.caption2)
-                                                .foregroundStyle(result.isAvailable ? Color.brandAccent : Color.textTertiary)
+                                                .foregroundStyle(sourceResults.contains(where: \.isAvailable) ? Color.brandAccent : Color.textTertiary)
                                                 .lineLimit(1)
                                         }
                                     }
@@ -268,18 +255,23 @@ struct ApplicationsView: View {
                             .font(.headline)
                             .foregroundStyle(Color.textPrimary)
 
-                        if let result = update(for: application) {
-                            Label(result.source.title, systemImage: result.source.symbol)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(result.isAvailable ? Color.brandAccent : Color.textSecondary)
-                            if let latestVersion = result.latestVersion {
-                                Text("\(result.installedVersion ?? application.bundleVersion ?? "Unknown") → \(latestVersion)")
-                                    .font(.subheadline)
-                                    .foregroundStyle(result.isAvailable ? Color.brandAccent : Color.textSecondary)
+                        let sourceResults = portsManager.applicationUpdates(for: application)
+                        if !sourceResults.isEmpty {
+                            ForEach(sourceResults, id: \.source) { result in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Label(result.source.title, systemImage: result.source.symbol)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(result.isAvailable ? Color.brandAccent : Color.textSecondary)
+                                    if let latestVersion = result.latestVersion {
+                                        Text("\(result.installedVersion ?? application.bundleVersion ?? "Unknown") → \(latestVersion)")
+                                            .font(.subheadline)
+                                            .foregroundStyle(result.isAvailable ? Color.brandAccent : Color.textSecondary)
+                                    }
+                                    Text(result.message)
+                                        .font(.caption)
+                                        .foregroundStyle(Color.textSecondary)
+                                }
                             }
-                            Text(result.message)
-                                .font(.caption)
-                                .foregroundStyle(Color.textSecondary)
                         } else if portsManager.applicationUpdatesCheckedAt == nil {
                             Text("Check update sources to compare this application with its latest version.")
                                 .font(.subheadline)
@@ -347,6 +339,17 @@ struct ApplicationsView: View {
 
     private func update(for application: InstalledApplication) -> ApplicationUpdateResult? {
         portsManager.applicationUpdate(for: application)
+    }
+
+    private func sourceStatusLabel(for result: ApplicationUpdateResult) -> String {
+        switch result.status {
+        case .available:
+            "\(result.source.title) \(result.latestVersion ?? "update")"
+        case .current:
+            "\(result.source.title) current"
+        case .failed:
+            "\(result.source.title) unavailable"
+        }
     }
 
     private func updateActionTitle(for result: ApplicationUpdateResult) -> String {
