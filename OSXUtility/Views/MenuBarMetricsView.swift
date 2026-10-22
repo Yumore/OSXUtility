@@ -13,24 +13,26 @@ struct MenuBarMetricsLabel: View {
             if visibleMetrics.isEmpty {
                 Image(systemName: "chart.bar.xaxis")
             } else {
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(pressureColor)
-                        .frame(width: 6, height: 6)
-
+                HStack(spacing: 0) {
                     ForEach(visibleMetrics) { metric in
                         if metric != visibleMetrics.first {
                             Rectangle()
-                                .fill(.secondary.opacity(0.65))
-                                .frame(width: 1, height: 25)
+                                .fill(Color.white.opacity(0.18))
+                                .frame(width: 1, height: 18)
                         }
                         metricLabel(metric)
+                            .padding(.horizontal, 8)
                     }
                 }
+                .padding(.vertical, 5)
+                .background(Color(hex: 0x25324F), in: RoundedRectangle(cornerRadius: 6))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 6)
+                        .strokeBorder(Color.black.opacity(0.55), lineWidth: 1)
+                }
+                .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
             }
         }
-        .font(.system(size: 10, weight: .medium, design: .monospaced))
-        .foregroundStyle(.primary)
         .fixedSize()
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilitySummary)
@@ -39,30 +41,49 @@ struct MenuBarMetricsLabel: View {
     @ViewBuilder
     private func metricLabel(_ metric: MenuBarMetric) -> some View {
         if metric == .network {
-            VStack(spacing: 0) {
-                abbreviationLabel(for: metric)
-                HStack(spacing: 3) {
-                    Text("↑\(monitor.snapshot.networkUploadText)")
-                    Text("↓\(monitor.snapshot.networkDownloadText)")
-                }
-                .lineLimit(1)
+            HStack(spacing: 8) {
+                networkRate(compactRate(monitor.snapshot.networkUploadBytesPerSecond), color: Color(hex: 0xFF4F55))
+                networkRate(compactRate(monitor.snapshot.networkDownloadBytesPerSecond), color: Color(hex: 0x55A8FF))
             }
         } else {
-            VStack(spacing: 0) {
-                abbreviationLabel(for: metric)
-                Text(monitor.snapshot.value(for: metric)).lineLimit(1)
+            HStack(spacing: 5) {
+                Text(metric.abbreviation)
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Color(hex: 0xAAB6D0))
+                Text(monitor.snapshot.value(for: metric))
+                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(metric == .memory ? memoryUsageColor : Color.white)
+                    .lineLimit(1)
             }
         }
     }
 
-    private func abbreviationLabel(for metric: MenuBarMetric) -> some View {
-        Text(metric.abbreviation)
-            .font(.system(size: 8, weight: .medium, design: .monospaced))
+    private func networkRate(_ value: String, color: Color) -> some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(color)
+                .frame(width: 7, height: 7)
+            Text(value)
+                .font(.system(size: 14, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(Color.white)
+                .lineLimit(1)
+        }
+    }
+
+    private func compactRate(_ bytesPerSecond: Double?) -> String {
+        guard let bytesPerSecond else { return "--" }
+        let kilobytesPerSecond = max(0, bytesPerSecond) / 1_024
+        if kilobytesPerSecond >= 1_024 {
+            return String(format: "%.1fM", kilobytesPerSecond / 1_024)
+        }
+        return "\(Int(kilobytesPerSecond.rounded()))K"
     }
 
     private func displayValue(for metric: MenuBarMetric) -> String {
         if metric == .network {
-            return "↑\(monitor.snapshot.networkUploadText) ↓\(monitor.snapshot.networkDownloadText)"
+            return "Upload \(monitor.snapshot.networkUploadText), download \(monitor.snapshot.networkDownloadText)"
         }
         return monitor.snapshot.value(for: metric)
     }
@@ -73,18 +94,10 @@ struct MenuBarMetricsLabel: View {
         return "System status: \(values.joined(separator: ", "))"
     }
 
-    private var pressureColor: Color {
-        if let pressure = monitor.snapshot.memoryPressure {
-            switch pressure {
-            case .normal: return Color(hex: 0x00C805)
-            case .warning: return Color(hex: 0xFFB02E)
-            case .critical: return Color(hex: 0xFF453A)
-            }
-        }
-
-        guard let usage = monitor.snapshot.memoryUsage else { return Color.secondary }
-        if usage >= 85 { return Color(hex: 0xFF453A) }
+    private var memoryUsageColor: Color {
+        let usage = monitor.snapshot.memoryUsage ?? 0
+        if usage >= 85 { return Color(hex: 0xFF4F55) }
         if usage >= 70 { return Color(hex: 0xFFB02E) }
-        return Color(hex: 0x00C805)
+        return Color.white
     }
 }

@@ -27,7 +27,7 @@ enum MenuBarMetric: String, CaseIterable, Identifiable, Hashable, Sendable {
         switch self {
         case .cpu: "CPU"
         case .gpu: "GPU"
-        case .memory: "MEM"
+        case .memory: "RAM"
         case .storage: "SSD"
         case .sensor: "SEN"
         case .fan: "RPM"
