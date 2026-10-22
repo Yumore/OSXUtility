@@ -146,12 +146,6 @@ struct SidebarView: View {
                 }
             }
 
-            Section("Settings") {
-                SettingsLink {
-                    Label("Settings", systemImage: "gearshape")
-                }
-            }
-            
             if portsManager.isMacPortsInstalled {
                 Section("Info") {
                     Label {
