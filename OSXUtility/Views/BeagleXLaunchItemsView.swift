@@ -87,7 +87,7 @@ struct BeagleXLaunchItemsView: View {
                     Divider()
                 }
             }
-            Text("Third-party Login Items registered through System Settings are managed by macOS. The OSXUtility login item appears above and can also be changed in BeagleX Settings.")
+            Text("Third-party Login Items registered through System Settings are managed by macOS. The OSXUtility login item appears above and can also be changed in Preferences.")
                 .font(.caption).foregroundStyle(Color.textTertiary).padding(14)
         }
         .background(Color.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))

@@ -5,6 +5,12 @@ struct ApplicationsView: View {
     @State private var searchText = ""
     @State private var selectedPath: String?
     @State private var filter: Filter = .all
+    @State private var selectedSection: Section = .installed
+
+    private enum Section: String, CaseIterable {
+        case installed = "Installed Apps"
+        case uninstaller = "App Uninstaller"
+    }
 
     private enum Filter: String, CaseIterable {
         case all = "All"
@@ -37,6 +43,32 @@ struct ApplicationsView: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            Picker("Applications", selection: $selectedSection) {
+                ForEach(Section.allCases, id: \.self) { section in
+                    Text(section.rawValue).tag(section)
+                }
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 420)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 14)
+
+            Group {
+                switch selectedSection {
+                case .installed:
+                    applicationBrowser
+                case .uninstaller:
+                    BeagleXUninstallerView()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(Color.surfacePrimary)
+        .navigationTitle("Applications")
+    }
+
+    private var applicationBrowser: some View {
         GeometryReader { geometry in
             HSplitView {
                 VStack(spacing: 0) {
@@ -139,7 +171,6 @@ struct ApplicationsView: View {
                     .frame(minWidth: 300, maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .navigationTitle("Applications")
         .task {
             if portsManager.installedApplications.isEmpty {
                 await portsManager.refreshApplications()

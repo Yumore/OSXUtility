@@ -67,19 +67,14 @@ struct BeagleXSecurityView: View {
             VStack(alignment: .leading, spacing: 7) {
                 Text("Scheduled Scans").font(.headline).foregroundStyle(Color.textPrimary)
                 Text(scheduler.statusMessage).font(.subheadline).foregroundStyle(Color.textSecondary)
+                Text("Schedule: \(scheduler.schedule.rawValue)")
+                    .font(.caption).foregroundStyle(Color.textTertiary)
                 if let date = scheduler.lastScanDate {
                     Text("Last scan: \(date.formatted(date: .abbreviated, time: .shortened))")
                         .font(.caption).foregroundStyle(Color.textTertiary)
                 }
             }
             Spacer()
-            Picker("Frequency", selection: $scheduler.schedule) {
-                ForEach(BeagleXSecurityScheduler.Schedule.allCases) { schedule in
-                    Text(schedule.rawValue).tag(schedule)
-                }
-            }
-            .frame(width: 150)
-            .help("Scheduled scans run while OSXUtility is open.")
         }
         .padding(18)
         .background(Color.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))

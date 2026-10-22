@@ -1,3 +1,4 @@
+import ServiceManagement
 import SwiftUI
 
 struct MonitoringPreferencesView: View {
@@ -25,6 +26,9 @@ struct MonitoringPreferencesView: View {
 
     @ObservedObject var settings: MenuBarMonitoringSettings
     @ObservedObject var portsManager: PortsManager
+    @ObservedObject var automationManager: BeagleXAutomationManager
+    @ObservedObject var desktopOverlayManager: BeagleXDesktopOverlayManager
+    @ObservedObject var securityScheduler: BeagleXSecurityScheduler
     var onMonitoringEnabledChanged: (Bool) -> Void = { _ in }
     @AppStorage("appearanceMode") private var appearanceMode: AppearanceMode = .system
     @State private var administratorPassword = ""
@@ -37,6 +41,8 @@ struct MonitoringPreferencesView: View {
     @State private var isApplyingMacPortsSource = false
     @State private var macPortsSourceStatus: String?
     @State private var macPortsSourceStatusIsError = false
+    @State private var startsAtLogin = false
+    @State private var loginItemMessage: String?
 
     var body: some View {
         Form {
@@ -165,6 +171,38 @@ struct MonitoringPreferencesView: View {
                 }
             }
 
+            Section("BeagleX 工具") {
+                Toggle("内存压力达到严重级别时自动清理", isOn: $automationManager.autoPurgeEnabled)
+                Text("自动清理默认关闭；启用后需要管理员授权，并有五分钟冷却时间。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Toggle("桌面显示 CPU、内存和网络", isOn: $desktopOverlayManager.isEnabled)
+                Text("桌面浮窗会在不同 Space 中保持可见，不会接收键盘焦点。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Picker("计划安全扫描", selection: $securityScheduler.schedule) {
+                    ForEach(BeagleXSecurityScheduler.Schedule.allCases) { schedule in
+                        Text(schedule.rawValue).tag(schedule)
+                    }
+                }
+                Text("计划扫描会在 OSXUtility 运行期间执行。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Toggle("登录时启动 OSXUtility", isOn: $startsAtLogin)
+                    .onChange(of: startsAtLogin) { _, enabled in updateLoginItem(enabled: enabled) }
+                Text(loginItemStatus)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if let loginItemMessage {
+                    Text(loginItemMessage)
+                        .font(.caption)
+                        .foregroundStyle(Color.red)
+                }
+            }
+
             Text("GPU、温度和风扇读数取决于显卡驱动公开的传感器数据；硬件未提供时会显示 --。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -176,6 +214,31 @@ struct MonitoringPreferencesView: View {
         .onAppear {
             currentMacPortsSource = portsManager.reloadMacPortsSource()
             loadMacPortsSourceSelection()
+            startsAtLogin = SMAppService.mainApp.status == .enabled
+        }
+    }
+
+    private var loginItemStatus: String {
+        switch SMAppService.mainApp.status {
+        case .enabled: "OSXUtility 已注册为登录项。"
+        case .requiresApproval: "请在系统设置 → 通用 → 登录项中批准 OSXUtility。"
+        case .notRegistered: "OSXUtility 当前不会在登录时启动。"
+        case .notFound: "在当前 App 包中找不到登录项服务。"
+        @unknown default: "macOS 登录项状态不可用。"
+        }
+    }
+
+    private func updateLoginItem(enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            loginItemMessage = nil
+        } catch {
+            startsAtLogin = SMAppService.mainApp.status == .enabled
+            loginItemMessage = error.localizedDescription
         }
     }
 

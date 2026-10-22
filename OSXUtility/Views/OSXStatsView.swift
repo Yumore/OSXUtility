@@ -3,12 +3,45 @@ import SwiftUI
 struct OSXStatsView: View {
     @EnvironmentObject private var portsManager: PortsManager
     @EnvironmentObject private var metricsMonitor: SystemMetricsMonitor
+    @EnvironmentObject private var automationManager: BeagleXAutomationManager
     @StateObject private var statsManager = OSXStatsManager()
     @State private var monitorSession = UUID()
+    @State private var selectedSection: Section = .statistics
+
+    private enum Section: String, CaseIterable {
+        case statistics = "System Stats"
+        case memoryMonitor = "Memory Monitor"
+    }
 
     private var snapshot: SystemMetricsSnapshot { metricsMonitor.snapshot }
 
     var body: some View {
+        VStack(spacing: 0) {
+            Picker("Statistics", selection: $selectedSection) {
+                ForEach(Section.allCases, id: \.self) { section in
+                    Text(section.rawValue).tag(section)
+                }
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 360)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 14)
+
+            Group {
+                switch selectedSection {
+                case .statistics:
+                    statisticsDashboard
+                case .memoryMonitor:
+                    BeagleXMemoryMonitorView(automationManager: automationManager)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(Color.surfacePrimary)
+        .navigationTitle("OSXStats")
+    }
+
+    private var statisticsDashboard: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
@@ -27,7 +60,6 @@ struct OSXStatsView: View {
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .background(Color.surfacePrimary)
-        .navigationTitle("OSXStats")
         .onAppear {
             metricsMonitor.beginDetailedStatsSession(monitorSession)
         }

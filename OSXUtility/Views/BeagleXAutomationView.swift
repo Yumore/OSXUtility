@@ -41,11 +41,6 @@ struct BeagleXAutomationView: View {
             thresholdSlider("Warning hold time", value: $automationManager.warningHoldSeconds, range: 5...300, unit: " sec")
             thresholdSlider("Critical hold time", value: $automationManager.criticalHoldSeconds, range: 5...180, unit: " sec")
             thresholdSlider("Emergency hold time", value: $automationManager.emergencyHoldSeconds, range: 5...60, unit: " sec")
-            Divider()
-            Toggle("Automatically purge memory at Critical or Emergency", isOn: $automationManager.autoPurgeEnabled)
-                .font(.subheadline)
-            Text("Automatic purge is disabled by default. If enabled, the system administrator authorization dialog may appear and the action is limited by a five minute cooldown.")
-                .font(.caption).foregroundStyle(Color.textTertiary)
         }
         .padding(18)
         .background(Color.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))

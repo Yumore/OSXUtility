@@ -126,7 +126,13 @@ struct MacPortsUtilityApp: App {
         }
 
         Settings {
-            MonitoringPreferencesView(settings: menuBarSettings, portsManager: portsManager) { enabled in
+            MonitoringPreferencesView(
+                settings: menuBarSettings,
+                portsManager: portsManager,
+                automationManager: beagleXAutomationManager,
+                desktopOverlayManager: beagleXDesktopOverlayManager,
+                securityScheduler: beagleXSecurityScheduler
+            ) { enabled in
                 isMenuBarExtraInserted = enabled
             }
         }

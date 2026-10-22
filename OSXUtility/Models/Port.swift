@@ -149,10 +149,12 @@ enum NavigationItem: String, CaseIterable, Identifiable {
     case applications = "Applications"
     case updates = "Updates"
     case osxClam = "OSXClam"
-    case beagleX = "BeagleX"
     case osxClear = "OSXClear"
     case osxHosts = "OSXHosts"
     case osxStats = "OSXStats"
+    case smartAutomation = "Smart Automation"
+    case largeFiles = "Large Files"
+    case launchItems = "Launch Items"
     
     var id: String { rawValue }
     
@@ -163,10 +165,21 @@ enum NavigationItem: String, CaseIterable, Identifiable {
         case .applications: return "app.badge"
         case .updates: return "arrow.triangle.2.circlepath"
         case .osxClam: return "shield.lefthalf.filled"
-        case .beagleX: return "pawprint.fill"
         case .osxClear: return "sparkles"
         case .osxHosts: return "network"
         case .osxStats: return "chart.xyaxis.line"
+        case .smartAutomation: return "waveform.path.ecg"
+        case .largeFiles: return "externaldrive"
+        case .launchItems: return "power"
+        }
+    }
+
+    var requiresMacPorts: Bool {
+        switch self {
+        case .search, .installed, .updates:
+            true
+        case .applications, .osxClam, .osxClear, .osxHosts, .osxStats, .smartAutomation, .largeFiles, .launchItems:
+            false
         }
     }
 }

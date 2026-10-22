@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct OSXClamView: View {
-    @StateObject private var securityManager = BeaglexManager()
+    @ObservedObject var securityScheduler: BeagleXSecurityScheduler
     @StateObject private var clamAVManager = ClamAVManager()
     @State private var selectedSection: OSXClamSection = .security
 
@@ -20,11 +20,7 @@ struct OSXClamView: View {
             Group {
                 switch selectedSection {
                 case .security:
-                    BeaglexView(
-                        beaglexManager: securityManager,
-                        clamAVManager: clamAVManager,
-                        onOpenClamAV: { selectedSection = .clamAV }
-                    )
+                    BeagleXSecurityView(scheduler: securityScheduler)
                 case .clamAV:
                     ClamAVView(clamAVManager: clamAVManager)
                 }

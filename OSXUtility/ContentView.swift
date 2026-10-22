@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject var portsManager: PortsManager
+    @EnvironmentObject private var beagleXAutomationManager: BeagleXAutomationManager
     @EnvironmentObject private var beagleXSecurityScheduler: BeagleXSecurityScheduler
     @State private var selectedNavItem: NavigationItem = .search
     @State private var showingConsole = true
@@ -24,15 +25,22 @@ struct ContentView: View {
                     case .updates:
                         UpdatesView()
                     case .osxClam:
-                        OSXClamView()
-                    case .beagleX:
-                        BeagleXHubView(securityScheduler: beagleXSecurityScheduler)
+                        OSXClamView(securityScheduler: beagleXSecurityScheduler)
                     case .osxClear:
                         OSXClearView()
                     case .osxHosts:
                         OSXHostsView()
                     case .osxStats:
                         OSXStatsView()
+                    case .smartAutomation:
+                        BeagleXAutomationView(automationManager: beagleXAutomationManager)
+                            .navigationTitle("Smart Automation")
+                    case .largeFiles:
+                        BeagleXLargeFilesView()
+                            .navigationTitle("Large Files")
+                    case .launchItems:
+                        BeagleXLaunchItemsView()
+                            .navigationTitle("Launch Items")
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -77,11 +85,7 @@ struct ContentView: View {
             }
         }
         .overlay {
-            if !portsManager.isMacPortsInstalled
-                && selectedNavItem != .osxHosts
-                && selectedNavItem != .osxClam
-                && selectedNavItem != .beagleX
-                && selectedNavItem != .osxStats {
+            if !portsManager.isMacPortsInstalled && selectedNavItem.requiresMacPorts {
                 MacPortsNotInstalledView()
             }
         }
@@ -139,6 +143,12 @@ struct SidebarView: View {
                                 .foregroundStyle(item == .updates && !portsManager.outdatedPorts.isEmpty ? Color.brandAccent : Color.brandPrimary)
                         }
                     }
+                }
+            }
+
+            Section("Settings") {
+                SettingsLink {
+                    Label("Settings", systemImage: "gearshape")
                 }
             }
             

@@ -3,8 +3,40 @@ import SwiftUI
 struct OSXClearView: View {
     @EnvironmentObject private var portsManager: PortsManager
     @StateObject private var moleManager = MoleManager()
+    @State private var selectedTool: CleanupTool = .mole
+
+    private enum CleanupTool: String, CaseIterable {
+        case mole = "Mole Cleanup"
+        case cacheCleaner = "Cache Cleaner"
+    }
 
     var body: some View {
+        VStack(spacing: 0) {
+            Picker("Cleanup tool", selection: $selectedTool) {
+                ForEach(CleanupTool.allCases, id: \.self) { tool in
+                    Text(tool.rawValue).tag(tool)
+                }
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 360)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 14)
+
+            Group {
+                switch selectedTool {
+                case .mole:
+                    moleCleanup
+                case .cacheCleaner:
+                    BeagleXCacheCleanerView()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(Color.surfacePrimary)
+        .navigationTitle("OSXClear")
+    }
+
+    private var moleCleanup: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
@@ -29,7 +61,6 @@ struct OSXClearView: View {
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .background(Color.surfacePrimary)
-        .navigationTitle("OSXClear")
         .task {
             await moleManager.installAndClean()
         }
