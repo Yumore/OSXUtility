@@ -1,3 +1,4 @@
+import Charts
 import SwiftUI
 
 struct OSXStatsView: View {
@@ -7,13 +8,37 @@ struct OSXStatsView: View {
     @StateObject private var statsManager = OSXStatsManager()
     @State private var monitorSession = UUID()
     @State private var selectedSection: Section = .statistics
+    @State private var selectedProcessSort: ProcessSort = .memory
+    @State private var cpuHistory: [CPUHistoryPoint] = []
 
     private enum Section: String, CaseIterable {
         case statistics = "System Stats"
         case memoryMonitor = "Memory Monitor"
     }
 
+    private enum ProcessSort: String, CaseIterable, Identifiable {
+        case memory = "Memory"
+        case cpu = "CPU"
+
+        var id: Self { self }
+    }
+
+    private struct CPUHistoryPoint: Identifiable {
+        let id = UUID()
+        let date: Date
+        let usagePercent: Double
+    }
+
     private var snapshot: SystemMetricsSnapshot { metricsMonitor.snapshot }
+
+    private var visibleProcesses: [OSXStatsProcess] {
+        switch selectedProcessSort {
+        case .memory:
+            Array(statsManager.processes.sorted { $0.memoryBytes > $1.memoryBytes }.prefix(10))
+        case .cpu:
+            Array(statsManager.processes.sorted { $0.cpuPercent > $1.cpuPercent }.prefix(10))
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -46,7 +71,12 @@ struct OSXStatsView: View {
             VStack(alignment: .leading, spacing: 20) {
                 header
                 memoryOverview
+                cpuDetails
                 systemMetricsGrid
+                cpuHistoryChart
+                diskCapacity
+                batteryOverview
+                systemInformation
                 memoryBreakdown
                 processList
 
@@ -65,6 +95,14 @@ struct OSXStatsView: View {
         }
         .onDisappear {
             metricsMonitor.endDetailedStatsSession(monitorSession)
+            cpuHistory.removeAll()
+        }
+        .onChange(of: snapshot.sampledAt) { _, date in
+            guard let usage = snapshot.cpuUsage else { return }
+            cpuHistory.append(CPUHistoryPoint(date: date, usagePercent: usage))
+            if cpuHistory.count > 60 {
+                cpuHistory.removeFirst(cpuHistory.count - 60)
+            }
         }
         .task {
             while !Task.isCancelled {
@@ -180,6 +218,173 @@ struct OSXStatsView: View {
         .background(Color.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
     }
 
+    private var cpuDetails: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Label("CPU Details", systemImage: "cpu")
+                    .font(.headline)
+                    .foregroundStyle(Color.textPrimary)
+                Spacer()
+                if let details = snapshot.cpuDetails {
+                    Text("\(details.logicalCoreCount) logical cores · \(details.thermalCondition.title)")
+                        .font(.caption)
+                        .foregroundStyle(Color.textSecondary)
+                }
+            }
+
+            if let details = snapshot.cpuDetails {
+                HStack(spacing: 16) {
+                    detailValue("User", value: "\(Int(details.userUsagePercent.rounded()))%")
+                    detailValue("System", value: "\(Int(details.systemUsagePercent.rounded()))%")
+                    detailValue("Load average", value: details.loadAverage.map { String(format: "%.2f", $0) }.joined(separator: " / "))
+                }
+
+                Text(details.processorName)
+                    .font(.caption)
+                    .foregroundStyle(Color.textTertiary)
+
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 12)], spacing: 10) {
+                    ForEach(Array(details.perCoreUsagePercent.enumerated()), id: \.offset) { index, usage in
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack {
+                                Text("Core \(index + 1)")
+                                    .font(.caption)
+                                    .foregroundStyle(Color.textSecondary)
+                                Spacer()
+                                Text("\(Int(usage.rounded()))%")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(Color.textPrimary)
+                            }
+                            ProgressView(value: usage, total: 100)
+                                .tint(usage >= 80 ? Color.statusWarning : Color.brandPrimary)
+                        }
+                    }
+                }
+            } else {
+                ProgressView("Collecting per-core CPU statistics…")
+                    .font(.subheadline)
+            }
+        }
+        .padding(18)
+        .background(Color.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private var cpuHistoryChart: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Recent CPU Usage", systemImage: "chart.xyaxis.line")
+                .font(.headline)
+                .foregroundStyle(Color.textPrimary)
+
+            if cpuHistory.count < 2 {
+                Text("CPU history appears as the monitor collects readings.")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.textSecondary)
+                    .frame(maxWidth: .infinity, minHeight: 120, alignment: .leading)
+            } else {
+                Chart(cpuHistory) { point in
+                    AreaMark(
+                        x: .value("Time", point.date),
+                        y: .value("CPU", point.usagePercent)
+                    )
+                    .foregroundStyle(Color.brandPrimary.opacity(0.12))
+
+                    LineMark(
+                        x: .value("Time", point.date),
+                        y: .value("CPU", point.usagePercent)
+                    )
+                    .foregroundStyle(Color.brandPrimary)
+                }
+                .chartYScale(domain: 0...100)
+                .chartYAxisLabel("Usage %")
+                .frame(height: 150)
+            }
+        }
+        .padding(18)
+        .background(Color.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    @ViewBuilder
+    private var diskCapacity: some View {
+        if let total = snapshot.storageTotalBytes,
+           let available = snapshot.storageAvailableBytes {
+            VStack(alignment: .leading, spacing: 14) {
+                Label("Startup Disk", systemImage: "internaldrive")
+                    .font(.headline)
+                    .foregroundStyle(Color.textPrimary)
+
+                ProgressView(value: snapshot.storageUsage ?? 0, total: 100)
+                    .tint(Color.brandPrimary)
+
+                HStack {
+                    detailValue("Used", value: "\(Int((snapshot.storageUsage ?? 0).rounded()))% · \(formatBytes(total - min(total, available)))")
+                    Spacer()
+                    detailValue("Available", value: formatBytes(available))
+                }
+            }
+            .padding(18)
+            .background(Color.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
+        }
+    }
+
+    @ViewBuilder
+    private var batteryOverview: some View {
+        if let battery = snapshot.batteryDetails {
+            VStack(alignment: .leading, spacing: 14) {
+                Label("Battery", systemImage: "battery.100")
+                    .font(.headline)
+                    .foregroundStyle(Color.textPrimary)
+
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("\(Int(battery.currentCapacityPercent.rounded()))%")
+                        .font(.system(size: 32, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.textPrimary)
+                    Text(battery.isCharging ? "Charging" : battery.isPluggedIn ? "Connected to power" : "On battery")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.textSecondary)
+                }
+
+                ProgressView(value: battery.currentCapacityPercent, total: 100)
+                    .tint(battery.currentCapacityPercent <= 20 ? Color.statusWarning : Color.brandPrimary)
+
+                HStack(spacing: 18) {
+                    if let health = battery.healthPercent {
+                        detailValue("Health", value: "\(Int(health.rounded()))%")
+                    }
+                    if let cycles = battery.cycleCount {
+                        detailValue("Cycle count", value: "\(cycles)")
+                    }
+                    if let minutes = battery.estimatedTimeMinutes {
+                        detailValue(battery.isCharging ? "Time to full" : "Time remaining", value: formatDuration(minutes: minutes))
+                    }
+                }
+            }
+            .padding(18)
+            .background(Color.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
+        }
+    }
+
+    private var systemInformation: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("System Information", systemImage: "desktopcomputer")
+                .font(.headline)
+                .foregroundStyle(Color.textPrimary)
+
+            if let information = snapshot.systemInformation {
+                informationRow("Model", value: information.modelIdentifier)
+                informationRow("Processor", value: information.processorName)
+                informationRow("Logical cores", value: "\(information.logicalCoreCount)")
+                informationRow("macOS", value: information.operatingSystemVersion)
+                informationRow("Uptime", value: formatUptime(information.uptimeSeconds))
+            } else {
+                ProgressView("Reading system information…")
+                    .font(.subheadline)
+            }
+        }
+        .padding(18)
+        .background(Color.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
+    }
+
     private var systemMetricsGrid: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 14)], spacing: 14) {
             metricCard("CPU", value: snapshot.value(for: .cpu), icon: "cpu")
@@ -215,10 +420,17 @@ struct OSXStatsView: View {
     private var processList: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("Top Processes by Memory", systemImage: "list.number")
+                Label("Top Processes by \(selectedProcessSort.rawValue)", systemImage: "list.number")
                     .font(.headline)
                     .foregroundStyle(Color.textPrimary)
                 Spacer()
+                Picker("Sort by", selection: $selectedProcessSort) {
+                    ForEach(ProcessSort.allCases) { sort in
+                        Text(sort.rawValue).tag(sort)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 150)
                 if statsManager.isRefreshingProcesses {
                     ProgressView()
                         .controlSize(.small)
@@ -229,13 +441,13 @@ struct OSXStatsView: View {
                 }
             }
 
-            if statsManager.processes.isEmpty {
+            if visibleProcesses.isEmpty {
                 Text("Process statistics are not available yet.")
                     .font(.subheadline)
                     .foregroundStyle(Color.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                ForEach(statsManager.processes) { process in
+                ForEach(visibleProcesses) { process in
                     HStack(spacing: 12) {
                         Text("\(process.pid)")
                             .font(.caption.monospaced())
@@ -256,7 +468,7 @@ struct OSXStatsView: View {
                             .frame(width: 92, alignment: .trailing)
                     }
                     .padding(.vertical, 7)
-                    if process.id != statsManager.processes.last?.id {
+                    if process.id != visibleProcesses.last?.id {
                         Divider()
                     }
                 }
@@ -298,6 +510,33 @@ struct OSXStatsView: View {
         .background(Color.surfacePrimary, in: RoundedRectangle(cornerRadius: 10))
     }
 
+    private func detailValue(_ title: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(Color.textSecondary)
+            Text(value.isEmpty ? "--" : value)
+                .font(.system(.subheadline, design: .monospaced).weight(.semibold))
+                .foregroundStyle(Color.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+    }
+
+    private func informationRow(_ title: String, value: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title)
+                .font(.subheadline)
+                .foregroundStyle(Color.textSecondary)
+            Spacer()
+            Text(value)
+                .font(.subheadline.monospaced())
+                .foregroundStyle(Color.textPrimary)
+                .multilineTextAlignment(.trailing)
+                .textSelection(.enabled)
+        }
+    }
+
     private func formatBytes(_ bytes: UInt64?) -> String {
         guard let bytes else { return "--" }
         return ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .memory)
@@ -306,6 +545,23 @@ struct OSXStatsView: View {
     private func formatRate(_ bytesPerSecond: Double?) -> String {
         guard let bytesPerSecond else { return "--/s" }
         return "\(formatBytes(UInt64(max(0, bytesPerSecond))))/s"
+    }
+
+    private func formatDuration(minutes: Int) -> String {
+        let hours = minutes / 60
+        let remainingMinutes = minutes % 60
+        return hours > 0 ? "\(hours)h \(remainingMinutes)m" : "\(remainingMinutes)m"
+    }
+
+    private func formatUptime(_ seconds: TimeInterval) -> String {
+        let totalMinutes = max(0, Int(seconds / 60))
+        let days = totalMinutes / (24 * 60)
+        let hours = totalMinutes % (24 * 60) / 60
+        let minutes = totalMinutes % 60
+        if days > 0 {
+            return "\(days)d \(hours)h \(minutes)m"
+        }
+        return "\(hours)h \(minutes)m"
     }
 
     private func pressureColor(_ pressure: SystemMetricsSnapshot.MemoryPressure?) -> Color {

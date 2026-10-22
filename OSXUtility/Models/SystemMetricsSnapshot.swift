@@ -1,6 +1,51 @@
 import Foundation
 
 struct SystemMetricsSnapshot: Sendable {
+    var sampledAt = Date()
+
+    enum ThermalCondition: String, Sendable {
+        case nominal
+        case fair
+        case serious
+        case critical
+
+        var title: String {
+            switch self {
+            case .nominal: "Normal"
+            case .fair: "Fair"
+            case .serious: "Serious"
+            case .critical: "Critical"
+            }
+        }
+    }
+
+    struct CPUDetails: Sendable {
+        let processorName: String
+        let logicalCoreCount: Int
+        let userUsagePercent: Double
+        let systemUsagePercent: Double
+        let perCoreUsagePercent: [Double]
+        let loadAverage: [Double]
+        let thermalCondition: ThermalCondition
+    }
+
+    struct BatteryDetails: Sendable {
+        let currentCapacityPercent: Double
+        let isCharging: Bool
+        let isPluggedIn: Bool
+        let estimatedTimeMinutes: Int?
+        let cycleCount: Int?
+        let healthPercent: Double?
+    }
+
+    struct SystemInformation: Sendable {
+        let modelIdentifier: String
+        let operatingSystemVersion: String
+        let processorName: String
+        let logicalCoreCount: Int
+        let uptimeSeconds: TimeInterval
+    }
+
     enum MemoryPressure: String, Sendable {
         case normal
         case warning
@@ -23,6 +68,11 @@ struct SystemMetricsSnapshot: Sendable {
     var fanSpeedRPM: Double?
     var networkUploadBytesPerSecond: Double?
     var networkDownloadBytesPerSecond: Double?
+    var cpuDetails: CPUDetails?
+    var batteryDetails: BatteryDetails?
+    var systemInformation: SystemInformation?
+    var storageTotalBytes: UInt64?
+    var storageAvailableBytes: UInt64?
     var memoryTotalBytes: UInt64?
     var memoryUsedBytes: UInt64?
     var memoryFreeBytes: UInt64?

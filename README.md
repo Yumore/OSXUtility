@@ -44,8 +44,10 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 - **Review-first results** show paths and findings without deleting files; unsigned items are signals to inspect, not proof of malware
 
 ### System Statistics
-- **OSXStats** shows detailed memory use, pressure, swap activity, CPU/GPU/storage/network readings, and top processes
+- **OSXStats** shows per-core CPU load and thermal state, memory pressure and swap activity, GPU and disk readings, battery health on supported Macs, system details, and processes sortable by CPU or memory
 - **Shared sampler** keeps OSXStats compatible with the existing menu bar status monitor without starting a second system metrics polling loop
+
+The per-core CPU sampler is adapted from [XStats](https://github.com/ysicing/XStats) and licensed under AGPL-3.0-or-later; see [ThirdPartyNotices.md](ThirdPartyNotices.md) and the included license text.
 
 ### BeagleX
 - **Memory monitor** adds a 24-hour memory pressure and per-process history, threshold alerts, configurable hold times, process cleanup suggestions, and an optional administrator-authorized memory purge

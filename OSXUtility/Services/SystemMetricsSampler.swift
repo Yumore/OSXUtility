@@ -1,20 +1,29 @@
 import Darwin
 import Foundation
 import IOKit
+import IOKit.ps
 import MachO
 
 actor SystemMetricsSampler {
     private var previousCPUTicks: (idle: UInt64, total: UInt64)?
+    private var cpuDetailsSampler = OSXStatsCPUSampler()
     private var previousNetworkCounters: (received: UInt64, sent: UInt64, time: Date)?
     private var previousSwapCounters: (ins: UInt64, outs: UInt64, time: Date)?
+    private var cachedBatteryDetails: SystemMetricsSnapshot.BatteryDetails?
+    private var lastBatteryDetailsRead = Date.distantPast
 
     func resetBaselines() {
         previousCPUTicks = nil
+        cpuDetailsSampler.resetBaseline()
         previousNetworkCounters = nil
         previousSwapCounters = nil
     }
 
-    func sample(metrics: Set<MenuBarMetric>, includeDetailedMemory: Bool = false) -> SystemMetricsSnapshot {
+    func sample(
+        metrics: Set<MenuBarMetric>,
+        includeDetailedMemory: Bool = false,
+        includeExtendedStats: Bool = false
+    ) -> SystemMetricsSnapshot {
         var snapshot = SystemMetricsSnapshot()
 
         if metrics.contains(.cpu) {
@@ -43,7 +52,13 @@ actor SystemMetricsSampler {
         }
 
         if metrics.contains(.storage) {
-            snapshot.storageUsage = readStorageUsage()
+            if let storage = readStorageStatistics() {
+                snapshot.storageUsage = storage.usagePercent
+                if includeExtendedStats {
+                    snapshot.storageTotalBytes = storage.totalBytes
+                    snapshot.storageAvailableBytes = storage.availableBytes
+                }
+            }
         }
 
         if metrics.contains(.network) {
@@ -67,7 +82,130 @@ actor SystemMetricsSampler {
             }
         }
 
+        if includeExtendedStats {
+            snapshot.cpuDetails = cpuDetailsSampler.sample(
+                processorName: readProcessorName(),
+                thermalCondition: readThermalCondition()
+            )
+            snapshot.batteryDetails = readBatteryDetailsIfNeeded()
+            snapshot.systemInformation = readSystemInformation()
+        } else {
+            cpuDetailsSampler.resetBaseline()
+        }
+
         return snapshot
+    }
+
+    private func readThermalCondition() -> SystemMetricsSnapshot.ThermalCondition {
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: .nominal
+        case .fair: .fair
+        case .serious: .serious
+        case .critical: .critical
+        @unknown default: .nominal
+        }
+    }
+
+    private func readBatteryDetailsIfNeeded() -> SystemMetricsSnapshot.BatteryDetails? {
+        let now = Date()
+        guard now.timeIntervalSince(lastBatteryDetailsRead) >= 15 else { return cachedBatteryDetails }
+        lastBatteryDetailsRead = now
+        cachedBatteryDetails = readBatteryDetails()
+        return cachedBatteryDetails
+    }
+
+    private func readBatteryDetails() -> SystemMetricsSnapshot.BatteryDetails? {
+        let powerSources = IOPSCopyPowerSourcesInfo().takeRetainedValue()
+        let sources = IOPSCopyPowerSourcesList(powerSources).takeRetainedValue() as [CFTypeRef]
+        let batteryDescription = sources
+            .compactMap { source in
+                IOPSGetPowerSourceDescription(powerSources, source)?
+                    .takeUnretainedValue() as? [String: Any]
+            }
+            .first { ($0[kIOPSTypeKey as String] as? String) == (kIOPSInternalBatteryType as String) }
+        guard let batteryDescription,
+              let currentCapacity = batteryDescription[kIOPSCurrentCapacityKey as String] as? NSNumber,
+              let maximumCapacity = batteryDescription[kIOPSMaxCapacityKey as String] as? NSNumber,
+              maximumCapacity.doubleValue > 0 else {
+            return nil
+        }
+
+        let powerSourceState = batteryDescription[kIOPSPowerSourceStateKey as String] as? String
+        let isCharging = batteryDescription[kIOPSIsChargingKey as String] as? Bool ?? false
+        let isPluggedIn = powerSourceState == (kIOPSACPowerValue as String)
+        let estimatedTimeKey = isCharging ? kIOPSTimeToFullChargeKey : kIOPSTimeToEmptyKey
+        let estimatedTime = batteryDescription[estimatedTimeKey as String] as? NSNumber
+        let smartBattery = readSmartBatteryProperties()
+        let cycleCount = (smartBattery?["CycleCount"] as? NSNumber)?.intValue
+        let designCapacity = (smartBattery?["DesignCapacity"] as? NSNumber)?.doubleValue
+        let fullChargeCapacity = (
+            smartBattery?["AppleRawMaxCapacity"] as? NSNumber
+        )?.doubleValue ?? (smartBattery?["MaxCapacity"] as? NSNumber)?.doubleValue
+        let healthPercent: Double?
+        if let designCapacity, designCapacity > 0, let fullChargeCapacity {
+            healthPercent = min(100, fullChargeCapacity / designCapacity * 100)
+        } else {
+            healthPercent = nil
+        }
+
+        return SystemMetricsSnapshot.BatteryDetails(
+            currentCapacityPercent: min(100, currentCapacity.doubleValue / maximumCapacity.doubleValue * 100),
+            isCharging: isCharging,
+            isPluggedIn: isPluggedIn,
+            estimatedTimeMinutes: estimatedTime.flatMap { $0.intValue > 0 ? $0.intValue : nil },
+            cycleCount: cycleCount,
+            healthPercent: healthPercent
+        )
+    }
+
+    private func readSmartBatteryProperties() -> NSDictionary? {
+        guard let matching = IOServiceMatching("AppleSmartBattery") else { return nil }
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, matching)
+        guard service != IO_OBJECT_NULL else { return nil }
+        defer { IOObjectRelease(service) }
+
+        var properties: Unmanaged<CFMutableDictionary>?
+        guard IORegistryEntryCreateCFProperties(
+            service,
+            &properties,
+            kCFAllocatorDefault,
+            0
+        ) == KERN_SUCCESS else {
+            return nil
+        }
+        return properties?.takeRetainedValue() as NSDictionary?
+    }
+
+    private func readSystemInformation() -> SystemMetricsSnapshot.SystemInformation {
+        SystemMetricsSnapshot.SystemInformation(
+            modelIdentifier: readSysctlString("hw.model") ?? "Mac",
+            operatingSystemVersion: ProcessInfo.processInfo.operatingSystemVersionString,
+            processorName: readProcessorName(),
+            logicalCoreCount: ProcessInfo.processInfo.activeProcessorCount,
+            uptimeSeconds: ProcessInfo.processInfo.systemUptime
+        )
+    }
+
+    private func readProcessorName() -> String {
+        if let brand = readSysctlString("machdep.cpu.brand_string") {
+            return brand
+        }
+        return readSysctlInteger("hw.optional.arm64") == 1 ? "Apple Silicon" : "CPU"
+    }
+
+    private func readSysctlString(_ name: String) -> String? {
+        var size = 0
+        guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return nil }
+        var value = [CChar](repeating: 0, count: size)
+        guard sysctlbyname(name, &value, &size, nil, 0) == 0 else { return nil }
+        return String(cString: value)
+    }
+
+    private func readSysctlInteger(_ name: String) -> Int32? {
+        var value: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        guard sysctlbyname(name, &value, &size, nil, 0) == 0 else { return nil }
+        return value
     }
 
     private func readCPUUsage() -> Double? {
@@ -191,7 +329,7 @@ actor SystemMetricsSampler {
         let swapOutBytesPerSecond: Double?
     }
 
-    private func readStorageUsage() -> Double? {
+    private func readStorageStatistics() -> StorageStatistics? {
         let keys: Set<URLResourceKey> = [.volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey]
         guard let values = try? URL(fileURLWithPath: "/").resourceValues(forKeys: keys),
               let totalCapacity = values.volumeTotalCapacity,
@@ -199,9 +337,20 @@ actor SystemMetricsSampler {
               totalCapacity > 0 else {
             return nil
         }
-        let total = Int64(totalCapacity)
-        let used = max(0, total - available)
-        return min(100, Double(used) / Double(total) * 100)
+        let total = UInt64(totalCapacity)
+        let availableBytes = UInt64(max(0, available))
+        let usedBytes = total > availableBytes ? total - availableBytes : 0
+        return StorageStatistics(
+            totalBytes: total,
+            availableBytes: availableBytes,
+            usagePercent: min(100, Double(usedBytes) / Double(total) * 100)
+        )
+    }
+
+    private struct StorageStatistics {
+        let totalBytes: UInt64
+        let availableBytes: UInt64
+        let usagePercent: Double
     }
 
     private func readNetworkRates() -> (received: Double, sent: Double)? {

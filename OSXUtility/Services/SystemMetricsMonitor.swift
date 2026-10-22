@@ -77,7 +77,8 @@ final class SystemMetricsMonitor: ObservableObject {
             }
             let nextSnapshot = await sampler.sample(
                 metrics: enabledMetrics,
-                includeDetailedMemory: includesDetailedStats || !metricSessions.isEmpty
+                includeDetailedMemory: includesDetailedStats || !metricSessions.isEmpty,
+                includeExtendedStats: includesDetailedStats
             )
             guard !Task.isCancelled else { return }
             snapshot = nextSnapshot

@@ -14,7 +14,7 @@ final class OSXStatsManager: ObservableObject {
         defer { isRefreshingProcesses = false }
 
         processes = await Task.detached(priority: .utility) {
-            OSXStatsProcessSampler().topProcesses(limit: 10)
+            OSXStatsProcessSampler().allProcesses()
         }.value
     }
 

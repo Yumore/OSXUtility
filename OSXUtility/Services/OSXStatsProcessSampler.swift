@@ -1,7 +1,7 @@
 import Foundation
 
 struct OSXStatsProcessSampler {
-    func topProcesses(limit: Int) -> [OSXStatsProcess] {
+    func allProcesses() -> [OSXStatsProcess] {
         let process = Process()
         let output = Pipe()
         process.executableURL = URL(fileURLWithPath: "/bin/ps")
@@ -16,14 +16,17 @@ struct OSXStatsProcessSampler {
             guard process.terminationStatus == 0,
                   let text = String(data: data, encoding: .utf8) else { return [] }
 
-            return text.components(separatedBy: .newlines)
-                .compactMap(parseProcessLine)
-                .sorted { $0.memoryBytes > $1.memoryBytes }
-                .prefix(max(0, limit))
-                .map { $0 }
+            return text.components(separatedBy: .newlines).compactMap(parseProcessLine)
         } catch {
             return []
         }
+    }
+
+    func topProcesses(limit: Int) -> [OSXStatsProcess] {
+        allProcesses()
+            .sorted { $0.memoryBytes > $1.memoryBytes }
+            .prefix(max(0, limit))
+            .map { $0 }
     }
 
     private func parseProcessLine(_ line: String) -> OSXStatsProcess? {
