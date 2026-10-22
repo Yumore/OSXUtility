@@ -18,6 +18,7 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 - **Rich Port Details** view version, categories, description, and full port info loaded automatically
 - **Drag & Drop** drag port names from search results
 - **Application Search** search installed apps by display name, Bundle ID, MacPorts port, or path
+- The sidebar groups application inventory, application updates, app removal, port search, installed ports, and port updates under **Applications**
 
 ### Package Management
 - **One-click Install** install ports with a single admin authentication prompt
@@ -67,7 +68,7 @@ The per-core CPU sampler is adapted from [XStats](https://github.com/ysicing/XSt
 - **Login setting** lets OSXUtility register as a macOS login item
 - **Desktop overlay** optionally keeps a small CPU, RAM, and network panel visible across Spaces without taking keyboard focus
 
-BeagleX tools are available from the left sidebar. Automation, Large Files, and Launch Items have direct entries; security scanning, memory monitoring, cache cleaning, and app uninstalling are combined under **OSXClam**, **OSXStats**, **OSXClear**, and **Applications**. BeagleX-specific settings are available in Settings. Scheduled scans run while OSXUtility is open; automatic memory purge is off by default.
+BeagleX tools are available from the left sidebar. Automation, Large Files, and Launch Items have direct entries; security scanning, memory monitoring, and cache cleaning are combined under **OSXClam**, **OSXStats**, and **OSXClear**. App uninstalling is available under the **Applications** sidebar group. BeagleX-specific settings are available in Settings. Scheduled scans run while OSXUtility is open; automatic memory purge is off by default.
 
 ## Requirements
 

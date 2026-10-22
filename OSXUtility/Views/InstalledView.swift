@@ -64,7 +64,7 @@ struct InstalledView: View {
                         ContentUnavailableView {
                             Label("No Installed Ports", systemImage: "shippingbox")
                         } description: {
-                            Text("You haven't installed any ports yet.\nUse the Search tab to find and install ports.")
+                            Text("You haven't installed any ports yet.\nUse Port Search to find and install ports.")
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color.surfacePrimary)

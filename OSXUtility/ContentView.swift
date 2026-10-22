@@ -4,7 +4,7 @@ struct ContentView: View {
     @EnvironmentObject var portsManager: PortsManager
     @EnvironmentObject private var beagleXAutomationManager: BeagleXAutomationManager
     @EnvironmentObject private var beagleXSecurityScheduler: BeagleXSecurityScheduler
-    @State private var selectedNavItem: NavigationItem = .search
+    @State private var selectedNavItem: NavigationItem = .applications
     @State private var showingConsole = true
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     
@@ -22,6 +22,11 @@ struct ContentView: View {
                         InstalledView()
                     case .applications:
                         ApplicationsView()
+                    case .appUpdates:
+                        ApplicationsView(showingUpdatesOnly: true)
+                    case .appUninstaller:
+                        BeagleXUninstallerView()
+                            .navigationTitle("App Uninstaller")
                     case .updates:
                         UpdatesView()
                     case .osxClam:
@@ -107,42 +112,24 @@ struct ContentView: View {
 struct SidebarView: View {
     @Binding var selectedItem: NavigationItem
     @EnvironmentObject var portsManager: PortsManager
+    @State private var isApplicationsExpanded = true
     
     var body: some View {
         List(selection: $selectedItem) {
-            Section("Library") {
-                ForEach(NavigationItem.allCases) { item in
-                    NavigationLink(value: item) {
-                        Label {
-                            HStack {
-                                Text(item.rawValue)
-                                Spacer()
-                                if item == .updates && !portsManager.outdatedPorts.isEmpty {
-                                    Text("\(portsManager.outdatedPorts.count)")
-                                        .font(.caption2)
-                                        .fontWeight(.semibold)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 2)
-                                        .background(Color.brandAccent)
-                                        .foregroundStyle(Color.textOnAccent)
-                                        .clipShape(Capsule())
-                                }
-                                if item == .installed {
-                                    Text("\(portsManager.installedPorts.count)")
-                                        .font(.caption2)
-                                        .foregroundStyle(Color.textSecondary)
-                                }
-                                if item == .applications {
-                                    Text("\(portsManager.installedApplications.count)")
-                                        .font(.caption2)
-                                        .foregroundStyle(Color.textSecondary)
-                                }
-                            }
-                        } icon: {
-                            Image(systemName: item.icon)
-                                .foregroundStyle(item == .updates && !portsManager.outdatedPorts.isEmpty ? Color.brandAccent : Color.brandPrimary)
-                        }
+            Section {
+                DisclosureGroup(isExpanded: $isApplicationsExpanded) {
+                    ForEach(NavigationItem.applicationItems) { item in
+                        navigationLink(for: item)
                     }
+                } label: {
+                    Label("Applications", systemImage: "square.grid.2x2")
+                        .foregroundStyle(Color.brandPrimary)
+                }
+            }
+
+            Section("Utilities") {
+                ForEach(NavigationItem.utilityItems) { item in
+                    navigationLink(for: item)
                 }
             }
 
@@ -218,6 +205,40 @@ struct SidebarView: View {
         }
         .listStyle(.sidebar)
         .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 280)
+    }
+
+    private func navigationLink(for item: NavigationItem) -> some View {
+        NavigationLink(value: item) {
+            Label {
+                HStack {
+                    Text(item.rawValue)
+                    Spacer()
+                    if item == .updates && !portsManager.outdatedPorts.isEmpty {
+                        Text("\(portsManager.outdatedPorts.count)")
+                            .font(.caption2)
+                            .fontWeight(.semibold)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background(Color.brandAccent)
+                            .foregroundStyle(Color.textOnAccent)
+                            .clipShape(Capsule())
+                    }
+                    if item == .installed {
+                        Text("\(portsManager.installedPorts.count)")
+                            .font(.caption2)
+                            .foregroundStyle(Color.textSecondary)
+                    }
+                    if item == .applications {
+                        Text("\(portsManager.installedApplications.count)")
+                            .font(.caption2)
+                            .foregroundStyle(Color.textSecondary)
+                    }
+                }
+            } icon: {
+                Image(systemName: item.icon)
+                    .foregroundStyle(item == .updates && !portsManager.outdatedPorts.isEmpty ? Color.brandAccent : Color.brandPrimary)
+            }
+        }
     }
 }
 

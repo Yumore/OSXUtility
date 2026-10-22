@@ -144,10 +144,12 @@ enum PortCategory: String, CaseIterable, Identifiable {
 
 /// Sidebar navigation items
 enum NavigationItem: String, CaseIterable, Identifiable {
-    case search = "Search"
-    case installed = "Installed"
-    case applications = "Applications"
-    case updates = "Updates"
+    case applications = "App Library"
+    case appUpdates = "Application Updates"
+    case appUninstaller = "App Uninstaller"
+    case search = "Port Search"
+    case installed = "Installed Ports"
+    case updates = "Port Updates"
     case osxClam = "OSXClam"
     case osxClear = "OSXClear"
     case osxHosts = "OSXHosts"
@@ -157,12 +159,33 @@ enum NavigationItem: String, CaseIterable, Identifiable {
     case launchItems = "Launch Items"
     
     var id: String { rawValue }
+
+    static let applicationItems: [NavigationItem] = [
+        .applications,
+        .appUpdates,
+        .appUninstaller,
+        .search,
+        .installed,
+        .updates
+    ]
+
+    static let utilityItems: [NavigationItem] = [
+        .osxClam,
+        .osxClear,
+        .osxHosts,
+        .osxStats,
+        .smartAutomation,
+        .largeFiles,
+        .launchItems
+    ]
     
     var icon: String {
         switch self {
         case .search: return "magnifyingglass"
         case .installed: return "checkmark.circle.fill"
         case .applications: return "app.badge"
+        case .appUpdates: return "arrow.clockwise.circle"
+        case .appUninstaller: return "trash"
         case .updates: return "arrow.triangle.2.circlepath"
         case .osxClam: return "shield.lefthalf.filled"
         case .osxClear: return "sparkles"
@@ -178,7 +201,7 @@ enum NavigationItem: String, CaseIterable, Identifiable {
         switch self {
         case .search, .installed, .updates:
             true
-        case .applications, .osxClam, .osxClear, .osxHosts, .osxStats, .smartAutomation, .largeFiles, .launchItems:
+        case .applications, .appUpdates, .appUninstaller, .osxClam, .osxClear, .osxHosts, .osxStats, .smartAutomation, .largeFiles, .launchItems:
             false
         }
     }

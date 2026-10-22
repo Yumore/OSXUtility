@@ -2,14 +2,14 @@ import SwiftUI
 
 struct ApplicationsView: View {
     @EnvironmentObject private var portsManager: PortsManager
+    private let showingUpdatesOnly: Bool
     @State private var searchText = ""
     @State private var selectedPath: String?
     @State private var filter: Filter = .all
-    @State private var selectedSection: Section = .installed
 
-    private enum Section: String, CaseIterable {
-        case installed = "Installed Apps"
-        case uninstaller = "App Uninstaller"
+    init(showingUpdatesOnly: Bool = false) {
+        self.showingUpdatesOnly = showingUpdatesOnly
+        _filter = State(initialValue: showingUpdatesOnly ? .updates : .all)
     }
 
     private enum Filter: String, CaseIterable {
@@ -62,29 +62,9 @@ struct ApplicationsView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Picker("Applications", selection: $selectedSection) {
-                ForEach(Section.allCases, id: \.self) { section in
-                    Text(section.rawValue).tag(section)
-                }
-            }
-            .pickerStyle(.segmented)
-            .frame(maxWidth: 420)
-            .padding(.horizontal, 24)
-            .padding(.vertical, 14)
-
-            Group {
-                switch selectedSection {
-                case .installed:
-                    applicationBrowser
-                case .uninstaller:
-                    BeagleXUninstallerView()
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .background(Color.surfacePrimary)
-        .navigationTitle("Applications")
+        applicationBrowser
+            .background(Color.surfacePrimary)
+            .navigationTitle(showingUpdatesOnly ? "App Updates" : "Applications")
     }
 
     private var applicationBrowser: some View {
