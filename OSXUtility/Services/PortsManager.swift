@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import OSLog
 import Security
+import AppKit
 
 /// Manages all MacPorts operations
 @MainActor
@@ -11,6 +12,9 @@ class PortsManager: ObservableObject {
     @Published var outdatedPorts: [Port] = []
     @Published var installedApplications: [InstalledApplication] = []
     @Published var isRefreshingApplications = false
+    @Published private(set) var applicationUpdateResults: [String: ApplicationUpdateResult] = [:]
+    @Published private(set) var isCheckingApplicationUpdates = false
+    @Published private(set) var applicationUpdatesCheckedAt: Date?
     @Published var state: PortOperationState = .idle
     @Published var consoleOutput: String = ""
     @Published var isMacPortsInstalled: Bool
@@ -27,6 +31,7 @@ class PortsManager: ObservableObject {
     
     private let portCommand = "/opt/local/bin/port"
     private let applicationCatalog = ApplicationCatalog()
+    private let applicationUpdateChecker = ApplicationUpdateChecker()
     private var privilegedCommands: PrivilegedPortCommandBuilder {
         PrivilegedPortCommandBuilder(portCommand: portCommand)
     }
@@ -424,13 +429,95 @@ class PortsManager: ObservableObject {
 
         do {
             installedApplications = try await applicationCatalog.scan()
-            appendToConsole("Found \(installedApplications.count) applications in /Applications")
+            let applicationPaths = Set(installedApplications.map(\.path))
+            applicationUpdateResults = applicationUpdateResults.filter { applicationPaths.contains($0.key) }
+            appendToConsole("Found \(installedApplications.count) applications in /Applications and ~/Applications")
         } catch {
             let message = "Unable to scan applications: \(error.localizedDescription)"
             lastError = message
             appendToConsole(message)
             Self.logger.error("\(message)")
         }
+    }
+
+    func checkSoftwareUpdates() async {
+        guard !isCheckingApplicationUpdates, !isRefreshingApplications, !state.isLoading else { return }
+        isCheckingApplicationUpdates = true
+        defer { isCheckingApplicationUpdates = false }
+        appendToConsole("Checking software updates...")
+
+        if isMacPortsInstalled {
+            await refreshInstalledPorts()
+        } else {
+            await refreshApplications()
+        }
+
+        let results = await applicationUpdateChecker.check(applications: installedApplications)
+        applicationUpdateResults = results
+        applicationUpdatesCheckedAt = Date()
+        appendToConsole("Software update check completed; found \(outdatedApplicationsCount) application update(s)")
+    }
+
+    func applicationUpdate(for application: InstalledApplication) -> ApplicationUpdateResult? {
+        if let portName = application.portName {
+            if let port = outdatedPorts.first(where: { $0.name == portName }) {
+                return .macPorts(port)
+            }
+            if let port = installedPorts.first(where: { $0.name == portName }) {
+                return ApplicationUpdateResult(
+                    source: .macPorts,
+                    status: .current,
+                    installedVersion: port.installedVersion ?? port.version,
+                    latestVersion: port.installedVersion ?? port.version,
+                    updateURL: nil,
+                    caskToken: nil,
+                    message: "MacPorts 未发现更高版本。"
+                )
+            }
+        }
+        return applicationUpdateResults[application.path]
+    }
+
+    var outdatedApplicationsCount: Int {
+        let outdatedPortNames = Set(outdatedPorts.map(\.name))
+        let macPortsAppCount = installedApplications.filter { application in
+            guard let portName = application.portName else { return false }
+            return outdatedPortNames.contains(portName)
+        }.count
+        let externalCount = applicationUpdateResults.values.filter(\.isAvailable).count
+        return macPortsAppCount + externalCount
+    }
+
+    func updateHomebrewCask(_ token: String) async {
+        guard !state.isLoading else {
+            lastError = "Another operation is in progress. Please wait."
+            return
+        }
+        guard HomebrewCaskCatalog.isValidToken(token), HomebrewCaskCatalog.isInstalled(token),
+              let brewCommand = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]
+                .first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+            lastError = "Could not verify an installed Homebrew Cask for this application."
+            return
+        }
+
+        state = .updating(portName: "Homebrew Cask \(token)")
+        appendToConsole("Updating Homebrew Cask \(token)...")
+        let (output, error, exitCode) = await runExternalCommand(
+            executable: brewCommand,
+            arguments: ["upgrade", "--cask", token]
+        )
+        guard exitCode == 0 else {
+            let message = error.isEmpty ? output : error
+            state = .error(message: message)
+            lastError = "Failed to update Homebrew Cask \(token): \(message)"
+            appendToConsole("Homebrew update failed: \(message)")
+            return
+        }
+
+        appendToConsole(output)
+        appendToConsole("Homebrew Cask \(token) updated")
+        state = .idle
+        await checkSoftwareUpdates()
     }
     
     private func parseInstalledPort(_ line: String) -> Port? {
@@ -965,6 +1052,44 @@ class PortsManager: ObservableObject {
                     continuation.resume(returning: (output, error))
                 } catch {
                     continuation.resume(returning: ("", error.localizedDescription))
+                }
+            }
+        }
+    }
+
+    private func runExternalCommand(executable: String, arguments: [String]) async -> (output: String, error: String, exitCode: Int32) {
+        let outputLimit = Self.maxConsoleLength
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let logURL = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("OSXUtility-command-\(UUID().uuidString).log")
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: executable)
+                process.arguments = arguments
+                process.standardInput = FileHandle.nullDevice
+
+                do {
+                    guard FileManager.default.createFile(
+                        atPath: logURL.path,
+                        contents: Data(),
+                        attributes: [.posixPermissions: 0o600]
+                    ) else {
+                        throw CocoaError(.fileWriteUnknown)
+                    }
+                    let logHandle = try FileHandle(forWritingTo: logURL)
+                    process.standardOutput = logHandle
+                    process.standardError = logHandle
+                    try process.run()
+                    process.waitUntilExit()
+                    try? logHandle.close()
+
+                    let data = (try? Data(contentsOf: logURL)) ?? Data()
+                    try? FileManager.default.removeItem(at: logURL)
+                    let output = String(data: data.suffix(outputLimit), encoding: .utf8) ?? ""
+                    continuation.resume(returning: (output, "", process.terminationStatus))
+                } catch {
+                    try? FileManager.default.removeItem(at: logURL)
+                    continuation.resume(returning: ("", error.localizedDescription, -1))
                 }
             }
         }

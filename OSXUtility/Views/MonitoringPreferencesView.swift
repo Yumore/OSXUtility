@@ -24,6 +24,30 @@ struct MonitoringPreferencesView: View {
         }
     }
 
+    private enum AppStoreRegion: String, CaseIterable, Identifiable {
+        case unitedStates = "us"
+        case mainlandChina = "cn"
+        case taiwan = "tw"
+        case japan = "jp"
+        case unitedKingdom = "gb"
+        case canada = "ca"
+        case australia = "au"
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .unitedStates: return "美国"
+            case .mainlandChina: return "中国大陆"
+            case .taiwan: return "中国台湾"
+            case .japan: return "日本"
+            case .unitedKingdom: return "英国"
+            case .canada: return "加拿大"
+            case .australia: return "澳大利亚"
+            }
+        }
+    }
+
     @ObservedObject var settings: MenuBarMonitoringSettings
     @ObservedObject var portsManager: PortsManager
     @ObservedObject var automationManager: BeagleXAutomationManager
@@ -31,6 +55,7 @@ struct MonitoringPreferencesView: View {
     @ObservedObject var securityScheduler: BeagleXSecurityScheduler
     var onMonitoringEnabledChanged: (Bool) -> Void = { _ in }
     @AppStorage("appearanceMode") private var appearanceMode: AppearanceMode = .system
+    @AppStorage("applicationUpdateStoreRegion") private var applicationUpdateStoreRegion = AppStoreRegion.unitedStates.rawValue
     @State private var administratorPassword = ""
     @State private var isSavingPassword = false
     @State private var passwordStatus: String?
@@ -149,6 +174,17 @@ struct MonitoringPreferencesView: View {
                         .foregroundStyle(macPortsSourceStatusIsError ? Color.red : Color.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+            }
+
+            Section("应用更新") {
+                Picker("App Store 地区", selection: $applicationUpdateStoreRegion) {
+                    ForEach(AppStoreRegion.allCases) { region in
+                        Text(region.title).tag(region.rawValue)
+                    }
+                }
+                Text("检查 App Store 应用版本时使用所选地区目录。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("菜单栏监控") {

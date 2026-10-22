@@ -17,6 +17,7 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 - **Category Filtering** browse 15 categories (devel, net, python, ruby, databases, security, and more) from a dedicated dropdown
 - **Rich Port Details** view version, categories, description, and full port info loaded automatically
 - **Drag & Drop** drag port names from search results
+- **Application Search** search installed apps by display name, Bundle ID, MacPorts port, or path
 
 ### Package Management
 - **One-click Install** install ports with a single admin authentication prompt
@@ -29,6 +30,13 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 - **Selective Updates** update individual ports or a batch selection
 - **Update All** one-click update for every outdated port
 - **Visual Badges** sidebar and list badges show the number of available updates
+
+### Application Updates
+- **Update Sources** manually check MacPorts, Sparkle appcasts, installed Homebrew Casks, and App Store receipts for newer application versions
+- **Source Filters** view applications by update provider and compare installed and latest versions
+- **Provider Actions** update MacPorts ports and installed Homebrew Casks, or open the App Store update page
+- **Store Region** choose an App Store country in Preferences
+- Sparkle updates open the vendor's HTTPS update page for manual download and installation; OSXUtility does not replace arbitrary application bundles
 
 ### User Experience
 - **Native macOS Design** built with SwiftUI using a three-column `NavigationSplitView`
@@ -94,10 +102,15 @@ OSXUtility/
 ├── ContentView.swift           # Three-column NavigationSplitView, console, status bar
 ├── AppIconView.swift           # Custom app-icon view
 ├── Models/
-│   └── Port.swift              # Port model, PortCategory, PortOperationState enums
+│   ├── Port.swift              # Port model, PortCategory, PortOperationState enums
+│   └── ApplicationUpdate.swift # Application update source and result model
 ├── Services/
 │   ├── PortsManager.swift      # Core service — search, install, update, cache, shell execution
-│   └── SearchState.swift       # Per-window search state with client-side category filtering
+│   ├── SearchState.swift       # Per-window search state with client-side category filtering
+│   ├── ApplicationCatalog.swift # System and user app discovery and MacPorts ownership
+│   ├── ApplicationUpdateChecker.swift # Sparkle, Homebrew Cask, and App Store checks
+│   ├── HomebrewCaskCatalog.swift # Cached Homebrew Cask metadata
+│   └── SparkleAppcastParser.swift # Sparkle appcast version parser
 ├── Views/
 │   ├── SearchView.swift        # Search interface with category dropdown & install queue
 │   ├── InstalledView.swift     # Installed ports list with filter, sort, multi-select
@@ -122,6 +135,8 @@ OSXUtility/
 
 OSXUtility wraps the `port` CLI at `/opt/local/bin/port`. It parses command output with compiled regular expressions to populate the UI.
 
+Application update checks run when the user selects **Check Updates**. The app reads Sparkle feed URLs from installed app metadata, checks App Store receipt apps against the selected store region, and matches installed Homebrew Casks against Homebrew's public catalog. Cask metadata is cached for 12 hours. Only Sparkle Feed URLs and Bundle IDs for apps with an App Store receipt are queried; the full local app list is not uploaded. Sparkle results open the vendor's HTTPS update page; installation remains with the app vendor or its own updater.
+
 Privileged operations (install, uninstall, update, sync) use **AppleScript** to request admin credentials via the system dialog, consolidating batch operations into a single password prompt. Port names are validated and shell-quoted before execution to prevent injection.
 
 ### Key Operations
@@ -130,7 +145,7 @@ Privileged operations (install, uninstall, update, sync) use **AppleScript** to 
 |-----------|---------|
 | Search | `port search --name --glob "*query*"` |
 | List Installed | `port installed` |
-| Check Updates | `port outdated` |
+| Check Port Updates | `port outdated` |
 | Install | `port install <portname>` |
 | Uninstall | `port uninstall <portname> && port clean --all <portname>` |
 | Update | `port upgrade <portname>` |
@@ -169,6 +184,7 @@ Contributions are welcome! Please feel free to submit a Pull Request.
 
 - [MacPorts Project](https://www.macports.org/) for the incredible package management system i use for more than 15 years now!
 - [WhiteSur GTK Theme](https://github.com/vinceliuice/WhiteSur-gtk-theme) for visual inspiration.
+- [拾新 (Shixin)](https://github.com/1m01m0/shixin) for reference on local app search and update-source discovery.
 
 
 ## Disclaimer

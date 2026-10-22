@@ -25,6 +25,10 @@
 		D87B40A0CB2041DCA4F83004 /* ApplicationCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = D87B40A0CB2041DCA4F83003 /* ApplicationCatalog.swift */; };
 		D87B40A0CB2041DCA4F83006 /* ApplicationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D87B40A0CB2041DCA4F83005 /* ApplicationsView.swift */; };
 		D87B40A0CB2041DCA4F83008 /* PrivilegedPortCommandBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = D87B40A0CB2041DCA4F83007 /* PrivilegedPortCommandBuilder.swift */; };
+		F8C100000000000000000001 /* ApplicationUpdate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C200000000000000000001 /* ApplicationUpdate.swift */; };
+		F8C100000000000000000002 /* ApplicationUpdateChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C200000000000000000002 /* ApplicationUpdateChecker.swift */; };
+		F8C100000000000000000003 /* HomebrewCaskCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C200000000000000000003 /* HomebrewCaskCatalog.swift */; };
+		F8C100000000000000000004 /* SparkleAppcastParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C200000000000000000004 /* SparkleAppcastParser.swift */; };
 		E19A51B2CC3142EDB5A20102 /* ThemedSearchField.swift in Sources */ = {isa = PBXBuildFile; fileRef = E19A51B2CC3142EDB5A20101 /* ThemedSearchField.swift */; };
 		E19A51B2CC3142EDB5A20104 /* UpdateBadgeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E19A51B2CC3142EDB5A20103 /* UpdateBadgeView.swift */; };
 		E19A51B2CC3142EDB5A20106 /* EmptySelectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E19A51B2CC3142EDB5A20105 /* EmptySelectionView.swift */; };
@@ -104,6 +108,10 @@
 		D87B40A0CB2041DCA4F83003 /* ApplicationCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationCatalog.swift; sourceTree = "<group>"; };
 		D87B40A0CB2041DCA4F83005 /* ApplicationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationsView.swift; sourceTree = "<group>"; };
 		D87B40A0CB2041DCA4F83007 /* PrivilegedPortCommandBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivilegedPortCommandBuilder.swift; sourceTree = "<group>"; };
+		F8C200000000000000000001 /* ApplicationUpdate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationUpdate.swift; sourceTree = "<group>"; };
+		F8C200000000000000000002 /* ApplicationUpdateChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationUpdateChecker.swift; sourceTree = "<group>"; };
+		F8C200000000000000000003 /* HomebrewCaskCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomebrewCaskCatalog.swift; sourceTree = "<group>"; };
+		F8C200000000000000000004 /* SparkleAppcastParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SparkleAppcastParser.swift; sourceTree = "<group>"; };
 		E19A51B2CC3142EDB5A20101 /* ThemedSearchField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemedSearchField.swift; sourceTree = "<group>"; };
 		E19A51B2CC3142EDB5A20103 /* UpdateBadgeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateBadgeView.swift; sourceTree = "<group>"; };
 		E19A51B2CC3142EDB5A20105 /* EmptySelectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmptySelectionView.swift; sourceTree = "<group>"; };
@@ -202,6 +210,7 @@
 			children = (
 				8A1B2C3D4E5F6A7B8C9D0E41 /* Port.swift */,
 				D87B40A0CB2041DCA4F83001 /* InstalledApplication.swift */,
+				F8C200000000000000000001 /* ApplicationUpdate.swift */,
 				F6B200000000000000000001 /* BeaglexFinding.swift */,
 				F6C200000000000000000001 /* OSXStatsProcess.swift */,
 				F6A200000000000000000001 /* MenuBarMetric.swift */,
@@ -258,6 +267,9 @@
 				8A1B2C3D4E5F6A7B8C9D0E51 /* PortsManager.swift */,
 				8A1B2C3D4E5F6A7B8C9D0E53 /* SearchState.swift */,
 				D87B40A0CB2041DCA4F83003 /* ApplicationCatalog.swift */,
+				F8C200000000000000000002 /* ApplicationUpdateChecker.swift */,
+				F8C200000000000000000003 /* HomebrewCaskCatalog.swift */,
+				F8C200000000000000000004 /* SparkleAppcastParser.swift */,
 				D87B40A0CB2041DCA4F83007 /* PrivilegedPortCommandBuilder.swift */,
 				F6A200000000000000000008 /* ClamAVManager.swift */,
 				F6A200000000000000000003 /* MenuBarMonitoringSettings.swift */,
@@ -376,8 +388,12 @@
 				8A1B2C3D4E5F6A7B8C9D0E20 /* ContentView.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E40 /* Port.swift in Sources */,
 				D87B40A0CB2041DCA4F83002 /* InstalledApplication.swift in Sources */,
+				F8C100000000000000000001 /* ApplicationUpdate.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E50 /* PortsManager.swift in Sources */,
 				D87B40A0CB2041DCA4F83004 /* ApplicationCatalog.swift in Sources */,
+				F8C100000000000000000002 /* ApplicationUpdateChecker.swift in Sources */,
+				F8C100000000000000000003 /* HomebrewCaskCatalog.swift in Sources */,
+				F8C100000000000000000004 /* SparkleAppcastParser.swift in Sources */,
 				D87B40A0CB2041DCA4F83008 /* PrivilegedPortCommandBuilder.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E52 /* SearchState.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E54 /* AboutView.swift in Sources */,
