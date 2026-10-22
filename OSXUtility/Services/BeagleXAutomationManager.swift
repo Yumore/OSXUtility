@@ -1,0 +1,209 @@
+import Combine
+import Foundation
+
+@MainActor
+final class BeagleXAutomationManager: ObservableObject {
+    @Published private(set) var history: [BeagleXMemoryPoint] = []
+    @Published private(set) var processHistory: [BeagleXProcessHistoryPoint] = []
+    @Published private(set) var liveProcesses: [OSXStatsProcess] = []
+    @Published private(set) var alerts: [BeagleXAlertEvent] = []
+    @Published private(set) var actions: [BeagleXActionEvent] = []
+    @Published private(set) var statusMessage = "Monitoring is ready"
+    @Published private(set) var isPurgingMemory = false
+    @Published var warningThreshold = 80.0 { didSet { saveSettings() } }
+    @Published var criticalThreshold = 92.0 { didSet { saveSettings() } }
+    @Published var emergencyThreshold = 97.0 { didSet { saveSettings() } }
+    @Published var warningHoldSeconds = 60.0 { didSet { saveSettings() } }
+    @Published var criticalHoldSeconds = 30.0 { didSet { saveSettings() } }
+    @Published var emergencyHoldSeconds = 10.0 { didSet { saveSettings() } }
+    @Published var autoPurgeEnabled = false { didSet { saveSettings() } }
+
+    private let historyKey = "BeagleX.memoryHistory"
+    private let processHistoryKey = "BeagleX.processHistory"
+    private let settingsKey = "BeagleX.automationSettings"
+    private let alertsKey = "BeagleX.alertHistory"
+    private let actionsKey = "BeagleX.actionHistory"
+    private var warningSince: Date?
+    private var criticalSince: Date?
+    private var emergencySince: Date?
+    private var lastAlertAt: Date?
+    private var lastAlertLevel: BeagleXAlertEvent.Level?
+    private var lastPurgeAt: Date?
+    private var lastProcessRecordAt: Date?
+    private var monitoringTask: Task<Void, Never>?
+    private let monitoringSessionID = UUID()
+
+    init() {
+        loadSettings()
+        history = Self.decode([BeagleXMemoryPoint].self, from: historyKey, defaultValue: [])
+        processHistory = Self.decode([BeagleXProcessHistoryPoint].self, from: processHistoryKey, defaultValue: [])
+        alerts = Self.decode([BeagleXAlertEvent].self, from: alertsKey, defaultValue: [])
+        actions = Self.decode([BeagleXActionEvent].self, from: actionsKey, defaultValue: [])
+    }
+
+    func record(_ snapshot: SystemMetricsSnapshot) -> BeagleXAlertEvent? {
+        guard let usedPercent = snapshot.memoryUsedPercent,
+              let freeBytes = snapshot.memoryFreeBytes else { return nil }
+        let now = Date()
+        if history.last.map({ now.timeIntervalSince($0.date) >= 4 }) ?? true {
+            history.append(BeagleXMemoryPoint(
+                date: now,
+                usedPercent: usedPercent,
+                freeBytes: freeBytes,
+                swapOutBytesPerSecond: snapshot.swapOutBytesPerSecond ?? 0
+            ))
+            history.removeAll { now.timeIntervalSince($0.date) > 24 * 60 * 60 }
+            persist(history, key: historyKey)
+        }
+
+        updateHold(&warningSince, active: usedPercent >= warningThreshold, now: now)
+        updateHold(&criticalSince, active: usedPercent >= criticalThreshold, now: now)
+        updateHold(&emergencySince, active: usedPercent >= emergencyThreshold || (snapshot.swapOutBytesPerSecond ?? 0) > 32 * 1_024 * 1_024, now: now)
+
+        let level: BeagleXAlertEvent.Level?
+        if held(emergencySince, seconds: emergencyHoldSeconds, now: now) { level = .emergency }
+        else if held(criticalSince, seconds: criticalHoldSeconds, now: now) { level = .critical }
+        else if held(warningSince, seconds: warningHoldSeconds, now: now) { level = .warning }
+        else { level = nil }
+
+        guard let level else { return nil }
+        let cooldownElapsed = lastAlertAt.map { now.timeIntervalSince($0) > 300 } ?? true
+        let escalated = lastAlertLevel.map { Self.rank(level) > Self.rank($0) } ?? false
+        guard cooldownElapsed || escalated else { return nil }
+        let event = BeagleXAlertEvent(level: level, message: "Memory use is \(Int(usedPercent.rounded()))%.")
+        alerts.insert(event, at: 0)
+        alerts = Array(alerts.prefix(100))
+        lastAlertAt = now
+        lastAlertLevel = level
+        statusMessage = event.message
+        persist(alerts, key: alertsKey)
+        return event
+    }
+
+    func startMonitoring(using portsManager: PortsManager, metricsMonitor: SystemMetricsMonitor) {
+        guard monitoringTask == nil else { return }
+        metricsMonitor.beginMetricsSession(monitoringSessionID, metrics: [.cpu, .memory, .network])
+        monitoringTask = Task { [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled {
+                if let event = self.record(metricsMonitor.snapshot) {
+                    portsManager.appendConsoleLog("[BeagleX] \(event.level.title): \(event.message)")
+                    if self.autoPurgeEnabled && event.level != .warning {
+                        await self.purgeMemory(using: portsManager)
+                    }
+                }
+                let processes = await Task.detached(priority: .utility) {
+                    OSXStatsProcessSampler().topProcesses(limit: 10)
+                }.value
+                self.liveProcesses = processes
+                self.recordProcesses(processes)
+                do {
+                    try await Task.sleep(for: .seconds(5))
+                } catch {
+                    return
+                }
+            }
+        }
+    }
+
+    func recordProcesses(_ processes: [OSXStatsProcess]) {
+        let now = Date()
+        guard lastProcessRecordAt.map({ now.timeIntervalSince($0) >= 60 }) ?? true else { return }
+        lastProcessRecordAt = now
+        processHistory.append(contentsOf: processes.map {
+            BeagleXProcessHistoryPoint(date: now, pid: $0.pid, name: $0.name, memoryBytes: $0.memoryBytes, cpuPercent: $0.cpuPercent)
+        })
+        processHistory.removeAll { now.timeIntervalSince($0.date) > 24 * 60 * 60 }
+        if processHistory.count > 20_000 {
+            processHistory.removeFirst(processHistory.count - 20_000)
+        }
+        persist(processHistory, key: processHistoryKey)
+    }
+
+    func recordAction(_ action: String, target: String, detail: String) {
+        actions.insert(BeagleXActionEvent(action: action, target: target, detail: detail), at: 0)
+        actions = Array(actions.prefix(200))
+        persist(actions, key: actionsKey)
+    }
+
+    func purgeMemory(using portsManager: PortsManager) async {
+        guard !isPurgingMemory else { return }
+        isPurgingMemory = true
+        defer { isPurgingMemory = false }
+        guard lastPurgeAt.map({ Date().timeIntervalSince($0) > 300 }) ?? true else {
+            statusMessage = "Automatic purge is cooling down."
+            return
+        }
+        do {
+            _ = try await portsManager.runPrivilegedCommand("/usr/sbin/purge")
+            lastPurgeAt = Date()
+            statusMessage = "Memory purge completed."
+            recordAction("Purge Memory", target: "macOS memory cache", detail: statusMessage)
+        } catch {
+            statusMessage = "Memory purge failed: \(error.localizedDescription)"
+            recordAction("Purge Memory", target: "macOS memory cache", detail: statusMessage)
+        }
+    }
+
+    func clearAlertHistory() {
+        alerts.removeAll()
+        persist(alerts, key: alertsKey)
+    }
+
+    private func updateHold(_ start: inout Date?, active: Bool, now: Date) {
+        if active {
+            if start == nil { start = now }
+        } else {
+            start = nil
+        }
+    }
+
+    private func held(_ start: Date?, seconds: Double, now: Date) -> Bool {
+        guard let start else { return false }
+        return now.timeIntervalSince(start) >= seconds
+    }
+
+    private func loadSettings() {
+        guard let data = UserDefaults.standard.data(forKey: settingsKey),
+              let settings = try? JSONDecoder().decode([String: Double].self, from: data) else { return }
+        warningThreshold = min(max(settings["warningThreshold"] ?? warningThreshold, 50), 95)
+        criticalThreshold = min(max(settings["criticalThreshold"] ?? criticalThreshold, max(60, warningThreshold + 1)), 99)
+        emergencyThreshold = min(max(settings["emergencyThreshold"] ?? emergencyThreshold, max(70, criticalThreshold + 1)), 100)
+        warningHoldSeconds = settings["warningHoldSeconds"] ?? warningHoldSeconds
+        criticalHoldSeconds = settings["criticalHoldSeconds"] ?? criticalHoldSeconds
+        emergencyHoldSeconds = settings["emergencyHoldSeconds"] ?? emergencyHoldSeconds
+        autoPurgeEnabled = settings["autoPurgeEnabled"] == 1
+    }
+
+    private func saveSettings() {
+        let settings: [String: Double] = [
+            "warningThreshold": warningThreshold,
+            "criticalThreshold": criticalThreshold,
+            "emergencyThreshold": emergencyThreshold,
+            "warningHoldSeconds": warningHoldSeconds,
+            "criticalHoldSeconds": criticalHoldSeconds,
+            "emergencyHoldSeconds": emergencyHoldSeconds,
+            "autoPurgeEnabled": autoPurgeEnabled ? 1 : 0
+        ]
+        persist(settings, key: settingsKey)
+    }
+
+    private func persist<T: Encodable>(_ value: T, key: String) {
+        guard let data = try? JSONEncoder().encode(value) else { return }
+        UserDefaults.standard.set(data, forKey: key)
+    }
+
+    private static func decode<T: Decodable>(_ type: T.Type, from key: String, defaultValue: T) -> T {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let value = try? JSONDecoder().decode(type, from: data) else { return defaultValue }
+        return value
+    }
+
+    private static func rank(_ level: BeagleXAlertEvent.Level) -> Int {
+        switch level {
+        case .warning: 0
+        case .critical: 1
+        case .emergency: 2
+        }
+    }
+}

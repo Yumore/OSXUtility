@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject var portsManager: PortsManager
+    @EnvironmentObject private var beagleXSecurityScheduler: BeagleXSecurityScheduler
     @State private var selectedNavItem: NavigationItem = .search
     @State private var showingConsole = true
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
@@ -24,6 +25,8 @@ struct ContentView: View {
                         UpdatesView()
                     case .osxClam:
                         OSXClamView()
+                    case .beagleX:
+                        BeagleXHubView(securityScheduler: beagleXSecurityScheduler)
                     case .clearOSX:
                         ClearOSXView()
                     case .myHosts:
@@ -77,6 +80,7 @@ struct ContentView: View {
             if !portsManager.isMacPortsInstalled
                 && selectedNavItem != .myHosts
                 && selectedNavItem != .osxClam
+                && selectedNavItem != .beagleX
                 && selectedNavItem != .osxStats {
                 MacPortsNotInstalledView()
             }

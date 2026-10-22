@@ -5,6 +5,8 @@ struct OSXStatsProcess: Identifiable, Sendable {
     let name: String
     let memoryBytes: UInt64
     let cpuPercent: Double
+    let user: String
+    let elapsedSeconds: Int
 
     var id: Int32 { pid }
 }

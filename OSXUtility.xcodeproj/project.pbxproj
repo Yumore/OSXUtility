@@ -54,6 +54,36 @@
 		F6C100000000000000000004 /* OSXStatsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6C200000000000000000004 /* OSXStatsView.swift */; };
 		F6D100000000000000000001 /* OSXClamView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D200000000000000000001 /* OSXClamView.swift */; };
 		F6D100000000000000000002 /* MenuBarMetricsWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6D200000000000000000002 /* MenuBarMetricsWindow.swift */; };
+		EC001E3C56BA5B1DB2626458 /* BeagleXAlertEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7F4C29832FE6152E56BA3A2 /* BeagleXAlertEvent.swift */; };
+		4C46885541374EDE8F278219 /* BeagleXCleanerItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 805B011A3B6B5A57B1CD01A2 /* BeagleXCleanerItem.swift */; };
+		1C048E4AB758BDF633116315 /* BeagleXDuplicateGroup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03A7EBFC8D7ED609784EB837 /* BeagleXDuplicateGroup.swift */; };
+		267198DC5C513A8002C8F72B /* BeagleXFeature.swift in Sources */ = {isa = PBXBuildFile; fileRef = 288303BFCF710B1F64B80638 /* BeagleXFeature.swift */; };
+		7F5D9266377EA5BC6514E3E0 /* BeagleXLargeFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D6E7EB7B9546AD760F13B4D /* BeagleXLargeFile.swift */; };
+		6176096E58C6350987A1DC30 /* BeagleXLaunchItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 008C60F6DA16192B333484C9 /* BeagleXLaunchItem.swift */; };
+		0E29128F87DF9C30624E950B /* BeagleXManagedApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DF2139F8997B97DEB6FD0CE /* BeagleXManagedApp.swift */; };
+		8F866F85C9E2ADDA4D829754 /* BeagleXMemoryPoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7619DC7ED7EFE3E3C75C6513 /* BeagleXMemoryPoint.swift */; };
+		4ABCA9857E12EFEEF1BFBBFF /* BeagleXApplicationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5B3EDE6E4F58080744D6164 /* BeagleXApplicationService.swift */; };
+		2EA5BA07658FC729B16E9EE1 /* BeagleXAutomationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD501FB001A9E6521FF84DBE /* BeagleXAutomationManager.swift */; };
+		FF9F0D6D5DA40F2F875753B7 /* BeagleXCacheCleanerService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E22BC57CD944EAA11A51831 /* BeagleXCacheCleanerService.swift */; };
+		2ADE4A5B1D846B0472534FAD /* BeagleXDiskScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D3EDA657F7F77510FE5D019 /* BeagleXDiskScanner.swift */; };
+		4FBA2C20CB1818616D380044 /* BeagleXLaunchItemService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0230F0B856BE34D9101742C4 /* BeagleXLaunchItemService.swift */; };
+		184C47F024124437219B4235 /* BeagleXMalwareSignatureScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBD917E655FD2B143C7F534F /* BeagleXMalwareSignatureScanner.swift */; };
+		36E769CA967BAA48436E9738 /* BeagleXProcessActionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DEEAC820650F26FBA536AB7 /* BeagleXProcessActionService.swift */; };
+		3A15D59EB9B7AB7EF374F59E /* BeagleXQuarantineService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91D2BB0E0C226CF99AC5F56A /* BeagleXQuarantineService.swift */; };
+		0C0DAFEDD65CFC9AB1DF01D3 /* BeagleXSecurityScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BF32A96930BA7C371823C44 /* BeagleXSecurityScheduler.swift */; };
+		DDCD16D6BB8B45C4FE872040 /* BeagleXAutomationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 349675697BE7BC14E2AFFC6D /* BeagleXAutomationView.swift */; };
+		F5BA463F301D8571DF6C1F69 /* BeagleXCacheCleanerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90703E99A5FC51D839B7B30A /* BeagleXCacheCleanerView.swift */; };
+		5AB5D978962E82D187A13095 /* BeagleXHubView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5413012564C4A7EC9B032E71 /* BeagleXHubView.swift */; };
+		DC4823617827966B623BB641 /* BeagleXLargeFilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 629B67DD3BD8D2D3BD015AD7 /* BeagleXLargeFilesView.swift */; };
+		80ABCFA024C189DC5B14181E /* BeagleXLaunchItemsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E945E6EFAB4DC92336EA4D2D /* BeagleXLaunchItemsView.swift */; };
+		8DB77518B433C11D0174CCA4 /* BeagleXMemoryMonitorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A05089D87895265BBE95C7D /* BeagleXMemoryMonitorView.swift */; };
+		5EF06A4EA53FAB7E1461FAE2 /* BeagleXSecurityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00CFFDA9B5E3B0DAED922205 /* BeagleXSecurityView.swift */; };
+		2A95EFBE2579B6A53D0F3F82 /* BeagleXSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F80AC689808775AA82ECA39 /* BeagleXSettingsView.swift */; };
+		4A22F977BE2C7114A3711EA5 /* BeagleXUninstallerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49DC18C2CBBBE8E212A7A8E7 /* BeagleXUninstallerView.swift */; };
+		E99364644259F26AA12E16EB /* BeagleXActionEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAC5C79A20AFA67777CDD4C9 /* BeagleXActionEvent.swift */; };
+		AFCC3865230506697D230BAE /* BeagleXProcessHistoryPoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = 156AD5B6411447076B10C7A9 /* BeagleXProcessHistoryPoint.swift */; };
+		F7D100000000000000000001 /* BeagleXDesktopOverlayManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7D200000000000000000001 /* BeagleXDesktopOverlayManager.swift */; };
+		F7D100000000000000000002 /* BeagleXDesktopOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7D200000000000000000002 /* BeagleXDesktopOverlayView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -106,6 +136,36 @@
 		F6C200000000000000000004 /* OSXStatsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXStatsView.swift; sourceTree = "<group>"; };
 		F6D200000000000000000001 /* OSXClamView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXClamView.swift; sourceTree = "<group>"; };
 		F6D200000000000000000002 /* MenuBarMetricsWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarMetricsWindow.swift; sourceTree = "<group>"; };
+		F7F4C29832FE6152E56BA3A2 /* BeagleXAlertEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXAlertEvent.swift; sourceTree = "<group>"; };
+		805B011A3B6B5A57B1CD01A2 /* BeagleXCleanerItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXCleanerItem.swift; sourceTree = "<group>"; };
+		03A7EBFC8D7ED609784EB837 /* BeagleXDuplicateGroup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXDuplicateGroup.swift; sourceTree = "<group>"; };
+		288303BFCF710B1F64B80638 /* BeagleXFeature.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXFeature.swift; sourceTree = "<group>"; };
+		3D6E7EB7B9546AD760F13B4D /* BeagleXLargeFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXLargeFile.swift; sourceTree = "<group>"; };
+		008C60F6DA16192B333484C9 /* BeagleXLaunchItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXLaunchItem.swift; sourceTree = "<group>"; };
+		1DF2139F8997B97DEB6FD0CE /* BeagleXManagedApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXManagedApp.swift; sourceTree = "<group>"; };
+		7619DC7ED7EFE3E3C75C6513 /* BeagleXMemoryPoint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXMemoryPoint.swift; sourceTree = "<group>"; };
+		A5B3EDE6E4F58080744D6164 /* BeagleXApplicationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXApplicationService.swift; sourceTree = "<group>"; };
+		CD501FB001A9E6521FF84DBE /* BeagleXAutomationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXAutomationManager.swift; sourceTree = "<group>"; };
+		9E22BC57CD944EAA11A51831 /* BeagleXCacheCleanerService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXCacheCleanerService.swift; sourceTree = "<group>"; };
+		0D3EDA657F7F77510FE5D019 /* BeagleXDiskScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXDiskScanner.swift; sourceTree = "<group>"; };
+		0230F0B856BE34D9101742C4 /* BeagleXLaunchItemService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXLaunchItemService.swift; sourceTree = "<group>"; };
+		DBD917E655FD2B143C7F534F /* BeagleXMalwareSignatureScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXMalwareSignatureScanner.swift; sourceTree = "<group>"; };
+		7DEEAC820650F26FBA536AB7 /* BeagleXProcessActionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXProcessActionService.swift; sourceTree = "<group>"; };
+		91D2BB0E0C226CF99AC5F56A /* BeagleXQuarantineService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXQuarantineService.swift; sourceTree = "<group>"; };
+		0BF32A96930BA7C371823C44 /* BeagleXSecurityScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXSecurityScheduler.swift; sourceTree = "<group>"; };
+		349675697BE7BC14E2AFFC6D /* BeagleXAutomationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXAutomationView.swift; sourceTree = "<group>"; };
+		90703E99A5FC51D839B7B30A /* BeagleXCacheCleanerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXCacheCleanerView.swift; sourceTree = "<group>"; };
+		5413012564C4A7EC9B032E71 /* BeagleXHubView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXHubView.swift; sourceTree = "<group>"; };
+		629B67DD3BD8D2D3BD015AD7 /* BeagleXLargeFilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXLargeFilesView.swift; sourceTree = "<group>"; };
+		E945E6EFAB4DC92336EA4D2D /* BeagleXLaunchItemsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXLaunchItemsView.swift; sourceTree = "<group>"; };
+		3A05089D87895265BBE95C7D /* BeagleXMemoryMonitorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXMemoryMonitorView.swift; sourceTree = "<group>"; };
+		00CFFDA9B5E3B0DAED922205 /* BeagleXSecurityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXSecurityView.swift; sourceTree = "<group>"; };
+		0F80AC689808775AA82ECA39 /* BeagleXSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXSettingsView.swift; sourceTree = "<group>"; };
+		49DC18C2CBBBE8E212A7A8E7 /* BeagleXUninstallerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXUninstallerView.swift; sourceTree = "<group>"; };
+		AAC5C79A20AFA67777CDD4C9 /* BeagleXActionEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXActionEvent.swift; sourceTree = "<group>"; };
+		156AD5B6411447076B10C7A9 /* BeagleXProcessHistoryPoint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXProcessHistoryPoint.swift; sourceTree = "<group>"; };
+		F7D200000000000000000001 /* BeagleXDesktopOverlayManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXDesktopOverlayManager.swift; sourceTree = "<group>"; };
+		F7D200000000000000000002 /* BeagleXDesktopOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXDesktopOverlayView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -152,6 +212,16 @@
 				F6C200000000000000000001 /* OSXStatsProcess.swift */,
 				F6A200000000000000000001 /* MenuBarMetric.swift */,
 				F6A200000000000000000002 /* SystemMetricsSnapshot.swift */,
+				F7F4C29832FE6152E56BA3A2 /* BeagleXAlertEvent.swift */,
+				805B011A3B6B5A57B1CD01A2 /* BeagleXCleanerItem.swift */,
+				03A7EBFC8D7ED609784EB837 /* BeagleXDuplicateGroup.swift */,
+				288303BFCF710B1F64B80638 /* BeagleXFeature.swift */,
+				3D6E7EB7B9546AD760F13B4D /* BeagleXLargeFile.swift */,
+				008C60F6DA16192B333484C9 /* BeagleXLaunchItem.swift */,
+				1DF2139F8997B97DEB6FD0CE /* BeagleXManagedApp.swift */,
+				7619DC7ED7EFE3E3C75C6513 /* BeagleXMemoryPoint.swift */,
+				AAC5C79A20AFA67777CDD4C9 /* BeagleXActionEvent.swift */,
+				156AD5B6411447076B10C7A9 /* BeagleXProcessHistoryPoint.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -178,6 +248,16 @@
 				B445F526536740B5BB27FA8D /* MyHostsView.swift */,
 				F6B200000000000000000007 /* BeaglexView.swift */,
 				F6C200000000000000000004 /* OSXStatsView.swift */,
+				349675697BE7BC14E2AFFC6D /* BeagleXAutomationView.swift */,
+				90703E99A5FC51D839B7B30A /* BeagleXCacheCleanerView.swift */,
+				5413012564C4A7EC9B032E71 /* BeagleXHubView.swift */,
+				629B67DD3BD8D2D3BD015AD7 /* BeagleXLargeFilesView.swift */,
+				E945E6EFAB4DC92336EA4D2D /* BeagleXLaunchItemsView.swift */,
+				3A05089D87895265BBE95C7D /* BeagleXMemoryMonitorView.swift */,
+				00CFFDA9B5E3B0DAED922205 /* BeagleXSecurityView.swift */,
+				0F80AC689808775AA82ECA39 /* BeagleXSettingsView.swift */,
+				49DC18C2CBBBE8E212A7A8E7 /* BeagleXUninstallerView.swift */,
+				F7D200000000000000000002 /* BeagleXDesktopOverlayView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -202,6 +282,16 @@
 				F6B200000000000000000006 /* BeaglexManager.swift */,
 				F6C200000000000000000002 /* OSXStatsProcessSampler.swift */,
 				F6C200000000000000000003 /* OSXStatsManager.swift */,
+				A5B3EDE6E4F58080744D6164 /* BeagleXApplicationService.swift */,
+				CD501FB001A9E6521FF84DBE /* BeagleXAutomationManager.swift */,
+				9E22BC57CD944EAA11A51831 /* BeagleXCacheCleanerService.swift */,
+				0D3EDA657F7F77510FE5D019 /* BeagleXDiskScanner.swift */,
+				0230F0B856BE34D9101742C4 /* BeagleXLaunchItemService.swift */,
+				DBD917E655FD2B143C7F534F /* BeagleXMalwareSignatureScanner.swift */,
+				7DEEAC820650F26FBA536AB7 /* BeagleXProcessActionService.swift */,
+				91D2BB0E0C226CF99AC5F56A /* BeagleXQuarantineService.swift */,
+				0BF32A96930BA7C371823C44 /* BeagleXSecurityScheduler.swift */,
+				F7D200000000000000000001 /* BeagleXDesktopOverlayManager.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -337,6 +427,36 @@
 				F6D100000000000000000001 /* OSXClamView.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0EB0 /* AppTheme.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0EC0 /* AppIconView.swift in Sources */,
+				EC001E3C56BA5B1DB2626458 /* BeagleXAlertEvent.swift in Sources */,
+				4C46885541374EDE8F278219 /* BeagleXCleanerItem.swift in Sources */,
+				1C048E4AB758BDF633116315 /* BeagleXDuplicateGroup.swift in Sources */,
+				267198DC5C513A8002C8F72B /* BeagleXFeature.swift in Sources */,
+				7F5D9266377EA5BC6514E3E0 /* BeagleXLargeFile.swift in Sources */,
+				6176096E58C6350987A1DC30 /* BeagleXLaunchItem.swift in Sources */,
+				0E29128F87DF9C30624E950B /* BeagleXManagedApp.swift in Sources */,
+				8F866F85C9E2ADDA4D829754 /* BeagleXMemoryPoint.swift in Sources */,
+				4ABCA9857E12EFEEF1BFBBFF /* BeagleXApplicationService.swift in Sources */,
+				2EA5BA07658FC729B16E9EE1 /* BeagleXAutomationManager.swift in Sources */,
+				FF9F0D6D5DA40F2F875753B7 /* BeagleXCacheCleanerService.swift in Sources */,
+				2ADE4A5B1D846B0472534FAD /* BeagleXDiskScanner.swift in Sources */,
+				4FBA2C20CB1818616D380044 /* BeagleXLaunchItemService.swift in Sources */,
+				184C47F024124437219B4235 /* BeagleXMalwareSignatureScanner.swift in Sources */,
+				36E769CA967BAA48436E9738 /* BeagleXProcessActionService.swift in Sources */,
+				3A15D59EB9B7AB7EF374F59E /* BeagleXQuarantineService.swift in Sources */,
+				0C0DAFEDD65CFC9AB1DF01D3 /* BeagleXSecurityScheduler.swift in Sources */,
+				DDCD16D6BB8B45C4FE872040 /* BeagleXAutomationView.swift in Sources */,
+				F5BA463F301D8571DF6C1F69 /* BeagleXCacheCleanerView.swift in Sources */,
+				5AB5D978962E82D187A13095 /* BeagleXHubView.swift in Sources */,
+				DC4823617827966B623BB641 /* BeagleXLargeFilesView.swift in Sources */,
+				80ABCFA024C189DC5B14181E /* BeagleXLaunchItemsView.swift in Sources */,
+				8DB77518B433C11D0174CCA4 /* BeagleXMemoryMonitorView.swift in Sources */,
+				5EF06A4EA53FAB7E1461FAE2 /* BeagleXSecurityView.swift in Sources */,
+				2A95EFBE2579B6A53D0F3F82 /* BeagleXSettingsView.swift in Sources */,
+				4A22F977BE2C7114A3711EA5 /* BeagleXUninstallerView.swift in Sources */,
+				E99364644259F26AA12E16EB /* BeagleXActionEvent.swift in Sources */,
+				AFCC3865230506697D230BAE /* BeagleXProcessHistoryPoint.swift in Sources */,
+				F7D100000000000000000001 /* BeagleXDesktopOverlayManager.swift in Sources */,
+				F7D100000000000000000002 /* BeagleXDesktopOverlayView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

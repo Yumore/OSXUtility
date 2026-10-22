@@ -27,6 +27,9 @@ struct MacPortsUtilityApp: App {
     @StateObject private var portsManager = PortsManager()
     @StateObject private var menuBarSettings: MenuBarMonitoringSettings
     @StateObject private var systemMetricsMonitor: SystemMetricsMonitor
+    @StateObject private var beagleXAutomationManager = BeagleXAutomationManager()
+    @StateObject private var beagleXDesktopOverlayManager = BeagleXDesktopOverlayManager()
+    @StateObject private var beagleXSecurityScheduler = BeagleXSecurityScheduler()
     @State private var isMenuBarExtraInserted = true
     @State private var showingInstallMacPorts = false
     @State private var showingAbout = false
@@ -44,8 +47,16 @@ struct MacPortsUtilityApp: App {
             ContentView()
                 .environmentObject(portsManager)
                 .environmentObject(systemMetricsMonitor)
+                .environmentObject(beagleXAutomationManager)
+                .environmentObject(beagleXDesktopOverlayManager)
+                .environmentObject(beagleXSecurityScheduler)
                 .frame(minWidth: 900, minHeight: 600)
                 .preferredColorScheme(appearanceMode.colorScheme)
+                .onAppear {
+                    beagleXAutomationManager.startMonitoring(using: portsManager, metricsMonitor: systemMetricsMonitor)
+                    beagleXDesktopOverlayManager.configure(metricsMonitor: systemMetricsMonitor)
+                    beagleXSecurityScheduler.startScheduleLoop(using: portsManager)
+                }
                 .sheet(isPresented: $showingAbout) {
                     AboutView()
                 }

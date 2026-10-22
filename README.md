@@ -47,6 +47,18 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 - **OSXStats** shows detailed memory use, pressure, swap activity, CPU/GPU/storage/network readings, and top processes
 - **Shared sampler** keeps OSXStats compatible with the existing menu bar status monitor without starting a second system metrics polling loop
 
+### BeagleX
+- **Memory monitor** adds a 24-hour memory pressure and per-process history, threshold alerts, configurable hold times, process cleanup suggestions, and an optional administrator-authorized memory purge
+- **Security scanner** combines the existing local ClamAV and system checks with known malware-family path markers, scheduled scans, and review-first quarantine to Trash
+- **Cache cleaner** inventories 30+ curated developer, browser, media, and application cache locations before moving selected data to Trash
+- **Disk tools** find large files and SHA-256 verified duplicates in folders selected by the user
+- **App uninstaller** finds user-installed applications and matching user Library leftovers, with an option to move both to Trash
+- **Launch item manager** inspects user and system LaunchAgents and LaunchDaemons, with enable, disable, and remove actions; it also lists OSXUtility's login item
+- **Login setting** lets OSXUtility register as a macOS login item
+- **Desktop overlay** optionally keeps a small CPU, RAM, and network panel visible across Spaces without taking keyboard focus
+
+The BeagleX tools have their own sidebar entry. The existing **OSXClam** and **OSXStats** pages continue to use their existing views and settings. Scheduled scans run while OSXUtility is open; automatic memory purge is off by default.
+
 ## Requirements
 
 - **macOS 14.0 (Sonoma)** or later
@@ -70,7 +82,7 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 
 3. Press **⌘R** to build and run.
 
-If MacPorts is not installed, MacPorts pages display an overlay with a link to the official download page. Beaglex and MyHosts remain available independently.
+If MacPorts is not installed, MacPorts pages display an overlay with a link to the official download page. BeagleX, OSXClam, OSXStats, and MyHosts remain available independently.
 
 ## Architecture
 
