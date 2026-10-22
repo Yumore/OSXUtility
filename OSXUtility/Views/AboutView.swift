@@ -74,6 +74,21 @@ struct AboutView: View {
         .padding(30)
         .frame(width: 350, height: 420)
         .background(Color.surfacePrimary)
+        .overlay(alignment: .topTrailing) {
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Color.textSecondary)
+                    .frame(width: 24, height: 24)
+                    .background(Color.surfaceElevated, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close")
+            .help("Close About")
+            .padding(12)
+        }
     }
 }
 
