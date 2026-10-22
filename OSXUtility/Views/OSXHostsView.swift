@@ -1,11 +1,11 @@
 import SwiftUI
 
-struct MyHostsView: View {
+struct OSXHostsView: View {
     @EnvironmentObject private var portsManager: PortsManager
-    @StateObject private var myHostsManager = MyHostsManager()
+    @StateObject private var osxHostsManager = OSXHostsManager()
 
     private var isBusy: Bool {
-        myHostsManager.isUpdating || myHostsManager.isRefreshingDNS
+        osxHostsManager.isUpdating || osxHostsManager.isRefreshingDNS
     }
 
     var body: some View {
@@ -15,11 +15,11 @@ struct MyHostsView: View {
                 actionsCard
                 statusCard
 
-                if !myHostsManager.hostsPreview.isEmpty {
+                if !osxHostsManager.hostsPreview.isEmpty {
                     hostsCard
                 }
 
-                if let error = myHostsManager.errorMessage {
+                if let error = osxHostsManager.errorMessage {
                     Text(error)
                         .font(.subheadline)
                         .foregroundStyle(Color.statusWarning)
@@ -34,9 +34,9 @@ struct MyHostsView: View {
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .background(Color.surfacePrimary)
-        .navigationTitle("MyHosts")
-        .onChange(of: myHostsManager.latestLog) { _, message in
-            portsManager.appendConsoleLog("[MyHosts] \(message)")
+        .navigationTitle("OSXHosts")
+        .onChange(of: osxHostsManager.latestLog) { _, message in
+            portsManager.appendConsoleLog("[OSXHosts] \(message)")
         }
     }
 
@@ -49,7 +49,7 @@ struct MyHostsView: View {
                 .background(Color.brandPrimary.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("MyHosts")
+                Text("OSXHosts")
                     .font(.largeTitle.bold())
                     .foregroundStyle(Color.textPrimary)
                 Text("Update GitHub host mappings and refresh the macOS DNS cache.")
@@ -66,13 +66,13 @@ struct MyHostsView: View {
                 .font(.headline)
                 .foregroundStyle(Color.textPrimary)
 
-            Link(MyHostsManager.sourceURL.absoluteString, destination: MyHostsManager.sourceURL)
+            Link(OSXHostsManager.sourceURL.absoluteString, destination: OSXHostsManager.sourceURL)
                 .font(.system(.caption, design: .monospaced))
                 .foregroundStyle(Color.brandPrimary)
 
             HStack(spacing: 12) {
                 Button {
-                    Task { await myHostsManager.updateHosts(using: portsManager) }
+                    Task { await osxHostsManager.updateHosts(using: portsManager) }
                 } label: {
                     Label("Update Hosts and Refresh DNS", systemImage: "arrow.down.to.line")
                 }
@@ -80,7 +80,7 @@ struct MyHostsView: View {
                 .disabled(isBusy)
 
                 Button {
-                    Task { await myHostsManager.refreshDNS(using: portsManager) }
+                    Task { await osxHostsManager.refreshDNS(using: portsManager) }
                 } label: {
                     Label("Refresh DNS", systemImage: "arrow.clockwise")
                 }
@@ -98,7 +98,7 @@ struct MyHostsView: View {
             HStack(spacing: 10) {
                 if isBusy {
                     ProgressView().controlSize(.small)
-                } else if myHostsManager.errorMessage == nil {
+                } else if osxHostsManager.errorMessage == nil {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(Color.statusSuccess)
                 } else {
@@ -106,18 +106,18 @@ struct MyHostsView: View {
                         .foregroundStyle(Color.statusWarning)
                 }
 
-                Text(myHostsManager.statusMessage)
+                Text(osxHostsManager.statusMessage)
                     .font(.headline)
                     .foregroundStyle(Color.textPrimary)
             }
 
-            if myHostsManager.mappingCount > 0 {
-                Text("\(myHostsManager.mappingCount) GitHub host mappings loaded")
+            if osxHostsManager.mappingCount > 0 {
+                Text("\(osxHostsManager.mappingCount) GitHub host mappings loaded")
                     .font(.caption)
                     .foregroundStyle(Color.textSecondary)
             }
 
-            if let lastUpdatedAt = myHostsManager.lastUpdatedAt {
+            if let lastUpdatedAt = osxHostsManager.lastUpdatedAt {
                 Text("Last updated: \(lastUpdatedAt.formatted(date: .abbreviated, time: .shortened))")
                     .font(.caption)
                     .foregroundStyle(Color.textSecondary)
@@ -142,7 +142,7 @@ struct MyHostsView: View {
                 .foregroundStyle(Color.textPrimary)
 
             ScrollView {
-                Text(myHostsManager.hostsPreview)
+                Text(osxHostsManager.hostsPreview)
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(Color.textSecondary)
                     .textSelection(.enabled)

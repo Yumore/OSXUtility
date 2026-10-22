@@ -38,9 +38,9 @@
 		F6A100000000000000000008 /* ClamAVManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6A200000000000000000008 /* ClamAVManager.swift */; };
 		F6A100000000000000000009 /* ClamAVView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6A200000000000000000009 /* ClamAVView.swift */; };
 		B80EBD4A079C45B1A728F101 /* MoleManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B80EBD4A079C45B1A728F102 /* MoleManager.swift */; };
-		B80EBD4A079C45B1A728F103 /* ClearOSXView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B80EBD4A079C45B1A728F104 /* ClearOSXView.swift */; };
-		E2CD9E2366694BB5A701F1A3 /* MyHostsManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDFB338D910D4673932E612E /* MyHostsManager.swift */; };
-		527FECDCEB854CB8994935CD /* MyHostsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B445F526536740B5BB27FA8D /* MyHostsView.swift */; };
+		B80EBD4A079C45B1A728F103 /* OSXClearView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B80EBD4A079C45B1A728F104 /* OSXClearView.swift */; };
+		E2CD9E2366694BB5A701F1A3 /* OSXHostsManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDFB338D910D4673932E612E /* OSXHostsManager.swift */; };
+		527FECDCEB854CB8994935CD /* OSXHostsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B445F526536740B5BB27FA8D /* OSXHostsView.swift */; };
 		F6B100000000000000000001 /* BeaglexFinding.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6B200000000000000000001 /* BeaglexFinding.swift */; };
 		F6B100000000000000000002 /* BeaglexCodeSignatureChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6B200000000000000000002 /* BeaglexCodeSignatureChecker.swift */; };
 		F6B100000000000000000003 /* BeaglexLaunchItemScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6B200000000000000000003 /* BeaglexLaunchItemScanner.swift */; };
@@ -120,9 +120,9 @@
 		F6A200000000000000000008 /* ClamAVManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClamAVManager.swift; sourceTree = "<group>"; };
 		F6A200000000000000000009 /* ClamAVView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClamAVView.swift; sourceTree = "<group>"; };
 		B80EBD4A079C45B1A728F102 /* MoleManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoleManager.swift; sourceTree = "<group>"; };
-		B80EBD4A079C45B1A728F104 /* ClearOSXView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClearOSXView.swift; sourceTree = "<group>"; };
-		DDFB338D910D4673932E612E /* MyHostsManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyHostsManager.swift; sourceTree = "<group>"; };
-		B445F526536740B5BB27FA8D /* MyHostsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyHostsView.swift; sourceTree = "<group>"; };
+		B80EBD4A079C45B1A728F104 /* OSXClearView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXClearView.swift; sourceTree = "<group>"; };
+		DDFB338D910D4673932E612E /* OSXHostsManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXHostsManager.swift; sourceTree = "<group>"; };
+		B445F526536740B5BB27FA8D /* OSXHostsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXHostsView.swift; sourceTree = "<group>"; };
 		F6B200000000000000000001 /* BeaglexFinding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeaglexFinding.swift; sourceTree = "<group>"; };
 		F6B200000000000000000002 /* BeaglexCodeSignatureChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeaglexCodeSignatureChecker.swift; sourceTree = "<group>"; };
 		F6B200000000000000000003 /* BeaglexLaunchItemScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeaglexLaunchItemScanner.swift; sourceTree = "<group>"; };
@@ -244,8 +244,8 @@
 				F6A200000000000000000007 /* MonitoringPreferencesView.swift */,
 				F6A200000000000000000009 /* ClamAVView.swift */,
 				F6D200000000000000000001 /* OSXClamView.swift */,
-				B80EBD4A079C45B1A728F104 /* ClearOSXView.swift */,
-				B445F526536740B5BB27FA8D /* MyHostsView.swift */,
+				B80EBD4A079C45B1A728F104 /* OSXClearView.swift */,
+				B445F526536740B5BB27FA8D /* OSXHostsView.swift */,
 				F6B200000000000000000007 /* BeaglexView.swift */,
 				F6C200000000000000000004 /* OSXStatsView.swift */,
 				349675697BE7BC14E2AFFC6D /* BeagleXAutomationView.swift */,
@@ -274,7 +274,7 @@
 				F6A200000000000000000004 /* SystemMetricsSampler.swift */,
 				F6A200000000000000000005 /* SystemMetricsMonitor.swift */,
 				B80EBD4A079C45B1A728F102 /* MoleManager.swift */,
-				DDFB338D910D4673932E612E /* MyHostsManager.swift */,
+				DDFB338D910D4673932E612E /* OSXHostsManager.swift */,
 				F6B200000000000000000002 /* BeaglexCodeSignatureChecker.swift */,
 				F6B200000000000000000003 /* BeaglexLaunchItemScanner.swift */,
 				F6B200000000000000000004 /* BeaglexNetworkScanner.swift */,
@@ -410,9 +410,9 @@
 				F6A100000000000000000008 /* ClamAVManager.swift in Sources */,
 				F6A100000000000000000009 /* ClamAVView.swift in Sources */,
 				B80EBD4A079C45B1A728F101 /* MoleManager.swift in Sources */,
-				B80EBD4A079C45B1A728F103 /* ClearOSXView.swift in Sources */,
-				E2CD9E2366694BB5A701F1A3 /* MyHostsManager.swift in Sources */,
-				527FECDCEB854CB8994935CD /* MyHostsView.swift in Sources */,
+				B80EBD4A079C45B1A728F103 /* OSXClearView.swift in Sources */,
+				E2CD9E2366694BB5A701F1A3 /* OSXHostsManager.swift in Sources */,
+				527FECDCEB854CB8994935CD /* OSXHostsView.swift in Sources */,
 				F6B100000000000000000001 /* BeaglexFinding.swift in Sources */,
 				F6B100000000000000000002 /* BeaglexCodeSignatureChecker.swift in Sources */,
 				F6B100000000000000000003 /* BeaglexLaunchItemScanner.swift in Sources */,

@@ -150,8 +150,8 @@ enum NavigationItem: String, CaseIterable, Identifiable {
     case updates = "Updates"
     case osxClam = "OSXClam"
     case beagleX = "BeagleX"
-    case clearOSX = "ClearOSX"
-    case myHosts = "MyHosts"
+    case osxClear = "OSXClear"
+    case osxHosts = "OSXHosts"
     case osxStats = "OSXStats"
     
     var id: String { rawValue }
@@ -164,8 +164,8 @@ enum NavigationItem: String, CaseIterable, Identifiable {
         case .updates: return "arrow.triangle.2.circlepath"
         case .osxClam: return "shield.lefthalf.filled"
         case .beagleX: return "pawprint.fill"
-        case .clearOSX: return "sparkles"
-        case .myHosts: return "network"
+        case .osxClear: return "sparkles"
+        case .osxHosts: return "network"
         case .osxStats: return "chart.xyaxis.line"
         }
     }

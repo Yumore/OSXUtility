@@ -27,10 +27,10 @@ struct ContentView: View {
                         OSXClamView()
                     case .beagleX:
                         BeagleXHubView(securityScheduler: beagleXSecurityScheduler)
-                    case .clearOSX:
-                        ClearOSXView()
-                    case .myHosts:
-                        MyHostsView()
+                    case .osxClear:
+                        OSXClearView()
+                    case .osxHosts:
+                        OSXHostsView()
                     case .osxStats:
                         OSXStatsView()
                     }
@@ -78,7 +78,7 @@ struct ContentView: View {
         }
         .overlay {
             if !portsManager.isMacPortsInstalled
-                && selectedNavItem != .myHosts
+                && selectedNavItem != .osxHosts
                 && selectedNavItem != .osxClam
                 && selectedNavItem != .beagleX
                 && selectedNavItem != .osxStats {

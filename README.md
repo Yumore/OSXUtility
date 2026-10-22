@@ -82,7 +82,7 @@ The BeagleX tools have their own sidebar entry. The existing **OSXClam** and **O
 
 3. Press **⌘R** to build and run.
 
-If MacPorts is not installed, MacPorts pages display an overlay with a link to the official download page. BeagleX, OSXClam, OSXStats, and MyHosts remain available independently.
+If MacPorts is not installed, MacPorts pages display an overlay with a link to the official download page. BeagleX, OSXClam, OSXStats, OSXHosts, and OSXClear remain available independently.
 
 ## Architecture
 

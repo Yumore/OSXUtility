@@ -3,7 +3,7 @@ import Darwin
 import Foundation
 
 @MainActor
-final class MyHostsManager: ObservableObject {
+final class OSXHostsManager: ObservableObject {
     @Published private(set) var statusMessage = "Ready"
     @Published private(set) var latestLog = ""
     @Published private(set) var errorMessage: String?
@@ -85,11 +85,11 @@ final class MyHostsManager: ObservableObject {
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse,
               (200..<300).contains(httpResponse.statusCode) else {
-            throw MyHostsError.invalidResponse
+            throw OSXHostsError.invalidResponse
         }
-        guard data.count <= Self.maximumSourceSize else { throw MyHostsError.sourceTooLarge }
+        guard data.count <= Self.maximumSourceSize else { throw OSXHostsError.sourceTooLarge }
         guard let contents = String(data: data, encoding: .utf8) else {
-            throw MyHostsError.invalidEncoding
+            throw OSXHostsError.invalidEncoding
         }
 
         return try Self.makeDownloadedHosts(from: contents)
@@ -109,13 +109,13 @@ final class MyHostsManager: ObservableObject {
               let end = lines.firstIndex(of: "# fetch-github-hosts end"),
               begin < end,
               lines[begin + 1..<end].contains(where: { isHostsEntry($0) }) else {
-            throw MyHostsError.invalidHostsData
+            throw OSXHostsError.invalidHostsData
         }
 
         let bodyLines = Array(lines[(begin + 1)..<end])
         let entryLines = bodyLines.filter(isHostsEntry)
         guard entryLines.allSatisfy(isValidHostsEntry) else {
-            throw MyHostsError.invalidHostsData
+            throw OSXHostsError.invalidHostsData
         }
 
         let body = bodyLines.joined(separator: "\n").trimmingCharacters(in: .newlines)
@@ -174,11 +174,11 @@ final class MyHostsManager: ObservableObject {
         let endIndices = lines.indices.filter { lines[$0] == blockEnd }
         guard startIndices.count <= 1, endIndices.count <= 1,
               startIndices.isEmpty == endIndices.isEmpty else {
-            throw MyHostsError.incompleteManagedBlock
+            throw OSXHostsError.incompleteManagedBlock
         }
 
         if let start = startIndices.first, let end = endIndices.first {
-            guard start < end else { throw MyHostsError.incompleteManagedBlock }
+            guard start < end else { throw OSXHostsError.incompleteManagedBlock }
             lines.replaceSubrange(start...end, with: block.components(separatedBy: "\n"))
         } else {
             if !lines.isEmpty && !lines.last!.isEmpty {
@@ -201,7 +201,7 @@ private struct DownloadedHosts {
     let mappingCount: Int
 }
 
-private enum MyHostsError: LocalizedError {
+private enum OSXHostsError: LocalizedError {
     case invalidResponse
     case sourceTooLarge
     case invalidEncoding

@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct ClearOSXView: View {
+struct OSXClearView: View {
     @EnvironmentObject private var portsManager: PortsManager
     @StateObject private var moleManager = MoleManager()
 
@@ -29,20 +29,20 @@ struct ClearOSXView: View {
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .background(Color.surfacePrimary)
-        .navigationTitle("ClearOSX")
+        .navigationTitle("OSXClear")
         .task {
             await moleManager.installAndClean()
         }
         .onChange(of: moleManager.statusMessage) { _, message in
-            portsManager.appendConsoleLog("[ClearOSX] \(message)")
+            portsManager.appendConsoleLog("[OSXClear] \(message)")
         }
         .onChange(of: moleManager.latestOutput) { _, output in
             guard !output.isEmpty else { return }
-            portsManager.appendConsoleLog("[ClearOSX] Mole output:\n\(output)")
+            portsManager.appendConsoleLog("[OSXClear] Mole output:\n\(output)")
         }
         .onChange(of: moleManager.operationError) { _, error in
             guard let error else { return }
-            portsManager.appendConsoleLog("[ClearOSX] Error: \(error)")
+            portsManager.appendConsoleLog("[OSXClear] Error: \(error)")
         }
     }
 
@@ -55,7 +55,7 @@ struct ClearOSXView: View {
                 .background(Color.brandPrimary.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("ClearOSX")
+                Text("OSXClear")
                     .font(.largeTitle.bold())
                     .foregroundStyle(Color.textPrimary)
                 Text("Opening this page runs `mo clean`; Mole permanently removes selected files.")
