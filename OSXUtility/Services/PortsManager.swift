@@ -506,7 +506,7 @@ class PortsManager: ObservableObject {
                     || (comparison == .orderedSame && lhs.source.title > rhs.source.title)
             }
         }
-        return results.first
+        return nil
     }
 
     var outdatedApplicationsCount: Int {

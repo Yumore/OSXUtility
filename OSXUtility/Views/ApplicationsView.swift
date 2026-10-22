@@ -151,7 +151,7 @@ struct ApplicationsView: View {
 
                                     Spacer()
 
-                                    if update(for: application)?.isAvailable == true {
+                                    if portsManager.applicationUpdates(for: application).contains(where: \.isAvailable) {
                                         UpdateBadgeView()
                                     }
                                 }
@@ -251,7 +251,7 @@ struct ApplicationsView: View {
                         .frame(height: 1)
 
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Actions")
+                        Text("Update Sources")
                             .font(.headline)
                             .foregroundStyle(Color.textPrimary)
 
@@ -281,6 +281,17 @@ struct ApplicationsView: View {
                                 .font(.subheadline)
                                 .foregroundStyle(Color.textSecondary)
                         }
+
+                    }
+
+                    Rectangle()
+                        .fill(Color.surfaceSecondary)
+                        .frame(height: 1)
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Actions")
+                            .font(.headline)
+                            .foregroundStyle(Color.textPrimary)
 
                         VStack(spacing: 12) {
                             if let result = update(for: application), result.isAvailable {
