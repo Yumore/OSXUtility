@@ -38,7 +38,7 @@ struct AboutView: View {
                 Text("Created by")
                     .font(.caption)
                     .foregroundStyle(Color.textTertiary)
-                Text("Marcel Hartmann")
+                Text("Nathaniel")
                     .font(.headline)
                     .foregroundStyle(Color.textPrimary)
             }
@@ -52,7 +52,7 @@ struct AboutView: View {
             
             // GitHub Link
             Button {
-                if let url = URL(string: "https://github.com/Zittersplitter/MacPortsUtility") {
+                if let url = URL(string: "https://github.com/Yumore/OSXUtility") {
                     NSWorkspace.shared.open(url)
                 }
             } label: {
@@ -67,7 +67,7 @@ struct AboutView: View {
             Spacer()
             
             // Copyright
-            Text("Copyright © 2026 Marcel Hartmann. All rights reserved.")
+            Text("Copyright © 2026 Nathaniel. All rights reserved.")
                 .font(.caption2)
                 .foregroundStyle(Color.textTertiary)
         }
