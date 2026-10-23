@@ -116,7 +116,7 @@ struct ApplicationsSourceSearchService {
         case .appStore:
             return try await searchAppStore(query: query)
         case .repoStore:
-            return try await searchGitHub(query: query)
+            return try await searchKomiStore(query: query)
         case .all, .macPorts, .local:
             return []
         }
@@ -175,41 +175,29 @@ struct ApplicationsSourceSearchService {
         }
     }
 
-    private static func searchGitHub(query: String) async throws -> [Result] {
-        var components = URLComponents(string: "https://api.github.com/search/repositories")!
+    private static func searchKomiStore(query: String) async throws -> [Result] {
+        var components = URLComponents(string: "https://api.github-store.org/v1/search")!
         components.queryItems = [
-            URLQueryItem(name: "q", value: "\(query) macOS in:name,description,readme"),
-            URLQueryItem(name: "sort", value: "stars"),
-            URLQueryItem(name: "per_page", value: "30")
+            URLQueryItem(name: "q", value: query),
+            URLQueryItem(name: "platform", value: "macos"),
+            URLQueryItem(name: "limit", value: "40")
         ]
-        let response: GitHubRepositorySearchResponse = try await fetch(components.url!)
-        let repositories = Array(response.items.prefix(8))
-        var releases: [(GitHubRepository, GitHubRelease)] = []
-        await withTaskGroup(of: (GitHubRepository, GitHubRelease?).self) { group in
-            for repository in repositories {
-                group.addTask {
-                    let releaseURL = URL(string: "https://api.github.com/repos/\(repository.fullName)/releases/latest")!
-                    let release: GitHubRelease? = try? await fetch(releaseURL)
-                    return (repository, release)
-                }
+        let response: KomiStoreSearchResponse = try await fetch(components.url!)
+        return response.items.compactMap { repository in
+            guard repository.hasInstallersMacos else { return nil }
+            let subtitle = repository.description.flatMap { description in
+                description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : description
             }
-            for await (repository, release) in group {
-                if let release {
-                    releases.append((repository, release))
-                }
-            }
-        }
-
-        return releases.map { repository, release in
-            Result(
-                id: "github:\(repository.fullName)",
+                ?? "GitHub Releases · \(repository.stargazersCount) stars"
+            return Result(
+                id: "komi:\(repository.fullName)",
                 source: .repoStore,
                 name: repository.fullName,
-                subtitle: repository.description ?? "GitHub Releases · \(repository.stars) stars",
-                version: release.name?.isEmpty == false ? release.name : release.tagName,
+                subtitle: subtitle,
+                version: repository.platformReleases?["macos"]?.tag ?? repository.latestReleaseTag,
                 bundleIdentifier: nil,
                 packageIdentifier: repository.fullName,
-                actionURL: URL(string: release.htmlURL),
+                actionURL: URL(string: repository.releasesUrl),
                 sourceInstalled: false,
                 installedApplication: nil
             )
@@ -245,31 +233,21 @@ struct ApplicationsSourceSearchService {
         let trackViewUrl: String?
     }
 
-    private struct GitHubRepositorySearchResponse: Decodable {
-        let items: [GitHubRepository]
+    private struct KomiStoreSearchResponse: Decodable {
+        let items: [KomiStoreRepository]
     }
 
-    private struct GitHubRepository: Decodable, Sendable {
+    private struct KomiStoreRepository: Decodable {
         let fullName: String
         let description: String?
-        let stars: Int
-
-        enum CodingKeys: String, CodingKey {
-            case fullName = "full_name"
-            case description
-            case stars = "stargazers_count"
-        }
+        let stargazersCount: Int
+        let releasesUrl: String
+        let latestReleaseTag: String?
+        let hasInstallersMacos: Bool
+        let platformReleases: [String: KomiStorePlatformRelease]?
     }
 
-    private struct GitHubRelease: Decodable, Sendable {
-        let tagName: String
-        let name: String?
-        let htmlURL: String
-
-        enum CodingKeys: String, CodingKey {
-            case tagName = "tag_name"
-            case name
-            case htmlURL = "html_url"
-        }
+    private struct KomiStorePlatformRelease: Decodable {
+        let tag: String
     }
 }
