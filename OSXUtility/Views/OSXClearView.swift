@@ -6,5 +6,8 @@ struct OSXClearView: View {
     var body: some View {
         BeagleXCacheCleanerView(manager: clearManager)
             .navigationTitle("OSXClear")
+            .task {
+                await clearManager.prepareMoleOnFirstEntry()
+            }
     }
 }

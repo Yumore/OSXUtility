@@ -8,6 +8,11 @@ private struct MoleCommandResult: Sendable {
 
 @MainActor
 final class MoleManager: ObservableObject {
+    enum SetupPhase: Equatable {
+        case checking
+        case installing
+    }
+
     @Published private(set) var statusMessage = "Ready"
     @Published private(set) var operationOutput = ""
     @Published private(set) var latestOutput = ""
@@ -17,6 +22,24 @@ final class MoleManager: ObservableObject {
 
     private let fileManager = FileManager.default
     private let installerURL = URL(string: "https://raw.githubusercontent.com/tw93/Mole/main/install.sh")!
+
+    func prepareInstallation(onPhaseChange: @escaping @MainActor (SetupPhase) -> Void) async throws {
+        guard !isRunning else { throw MoleManagerError.alreadyRunning }
+        isRunning = true
+        operationError = nil
+        operationOutput = ""
+        latestOutput = ""
+        defer { isRunning = false }
+
+        do {
+            _ = try await ensureInstalled(onPhaseChange: onPhaseChange)
+            statusMessage = "Mole is ready."
+        } catch {
+            operationError = error.localizedDescription
+            statusMessage = "Mole setup failed."
+            throw error
+        }
+    }
 
     func installAndScan() async throws -> [String] {
         guard !isRunning else { throw MoleManagerError.alreadyRunning }
@@ -29,28 +52,11 @@ final class MoleManager: ObservableObject {
         }
 
         do {
-            statusMessage = "Checking whether Mole is installed…"
-            if let installedPath = findMoleExecutable() {
-                molePath = installedPath
-                appendOutput("Found Mole at \(installedPath)")
-            } else {
-                statusMessage = "Installing Mole to ~/.local/bin…"
-                appendOutput("Mole was not found. Installing the official CLI into the current user account.")
-                try await installMole()
-                guard let installedPath = findMoleExecutable() else {
-                    throw MoleManagerError.executableNotFound
-                }
-                molePath = installedPath
-                appendOutput("Mole installed at \(installedPath)")
-            }
-
-            guard let molePath else {
-                throw MoleManagerError.executableNotFound
-            }
+            let executablePath = try await ensureInstalled(onPhaseChange: { _ in })
 
             statusMessage = "Scanning with Mole…"
-            appendOutput("Executing: \(molePath) clean --dry-run")
-            let result = try await runProcess(executablePath: molePath, arguments: ["clean", "--dry-run"])
+            appendOutput("Executing: \(executablePath) clean --dry-run")
+            let result = try await runProcess(executablePath: executablePath, arguments: ["clean", "--dry-run"])
             appendOutput(result.output)
 
             guard result.exitCode == 0 else {
@@ -65,6 +71,32 @@ final class MoleManager: ObservableObject {
             statusMessage = "Mole scan failed."
             throw error
         }
+    }
+
+    private func ensureInstalled(
+        onPhaseChange: @escaping @MainActor (SetupPhase) -> Void
+    ) async throws -> String {
+        onPhaseChange(.checking)
+        statusMessage = "Checking whether Mole is installed…"
+
+        if let installedPath = findMoleExecutable() {
+            molePath = installedPath
+            appendOutput("Found Mole at \(installedPath)")
+            return installedPath
+        }
+
+        onPhaseChange(.installing)
+        statusMessage = "Installing Mole to ~/.local/bin…"
+        appendOutput("Mole was not found. Installing the official CLI into the current user account.")
+        try await installMole()
+
+        guard let installedPath = findMoleExecutable() else {
+            throw MoleManagerError.executableNotFound
+        }
+
+        molePath = installedPath
+        appendOutput("Mole installed at \(installedPath)")
+        return installedPath
     }
 
     private func readPreviewPaths() throws -> [String] {

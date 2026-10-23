@@ -3,6 +3,14 @@ import Foundation
 
 @MainActor
 final class OSXClearManager: ObservableObject {
+    enum MoleSetupState: Equatable {
+        case notChecked
+        case checking
+        case installing
+        case ready
+        case failed
+    }
+
     enum ScanState: Equatable {
         case idle
         case scanningCache
@@ -19,9 +27,17 @@ final class OSXClearManager: ObservableObject {
     @Published private(set) var operationOutput = ""
     @Published private(set) var candidates: [BeagleXCleanerItem] = []
     @Published private(set) var lastScanDate: Date?
+    @Published private(set) var moleSetupState: MoleSetupState = .notChecked
+    @Published private(set) var moleSetupMessage = "Mole will be checked when OSXClear opens."
+    @Published private(set) var moleSetupError: String?
 
     private let cacheService = BeagleXCacheCleanerService()
     private let moleManager = MoleManager()
+    private var didAttemptMoleSetupThisSession = false
+
+    var isPreparingMole: Bool {
+        moleSetupState == .checking || moleSetupState == .installing
+    }
 
     var isScanning: Bool {
         switch scanState {
@@ -33,7 +49,7 @@ final class OSXClearManager: ObservableObject {
     }
 
     var isBusy: Bool {
-        isScanning || scanState == .cleaning
+        isScanning || scanState == .cleaning || isPreparingMole
     }
 
     var totalSizeBytes: Int64 {
@@ -44,8 +60,20 @@ final class OSXClearManager: ObservableObject {
         Set(candidates.map(\.folderPath)).count
     }
 
-    func scan() async {
+    func prepareMoleOnFirstEntry() async {
+        guard !didAttemptMoleSetupThisSession else { return }
+        didAttemptMoleSetupThisSession = true
+        await prepareMole()
+    }
+
+    func retryMoleSetup() async {
         guard !isBusy else { return }
+        didAttemptMoleSetupThisSession = true
+        await prepareMole()
+    }
+
+    func scan() async {
+        guard !isBusy, moleSetupState == .ready else { return }
 
         hasScannedThisSession = true
         scanWarning = nil
@@ -91,6 +119,41 @@ final class OSXClearManager: ObservableObject {
         let scannedFolderCount = Set(candidates.map(\.folderPath)).count
         statusMessage = "Scan complete · \(fileCount) file(s) in \(scannedFolderCount) folder(s)"
         appendOutput(statusMessage)
+    }
+
+    private func prepareMole() async {
+        guard !isBusy else { return }
+        operationOutput = ""
+        moleSetupError = nil
+        moleSetupState = .checking
+        moleSetupMessage = "Checking for the Mole command-line engine…"
+
+        do {
+            try await moleManager.prepareInstallation { [weak self] phase in
+                guard let self else { return }
+                switch phase {
+                case .checking:
+                    self.moleSetupState = .checking
+                    self.moleSetupMessage = "Checking whether Mole is installed…"
+                case .installing:
+                    self.moleSetupState = .installing
+                    self.moleSetupMessage = "Mole is missing. Installing it for this user in ~/.local/bin…"
+                }
+            }
+            if !moleManager.operationOutput.isEmpty {
+                appendOutput(moleManager.operationOutput)
+            }
+            moleSetupState = .ready
+            moleSetupMessage = moleManager.molePath.map { "Mole is ready at \($0)." } ?? "Mole is ready."
+        } catch {
+            moleSetupState = .failed
+            moleSetupError = error.localizedDescription
+            moleSetupMessage = "Mole could not be prepared. Retry the installation to use the Mole scan engine."
+            if !moleManager.operationOutput.isEmpty {
+                appendOutput(moleManager.operationOutput)
+            }
+            appendOutput("Mole setup failed: \(error.localizedDescription)")
+        }
     }
 
     func moveToTrash(paths: [String]) async -> BeagleXCacheCleanerService.CleanupResult? {

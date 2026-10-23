@@ -81,6 +81,15 @@ struct BeagleXCacheCleanerView: View {
             guard let warning else { return }
             portsManager.appendConsoleLog("[OSXClear] Warning: \(warning)")
         }
+        .onChange(of: manager.moleSetupMessage) { _, message in
+            portsManager.appendConsoleLog("[OSXClear] \(message)")
+        }
+        .onChange(of: manager.moleSetupState) { _, state in
+            guard state == .ready || state == .failed else { return }
+            for line in manager.operationOutput.split(separator: "\n") {
+                portsManager.appendConsoleLog("[OSXClear] \(line)")
+            }
+        }
         .onChange(of: selectedFileType) { _, _ in
             selectedPaths.removeAll()
         }
@@ -108,7 +117,10 @@ struct BeagleXCacheCleanerView: View {
             Button {
                 startScan()
             } label: {
-                if manager.isBusy {
+                if manager.isPreparingMole {
+                    ProgressView().controlSize(.small)
+                    Text("Preparing Mole…")
+                } else if manager.isBusy {
                     ProgressView().controlSize(.small)
                     Text(scanProgressLabel)
                 } else {
@@ -116,7 +128,7 @@ struct BeagleXCacheCleanerView: View {
                 }
             }
             .buttonStyle(.themePrimary)
-            .disabled(manager.isBusy)
+            .disabled(manager.isBusy || manager.moleSetupState != .ready)
         }
     }
 
@@ -143,6 +155,35 @@ struct BeagleXCacheCleanerView: View {
                     Text(lastScanDate.formatted(date: .abbreviated, time: .shortened))
                         .font(.caption)
                         .foregroundStyle(Color.textTertiary)
+                }
+            }
+
+            HStack(spacing: 10) {
+                if manager.isPreparingMole {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: manager.moleSetupState == .ready ? "checkmark.circle.fill" : manager.moleSetupState == .failed ? "exclamationmark.triangle.fill" : "circle.dashed")
+                        .foregroundStyle(moleSetupTint)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Mole Engine")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.textPrimary)
+                    Text(manager.moleSetupMessage)
+                        .font(.caption)
+                        .foregroundStyle(manager.moleSetupState == .failed ? Color.statusWarning : Color.textSecondary)
+                        .textSelection(.enabled)
+                }
+
+                Spacer()
+
+                if manager.moleSetupState == .failed {
+                    Button("Retry Install") {
+                        Task { await manager.retryMoleSetup() }
+                    }
+                    .buttonStyle(.themeSecondary)
+                    .disabled(manager.isBusy)
                 }
             }
 
@@ -337,11 +378,25 @@ struct BeagleXCacheCleanerView: View {
         }
     }
 
+    private var moleSetupTint: Color {
+        switch manager.moleSetupState {
+        case .ready: return Color.statusSuccess
+        case .failed: return Color.statusWarning
+        case .notChecked, .checking, .installing: return Color.textTertiary
+        }
+    }
+
     private var emptyStateTitle: String {
         manager.hasScannedThisSession ? "No files available to clean" : "No scan results yet"
     }
 
     private var emptyStateDescription: String {
+        if manager.isPreparingMole {
+            return manager.moleSetupMessage
+        }
+        if manager.moleSetupState == .failed {
+            return manager.moleSetupError ?? manager.moleSetupMessage
+        }
         if manager.isBusy {
             return manager.statusMessage
         }
