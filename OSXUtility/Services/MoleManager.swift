@@ -14,21 +14,18 @@ final class MoleManager: ObservableObject {
     @Published private(set) var operationError: String?
     @Published private(set) var molePath: String?
     @Published private(set) var isRunning = false
-    @Published private(set) var didFinish = false
 
     private let fileManager = FileManager.default
     private let installerURL = URL(string: "https://raw.githubusercontent.com/tw93/Mole/main/install.sh")!
 
-    func installAndClean() async {
-        guard !isRunning else { return }
+    func installAndScan() async throws -> [String] {
+        guard !isRunning else { throw MoleManagerError.alreadyRunning }
         isRunning = true
-        didFinish = false
         operationError = nil
         operationOutput = ""
         latestOutput = ""
         defer {
             isRunning = false
-            didFinish = true
         }
 
         do {
@@ -51,19 +48,53 @@ final class MoleManager: ObservableObject {
                 throw MoleManagerError.executableNotFound
             }
 
-            statusMessage = "Running mo clean…"
-            appendOutput("Executing: \(molePath) clean")
-            let result = try await runProcess(executablePath: molePath, arguments: ["clean"])
+            statusMessage = "Scanning with Mole…"
+            appendOutput("Executing: \(molePath) clean --dry-run")
+            let result = try await runProcess(executablePath: molePath, arguments: ["clean", "--dry-run"])
             appendOutput(result.output)
 
             guard result.exitCode == 0 else {
                 throw MoleManagerError.commandFailed(result.exitCode)
             }
-            statusMessage = "Mole cleanup completed."
+
+            let paths = try readPreviewPaths()
+            statusMessage = "Mole scan complete · \(paths.count) path(s)"
+            return paths
         } catch {
             operationError = error.localizedDescription
-            statusMessage = "Mole operation failed."
+            statusMessage = "Mole scan failed."
+            throw error
         }
+    }
+
+    private func readPreviewPaths() throws -> [String] {
+        let previewURL = fileManager.homeDirectoryForCurrentUser
+            .appendingPathComponent(".config/mole/clean-list.txt")
+        guard let contents = try? String(contentsOf: previewURL, encoding: .utf8) else {
+            throw MoleManagerError.previewUnavailable
+        }
+
+        var paths = Set<String>()
+        for line in contents.components(separatedBy: .newlines) {
+            let trimmedLine = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedLine.isEmpty, !trimmedLine.hasPrefix("#"), !trimmedLine.hasPrefix("===") else { continue }
+
+            let pathPart: Substring
+            if let commentRange = trimmedLine.range(of: " # ", options: .backwards) {
+                pathPart = trimmedLine[..<commentRange.lowerBound]
+            } else {
+                pathPart = trimmedLine[...]
+            }
+
+            let candidate = String(pathPart).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard candidate.hasPrefix("/") || candidate.hasPrefix("~/") else { continue }
+            let expanded = NSString(string: candidate).expandingTildeInPath
+            let normalized = URL(fileURLWithPath: expanded).standardizedFileURL.path
+            if fileManager.fileExists(atPath: normalized) {
+                paths.insert(normalized)
+            }
+        }
+        return paths.sorted()
     }
 
     private func installMole() async throws {
@@ -150,6 +181,8 @@ private enum MoleManagerError: LocalizedError {
     case executableNotFound
     case installationFailed(Int32)
     case commandFailed(Int32)
+    case previewUnavailable
+    case alreadyRunning
 
     var errorDescription: String? {
         switch self {
@@ -158,7 +191,11 @@ private enum MoleManagerError: LocalizedError {
         case .installationFailed(let exitCode):
             return "The official Mole installer exited with code \(exitCode). Check the console output for details."
         case .commandFailed(let exitCode):
-            return "The `mo clean` command exited with code \(exitCode). Check the console output for details."
+            return "The `mo clean --dry-run` command exited with code \(exitCode). Check the console output for details."
+        case .previewUnavailable:
+            return "Mole completed the preview but did not create ~/.config/mole/clean-list.txt."
+        case .alreadyRunning:
+            return "A Mole scan is already running."
         }
     }
 }

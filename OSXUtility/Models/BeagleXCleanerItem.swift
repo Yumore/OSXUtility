@@ -1,19 +1,17 @@
 import Foundation
 
 struct BeagleXCleanerItem: Identifiable, Hashable {
-    enum Category: String, CaseIterable, Identifiable {
-        case developer = "Developer"
-        case browser = "Browser"
-        case media = "Media"
-        case application = "Applications"
-
-        var id: String { rawValue }
+    enum ScanEngine: String, Hashable {
+        case cache = "Cache"
+        case mole = "Mole"
     }
 
     let id: String
     let name: String
-    let category: Category
     let path: String
+    let folderPath: String
+    let fileType: String
+    let sizeBytes: Int64
+    let engines: Set<ScanEngine>
     let caution: String?
-    var sizeBytes: Int64
 }

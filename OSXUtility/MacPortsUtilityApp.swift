@@ -30,6 +30,7 @@ struct MacPortsUtilityApp: App {
     @StateObject private var beagleXAutomationManager = BeagleXAutomationManager()
     @StateObject private var beagleXDesktopOverlayManager = BeagleXDesktopOverlayManager()
     @StateObject private var beagleXSecurityScheduler = BeagleXSecurityScheduler()
+    @StateObject private var osxClearManager = OSXClearManager()
     @State private var isMenuBarExtraInserted = true
     @State private var showingInstallMacPorts = false
     @State private var showingAbout = false
@@ -50,6 +51,7 @@ struct MacPortsUtilityApp: App {
                 .environmentObject(beagleXAutomationManager)
                 .environmentObject(beagleXDesktopOverlayManager)
                 .environmentObject(beagleXSecurityScheduler)
+                .environmentObject(osxClearManager)
                 .frame(minWidth: 900, minHeight: 600)
                 .preferredColorScheme(appearanceMode.colorScheme)
                 .onAppear {
