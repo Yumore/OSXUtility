@@ -43,6 +43,10 @@ final class OSXHostsManager: ObservableObject {
             appendLog("Replacing only the managed GitHub hosts block")
             _ = try await portsManager.runPrivilegedCommand(writeCommand)
             hostsWereWritten = true
+            UserDefaults.standard.set(
+                OSXHostsBlockFingerprint.make(for: downloaded.block),
+                forKey: OSXHostsBlockFingerprint.userDefaultsKey
+            )
             lastUpdatedAt = Date()
             appendLog("Updated /etc/hosts")
 

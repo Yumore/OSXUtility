@@ -29,6 +29,9 @@ final class BeagleXSecurityScheduler: ObservableObject {
     private let clamAVManager = ClamAVManager()
     private let scanner = BeaglexManager()
     private let signatureScanner = BeagleXMalwareSignatureScanner()
+    private let processVisibilityScanner = BeagleXProcessVisibilityScanner()
+    private let hostsIntegrityScanner = BeagleXHostsIntegrityScanner()
+    private let rootkitScanner = MachuntRootkitScanner()
     private var scheduleTask: Task<Void, Never>?
 
     init() {
@@ -39,15 +42,43 @@ final class BeagleXSecurityScheduler: ObservableObject {
     func runScan(using portsManager: PortsManager) async {
         guard !isScanning else { return }
         isScanning = true
-        statusMessage = "Scanning local files and system configuration…"
-        portsManager.appendConsoleLog("[BeagleX] Starting local security scan…")
+        statusMessage = "Scanning files, processes, startup items, and system configuration…"
+        portsManager.appendConsoleLog("[BeagleX] Starting local security and rootkit scan…")
+        portsManager.appendConsoleLog("[BeagleX] Checking hidden-process visibility across libproc and KERN_PROC_ALL…")
+        portsManager.appendConsoleLog("[BeagleX] Checking the OSXHosts managed-block fingerprint…")
+        portsManager.appendConsoleLog("[BeagleX] Starting bundled Machunt read-only audit…")
+
+        async let processVisibilityFindings = processVisibilityScanner.scan()
+        async let hostsIntegrityFindings = hostsIntegrityScanner.scan()
+        async let rootkitOutcome = rootkitScanner.scan()
         await scanner.scan(using: clamAVManager)
         let signatures = await signatureScanner.scan()
-        findings = (scanner.findings + signatures).sorted { rank($0.severity) > rank($1.severity) }
+        let visibilityFindings = await processVisibilityFindings
+        let hostsFindings = await hostsIntegrityFindings
+        let rootkit = await rootkitOutcome
+        findings = (scanner.findings + signatures + visibilityFindings + hostsFindings + rootkit.findings)
+            .sorted { rank($0.severity) > rank($1.severity) }
         lastScanDate = Date()
         UserDefaults.standard.set(lastScanDate?.timeIntervalSince1970, forKey: "BeagleX.lastScheduledScan")
-        statusMessage = findings.isEmpty ? scanner.statusMessage : "Scan complete · \(findings.count) item(s) to review"
+        let reviewCount = findings.filter { $0.severity != .info }.count
+        let coverage = rootkit.hasElevatedPrivileges ? "" : " · system coverage limited"
+        if !rootkit.engineAvailable {
+            let reviewSummary = reviewCount > 0 ? " · \(reviewCount) item(s) to review" : ""
+            statusMessage = "Scan complete · open-source rootkit audit unavailable\(reviewSummary)"
+        } else if reviewCount > 0 {
+            statusMessage = "Scan complete · \(reviewCount) item(s) to review\(coverage)"
+        } else if findings.contains(where: { $0.severity == .info }) {
+            statusMessage = "Scan complete · no review signals · see informational notes\(coverage)"
+        } else {
+            statusMessage = "\(scanner.statusMessage)\(coverage)"
+        }
         portsManager.appendConsoleLog("[BeagleX] \(statusMessage)")
+        for note in rootkit.notes {
+            portsManager.appendConsoleLog("[Machunt] \(note)")
+        }
+        portsManager.appendConsoleLog("[BeagleX] Process visibility check returned \(visibilityFindings.count) item(s).")
+        portsManager.appendConsoleLog("[BeagleX] Hosts integrity check returned \(hostsFindings.count) item(s).")
+        portsManager.appendConsoleLog("[Machunt] Rootkit and persistence audit returned \(rootkit.findings.count) item(s).")
         if !clamAVManager.operationOutput.isEmpty {
             portsManager.appendConsoleLog("[BeagleX] ClamAV output:\n\(clamAVManager.operationOutput)")
         }

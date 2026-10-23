@@ -6,6 +6,12 @@ struct BeaglexFinding: Identifiable, Equatable, Sendable {
         case launchItem
         case network
         case permission
+        case rootkit
+        case hiddenProcess
+        case service
+        case startupItem
+        case hosts
+        case driver
 
         var id: String { rawValue }
 
@@ -15,6 +21,12 @@ struct BeaglexFinding: Identifiable, Equatable, Sendable {
             case .launchItem: return "Launch Items"
             case .network: return "Network Connections"
             case .permission: return "Sensitive Permissions"
+            case .rootkit: return "Rootkit / Process Signals"
+            case .hiddenProcess: return "Hidden Process Check"
+            case .service: return "Services"
+            case .startupItem: return "Startup Items"
+            case .hosts: return "Hosts / DNS"
+            case .driver: return "Kernel & System Extensions"
             }
         }
 
@@ -24,6 +36,12 @@ struct BeaglexFinding: Identifiable, Equatable, Sendable {
             case .launchItem: return "arrowshape.turn.up.right.circle"
             case .network: return "network"
             case .permission: return "lock.shield"
+            case .rootkit: return "ant.fill"
+            case .hiddenProcess: return "eye.slash"
+            case .service: return "gearshape.2"
+            case .startupItem: return "rectangle.stack.badge.play"
+            case .hosts: return "globe"
+            case .driver: return "cpu"
             }
         }
     }

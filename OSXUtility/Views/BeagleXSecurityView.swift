@@ -37,7 +37,7 @@ struct BeagleXSecurityView: View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Security Scanner").font(.largeTitle.bold()).foregroundStyle(Color.textPrimary)
-                Text("Offline malware, launch item, network, and permission checks")
+                Text("Local malware, hidden-process, startup, service, Hosts, and driver checks")
                     .font(.subheadline).foregroundStyle(Color.textSecondary)
             }
             Spacer()
@@ -89,9 +89,12 @@ struct BeagleXSecurityView: View {
                 ForEach(scheduler.findings) { finding in
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(alignment: .top, spacing: 10) {
-                            Image(systemName: finding.severity == .critical ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
-                                .foregroundStyle(finding.severity == .critical ? Color.statusError : Color.statusWarning)
+                            Image(systemName: severityIcon(for: finding.severity))
+                                .foregroundStyle(severityColor(for: finding.severity))
                             VStack(alignment: .leading, spacing: 3) {
+                                Label(finding.category.title, systemImage: finding.category.icon)
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(Color.textTertiary)
                                 Text(finding.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.textPrimary)
                                 Text(finding.detail).font(.caption).foregroundStyle(Color.textSecondary)
                                 if let path = finding.path {
@@ -119,11 +122,27 @@ struct BeagleXSecurityView: View {
                     .background(Color.surfacePrimary, in: RoundedRectangle(cornerRadius: 10))
                 }
             }
-            Text("Unsigned items and path markers are review signals, not proof of malware. Verify each result before quarantining it.")
+            Text("Process-list differences, unsigned files, custom Hosts mappings, and third-party extensions are review signals, not proof of malware. System-wide visibility may be limited without administrator privileges.")
                 .font(.caption).foregroundStyle(Color.textTertiary)
         }
         .padding(18)
         .background(Color.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func severityIcon(for severity: BeaglexFinding.Severity) -> String {
+        switch severity {
+        case .critical: "exclamationmark.octagon.fill"
+        case .warning: "exclamationmark.triangle.fill"
+        case .info: "info.circle.fill"
+        }
+    }
+
+    private func severityColor(for severity: BeaglexFinding.Severity) -> Color {
+        switch severity {
+        case .critical: Color.statusError
+        case .warning: Color.statusWarning
+        case .info: Color.textSecondary
+        }
     }
 
     private func quarantineSelected() {

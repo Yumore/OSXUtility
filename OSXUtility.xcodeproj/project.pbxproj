@@ -88,6 +88,12 @@
 		AFCC3865230506697D230BAE /* BeagleXProcessHistoryPoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = 156AD5B6411447076B10C7A9 /* BeagleXProcessHistoryPoint.swift */; };
 		F7D100000000000000000001 /* BeagleXDesktopOverlayManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7D200000000000000000001 /* BeagleXDesktopOverlayManager.swift */; };
 		F7D100000000000000000002 /* BeagleXDesktopOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7D200000000000000000002 /* BeagleXDesktopOverlayView.swift */; };
+		A8B200000000000000000001 /* BeagleXProcessVisibilityScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8B100000000000000000001 /* BeagleXProcessVisibilityScanner.swift */; };
+		A8B200000000000000000002 /* MachuntRootkitScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8B100000000000000000002 /* MachuntRootkitScanner.swift */; };
+		A8B200000000000000000003 /* machunt.sh in Resources */ = {isa = PBXBuildFile; fileRef = A8B100000000000000000003 /* machunt.sh */; };
+		A8B200000000000000000004 /* Machunt-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = A8B100000000000000000004 /* Machunt-LICENSE.txt */; };
+		A8B200000000000000000005 /* BeagleXHostsIntegrityScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8B100000000000000000006 /* BeagleXHostsIntegrityScanner.swift */; };
+		A8B200000000000000000006 /* OSXHostsBlockFingerprint.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8B100000000000000000007 /* OSXHostsBlockFingerprint.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -174,6 +180,12 @@
 		156AD5B6411447076B10C7A9 /* BeagleXProcessHistoryPoint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXProcessHistoryPoint.swift; sourceTree = "<group>"; };
 		F7D200000000000000000001 /* BeagleXDesktopOverlayManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXDesktopOverlayManager.swift; sourceTree = "<group>"; };
 		F7D200000000000000000002 /* BeagleXDesktopOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXDesktopOverlayView.swift; sourceTree = "<group>"; };
+		A8B100000000000000000001 /* BeagleXProcessVisibilityScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXProcessVisibilityScanner.swift; sourceTree = "<group>"; };
+		A8B100000000000000000002 /* MachuntRootkitScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MachuntRootkitScanner.swift; sourceTree = "<group>"; };
+		A8B100000000000000000003 /* machunt.sh */ = {isa = PBXFileReference; lastKnownFileType = text; path = machunt.sh; sourceTree = "<group>"; };
+		A8B100000000000000000004 /* Machunt-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Machunt-LICENSE.txt"; sourceTree = "<group>"; };
+		A8B100000000000000000006 /* BeagleXHostsIntegrityScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXHostsIntegrityScanner.swift; sourceTree = "<group>"; };
+		A8B100000000000000000007 /* OSXHostsBlockFingerprint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXHostsBlockFingerprint.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -187,6 +199,7 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		A8B100000000000000000005 /* Resources */ = {isa = PBXGroup; children = (A8B100000000000000000003 /* machunt.sh */, A8B100000000000000000004 /* Machunt-LICENSE.txt */,); path = Resources; sourceTree = "<group>"; };
 		8A1B2C3D4E5F6A7B8C9D0E01 /* Products */ = {
 			isa = PBXGroup;
 			children = (
@@ -205,6 +218,7 @@
 				8A1B2C3D4E5F6A7B8C9D0E04 /* Views */,
 				8A1B2C3D4E5F6A7B8C9D0E05 /* Services */,
 				8A1B2C3D4E5F6A7B8C9D0E06 /* Theme */,
+				A8B100000000000000000005 /* Resources */,
 				8A1B2C3D4E5F6A7B8C9D0E31 /* Assets.xcassets */,
 				8A1B2C3D4E5F6A7B8C9D0E32 /* MacPortsUtility.entitlements */,
 			);
@@ -303,6 +317,10 @@
 				7DEEAC820650F26FBA536AB7 /* BeagleXProcessActionService.swift */,
 				91D2BB0E0C226CF99AC5F56A /* BeagleXQuarantineService.swift */,
 				0BF32A96930BA7C371823C44 /* BeagleXSecurityScheduler.swift */,
+				A8B100000000000000000001 /* BeagleXProcessVisibilityScanner.swift */,
+				A8B100000000000000000002 /* MachuntRootkitScanner.swift */,
+				A8B100000000000000000006 /* BeagleXHostsIntegrityScanner.swift */,
+				A8B100000000000000000007 /* OSXHostsBlockFingerprint.swift */,
 				F7D200000000000000000001 /* BeagleXDesktopOverlayManager.swift */,
 			);
 			path = Services;
@@ -383,6 +401,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				8A1B2C3D4E5F6A7B8C9D0E30 /* Assets.xcassets in Resources */,
+				A8B200000000000000000003 /* machunt.sh in Resources */,
+				A8B200000000000000000004 /* Machunt-LICENSE.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -462,6 +482,10 @@
 				36E769CA967BAA48436E9738 /* BeagleXProcessActionService.swift in Sources */,
 				3A15D59EB9B7AB7EF374F59E /* BeagleXQuarantineService.swift in Sources */,
 				0C0DAFEDD65CFC9AB1DF01D3 /* BeagleXSecurityScheduler.swift in Sources */,
+				A8B200000000000000000001 /* BeagleXProcessVisibilityScanner.swift in Sources */,
+				A8B200000000000000000002 /* MachuntRootkitScanner.swift in Sources */,
+				A8B200000000000000000005 /* BeagleXHostsIntegrityScanner.swift in Sources */,
+				A8B200000000000000000006 /* OSXHostsBlockFingerprint.swift in Sources */,
 				DDCD16D6BB8B45C4FE872040 /* BeagleXAutomationView.swift in Sources */,
 				F5BA463F301D8571DF6C1F69 /* BeagleXCacheCleanerView.swift in Sources */,
 				DC4823617827966B623BB641 /* BeagleXLargeFilesView.swift in Sources */,

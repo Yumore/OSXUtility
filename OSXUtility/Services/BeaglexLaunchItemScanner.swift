@@ -25,7 +25,7 @@ struct BeaglexLaunchItemScanner {
 
                 guard let executable = executablePath(in: dictionary) else {
                     findings.append(BeaglexFinding(
-                        category: .launchItem,
+                        category: category(for: directory.label),
                         severity: .warning,
                         title: "\(file) has no executable entry",
                         detail: "The \(directory.label) plist does not specify Program or ProgramArguments.",
@@ -36,7 +36,7 @@ struct BeaglexLaunchItemScanner {
 
                 guard fileManager.fileExists(atPath: executable) else {
                     findings.append(BeaglexFinding(
-                        category: .launchItem,
+                        category: category(for: directory.label),
                         severity: .warning,
                         title: "\(file) points to a missing binary",
                         detail: "Executable path: \(executable)",
@@ -47,7 +47,7 @@ struct BeaglexLaunchItemScanner {
 
                 if !BeaglexCodeSignatureChecker.isSigned(at: executable) {
                     findings.append(BeaglexFinding(
-                        category: .launchItem,
+                        category: category(for: directory.label),
                         severity: .warning,
                         title: "\(file) starts an unsigned binary",
                         detail: "\(directory.label): \(executable)",
@@ -58,6 +58,10 @@ struct BeaglexLaunchItemScanner {
         }
 
         return findings
+    }
+
+    private func category(for label: String) -> BeaglexFinding.Category {
+        label == "System LaunchDaemon" ? .service : .startupItem
     }
 
     private func executablePath(in dictionary: [String: Any]) -> String? {
