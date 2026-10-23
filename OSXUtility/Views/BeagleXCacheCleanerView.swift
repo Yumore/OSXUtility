@@ -84,12 +84,6 @@ struct BeagleXCacheCleanerView: View {
         .onChange(of: manager.moleSetupMessage) { _, message in
             portsManager.appendConsoleLog("[OSXClear] \(message)")
         }
-        .onChange(of: manager.moleSetupState) { _, state in
-            guard state == .ready || state == .failed else { return }
-            for line in manager.operationOutput.split(separator: "\n") {
-                portsManager.appendConsoleLog("[OSXClear] \(line)")
-            }
-        }
         .onChange(of: selectedFileType) { _, _ in
             selectedPaths.removeAll()
         }
@@ -128,7 +122,7 @@ struct BeagleXCacheCleanerView: View {
                 }
             }
             .buttonStyle(.themePrimary)
-            .disabled(manager.isBusy || manager.moleSetupState != .ready)
+            .disabled(manager.isBusy)
         }
     }
 
@@ -177,14 +171,6 @@ struct BeagleXCacheCleanerView: View {
                 }
 
                 Spacer()
-
-                if manager.moleSetupState == .failed {
-                    Button("Retry Install") {
-                        Task { await manager.retryMoleSetup() }
-                    }
-                    .buttonStyle(.themeSecondary)
-                    .disabled(manager.isBusy)
-                }
             }
 
             if !manager.candidates.isEmpty {

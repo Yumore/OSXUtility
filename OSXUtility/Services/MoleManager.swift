@@ -11,6 +11,7 @@ final class MoleManager: ObservableObject {
     enum SetupPhase: Equatable {
         case checking
         case installing
+        case ready
     }
 
     @Published private(set) var statusMessage = "Ready"
@@ -23,25 +24,7 @@ final class MoleManager: ObservableObject {
     private let fileManager = FileManager.default
     private let installerURL = URL(string: "https://raw.githubusercontent.com/tw93/Mole/main/install.sh")!
 
-    func prepareInstallation(onPhaseChange: @escaping @MainActor (SetupPhase) -> Void) async throws {
-        guard !isRunning else { throw MoleManagerError.alreadyRunning }
-        isRunning = true
-        operationError = nil
-        operationOutput = ""
-        latestOutput = ""
-        defer { isRunning = false }
-
-        do {
-            _ = try await ensureInstalled(onPhaseChange: onPhaseChange)
-            statusMessage = "Mole is ready."
-        } catch {
-            operationError = error.localizedDescription
-            statusMessage = "Mole setup failed."
-            throw error
-        }
-    }
-
-    func installAndScan() async throws -> [String] {
+    func installAndScan(onPhaseChange: @escaping @MainActor (SetupPhase) -> Void) async throws -> [String] {
         guard !isRunning else { throw MoleManagerError.alreadyRunning }
         isRunning = true
         operationError = nil
@@ -52,7 +35,7 @@ final class MoleManager: ObservableObject {
         }
 
         do {
-            let executablePath = try await ensureInstalled(onPhaseChange: { _ in })
+            let executablePath = try await ensureInstalled(onPhaseChange: onPhaseChange)
 
             statusMessage = "Scanning with Mole…"
             appendOutput("Executing: \(executablePath) clean --dry-run")
@@ -82,6 +65,7 @@ final class MoleManager: ObservableObject {
         if let installedPath = findMoleExecutable() {
             molePath = installedPath
             appendOutput("Found Mole at \(installedPath)")
+            onPhaseChange(.ready)
             return installedPath
         }
 
@@ -96,6 +80,7 @@ final class MoleManager: ObservableObject {
 
         molePath = installedPath
         appendOutput("Mole installed at \(installedPath)")
+        onPhaseChange(.ready)
         return installedPath
     }
 
