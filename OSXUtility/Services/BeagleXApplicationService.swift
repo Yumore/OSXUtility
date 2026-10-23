@@ -1,6 +1,12 @@
 import Foundation
 
 struct BeagleXApplicationService {
+    func size(ofApplicationAt path: String) async -> Int64 {
+        await Task.detached(priority: .utility) {
+            Self.size(of: URL(fileURLWithPath: path))
+        }.value
+    }
+
     func discover() async -> [BeagleXManagedApp] {
         await Task.detached(priority: .utility) {
             let manager = FileManager.default

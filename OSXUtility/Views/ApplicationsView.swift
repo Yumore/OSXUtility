@@ -9,6 +9,8 @@ struct ApplicationsView: View {
     @State private var caskCatalog: [HomebrewCaskRelease] = []
     @State private var searchMessage = ""
     @State private var errorMessage = ""
+    @State private var applicationSizes: [String: Int64] = [:]
+    @State private var loadingApplicationSizes: Set<String> = []
 
     private let uninstaller = BeagleXApplicationService()
 
@@ -53,18 +55,35 @@ struct ApplicationsView: View {
         "\(selectedSource.rawValue)|\(query)"
     }
 
+    private var applicationUpdatesNeedRefresh: Bool {
+        guard let checkedAt = portsManager.applicationUpdatesCheckedAt else { return true }
+        return Date().timeIntervalSince(checkedAt) >= 15 * 60
+    }
+
     var body: some View {
         applicationBrowser
             .background(Color.surfacePrimary)
             .navigationTitle("Applications")
             .task {
-                if portsManager.installedApplications.isEmpty {
+                await loadHomebrewCatalog()
+                if applicationUpdatesNeedRefresh {
+                    Task { await checkSoftwareUpdatesWhenReady() }
+                } else if portsManager.installedApplications.isEmpty {
                     await portsManager.refreshApplications()
                 }
-                await loadHomebrewCatalog()
             }
             .task(id: searchTaskID) {
                 await searchSources()
+            }
+            .onChange(of: portsManager.installedApplications) { _, _ in
+                remoteResults = remoteResults.map { result in
+                    result.matching(installedApplication(for: result))
+                }
+            }
+            .onChange(of: selectedResult) { _, result in
+                if let application = result?.installedApplication {
+                    loadApplicationSize(for: application)
+                }
             }
             .onReceive(portsManager.$lastError.compactMap { $0 }) { message in
                 errorMessage = message
@@ -102,27 +121,12 @@ struct ApplicationsView: View {
                                         .controlSize(.small)
                                         .frame(width: 18, height: 18)
                                 } else {
-                                    Label("Check Updates", systemImage: "arrow.clockwise.circle")
+                                    Image(systemName: "arrow.clockwise")
                                 }
-                            }
-                            .buttonStyle(.themeAccent)
-                            .disabled(portsManager.isCheckingApplicationUpdates || portsManager.state.isLoading)
-                            .help("Check installed applications against supported update sources")
-
-                            Button {
-                                Task {
-                                    if portsManager.isMacPortsInstalled {
-                                        await portsManager.refreshInstalledPorts()
-                                    } else {
-                                        await portsManager.refreshApplications()
-                                    }
-                                }
-                            } label: {
-                                Image(systemName: "arrow.clockwise")
                             }
                             .buttonStyle(.themeSecondary)
-                            .help("Rescan installed applications")
-                            .disabled(portsManager.state.isLoading || portsManager.isRefreshingApplications)
+                            .help("Refresh applications and check for updates")
+                            .disabled(portsManager.isCheckingApplicationUpdates || portsManager.state.isLoading || portsManager.isRefreshingApplications)
                         }
 
                         HStack {
@@ -170,15 +174,20 @@ struct ApplicationsView: View {
                     }
                 }
                 .frame(
-                    minWidth: 440,
-                    idealWidth: max(440, geometry.size.width * 0.58),
+                    minWidth: 230,
+                    idealWidth: max(230, geometry.size.width * 0.25),
                     maxWidth: .infinity,
                     maxHeight: .infinity
                 )
                 .background(Color.surfacePrimary)
 
                 applicationDetails
-                    .frame(minWidth: 280, maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(
+                        minWidth: 480,
+                        idealWidth: max(480, geometry.size.width * 0.75),
+                        maxWidth: .infinity,
+                        maxHeight: .infinity
+                    )
             }
         }
     }
@@ -195,8 +204,7 @@ struct ApplicationsView: View {
                         .font(.headline)
                         .foregroundStyle(Color.textPrimary)
                         .lineLimit(1)
-                    if let application = result.installedApplication,
-                       portsManager.applicationUpdates(for: application).contains(where: \.isAvailable) {
+                    if availableUpdate(for: result) != nil {
                         UpdateBadgeView()
                     }
                 }
@@ -213,7 +221,7 @@ struct ApplicationsView: View {
 
             Spacer(minLength: 8)
 
-            actionButton(for: result)
+            actionButtons(for: result)
         }
         .padding(.vertical, 8)
         .padding(.horizontal, 6)
@@ -224,50 +232,73 @@ struct ApplicationsView: View {
     private var applicationDetails: some View {
         if let result = selectedResult {
             ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    HStack(spacing: 14) {
-                        appIcon(for: result)
-                            .resizable()
-                            .frame(width: 64, height: 64)
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(result.name)
-                                .font(.title2.bold())
-                                .foregroundStyle(Color.textPrimary)
-                            Label(result.source.title, systemImage: result.source.symbol)
-                                .font(.subheadline)
-                                .foregroundStyle(Color.textSecondary)
-                        }
-                    }
-
-                    if let version = result.version, !version.isEmpty {
-                        detailLine("Version", value: version)
-                    }
-                    if let bundleIdentifier = result.bundleIdentifier, !bundleIdentifier.isEmpty {
-                        detailLine("Bundle ID", value: bundleIdentifier)
-                    }
-                    if let application = result.installedApplication {
-                        detailLine("Location", value: application.path)
-                    } else {
-                        detailLine("Source", value: result.subtitle)
-                    }
-
-                    if let application = result.installedApplication {
-                        updateDetails(for: application)
+                VStack(alignment: .leading, spacing: 20) {
+                    HStack(spacing: 12) {
                         Button {
-                            NSWorkspace.shared.open(application.url)
+                            selectedResultID = nil
                         } label: {
-                            Label("Open Application", systemImage: "arrow.up.right.square")
-                                .frame(maxWidth: .infinity)
+                            Label("Back", systemImage: "chevron.left")
                         }
                         .buttonStyle(.themeSecondary)
+
+                        Text(result.name)
+                            .font(.title2.bold())
+                            .foregroundStyle(Color.textPrimary)
+                            .lineLimit(2)
+
+                        Spacer(minLength: 0)
                     }
 
-                    actionButton(for: result, fullWidth: true)
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label(installationStatus(for: result), systemImage: result.isInstalled ? "checkmark.circle.fill" : "arrow.down.circle")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(availableUpdate(for: result) == nil ? Color.textSecondary : Color.brandAccent)
+                        actionButtons(for: result, fullWidth: true)
+                    }
 
-                    if !query.isEmpty, let url = result.actionURL,
-                       result.source == .homeBrew {
-                        Link("Open Project Website", destination: url)
-                            .font(.caption)
+                    Divider()
+
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("Application Details")
+                            .font(.headline)
+                            .foregroundStyle(Color.textPrimary)
+
+                        detailLine("Size", value: sizeDescription(for: result))
+                        if let developer = developer(for: result) {
+                            detailLine("Developer", value: developer)
+                        }
+                        detailLine("Source", value: result.source.title)
+
+                        if let description = applicationDescription(for: result) {
+                            detailLine("Description", value: description)
+                        }
+                        if let version = result.version, !version.isEmpty {
+                            detailLine("Version", value: version)
+                        }
+                        if let bundleIdentifier = result.bundleIdentifier, !bundleIdentifier.isEmpty {
+                            detailLine("Bundle ID", value: bundleIdentifier)
+                        }
+                        if let application = result.installedApplication {
+                            detailLine("Location", value: application.path)
+                            updateDetails(for: application)
+                            Button {
+                                NSWorkspace.shared.open(application.url)
+                            } label: {
+                                Label("Open Application", systemImage: "arrow.up.right.square")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.themeSecondary)
+                        } else if !result.subtitle.isEmpty,
+                                  result.subtitle != result.developer,
+                                  result.subtitle != result.description {
+                            detailLine("Source Details", value: result.subtitle)
+                        }
+
+                        if !query.isEmpty, let url = result.actionURL,
+                           result.source == .homeBrew {
+                            Link("Open Project Website", destination: url)
+                                .font(.caption)
+                        }
                     }
                 }
                 .padding(24)
@@ -291,16 +322,98 @@ struct ApplicationsView: View {
         }
     }
 
+    private func installationStatus(for result: ApplicationsSourceSearchService.Result) -> String {
+        guard result.isInstalled else { return "Not installed" }
+        if availableUpdate(for: result) != nil { return "Installed · Update available" }
+        if portsManager.isCheckingApplicationUpdates || applicationUpdatesNeedRefresh {
+            return "Installed · Checking for updates"
+        }
+        if result.installedApplication == nil && result.source != .macPorts {
+            return "Installed"
+        }
+        return "Installed · Up to date"
+    }
+
+    private func sizeDescription(for result: ApplicationsSourceSearchService.Result) -> String {
+        guard let application = result.installedApplication else { return "Available after installation" }
+        if let size = applicationSizes[application.path] {
+            return ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
+        }
+        return loadingApplicationSizes.contains(application.path) ? "Calculating..." : "Not available"
+    }
+
+    private func developer(for result: ApplicationsSourceSearchService.Result) -> String? {
+        if let developer = nonEmpty(result.developer) { return developer }
+        guard let application = result.installedApplication else { return nil }
+        return metadata(for: application).developer
+    }
+
+    private func applicationDescription(for result: ApplicationsSourceSearchService.Result) -> String? {
+        if let description = nonEmpty(result.description) { return description }
+        guard let application = result.installedApplication else { return nil }
+        return metadata(for: application).description
+    }
+
+    private func metadata(for application: InstalledApplication) -> (developer: String?, description: String?) {
+        guard let info = Bundle(url: application.url)?.infoDictionary else { return (nil, nil) }
+        let copyright = info["NSHumanReadableCopyright"] as? String
+        let developer = copyright.flatMap(developerName(fromCopyright:))
+        let description = (info["CFBundleGetInfoString"] as? String)
+            .flatMap(nonEmpty)
+        return (developer, description)
+    }
+
+    private func developerName(fromCopyright copyright: String) -> String? {
+        guard let marker = copyright.range(of: "©") else { return nil }
+        let name = copyright[marker.upperBound...]
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: #"^\d{4}\s*"#, with: "", options: .regularExpression)
+        return nonEmpty(name)
+    }
+
+    private func nonEmpty(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    private func loadApplicationSize(for application: InstalledApplication) {
+        let path = application.path
+        guard applicationSizes[path] == nil,
+              loadingApplicationSizes.insert(path).inserted else { return }
+        Task {
+            let size = await uninstaller.size(ofApplicationAt: path)
+            applicationSizes[path] = size
+            loadingApplicationSizes.remove(path)
+        }
+    }
+
     @ViewBuilder
-    private func actionButton(for result: ApplicationsSourceSearchService.Result, fullWidth: Bool = false) -> some View {
+    private func actionButtons(for result: ApplicationsSourceSearchService.Result, fullWidth: Bool = false) -> some View {
+        let isActionDisabled = portsManager.state.isLoading
+            || portsManager.isRefreshingApplications
+            || portsManager.isCheckingApplicationUpdates
+
         if result.isInstalled {
-            Button {
-                performAction(for: result)
-            } label: {
-                actionButtonLabel(title: "Uninstall", symbol: "trash", fullWidth: fullWidth)
+            HStack(spacing: 8) {
+                Button {
+                    performAction(for: result)
+                } label: {
+                    actionButtonLabel(title: "Uninstall", symbol: "trash", fullWidth: fullWidth)
+                }
+                .buttonStyle(.themeSecondary)
+                .disabled(isActionDisabled)
+
+                if availableUpdate(for: result) != nil {
+                    Button {
+                        performUpdate(for: result)
+                    } label: {
+                        actionButtonLabel(title: "Upgrade", symbol: "arrow.up.circle", fullWidth: fullWidth)
+                    }
+                    .buttonStyle(.themeAccent)
+                    .disabled(isActionDisabled)
+                }
             }
-            .buttonStyle(.themeSecondary)
-            .disabled(portsManager.state.isLoading || portsManager.isRefreshingApplications)
         } else {
             Button {
                 performAction(for: result)
@@ -308,7 +421,7 @@ struct ApplicationsView: View {
                 actionButtonLabel(title: "Install", symbol: "arrow.down.circle", fullWidth: fullWidth)
             }
             .buttonStyle(.themeAccent)
-            .disabled(portsManager.state.isLoading || portsManager.isRefreshingApplications)
+            .disabled(isActionDisabled)
         }
     }
 
@@ -341,22 +454,15 @@ struct ApplicationsView: View {
                             .foregroundStyle(Color.textSecondary)
                     }
                 }
-                if let update = portsManager.applicationUpdate(for: application), update.isAvailable {
-                    Button(updateActionTitle(for: update)) {
-                        performUpdate(application, result: update)
-                    }
-                    .buttonStyle(.themeAccent)
-                    .disabled(portsManager.state.isLoading || portsManager.isCheckingApplicationUpdates)
-                }
             }
         }
     }
 
     private var statusText: String {
-        if !query.isEmpty {
-            return searchMessage.isEmpty ? "Search results: \(visibleResults.count)" : searchMessage
-        }
-        return "Installed apps: \(visibleResults.count)"
+        let resultCount = query.isEmpty
+            ? "Installed apps: \(visibleResults.count)"
+            : (searchMessage.isEmpty ? "Search results: \(visibleResults.count)" : searchMessage)
+        return portsManager.isCheckingApplicationUpdates ? "\(resultCount) · Checking updates..." : resultCount
     }
 
     private var emptyTitle: String {
@@ -379,6 +485,15 @@ struct ApplicationsView: View {
         } catch {
             searchMessage = "Homebrew catalog unavailable"
         }
+    }
+
+    private func checkSoftwareUpdatesWhenReady() async {
+        while portsManager.state.isLoading || portsManager.isRefreshingApplications || portsManager.isCheckingApplicationUpdates {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard !Task.isCancelled else { return }
+        }
+        guard !Task.isCancelled, applicationUpdatesNeedRefresh else { return }
+        await portsManager.checkSoftwareUpdates()
     }
 
     private func searchSources() async {
@@ -433,7 +548,8 @@ struct ApplicationsView: View {
                 packageIdentifier: port.name,
                 actionURL: nil,
                 sourceInstalled: port.isInstalled,
-                installedApplication: nil
+                installedApplication: nil,
+                description: port.summary
             )
         }
     }
@@ -552,28 +668,33 @@ struct ApplicationsView: View {
         }
     }
 
-    private func updateActionTitle(for result: ApplicationUpdateResult) -> String {
-        switch result.source {
-        case .macPorts: "Update via MacPorts"
-        case .homebrew: "Update via Homebrew"
-        case .sparkle: "Open Sparkle Update"
-        case .appStore: "Open App Store Updates"
+    private func availableUpdate(for result: ApplicationsSourceSearchService.Result) -> ApplicationUpdateResult? {
+        if let application = result.installedApplication,
+           let update = portsManager.applicationUpdate(for: application) {
+            return update
         }
+        guard result.source == .macPorts,
+              let packageIdentifier = result.packageIdentifier,
+              let port = portsManager.outdatedPorts.first(where: { $0.name == packageIdentifier }) else {
+            return nil
+        }
+        return .macPorts(port)
     }
 
-    private func performUpdate(_ application: InstalledApplication, result: ApplicationUpdateResult) {
-        switch result.source {
+    private func performUpdate(for result: ApplicationsSourceSearchService.Result) {
+        guard let update = availableUpdate(for: result) else { return }
+        switch update.source {
         case .macPorts:
-            guard let portName = application.portName,
+            guard let portName = result.installedApplication?.portName ?? result.packageIdentifier,
                   let port = portsManager.outdatedPorts.first(where: { $0.name == portName }) else { return }
             Task { await portsManager.updatePort(port) }
         case .homebrew:
-            guard let token = result.caskToken else { return }
+            guard let token = update.caskToken else { return }
             Task { await portsManager.updateHomebrewCask(token) }
         case .sparkle:
-            if let url = result.updateURL { NSWorkspace.shared.open(url) }
+            if let url = update.updateURL { NSWorkspace.shared.open(url) }
         case .appStore:
-            NSWorkspace.shared.open(result.updateURL ?? URL(string: "macappstore://showUpdatesPage")!)
+            NSWorkspace.shared.open(update.updateURL ?? URL(string: "macappstore://showUpdatesPage")!)
         }
     }
 }

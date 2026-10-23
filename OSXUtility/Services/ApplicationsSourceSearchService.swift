@@ -45,6 +45,36 @@ struct ApplicationsSourceSearchService {
         let actionURL: URL?
         let sourceInstalled: Bool
         let installedApplication: InstalledApplication?
+        let developer: String?
+        let description: String?
+
+        init(
+            id: String,
+            source: Source,
+            name: String,
+            subtitle: String,
+            version: String?,
+            bundleIdentifier: String?,
+            packageIdentifier: String?,
+            actionURL: URL?,
+            sourceInstalled: Bool,
+            installedApplication: InstalledApplication?,
+            developer: String? = nil,
+            description: String? = nil
+        ) {
+            self.id = id
+            self.source = source
+            self.name = name
+            self.subtitle = subtitle
+            self.version = version
+            self.bundleIdentifier = bundleIdentifier
+            self.packageIdentifier = packageIdentifier
+            self.actionURL = actionURL
+            self.sourceInstalled = sourceInstalled
+            self.installedApplication = installedApplication
+            self.developer = developer
+            self.description = description
+        }
 
         var isInstalled: Bool {
             sourceInstalled || installedApplication != nil
@@ -61,7 +91,9 @@ struct ApplicationsSourceSearchService {
                 packageIdentifier: packageIdentifier,
                 actionURL: actionURL,
                 sourceInstalled: sourceInstalled,
-                installedApplication: application
+                installedApplication: application,
+                developer: developer,
+                description: description
             )
         }
     }
@@ -140,7 +172,9 @@ struct ApplicationsSourceSearchService {
                 packageIdentifier: release.token,
                 actionURL: release.homepage,
                 sourceInstalled: HomebrewCaskCatalog.isInstalled(release.token),
-                installedApplication: nil
+                installedApplication: nil,
+                developer: release.homepage?.host,
+                description: release.description
             )
         }
         .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -170,7 +204,9 @@ struct ApplicationsSourceSearchService {
                 packageIdentifier: nil,
                 actionURL: item.trackViewUrl.flatMap(URL.init(string:)),
                 sourceInstalled: false,
-                installedApplication: nil
+                installedApplication: nil,
+                developer: item.artistName,
+                description: item.description
             )
         }
     }
@@ -199,7 +235,9 @@ struct ApplicationsSourceSearchService {
                 packageIdentifier: repository.fullName,
                 actionURL: URL(string: repository.releasesUrl),
                 sourceInstalled: false,
-                installedApplication: nil
+                installedApplication: nil,
+                developer: repository.fullName.split(separator: "/").first.map(String.init),
+                description: repository.description
             )
         }
     }
@@ -230,6 +268,7 @@ struct ApplicationsSourceSearchService {
         let bundleId: String?
         let version: String?
         let artistName: String?
+        let description: String?
         let trackViewUrl: String?
     }
 
