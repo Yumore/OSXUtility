@@ -54,10 +54,11 @@ final class SparkleAppcastParser: NSObject, XMLParserDelegate {
 
         if name == "item" {
             currentItem = MutableItem()
-        } else if name == "enclosure", currentItem != nil {
-            currentItem?.downloadURL = secureURL(attribute("url", in: attributes))
-            currentItem?.version = attribute("version", in: attributes) ?? currentItem?.version
-            currentItem?.shortVersion = attribute("shortVersionString", in: attributes) ?? currentItem?.shortVersion
+        } else if name == "enclosure", var item = currentItem {
+            item.downloadURL = secureURL(attribute("url", in: attributes))
+            item.version = attribute("version", in: attributes) ?? item.version
+            item.shortVersion = attribute("shortVersionString", in: attributes) ?? item.shortVersion
+            currentItem = item
         }
     }
 
