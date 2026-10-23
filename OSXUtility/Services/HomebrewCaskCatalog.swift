@@ -2,6 +2,8 @@ import Foundation
 
 struct HomebrewCaskRelease: Hashable, Sendable {
     let token: String
+    let name: String
+    let description: String
     let version: String
     let appFilenames: Set<String>
     let bundleIdentifiers: Set<String>
@@ -84,6 +86,9 @@ struct HomebrewCaskCatalog {
                 return nil
             }
 
+            let name = (object["name"] as? [String])?.first ?? token
+            let description = object["desc"] as? String ?? ""
+
             let artifacts = object["artifacts"] as? [[String: Any]] ?? []
             var filenames = Set<String>()
             var identifiers = Set<String>()
@@ -110,6 +115,8 @@ struct HomebrewCaskCatalog {
             let homepage = (object["homepage"] as? String).flatMap(URL.init(string:))
             return HomebrewCaskRelease(
                 token: token,
+                name: name,
+                description: description,
                 version: version,
                 appFilenames: filenames,
                 bundleIdentifiers: normalizedIdentifiers(identifiers),

@@ -549,6 +549,49 @@ class PortsManager: ObservableObject {
         state = .idle
         await checkSoftwareUpdates()
     }
+
+    func installHomebrewCask(_ token: String) async {
+        await performHomebrewCaskOperation(token, action: "install", state: .installing(portName: "Homebrew Cask \(token)"))
+    }
+
+    func uninstallHomebrewCask(_ token: String) async {
+        await performHomebrewCaskOperation(token, action: "uninstall", state: .uninstalling(portName: "Homebrew Cask \(token)"))
+    }
+
+    private func performHomebrewCaskOperation(_ token: String, action: String, state operationState: PortOperationState) async {
+        guard !state.isLoading else {
+            lastError = "Another operation is in progress. Please wait."
+            return
+        }
+        guard HomebrewCaskCatalog.isValidToken(token) else {
+            lastError = "The Homebrew Cask identifier is invalid."
+            return
+        }
+        guard let brewCommand = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]
+            .first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+            lastError = Self.missingHomebrewInstallMessage
+            return
+        }
+
+        state = operationState
+        appendToConsole("Homebrew Cask \(action): \(token)...")
+        let (output, error, exitCode) = await runExternalCommand(
+            executable: brewCommand,
+            arguments: [action, "--cask", token]
+        )
+        guard exitCode == 0 else {
+            let message = error.isEmpty ? output : error
+            state = .error(message: message)
+            lastError = "Failed to \(action) Homebrew Cask \(token): \(message)"
+            appendToConsole("Homebrew Cask \(action) failed: \(message)")
+            return
+        }
+
+        appendToConsole(output)
+        appendToConsole("Homebrew Cask \(token) \(action) completed")
+        state = .idle
+        await refreshApplications()
+    }
     
     private func parseInstalledPort(_ line: String) -> Port? {
         // Format: "  portname @version_revision+variants (active)"
