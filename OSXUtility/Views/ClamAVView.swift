@@ -6,34 +6,19 @@ struct ClamAVView: View {
     @State private var isInstalling = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                header
-                engineCard
+        VStack(alignment: .leading, spacing: 14) {
+            statisticsCard
 
-                if clamAVManager.isInstalled {
-                    signaturesCard
-                    scanCard
-                } else {
-                    installationCard
-                }
-
-                if clamAVManager.resultMessage != nil || !clamAVManager.operationOutput.isEmpty || clamAVManager.operationError != nil {
-                    reportCard
-                }
+            if clamAVManager.resultMessage != nil || !clamAVManager.operationOutput.isEmpty || clamAVManager.operationError != nil {
+                reportCard
             }
-            .frame(maxWidth: 900, alignment: .leading)
-            .padding(24)
-            .frame(maxWidth: .infinity, alignment: .top)
         }
-        .background(Color.surfacePrimary)
-        .navigationTitle("OSXClam")
         .task {
             await clamAVManager.refreshStatus()
         }
         .onChange(of: clamAVManager.isUpdatingSignatures) { _, isUpdating in
             if isUpdating {
-                appendClamAVLog("Updating virus signatures...")
+                appendClamAVLog("Updating virus database...")
             }
         }
         .onChange(of: clamAVManager.isScanning) { _, isScanning in
@@ -55,180 +40,107 @@ struct ClamAVView: View {
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 14) {
-            Image(systemName: "cross.case.fill")
-                .font(.system(size: 30))
-                .foregroundStyle(Color.brandPrimary)
-                .frame(width: 56, height: 56)
-                .background(Color.brandPrimary.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("ClamAV Scanner")
-                    .font(.largeTitle.bold())
-                    .foregroundStyle(Color.textPrimary)
-                Text("On-demand malware scanning")
-                    .font(.subheadline)
-                    .foregroundStyle(Color.textSecondary)
-            }
-
-            Spacer()
-
-            Button {
-                Task { await clamAVManager.refreshStatus() }
-            } label: {
-                Label("Refresh", systemImage: "arrow.clockwise")
-            }
-            .buttonStyle(.themeSecondary)
-            .disabled(clamAVManager.isRefreshing || clamAVManager.isScanning || clamAVManager.isUpdatingSignatures)
-        }
-    }
-
-    private var engineCard: some View {
+    private var statisticsCard: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Label("Scanner", systemImage: clamAVManager.isInstalled ? "checkmark.shield.fill" : "shield.slash")
+                Label("Statistics", systemImage: "chart.bar")
                     .font(.headline)
                     .foregroundStyle(Color.textPrimary)
+
                 Spacer()
-                Text(clamAVManager.isInstalled ? "Installed" : "Not Installed")
+
+                Text(clamAVManager.isInstalled ? "ClamAV Ready" : "ClamAV Not Installed")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(clamAVManager.isInstalled ? Color.statusSuccess : Color.statusWarning)
-            }
 
-            if let version = clamAVManager.scannerVersion {
-                Text(version)
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(Color.textSecondary)
-            }
-
-            if let path = clamAVManager.scannerPath {
-                Text(path)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(Color.textTertiary)
-                    .textSelection(.enabled)
-            } else if clamAVManager.isRefreshing {
-                ProgressView("Checking for ClamAV…")
-                    .font(.caption)
-            }
-        }
-        .padding(18)
-        .background(Color.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
-    }
-
-    private var installationCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("ClamAV is not installed")
-                .font(.headline)
-                .foregroundStyle(Color.textPrimary)
-            Text("Install the ClamAV engine with MacPorts to enable signature updates and manual scans.")
-                .font(.subheadline)
-                .foregroundStyle(Color.textSecondary)
-
-            Button {
-                installClamAV()
-            } label: {
-                if isInstalling || portsManager.state.isLoading {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text("Installing ClamAV…")
-                } else {
-                    Label("Install ClamAV with MacPorts", systemImage: "arrow.down.circle.fill")
+                Button {
+                    Task { await clamAVManager.refreshStatus() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
                 }
+                .buttonStyle(.themeSecondary)
+                .help("Refresh ClamAV status")
+                .disabled(clamAVManager.isRefreshing || isBusy)
             }
-            .buttonStyle(.themePrimary)
-            .disabled(isInstalling || portsManager.state.isLoading || !portsManager.isMacPortsInstalled)
-        }
-        .padding(18)
-        .background(Color.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
-    }
 
-    private var signaturesCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Label("Virus Signatures", systemImage: "externaldrive.badge.checkmark")
-                    .font(.headline)
-                    .foregroundStyle(Color.textPrimary)
-                Spacer()
-                if clamAVManager.hasSignatures {
-                    Text("Ready")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.statusSuccess)
-                } else {
-                    Text("Not Downloaded")
-                        .font(.caption.weight(.semibold))
+            if clamAVManager.isInstalled {
+                HStack(alignment: .top, spacing: 16) {
+                    statistic(label: "Scanner", value: clamAVManager.scannerVersion ?? "Version unavailable")
+                    Divider().frame(height: 42)
+                    statistic(
+                        label: "Virus Database",
+                        value: clamAVManager.hasSignatures ? "Ready" : "Not downloaded",
+                        detail: clamAVManager.signatureDatabaseUpdatedAt.map {
+                            "Updated \($0.formatted(date: .abbreviated, time: .shortened))"
+                        } ?? clamAVManager.signatureDatabasePath?.path
+                    )
+                }
+
+                if clamAVManager.updaterPath == nil {
+                    Text("FreshClam was not found. Reinstall ClamAV to restore database updates.")
+                        .font(.caption)
+                        .foregroundStyle(Color.statusWarning)
+                } else if !clamAVManager.hasSignatures {
+                    Text("Update the virus database before scanning files or folders.")
+                        .font(.caption)
                         .foregroundStyle(Color.statusWarning)
                 }
-            }
-
-            if let path = clamAVManager.signatureDatabasePath {
-                Text(path.path)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(Color.textTertiary)
-                    .textSelection(.enabled)
-                if let updatedAt = clamAVManager.signatureDatabaseUpdatedAt {
-                    Text("Database files modified \(updatedAt.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.caption)
-                        .foregroundStyle(Color.textSecondary)
-                }
             } else {
-                Text("Download the official virus database before running a scan.")
+                Text("Install ClamAV to enable virus database updates and file or folder scans.")
                     .font(.subheadline)
                     .foregroundStyle(Color.textSecondary)
-            }
 
-            Button {
-                Task { await clamAVManager.updateSignatures() }
-            } label: {
-                if clamAVManager.isUpdatingSignatures {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text("Updating signatures…")
-                } else {
-                    Label("Update Signatures", systemImage: "arrow.down.circle")
+                Button {
+                    installClamAV()
+                } label: {
+                    if isInstalling || portsManager.state.isLoading {
+                        ProgressView().controlSize(.small)
+                        Text("Installing ClamAV…")
+                    } else {
+                        Label("Install ClamAV with MacPorts", systemImage: "arrow.down.circle.fill")
+                    }
+                }
+                .buttonStyle(.themeSecondary)
+                .disabled(isInstalling || portsManager.state.isLoading || !portsManager.isMacPortsInstalled)
+
+                if !portsManager.isMacPortsInstalled {
+                    Text("Install MacPorts before installing ClamAV.")
+                        .font(.caption)
+                        .foregroundStyle(Color.textTertiary)
                 }
             }
-            .buttonStyle(.themeSecondary)
-            .disabled(clamAVManager.isRefreshing || clamAVManager.isUpdatingSignatures || clamAVManager.isScanning || clamAVManager.updaterPath == nil)
 
-            if clamAVManager.updaterPath == nil {
-                Text("FreshClam was not found. Reinstall ClamAV to restore the signature updater.")
-                    .font(.caption)
-                    .foregroundStyle(Color.statusWarning)
-            }
-        }
-        .padding(18)
-        .background(Color.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
-    }
-
-    private var scanCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label("Scan Files or Folders", systemImage: "magnifyingglass")
-                .font(.headline)
-                .foregroundStyle(Color.textPrimary)
-            Text("Choose items to scan. Folder scans include their contents. ClamAV reports detections and does not delete or quarantine files.")
-                .font(.subheadline)
-                .foregroundStyle(Color.textSecondary)
-
-            Button {
-                chooseScanTargets()
-            } label: {
-                if clamAVManager.isScanning {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text("Scanning…")
-                } else {
-                    Label("Choose Files or Folders to Scan", systemImage: "folder.badge.magnifyingglass")
+            HStack(spacing: 10) {
+                Button {
+                    Task { await clamAVManager.updateSignatures() }
+                } label: {
+                    if clamAVManager.isUpdatingSignatures {
+                        ProgressView().controlSize(.small)
+                        Text("Updating…")
+                    } else {
+                        Label("Update Virus Database", systemImage: "arrow.down.circle")
+                    }
                 }
-            }
-            .buttonStyle(.themePrimary)
-            .disabled(clamAVManager.isRefreshing || clamAVManager.isScanning || clamAVManager.isUpdatingSignatures || !clamAVManager.hasSignatures)
+                .buttonStyle(.themeSecondary)
+                .disabled(clamAVManager.isRefreshing || isBusy || !clamAVManager.isInstalled || clamAVManager.updaterPath == nil)
 
-            if !clamAVManager.hasSignatures {
-                Text("Update signatures before scanning.")
-                    .font(.caption)
-                    .foregroundStyle(Color.statusWarning)
+                Button {
+                    chooseScanTargets()
+                } label: {
+                    if clamAVManager.isScanning {
+                        ProgressView().controlSize(.small)
+                        Text("Scanning…")
+                    } else {
+                        Label("Choose Files or Folders", systemImage: "folder.badge.magnifyingglass")
+                    }
+                }
+                .buttonStyle(.themePrimary)
+                .disabled(clamAVManager.isRefreshing || isBusy || !clamAVManager.isInstalled || !clamAVManager.hasSignatures)
             }
+
+            Text("Scans report detections only and do not delete or quarantine files.")
+                .font(.caption)
+                .foregroundStyle(Color.textTertiary)
         }
         .padding(18)
         .background(Color.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
@@ -237,9 +149,17 @@ struct ClamAVView: View {
     private var reportCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let resultMessage = clamAVManager.resultMessage {
-                Text(resultMessage)
-                    .font(.headline)
-                    .foregroundStyle(Color.textPrimary)
+                HStack {
+                    Text(resultMessage)
+                        .font(.headline)
+                        .foregroundStyle(Color.textPrimary)
+                    Spacer()
+                    if !clamAVManager.detectedFiles.isEmpty {
+                        Text("\(clamAVManager.detectedFiles.count) detection(s)")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.statusError)
+                    }
+                }
             }
             if let error = clamAVManager.operationError {
                 Text(error)
@@ -254,12 +174,37 @@ struct ClamAVView: View {
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxHeight: 240)
+                .frame(maxHeight: 200)
             }
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private var isBusy: Bool {
+        isInstalling || clamAVManager.isScanning || clamAVManager.isUpdatingSignatures
+    }
+
+    private func statistic(label: String, value: String, detail: String? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(Color.textTertiary)
+            Text(value)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.textPrimary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if let detail {
+                Text(detail)
+                    .font(.caption2)
+                    .foregroundStyle(Color.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func installClamAV() {

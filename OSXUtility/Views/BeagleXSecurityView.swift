@@ -9,17 +9,11 @@ struct BeagleXSecurityView: View {
     @State private var isQuarantining = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                header
-                scheduleCard
-                findingsCard
-            }
-            .frame(maxWidth: 1000, alignment: .leading)
-            .padding(24)
-            .frame(maxWidth: .infinity, alignment: .top)
+        VStack(alignment: .leading, spacing: 18) {
+            header
+            scheduleCard
+            findingsCard
         }
-        .background(Color.surfacePrimary)
         .alert("Move Finding to Trash?", isPresented: Binding(
             get: { selectedFinding != nil },
             set: { if !$0 { selectedFinding = nil } }

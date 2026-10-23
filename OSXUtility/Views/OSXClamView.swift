@@ -3,36 +3,18 @@ import SwiftUI
 struct OSXClamView: View {
     @ObservedObject var securityScheduler: BeagleXSecurityScheduler
     @StateObject private var clamAVManager = ClamAVManager()
-    @State private var selectedSection: OSXClamSection = .security
 
     var body: some View {
-        VStack(spacing: 0) {
-            Picker("OSXClam section", selection: $selectedSection) {
-                ForEach(OSXClamSection.allCases, id: \.self) { section in
-                    Text(section.rawValue).tag(section)
-                }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                ClamAVView(clamAVManager: clamAVManager)
+                BeagleXSecurityView(scheduler: securityScheduler)
             }
-            .pickerStyle(.segmented)
-            .frame(maxWidth: 360)
-            .padding(.horizontal, 24)
-            .padding(.vertical, 14)
-
-            Group {
-                switch selectedSection {
-                case .security:
-                    BeagleXSecurityView(scheduler: securityScheduler)
-                case .clamAV:
-                    ClamAVView(clamAVManager: clamAVManager)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: 1000, alignment: .leading)
+            .padding(24)
+            .frame(maxWidth: .infinity, alignment: .top)
         }
         .background(Color.surfacePrimary)
         .navigationTitle("OSXClam")
     }
-}
-
-private enum OSXClamSection: String, CaseIterable {
-    case security = "Security Scan"
-    case clamAV = "ClamAV"
 }
