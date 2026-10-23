@@ -16,19 +16,8 @@ struct ContentView: View {
                 // Main content
                 Group {
                     switch selectedNavItem {
-                    case .search:
-                        SearchView()
-                    case .installed:
-                        InstalledView()
                     case .applications:
-                        ApplicationsView()
-                    case .appUpdates:
-                        ApplicationsView(showingUpdatesOnly: true)
-                    case .appUninstaller:
-                        BeagleXUninstallerView()
-                            .navigationTitle("App Uninstaller")
-                    case .updates:
-                        UpdatesView()
+                        ApplicationsWorkspaceView()
                     case .osxClam:
                         OSXClamView(securityScheduler: beagleXSecurityScheduler)
                     case .osxClear:
@@ -116,19 +105,11 @@ struct ContentView: View {
 struct SidebarView: View {
     @Binding var selectedItem: NavigationItem
     @EnvironmentObject var portsManager: PortsManager
-    @State private var isApplicationsExpanded = true
     
     var body: some View {
         List(selection: $selectedItem) {
             Section {
-                DisclosureGroup(isExpanded: $isApplicationsExpanded) {
-                    ForEach(NavigationItem.applicationItems) { item in
-                        navigationLink(for: item)
-                    }
-                } label: {
-                    Label("Applications", systemImage: "square.grid.2x2")
-                        .foregroundStyle(Color.brandPrimary)
-                }
+                navigationLink(for: .applications)
             }
 
             Section("Utilities") {
@@ -217,8 +198,8 @@ struct SidebarView: View {
                 HStack {
                     Text(item.rawValue)
                     Spacer()
-                    if item == .updates && !portsManager.outdatedPorts.isEmpty {
-                        Text("\(portsManager.outdatedPorts.count)")
+                    if item == .applications && portsManager.outdatedApplicationsCount > 0 {
+                        Text("\(portsManager.outdatedApplicationsCount)")
                             .font(.caption2)
                             .fontWeight(.semibold)
                             .padding(.horizontal, 8)
@@ -226,11 +207,6 @@ struct SidebarView: View {
                             .background(Color.brandAccent)
                             .foregroundStyle(Color.textOnAccent)
                             .clipShape(Capsule())
-                    }
-                    if item == .installed {
-                        Text("\(portsManager.installedPorts.count)")
-                            .font(.caption2)
-                            .foregroundStyle(Color.textSecondary)
                     }
                     if item == .applications {
                         Text("\(portsManager.installedApplications.count)")
@@ -240,7 +216,7 @@ struct SidebarView: View {
                 }
             } icon: {
                 Image(systemName: item.icon)
-                    .foregroundStyle(item == .updates && !portsManager.outdatedPorts.isEmpty ? Color.brandAccent : Color.brandPrimary)
+                    .foregroundStyle(item == .applications && portsManager.outdatedApplicationsCount > 0 ? Color.brandAccent : Color.brandPrimary)
             }
         }
     }

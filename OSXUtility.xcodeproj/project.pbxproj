@@ -25,6 +25,7 @@
 		D87B40A0CB2041DCA4F83004 /* ApplicationCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = D87B40A0CB2041DCA4F83003 /* ApplicationCatalog.swift */; };
 		D87B40A0CB2041DCA4F83006 /* ApplicationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D87B40A0CB2041DCA4F83005 /* ApplicationsView.swift */; };
 		D87B40A0CB2041DCA4F83008 /* PrivilegedPortCommandBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = D87B40A0CB2041DCA4F83007 /* PrivilegedPortCommandBuilder.swift */; };
+		B12000000000000000000001 /* ApplicationsWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B12000000000000000000002 /* ApplicationsWorkspaceView.swift */; };
 		F8C100000000000000000001 /* ApplicationUpdate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C200000000000000000001 /* ApplicationUpdate.swift */; };
 		F8C100000000000000000002 /* ApplicationUpdateChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C200000000000000000002 /* ApplicationUpdateChecker.swift */; };
 		F8C100000000000000000003 /* HomebrewCaskCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C200000000000000000003 /* HomebrewCaskCatalog.swift */; };
@@ -108,6 +109,7 @@
 		D87B40A0CB2041DCA4F83003 /* ApplicationCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationCatalog.swift; sourceTree = "<group>"; };
 		D87B40A0CB2041DCA4F83005 /* ApplicationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationsView.swift; sourceTree = "<group>"; };
 		D87B40A0CB2041DCA4F83007 /* PrivilegedPortCommandBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivilegedPortCommandBuilder.swift; sourceTree = "<group>"; };
+		B12000000000000000000002 /* ApplicationsWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationsWorkspaceView.swift; sourceTree = "<group>"; };
 		F8C200000000000000000001 /* ApplicationUpdate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationUpdate.swift; sourceTree = "<group>"; };
 		F8C200000000000000000002 /* ApplicationUpdateChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationUpdateChecker.swift; sourceTree = "<group>"; };
 		F8C200000000000000000003 /* HomebrewCaskCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomebrewCaskCatalog.swift; sourceTree = "<group>"; };
@@ -235,6 +237,7 @@
 				8A1B2C3D4E5F6A7B8C9D0E61 /* SearchView.swift */,
 				8A1B2C3D4E5F6A7B8C9D0E71 /* InstalledView.swift */,
 				D87B40A0CB2041DCA4F83005 /* ApplicationsView.swift */,
+				B12000000000000000000002 /* ApplicationsWorkspaceView.swift */,
 				8A1B2C3D4E5F6A7B8C9D0E81 /* UpdatesView.swift */,
 				8A1B2C3D4E5F6A7B8C9D0E91 /* PortRowView.swift */,
 				8A1B2C3D4E5F6A7B8C9D0EA1 /* PortDetailView.swift */,
@@ -400,6 +403,7 @@
 				8A1B2C3D4E5F6A7B8C9D0E60 /* SearchView.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E70 /* InstalledView.swift in Sources */,
 				D87B40A0CB2041DCA4F83006 /* ApplicationsView.swift in Sources */,
+				B12000000000000000000001 /* ApplicationsWorkspaceView.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E80 /* UpdatesView.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E90 /* PortRowView.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0EA0 /* PortDetailView.swift in Sources */,
