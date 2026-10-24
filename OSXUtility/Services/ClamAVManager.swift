@@ -6,6 +6,100 @@ private struct ClamAVCommandResult: Sendable {
     let output: String
 }
 
+private struct ClamAVSignatureStatus: Sendable {
+    let officialPath: URL?
+    let officialUpdatedAt: Date?
+    let communityPath: URL?
+    let communityUpdatedAt: Date?
+}
+
+private struct ClamAVStatusSnapshot: Sendable {
+    let scannerPath: String?
+    let updaterPath: String?
+    let signatureStatus: ClamAVSignatureStatus
+}
+
+private enum ClamAVStatusLoader {
+    static func load(databaseRoot: URL) -> ClamAVStatusSnapshot {
+        let scannerPath = findExecutable(named: "clamscan")
+        let updaterPath = findExecutable(named: "freshclam")
+        return ClamAVStatusSnapshot(
+            scannerPath: scannerPath,
+            updaterPath: updaterPath,
+            signatureStatus: signatureStatus(databaseRoot: databaseRoot)
+        )
+    }
+
+    static func signatureStatus(databaseRoot: URL) -> ClamAVSignatureStatus {
+        let searchDirectories = [
+            databaseRoot,
+            URL(fileURLWithPath: "/opt/local/share/clamav", isDirectory: true),
+            URL(fileURLWithPath: "/opt/homebrew/var/lib/clamav", isDirectory: true),
+            URL(fileURLWithPath: "/usr/local/var/lib/clamav", isDirectory: true),
+            URL(fileURLWithPath: "/usr/local/share/clamav", isDirectory: true),
+            URL(fileURLWithPath: "/usr/local/clamav/share/clamav", isDirectory: true)
+        ]
+        let officialPath = searchDirectories.first { !signatureFiles(in: $0).isEmpty }
+        let officialUpdatedAt = officialPath
+            .flatMap { signatureFiles(in: $0).compactMap(modificationDate(of:)).max() }
+        let communityPath = ClamAVCommunityDatabaseManager().activeDatabaseDirectory(under: databaseRoot)
+        let communityUpdatedAt = ClamAVCommunityDatabaseManager().lastUpdatedAt(in: communityPath)
+        return ClamAVSignatureStatus(
+            officialPath: officialPath,
+            officialUpdatedAt: officialUpdatedAt,
+            communityPath: communityPath,
+            communityUpdatedAt: communityUpdatedAt
+        )
+    }
+
+    static func writeFreshClamConfiguration(to url: URL, databaseDirectory: URL) throws {
+        let contents = """
+        DatabaseDirectory \(databaseDirectory.path)
+        DatabaseMirror database.clamav.net
+        Checks 1
+        """
+        try contents.write(to: url, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
+    private static func findExecutable(named name: String) -> String? {
+        let standardDirectories = [
+            "/opt/local/bin",
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+            "/usr/local/clamav/bin"
+        ]
+        let pathDirectories = ProcessInfo.processInfo.environment["PATH"]?
+            .split(separator: ":")
+            .map(String.init) ?? []
+
+        for directory in standardDirectories + pathDirectories {
+            let path = URL(fileURLWithPath: directory, isDirectory: true)
+                .appendingPathComponent(name)
+                .path
+            if FileManager.default.isExecutableFile(atPath: path) {
+                return path
+            }
+        }
+        return nil
+    }
+
+    private static func signatureFiles(in directory: URL) -> [URL] {
+        guard let contents = try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return []
+        }
+        return contents.filter { ["cvd", "cld"].contains($0.pathExtension.lowercased()) }
+    }
+
+    private static func modificationDate(of url: URL) -> Date? {
+        try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+    }
+}
+
 @MainActor
 final class ClamAVManager: ObservableObject {
     @Published private(set) var scannerPath: String?
@@ -13,6 +107,8 @@ final class ClamAVManager: ObservableObject {
     @Published private(set) var scannerVersion: String?
     @Published private(set) var signatureDatabasePath: URL?
     @Published private(set) var signatureDatabaseUpdatedAt: Date?
+    @Published private(set) var communitySignatureDatabasePath: URL?
+    @Published private(set) var communitySignatureDatabaseUpdatedAt: Date?
     @Published private(set) var isRefreshing = false
     @Published private(set) var isUpdatingSignatures = false
     @Published private(set) var isScanning = false
@@ -22,12 +118,14 @@ final class ClamAVManager: ObservableObject {
     @Published private(set) var operationError: String?
 
     var isInstalled: Bool { scannerPath != nil }
-    var hasSignatures: Bool { signatureDatabasePath != nil }
+    var hasOfficialSignatures: Bool { signatureDatabasePath != nil }
+    var hasCommunitySignatures: Bool { communitySignatureDatabasePath != nil }
+    var hasSignatures: Bool { hasOfficialSignatures || hasCommunitySignatures }
 
-    private let fileManager = FileManager.default
+    private let communityDatabaseManager = ClamAVCommunityDatabaseManager()
 
     private var managedDatabaseDirectory: URL {
-        fileManager.homeDirectoryForCurrentUser
+        FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/ClamAV", isDirectory: true)
     }
 
@@ -36,9 +134,13 @@ final class ClamAVManager: ObservableObject {
         isRefreshing = true
         defer { isRefreshing = false }
 
-        scannerPath = findExecutable(named: "clamscan")
-        updaterPath = findExecutable(named: "freshclam")
-        refreshSignatureDatabaseStatus()
+        let databaseRoot = managedDatabaseDirectory
+        let snapshot = await Task.detached(priority: .utility) {
+            ClamAVStatusLoader.load(databaseRoot: databaseRoot)
+        }.value
+        scannerPath = snapshot.scannerPath
+        updaterPath = snapshot.updaterPath
+        applySignatureStatus(snapshot.signatureStatus)
 
         guard let scannerPath else {
             scannerVersion = nil
@@ -54,41 +156,83 @@ final class ClamAVManager: ObservableObject {
     }
 
     func updateSignatures() async {
-        guard let updaterPath else {
-            operationError = "FreshClam was not found. Install the ClamAV engine first."
-            return
-        }
-
+        guard !isUpdatingSignatures else { return }
         isUpdatingSignatures = true
         resultMessage = nil
         operationError = nil
         operationOutput = ""
         defer { isUpdatingSignatures = false }
 
-        do {
-            try fileManager.createDirectory(at: managedDatabaseDirectory, withIntermediateDirectories: true)
-            let configURL = managedDatabaseDirectory.appendingPathComponent("freshclam.conf")
-            try writeFreshClamConfiguration(to: configURL)
+        var updatedSources: [String] = []
+        var failures: [String] = []
+        var outputSections: [String] = []
 
-            let result = try await runCommand(
-                executablePath: updaterPath,
-                arguments: ["--config-file=\(configURL.path)"]
-            )
-            operationOutput = Self.trimOutput(result.output)
+        if let updaterPath {
+            do {
+                let databaseRoot = managedDatabaseDirectory
+                let configURL = databaseRoot.appendingPathComponent("freshclam.conf")
+                try await Task.detached(priority: .utility) {
+                    try FileManager.default.createDirectory(at: databaseRoot, withIntermediateDirectories: true)
+                    try ClamAVStatusLoader.writeFreshClamConfiguration(
+                        to: configURL,
+                        databaseDirectory: databaseRoot
+                    )
+                }.value
 
-            guard result.exitCode == 0 else {
-                operationError = "FreshClam exited with code \(result.exitCode). Check the output below."
-                return
+                let result = try await runCommand(
+                    executablePath: updaterPath,
+                    arguments: ["--config-file=\(configURL.path)"]
+                )
+                if !result.output.isEmpty {
+                    outputSections.append("Official ClamAV signatures:\n\(result.output)")
+                }
+
+                if result.exitCode == 0 {
+                    await refreshSignatureDatabaseStatus()
+                    if hasOfficialSignatures {
+                        updatedSources.append("Official ClamAV")
+                    } else {
+                        failures.append("FreshClam completed, but no official database files were found")
+                    }
+                } else {
+                    failures.append("FreshClam exited with code \(result.exitCode)")
+                }
+            } catch {
+                failures.append("Official ClamAV update failed: \(error.localizedDescription)")
             }
+        } else {
+            failures.append("FreshClam was not found; official signatures could not be updated")
+        }
 
-            await refreshStatus()
-            if hasSignatures {
-                resultMessage = "Virus signatures are up to date."
+        if let scannerPath {
+            do {
+                _ = try await communityDatabaseManager.update(using: scannerPath, under: managedDatabaseDirectory)
+                await refreshSignatureDatabaseStatus()
+                updatedSources.append("TwinClams open-source community signatures")
+                outputSections.append("TwinClams community signatures were downloaded and validated by ClamAV.")
+            } catch {
+                failures.append("TwinClams update failed: \(error.localizedDescription)")
+            }
+        } else {
+            failures.append("ClamAV was not found; TwinClams signatures could not be validated")
+        }
+
+        await refreshStatus()
+        let combinedOutput = outputSections.joined(separator: "\n\n")
+        operationOutput = await Task.detached(priority: .utility) {
+            Self.trimOutput(combinedOutput)
+        }.value
+
+        if !updatedSources.isEmpty {
+            resultMessage = "Updated: \(updatedSources.joined(separator: " and "))."
+        }
+        if !failures.isEmpty {
+            let message = failures.joined(separator: ". ") + "."
+            if updatedSources.isEmpty {
+                operationError = message
             } else {
-                operationError = "FreshClam completed but no signature database files were found. Check the output below."
+                operationError = "Some sources were not updated. \(message)"
             }
-        } catch {
-            operationError = error.localizedDescription
         }
     }
 
@@ -98,7 +242,8 @@ final class ClamAVManager: ObservableObject {
             operationError = "ClamAV was not found. Install the ClamAV engine first."
             return
         }
-        guard let signatureDatabasePath else {
+        let databaseDirectories = [signatureDatabasePath, communitySignatureDatabasePath].compactMap { $0 }
+        guard !databaseDirectories.isEmpty else {
             operationError = "No virus signatures were found. Update signatures before scanning."
             return
         }
@@ -110,16 +255,19 @@ final class ClamAVManager: ObservableObject {
         operationOutput = ""
         defer { isScanning = false }
 
+        let databaseArguments = databaseDirectories.map { "--database=\($0.path)" }
         let arguments = [
             "--recursive",
-            "--infected",
-            "--database=\(signatureDatabasePath.path)"
-        ] + targets.map(\.path)
+            "--infected"
+        ] + databaseArguments + targets.map(\.path)
 
         do {
             let result = try await runCommand(executablePath: scannerPath, arguments: arguments)
-            operationOutput = Self.trimOutput(result.output)
-            detectedFiles = Self.parseDetections(from: result.output)
+            let parsedResult = await Task.detached(priority: .utility) {
+                (Self.trimOutput(result.output), Self.parseDetections(from: result.output))
+            }.value
+            operationOutput = parsedResult.0
+            detectedFiles = parsedResult.1
 
             switch result.exitCode {
             case 0:
@@ -129,77 +277,25 @@ final class ClamAVManager: ObservableObject {
             default:
                 operationError = "ClamScan exited with code \(result.exitCode). Check the output below."
             }
-            refreshSignatureDatabaseStatus()
+            await refreshSignatureDatabaseStatus()
         } catch {
             operationError = error.localizedDescription
         }
     }
 
-    private func findExecutable(named name: String) -> String? {
-        let standardDirectories = [
-            "/opt/local/bin",
-            "/opt/homebrew/bin",
-            "/usr/local/bin",
-            "/usr/local/clamav/bin"
-        ]
-        let pathDirectories = ProcessInfo.processInfo.environment["PATH"]?
-            .split(separator: ":")
-            .map(String.init) ?? []
-
-        for directory in standardDirectories + pathDirectories {
-            let path = URL(fileURLWithPath: directory, isDirectory: true)
-                .appendingPathComponent(name)
-                .path
-            if fileManager.isExecutableFile(atPath: path) {
-                return path
-            }
-        }
-        return nil
+    private func refreshSignatureDatabaseStatus() async {
+        let databaseRoot = managedDatabaseDirectory
+        let status = await Task.detached(priority: .utility) {
+            ClamAVStatusLoader.signatureStatus(databaseRoot: databaseRoot)
+        }.value
+        applySignatureStatus(status)
     }
 
-    private func refreshSignatureDatabaseStatus() {
-        signatureDatabasePath = signatureDatabaseDirectories().first(where: { !signatureFiles(in: $0).isEmpty })
-        signatureDatabaseUpdatedAt = signatureDatabasePath
-            .flatMap { signatureFiles(in: $0).compactMap(modificationDate(of:)).max() }
-    }
-
-    private func signatureDatabaseDirectories() -> [URL] {
-        [
-            managedDatabaseDirectory,
-            URL(fileURLWithPath: "/opt/local/share/clamav", isDirectory: true),
-            URL(fileURLWithPath: "/opt/homebrew/var/lib/clamav", isDirectory: true),
-            URL(fileURLWithPath: "/usr/local/var/lib/clamav", isDirectory: true),
-            URL(fileURLWithPath: "/usr/local/share/clamav", isDirectory: true),
-            URL(fileURLWithPath: "/usr/local/clamav/share/clamav", isDirectory: true)
-        ]
-    }
-
-    private func signatureFiles(in directory: URL) -> [URL] {
-        guard let contents = try? fileManager.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: [.contentModificationDateKey],
-            options: [.skipsHiddenFiles]
-        ) else {
-            return []
-        }
-
-        return contents.filter {
-            ["cvd", "cld"].contains($0.pathExtension.lowercased())
-        }
-    }
-
-    private func modificationDate(of url: URL) -> Date? {
-        try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-    }
-
-    private func writeFreshClamConfiguration(to url: URL) throws {
-        let contents = """
-        DatabaseDirectory \(managedDatabaseDirectory.path)
-        DatabaseMirror database.clamav.net
-        Checks 1
-        """
-        try contents.write(to: url, atomically: true, encoding: .utf8)
-        try fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    private func applySignatureStatus(_ status: ClamAVSignatureStatus) {
+        signatureDatabasePath = status.officialPath
+        signatureDatabaseUpdatedAt = status.officialUpdatedAt
+        communitySignatureDatabasePath = status.communityPath
+        communitySignatureDatabaseUpdatedAt = status.communityUpdatedAt
     }
 
     private func runCommand(executablePath: String, arguments: [String]) async throws -> ClamAVCommandResult {
@@ -225,11 +321,11 @@ final class ClamAVManager: ObservableObject {
         }
     }
 
-    private static func trimOutput(_ output: String) -> String {
+    nonisolated private static func trimOutput(_ output: String) -> String {
         String(output.suffix(20_000)).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func parseDetections(from output: String) -> [(path: String, threat: String)] {
+    nonisolated private static func parseDetections(from output: String) -> [(path: String, threat: String)] {
         output.components(separatedBy: .newlines).compactMap { line in
             guard line.hasSuffix(" FOUND"),
                   let separator = line.range(of: ": ", options: .backwards),

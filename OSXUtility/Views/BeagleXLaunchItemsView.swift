@@ -8,6 +8,8 @@ struct BeagleXLaunchItemsView: View {
     @State private var deleteTarget: BeagleXLaunchItem?
     @State private var showingDeleteConfirmation = false
     @State private var isLoading = false
+    @State private var isApplyingAction = false
+    @State private var activeActionLabel: String?
     @State private var errorMessage: String?
 
     var body: some View {
@@ -46,6 +48,7 @@ struct BeagleXLaunchItemsView: View {
                 else { Label("Rescan", systemImage: "arrow.clockwise") }
             }
             .buttonStyle(.themeSecondary)
+            .disabled(isLoading || isApplyingAction)
         }
     }
 
@@ -66,21 +69,33 @@ struct BeagleXLaunchItemsView: View {
                             Text(item.path).font(.system(.caption2, design: .monospaced)).foregroundStyle(Color.textTertiary).lineLimit(1)
                         }
                         Spacer()
-                        Button(item.isDisabled ? "Enable" : "Disable") {
+                        Button {
                             selectedItem = item
                             Task { await setEnabled(!item.isDisabled) }
+                        } label: {
+                            if isApplyingAction && activeActionLabel == item.label {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Text(item.isDisabled ? "Enable" : "Disable")
+                            }
                         }
                         .buttonStyle(.themeSecondary)
+                        .disabled(isApplyingAction || isLoading)
                         if item.kind != .loginItem {
                             Button {
                                 deleteTarget = item
                                 showingDeleteConfirmation = true
                             } label: {
-                                Image(systemName: "trash")
+                                if isApplyingAction && activeActionLabel == item.label {
+                                    ProgressView().controlSize(.small)
+                                } else {
+                                    Image(systemName: "trash")
+                                }
                             }
                             .buttonStyle(.plain)
                             .foregroundStyle(Color.statusError)
                             .help("Move this launch item to Trash")
+                            .disabled(isApplyingAction || isLoading)
                         }
                     }
                     .padding(14)
@@ -94,15 +109,38 @@ struct BeagleXLaunchItemsView: View {
     }
 
     private func refresh() async {
+        guard !isLoading else { return }
         isLoading = true
-        items = await Task.detached(priority: .utility) { BeagleXLaunchItemService().scan() }.value
-        isLoading = false
+        defer { isLoading = false }
+        items = await portsManager.withOperationLog(
+            "Scan launch agents and daemons",
+            operation: {
+                await Task.detached(priority: .utility) { BeagleXLaunchItemService().scan() }.value
+            }
+        )
+        portsManager.appendConsoleLog("[BeagleX] Found \(items.count) launch item(s).")
+        for item in items {
+            portsManager.appendConsoleLog(
+                "[BeagleX] Launch item: \(item.label) · \(item.kind.rawValue) · \(item.isDisabled ? "disabled" : "enabled") · \(item.path)"
+            )
+        }
     }
 
     private func setEnabled(_ enabled: Bool) async {
         guard let selectedItem else { return }
+        guard !isApplyingAction else { return }
+        isApplyingAction = true
+        activeActionLabel = selectedItem.label
+        defer {
+            isApplyingAction = false
+            activeActionLabel = nil
+        }
         do {
-            try await BeagleXLaunchItemService().setEnabled(enabled, for: selectedItem, portsManager: portsManager)
+            try await portsManager.withOperationLog(
+                "\(enabled ? "Enable" : "Disable") launch item \(selectedItem.label) at \(selectedItem.path)"
+            ) {
+                try await BeagleXLaunchItemService().setEnabled(enabled, for: selectedItem, portsManager: portsManager)
+            }
             portsManager.appendConsoleLog("[BeagleX] \(enabled ? "Enabled" : "Disabled") launch item \(selectedItem.label).")
             automationManager.recordAction(enabled ? "Enable Launch Item" : "Disable Launch Item", target: selectedItem.label, detail: selectedItem.path)
             await refresh()
@@ -114,19 +152,30 @@ struct BeagleXLaunchItemsView: View {
 
     private func deleteSelected() {
         guard let deleteTarget else { return }
+        guard !isApplyingAction else { return }
+        isApplyingAction = true
+        activeActionLabel = deleteTarget.label
         Task {
+            defer {
+                isApplyingAction = false
+                activeActionLabel = nil
+            }
             do {
-                if !deleteTarget.isDisabled {
-                    try await BeagleXLaunchItemService().setEnabled(false, for: deleteTarget, portsManager: portsManager)
+                try await portsManager.withOperationLog(
+                    "Disable and remove launch item \(deleteTarget.label) at \(deleteTarget.path)"
+                ) {
+                    if !deleteTarget.isDisabled {
+                        try await BeagleXLaunchItemService().setEnabled(false, for: deleteTarget, portsManager: portsManager)
+                    }
+                    let disabledPath = deleteTarget.isDisabled ? deleteTarget.path : deleteTarget.path + ".disabled"
+                    let itemToDelete = BeagleXLaunchItem(
+                        label: deleteTarget.label,
+                        path: disabledPath,
+                        kind: deleteTarget.kind,
+                        isDisabled: true
+                    )
+                    try await BeagleXLaunchItemService().delete(itemToDelete, portsManager: portsManager)
                 }
-                let disabledPath = deleteTarget.isDisabled ? deleteTarget.path : deleteTarget.path + ".disabled"
-                let itemToDelete = BeagleXLaunchItem(
-                    label: deleteTarget.label,
-                    path: disabledPath,
-                    kind: deleteTarget.kind,
-                    isDisabled: true
-                )
-                try await BeagleXLaunchItemService().delete(itemToDelete, portsManager: portsManager)
                 automationManager.recordAction("Remove Launch Item", target: deleteTarget.label, detail: deleteTarget.path)
                 await refresh()
             } catch {

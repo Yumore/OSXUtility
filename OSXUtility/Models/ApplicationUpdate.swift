@@ -39,6 +39,9 @@ struct ApplicationUpdateResult: Hashable, Sendable {
     let installedVersion: String?
     let latestVersion: String?
     let updateURL: URL?
+    let downloadURL: URL?
+    let archiveSignature: String?
+    let archiveLength: Int64?
     let caskToken: String?
     let message: String
 
@@ -51,6 +54,9 @@ struct ApplicationUpdateResult: Hashable, Sendable {
             installedVersion: port.installedVersion,
             latestVersion: port.version,
             updateURL: nil,
+            downloadURL: nil,
+            archiveSignature: nil,
+            archiveLength: nil,
             caskToken: nil,
             message: "可通过 MacPorts 更新"
         )

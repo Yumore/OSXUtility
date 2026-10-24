@@ -8,6 +8,7 @@ struct BeagleXUninstallerView: View {
     @State private var includeLeftovers = false
     @State private var showingConfirmation = false
     @State private var isLoading = false
+    @State private var isUninstalling = false
     @State private var errorMessage: String?
     @State private var searchText = ""
 
@@ -54,10 +55,12 @@ struct BeagleXUninstallerView: View {
             }
             Spacer()
             Button { Task { await refresh() } } label: {
-                if isLoading { ProgressView().controlSize(.small) }
+                if isUninstalling { ProgressView().controlSize(.small); Text("Uninstalling…") }
+                else if isLoading { ProgressView().controlSize(.small) }
                 else { Label("Rescan", systemImage: "arrow.clockwise") }
             }
             .buttonStyle(.themeSecondary)
+            .disabled(isLoading || isUninstalling)
         }
     }
 
@@ -81,12 +84,19 @@ struct BeagleXUninstallerView: View {
                         Spacer()
                         Text(ByteCountFormatter.string(fromByteCount: app.sizeBytes, countStyle: .file))
                             .font(.caption.monospaced()).foregroundStyle(Color.textSecondary)
-                        Button("Uninstall…") {
+                        Button {
                             selectedApp = app
                             includeLeftovers = false
                             showingConfirmation = true
+                        } label: {
+                            if isUninstalling {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Text("Uninstall…")
+                            }
                         }
                         .buttonStyle(.themeSecondary)
+                        .disabled(isUninstalling || isLoading)
                     }
                     .padding(14)
                     Divider()
@@ -98,15 +108,30 @@ struct BeagleXUninstallerView: View {
 
     private func refresh() async {
         isLoading = true
-        applications = await BeagleXApplicationService().discover()
-        isLoading = false
+        defer { isLoading = false }
+        applications = await portsManager.withOperationLog(
+            "Find installed applications and Library leftovers",
+            operation: { await BeagleXApplicationService().discover() }
+        )
+        portsManager.appendConsoleLog("[BeagleX] Found \(applications.count) application(s) for review.")
     }
 
     private func uninstallSelected() {
         guard let selectedApp else { return }
+        guard !isUninstalling else { return }
+        isUninstalling = true
         Task {
+            defer { isUninstalling = false }
             do {
-                try await BeagleXApplicationService().uninstall(selectedApp, includeLeftovers: includeLeftovers, using: portsManager)
+                try await portsManager.withOperationLog(
+                    "Move \(selectedApp.name) and \(includeLeftovers ? "selected" : "no") Library leftovers to Trash"
+                ) {
+                    try await BeagleXApplicationService().uninstall(
+                        selectedApp,
+                        includeLeftovers: includeLeftovers,
+                        using: portsManager
+                    )
+                }
                 portsManager.appendConsoleLog("[BeagleX] Moved \(selectedApp.name) to Trash.")
                 automationManager.recordAction("Uninstall App", target: selectedApp.name, detail: includeLeftovers ? "Moved the app and selected user Library leftovers to Trash." : "Moved the app to Trash.")
                 self.selectedApp = nil

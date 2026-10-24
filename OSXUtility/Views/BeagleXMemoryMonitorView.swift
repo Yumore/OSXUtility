@@ -7,6 +7,7 @@ struct BeagleXMemoryMonitorView: View {
     @ObservedObject var automationManager: BeagleXAutomationManager
     @State private var processToStop: OSXStatsProcess?
     @State private var actionError: String?
+    @State private var isStoppingProcess = false
 
     private var snapshot: SystemMetricsSnapshot { metricsMonitor.snapshot }
 
@@ -29,7 +30,14 @@ struct BeagleXMemoryMonitorView: View {
             set: { if !$0 { processToStop = nil } }
         )) {
             Button("Cancel", role: .cancel) { processToStop = nil }
-            Button("Stop", role: .destructive) { stopSelectedProcess() }
+            Button(role: .destructive) { stopSelectedProcess() } label: {
+                if isStoppingProcess {
+                    ProgressView().controlSize(.small)
+                    Text("Stopping…")
+                } else {
+                    Text("Stop")
+                }
+            }
         } message: {
             Text("Send a normal termination signal to \(processToStop?.name ?? "this process")? Unsaved work may be lost.")
         }
@@ -53,9 +61,24 @@ struct BeagleXMemoryMonitorView: View {
             Spacer()
             Button {
                 portsManager.appendConsoleLog("[BeagleX] Requesting memory purge…")
-                Task { await automationManager.purgeMemory(using: portsManager) }
+                Task {
+                    await portsManager.withOperationLog(
+                        "Purge macOS memory caches from Memory Monitor",
+                        operation: { await automationManager.purgeMemory(using: portsManager) },
+                        failureMessage: { _ in
+                            automationManager.statusMessage.hasPrefix("Memory purge failed")
+                                ? automationManager.statusMessage
+                                : nil
+                        }
+                    )
+                }
             } label: {
-                Label("Purge Memory", systemImage: "arrow.down.to.line.compact")
+                if automationManager.isPurgingMemory {
+                    ProgressView().controlSize(.small)
+                    Text("Purging…")
+                } else {
+                    Label("Purge Memory", systemImage: "arrow.down.to.line.compact")
+                }
             }
             .buttonStyle(.themePrimary)
             .disabled(automationManager.isPurgingMemory || portsManager.state.isLoading)
@@ -155,7 +178,12 @@ struct BeagleXMemoryMonitorView: View {
             HStack {
                 Label("Top Processes", systemImage: "list.number").font(.headline)
                 Spacer()
-                Text("Updates every 5 seconds").font(.caption).foregroundStyle(Color.textTertiary)
+                if isStoppingProcess {
+                    ProgressView().controlSize(.small)
+                    Text("Stopping process…").font(.caption).foregroundStyle(Color.textSecondary)
+                } else {
+                    Text("Updates every 5 seconds").font(.caption).foregroundStyle(Color.textTertiary)
+                }
             }
             ForEach(automationManager.liveProcesses) { process in processRow(process, suggested: false) }
         }
@@ -174,6 +202,7 @@ struct BeagleXMemoryMonitorView: View {
             if suggested {
                 Button("Stop…") { processToStop = process }
                     .buttonStyle(.themeSecondary)
+                    .disabled(isStoppingProcess)
             }
         }
         .padding(.vertical, 6)
@@ -194,13 +223,21 @@ struct BeagleXMemoryMonitorView: View {
 
     private func stopSelectedProcess() {
         guard let process = processToStop else { return }
-        do {
-            try BeagleXProcessActionService().terminate(pid: process.pid)
-            portsManager.appendConsoleLog("[BeagleX] Sent SIGTERM to \(process.name) (PID \(process.pid)).")
-            automationManager.recordAction("Stop Process", target: process.name, detail: "Sent SIGTERM to PID \(process.pid).")
-        } catch {
-            actionError = error.localizedDescription
-        }
         processToStop = nil
+        isStoppingProcess = true
+        Task {
+            defer { isStoppingProcess = false }
+            do {
+                try await portsManager.withOperationLog(
+                    "Stop process \(process.name) (PID \(process.pid))"
+                ) {
+                    try await BeagleXProcessActionService().terminate(pid: process.pid)
+                }
+                portsManager.appendConsoleLog("[BeagleX] Sent SIGTERM to \(process.name) (PID \(process.pid)).")
+                automationManager.recordAction("Stop Process", target: process.name, detail: "Sent SIGTERM to PID \(process.pid).")
+            } catch {
+                actionError = error.localizedDescription
+            }
+        }
     }
 }

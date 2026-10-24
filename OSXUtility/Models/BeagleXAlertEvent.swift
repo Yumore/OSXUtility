@@ -1,7 +1,7 @@
 import Foundation
 
-struct BeagleXAlertEvent: Codable, Identifiable {
-    enum Level: String, Codable, CaseIterable {
+struct BeagleXAlertEvent: Codable, Identifiable, Sendable {
+    enum Level: String, Codable, CaseIterable, Sendable {
         case warning
         case critical
         case emergency

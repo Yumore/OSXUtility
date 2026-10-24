@@ -136,9 +136,18 @@ struct OSXStatsView: View {
             Spacer()
 
             Button {
-                Task { await statsManager.refreshProcesses() }
+                Task {
+                    await portsManager.withOperationLog("Refresh system process list") {
+                        await statsManager.refreshProcesses()
+                    }
+                }
             } label: {
-                Label("Refresh Processes", systemImage: "arrow.clockwise")
+                if statsManager.isRefreshingProcesses {
+                    ProgressView().controlSize(.small)
+                    Text("Refreshing…")
+                } else {
+                    Label("Refresh Processes", systemImage: "arrow.clockwise")
+                }
             }
             .buttonStyle(.themeSecondary)
             .disabled(statsManager.isRefreshingProcesses)
@@ -146,7 +155,15 @@ struct OSXStatsView: View {
             Button {
                 portsManager.appendConsoleLog("[OSXStats] Requesting privileged memory purge…")
                 Task {
-                    await statsManager.purgeMemory(using: portsManager)
+                    await portsManager.withOperationLog(
+                        "Purge macOS memory caches",
+                        operation: { await statsManager.purgeMemory(using: portsManager) },
+                        failureMessage: { _ in
+                            statsManager.statusMessage.hasPrefix("Memory purge failed")
+                                ? statsManager.statusMessage
+                                : nil
+                        }
+                    )
                     portsManager.appendConsoleLog("[OSXStats] \(statsManager.statusMessage)")
                 }
             } label: {

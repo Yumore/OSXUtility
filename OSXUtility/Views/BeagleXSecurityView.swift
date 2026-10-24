@@ -43,7 +43,15 @@ struct BeagleXSecurityView: View {
             Spacer()
             Button {
                 Task {
-                    await scheduler.runScan(using: portsManager)
+                    await portsManager.withOperationLog("Run local security and rootkit scan") {
+                        await scheduler.runScan(using: portsManager)
+                    }
+                    for finding in scheduler.findings {
+                        let path = finding.path.map { " · \($0)" } ?? ""
+                        portsManager.appendConsoleLog(
+                            "[BeagleX] Finding: \(finding.severity.title) · \(finding.category.title) · \(finding.title) · \(finding.detail)\(path)"
+                        )
+                    }
                     automationManager.recordAction("Security Scan", target: "Local security checks", detail: scheduler.statusMessage)
                 }
             } label: {
@@ -152,7 +160,11 @@ struct BeagleXSecurityView: View {
         Task {
             defer { isQuarantining = false }
             do {
-                try await BeagleXQuarantineService().moveToTrash(selectedFinding, using: portsManager)
+                try await portsManager.withOperationLog(
+                    "Move malware finding to Trash: \(selectedFinding.path ?? selectedFinding.title)"
+                ) {
+                    try await BeagleXQuarantineService().moveToTrash(selectedFinding, using: portsManager)
+                }
                 portsManager.appendConsoleLog("[BeagleX] Moved finding to Trash: \(selectedFinding.path ?? selectedFinding.title)")
                 automationManager.recordAction("Quarantine Finding", target: selectedFinding.title, detail: selectedFinding.path ?? "Moved to Trash.")
             } catch {

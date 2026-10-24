@@ -7,12 +7,15 @@ struct SparkleAppcastItem: Sendable {
     let releaseNotesURL: URL?
     let webPageURL: URL?
     let minimumSystemVersion: String?
+    let edSignature: String?
+    let downloadLength: Int64?
 }
 
 final class SparkleAppcastParser: NSObject, XMLParserDelegate {
     private var items: [SparkleAppcastItem] = []
     private var currentItem: MutableItem?
     private var elementText = ""
+    private var isInsideDeltas = false
 
     private struct MutableItem {
         var version: String?
@@ -21,6 +24,8 @@ final class SparkleAppcastParser: NSObject, XMLParserDelegate {
         var releaseNotesURL: URL?
         var webPageURL: URL?
         var minimumSystemVersion: String?
+        var edSignature: String?
+        var downloadLength: Int64?
 
         var value: SparkleAppcastItem {
             SparkleAppcastItem(
@@ -29,7 +34,9 @@ final class SparkleAppcastParser: NSObject, XMLParserDelegate {
                 downloadURL: downloadURL,
                 releaseNotesURL: releaseNotesURL,
                 webPageURL: webPageURL,
-                minimumSystemVersion: minimumSystemVersion
+                minimumSystemVersion: minimumSystemVersion,
+                edSignature: edSignature,
+                downloadLength: downloadLength
             )
         }
     }
@@ -52,12 +59,16 @@ final class SparkleAppcastParser: NSObject, XMLParserDelegate {
         let name = localName(qName ?? elementName)
         elementText = ""
 
-        if name == "item" {
+        if name == "deltas" {
+            isInsideDeltas = true
+        } else if name == "item" {
             currentItem = MutableItem()
-        } else if name == "enclosure", var item = currentItem {
+        } else if name == "enclosure", !isInsideDeltas, var item = currentItem {
             item.downloadURL = secureURL(attribute("url", in: attributes))
             item.version = attribute("version", in: attributes) ?? item.version
             item.shortVersion = attribute("shortVersionString", in: attributes) ?? item.shortVersion
+            item.edSignature = attribute("edSignature", in: attributes)
+            item.downloadLength = attribute("length", in: attributes).flatMap(Int64.init)
             currentItem = item
         }
     }
@@ -70,6 +81,11 @@ final class SparkleAppcastParser: NSObject, XMLParserDelegate {
         let name = localName(qName ?? elementName)
         let value = elementText.trimmingCharacters(in: .whitespacesAndNewlines)
 
+        if name == "deltas" {
+            isInsideDeltas = false
+            elementText = ""
+            return
+        }
         guard currentItem != nil else {
             elementText = ""
             return

@@ -121,7 +121,9 @@ final class OSXClearManager: ObservableObject {
         statusMessage = "Merging scan results by folder…"
         appendOutput(statusMessage)
         let moleItems = await cacheService.collectFiles(cacheRoots: [], molePaths: molePaths)
-        candidates = merge(cacheItems, moleItems)
+        candidates = await Task.detached(priority: .utility) {
+            Self.merge(cacheItems, moleItems)
+        }.value
         lastScanDate = Date()
         scanState = .ready
 
@@ -161,7 +163,7 @@ final class OSXClearManager: ObservableObject {
         operationOutput = String(operationOutput.suffix(40_000))
     }
 
-    private func merge(
+    nonisolated private static func merge(
         _ cacheItems: [BeagleXCleanerItem],
         _ moleItems: [BeagleXCleanerItem]
     ) -> [BeagleXCleanerItem] {

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Represents a MacPorts port
-struct Port: Identifiable, Hashable, Equatable {
+struct Port: Identifiable, Hashable, Equatable, Sendable {
     let id: String
     let name: String
     var version: String

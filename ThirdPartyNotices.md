@@ -9,3 +9,7 @@
 `OSXUtility/Resources/machunt.sh` includes Machunt v2.0.0 from [mobinert/machunt](https://github.com/mobinert/machunt), pinned at commit `ee21b2ac86528d4a9581bd93fd069de33c519e8e`. Copyright © 2026 Mobin Erteghaie. Machunt is licensed under the MIT License; the full license text is bundled at `OSXUtility/Resources/Machunt-LICENSE.txt`.
 
 OSXUtility modifications add an app-integration mode that skips Apple Events login-item access and persistent home-directory baseline writes, records background-item inventory and non-Apple kernel/system extensions as structured findings, and checks Hosts mappings outside the GitHub block managed by OSXHosts. The app separately checks that managed block against the fingerprint saved after the last successful OSXHosts update. Runtime reports and temporary scanner files are created in a unique temporary directory and removed after parsing.
+
+## TwinClams ClamAV community signatures
+
+OSXClam downloads the `twinclams.ldb`, `twinclams.hdb`, and `twinwave.ign2` signature files from [splunk/twinclams](https://github.com/splunk/twinclams) at runtime. Copyright © 2019 TwinWave Security. The repository is licensed under BSD 2-Clause; the full license text is in [LICENSES/TwinClams-BSD-2-Clause.txt](LICENSES/TwinClams-BSD-2-Clause.txt). The rules are stored per-user, validated by the installed ClamAV scanner before activation, and loaded alongside the official ClamAV database when scanning.

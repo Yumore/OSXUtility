@@ -7,8 +7,13 @@ final class ApplicationUpdateChecker: @unchecked Sendable {
         self.session = session
     }
 
-    func check(applications: [InstalledApplication]) async -> [String: [ApplicationUpdateResult]] {
-        let casks = applications.isEmpty ? [] : ((try? await HomebrewCaskCatalog.load()) ?? [])
+    func check(
+        applications: [InstalledApplication],
+        forceRefreshCatalog: Bool = false
+    ) async -> [String: [ApplicationUpdateResult]] {
+        let casks = applications.isEmpty
+            ? []
+            : ((try? await HomebrewCaskCatalog.load(forceRefresh: forceRefreshCatalog)) ?? [])
 
         typealias Candidate = (application: InstalledApplication, source: ApplicationUpdateSource, cask: HomebrewCaskRelease?)
         let candidates: [Candidate] = applications.flatMap { application in
@@ -164,9 +169,14 @@ final class ApplicationUpdateChecker: @unchecked Sendable {
                 installedVersion: installedVersion,
                 latestVersion: latest.shortVersion ?? version,
                 updateURL: updateURL,
-                message: updateURL == nil
-                    ? "发现 Sparkle 新版本，但更新源没有提供可安全打开的 HTTPS 地址。"
-                    : "发现 Sparkle 更新。打开厂商提供的地址后，请按其说明完成下载和安装。"
+                downloadURL: latest.downloadURL,
+                archiveSignature: latest.edSignature,
+                archiveLength: latest.downloadLength,
+                message: latest.downloadURL == nil
+                    ? "发现 Sparkle 新版本，但更新源没有提供 HTTPS 安装包。"
+                    : latest.edSignature == nil
+                        ? "发现 Sparkle 新版本，但更新包没有 EdDSA 签名，无法安全自动安装。"
+                        : "发现已签名的 Sparkle 更新，将在后台下载并安装。"
             )
         } catch {
             return result(
@@ -286,6 +296,9 @@ final class ApplicationUpdateChecker: @unchecked Sendable {
         installedVersion: String?,
         latestVersion: String? = nil,
         updateURL: URL? = nil,
+        downloadURL: URL? = nil,
+        archiveSignature: String? = nil,
+        archiveLength: Int64? = nil,
         caskToken: String? = nil,
         message: String
     ) -> ApplicationUpdateResult {
@@ -295,6 +308,9 @@ final class ApplicationUpdateChecker: @unchecked Sendable {
             installedVersion: installedVersion,
             latestVersion: latestVersion,
             updateURL: updateURL,
+            downloadURL: downloadURL,
+            archiveSignature: archiveSignature,
+            archiveLength: archiveLength,
             caskToken: caskToken,
             message: message
         )

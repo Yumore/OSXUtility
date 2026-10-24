@@ -44,6 +44,7 @@ struct BeagleXAutomationView: View {
         }
         .padding(18)
         .background(Color.surfaceElevated, in: RoundedRectangle(cornerRadius: 14))
+        .disabled(automationManager.isLoadingPersistedState)
     }
 
     private var alertHistory: some View {

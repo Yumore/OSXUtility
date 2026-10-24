@@ -53,17 +53,19 @@ struct ContentView: View {
         .navigationSplitViewStyle(.balanced)
         .tint(Color.brandPrimary)
         .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button {
-                    Task {
-                        await portsManager.syncPortTree()
+            if selectedNavItem != .applications {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button {
+                        Task {
+                            await portsManager.syncPortTree()
+                        }
+                    } label: {
+                        Label("Sync", systemImage: "arrow.triangle.2.circlepath")
                     }
-                } label: {
-                    Label("Sync", systemImage: "arrow.triangle.2.circlepath")
+                    .disabled(portsManager.state.isLoading || !portsManager.isMacPortsInstalled)
+                    .accessibilityLabel("Sync port tree")
+                    .accessibilityHint("Updates the MacPorts port list")
                 }
-                .disabled(portsManager.state.isLoading || !portsManager.isMacPortsInstalled)
-                .accessibilityLabel("Sync port tree")
-                .accessibilityHint("Updates the MacPorts port list")
             }
         }
         .alert(
@@ -108,84 +110,64 @@ struct SidebarView: View {
     
     var body: some View {
         List(selection: $selectedItem) {
-            Section {
-                navigationLink(for: .applications)
+            navigationLink(for: .applications)
+
+            ForEach(NavigationItem.utilityItems) { item in
+                navigationLink(for: item)
             }
 
-            Section("Utilities") {
-                ForEach(NavigationItem.utilityItems) { item in
-                    navigationLink(for: item)
-                }
-            }
+            if portsManager.isMacPortsInstalled && !portsManager.installQueue.isEmpty {
+                Text("Install Queue")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.textSecondary)
+                    .accessibilityAddTraits(.isHeader)
 
-            if portsManager.isMacPortsInstalled {
-                Section("Info") {
-                    Label {
-                        VStack(alignment: .leading) {
-                            Text("MacPorts")
-                                .font(.caption)
-                                .foregroundStyle(Color.textPrimary)
-                            Text(portsManager.macPortsVersion.replacingOccurrences(of: "Version: ", with: ""))
-                                .font(.caption2)
-                                .foregroundStyle(Color.textSecondary)
-                        }
-                    } icon: {
-                        Image(systemName: "shippingbox.fill")
-                            .foregroundStyle(Color.brandAmber)
-                    }
-                }
-                
-                // Global Install Queue section
-                if !portsManager.installQueue.isEmpty {
-                    Section("Install Queue") {
-                        ForEach(portsManager.installQueue) { port in
-                            HStack {
-                                Text(port.name)
-                                    .font(.caption)
-                                    .foregroundStyle(Color.textPrimary)
-                                Spacer()
-                                Button {
-                                    portsManager.removeFromInstallQueue([port])
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(.caption)
-                                        .foregroundStyle(Color.textTertiary)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Remove \(port.name) from queue")
-                            }
-                            .draggable(port.name)
-                        }
-                        .onMove { source, destination in
-                            portsManager.installQueue.move(fromOffsets: source, toOffset: destination)
-                        }
-                        
-                        HStack(spacing: 8) {
-                            Button("Clear") {
-                                portsManager.clearInstallQueue()
-                            }
-                            .buttonStyle(.plain)
+                ForEach(portsManager.installQueue) { port in
+                    HStack {
+                        Text(port.name)
                             .font(.caption)
-                            .foregroundStyle(Color.textTertiary)
-                            .accessibilityLabel("Clear install queue")
-                            
-                            Spacer()
-                            
-                            Button {
-                                Task {
-                                    await portsManager.installQueuedPorts()
-                                }
-                            } label: {
-                                Label("Install \(portsManager.installQueue.count)", systemImage: "arrow.down.circle.fill")
-                                    .font(.caption)
-                            }
-                            .buttonStyle(.themePrimary)
-                            .disabled(portsManager.state.isLoading)
-                            .accessibilityLabel("Install \(portsManager.installQueue.count) queued ports")
+                            .foregroundStyle(Color.textPrimary)
+                        Spacer()
+                        Button {
+                            portsManager.removeFromInstallQueue([port])
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.caption)
+                                .foregroundStyle(Color.textTertiary)
                         }
-                        .padding(.top, 4)
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Remove \(port.name) from queue")
                     }
+                    .draggable(port.name)
                 }
+                .onMove { source, destination in
+                    portsManager.installQueue.move(fromOffsets: source, toOffset: destination)
+                }
+
+                HStack(spacing: 8) {
+                    Button("Clear") {
+                        portsManager.clearInstallQueue()
+                    }
+                    .buttonStyle(.plain)
+                    .font(.caption)
+                    .foregroundStyle(Color.textTertiary)
+                    .accessibilityLabel("Clear install queue")
+
+                    Spacer()
+
+                    Button {
+                        Task {
+                            await portsManager.installQueuedPorts()
+                        }
+                    } label: {
+                        Label("Install \(portsManager.installQueue.count)", systemImage: "arrow.down.circle.fill")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.themePrimary)
+                    .disabled(portsManager.state.isLoading)
+                    .accessibilityLabel("Install \(portsManager.installQueue.count) queued ports")
+                }
+                .padding(.top, 4)
             }
         }
         .listStyle(.sidebar)
@@ -232,7 +214,7 @@ struct StatusBarView: View {
         HStack {
             // Status indicator
             HStack(spacing: 8) {
-                if portsManager.state.isLoading {
+                if portsManager.state.isLoading || !portsManager.activeOperationNames.isEmpty {
                     ProgressView()
                         .scaleEffect(0.6)
                         .frame(width: 14, height: 14)
@@ -245,7 +227,7 @@ struct StatusBarView: View {
                         .accessibilityLabel(portsManager.state == .idle ? "Ready" : "Error")
                 }
                 
-                Text(portsManager.state.statusMessage)
+                Text(statusMessage)
                     .font(.subheadline)
                     .fontWeight(.medium)
                     .foregroundStyle(Color.textSecondary)
@@ -274,6 +256,7 @@ struct StatusBarView: View {
     }
     
     private var statusColor: Color {
+        if !portsManager.activeOperationNames.isEmpty { return Color.brandAmber }
         switch portsManager.state {
         case .idle:
             return Color.statusSuccess
@@ -282,6 +265,11 @@ struct StatusBarView: View {
         default:
             return Color.brandAmber
         }
+    }
+
+    private var statusMessage: String {
+        if portsManager.state.isLoading { return portsManager.state.statusMessage }
+        return portsManager.activeOperationNames.last ?? portsManager.state.statusMessage
     }
 }
 

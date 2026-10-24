@@ -1,6 +1,6 @@
 import Foundation
 
-struct BeagleXActionEvent: Codable, Identifiable {
+struct BeagleXActionEvent: Codable, Identifiable, Sendable {
     let id: UUID
     let date: Date
     let action: String

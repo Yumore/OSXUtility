@@ -1,12 +1,12 @@
 import Foundation
 
 struct BeagleXCacheCleanerService {
-    struct CacheRoot: Hashable {
+    struct CacheRoot: Hashable, Sendable {
         let path: String
         let caution: String?
     }
 
-    struct CleanupResult {
+    struct CleanupResult: Sendable {
         let movedPaths: [String]
         let failures: [String]
     }

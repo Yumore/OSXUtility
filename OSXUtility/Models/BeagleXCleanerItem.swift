@@ -1,7 +1,7 @@
 import Foundation
 
-struct BeagleXCleanerItem: Identifiable, Hashable {
-    enum ScanEngine: String, Hashable {
+struct BeagleXCleanerItem: Identifiable, Hashable, Sendable {
+    enum ScanEngine: String, Hashable, Sendable {
         case cache = "Cache"
         case mole = "Mole"
     }

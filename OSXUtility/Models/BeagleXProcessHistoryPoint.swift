@@ -1,6 +1,6 @@
 import Foundation
 
-struct BeagleXProcessHistoryPoint: Codable, Identifiable {
+struct BeagleXProcessHistoryPoint: Codable, Identifiable, Sendable {
     let date: Date
     let pid: Int32
     let name: String

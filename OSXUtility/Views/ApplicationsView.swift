@@ -9,6 +9,7 @@ struct ApplicationsView: View {
     @State private var caskCatalog: [HomebrewCaskRelease] = []
     @State private var searchMessage = ""
     @State private var errorMessage = ""
+    @State private var isRefreshingList = false
     @State private var applicationSizes: [String: Int64] = [:]
     @State private var loadingApplicationSizes: Set<String> = []
 
@@ -105,91 +106,86 @@ struct ApplicationsView: View {
         )
     }
 
+    @ViewBuilder
     private var applicationBrowser: some View {
-        GeometryReader { geometry in
-            HSplitView {
-                VStack(spacing: 0) {
-                    VStack(spacing: 12) {
-                        HStack(spacing: 12) {
-                            ThemedSearchField(placeholder: "Search applications and packages...", text: $searchText)
+        if let result = selectedResult {
+            applicationDetails(for: result)
+        } else {
+            applicationList
+        }
+    }
 
-                            Button {
-                                Task { await portsManager.checkSoftwareUpdates() }
-                            } label: {
-                                if portsManager.isCheckingApplicationUpdates {
-                                    ProgressView()
-                                        .controlSize(.small)
-                                        .frame(width: 18, height: 18)
-                                } else {
-                                    Image(systemName: "arrow.clockwise")
-                                }
-                            }
-                            .buttonStyle(.themeSecondary)
-                            .help("Refresh applications and check for updates")
-                            .disabled(portsManager.isCheckingApplicationUpdates || portsManager.state.isLoading || portsManager.isRefreshingApplications)
-                        }
+    private var applicationList: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                ThemedSearchField(placeholder: "Search applications and packages...", text: $searchText)
+                    .frame(maxWidth: .infinity)
+                    .layoutPriority(1)
 
-                        HStack {
-                            Picker("Filter", selection: $selectedSource) {
-                                ForEach(sourceFilters) { source in
-                                    Text(source.title).tag(source)
-                                }
-                            }
-                            .pickerStyle(.menu)
-
-                            Spacer()
-                            Text(statusText)
-                                .font(.caption)
-                                .foregroundStyle(Color.textSecondary)
-                        }
-                    }
-                    .panelHeaderStyle()
-
-                    if portsManager.isRefreshingApplications && portsManager.installedApplications.isEmpty && query.isEmpty {
-                        ProgressView("Scanning applications...")
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(Color.surfacePrimary)
-                    } else if !query.isEmpty && searchMessage == "Searching..." {
-                        ProgressView("Searching selected sources...")
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(Color.surfacePrimary)
-                    } else if visibleResults.isEmpty {
-                        ContentUnavailableView {
-                            Label(emptyTitle, systemImage: "app.dashed")
-                        } description: {
-                            Text(emptyDescription)
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Color.surfacePrimary)
-                    } else {
-                        List(selection: $selectedResultID) {
-                            ForEach(visibleResults) { result in
-                                applicationRow(result)
-                                    .tag(result.id)
-                            }
-                        }
-                        .listStyle(.inset(alternatesRowBackgrounds: true))
-                        .scrollContentBackground(.hidden)
-                        .background(Color.surfacePrimary)
+                Picker("Filter", selection: $selectedSource) {
+                    ForEach(sourceFilters) { source in
+                        Text(source.title).tag(source)
                     }
                 }
-                .frame(
-                    minWidth: 230,
-                    idealWidth: max(230, geometry.size.width * 0.25),
-                    maxWidth: .infinity,
-                    maxHeight: .infinity
-                )
-                .background(Color.surfacePrimary)
+                .pickerStyle(.menu)
+                .fixedSize()
 
-                applicationDetails
-                    .frame(
-                        minWidth: 480,
-                        idealWidth: max(480, geometry.size.width * 0.75),
-                        maxWidth: .infinity,
-                        maxHeight: .infinity
-                    )
+                Button {
+                    Task { await refreshApplicationsList() }
+                } label: {
+                    if isRefreshingList
+                        || portsManager.isCheckingApplicationUpdates
+                        || portsManager.isAutomaticallyUpdatingApplications
+                        || portsManager.state.isLoading {
+                        ProgressView()
+                            .controlSize(.small)
+                            .frame(width: 18, height: 18)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                }
+                .buttonStyle(.themeSecondary)
+                .help("Refresh applications and check for updates")
+                .disabled(isRefreshingList || portsManager.isCheckingApplicationUpdates || portsManager.isAutomaticallyUpdatingApplications || portsManager.state.isLoading || portsManager.isRefreshingApplications)
+
+                Text(statusText)
+                    .font(.caption)
+                    .foregroundStyle(Color.textSecondary)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            .panelHeaderStyle()
+
+            if portsManager.isRefreshingApplications && portsManager.installedApplications.isEmpty && query.isEmpty {
+                ProgressView("Scanning applications...")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.surfacePrimary)
+            } else if !query.isEmpty && searchMessage == "Searching..." {
+                ProgressView("Searching selected sources...")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.surfacePrimary)
+            } else if visibleResults.isEmpty {
+                ContentUnavailableView {
+                    Label(emptyTitle, systemImage: "app.dashed")
+                } description: {
+                    Text(emptyDescription)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.surfacePrimary)
+            } else {
+                List(selection: $selectedResultID) {
+                    ForEach(visibleResults) { result in
+                        applicationRow(result)
+                            .tag(result.id)
+                    }
+                }
+                .listStyle(.inset(alternatesRowBackgrounds: true))
+                .scrollContentBackground(.hidden)
+                .background(Color.surfacePrimary)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.surfacePrimary)
     }
 
     private func applicationRow(_ result: ApplicationsSourceSearchService.Result) -> some View {
@@ -204,7 +200,13 @@ struct ApplicationsView: View {
                         .font(.headline)
                         .foregroundStyle(Color.textPrimary)
                         .lineLimit(1)
-                    if availableUpdate(for: result) != nil {
+                    if let path = result.installedApplication?.path,
+                       let percentage = portsManager.applicationUpdateProgress[path] {
+                        Text("\(percentage)%")
+                            .font(.caption.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(Color.brandAccent)
+                            .accessibilityLabel("Download progress \(percentage) percent")
+                    } else if availableUpdate(for: result) != nil {
                         UpdateBadgeView()
                     }
                 }
@@ -229,85 +231,89 @@ struct ApplicationsView: View {
     }
 
     @ViewBuilder
-    private var applicationDetails: some View {
-        if let result = selectedResult {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    HStack(spacing: 12) {
+    private func applicationDetails(for result: ApplicationsSourceSearchService.Result) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                HStack(spacing: 12) {
+                    Button {
+                        selectedResultID = nil
+                    } label: {
+                        Label("Back", systemImage: "chevron.left")
+                    }
+                    .buttonStyle(.themeSecondary)
+
+                    Text(result.name)
+                        .font(.title2.bold())
+                        .foregroundStyle(Color.textPrimary)
+                        .lineLimit(2)
+
+                    Spacer(minLength: 0)
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Label(installationStatus(for: result), systemImage: result.isInstalled ? "checkmark.circle.fill" : "arrow.down.circle")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(availableUpdate(for: result) == nil ? Color.textSecondary : Color.brandAccent)
+                    if let path = result.installedApplication?.path,
+                       let percentage = portsManager.applicationUpdateProgress[path] {
+                        Text("\(percentage)%")
+                            .font(.caption.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(Color.brandAccent)
+                            .accessibilityLabel("Download progress \(percentage) percent")
+                    }
+                    actionButtons(for: result, fullWidth: true)
+                }
+
+                Divider()
+
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Application Details")
+                        .font(.headline)
+                        .foregroundStyle(Color.textPrimary)
+
+                    detailLine("Size", value: sizeDescription(for: result))
+                    if let developer = developer(for: result) {
+                        detailLine("Developer", value: developer)
+                    }
+                    detailLine("Source", value: result.source.title)
+
+                    if let description = applicationDescription(for: result) {
+                        detailLine("Description", value: description)
+                    }
+                    if let version = result.version, !version.isEmpty {
+                        detailLine("Version", value: version)
+                    }
+                    if let bundleIdentifier = result.bundleIdentifier, !bundleIdentifier.isEmpty {
+                        detailLine("Bundle ID", value: bundleIdentifier)
+                    }
+                    if let application = result.installedApplication {
+                        detailLine("Location", value: application.path)
+                        updateDetails(for: application)
                         Button {
-                            selectedResultID = nil
+                            NSWorkspace.shared.open(application.url)
                         } label: {
-                            Label("Back", systemImage: "chevron.left")
+                            Label("Open Application", systemImage: "arrow.up.right.square")
+                                .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(.themeSecondary)
-
-                        Text(result.name)
-                            .font(.title2.bold())
-                            .foregroundStyle(Color.textPrimary)
-                            .lineLimit(2)
-
-                        Spacer(minLength: 0)
+                    } else if !result.subtitle.isEmpty,
+                              result.subtitle != result.developer,
+                              result.subtitle != result.description {
+                        detailLine("Source Details", value: result.subtitle)
                     }
 
-                    VStack(alignment: .leading, spacing: 10) {
-                        Label(installationStatus(for: result), systemImage: result.isInstalled ? "checkmark.circle.fill" : "arrow.down.circle")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(availableUpdate(for: result) == nil ? Color.textSecondary : Color.brandAccent)
-                        actionButtons(for: result, fullWidth: true)
-                    }
-
-                    Divider()
-
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("Application Details")
-                            .font(.headline)
-                            .foregroundStyle(Color.textPrimary)
-
-                        detailLine("Size", value: sizeDescription(for: result))
-                        if let developer = developer(for: result) {
-                            detailLine("Developer", value: developer)
-                        }
-                        detailLine("Source", value: result.source.title)
-
-                        if let description = applicationDescription(for: result) {
-                            detailLine("Description", value: description)
-                        }
-                        if let version = result.version, !version.isEmpty {
-                            detailLine("Version", value: version)
-                        }
-                        if let bundleIdentifier = result.bundleIdentifier, !bundleIdentifier.isEmpty {
-                            detailLine("Bundle ID", value: bundleIdentifier)
-                        }
-                        if let application = result.installedApplication {
-                            detailLine("Location", value: application.path)
-                            updateDetails(for: application)
-                            Button {
-                                NSWorkspace.shared.open(application.url)
-                            } label: {
-                                Label("Open Application", systemImage: "arrow.up.right.square")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.themeSecondary)
-                        } else if !result.subtitle.isEmpty,
-                                  result.subtitle != result.developer,
-                                  result.subtitle != result.description {
-                            detailLine("Source Details", value: result.subtitle)
-                        }
-
-                        if !query.isEmpty, let url = result.actionURL,
-                           result.source == .homeBrew {
-                            Link("Open Project Website", destination: url)
-                                .font(.caption)
-                        }
+                    if !query.isEmpty, let url = result.actionURL,
+                       result.source == .homeBrew {
+                        Link("Open Project Website", destination: url)
+                            .font(.caption)
                     }
                 }
-                .padding(24)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .background(Color.surfacePrimary)
-        } else {
-            EmptySelectionView(icon: "app", message: "Select an application to view details and available actions")
+            .padding(24)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .background(Color.surfacePrimary)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func detailLine(_ title: String, value: String) -> some View {
@@ -391,6 +397,7 @@ struct ApplicationsView: View {
     @ViewBuilder
     private func actionButtons(for result: ApplicationsSourceSearchService.Result, fullWidth: Bool = false) -> some View {
         let isActionDisabled = portsManager.state.isLoading
+            || portsManager.isAutomaticallyUpdatingApplications
             || portsManager.isRefreshingApplications
             || portsManager.isCheckingApplicationUpdates
 
@@ -449,9 +456,15 @@ struct ApplicationsView: View {
                         Text(update.source.title)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(update.isAvailable ? Color.brandAccent : Color.textSecondary)
-                        Text(update.latestVersion.map { "\(update.installedVersion ?? application.bundleVersion ?? "Unknown") → \($0)" } ?? update.message)
-                            .font(.caption)
-                            .foregroundStyle(Color.textSecondary)
+                        if let percentage = portsManager.applicationUpdateProgress[application.path], update.source == .sparkle {
+                            Text("\(percentage)%")
+                                .font(.caption.monospacedDigit().weight(.semibold))
+                                .foregroundStyle(Color.brandAccent)
+                        } else {
+                            Text(update.latestVersion.map { "\(update.installedVersion ?? application.bundleVersion ?? "Unknown") → \($0)" } ?? update.message)
+                                .font(.caption)
+                                .foregroundStyle(Color.textSecondary)
+                        }
                     }
                 }
             }
@@ -462,7 +475,9 @@ struct ApplicationsView: View {
         let resultCount = query.isEmpty
             ? "Installed apps: \(visibleResults.count)"
             : (searchMessage.isEmpty ? "Search results: \(visibleResults.count)" : searchMessage)
-        return portsManager.isCheckingApplicationUpdates ? "\(resultCount) · Checking updates..." : resultCount
+        return isRefreshingList || portsManager.isCheckingApplicationUpdates
+            ? "\(resultCount) · Refreshing applications and updates..."
+            : resultCount
     }
 
     private var emptyTitle: String {
@@ -494,6 +509,17 @@ struct ApplicationsView: View {
         }
         guard !Task.isCancelled, applicationUpdatesNeedRefresh else { return }
         await portsManager.checkSoftwareUpdates()
+    }
+
+    private func refreshApplicationsList() async {
+        guard !isRefreshingList else { return }
+        isRefreshingList = true
+        defer { isRefreshingList = false }
+
+        await portsManager.checkSoftwareUpdates()
+        if !query.isEmpty {
+            await searchSources()
+        }
     }
 
     private func searchSources() async {

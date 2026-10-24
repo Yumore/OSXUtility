@@ -35,9 +35,6 @@ struct OSXHostsView: View {
         }
         .background(Color.surfacePrimary)
         .navigationTitle("OSXHosts")
-        .onChange(of: osxHostsManager.latestLog) { _, message in
-            portsManager.appendConsoleLog("[OSXHosts] \(message)")
-        }
     }
 
     private var header: some View {
@@ -72,7 +69,13 @@ struct OSXHostsView: View {
 
             HStack(spacing: 12) {
                 Button {
-                    Task { await osxHostsManager.updateHosts(using: portsManager) }
+                    Task {
+                        await portsManager.withOperationLog(
+                            "Update GitHub hosts and refresh DNS",
+                            operation: { await osxHostsManager.updateHosts(using: portsManager) },
+                            failureMessage: { _ in osxHostsManager.errorMessage }
+                        )
+                    }
                 } label: {
                     Label("Update Hosts and Refresh DNS", systemImage: "arrow.down.to.line")
                 }
@@ -80,7 +83,13 @@ struct OSXHostsView: View {
                 .disabled(isBusy)
 
                 Button {
-                    Task { await osxHostsManager.refreshDNS(using: portsManager) }
+                    Task {
+                        await portsManager.withOperationLog(
+                            "Refresh macOS DNS cache",
+                            operation: { await osxHostsManager.refreshDNS(using: portsManager) },
+                            failureMessage: { _ in osxHostsManager.errorMessage }
+                        )
+                    }
                 } label: {
                     Label("Refresh DNS", systemImage: "arrow.clockwise")
                 }

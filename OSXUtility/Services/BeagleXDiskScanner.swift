@@ -2,6 +2,11 @@ import CryptoKit
 import Foundation
 
 struct BeagleXDiskScanner {
+    struct TrashResult: Sendable {
+        let movedPaths: [String]
+        let failures: [String]
+    }
+
     func largeFiles(in folders: [URL], minimumBytes: Int64) async -> [BeagleXLargeFile] {
         await Task.detached(priority: .utility) {
             folders.flatMap { folder in
@@ -32,13 +37,30 @@ struct BeagleXDiskScanner {
         .sorted { $0.reclaimableBytes > $1.reclaimableBytes }
     }
 
-    func moveToTrash(_ file: BeagleXLargeFile) throws {
-        let path = URL(fileURLWithPath: file.path).standardizedFileURL.path
-        guard !path.hasPrefix("/System/"), !path.hasPrefix("/usr/") else {
+    func moveToTrash(_ files: [BeagleXLargeFile]) async -> TrashResult {
+        let paths = files.map(\.path)
+        return await Task.detached(priority: .userInitiated) {
+            var movedPaths: [String] = []
+            var failures: [String] = []
+            for path in paths {
+                do {
+                    try Self.moveToTrash(path: path)
+                    movedPaths.append(path)
+                } catch {
+                    failures.append("\(path): \(error.localizedDescription)")
+                }
+            }
+            return TrashResult(movedPaths: movedPaths, failures: failures)
+        }.value
+    }
+
+    private static func moveToTrash(path: String) throws {
+        let fileURL = URL(fileURLWithPath: path).standardizedFileURL
+        guard !fileURL.path.hasPrefix("/System/"), !fileURL.path.hasPrefix("/usr/") else {
             throw CocoaError(.fileWriteNoPermission)
         }
         var resultingURL: NSURL?
-        try FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: &resultingURL)
+        try FileManager.default.trashItem(at: fileURL, resultingItemURL: &resultingURL)
     }
 
     private static func enumerate(_ folder: URL, minimumBytes: Int64) -> [BeagleXLargeFile] {

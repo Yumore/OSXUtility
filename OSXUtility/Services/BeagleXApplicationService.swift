@@ -37,32 +37,54 @@ struct BeagleXApplicationService {
         }.value
     }
 
+    @MainActor
     func uninstall(_ app: BeagleXManagedApp, includeLeftovers: Bool, using portsManager: PortsManager) async throws {
-        let manager = FileManager.default
-        let appURL = URL(fileURLWithPath: app.path).standardizedFileURL
-        let home = manager.homeDirectoryForCurrentUser.standardizedFileURL.path
-        let userApplications = ["/Applications/", home + "/Applications/"]
-        guard userApplications.contains(where: appURL.path.hasPrefix), !app.isSystemApp else {
-            throw CocoaError(.fileWriteNoPermission)
-        }
+        let appPath = app.path
+        let leftoverPaths = includeLeftovers ? app.leftoverPaths : []
+        let pathsToMove = try await Task.detached(priority: .userInitiated) {
+            let manager = FileManager.default
+            let appURL = URL(fileURLWithPath: appPath).standardizedFileURL
+            let home = manager.homeDirectoryForCurrentUser.standardizedFileURL.path
+            let userApplications = ["/Applications/", home + "/Applications/"]
+            guard userApplications.contains(where: appURL.path.hasPrefix), !app.isSystemApp else {
+                throw CocoaError(.fileWriteNoPermission)
+            }
 
-        var targets = [appURL]
-        if includeLeftovers {
-            let libraryRoot = manager.homeDirectoryForCurrentUser.appendingPathComponent("Library", isDirectory: true).standardizedFileURL.path + "/"
-            targets += app.leftoverPaths.map { URL(fileURLWithPath: $0).standardizedFileURL }
-                .filter { $0.path.hasPrefix(libraryRoot) }
-        }
+            var targets = [appURL]
+            if includeLeftovers {
+                let libraryRoot = manager.homeDirectoryForCurrentUser
+                    .appendingPathComponent("Library", isDirectory: true)
+                    .standardizedFileURL.path + "/"
+                targets += leftoverPaths.map { URL(fileURLWithPath: $0).standardizedFileURL }
+                    .filter { $0.path.hasPrefix(libraryRoot) }
+            }
+            return targets.map(\.path)
+        }.value
 
+        let existingPaths = await Task.detached(priority: .utility) {
+            Set(pathsToMove.filter { FileManager.default.fileExists(atPath: $0) })
+        }.value
         var errors: [String] = []
-        for url in targets where manager.fileExists(atPath: url.path) {
+        for path in pathsToMove {
+            guard existingPaths.contains(path) else {
+                portsManager.appendConsoleLog("[BeagleX] Uninstall target was already absent: \(path)")
+                continue
+            }
+            let url = URL(fileURLWithPath: path)
             do {
-                var resultingURL: NSURL?
-                try manager.trashItem(at: url, resultingItemURL: &resultingURL)
+                try await Task.detached(priority: .userInitiated) {
+                    var resultingURL: NSURL?
+                    try FileManager.default.trashItem(at: url, resultingItemURL: &resultingURL)
+                }.value
+                portsManager.appendConsoleLog("[BeagleX] Moved uninstall target to Trash: \(path)")
             } catch {
                 do {
                     try await moveToUserTrash(url, using: portsManager)
+                    portsManager.appendConsoleLog("[BeagleX] Moved uninstall target to Trash with administrator authorization: \(path)")
                 } catch {
-                    errors.append("\(url.path): \(error.localizedDescription)")
+                    let failure = "\(path): \(error.localizedDescription)"
+                    errors.append(failure)
+                    portsManager.appendConsoleLog("[BeagleX] Failed to move uninstall target to Trash: \(failure)")
                 }
             }
         }
@@ -71,11 +93,15 @@ struct BeagleXApplicationService {
         }
     }
 
+    @MainActor
     private func moveToUserTrash(_ url: URL, using portsManager: PortsManager) async throws {
-        let trash = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash", isDirectory: true)
-        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
-        let destination = trash.appendingPathComponent(UUID().uuidString + "-" + url.lastPathComponent)
-        let command = "/bin/mv -- \(Self.shellQuote(url.path)) \(Self.shellQuote(destination.path)) && /usr/sbin/chown -R \(Self.shellQuote(NSUserName())) \(Self.shellQuote(destination.path))"
+        let sourcePath = url.path
+        let destinationPath = try await Task.detached(priority: .utility) {
+            let trash = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash", isDirectory: true)
+            try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+            return trash.appendingPathComponent(UUID().uuidString + "-" + url.lastPathComponent).path
+        }.value
+        let command = "/bin/mv -- \(Self.shellQuote(sourcePath)) \(Self.shellQuote(destinationPath)) && /usr/sbin/chown -R \(Self.shellQuote(NSUserName())) \(Self.shellQuote(destinationPath))"
         _ = try await portsManager.runPrivilegedCommand(command)
     }
 

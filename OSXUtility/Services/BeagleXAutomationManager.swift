@@ -1,6 +1,67 @@
 import Combine
 import Foundation
 
+private struct PersistedAutomationState: Sendable {
+    let warningThreshold: Double
+    let criticalThreshold: Double
+    let emergencyThreshold: Double
+    let warningHoldSeconds: Double
+    let criticalHoldSeconds: Double
+    let emergencyHoldSeconds: Double
+    let autoPurgeEnabled: Bool
+    let history: [BeagleXMemoryPoint]
+    let processHistory: [BeagleXProcessHistoryPoint]
+    let alerts: [BeagleXAlertEvent]
+    let actions: [BeagleXActionEvent]
+}
+
+private enum BeagleXAutomationPersistence {
+    private static let queue = DispatchQueue(
+        label: "com.yumore.OSXUtility.automation-persistence",
+        qos: .utility
+    )
+
+    static func load() -> PersistedAutomationState {
+        let settings = decode([String: Double].self, from: "BeagleX.automationSettings", defaultValue: [:])
+        let warningThreshold = min(max(settings["warningThreshold"] ?? 80, 50), 95)
+        let criticalThreshold = min(max(settings["criticalThreshold"] ?? 92, max(60, warningThreshold + 1)), 99)
+        let emergencyThreshold = min(max(settings["emergencyThreshold"] ?? 97, max(70, criticalThreshold + 1)), 100)
+
+        return PersistedAutomationState(
+            warningThreshold: warningThreshold,
+            criticalThreshold: criticalThreshold,
+            emergencyThreshold: emergencyThreshold,
+            warningHoldSeconds: settings["warningHoldSeconds"] ?? 60,
+            criticalHoldSeconds: settings["criticalHoldSeconds"] ?? 30,
+            emergencyHoldSeconds: settings["emergencyHoldSeconds"] ?? 10,
+            autoPurgeEnabled: settings["autoPurgeEnabled"] == 1,
+            history: decode([BeagleXMemoryPoint].self, from: "BeagleX.memoryHistory", defaultValue: []),
+            processHistory: decode([BeagleXProcessHistoryPoint].self, from: "BeagleX.processHistory", defaultValue: []),
+            alerts: decode([BeagleXAlertEvent].self, from: "BeagleX.alertHistory", defaultValue: []),
+            actions: decode([BeagleXActionEvent].self, from: "BeagleX.actionHistory", defaultValue: [])
+        )
+    }
+
+    static func save<Value: Encodable & Sendable>(_ value: Value, key: String) {
+        queue.async {
+            guard let data = try? JSONEncoder().encode(value) else { return }
+            UserDefaults.standard.set(data, forKey: key)
+        }
+    }
+
+    private static func decode<Value: Decodable>(
+        _ type: Value.Type,
+        from key: String,
+        defaultValue: Value
+    ) -> Value {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let value = try? JSONDecoder().decode(type, from: data) else {
+            return defaultValue
+        }
+        return value
+    }
+}
+
 @MainActor
 final class BeagleXAutomationManager: ObservableObject {
     @Published private(set) var history: [BeagleXMemoryPoint] = []
@@ -10,13 +71,14 @@ final class BeagleXAutomationManager: ObservableObject {
     @Published private(set) var actions: [BeagleXActionEvent] = []
     @Published private(set) var statusMessage = "Monitoring is ready"
     @Published private(set) var isPurgingMemory = false
-    @Published var warningThreshold = 80.0 { didSet { saveSettings() } }
-    @Published var criticalThreshold = 92.0 { didSet { saveSettings() } }
-    @Published var emergencyThreshold = 97.0 { didSet { saveSettings() } }
-    @Published var warningHoldSeconds = 60.0 { didSet { saveSettings() } }
-    @Published var criticalHoldSeconds = 30.0 { didSet { saveSettings() } }
-    @Published var emergencyHoldSeconds = 10.0 { didSet { saveSettings() } }
-    @Published var autoPurgeEnabled = false { didSet { saveSettings() } }
+    @Published private(set) var isLoadingPersistedState = true
+    @Published var warningThreshold = 80.0 { didSet { saveSettingsIfLoaded() } }
+    @Published var criticalThreshold = 92.0 { didSet { saveSettingsIfLoaded() } }
+    @Published var emergencyThreshold = 97.0 { didSet { saveSettingsIfLoaded() } }
+    @Published var warningHoldSeconds = 60.0 { didSet { saveSettingsIfLoaded() } }
+    @Published var criticalHoldSeconds = 30.0 { didSet { saveSettingsIfLoaded() } }
+    @Published var emergencyHoldSeconds = 10.0 { didSet { saveSettingsIfLoaded() } }
+    @Published var autoPurgeEnabled = false { didSet { saveSettingsIfLoaded() } }
 
     private let historyKey = "BeagleX.memoryHistory"
     private let processHistoryKey = "BeagleX.processHistory"
@@ -32,13 +94,25 @@ final class BeagleXAutomationManager: ObservableObject {
     private var lastProcessRecordAt: Date?
     private var monitoringTask: Task<Void, Never>?
     private let monitoringSessionID = UUID()
-
     init() {
-        loadSettings()
-        history = Self.decode([BeagleXMemoryPoint].self, from: historyKey, defaultValue: [])
-        processHistory = Self.decode([BeagleXProcessHistoryPoint].self, from: processHistoryKey, defaultValue: [])
-        alerts = Self.decode([BeagleXAlertEvent].self, from: alertsKey, defaultValue: [])
-        actions = Self.decode([BeagleXActionEvent].self, from: actionsKey, defaultValue: [])
+        Task { [weak self] in
+            let state = await Task.detached(priority: .utility) {
+                BeagleXAutomationPersistence.load()
+            }.value
+            guard let self else { return }
+            self.warningThreshold = state.warningThreshold
+            self.criticalThreshold = state.criticalThreshold
+            self.emergencyThreshold = state.emergencyThreshold
+            self.warningHoldSeconds = state.warningHoldSeconds
+            self.criticalHoldSeconds = state.criticalHoldSeconds
+            self.emergencyHoldSeconds = state.emergencyHoldSeconds
+            self.autoPurgeEnabled = state.autoPurgeEnabled
+            self.history = state.history
+            self.processHistory = state.processHistory
+            self.alerts = state.alerts
+            self.actions = state.actions
+            self.isLoadingPersistedState = false
+        }
     }
 
     func record(_ snapshot: SystemMetricsSnapshot) -> BeagleXAlertEvent? {
@@ -163,18 +237,6 @@ final class BeagleXAutomationManager: ObservableObject {
         return now.timeIntervalSince(start) >= seconds
     }
 
-    private func loadSettings() {
-        guard let data = UserDefaults.standard.data(forKey: settingsKey),
-              let settings = try? JSONDecoder().decode([String: Double].self, from: data) else { return }
-        warningThreshold = min(max(settings["warningThreshold"] ?? warningThreshold, 50), 95)
-        criticalThreshold = min(max(settings["criticalThreshold"] ?? criticalThreshold, max(60, warningThreshold + 1)), 99)
-        emergencyThreshold = min(max(settings["emergencyThreshold"] ?? emergencyThreshold, max(70, criticalThreshold + 1)), 100)
-        warningHoldSeconds = settings["warningHoldSeconds"] ?? warningHoldSeconds
-        criticalHoldSeconds = settings["criticalHoldSeconds"] ?? criticalHoldSeconds
-        emergencyHoldSeconds = settings["emergencyHoldSeconds"] ?? emergencyHoldSeconds
-        autoPurgeEnabled = settings["autoPurgeEnabled"] == 1
-    }
-
     private func saveSettings() {
         let settings: [String: Double] = [
             "warningThreshold": warningThreshold,
@@ -188,15 +250,13 @@ final class BeagleXAutomationManager: ObservableObject {
         persist(settings, key: settingsKey)
     }
 
-    private func persist<T: Encodable>(_ value: T, key: String) {
-        guard let data = try? JSONEncoder().encode(value) else { return }
-        UserDefaults.standard.set(data, forKey: key)
+    private func saveSettingsIfLoaded() {
+        guard !isLoadingPersistedState else { return }
+        saveSettings()
     }
 
-    private static func decode<T: Decodable>(_ type: T.Type, from key: String, defaultValue: T) -> T {
-        guard let data = UserDefaults.standard.data(forKey: key),
-              let value = try? JSONDecoder().decode(type, from: data) else { return defaultValue }
-        return value
+    private func persist<T: Encodable & Sendable>(_ value: T, key: String) {
+        BeagleXAutomationPersistence.save(value, key: key)
     }
 
     private static func rank(_ level: BeagleXAlertEvent.Level) -> Int {

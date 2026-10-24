@@ -48,7 +48,9 @@ struct BeagleXLaunchItemService {
             if !enabled {
                 try await runLaunchctl(["bootout", "gui/\(getuid())", sourcePath], tolerateFailure: true)
             }
-            try FileManager.default.moveItem(atPath: sourcePath, toPath: targetPath)
+            try await Task.detached(priority: .userInitiated) {
+                try FileManager.default.moveItem(atPath: sourcePath, toPath: targetPath)
+            }.value
             if enabled {
                 try await runLaunchctl(["bootstrap", "gui/\(getuid())", targetPath])
             }
@@ -69,13 +71,17 @@ struct BeagleXLaunchItemService {
             return
         }
         if item.kind == .userAgent {
-            try FileManager.default.trashItem(at: URL(fileURLWithPath: item.path), resultingItemURL: nil)
+            try await Task.detached(priority: .userInitiated) {
+                try FileManager.default.trashItem(at: URL(fileURLWithPath: item.path), resultingItemURL: nil)
+            }.value
             return
         }
-        let trash = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash", isDirectory: true)
-        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
-        let trashPath = trash
-            .appendingPathComponent(UUID().uuidString + "-" + URL(fileURLWithPath: item.path).lastPathComponent).path
+        let trashPath = try await Task.detached(priority: .utility) {
+            let trash = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash", isDirectory: true)
+            try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+            return trash
+                .appendingPathComponent(UUID().uuidString + "-" + URL(fileURLWithPath: item.path).lastPathComponent).path
+        }.value
         _ = try await portsManager.runPrivilegedCommand("/bin/launchctl bootout \(item.kind == .systemDaemon ? "system" : "gui/\(getuid())") \(Self.shellQuote(item.path)) 2>/dev/null; /bin/mv -- \(Self.shellQuote(item.path)) \(Self.shellQuote(trashPath)) && /usr/sbin/chown -R \(Self.shellQuote(NSUserName())) \(Self.shellQuote(trashPath))")
     }
 

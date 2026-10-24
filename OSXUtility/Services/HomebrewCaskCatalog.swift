@@ -23,8 +23,8 @@ struct HomebrewCaskCatalog {
     private static let cacheLifetime: TimeInterval = 12 * 60 * 60
     private static let maximumCatalogSize = 100 * 1024 * 1024
 
-    static func load() async throws -> [HomebrewCaskRelease] {
-        if let cached = readCache() {
+    static func load(forceRefresh: Bool = false) async throws -> [HomebrewCaskRelease] {
+        if !forceRefresh, let cached = readCache() {
             return cached
         }
 

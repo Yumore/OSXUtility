@@ -30,6 +30,8 @@
 		F8C100000000000000000002 /* ApplicationUpdateChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C200000000000000000002 /* ApplicationUpdateChecker.swift */; };
 		F8C100000000000000000003 /* HomebrewCaskCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C200000000000000000003 /* HomebrewCaskCatalog.swift */; };
 		F8C100000000000000000004 /* SparkleAppcastParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C200000000000000000004 /* SparkleAppcastParser.swift */; };
+		F8C100000000000000000005 /* ApplicationUpdateInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C200000000000000000005 /* ApplicationUpdateInstaller.swift */; };
+		F8C100000000000000000006 /* ApplicationUpdateDownloadSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C200000000000000000006 /* ApplicationUpdateDownloadSession.swift */; };
 		A7C100000000000000000001 /* ApplicationsSourceSearchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7C200000000000000000001 /* ApplicationsSourceSearchService.swift */; };
 		E19A51B2CC3142EDB5A20102 /* ThemedSearchField.swift in Sources */ = {isa = PBXBuildFile; fileRef = E19A51B2CC3142EDB5A20101 /* ThemedSearchField.swift */; };
 		E19A51B2CC3142EDB5A20104 /* UpdateBadgeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E19A51B2CC3142EDB5A20103 /* UpdateBadgeView.swift */; };
@@ -94,6 +96,7 @@
 		A8B200000000000000000004 /* Machunt-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = A8B100000000000000000004 /* Machunt-LICENSE.txt */; };
 		A8B200000000000000000005 /* BeagleXHostsIntegrityScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8B100000000000000000006 /* BeagleXHostsIntegrityScanner.swift */; };
 		A8B200000000000000000006 /* OSXHostsBlockFingerprint.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8B100000000000000000007 /* OSXHostsBlockFingerprint.swift */; };
+		B9B200000000000000000001 /* ClamAVCommunityDatabaseManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9B100000000000000000001 /* ClamAVCommunityDatabaseManager.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -122,6 +125,8 @@
 		F8C200000000000000000002 /* ApplicationUpdateChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationUpdateChecker.swift; sourceTree = "<group>"; };
 		F8C200000000000000000003 /* HomebrewCaskCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomebrewCaskCatalog.swift; sourceTree = "<group>"; };
 		F8C200000000000000000004 /* SparkleAppcastParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SparkleAppcastParser.swift; sourceTree = "<group>"; };
+		F8C200000000000000000005 /* ApplicationUpdateInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationUpdateInstaller.swift; sourceTree = "<group>"; };
+		F8C200000000000000000006 /* ApplicationUpdateDownloadSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationUpdateDownloadSession.swift; sourceTree = "<group>"; };
 		A7C200000000000000000001 /* ApplicationsSourceSearchService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationsSourceSearchService.swift; sourceTree = "<group>"; };
 		E19A51B2CC3142EDB5A20101 /* ThemedSearchField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemedSearchField.swift; sourceTree = "<group>"; };
 		E19A51B2CC3142EDB5A20103 /* UpdateBadgeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateBadgeView.swift; sourceTree = "<group>"; };
@@ -186,6 +191,7 @@
 		A8B100000000000000000004 /* Machunt-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Machunt-LICENSE.txt"; sourceTree = "<group>"; };
 		A8B100000000000000000006 /* BeagleXHostsIntegrityScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXHostsIntegrityScanner.swift; sourceTree = "<group>"; };
 		A8B100000000000000000007 /* OSXHostsBlockFingerprint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXHostsBlockFingerprint.swift; sourceTree = "<group>"; };
+		B9B100000000000000000001 /* ClamAVCommunityDatabaseManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClamAVCommunityDatabaseManager.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -292,6 +298,8 @@
 				F8C200000000000000000003 /* HomebrewCaskCatalog.swift */,
 				A7C200000000000000000001 /* ApplicationsSourceSearchService.swift */,
 				F8C200000000000000000004 /* SparkleAppcastParser.swift */,
+				F8C200000000000000000005 /* ApplicationUpdateInstaller.swift */,
+				F8C200000000000000000006 /* ApplicationUpdateDownloadSession.swift */,
 				D87B40A0CB2041DCA4F83007 /* PrivilegedPortCommandBuilder.swift */,
 				F6A200000000000000000008 /* ClamAVManager.swift */,
 				F6A200000000000000000003 /* MenuBarMonitoringSettings.swift */,
@@ -321,6 +329,7 @@
 				A8B100000000000000000002 /* MachuntRootkitScanner.swift */,
 				A8B100000000000000000006 /* BeagleXHostsIntegrityScanner.swift */,
 				A8B100000000000000000007 /* OSXHostsBlockFingerprint.swift */,
+				B9B100000000000000000001 /* ClamAVCommunityDatabaseManager.swift */,
 				F7D200000000000000000001 /* BeagleXDesktopOverlayManager.swift */,
 			);
 			path = Services;
@@ -423,6 +432,8 @@
 				F8C100000000000000000002 /* ApplicationUpdateChecker.swift in Sources */,
 				F8C100000000000000000003 /* HomebrewCaskCatalog.swift in Sources */,
 				F8C100000000000000000004 /* SparkleAppcastParser.swift in Sources */,
+				F8C100000000000000000005 /* ApplicationUpdateInstaller.swift in Sources */,
+				F8C100000000000000000006 /* ApplicationUpdateDownloadSession.swift in Sources */,
 				A7C100000000000000000001 /* ApplicationsSourceSearchService.swift in Sources */,
 				D87B40A0CB2041DCA4F83008 /* PrivilegedPortCommandBuilder.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E52 /* SearchState.swift in Sources */,
@@ -486,6 +497,7 @@
 				A8B200000000000000000002 /* MachuntRootkitScanner.swift in Sources */,
 				A8B200000000000000000005 /* BeagleXHostsIntegrityScanner.swift in Sources */,
 				A8B200000000000000000006 /* OSXHostsBlockFingerprint.swift in Sources */,
+				B9B200000000000000000001 /* ClamAVCommunityDatabaseManager.swift in Sources */,
 				DDCD16D6BB8B45C4FE872040 /* BeagleXAutomationView.swift in Sources */,
 				F5BA463F301D8571DF6C1F69 /* BeagleXCacheCleanerView.swift in Sources */,
 				DC4823617827966B623BB641 /* BeagleXLargeFilesView.swift in Sources */,

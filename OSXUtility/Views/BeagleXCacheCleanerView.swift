@@ -443,13 +443,24 @@ struct BeagleXCacheCleanerView: View {
     private func startScan() {
         selectedPaths.removeAll()
         selectedFileType = "All Types"
-        Task { await manager.scan() }
+        Task {
+            await portsManager.withOperationLog("OSXClear scan with Cache and Mole") {
+                await manager.scan()
+            } failureMessage: { _ in manager.scanWarning }
+        }
     }
 
     private func cleanSelected() {
         let paths = Array(selectedPaths)
         Task {
-            guard let result = await manager.moveToTrash(paths: paths) else { return }
+            guard let result = await portsManager.withOperationLog(
+                "OSXClear move \(paths.count) selected file(s) to Trash",
+                operation: { await manager.moveToTrash(paths: paths) },
+                failureMessage: { result in
+                    guard let result else { return "The cleanup operation did not start." }
+                    return result.failures.isEmpty ? nil : "\(result.failures.count) file(s) could not be moved."
+                }
+            ) else { return }
             selectedPaths.subtract(result.movedPaths)
             if selectedFileType != "All Types", !fileTypes.contains(selectedFileType) {
                 selectedFileType = "All Types"
@@ -462,6 +473,9 @@ struct BeagleXCacheCleanerView: View {
                 detail: "Moved \(cleanedCount) file(s) to Trash."
             )
             if !result.failures.isEmpty {
+                for failure in result.failures {
+                    portsManager.appendConsoleLog("[OSXClear] Failed to move to Trash: \(failure)")
+                }
                 errorMessage = result.failures.joined(separator: "\n")
             }
         }

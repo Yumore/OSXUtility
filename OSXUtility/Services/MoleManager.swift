@@ -46,7 +46,7 @@ final class MoleManager: ObservableObject {
                 throw MoleManagerError.commandFailed(result.exitCode)
             }
 
-            let paths = try readPreviewPaths()
+            let paths = try await readPreviewPaths()
             statusMessage = "Mole scan complete · \(paths.count) path(s)"
             return paths
         } catch {
@@ -62,7 +62,7 @@ final class MoleManager: ObservableObject {
         onPhaseChange(.checking)
         statusMessage = "Checking whether Mole is installed…"
 
-        if let installedPath = findMoleExecutable() {
+        if let installedPath = await findMoleExecutable() {
             molePath = installedPath
             appendOutput("Found Mole at \(installedPath)")
             onPhaseChange(.ready)
@@ -74,7 +74,7 @@ final class MoleManager: ObservableObject {
         appendOutput("Mole was not found. Installing the official CLI into the current user account.")
         try await installMole()
 
-        guard let installedPath = findMoleExecutable() else {
+        guard let installedPath = await findMoleExecutable() else {
             throw MoleManagerError.executableNotFound
         }
 
@@ -84,13 +84,20 @@ final class MoleManager: ObservableObject {
         return installedPath
     }
 
-    private func readPreviewPaths() throws -> [String] {
+    private func readPreviewPaths() async throws -> [String] {
         let previewURL = fileManager.homeDirectoryForCurrentUser
             .appendingPathComponent(".config/mole/clean-list.txt")
+        return try await Task.detached(priority: .utility) {
+            try Self.readPreviewPathsSynchronously(previewURL: previewURL)
+        }.value
+    }
+
+    nonisolated private static func readPreviewPathsSynchronously(previewURL: URL) throws -> [String] {
         guard let contents = try? String(contentsOf: previewURL, encoding: .utf8) else {
             throw MoleManagerError.previewUnavailable
         }
 
+        let fileManager = FileManager.default
         var paths = Set<String>()
         for line in contents.components(separatedBy: .newlines) {
             let trimmedLine = line.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -123,14 +130,21 @@ final class MoleManager: ObservableObject {
         }
     }
 
-    private func findMoleExecutable() -> String? {
+    private func findMoleExecutable() async -> String? {
         let home = fileManager.homeDirectoryForCurrentUser.path
+        let currentPath = ProcessInfo.processInfo.environment["PATH"] ?? ""
+        return await Task.detached(priority: .utility) {
+            Self.findMoleExecutableSynchronously(home: home, path: currentPath)
+        }.value
+    }
+
+    nonisolated private static func findMoleExecutableSynchronously(home: String, path: String) -> String? {
         let searchDirectories = [
             "\(home)/.local/bin",
             "/opt/homebrew/bin",
             "/usr/local/bin",
             "/opt/local/bin"
-        ] + (ProcessInfo.processInfo.environment["PATH"] ?? "")
+        ] + path
             .split(separator: ":")
             .map(String.init)
 
@@ -139,7 +153,7 @@ final class MoleManager: ObservableObject {
                 let path = URL(fileURLWithPath: directory, isDirectory: true)
                     .appendingPathComponent(executableName)
                     .path
-                if fileManager.isExecutableFile(atPath: path) {
+                if FileManager.default.isExecutableFile(atPath: path) {
                     return path
                 }
             }

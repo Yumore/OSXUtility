@@ -14,12 +14,15 @@ class PortsManager: ObservableObject {
     @Published var isRefreshingApplications = false
     @Published private(set) var applicationUpdateResults: [String: [ApplicationUpdateResult]] = [:]
     @Published private(set) var isCheckingApplicationUpdates = false
+    @Published private(set) var isAutomaticallyUpdatingApplications = false
+    @Published private(set) var applicationUpdateProgress: [String: Int] = [:]
     @Published private(set) var applicationUpdatesCheckedAt: Date?
     @Published var state: PortOperationState = .idle
     @Published var consoleOutput: String = ""
     @Published var isMacPortsInstalled: Bool
     @Published var macPortsVersion: String = ""
     @Published private(set) var hasSavedAdministratorPassword = false
+    @Published private(set) var activeOperationNames: [String] = []
     
     /// Global install queue - ports marked for installation from any window
     @Published var installQueue: [Port] = [] {
@@ -32,21 +35,23 @@ class PortsManager: ObservableObject {
     private let portCommand = "/opt/local/bin/port"
     private let applicationCatalog = ApplicationCatalog()
     private let applicationUpdateChecker = ApplicationUpdateChecker()
+    private let applicationUpdateInstaller = ApplicationUpdateInstaller()
     private var privilegedCommands: PrivilegedPortCommandBuilder {
         PrivilegedPortCommandBuilder(portCommand: portCommand)
     }
-    private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.yumore.OSXUtility", category: "PortsManager")
+    nonisolated private static let logger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "com.yumore.OSXUtility", category: "PortsManager")
     private static let installQueueKey = "persistedInstallQueue"
     private static let maxConsoleLength = 50_000
+    private static let consoleFlushIntervalNanoseconds: UInt64 = 1_000_000_000
     private static let cacheCleanupSucceededMarker = "MACPORTS_UTILITY_CACHE_CLEANUP_SUCCEEDED"
     private static let cacheCleanupFailedMarker = "MACPORTS_UTILITY_CACHE_CLEANUP_FAILED"
     static let missingMacPortsInstallMessage = "MacPorts is required to install MacPorts ports, but it is not installed."
     static let missingHomebrewInstallMessage = "Homebrew is required to update this Cask, but it is not installed."
-    private static let administratorPasswordService = Bundle.main.bundleIdentifier ?? "OSXUtility"
+    nonisolated private static let administratorPasswordService = Bundle.main.bundleIdentifier ?? "OSXUtility"
     
     // Cached regex for parsing
-    private static let searchResultRegex = try! NSRegularExpression(pattern: #"^([a-zA-Z0-9._+\-]+)\s+@(\S+)\s+\(([^)]+)\)(?:\s+(.+))?$"#, options: [])
-    private static let installedPortRegex = try! NSRegularExpression(pattern: #"^(\S+)\s+@(\S+)"#, options: [])
+    nonisolated private static let searchResultRegex = try! NSRegularExpression(pattern: #"^([a-zA-Z0-9._+\-]+)\s+@(\S+)\s+\(([^)]+)\)(?:\s+(.+))?$"#, options: [])
+    nonisolated private static let installedPortRegex = try! NSRegularExpression(pattern: #"^(\S+)\s+@(\S+)"#, options: [])
     
     // MARK: - Cache
     
@@ -62,6 +67,10 @@ class PortsManager: ObservableObject {
     private var searchCache: [String: CacheEntry<[Port]>] = [:]
     private var categoryCache: [String: CacheEntry<[Port]>] = [:]
     private var portInfoCache: [String: CacheEntry<String>] = [:]
+    private var consoleLogBuffer = ""
+    private var consoleFlushTask: Task<Void, Never>?
+    private var automaticApplicationUpdateTask: Task<Void, Never>?
+    private var loggedOperations: [(id: UUID, name: String)] = []
     
     /// Invalidate all caches (after install/uninstall/update/sync)
     func invalidateCache() {
@@ -90,19 +99,23 @@ class PortsManager: ObservableObject {
     }
     
     init() {
-        // Check synchronously to avoid UI flash
+        // This single local path check keeps the initial MacPorts UI state accurate.
         isMacPortsInstalled = FileManager.default.fileExists(atPath: portCommand)
-        hasSavedAdministratorPassword = (try? Self.loadAdministratorPassword()) != nil
-        
+
         // Restore persisted install queue
         if let names = UserDefaults.standard.stringArray(forKey: Self.installQueueKey) {
             installQueue = names.map { Port(name: $0) }
         }
         
-        Task {
-            if isMacPortsInstalled {
-                await fetchMacPortsVersion()
-                await refreshInstalledPorts()
+        Task { [weak self] in
+            guard let self else { return }
+            let hasSavedPassword = await Task.detached(priority: .utility) {
+                (try? Self.loadAdministratorPassword()) != nil
+            }.value
+            self.hasSavedAdministratorPassword = hasSavedPassword
+            if self.isMacPortsInstalled {
+                await self.fetchMacPortsVersion()
+                await self.refreshInstalledPorts()
             }
         }
     }
@@ -117,22 +130,26 @@ class PortsManager: ObservableObject {
             throw Self.administratorPasswordError("请输入管理员密码。")
         }
 
-        let script = makePrivilegedScript(for: "/usr/bin/id -u", passwordOverride: password)
+        let script = await makePrivilegedScript(for: "/usr/bin/id -u", passwordOverride: password)
         let (output, error) = await runAppleScript(script)
         guard error.isEmpty, output.trimmingCharacters(in: .whitespacesAndNewlines) == "0" else {
             throw Self.administratorPasswordError("密码验证失败，请确认密码正确且当前账户具有管理员权限。")
         }
 
-        try Self.storeAdministratorPassword(password)
+        try await Task.detached(priority: .utility) {
+            try Self.storeAdministratorPassword(password)
+        }.value
         hasSavedAdministratorPassword = true
     }
 
-    func forgetAdministratorPassword() throws {
-        try Self.deleteAdministratorPassword()
+    func forgetAdministratorPassword() async throws {
+        try await Task.detached(priority: .utility) {
+            try Self.deleteAdministratorPassword()
+        }.value
         hasSavedAdministratorPassword = false
     }
 
-    private static func administratorPasswordQuery() -> [String: Any] {
+    nonisolated private static func administratorPasswordQuery() -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: administratorPasswordService,
@@ -140,7 +157,7 @@ class PortsManager: ObservableObject {
         ]
     }
 
-    private static func loadAdministratorPassword() throws -> String? {
+    nonisolated private static func loadAdministratorPassword() throws -> String? {
         var query = administratorPasswordQuery()
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -158,7 +175,7 @@ class PortsManager: ObservableObject {
         return password
     }
 
-    private static func storeAdministratorPassword(_ password: String) throws {
+    nonisolated private static func storeAdministratorPassword(_ password: String) throws {
         let query = administratorPasswordQuery()
         let attributes = [kSecValueData as String: Data(password.utf8)] as CFDictionary
         let updateStatus = SecItemUpdate(query as CFDictionary, attributes)
@@ -175,20 +192,20 @@ class PortsManager: ObservableObject {
         }
     }
 
-    private static func deleteAdministratorPassword() throws {
+    nonisolated private static func deleteAdministratorPassword() throws {
         let status = SecItemDelete(administratorPasswordQuery() as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw administratorPasswordError(for: status)
         }
     }
 
-    private static func administratorPasswordError(for status: OSStatus) -> NSError {
+    nonisolated private static func administratorPasswordError(for status: OSStatus) -> NSError {
         let message = SecCopyErrorMessageString(status, nil) as String?
             ?? "钥匙串操作失败（\(status)）。"
         return administratorPasswordError(message)
     }
 
-    private static func administratorPasswordError(_ message: String) -> NSError {
+    nonisolated private static func administratorPasswordError(_ message: String) -> NSError {
         NSError(
             domain: "OSXUtility.AdministratorPassword",
             code: 1,
@@ -199,8 +216,10 @@ class PortsManager: ObservableObject {
     // MARK: - MacPorts Installation Check
     
     func checkMacPortsInstallation() async {
-        let fileManager = FileManager.default
-        isMacPortsInstalled = fileManager.fileExists(atPath: portCommand)
+        let portCommand = self.portCommand
+        isMacPortsInstalled = await Task.detached(priority: .utility) {
+            FileManager.default.fileExists(atPath: portCommand)
+        }.value
         
         if isMacPortsInstalled {
             await fetchMacPortsVersion()
@@ -208,7 +227,11 @@ class PortsManager: ObservableObject {
     }
     
     private func fetchMacPortsVersion() async {
-        let (output, _) = await runCommand([portCommand, "version"])
+        let (output, error) = await runCommand([portCommand, "version"])
+        guard error.isEmpty else {
+            appendToConsole("Unable to read MacPorts version: \(error)")
+            return
+        }
         macPortsVersion = output.trimmingCharacters(in: .whitespacesAndNewlines)
     }
     
@@ -256,7 +279,11 @@ class PortsManager: ObservableObject {
         // Check cache first
         if let cached = categoryCache[category], cached.isValid(ttl: Self.cacheTTL) {
             appendToConsole("Using cached results for category '\(category)' (\(cached.value.count) ports)")
-            return enrichWithInstalledStatus(cached.value)
+            let currentInstalledPorts = installedPorts
+            let cachedPorts = cached.value
+            return await Task.detached(priority: .utility) {
+                Self.enrichWithInstalledStatus(cachedPorts, installedPorts: currentInstalledPorts)
+            }.value
         }
         
         appendToConsole("Loading ports in category '\(category)'...")
@@ -268,19 +295,17 @@ class PortsManager: ObservableObject {
             return []
         }
         
-        var ports: [Port] = []
-        let lines = output.components(separatedBy: "\n")
-        
-        for line in lines {
-            if let port = parseSearchResult(line) {
-                ports.append(port)
-            }
-        }
+        let ports = await Task.detached(priority: .utility) {
+            output.components(separatedBy: "\n").compactMap(Self.parseSearchResult)
+        }.value
         
         // Cache raw results (without installed status, so it stays reusable)
         categoryCache[category] = CacheEntry(value: ports, timestamp: Date())
         
-        let enriched = enrichWithInstalledStatus(ports)
+        let currentInstalledPorts = installedPorts
+        let enriched = await Task.detached(priority: .utility) {
+            Self.enrichWithInstalledStatus(ports, installedPorts: currentInstalledPorts)
+        }.value
         
         appendToConsole("Found \(enriched.count) ports in category '\(category)'")
         return enriched
@@ -298,7 +323,11 @@ class PortsManager: ObservableObject {
         // Check cache first
         if let cached = searchCache[cacheKey], cached.isValid(ttl: Self.cacheTTL) {
             appendToConsole("Using cached results for '\(query)' (\(cached.value.count) ports)")
-            return enrichWithInstalledStatus(cached.value)
+            let currentInstalledPorts = installedPorts
+            let cachedPorts = cached.value
+            return await Task.detached(priority: .utility) {
+                Self.enrichWithInstalledStatus(cachedPorts, installedPorts: currentInstalledPorts)
+            }.value
         }
         
         appendToConsole("Searching for '\(query)'...")
@@ -317,27 +346,28 @@ class PortsManager: ObservableObject {
             return []
         }
         
-        var ports: [Port] = []
-        let lines = output.components(separatedBy: "\n")
-        
-        for line in lines {
-            if let port = parseSearchResult(line) {
-                ports.append(port)
-            }
-        }
+        let ports = await Task.detached(priority: .utility) {
+            output.components(separatedBy: "\n").compactMap(Self.parseSearchResult)
+        }.value
         
         // Cache raw results
         searchCache[cacheKey] = CacheEntry(value: ports, timestamp: Date())
         
         // Check which ones are installed
-        let enriched = enrichWithInstalledStatus(ports)
+        let currentInstalledPorts = installedPorts
+        let enriched = await Task.detached(priority: .utility) {
+            Self.enrichWithInstalledStatus(ports, installedPorts: currentInstalledPorts)
+        }.value
         
         appendToConsole("Found \(enriched.count) ports matching '\(query)'")
         return enriched
     }
     
     /// Enrich ports with current installed status
-    private func enrichWithInstalledStatus(_ ports: [Port]) -> [Port] {
+    nonisolated private static func enrichWithInstalledStatus(
+        _ ports: [Port],
+        installedPorts: [Port]
+    ) -> [Port] {
         let installedPortsByName = Dictionary(
             installedPorts.map { ($0.name, $0) },
             uniquingKeysWith: { first, _ in first }
@@ -359,7 +389,7 @@ class PortsManager: ObservableObject {
         }
     }
     
-    private func parseSearchResult(_ line: String) -> Port? {
+    nonisolated private static func parseSearchResult(_ line: String) -> Port? {
         // Format: "portname @version (categories)"
         // Description on same or next line
         let trimmed = line.trimmingCharacters(in: .whitespaces)
@@ -367,7 +397,7 @@ class PortsManager: ObservableObject {
         
         // Match pattern: name @version (categories)
         // Name restricted to safe characters: alphanumeric, dot, hyphen, underscore, plus
-        guard let match = Self.searchResultRegex.firstMatch(in: trimmed, options: [], range: NSRange(trimmed.startIndex..., in: trimmed)) else {
+        guard let match = searchResultRegex.firstMatch(in: trimmed, options: [], range: NSRange(trimmed.startIndex..., in: trimmed)) else {
             return nil
         }
         
@@ -401,16 +431,15 @@ class PortsManager: ObservableObject {
     func refreshInstalledPorts() async {
         appendToConsole("Refreshing installed ports...")
         
-        let (output, _) = await runCommand([portCommand, "installed"])
-        
-        var ports: [Port] = []
-        let lines = output.components(separatedBy: "\n")
-        
-        for line in lines {
-            if let port = parseInstalledPort(line) {
-                ports.append(port)
-            }
+        let (output, error) = await runCommand([portCommand, "installed"])
+        guard error.isEmpty else {
+            appendToConsole("Unable to refresh installed ports: \(error)")
+            return
         }
+
+        let ports = await Task.detached(priority: .utility) {
+            output.components(separatedBy: "\n").compactMap(Self.parseInstalledPort)
+        }.value
         
         installedPorts = ports
         appendToConsole("Found \(ports.count) installed ports")
@@ -430,6 +459,13 @@ class PortsManager: ObservableObject {
         defer { isRefreshingApplications = false }
 
         do {
+            let applicationRoots = [
+                URL(fileURLWithPath: "/Applications", isDirectory: true),
+                FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications", isDirectory: true)
+            ]
+            for message in await applicationUpdateInstaller.recoverInterruptedInstalls(in: applicationRoots) {
+                appendToConsole(message)
+            }
             installedApplications = try await applicationCatalog.scan()
             let applicationPaths = Set(installedApplications.map(\.path))
             applicationUpdateResults = applicationUpdateResults.filter { applicationPaths.contains($0.key) }
@@ -443,7 +479,10 @@ class PortsManager: ObservableObject {
     }
 
     func checkSoftwareUpdates() async {
-        guard !isCheckingApplicationUpdates, !isRefreshingApplications, !state.isLoading else { return }
+        guard !isCheckingApplicationUpdates,
+              !isRefreshingApplications,
+              !isAutomaticallyUpdatingApplications,
+              !state.isLoading else { return }
         isCheckingApplicationUpdates = true
         defer { isCheckingApplicationUpdates = false }
         appendToConsole("Checking software updates...")
@@ -458,6 +497,165 @@ class PortsManager: ObservableObject {
         applicationUpdateResults = results
         applicationUpdatesCheckedAt = Date()
         appendToConsole("Software update check completed; found \(outdatedApplicationsCount) application update(s)")
+        scheduleAutomaticApplicationUpdates()
+    }
+
+    private func scheduleAutomaticApplicationUpdates() {
+        guard automaticApplicationUpdateTask == nil else { return }
+        var scheduledOperations = Set<String>()
+        let candidates = installedApplications.compactMap { application -> (InstalledApplication, ApplicationUpdateResult)? in
+            let available = applicationUpdates(for: application).filter(\.isAvailable)
+            guard let update = available.max(by: isOlderUpdate), isAutomaticallyInstallable(update, for: application) else {
+                return nil
+            }
+            let operationKey: String
+            switch update.source {
+            case .homebrew:
+                operationKey = "homebrew:\(update.caskToken ?? application.path)"
+            case .macPorts:
+                operationKey = "macports:\(application.portName ?? application.path)"
+            case .sparkle:
+                operationKey = "sparkle:\(application.path)"
+            case .appStore:
+                return nil
+            }
+            guard scheduledOperations.insert(operationKey).inserted else { return nil }
+            return (application, update)
+        }
+
+        logAutomaticUpdateDeferrals()
+        guard !candidates.isEmpty else { return }
+        automaticApplicationUpdateTask = Task { [weak self] in
+            guard let self else { return }
+            await self.performAutomaticApplicationUpdates(candidates)
+            self.automaticApplicationUpdateTask = nil
+        }
+    }
+
+    private func isAutomaticallyInstallable(_ update: ApplicationUpdateResult, for application: InstalledApplication) -> Bool {
+        switch update.source {
+        case .sparkle:
+            return update.downloadURL != nil && update.archiveSignature != nil
+        case .homebrew:
+            return update.caskToken.map(HomebrewCaskCatalog.isInstalled) ?? false
+        case .macPorts:
+            return hasSavedAdministratorPassword
+                && application.portName != nil
+                && outdatedPorts.contains { $0.name == application.portName }
+        case .appStore:
+            return false
+        }
+    }
+
+    private func isOlderUpdate(_ lhs: ApplicationUpdateResult, _ rhs: ApplicationUpdateResult) -> Bool {
+        guard let left = lhs.latestVersion, let right = rhs.latestVersion else {
+            return lhs.latestVersion == nil && rhs.latestVersion != nil
+        }
+        let comparison = left.compare(right, options: .numeric)
+        return comparison == .orderedAscending
+            || (comparison == .orderedSame && lhs.source.title > rhs.source.title)
+    }
+
+    private func logAutomaticUpdateDeferrals() {
+        for application in installedApplications {
+            for update in applicationUpdates(for: application) where update.isAvailable {
+                switch update.source {
+                case .sparkle where update.downloadURL == nil || update.archiveSignature == nil:
+                    appendToConsole("自动更新跳过 \(application.name)：Sparkle 更新包没有可验证的 HTTPS 归档签名")
+                case .macPorts where !hasSavedAdministratorPassword:
+                    appendToConsole("自动更新跳过 \(application.name)：MacPorts 更新需要管理员凭据，且钥匙串中没有已保存的密码")
+                case .appStore:
+                    appendToConsole("自动更新跳过 \(application.name)：App Store 查询只提供版本信息，无法通过公开接口静默安装")
+                default:
+                    break
+                }
+            }
+        }
+    }
+
+    private func performAutomaticApplicationUpdates(
+        _ candidates: [(InstalledApplication, ApplicationUpdateResult)]
+    ) async {
+        isAutomaticallyUpdatingApplications = true
+        appendToConsole("开始后台自动更新：共 \(candidates.count) 个应用")
+        defer {
+            isAutomaticallyUpdatingApplications = false
+            applicationUpdateProgress.removeAll()
+        }
+
+        for (application, update) in candidates {
+            guard !Task.isCancelled else { break }
+            if let bundleIdentifier = application.bundleIdentifier,
+               !NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).isEmpty {
+                appendToConsole("自动更新跳过 \(application.name)：应用当前正在运行")
+                continue
+            }
+
+            switch update.source {
+            case .sparkle:
+                await automaticallyInstallSparkleUpdate(application, update: update)
+            case .homebrew:
+                guard let token = update.caskToken else { continue }
+                _ = await withOperationLog(
+                    "后台自动更新 \(application.name)（Homebrew Cask \(token)）",
+                    operation: { await self.updateHomebrewCask(token, automatically: true) },
+                    failureMessage: { $0 ? nil : "Homebrew Cask 更新失败；请查看前面的命令输出。" }
+                )
+            case .macPorts:
+                guard hasSavedAdministratorPassword,
+                      let portName = application.portName,
+                      let port = outdatedPorts.first(where: { $0.name == portName }) else { continue }
+                _ = await withOperationLog(
+                    "后台自动更新 \(application.name)（MacPorts \(portName)）",
+                    operation: { await self.updatePort(port, automatically: true) },
+                    failureMessage: { $0 ? nil : "MacPorts 更新失败；请查看前面的命令输出。" }
+                )
+            case .appStore:
+                break
+            }
+        }
+
+        await refreshApplications()
+        let refreshedResults = await applicationUpdateChecker.check(
+            applications: installedApplications,
+            forceRefreshCatalog: true
+        )
+        applicationUpdateResults = refreshedResults
+        applicationUpdatesCheckedAt = Date()
+        appendToConsole("后台自动更新流程完成；目前仍有 \(outdatedApplicationsCount) 个应用可更新")
+    }
+
+    private func automaticallyInstallSparkleUpdate(
+        _ application: InstalledApplication,
+        update: ApplicationUpdateResult
+    ) async {
+        let path = application.path
+        applicationUpdateProgress[path] = 0
+        state = .updating(portName: application.name)
+        defer {
+            applicationUpdateProgress[path] = nil
+            if case .updating = state { state = .idle }
+        }
+
+        do {
+            try await withOperationLog("后台更新应用 \(application.name)", operation: {
+                try await applicationUpdateInstaller.downloadAndInstall(
+                    application: application,
+                    update: update,
+                    progress: { percentage in
+                        Task { @MainActor [weak self] in
+                            guard let self, self.applicationUpdateProgress[path] != nil else { return }
+                            self.applicationUpdateProgress[path] = percentage
+                        }
+                    },
+                    log: { [weak self] message in
+                        Task { @MainActor in self?.appendToConsole(message) }
+                    }
+                )
+            })
+        } catch {
+            Self.logger.error("Background update failed for \(application.name): \(error.localizedDescription)")
+        }
     }
 
     func applicationUpdates(for application: InstalledApplication) -> [ApplicationUpdateResult] {
@@ -472,6 +670,9 @@ class PortsManager: ObservableObject {
                     installedVersion: port.installedVersion ?? port.version,
                     latestVersion: port.installedVersion ?? port.version,
                     updateURL: nil,
+                    downloadURL: nil,
+                    archiveSignature: nil,
+                    archiveLength: nil,
                     caskToken: nil,
                     message: "MacPorts 未发现更高版本。"
                 ))
@@ -515,39 +716,101 @@ class PortsManager: ObservableObject {
         }.count
     }
 
-    func updateHomebrewCask(_ token: String) async {
+    @discardableResult
+    func updateHomebrewCask(_ token: String, automatically: Bool = false) async -> Bool {
         guard !state.isLoading else {
-            lastError = "Another operation is in progress. Please wait."
-            return
+            if automatically {
+                appendToConsole("Homebrew 自动更新跳过 \(token)：另一个操作正在运行")
+            } else {
+                lastError = "Another operation is in progress. Please wait."
+            }
+            return false
         }
         guard HomebrewCaskCatalog.isValidToken(token), HomebrewCaskCatalog.isInstalled(token) else {
-            lastError = "Could not verify an installed Homebrew Cask for this application."
-            return
+            let message = "Could not verify an installed Homebrew Cask for this application."
+            if automatically { appendToConsole("Homebrew 自动更新跳过 \(token)：\(message)") }
+            else { lastError = message }
+            return false
         }
         guard let brewCommand = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]
             .first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
-            lastError = Self.missingHomebrewInstallMessage
-            return
+            if automatically { appendToConsole("Homebrew 自动更新跳过 \(token)：\(Self.missingHomebrewInstallMessage)") }
+            else { lastError = Self.missingHomebrewInstallMessage }
+            return false
         }
 
         state = .updating(portName: "Homebrew Cask \(token)")
-        appendToConsole("Updating Homebrew Cask \(token)...")
+        appendToConsole("\(automatically ? "后台自动更新" : "Updating") Homebrew Cask \(token)...")
         let (output, error, exitCode) = await runExternalCommand(
             executable: brewCommand,
-            arguments: ["upgrade", "--cask", token]
+            arguments: ["upgrade", "--cask", "--greedy", token]
         )
         guard exitCode == 0 else {
             let message = error.isEmpty ? output : error
-            state = .error(message: message)
-            lastError = "Failed to update Homebrew Cask \(token): \(message)"
-            appendToConsole("Homebrew update failed: \(message)")
-            return
+            state = automatically ? .idle : .error(message: message)
+            if !automatically { lastError = "Failed to update Homebrew Cask \(token): \(message)" }
+            appendToConsole("Homebrew update failed for \(token): \(message)")
+            Self.logger.error("Homebrew Cask update failed for \(token): \(message)")
+            return false
         }
 
         appendToConsole(output)
         appendToConsole("Homebrew Cask \(token) updated")
+        var cleanupSucceeded = true
+        if automatically {
+            cleanupSucceeded = await removeHomebrewCaskDownload(token, using: brewCommand)
+        }
         state = .idle
-        await checkSoftwareUpdates()
+        if automatically {
+            await refreshApplications()
+        } else {
+            await checkSoftwareUpdates()
+        }
+        return cleanupSucceeded
+    }
+
+    private func removeHomebrewCaskDownload(_ token: String, using brewCommand: String) async -> Bool {
+        let (cacheOutput, cacheError, cacheStatus) = await runExternalCommand(
+            executable: brewCommand,
+            arguments: ["--cache"]
+        )
+        let (downloadOutput, downloadError, downloadStatus) = await runExternalCommand(
+            executable: brewCommand,
+            arguments: ["--cache", "--cask", token]
+        )
+        guard cacheStatus == 0, downloadStatus == 0 else {
+            let detail = [cacheError, downloadError, cacheOutput, downloadOutput]
+                .filter { !$0.isEmpty }
+                .joined(separator: "\n")
+            appendToConsole("Homebrew Cask \(token) 更新成功，但无法定位下载缓存：\(detail)")
+            return false
+        }
+
+        let cacheRoot = URL(fileURLWithPath: cacheOutput.trimmingCharacters(in: .whitespacesAndNewlines), isDirectory: true)
+            .standardizedFileURL
+        let packageURL = URL(fileURLWithPath: downloadOutput.trimmingCharacters(in: .whitespacesAndNewlines))
+            .standardizedFileURL
+        guard packageURL.path.hasPrefix(cacheRoot.path + "/") else {
+            appendToConsole("Homebrew Cask \(token) 更新成功；下载缓存路径不在 Homebrew 缓存目录内")
+            return false
+        }
+        guard FileManager.default.fileExists(atPath: packageURL.path) else {
+            appendToConsole("Homebrew Cask \(token) 下载包已由 Homebrew 自动清理")
+            return true
+        }
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: packageURL.path),
+              attributes[.type] as? FileAttributeType == .typeRegular else {
+            appendToConsole("Homebrew Cask \(token) 更新成功；缓存目标不是单个普通文件，未删除")
+            return false
+        }
+        do {
+            try FileManager.default.removeItem(at: packageURL)
+            appendToConsole("已删除 Homebrew Cask \(token) 下载包：\(packageURL.path)")
+            return true
+        } catch {
+            appendToConsole("删除 Homebrew Cask \(token) 下载包失败：\(error.localizedDescription)")
+            return false
+        }
     }
 
     func installHomebrewCask(_ token: String) async {
@@ -593,12 +856,12 @@ class PortsManager: ObservableObject {
         await refreshApplications()
     }
     
-    private func parseInstalledPort(_ line: String) -> Port? {
+    nonisolated private static func parseInstalledPort(_ line: String) -> Port? {
         // Format: "  portname @version_revision+variants (active)"
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty, !trimmed.hasPrefix("The following") else { return nil }
         
-        guard let match = Self.installedPortRegex.firstMatch(in: trimmed, options: [], range: NSRange(trimmed.startIndex..., in: trimmed)) else {
+        guard let match = installedPortRegex.firstMatch(in: trimmed, options: [], range: NSRange(trimmed.startIndex..., in: trimmed)) else {
             return nil
         }
         
@@ -634,14 +897,9 @@ class PortsManager: ObservableObject {
             return
         }
         
-        var ports: [Port] = []
-        let lines = output.components(separatedBy: "\n")
-        
-        for line in lines {
-            if let port = parseOutdatedPort(line) {
-                ports.append(port)
-            }
-        }
+        let ports = await Task.detached(priority: .utility) {
+            output.components(separatedBy: "\n").compactMap(Self.parseOutdatedPort)
+        }.value
         
         outdatedPorts = ports
         applyUpdateStatus(toInstalledPorts: ports)
@@ -671,7 +929,7 @@ class PortsManager: ObservableObject {
         }
     }
     
-    private func parseOutdatedPort(_ line: String) -> Port? {
+    nonisolated private static func parseOutdatedPort(_ line: String) -> Port? {
         // Format: "portname                       currentversion < newversion"
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty,
@@ -729,7 +987,7 @@ class PortsManager: ObservableObject {
         
         // Build a single command using quoted form of each port name
         let commands = privilegedCommands.command(action: "install", portNames: portNames)
-        let script = makePrivilegedScript(for: commands)
+        let script = await makePrivilegedScript(for: commands)
         
         let (output, error) = await runAppleScript(script)
         
@@ -782,7 +1040,7 @@ class PortsManager: ObservableObject {
         appendToConsole("Uninstalling \(portNames.count) port(s): \(portNames.joined(separator: ", "))...")
         
         let commands = makeUninstallAndCacheCleanupCommand(portNames: portNames)
-        let script = makePrivilegedScript(for: commands)
+        let script = await makePrivilegedScript(for: commands)
         
         let (output, error) = await runAppleScript(script)
         
@@ -825,47 +1083,85 @@ class PortsManager: ObservableObject {
     }
     
     /// Update multiple ports with a single password prompt
-    func updatePorts(_ ports: [Port]) async {
-        guard !ports.isEmpty else { return }
+    @discardableResult
+    func updatePorts(_ ports: [Port], automatically: Bool = false) async -> Bool {
+        guard !ports.isEmpty else { return false }
+        let passwordOverride: String?
+        if automatically {
+            let savedPassword = await Task.detached(priority: .utility) {
+                try? Self.loadAdministratorPassword()
+            }.value ?? nil
+            guard let savedPassword else {
+                appendToConsole("MacPorts 自动更新跳过：钥匙串中没有可读取的管理员凭据")
+                return false
+            }
+            passwordOverride = savedPassword
+        } else {
+            passwordOverride = nil
+        }
         guard !state.isLoading else {
-            lastError = "Another operation is in progress. Please wait."
+            if automatically {
+                appendToConsole("MacPorts 自动更新跳过：另一个操作正在运行")
+            } else {
+                lastError = "Another operation is in progress. Please wait."
+            }
             Self.logger.warning("updatePorts blocked: another operation is in progress")
-            return
+            return false
         }
         
         let portNames = ports.map { $0.name }
         let invalidNames = portNames.filter { !Self.isValidPortName($0) }
         if !invalidNames.isEmpty {
-            state = .error(message: "Invalid port name(s): \(invalidNames.joined(separator: ", "))")
+            if !automatically {
+                state = .error(message: "Invalid port name(s): \(invalidNames.joined(separator: ", "))")
+                lastError = "Invalid port name(s): \(invalidNames.joined(separator: ", "))"
+            }
             appendToConsole("Rejected update — invalid port name(s): \(invalidNames.joined(separator: ", "))")
-            return
+            return false
         }
         
         state = .updating(portName: portNames.joined(separator: ", "))
-        appendToConsole("Updating \(portNames.count) port(s): \(portNames.joined(separator: ", "))...")
+        appendToConsole("\(automatically ? "后台自动更新" : "Updating") \(portNames.count) port(s): \(portNames.joined(separator: ", "))...")
         
         let commands = privilegedCommands.command(action: "upgrade", portNames: portNames)
-        let script = makePrivilegedScript(for: commands)
+        let script = await makePrivilegedScript(for: commands, passwordOverride: passwordOverride)
         
         let (output, error) = await runAppleScript(script)
         
-        if !error.isEmpty {
-            state = .error(message: error)
-            lastError = "Failed to update port(s): \(error)"
+        let didUpdate = error.isEmpty
+        var cleanupSucceeded = true
+        if !didUpdate {
+            state = automatically ? .idle : .error(message: error)
+            if !automatically { lastError = "Failed to update port(s): \(error)" }
             appendToConsole("Error updating ports: \(error)")
             Self.logger.error("Update failed: \(error)")
         } else {
             appendToConsole("Successfully updated \(portNames.count) port(s)")
             appendToConsole(output)
             state = .idle
+            if automatically {
+                for name in portNames {
+                    let cleanup = privilegedCommands.command(action: "clean --all", portNames: [name])
+                    let cleanupScript = await makePrivilegedScript(for: cleanup, passwordOverride: passwordOverride)
+                    let (_, cleanupError) = await runAppleScript(cleanupScript)
+                    if cleanupError.isEmpty {
+                        appendToConsole("MacPorts downloaded and build files removed for \(name)")
+                    } else {
+                        cleanupSucceeded = false
+                        appendToConsole("MacPorts \(name) updated, but cache cleanup failed: \(cleanupError)")
+                    }
+                }
+            }
         }
         
         invalidateCache()
         await refreshInstalledPorts()
+        return didUpdate && cleanupSucceeded
     }
     
-    func updatePort(_ port: Port) async {
-        await updatePorts([port])
+    @discardableResult
+    func updatePort(_ port: Port, automatically: Bool = false) async -> Bool {
+        await updatePorts([port], automatically: automatically)
     }
     
     func updateAllPorts() async {
@@ -876,7 +1172,7 @@ class PortsManager: ObservableObject {
         state = .updating(portName: "all outdated")
         appendToConsole("Updating all outdated ports...")
         
-        let script = makePrivilegedScript(for: "\(portCommand) upgrade outdated")
+        let script = await makePrivilegedScript(for: "\(portCommand) upgrade outdated")
         
         let (output, error) = await runAppleScript(script)
         
@@ -897,8 +1193,10 @@ class PortsManager: ObservableObject {
     
     // MARK: - Sync
 
-    func reloadMacPortsSource() -> String {
-        (try? Self.readMacPortsDefaultSource()) ?? ""
+    func reloadMacPortsSource() async -> String {
+        await Task.detached(priority: .utility) {
+            (try? Self.readMacPortsDefaultSource()) ?? ""
+        }.value
     }
 
     func switchMacPortsSource(to source: String) async {
@@ -912,22 +1210,28 @@ class PortsManager: ObservableObject {
         }
 
         do {
-            try Self.validateMacPortsSource(source)
-            let contents = try String(
-                contentsOfFile: "/opt/local/etc/macports/sources.conf",
-                encoding: .utf8
-            )
-            let updatedContents = try Self.replacingMacPortsDefaultSource(in: contents, with: source)
-            guard updatedContents != contents else {
+            let sourceUpdate = try await Task.detached(priority: .utility) {
+                let contents = try String(
+                    contentsOfFile: "/opt/local/etc/macports/sources.conf",
+                    encoding: .utf8
+                )
+                let updatedContents = try Self.replacingMacPortsDefaultSource(in: contents, with: source)
+                return (
+                    contents: contents,
+                    updatedContents: updatedContents,
+                    encodedContents: Data(updatedContents.utf8).base64EncodedString()
+                )
+            }.value
+            guard sourceUpdate.updatedContents != sourceUpdate.contents else {
                 return
             }
 
             state = .syncing
             appendToConsole("Switching MacPorts port source to \(source)...")
 
-            let encodedContents = Data(updatedContents.utf8).base64EncodedString()
-            let writeCommand = "/bin/echo '\(encodedContents)' | /usr/bin/base64 -D | /usr/bin/tee '/opt/local/etc/macports/sources.conf' > /dev/null"
-            let (_, error) = await runAppleScript(makePrivilegedScript(for: writeCommand))
+            let writeCommand = "/bin/echo '\(sourceUpdate.encodedContents)' | /usr/bin/base64 -D | /usr/bin/tee '/opt/local/etc/macports/sources.conf' > /dev/null"
+            let script = await makePrivilegedScript(for: writeCommand)
+            let (_, error) = await runAppleScript(script)
             guard error.isEmpty else {
                 state = .error(message: error)
                 lastError = "Failed to change MacPorts source: \(error)"
@@ -947,7 +1251,7 @@ class PortsManager: ObservableObject {
         }
     }
 
-    private static func readMacPortsDefaultSource() throws -> String? {
+    nonisolated private static func readMacPortsDefaultSource() throws -> String? {
         let contents = try String(contentsOfFile: "/opt/local/etc/macports/sources.conf", encoding: .utf8)
         return contents
             .components(separatedBy: .newlines)
@@ -955,7 +1259,7 @@ class PortsManager: ObservableObject {
             .flatMap(macPortsDefaultSource)
     }
 
-    private static func replacingMacPortsDefaultSource(in contents: String, with source: String) throws -> String {
+    nonisolated private static func replacingMacPortsDefaultSource(in contents: String, with source: String) throws -> String {
         try validateMacPortsSource(source)
 
         let normalizedContents = contents
@@ -989,7 +1293,7 @@ class PortsManager: ObservableObject {
         return preservesTrailingNewline ? result + "\n" : result
     }
 
-    private static func macPortsDefaultSource(in line: String) -> String? {
+    nonisolated private static func macPortsDefaultSource(in line: String) -> String? {
         let trimmedLine = line.trimmingCharacters(in: .whitespaces)
         guard !trimmedLine.isEmpty,
               !trimmedLine.hasPrefix("#"),
@@ -1002,7 +1306,7 @@ class PortsManager: ObservableObject {
         return source.isEmpty ? nil : source
     }
 
-    private static func validateMacPortsSource(_ source: String) throws {
+    nonisolated private static func validateMacPortsSource(_ source: String) throws {
         guard source == source.trimmingCharacters(in: .whitespacesAndNewlines),
               !source.isEmpty,
               !source.contains(where: \.isWhitespace),
@@ -1048,7 +1352,7 @@ class PortsManager: ObservableObject {
         state = .syncing
         appendToConsole("Syncing port tree...")
         
-        let script = makePrivilegedScript(for: "\(portCommand) selfupdate")
+        let script = await makePrivilegedScript(for: "\(portCommand) selfupdate")
         
         let (output, error) = await runAppleScript(script)
         
@@ -1080,16 +1384,28 @@ class PortsManager: ObservableObject {
             return cached.value
         }
         
-        let (output, _) = await runCommand([portCommand, "info", name])
+        let (output, error) = await runCommand([portCommand, "info", name])
+        if !error.isEmpty {
+            appendToConsole("Unable to read port info for '\(name)': \(error)")
+            return ""
+        }
         portInfoCache[name] = CacheEntry(value: output, timestamp: Date())
         return output
     }
     
     // MARK: - Helper Methods
 
-    private func makePrivilegedScript(for command: String, passwordOverride: String? = nil) -> String {
+    private func makePrivilegedScript(for command: String, passwordOverride: String? = nil) async -> String {
         let escapedCommand = Self.escapeAppleScriptString(command)
-        guard let password = passwordOverride ?? (try? Self.loadAdministratorPassword()) else {
+        let savedPassword: String?
+        if passwordOverride == nil {
+            savedPassword = await Task.detached(priority: .utility) {
+                try? Self.loadAdministratorPassword()
+            }.value ?? nil
+        } else {
+            savedPassword = nil
+        }
+        guard let password = passwordOverride ?? savedPassword else {
             return "do shell script \"\(escapedCommand)\" with administrator privileges"
         }
 
@@ -1098,7 +1414,7 @@ class PortsManager: ObservableObject {
         return "do shell script \"\(escapedCommand)\" user name \"\(userName)\" password \"\(escapedPassword)\" with administrator privileges"
     }
 
-    private static func escapeAppleScriptString(_ value: String) -> String {
+    nonisolated private static func escapeAppleScriptString(_ value: String) -> String {
         value
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
@@ -1120,10 +1436,21 @@ class PortsManager: ObservableObject {
                 
                 do {
                     try task.run()
+                    let readGroup = DispatchGroup()
+                    var outputData = Data()
+                    var errorData = Data()
+                    readGroup.enter()
+                    DispatchQueue.global(qos: .utility).async {
+                        outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
+                        readGroup.leave()
+                    }
+                    readGroup.enter()
+                    DispatchQueue.global(qos: .utility).async {
+                        errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
+                        readGroup.leave()
+                    }
                     task.waitUntilExit()
-                    
-                    let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
-                    let errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
+                    readGroup.wait()
                     
                     let output = String(data: outputData, encoding: .utf8) ?? ""
                     let error = String(data: errorData, encoding: .utf8) ?? ""
@@ -1192,18 +1519,8 @@ class PortsManager: ObservableObject {
     private func appendToConsole(_ text: String) {
         let timestamp = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
         let line = "[\(timestamp)] \(text)\n"
-        consoleOutput += line
-        Self.logger.info("\(text)")
-        
-        // Cap console output to prevent unbounded memory growth
-        if consoleOutput.count > Self.maxConsoleLength {
-            let overflow = consoleOutput.count - Self.maxConsoleLength
-            if let newlineIndex = consoleOutput[consoleOutput.index(consoleOutput.startIndex, offsetBy: overflow)...].firstIndex(of: "\n") {
-                consoleOutput = String(consoleOutput[consoleOutput.index(after: newlineIndex)...])
-            } else {
-                consoleOutput = String(consoleOutput.suffix(Self.maxConsoleLength))
-            }
-        }
+        consoleLogBuffer += line
+        scheduleConsoleFlush()
     }
 
     func appendConsoleLog(_ message: String) {
@@ -1211,8 +1528,80 @@ class PortsManager: ObservableObject {
         appendToConsole(message)
     }
 
+    func withOperationLog<T>(
+        _ name: String,
+        operation: () async throws -> T,
+        failureMessage: (T) -> String? = { _ in nil }
+    ) async rethrows -> T {
+        let id = UUID()
+        let startedAt = Date()
+        loggedOperations.append((id, name))
+        activeOperationNames = loggedOperations.map(\.name)
+        appendToConsole("[操作] 开始：\(name)")
+        defer {
+            loggedOperations.removeAll { $0.id == id }
+            activeOperationNames = loggedOperations.map(\.name)
+        }
+
+        do {
+            let result = try await operation()
+            let duration = String(format: "%.2f 秒", Date().timeIntervalSince(startedAt))
+            if let message = failureMessage(result), !message.isEmpty {
+                appendToConsole("[操作] 失败：\(name)（耗时 \(duration)）：\(message)")
+            } else {
+                appendToConsole("[操作] 完成：\(name)（耗时 \(duration)）")
+            }
+            return result
+        } catch {
+            let duration = String(format: "%.2f 秒", Date().timeIntervalSince(startedAt))
+            appendToConsole("[操作] 失败：\(name)（耗时 \(duration)）：\(error.localizedDescription)")
+            throw error
+        }
+    }
+
+    private func scheduleConsoleFlush() {
+        guard consoleFlushTask == nil else { return }
+        consoleFlushTask = Task { [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: Self.consoleFlushIntervalNanoseconds)
+            } catch {
+                return
+            }
+            guard let self else { return }
+            self.flushConsoleBuffer()
+            self.consoleFlushTask = nil
+            if !self.consoleLogBuffer.isEmpty {
+                self.scheduleConsoleFlush()
+            }
+        }
+    }
+
+    private func flushConsoleBuffer() {
+        guard !consoleLogBuffer.isEmpty else { return }
+        let flushedLines = consoleLogBuffer
+        consoleLogBuffer = ""
+        Task.detached(priority: .utility) {
+            for line in flushedLines.split(whereSeparator: \.isNewline) {
+                Self.logger.info("\(line)")
+            }
+        }
+
+        var updatedOutput = consoleOutput + flushedLines
+        if updatedOutput.count > Self.maxConsoleLength {
+            let overflow = updatedOutput.count - Self.maxConsoleLength
+            let start = updatedOutput.index(updatedOutput.startIndex, offsetBy: overflow)
+            if let newlineIndex = updatedOutput[start...].firstIndex(of: "\n") {
+                updatedOutput = String(updatedOutput[updatedOutput.index(after: newlineIndex)...])
+            } else {
+                updatedOutput = String(updatedOutput.suffix(Self.maxConsoleLength))
+            }
+        }
+        consoleOutput = updatedOutput
+    }
+
     func runPrivilegedCommand(_ command: String) async throws -> String {
-        let (output, error) = await runAppleScript(makePrivilegedScript(for: command))
+        let script = await makePrivilegedScript(for: command)
+        let (output, error) = await runAppleScript(script)
         guard error.isEmpty else {
             appendToConsole("Privileged command failed: \(error)")
             throw NSError(
@@ -1227,6 +1616,9 @@ class PortsManager: ObservableObject {
     }
 
     func clearConsole() {
+        consoleFlushTask?.cancel()
+        consoleFlushTask = nil
+        consoleLogBuffer = ""
         consoleOutput = ""
     }
 }

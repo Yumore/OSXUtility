@@ -1,6 +1,6 @@
 import Foundation
 
-struct BeagleXMemoryPoint: Codable, Identifiable {
+struct BeagleXMemoryPoint: Codable, Identifiable, Sendable {
     let date: Date
     let usedPercent: Double
     let freeBytes: UInt64

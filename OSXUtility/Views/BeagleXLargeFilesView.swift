@@ -12,6 +12,7 @@ struct BeagleXLargeFilesView: View {
     @State private var selectedPaths = Set<String>()
     @State private var mode = ScanMode.largeFiles
     @State private var isScanning = false
+    @State private var isMovingToTrash = false
     @State private var showingConfirmation = false
     @State private var errorMessage: String?
 
@@ -26,6 +27,7 @@ struct BeagleXLargeFilesView: View {
                     ForEach(ScanMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                .disabled(isScanning || isMovingToTrash)
                 resultList
             }
             .frame(maxWidth: 1050, alignment: .leading)
@@ -34,7 +36,9 @@ struct BeagleXLargeFilesView: View {
         }
         .background(Color.surfacePrimary)
         .confirmationDialog("Move selected files to Trash?", isPresented: $showingConfirmation, titleVisibility: .visible) {
-            Button("Move \(selectedPaths.count) File(s) to Trash", role: .destructive) { moveSelectedToTrash() }
+            Button("Move \(selectedPaths.count) File(s) to Trash", role: .destructive) {
+                Task { await moveSelectedToTrash() }
+            }
             Button("Cancel", role: .cancel) { }
         }
         .alert("Disk Scan Failed", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
@@ -51,12 +55,14 @@ struct BeagleXLargeFilesView: View {
             Spacer()
             Button { selectFolders() } label: { Label("Choose Folders…", systemImage: "folder.badge.plus") }
                 .buttonStyle(.themeSecondary)
+                .disabled(isScanning || isMovingToTrash)
             Button { Task { await scan() } } label: {
-                if isScanning { ProgressView().controlSize(.small); Text("Scanning…") }
+                if isMovingToTrash { ProgressView().controlSize(.small); Text("Moving…") }
+                else if isScanning { ProgressView().controlSize(.small); Text("Scanning…") }
                 else { Label("Scan", systemImage: "magnifyingglass") }
             }
             .buttonStyle(.themePrimary)
-            .disabled(folders.isEmpty || isScanning)
+            .disabled(folders.isEmpty || isScanning || isMovingToTrash)
         }
     }
 
@@ -68,6 +74,7 @@ struct BeagleXLargeFilesView: View {
                 Text("\(mode == .largeFiles ? minimumGigabytes : minimumDuplicateGigabytes, specifier: "%.3f") GB").font(.caption.monospaced()).foregroundStyle(Color.textSecondary)
             }
             Slider(value: activeMinimum, in: 0.001...20)
+                .disabled(isScanning || isMovingToTrash)
             if folders.isEmpty {
                 Text("No scan folders selected.").font(.caption).foregroundStyle(Color.textTertiary)
             } else {
@@ -83,13 +90,13 @@ struct BeagleXLargeFilesView: View {
         VStack(alignment: .leading, spacing: 0) {
             if mode == .largeFiles {
                 if files.isEmpty {
-                    Text(isScanning ? "Scanning selected folders…" : "Large-file results will appear here.")
+                    Text(isMovingToTrash ? "Moving selected files to Trash…" : (isScanning ? "Scanning selected folders…" : "Large-file results will appear here."))
                         .font(.subheadline).foregroundStyle(Color.textSecondary).padding(18)
                 }
                 ForEach(files) { file in fileRow(file) }
             } else {
                 if duplicates.isEmpty {
-                    Text(isScanning ? "Hashing matching files…" : "Duplicate groups will appear here.")
+                    Text(isMovingToTrash ? "Moving selected files to Trash…" : (isScanning ? "Hashing matching files…" : "Duplicate groups will appear here."))
                         .font(.subheadline).foregroundStyle(Color.textSecondary).padding(18)
                 }
                 ForEach(duplicates) { group in
@@ -133,31 +140,58 @@ struct BeagleXLargeFilesView: View {
     }
 
     private func scan() async {
+        guard !isScanning, !isMovingToTrash else { return }
         isScanning = true
         selectedPaths.removeAll()
         let scanner = BeagleXDiskScanner()
-        let minimumBytes = Int64((mode == .largeFiles ? minimumGigabytes : minimumDuplicateGigabytes) * 1_073_741_824)
-        if mode == .largeFiles {
-            files = await scanner.largeFiles(in: folders, minimumBytes: minimumBytes)
-        } else {
-            duplicates = await scanner.duplicates(in: folders, minimumBytes: minimumBytes)
+        let scanMode = mode
+        let scanFolders = folders
+        let minimumGigabytes = mode == .largeFiles ? minimumGigabytes : minimumDuplicateGigabytes
+        let minimumBytes = Int64(minimumGigabytes * 1_073_741_824)
+        await portsManager.withOperationLog(
+            "Scan \(scanMode == .largeFiles ? "large files" : "duplicate files") in \(scanFolders.count) folder(s), minimum \(String(format: "%.3f", minimumGigabytes)) GB"
+        ) {
+            if scanMode == .largeFiles {
+                files = await scanner.largeFiles(in: scanFolders, minimumBytes: minimumBytes)
+                portsManager.appendConsoleLog("[BeagleX] Large-file scan found \(files.count) file(s).")
+            } else {
+                duplicates = await scanner.duplicates(in: scanFolders, minimumBytes: minimumBytes)
+                portsManager.appendConsoleLog("[BeagleX] Duplicate scan found \(duplicates.count) group(s).")
+            }
         }
         isScanning = false
     }
 
-    private func moveSelectedToTrash() {
+    private func moveSelectedToTrash() async {
+        guard !isMovingToTrash, !isScanning else { return }
         let service = BeagleXDiskScanner()
         let selected = (mode == .largeFiles ? files : duplicates.flatMap(\.files)).filter { selectedPaths.contains($0.path) }
-        var errors: [String] = []
-        for file in selected {
-            do { try service.moveToTrash(file) }
-            catch { errors.append("\(file.path): \(error.localizedDescription)") }
+        guard !selected.isEmpty else { return }
+        isMovingToTrash = true
+        let operationName = "Move \(selected.count) selected disk item(s) to Trash"
+        let result = await portsManager.withOperationLog(
+            operationName,
+            operation: { await service.moveToTrash(selected) },
+            failureMessage: { result in
+                result.failures.isEmpty ? nil : "\(result.failures.count) item(s) could not be moved."
+            }
+        )
+        for path in result.movedPaths {
+            portsManager.appendConsoleLog("[BeagleX] Moved to Trash: \(path)")
         }
-        portsManager.appendConsoleLog("[BeagleX] Moved \(selected.count - errors.count) disk item(s) to Trash.")
-        automationManager.recordAction(mode == .largeFiles ? "Remove Large Files" : "Remove Duplicate Files", target: "Selected files", detail: "Moved \(selected.count - errors.count) item(s) to Trash.")
+        for failure in result.failures {
+            portsManager.appendConsoleLog("[BeagleX] Failed to move to Trash: \(failure)")
+        }
+        portsManager.appendConsoleLog("[BeagleX] Moved \(result.movedPaths.count) of \(selected.count) disk item(s) to Trash.")
+        automationManager.recordAction(
+            mode == .largeFiles ? "Remove Large Files" : "Remove Duplicate Files",
+            target: "Selected files",
+            detail: "Moved \(result.movedPaths.count) of \(selected.count) item(s) to Trash."
+        )
         selectedPaths.removeAll()
-        if !errors.isEmpty { errorMessage = errors.joined(separator: "\n") }
-        Task { await scan() }
+        isMovingToTrash = false
+        if !result.failures.isEmpty { errorMessage = result.failures.joined(separator: "\n") }
+        await scan()
     }
 
     private func formatBytes(_ value: Int64) -> String {

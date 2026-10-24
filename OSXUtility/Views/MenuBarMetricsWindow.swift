@@ -29,7 +29,15 @@ struct MenuBarMetricsWindow: View {
             Button {
                 portsManager.appendConsoleLog("[OSXStats] Requesting privileged memory purge…")
                 Task {
-                    await statsManager.purgeMemory(using: portsManager)
+                    await portsManager.withOperationLog(
+                        "Purge macOS memory caches",
+                        operation: { await statsManager.purgeMemory(using: portsManager) },
+                        failureMessage: { _ in
+                            statsManager.statusMessage.hasPrefix("Memory purge failed")
+                                ? statsManager.statusMessage
+                                : nil
+                        }
+                    )
                     portsManager.appendConsoleLog("[OSXStats] \(statsManager.statusMessage)")
                 }
             } label: {

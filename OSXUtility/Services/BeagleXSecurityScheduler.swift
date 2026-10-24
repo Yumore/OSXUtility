@@ -89,7 +89,9 @@ final class BeagleXSecurityScheduler: ObservableObject {
         while !Task.isCancelled {
             if let interval = schedule.interval,
                lastScanDate.map({ Date().timeIntervalSince($0) >= interval }) ?? true {
-                await runScan(using: portsManager)
+                await portsManager.withOperationLog("Run scheduled local security and rootkit scan") {
+                    await self.runScan(using: portsManager)
+                }
             }
             do {
                 try await Task.sleep(for: .seconds(60))

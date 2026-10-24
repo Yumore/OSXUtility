@@ -209,6 +209,7 @@ struct MonitoringPreferencesView: View {
 
             Section("BeagleX 工具") {
                 Toggle("内存压力达到严重级别时自动清理", isOn: $automationManager.autoPurgeEnabled)
+                    .disabled(automationManager.isLoadingPersistedState)
                 Text("自动清理默认关闭；启用后需要管理员授权，并有五分钟冷却时间。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -248,9 +249,11 @@ struct MonitoringPreferencesView: View {
         .padding(.top, 8)
         .frame(minWidth: 460, minHeight: 660)
         .onAppear {
-            currentMacPortsSource = portsManager.reloadMacPortsSource()
-            loadMacPortsSourceSelection()
             startsAtLogin = SMAppService.mainApp.status == .enabled
+        }
+        .task {
+            currentMacPortsSource = await portsManager.reloadMacPortsSource()
+            loadMacPortsSourceSelection()
         }
     }
 
@@ -302,10 +305,21 @@ struct MonitoringPreferencesView: View {
         isApplyingMacPortsSource = true
         Task {
             defer { isApplyingMacPortsSource = false }
-            await portsManager.switchMacPortsSource(to: source)
-            currentMacPortsSource = portsManager.reloadMacPortsSource()
+            let operationFailure = await portsManager.withOperationLog(
+                "Switch MacPorts source to \(source)",
+                operation: {
+                    await portsManager.switchMacPortsSource(to: source)
+                    if case .error(let message) = portsManager.state { return message }
+                    return nil
+                },
+                failureMessage: { $0 }
+            )
+            currentMacPortsSource = await portsManager.reloadMacPortsSource()
 
-            if case .error(let message) = portsManager.state {
+            if let operationFailure {
+                macPortsSourceStatus = operationFailure
+                macPortsSourceStatusIsError = true
+            } else if case .error(let message) = portsManager.state {
                 macPortsSourceStatus = message
                 macPortsSourceStatusIsError = true
             } else if currentMacPortsSource == source {
@@ -326,7 +340,9 @@ struct MonitoringPreferencesView: View {
         Task {
             defer { isSavingPassword = false }
             do {
-                try await portsManager.rememberAdministratorPassword(password)
+                try await portsManager.withOperationLog("Verify and save administrator password") {
+                    try await portsManager.rememberAdministratorPassword(password)
+                }
                 administratorPassword = ""
                 passwordStatus = "密码已验证并保存。后续 MacPorts 操作会自动使用。"
                 passwordStatusIsError = false
@@ -338,14 +354,20 @@ struct MonitoringPreferencesView: View {
     }
 
     private func forgetAdministratorPassword() {
-        do {
-            try portsManager.forgetAdministratorPassword()
-            administratorPassword = ""
-            passwordStatus = "已从钥匙串删除保存的密码。"
-            passwordStatusIsError = false
-        } catch {
-            passwordStatus = error.localizedDescription
-            passwordStatusIsError = true
+        isSavingPassword = true
+        Task {
+            defer { isSavingPassword = false }
+            do {
+                try await portsManager.withOperationLog("Forget saved administrator password") {
+                    try await portsManager.forgetAdministratorPassword()
+                }
+                administratorPassword = ""
+                passwordStatus = "已从钥匙串删除保存的密码。"
+                passwordStatusIsError = false
+            } catch {
+                passwordStatus = error.localizedDescription
+                passwordStatusIsError = true
+            }
         }
     }
 }

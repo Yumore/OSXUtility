@@ -5,7 +5,6 @@ import Foundation
 @MainActor
 final class OSXHostsManager: ObservableObject {
     @Published private(set) var statusMessage = "Ready"
-    @Published private(set) var latestLog = ""
     @Published private(set) var errorMessage: String?
     @Published private(set) var hostsPreview = ""
     @Published private(set) var mappingCount = 0
@@ -14,17 +13,16 @@ final class OSXHostsManager: ObservableObject {
     @Published private(set) var isRefreshingDNS = false
 
     static let sourceURL = URL(string: "https://hosts.gitcdn.top/hosts.txt")!
-    private static let blockStart = "# fetch-github-hosts begin"
-    private static let blockEnd = "# fetch-github-hosts end"
-    private static let maximumSourceSize = 1_000_000
+    nonisolated private static let blockStart = "# fetch-github-hosts begin"
+    nonisolated private static let blockEnd = "# fetch-github-hosts end"
+    nonisolated private static let maximumSourceSize = 1_000_000
 
     func updateHosts(using portsManager: PortsManager) async {
         guard !isUpdating, !isRefreshingDNS else { return }
         isUpdating = true
         errorMessage = nil
-        latestLog = ""
         statusMessage = "Downloading GitHub hosts…"
-        appendLog("Fetching \(Self.sourceURL.absoluteString)")
+        appendLog("Fetching \(Self.sourceURL.absoluteString)", using: portsManager)
         defer { isUpdating = false }
         var hostsWereWritten = false
 
@@ -32,15 +30,21 @@ final class OSXHostsManager: ObservableObject {
             let downloaded = try await downloadHosts()
             hostsPreview = downloaded.preview
             mappingCount = downloaded.mappingCount
-            appendLog("Validated \(downloaded.mappingCount) GitHub host mappings")
+            appendLog("Validated \(downloaded.mappingCount) GitHub host mappings", using: portsManager)
 
-            let currentHosts = try String(contentsOfFile: "/etc/hosts", encoding: .utf8)
-            let updatedHosts = try Self.replacingManagedBlock(in: currentHosts, with: downloaded.block)
-            let encodedHosts = Data(updatedHosts.utf8).base64EncodedString()
+            let currentHosts = try await Task.detached(priority: .utility) {
+                try String(contentsOfFile: "/etc/hosts", encoding: .utf8)
+            }.value
+            let updatedHosts = try await Task.detached(priority: .utility) {
+                try Self.replacingManagedBlock(in: currentHosts, with: downloaded.block)
+            }.value
+            let encodedHosts = await Task.detached(priority: .utility) {
+                Data(updatedHosts.utf8).base64EncodedString()
+            }.value
             let writeCommand = "/usr/bin/printf '%s' '\(encodedHosts)' | /usr/bin/base64 -D | /usr/bin/tee /etc/hosts >/dev/null"
 
             statusMessage = "Writing /etc/hosts…"
-            appendLog("Replacing only the managed GitHub hosts block")
+            appendLog("Replacing only the managed GitHub hosts block", using: portsManager)
             _ = try await portsManager.runPrivilegedCommand(writeCommand)
             hostsWereWritten = true
             UserDefaults.standard.set(
@@ -48,18 +52,18 @@ final class OSXHostsManager: ObservableObject {
                 forKey: OSXHostsBlockFingerprint.userDefaultsKey
             )
             lastUpdatedAt = Date()
-            appendLog("Updated /etc/hosts")
+            appendLog("Updated /etc/hosts", using: portsManager)
 
             statusMessage = "Refreshing DNS cache…"
             try await refreshDNSCache(using: portsManager)
             statusMessage = "GitHub hosts updated and DNS cache refreshed."
-            appendLog(statusMessage)
+            appendLog(statusMessage, using: portsManager)
         } catch {
             statusMessage = hostsWereWritten
                 ? "Hosts updated, but DNS refresh failed."
                 : "GitHub hosts update failed."
             errorMessage = error.localizedDescription
-            appendLog("Error: \(error.localizedDescription)")
+            appendLog("Error: \(error.localizedDescription)", using: portsManager)
         }
     }
 
@@ -67,19 +71,18 @@ final class OSXHostsManager: ObservableObject {
         guard !isUpdating, !isRefreshingDNS else { return }
         isRefreshingDNS = true
         errorMessage = nil
-        latestLog = ""
         statusMessage = "Refreshing DNS cache…"
-        appendLog("Flushing the macOS DNS cache")
+        appendLog("Flushing the macOS DNS cache", using: portsManager)
         defer { isRefreshingDNS = false }
 
         do {
             try await refreshDNSCache(using: portsManager)
             statusMessage = "DNS cache refreshed."
-            appendLog(statusMessage)
+            appendLog(statusMessage, using: portsManager)
         } catch {
             statusMessage = "DNS cache refresh failed."
             errorMessage = error.localizedDescription
-            appendLog("Error: \(error.localizedDescription)")
+            appendLog("Error: \(error.localizedDescription)", using: portsManager)
         }
     }
 
@@ -96,7 +99,9 @@ final class OSXHostsManager: ObservableObject {
             throw OSXHostsError.invalidEncoding
         }
 
-        return try Self.makeDownloadedHosts(from: contents)
+        return try await Task.detached(priority: .utility) {
+            try Self.makeDownloadedHosts(from: contents)
+        }.value
     }
 
     private func refreshDNSCache(using portsManager: PortsManager) async throws {
@@ -104,7 +109,7 @@ final class OSXHostsManager: ObservableObject {
         _ = try await portsManager.runPrivilegedCommand(command)
     }
 
-    private static func makeDownloadedHosts(from contents: String) throws -> DownloadedHosts {
+    nonisolated private static func makeDownloadedHosts(from contents: String) throws -> DownloadedHosts {
         let normalized = contents
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
@@ -128,12 +133,12 @@ final class OSXHostsManager: ObservableObject {
         return DownloadedHosts(block: managedBlock, preview: preview, mappingCount: entryLines.count)
     }
 
-    private static func isHostsEntry(_ line: String) -> Bool {
+    nonisolated private static func isHostsEntry(_ line: String) -> Bool {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         return !trimmed.isEmpty && !trimmed.hasPrefix("#")
     }
 
-    private static func isValidHostsEntry(_ line: String) -> Bool {
+    nonisolated private static func isValidHostsEntry(_ line: String) -> Bool {
         let entry = line.split(whereSeparator: { $0.isWhitespace })
         guard entry.count >= 2,
               isIPAddress(String(entry[0])) else { return false }
@@ -148,7 +153,7 @@ final class OSXHostsManager: ObservableObject {
         }
     }
 
-    private static func isIPv4Address(_ value: String) -> Bool {
+    nonisolated private static func isIPv4Address(_ value: String) -> Bool {
         let octets = value.split(separator: ".", omittingEmptySubsequences: false)
         guard octets.count == 4 else { return false }
         return octets.allSatisfy { octet in
@@ -160,13 +165,13 @@ final class OSXHostsManager: ObservableObject {
         }
     }
 
-    private static func isIPAddress(_ value: String) -> Bool {
+    nonisolated private static func isIPAddress(_ value: String) -> Bool {
         if isIPv4Address(value) { return true }
         var address = in6_addr()
         return value.withCString { inet_pton(AF_INET6, $0, &address) == 1 }
     }
 
-    private static func replacingManagedBlock(in hostsFile: String, with block: String) throws -> String {
+    nonisolated private static func replacingManagedBlock(in hostsFile: String, with block: String) throws -> String {
         let normalized = hostsFile
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
@@ -194,12 +199,12 @@ final class OSXHostsManager: ObservableObject {
         return lines.joined(separator: "\n") + (hasTrailingNewline || !lines.isEmpty ? "\n" : "")
     }
 
-    private func appendLog(_ message: String) {
-        latestLog = message
+    private func appendLog(_ message: String, using portsManager: PortsManager) {
+        portsManager.appendConsoleLog("[OSXHosts] \(message)")
     }
 }
 
-private struct DownloadedHosts {
+private struct DownloadedHosts: Sendable {
     let block: String
     let preview: String
     let mappingCount: Int
