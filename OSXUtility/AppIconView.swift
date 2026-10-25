@@ -56,8 +56,8 @@ struct AppIconView: View {
             }
             .offset(y: -size * 0.08)
             
-            // "MPU" Text
-            Text("MPU")
+            // "OSX" Text
+            Text("OSX")
                 .font(.system(size: size * 0.28, weight: .bold, design: .rounded))
                 .foregroundStyle(
                     LinearGradient(
@@ -155,9 +155,9 @@ struct AppIconSimpleView: View {
                 .frame(width: size * 0.8, height: size * 0.8)
                 .offset(y: -size * 0.05)
             
-            // MPU text with modern styling
+            // OSX text with modern styling
             VStack(spacing: size * 0.02) {
-                Text("MPU")
+                Text("OSX")
                     .font(.system(size: size * 0.32, weight: .heavy, design: .rounded))
                     .foregroundStyle(.white)
                     .shadow(color: Color.black.opacity(0.25), radius: size * 0.015, x: 0, y: size * 0.008)

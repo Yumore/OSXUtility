@@ -24,33 +24,80 @@ struct HomebrewCaskCatalog {
     private static let maximumCatalogSize = 100 * 1024 * 1024
 
     static func load(forceRefresh: Bool = false) async throws -> [HomebrewCaskRelease] {
-        if !forceRefresh, let cached = readCache() {
-            return cached
-        }
+        let cachedCatalog = await Task.detached(priority: .utility) {
+            readCachedCatalog()
+        }.value
+        if !forceRefresh, let fresh = cachedCatalog.fresh { return fresh }
 
-        var request = URLRequest(url: catalogURL)
-        request.timeoutInterval = 90
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let response = response as? HTTPURLResponse,
-              (200..<300).contains(response.statusCode),
-              data.count <= maximumCatalogSize else {
-            throw NSError(
-                domain: "OSXUtility.HomebrewCaskCatalog",
-                code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "Homebrew did not return a usable Cask catalog."]
-            )
-        }
+        do {
+            var request = URLRequest(url: catalogURL)
+            request.timeoutInterval = 90
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let response = response as? HTTPURLResponse,
+                  (200..<300).contains(response.statusCode),
+                  data.count <= maximumCatalogSize else {
+                throw NSError(
+                    domain: "OSXUtility.HomebrewCaskCatalog",
+                    code: 1,
+                    userInfo: [NSLocalizedDescriptionKey: "Homebrew did not return a usable Cask catalog."]
+                )
+            }
 
-        let releases = try parse(data)
-        writeCache(data)
-        return releases
+            let releases = try await Task.detached(priority: .utility) { try parse(data) }.value
+            await Task.detached(priority: .utility) { writeCache(data) }.value
+            return releases
+        } catch {
+            if let stale = cachedCatalog.stale { return stale }
+            throw error
+        }
+    }
+
+    static func search(query: String, in releases: [HomebrewCaskRelease], limit: Int = 40) async -> [HomebrewCaskRelease] {
+        await Task.detached(priority: .userInitiated) {
+            if let tokens = HomebrewCaskSearchIndex.shared.matchingTokens(
+                query: query,
+                releases: releases,
+                limit: limit
+            ) {
+                let releasesByToken = Dictionary(uniqueKeysWithValues: releases.map { ($0.token, $0) })
+                return tokens.compactMap { releasesByToken[$0] }
+            }
+            return fallbackSearch(query: query, in: releases, limit: limit)
+        }.value
+    }
+
+    static func preferredBrewCommand() async -> String? {
+        await Task.detached(priority: .utility) {
+            ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]
+                .first(where: { FileManager.default.isExecutableFile(atPath: $0) })
+        }.value
+    }
+
+    static func brewCommand(forInstalledCask token: String) async -> String? {
+        guard isValidToken(token) else { return nil }
+        return await Task.detached(priority: .utility) {
+            let installations: [(caskroom: String, brew: String)] = [
+                ("/opt/homebrew/Caskroom", "/opt/homebrew/bin/brew"),
+                ("/usr/local/Caskroom", "/usr/local/bin/brew"),
+                (AnnexHomebrewManager.caskroomDirectory.path, AnnexHomebrewManager.brewExecutable.path)
+            ]
+            for installation in installations {
+                let caskDirectory = URL(fileURLWithPath: installation.caskroom, isDirectory: true)
+                    .appendingPathComponent(token, isDirectory: true)
+                guard let values = try? caskDirectory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+                      values.isDirectory == true,
+                      values.isSymbolicLink != true else { continue }
+                return installation.brew
+            }
+            return nil
+        }.value
     }
 
     static func match(for application: InstalledApplication, in releases: [HomebrewCaskRelease]) -> HomebrewCaskRelease? {
         let matches = releases
             .map { ($0, $0.matchScore(for: application)) }
-            .filter { $0.1 > 0 }
+            .filter { $0.1 > 0 && !$0.0.appFilenames.isEmpty }
             .sorted { $0.1 > $1.1 }
         guard let first = matches.first,
               matches.dropFirst().first?.1 != first.1 else {
@@ -59,10 +106,32 @@ struct HomebrewCaskCatalog {
         return first.0
     }
 
-    static func isInstalled(_ token: String) -> Bool {
-        guard isValidToken(token) else { return false }
-        let roots = ["/opt/homebrew/Caskroom", "/usr/local/Caskroom"]
-        return roots.contains { FileManager.default.fileExists(atPath: URL(fileURLWithPath: $0).appendingPathComponent(token).path) }
+    static func installedTokens() async -> Set<String> {
+        await Task.detached(priority: .utility) {
+            let fileManager = FileManager.default
+            let roots = [
+                "/opt/homebrew/Caskroom",
+                "/usr/local/Caskroom",
+                AnnexHomebrewManager.caskroomDirectory.path
+            ]
+            var tokens = Set<String>()
+            for root in roots {
+                let rootURL = URL(fileURLWithPath: root, isDirectory: true)
+                guard let entries = try? fileManager.contentsOfDirectory(
+                    at: rootURL,
+                    includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+                    options: [.skipsHiddenFiles]
+                ) else { continue }
+                for entry in entries {
+                    guard isValidToken(entry.lastPathComponent),
+                          let values = try? entry.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+                          values.isDirectory == true,
+                          values.isSymbolicLink != true else { continue }
+                    tokens.insert(entry.lastPathComponent)
+                }
+            }
+            return tokens
+        }.value
     }
 
     static func isValidToken(_ token: String) -> Bool {
@@ -111,7 +180,6 @@ struct HomebrewCaskCatalog {
                 }
             }
 
-            guard !filenames.isEmpty else { return nil }
             let homepage = (object["homepage"] as? String).flatMap(URL.init(string:))
             return HomebrewCaskRelease(
                 token: token,
@@ -139,16 +207,49 @@ struct HomebrewCaskCatalog {
         })
     }
 
-    private static func readCache() -> [HomebrewCaskRelease]? {
+    private static func fallbackSearch(query: String, in releases: [HomebrewCaskRelease], limit: Int) -> [HomebrewCaskRelease] {
+        let normalizedQuery = query.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+        let queryTerms = normalizedQuery.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+        guard !queryTerms.isEmpty else { return [] }
+
+        return releases.compactMap { release -> (HomebrewCaskRelease, Int)? in
+            let token = release.token.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+            let name = release.name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+            let searchableText = ([release.token, release.name, release.description]
+                + Array(release.appFilenames)
+                + Array(release.bundleIdentifiers))
+                .joined(separator: " ")
+                .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+            guard queryTerms.allSatisfy({ searchableText.localizedStandardContains($0) }) else { return nil }
+
+            let score: Int
+            if token == normalizedQuery { score = 1_000 }
+            else if token.hasPrefix(normalizedQuery) { score = 800 }
+            else if name.hasPrefix(normalizedQuery) { score = 700 }
+            else if token.localizedStandardContains(normalizedQuery) { score = 600 }
+            else if name.localizedStandardContains(normalizedQuery) { score = 500 }
+            else { score = 100 }
+            return (release, score)
+        }
+        .sorted {
+            if $0.1 != $1.1 { return $0.1 > $1.1 }
+            return $0.0.name.localizedStandardCompare($1.0.name) == .orderedAscending
+        }
+        .prefix(max(1, limit))
+        .map(\.0)
+    }
+
+    private static func readCachedCatalog() -> (fresh: [HomebrewCaskRelease]?, stale: [HomebrewCaskRelease]?) {
         guard let cacheURL = cacheFileURL,
               let attributes = try? FileManager.default.attributesOfItem(atPath: cacheURL.path),
               let modified = attributes[.modificationDate] as? Date,
-              Date().timeIntervalSince(modified) < cacheLifetime,
               let data = try? Data(contentsOf: cacheURL),
-              data.count <= maximumCatalogSize else {
-            return nil
+              data.count <= maximumCatalogSize,
+              let releases = try? parse(data) else {
+            return (nil, nil)
         }
-        return try? parse(data)
+        let fresh = Date().timeIntervalSince(modified) < cacheLifetime ? releases : nil
+        return (fresh, releases)
     }
 
     private static func writeCache(_ data: Data) {

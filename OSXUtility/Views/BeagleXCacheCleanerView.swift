@@ -462,6 +462,9 @@ struct BeagleXCacheCleanerView: View {
                 }
             ) else { return }
             selectedPaths.subtract(result.movedPaths)
+            for path in result.movedPaths {
+                portsManager.appendConsoleLog("[OSXClear] Moved to Trash: \(path)")
+            }
             if selectedFileType != "All Types", !fileTypes.contains(selectedFileType) {
                 selectedFileType = "All Types"
             }

@@ -147,10 +147,10 @@ enum NavigationItem: String, CaseIterable, Identifiable {
     case applications = "Applications"
     case osxClam = "OSXClam"
     case osxClear = "OSXClear"
+    case osxSnap = "OSXSnap"
     case osxHosts = "OSXHosts"
     case osxStats = "OSXStats"
     case smartAutomation = "Automation"
-    case largeFiles = "Large Files"
     case launchItems = "Launch Items"
     
     var id: String { rawValue }
@@ -158,10 +158,10 @@ enum NavigationItem: String, CaseIterable, Identifiable {
     static let utilityItems: [NavigationItem] = [
         .osxClam,
         .osxClear,
+        .osxSnap,
         .osxHosts,
         .osxStats,
         .smartAutomation,
-        .largeFiles,
         .launchItems
     ]
     
@@ -170,10 +170,10 @@ enum NavigationItem: String, CaseIterable, Identifiable {
         case .applications: return "app.badge"
         case .osxClam: return "shield.lefthalf.filled"
         case .osxClear: return "sparkles"
+        case .osxSnap: return "pin"
         case .osxHosts: return "network"
         case .osxStats: return "chart.xyaxis.line"
         case .smartAutomation: return "waveform.path.ecg"
-        case .largeFiles: return "externaldrive"
         case .launchItems: return "power"
         }
     }

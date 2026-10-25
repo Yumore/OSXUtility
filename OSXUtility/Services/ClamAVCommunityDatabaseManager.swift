@@ -166,7 +166,7 @@ struct ClamAVCommunityDatabaseManager: Sendable {
         }
 
         if fileName.hasSuffix(".ldb") {
-            guard signatureLines.allSatisfy({ $0.contains(";Engine:") }) else {
+            guard signatureLines.allSatisfy(isLogicalSignature) else {
                 throw ClamAVCommunityDatabaseError.malformedDatabase(fileName)
             }
         } else if fileName.hasSuffix(".hdb") {
@@ -174,6 +174,19 @@ struct ClamAVCommunityDatabaseManager: Sendable {
                 throw ClamAVCommunityDatabaseError.malformedDatabase(fileName)
             }
         }
+    }
+
+    private static func isLogicalSignature(_ line: String) -> Bool {
+        let fields = line.split(separator: ";", omittingEmptySubsequences: false)
+        guard fields.count >= 4,
+              !String(fields[0]).trimmingCharacters(in: .whitespaces).isEmpty,
+              !String(fields[2]).trimmingCharacters(in: .whitespaces).isEmpty,
+              fields.dropFirst(3).contains(where: {
+                  !String($0).trimmingCharacters(in: .whitespaces).isEmpty
+              }) else {
+            return false
+        }
+        return true
     }
 
     private static func isHashSignature(_ line: String) -> Bool {

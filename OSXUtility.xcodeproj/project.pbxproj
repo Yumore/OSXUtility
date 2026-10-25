@@ -32,7 +32,13 @@
 		F8C100000000000000000004 /* SparkleAppcastParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C200000000000000000004 /* SparkleAppcastParser.swift */; };
 		F8C100000000000000000005 /* ApplicationUpdateInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C200000000000000000005 /* ApplicationUpdateInstaller.swift */; };
 		F8C100000000000000000006 /* ApplicationUpdateDownloadSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C200000000000000000006 /* ApplicationUpdateDownloadSession.swift */; };
+		F8C100000000000000000007 /* OperationLogFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C200000000000000000007 /* OperationLogFile.swift */; };
+		F8C100000000000000000008 /* HomebrewCaskSearchIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C200000000000000000008 /* HomebrewCaskSearchIndex.swift */; };
+		F8C100000000000000000009 /* HomebrewCommandRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C200000000000000000009 /* HomebrewCommandRunner.swift */; };
+		F8C10000000000000000000A /* AnnexHomebrewManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C20000000000000000000A /* AnnexHomebrewManager.swift */; };
+		F8C10000000000000000000B /* ApplicationPackageInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C20000000000000000000B /* ApplicationPackageInstaller.swift */; };
 		A7C100000000000000000001 /* ApplicationsSourceSearchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7C200000000000000000001 /* ApplicationsSourceSearchService.swift */; };
+		D1A100000000000000000001 /* MasCommandService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A200000000000000000001 /* MasCommandService.swift */; };
 		E19A51B2CC3142EDB5A20102 /* ThemedSearchField.swift in Sources */ = {isa = PBXBuildFile; fileRef = E19A51B2CC3142EDB5A20101 /* ThemedSearchField.swift */; };
 		E19A51B2CC3142EDB5A20104 /* UpdateBadgeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E19A51B2CC3142EDB5A20103 /* UpdateBadgeView.swift */; };
 		E19A51B2CC3142EDB5A20106 /* EmptySelectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E19A51B2CC3142EDB5A20105 /* EmptySelectionView.swift */; };
@@ -97,6 +103,11 @@
 		A8B200000000000000000005 /* BeagleXHostsIntegrityScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8B100000000000000000006 /* BeagleXHostsIntegrityScanner.swift */; };
 		A8B200000000000000000006 /* OSXHostsBlockFingerprint.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8B100000000000000000007 /* OSXHostsBlockFingerprint.swift */; };
 		B9B200000000000000000001 /* ClamAVCommunityDatabaseManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9B100000000000000000001 /* ClamAVCommunityDatabaseManager.swift */; };
+		C0D5A1000000000000000001 /* OSXSnapAnnotation.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D5A0000000000000000001 /* OSXSnapAnnotation.swift */; };
+		C0D5A1000000000000000002 /* OSXSnapCaptureService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D5A0000000000000000002 /* OSXSnapCaptureService.swift */; };
+		C0D5A1000000000000000003 /* OSXSnapImageProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D5A0000000000000000003 /* OSXSnapImageProcessor.swift */; };
+		C0D5A1000000000000000004 /* OSXSnapPinWindowManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D5A0000000000000000004 /* OSXSnapPinWindowManager.swift */; };
+		C0D5A1000000000000000005 /* OSXSnapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D5A0000000000000000005 /* OSXSnapView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -127,7 +138,13 @@
 		F8C200000000000000000004 /* SparkleAppcastParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SparkleAppcastParser.swift; sourceTree = "<group>"; };
 		F8C200000000000000000005 /* ApplicationUpdateInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationUpdateInstaller.swift; sourceTree = "<group>"; };
 		F8C200000000000000000006 /* ApplicationUpdateDownloadSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationUpdateDownloadSession.swift; sourceTree = "<group>"; };
+		F8C200000000000000000007 /* OperationLogFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OperationLogFile.swift; sourceTree = "<group>"; };
+		F8C200000000000000000008 /* HomebrewCaskSearchIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomebrewCaskSearchIndex.swift; sourceTree = "<group>"; };
+		F8C200000000000000000009 /* HomebrewCommandRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomebrewCommandRunner.swift; sourceTree = "<group>"; };
+		F8C20000000000000000000A /* AnnexHomebrewManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnexHomebrewManager.swift; sourceTree = "<group>"; };
+		F8C20000000000000000000B /* ApplicationPackageInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationPackageInstaller.swift; sourceTree = "<group>"; };
 		A7C200000000000000000001 /* ApplicationsSourceSearchService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationsSourceSearchService.swift; sourceTree = "<group>"; };
+		D1A200000000000000000001 /* MasCommandService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MasCommandService.swift; sourceTree = "<group>"; };
 		E19A51B2CC3142EDB5A20101 /* ThemedSearchField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemedSearchField.swift; sourceTree = "<group>"; };
 		E19A51B2CC3142EDB5A20103 /* UpdateBadgeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateBadgeView.swift; sourceTree = "<group>"; };
 		E19A51B2CC3142EDB5A20105 /* EmptySelectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmptySelectionView.swift; sourceTree = "<group>"; };
@@ -192,6 +209,11 @@
 		A8B100000000000000000006 /* BeagleXHostsIntegrityScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXHostsIntegrityScanner.swift; sourceTree = "<group>"; };
 		A8B100000000000000000007 /* OSXHostsBlockFingerprint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXHostsBlockFingerprint.swift; sourceTree = "<group>"; };
 		B9B100000000000000000001 /* ClamAVCommunityDatabaseManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClamAVCommunityDatabaseManager.swift; sourceTree = "<group>"; };
+		C0D5A0000000000000000001 /* OSXSnapAnnotation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXSnapAnnotation.swift; sourceTree = "<group>"; };
+		C0D5A0000000000000000002 /* OSXSnapCaptureService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXSnapCaptureService.swift; sourceTree = "<group>"; };
+		C0D5A0000000000000000003 /* OSXSnapImageProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXSnapImageProcessor.swift; sourceTree = "<group>"; };
+		C0D5A0000000000000000004 /* OSXSnapPinWindowManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXSnapPinWindowManager.swift; sourceTree = "<group>"; };
+		C0D5A0000000000000000005 /* OSXSnapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXSnapView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -250,6 +272,7 @@
 				7619DC7ED7EFE3E3C75C6513 /* BeagleXMemoryPoint.swift */,
 				AAC5C79A20AFA67777CDD4C9 /* BeagleXActionEvent.swift */,
 				156AD5B6411447076B10C7A9 /* BeagleXProcessHistoryPoint.swift */,
+				C0D5A0000000000000000001 /* OSXSnapAnnotation.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -274,6 +297,7 @@
 				F6A200000000000000000009 /* ClamAVView.swift */,
 				F6D200000000000000000001 /* OSXClamView.swift */,
 				B80EBD4A079C45B1A728F104 /* OSXClearView.swift */,
+				C0D5A0000000000000000005 /* OSXSnapView.swift */,
 				B445F526536740B5BB27FA8D /* OSXHostsView.swift */,
 				F6C200000000000000000004 /* OSXStatsView.swift */,
 				349675697BE7BC14E2AFFC6D /* BeagleXAutomationView.swift */,
@@ -292,11 +316,17 @@
 			isa = PBXGroup;
 			children = (
 				8A1B2C3D4E5F6A7B8C9D0E51 /* PortsManager.swift */,
+				F8C200000000000000000007 /* OperationLogFile.swift */,
 				8A1B2C3D4E5F6A7B8C9D0E53 /* SearchState.swift */,
 				D87B40A0CB2041DCA4F83003 /* ApplicationCatalog.swift */,
 				F8C200000000000000000002 /* ApplicationUpdateChecker.swift */,
 				F8C200000000000000000003 /* HomebrewCaskCatalog.swift */,
+				F8C200000000000000000008 /* HomebrewCaskSearchIndex.swift */,
+				F8C200000000000000000009 /* HomebrewCommandRunner.swift */,
+				F8C20000000000000000000A /* AnnexHomebrewManager.swift */,
+				F8C20000000000000000000B /* ApplicationPackageInstaller.swift */,
 				A7C200000000000000000001 /* ApplicationsSourceSearchService.swift */,
+				D1A200000000000000000001 /* MasCommandService.swift */,
 				F8C200000000000000000004 /* SparkleAppcastParser.swift */,
 				F8C200000000000000000005 /* ApplicationUpdateInstaller.swift */,
 				F8C200000000000000000006 /* ApplicationUpdateDownloadSession.swift */,
@@ -331,6 +361,9 @@
 				A8B100000000000000000007 /* OSXHostsBlockFingerprint.swift */,
 				B9B100000000000000000001 /* ClamAVCommunityDatabaseManager.swift */,
 				F7D200000000000000000001 /* BeagleXDesktopOverlayManager.swift */,
+				C0D5A0000000000000000002 /* OSXSnapCaptureService.swift */,
+				C0D5A0000000000000000003 /* OSXSnapImageProcessor.swift */,
+				C0D5A0000000000000000004 /* OSXSnapPinWindowManager.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -428,13 +461,19 @@
 				D87B40A0CB2041DCA4F83002 /* InstalledApplication.swift in Sources */,
 				F8C100000000000000000001 /* ApplicationUpdate.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E50 /* PortsManager.swift in Sources */,
+				F8C100000000000000000007 /* OperationLogFile.swift in Sources */,
 				D87B40A0CB2041DCA4F83004 /* ApplicationCatalog.swift in Sources */,
 				F8C100000000000000000002 /* ApplicationUpdateChecker.swift in Sources */,
 				F8C100000000000000000003 /* HomebrewCaskCatalog.swift in Sources */,
+				F8C100000000000000000008 /* HomebrewCaskSearchIndex.swift in Sources */,
+				F8C100000000000000000009 /* HomebrewCommandRunner.swift in Sources */,
+				F8C10000000000000000000A /* AnnexHomebrewManager.swift in Sources */,
+				F8C10000000000000000000B /* ApplicationPackageInstaller.swift in Sources */,
 				F8C100000000000000000004 /* SparkleAppcastParser.swift in Sources */,
 				F8C100000000000000000005 /* ApplicationUpdateInstaller.swift in Sources */,
 				F8C100000000000000000006 /* ApplicationUpdateDownloadSession.swift in Sources */,
 				A7C100000000000000000001 /* ApplicationsSourceSearchService.swift in Sources */,
+				D1A100000000000000000001 /* MasCommandService.swift in Sources */,
 				D87B40A0CB2041DCA4F83008 /* PrivilegedPortCommandBuilder.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E52 /* SearchState.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E54 /* AboutView.swift in Sources */,
@@ -509,6 +548,11 @@
 				AFCC3865230506697D230BAE /* BeagleXProcessHistoryPoint.swift in Sources */,
 				F7D100000000000000000001 /* BeagleXDesktopOverlayManager.swift in Sources */,
 				F7D100000000000000000002 /* BeagleXDesktopOverlayView.swift in Sources */,
+				C0D5A1000000000000000001 /* OSXSnapAnnotation.swift in Sources */,
+				C0D5A1000000000000000002 /* OSXSnapCaptureService.swift in Sources */,
+				C0D5A1000000000000000003 /* OSXSnapImageProcessor.swift in Sources */,
+				C0D5A1000000000000000004 /* OSXSnapPinWindowManager.swift in Sources */,
+				C0D5A1000000000000000005 /* OSXSnapView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

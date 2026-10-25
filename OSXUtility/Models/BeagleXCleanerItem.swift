@@ -12,6 +12,7 @@ struct BeagleXCleanerItem: Identifiable, Hashable, Sendable {
     let folderPath: String
     let fileType: String
     let sizeBytes: Int64
+    let modifiedDate: Date
     let engines: Set<ScanEngine>
     let caution: String?
 }

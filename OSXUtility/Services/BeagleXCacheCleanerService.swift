@@ -24,6 +24,12 @@ struct BeagleXCacheCleanerService {
 
     private var definitions: [(id: String, name: String, path: String, caution: String?)] {
         [
+            ("all-user-caches", "All User Application Caches", "~/Library/Caches/*", "Quit the related app before removing cache files; apps may be using them."),
+            ("user-logs", "Application Logs", "~/Library/Logs/*", "Logs can help troubleshoot app problems."),
+            ("xcode-simulator-cache", "Xcode Simulator Caches", "~/Library/Developer/CoreSimulator/Caches/*", "Quit Xcode and Simulator before removing these files."),
+            ("homebrew-downloads", "Homebrew Downloads", "~/Library/Caches/Homebrew/downloads/*", nil),
+            ("mail-downloads-container", "Mail Downloads", "~/Library/Containers/com.apple.mail/Data/Library/Mail Downloads/*", "Downloaded attachments may be the only local copy."),
+            ("mail-downloads", "Mail Downloads", "~/Library/Mail Downloads/*", "Downloaded attachments may be the only local copy."),
             ("xcode-derived", "Xcode DerivedData", "~/Library/Developer/Xcode/DerivedData/*", nil),
             ("xcode-archives", "Xcode Archives", "~/Library/Developer/Xcode/Archives/*", "Archives can contain release builds and dSYMs."),
             ("swiftpm", "Swift Package Manager", "~/Library/Caches/org.swift.swiftpm/*", nil),
@@ -96,8 +102,9 @@ struct BeagleXCacheCleanerService {
 
             for rootPath in traversalRoots {
                 let rootURL = URL(fileURLWithPath: rootPath)
-                guard let values = try? rootURL.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]),
-                      values.isSymbolicLink != true else {
+                guard let values = try? rootURL.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .isPackageKey]),
+                      values.isSymbolicLink != true,
+                      values.isPackage != true else {
                     continue
                 }
 
@@ -109,16 +116,16 @@ struct BeagleXCacheCleanerService {
                 guard values.isDirectory == true,
                       let enumerator = FileManager.default.enumerator(
                         at: rootURL,
-                        includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey],
+                        includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isPackageKey, .fileSizeKey],
                         options: []
                       ) else {
                     continue
                 }
 
                 while let fileURL = enumerator.nextObject() as? URL {
-                    if let values = try? fileURL.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
-                       values.isSymbolicLink == true {
-                        if values.isDirectory == true {
+                    if let values = try? fileURL.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]),
+                       values.isSymbolicLink == true || values.isPackage == true {
+                        if values.isDirectory == true || values.isPackage == true {
                             enumerator.skipDescendants()
                         }
                         continue
@@ -137,14 +144,16 @@ struct BeagleXCacheCleanerService {
     }
 
     func moveToTrash(_ paths: [String], among scannedItems: [BeagleXCleanerItem]) async -> CleanupResult {
-        let allowedPaths = Set(scannedItems.map(\.path))
+        let scannedItemsByPath = Dictionary(uniqueKeysWithValues: scannedItems.map { ($0.path, $0) })
         let homePath = homePath
         return await Task.detached(priority: .userInitiated) {
             var movedPaths: [String] = []
             var failures: [String] = []
 
             for path in Set(paths).sorted() {
-                guard allowedPaths.contains(path), Self.isSafeFile(path, homePath: homePath) else {
+                guard let scannedItem = scannedItemsByPath[path],
+                      Self.isUnchangedRegularFile(scannedItem),
+                      Self.isSafeFile(path, homePath: homePath) else {
                     failures.append("\(path): no longer matches a scanned file")
                     continue
                 }
@@ -188,9 +197,10 @@ struct BeagleXCacheCleanerService {
         let path = url.standardizedFileURL.path
         guard itemsByPath[path] == nil,
               isSafeFile(path, homePath: homePath),
-              let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey]),
               values.isRegularFile == true,
-              values.isSymbolicLink != true else {
+              values.isSymbolicLink != true,
+              values.isPackage != true else {
             return
         }
 
@@ -217,9 +227,22 @@ struct BeagleXCacheCleanerService {
             folderPath: url.deletingLastPathComponent().path,
             fileType: fileExtension.isEmpty ? "No Extension" : ".\(fileExtension)",
             sizeBytes: Int64(values.fileSize ?? 0),
+            modifiedDate: values.contentModificationDate ?? .distantPast,
             engines: engines,
             caution: caution
         )
+    }
+
+    private static func isUnchangedRegularFile(_ item: BeagleXCleanerItem) -> Bool {
+        let url = URL(fileURLWithPath: item.path)
+        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey]) else {
+            return false
+        }
+        return values.isRegularFile == true
+            && values.isSymbolicLink != true
+            && values.isPackage != true
+            && Int64(values.fileSize ?? -1) == item.sizeBytes
+            && values.contentModificationDate == item.modifiedDate
     }
 
     private static func minimalRoots(_ paths: [String]) -> [String] {
@@ -267,10 +290,10 @@ struct BeagleXCacheCleanerService {
         let resolvedPath = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
         guard isPath(resolvedPath, inside: resolvedHomePath),
               !isTrashPath(resolvedPath, homePath: resolvedHomePath) else { return false }
-        guard let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else {
+        guard let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isPackageKey]) else {
             return false
         }
-        return values.isRegularFile == true && values.isSymbolicLink != true
+        return values.isRegularFile == true && values.isSymbolicLink != true && values.isPackage != true
     }
 
     private static func isTrashPath(_ path: String, homePath: String) -> Bool {

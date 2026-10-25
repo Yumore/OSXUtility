@@ -11,11 +11,15 @@ class PortsManager: ObservableObject {
     @Published var installedPorts: [Port] = []
     @Published var outdatedPorts: [Port] = []
     @Published var installedApplications: [InstalledApplication] = []
+    @Published private(set) var installedHomebrewCaskTokens: Set<String> = []
+    @Published private(set) var isInitializing = true
     @Published var isRefreshingApplications = false
     @Published private(set) var applicationUpdateResults: [String: [ApplicationUpdateResult]] = [:]
     @Published private(set) var isCheckingApplicationUpdates = false
     @Published private(set) var isAutomaticallyUpdatingApplications = false
     @Published private(set) var applicationUpdateProgress: [String: Int] = [:]
+    @Published private(set) var repositoryApplicationInstallProgress: [String: Int] = [:]
+    @Published private(set) var repositoryApplicationsInstalling: Set<String> = []
     @Published private(set) var applicationUpdatesCheckedAt: Date?
     @Published var state: PortOperationState = .idle
     @Published var consoleOutput: String = ""
@@ -33,9 +37,11 @@ class PortsManager: ObservableObject {
     @Published var lastError: String?
     
     private let portCommand = "/opt/local/bin/port"
+    private let persistenceQueue = DispatchQueue(label: "com.yumore.OSXUtility.preferences", qos: .utility)
     private let applicationCatalog = ApplicationCatalog()
     private let applicationUpdateChecker = ApplicationUpdateChecker()
     private let applicationUpdateInstaller = ApplicationUpdateInstaller()
+    private let applicationPackageInstaller = ApplicationPackageInstaller()
     private var privilegedCommands: PrivilegedPortCommandBuilder {
         PrivilegedPortCommandBuilder(portCommand: portCommand)
     }
@@ -47,6 +53,7 @@ class PortsManager: ObservableObject {
     private static let cacheCleanupFailedMarker = "MACPORTS_UTILITY_CACHE_CLEANUP_FAILED"
     static let missingMacPortsInstallMessage = "MacPorts is required to install MacPorts ports, but it is not installed."
     static let missingHomebrewInstallMessage = "Homebrew is required to update this Cask, but it is not installed."
+    static let missingMasInstallMessage = "mas is required for App Store installs, updates, and uninstalls. Install it with Homebrew (brew install mas) or MacPorts (sudo port install mas)."
     nonisolated private static let administratorPasswordService = Bundle.main.bundleIdentifier ?? "OSXUtility"
     
     // Cached regex for parsing
@@ -67,7 +74,9 @@ class PortsManager: ObservableObject {
     private var searchCache: [String: CacheEntry<[Port]>] = [:]
     private var categoryCache: [String: CacheEntry<[Port]>] = [:]
     private var portInfoCache: [String: CacheEntry<String>] = [:]
-    private var consoleLogBuffer = ""
+    private var consoleLogBuffer: [String] = []
+    private var consoleLogBufferHeadIndex = 0
+    private var consoleLogBufferCharacterCount = 0
     private var consoleFlushTask: Task<Void, Never>?
     private var automaticApplicationUpdateTask: Task<Void, Never>?
     private var loggedOperations: [(id: UUID, name: String)] = []
@@ -99,30 +108,37 @@ class PortsManager: ObservableObject {
     }
     
     init() {
-        // This single local path check keeps the initial MacPorts UI state accurate.
-        isMacPortsInstalled = FileManager.default.fileExists(atPath: portCommand)
-
-        // Restore persisted install queue
-        if let names = UserDefaults.standard.stringArray(forKey: Self.installQueueKey) {
-            installQueue = names.map { Port(name: $0) }
-        }
-        
+        isMacPortsInstalled = false
+        let portExecutable = portCommand
+        let installQueueKey = Self.installQueueKey
         Task { [weak self] in
             guard let self else { return }
-            let hasSavedPassword = await Task.detached(priority: .utility) {
-                (try? Self.loadAdministratorPassword()) != nil
+            let startupState = await Task.detached(priority: .utility) {
+                (
+                    FileManager.default.isExecutableFile(atPath: portExecutable),
+                    UserDefaults.standard.stringArray(forKey: installQueueKey),
+                    (try? Self.loadAdministratorPassword()) != nil
+                )
             }.value
-            self.hasSavedAdministratorPassword = hasSavedPassword
+            self.isMacPortsInstalled = startupState.0
+            if let names = startupState.1 {
+                self.installQueue = names.map { Port(name: $0) }
+            }
+            self.hasSavedAdministratorPassword = startupState.2
             if self.isMacPortsInstalled {
                 await self.fetchMacPortsVersion()
                 await self.refreshInstalledPorts()
             }
+            self.isInitializing = false
         }
     }
     
     private func persistInstallQueue() {
         let names = installQueue.map { $0.name }
-        UserDefaults.standard.set(names, forKey: Self.installQueueKey)
+        let key = Self.installQueueKey
+        persistenceQueue.async {
+            UserDefaults.standard.set(names, forKey: key)
+        }
     }
 
     func rememberAdministratorPassword(_ password: String) async throws {
@@ -466,7 +482,11 @@ class PortsManager: ObservableObject {
             for message in await applicationUpdateInstaller.recoverInterruptedInstalls(in: applicationRoots) {
                 appendToConsole(message)
             }
-            installedApplications = try await applicationCatalog.scan()
+            async let scannedApplications = applicationCatalog.scan()
+            async let homebrewCasks = HomebrewCaskCatalog.installedTokens()
+            let (applications, caskTokens) = try await (scannedApplications, homebrewCasks)
+            installedHomebrewCaskTokens = caskTokens
+            installedApplications = applications
             let applicationPaths = Set(installedApplications.map(\.path))
             applicationUpdateResults = applicationUpdateResults.filter { applicationPaths.contains($0.key) }
             appendToConsole("Found \(installedApplications.count) applications in /Applications and ~/Applications")
@@ -478,10 +498,16 @@ class PortsManager: ObservableObject {
         }
     }
 
+    func isHomebrewCaskInstalled(_ token: String) -> Bool {
+        installedHomebrewCaskTokens.contains(token)
+    }
+
     func checkSoftwareUpdates() async {
         guard !isCheckingApplicationUpdates,
+              !isInitializing,
               !isRefreshingApplications,
               !isAutomaticallyUpdatingApplications,
+              repositoryApplicationsInstalling.isEmpty,
               !state.isLoading else { return }
         isCheckingApplicationUpdates = true
         defer { isCheckingApplicationUpdates = false }
@@ -537,7 +563,7 @@ class PortsManager: ObservableObject {
         case .sparkle:
             return update.downloadURL != nil && update.archiveSignature != nil
         case .homebrew:
-            return update.caskToken.map(HomebrewCaskCatalog.isInstalled) ?? false
+            return update.caskToken.map(installedHomebrewCaskTokens.contains) ?? false
         case .macPorts:
             return hasSavedAdministratorPassword
                 && application.portName != nil
@@ -629,7 +655,52 @@ class PortsManager: ObservableObject {
         _ application: InstalledApplication,
         update: ApplicationUpdateResult
     ) async {
+        _ = await installSparkleUpdate(application, update: update, automatically: true)
+    }
+
+    func updateSparkleApplication(
+        _ application: InstalledApplication,
+        update: ApplicationUpdateResult
+    ) async {
+        guard update.source == .sparkle else { return }
+        guard !state.isLoading,
+              !isCheckingApplicationUpdates,
+              !isAutomaticallyUpdatingApplications,
+              repositoryApplicationsInstalling.isEmpty else {
+            let message = "Another update or package operation is already in progress."
+            lastError = message
+            appendToConsole("[操作] 更新 \(application.name) 跳过：\(message)")
+            return
+        }
+
+        lastError = nil
+        let didInstall = await installSparkleUpdate(application, update: update, automatically: false)
+        if didInstall {
+            await checkSoftwareUpdates()
+        }
+    }
+
+    private func installSparkleUpdate(
+        _ application: InstalledApplication,
+        update: ApplicationUpdateResult,
+        automatically: Bool
+    ) async -> Bool {
         let path = application.path
+        let applicationName = application.name
+        guard update.downloadURL != nil, update.archiveSignature != nil else {
+            let message = "Sparkle 更新没有可验证签名的 HTTPS 安装包，无法直接安装。"
+            if !automatically { lastError = message }
+            appendToConsole("[操作] 更新 \(application.name) 跳过：\(message)")
+            return false
+        }
+        if let bundleIdentifier = application.bundleIdentifier,
+           !NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).isEmpty {
+            let message = "应用当前正在运行，无法安全替换。"
+            if !automatically { lastError = message }
+            appendToConsole("[操作] 更新 \(application.name) 跳过：\(message)")
+            return false
+        }
+
         applicationUpdateProgress[path] = 0
         state = .updating(portName: application.name)
         defer {
@@ -638,7 +709,7 @@ class PortsManager: ObservableObject {
         }
 
         do {
-            try await withOperationLog("后台更新应用 \(application.name)", operation: {
+            try await withOperationLog("\(automatically ? "后台自动更新" : "更新")应用 \(application.name)", operation: {
                 try await applicationUpdateInstaller.downloadAndInstall(
                     application: application,
                     update: update,
@@ -646,6 +717,7 @@ class PortsManager: ObservableObject {
                         Task { @MainActor [weak self] in
                             guard let self, self.applicationUpdateProgress[path] != nil else { return }
                             self.applicationUpdateProgress[path] = percentage
+                            self.appendToConsole("[下载进度] \(applicationName)：\(percentage)%")
                         }
                     },
                     log: { [weak self] message in
@@ -653,8 +725,11 @@ class PortsManager: ObservableObject {
                     }
                 )
             })
+            return true
         } catch {
-            Self.logger.error("Background update failed for \(application.name): \(error.localizedDescription)")
+            if !automatically { lastError = error.localizedDescription }
+            Self.logger.error("Application update failed for \(application.name): \(error.localizedDescription)")
+            return false
         }
     }
 
@@ -690,7 +765,7 @@ class PortsManager: ObservableObject {
                 return application.portName != nil
             case .homebrew:
                 guard let token = result.caskToken else { return false }
-                return HomebrewCaskCatalog.isInstalled(token)
+                return installedHomebrewCaskTokens.contains(token)
             case .sparkle:
                 return result.updateURL != nil
             case .appStore:
@@ -726,41 +801,47 @@ class PortsManager: ObservableObject {
             }
             return false
         }
-        guard HomebrewCaskCatalog.isValidToken(token), HomebrewCaskCatalog.isInstalled(token) else {
+        if !installedHomebrewCaskTokens.contains(token) {
+            installedHomebrewCaskTokens = await HomebrewCaskCatalog.installedTokens()
+        }
+        guard HomebrewCaskCatalog.isValidToken(token), installedHomebrewCaskTokens.contains(token) else {
             let message = "Could not verify an installed Homebrew Cask for this application."
             if automatically { appendToConsole("Homebrew 自动更新跳过 \(token)：\(message)") }
             else { lastError = message }
             return false
         }
-        guard let brewCommand = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]
-            .first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+        guard let brewCommand = await homebrewCommand(forInstalledCask: token) else {
             if automatically { appendToConsole("Homebrew 自动更新跳过 \(token)：\(Self.missingHomebrewInstallMessage)") }
             else { lastError = Self.missingHomebrewInstallMessage }
             return false
         }
 
         state = .updating(portName: "Homebrew Cask \(token)")
+        let operationName = "更新 Homebrew Cask \(token)"
+        let startedAt = Date()
+        appendToConsole("[操作] 开始：\(operationName)")
         appendToConsole("\(automatically ? "后台自动更新" : "Updating") Homebrew Cask \(token)...")
-        let (output, error, exitCode) = await runExternalCommand(
+        let result = await runHomebrewCommand(
             executable: brewCommand,
-            arguments: ["upgrade", "--cask", "--greedy", token]
+            arguments: ["upgrade", "--cask", "--greedy", token],
+            operationLabel: token
         )
-        guard exitCode == 0 else {
-            let message = error.isEmpty ? output : error
+        guard result.exitCode == 0 else {
+            let message = homebrewFailureMessage(result)
             state = automatically ? .idle : .error(message: message)
             if !automatically { lastError = "Failed to update Homebrew Cask \(token): \(message)" }
-            appendToConsole("Homebrew update failed for \(token): \(message)")
+            appendToConsole("[操作] 失败：\(operationName)（耗时 \(operationDuration(since: startedAt))）：\(message)")
             Self.logger.error("Homebrew Cask update failed for \(token): \(message)")
             return false
         }
 
-        appendToConsole(output)
         appendToConsole("Homebrew Cask \(token) updated")
         var cleanupSucceeded = true
         if automatically {
             cleanupSucceeded = await removeHomebrewCaskDownload(token, using: brewCommand)
         }
         state = .idle
+        appendToConsole("[操作] 完成：\(operationName)（耗时 \(operationDuration(since: startedAt))）")
         if automatically {
             await refreshApplications()
         } else {
@@ -770,55 +851,221 @@ class PortsManager: ObservableObject {
     }
 
     private func removeHomebrewCaskDownload(_ token: String, using brewCommand: String) async -> Bool {
-        let (cacheOutput, cacheError, cacheStatus) = await runExternalCommand(
+        let cacheResult = await runHomebrewCommand(
             executable: brewCommand,
-            arguments: ["--cache"]
+            arguments: ["--cache"],
+            operationLabel: "Homebrew 缓存目录"
         )
-        let (downloadOutput, downloadError, downloadStatus) = await runExternalCommand(
+        let downloadResult = await runHomebrewCommand(
             executable: brewCommand,
-            arguments: ["--cache", "--cask", token]
+            arguments: ["--cache", "--cask", token],
+            operationLabel: "Homebrew Cask 缓存"
         )
-        guard cacheStatus == 0, downloadStatus == 0 else {
-            let detail = [cacheError, downloadError, cacheOutput, downloadOutput]
+        guard cacheResult.exitCode == 0, downloadResult.exitCode == 0 else {
+            let detail = [cacheResult.error, downloadResult.error, cacheResult.output, downloadResult.output]
                 .filter { !$0.isEmpty }
                 .joined(separator: "\n")
             appendToConsole("Homebrew Cask \(token) 更新成功，但无法定位下载缓存：\(detail)")
             return false
         }
 
-        let cacheRoot = URL(fileURLWithPath: cacheOutput.trimmingCharacters(in: .whitespacesAndNewlines), isDirectory: true)
-            .standardizedFileURL
-        let packageURL = URL(fileURLWithPath: downloadOutput.trimmingCharacters(in: .whitespacesAndNewlines))
-            .standardizedFileURL
-        guard packageURL.path.hasPrefix(cacheRoot.path + "/") else {
-            appendToConsole("Homebrew Cask \(token) 更新成功；下载缓存路径不在 Homebrew 缓存目录内")
-            return false
-        }
-        guard FileManager.default.fileExists(atPath: packageURL.path) else {
-            appendToConsole("Homebrew Cask \(token) 下载包已由 Homebrew 自动清理")
-            return true
-        }
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: packageURL.path),
-              attributes[.type] as? FileAttributeType == .typeRegular else {
-            appendToConsole("Homebrew Cask \(token) 更新成功；缓存目标不是单个普通文件，未删除")
-            return false
-        }
-        do {
-            try FileManager.default.removeItem(at: packageURL)
-            appendToConsole("已删除 Homebrew Cask \(token) 下载包：\(packageURL.path)")
-            return true
-        } catch {
-            appendToConsole("删除 Homebrew Cask \(token) 下载包失败：\(error.localizedDescription)")
-            return false
-        }
+        let cachePath = cacheResult.output.trimmingCharacters(in: .whitespacesAndNewlines)
+        let downloadPath = downloadResult.output.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanupResult = await Task.detached(priority: .utility) {
+            let cacheRoot = URL(fileURLWithPath: cachePath, isDirectory: true).standardizedFileURL
+            let packageURL = URL(fileURLWithPath: downloadPath).standardizedFileURL
+            guard packageURL.path.hasPrefix(cacheRoot.path + "/") else {
+                return (false, "Homebrew Cask \(token) 更新成功；下载缓存路径不在 Homebrew 缓存目录内")
+            }
+            guard FileManager.default.fileExists(atPath: packageURL.path) else {
+                return (true, "Homebrew Cask \(token) 下载包已由 Homebrew 自动清理")
+            }
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: packageURL.path),
+                  attributes[.type] as? FileAttributeType == .typeRegular else {
+                return (false, "Homebrew Cask \(token) 更新成功；缓存目标不是单个普通文件，未删除")
+            }
+            do {
+                try FileManager.default.removeItem(at: packageURL)
+                return (true, "已删除 Homebrew Cask \(token) 下载包：\(packageURL.path)")
+            } catch {
+                return (false, "删除 Homebrew Cask \(token) 下载包失败：\(error.localizedDescription)")
+            }
+        }.value
+        appendToConsole(cleanupResult.1)
+        return cleanupResult.0
     }
 
     func installHomebrewCask(_ token: String) async {
         await performHomebrewCaskOperation(token, action: "install", state: .installing(portName: "Homebrew Cask \(token)"))
     }
 
+    func installRepositoryApplication(_ repository: String) async {
+        let resultID = "komi:\(repository)"
+        guard !repositoryApplicationsInstalling.contains(resultID),
+              !state.isLoading,
+              !isCheckingApplicationUpdates,
+              !isAutomaticallyUpdatingApplications,
+              automaticApplicationUpdateTask == nil else {
+            lastError = "Another application or package operation is already in progress."
+            return
+        }
+        lastError = nil
+        repositoryApplicationsInstalling.insert(resultID)
+        repositoryApplicationInstallProgress[resultID] = 0
+        state = .installing(portName: "Repo Store \(repository)")
+        defer {
+            repositoryApplicationsInstalling.remove(resultID)
+            repositoryApplicationInstallProgress[resultID] = nil
+            state = .idle
+        }
+
+        do {
+            try await withOperationLog("Install Repo Store application \(repository)") {
+                try await self.applicationPackageInstaller.downloadAndInstall(
+                    repository: repository,
+                    privilegedCommand: { [weak self] command in
+                        guard let self else { throw CancellationError() }
+                        return try await self.runPrivilegedCommand(command)
+                    },
+                    progress: { [weak self] percentage in
+                        Task { @MainActor [weak self] in
+                            guard let self,
+                                  self.repositoryApplicationsInstalling.contains(resultID) else { return }
+                            self.repositoryApplicationInstallProgress[resultID] = percentage
+                            if percentage == 100 || percentage.isMultiple(of: 5) {
+                                self.appendConsoleLog("Repo Store \(repository)：下载进度 \(percentage)%")
+                            }
+                        }
+                    },
+                    log: { [weak self] message in
+                        Task { @MainActor [weak self] in self?.appendConsoleLog(message) }
+                    }
+                )
+            }
+            await refreshApplications()
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    func performAppStoreCommand(
+        _ action: MasCommandService.Action,
+        applicationName: String,
+        applicationIdentifier: String
+    ) async {
+        guard !state.isLoading,
+              !isCheckingApplicationUpdates,
+              !isAutomaticallyUpdatingApplications,
+              repositoryApplicationsInstalling.isEmpty else {
+            lastError = "Another application or package operation is already in progress."
+            appendToConsole("[操作] App Store \(action.commandName) \(applicationName) 跳过：另一个操作正在运行")
+            return
+        }
+
+        lastError = nil
+        let actionName = "App Store \(action.commandName) \(applicationName)"
+        switch action {
+        case .install:
+            state = .installing(portName: applicationName)
+        case .update:
+            state = .updating(portName: applicationName)
+        case .uninstall:
+            state = .uninstalling(portName: applicationName)
+        }
+        defer { state = .idle }
+
+        do {
+            try await withOperationLog(actionName) {
+                guard let executablePath = await MasCommandService.executablePath() else {
+                    throw MasCommandService.CommandError.executableNotFound
+                }
+                let command = try MasCommandService.command(
+                    executablePath: executablePath,
+                    action: action,
+                    applicationIdentifier: applicationIdentifier
+                )
+                self.appendToConsole("执行 mas 命令：\(command)")
+                _ = try await self.runPrivilegedCommand(command)
+            }
+            await refreshApplicationsAfterAppStoreCommand()
+        } catch {
+            if let commandError = error as? MasCommandService.CommandError,
+               case .executableNotFound = commandError {
+                lastError = Self.missingMasInstallMessage
+            } else {
+                lastError = "\(actionName) failed: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func refreshApplicationsAfterAppStoreCommand() async {
+        await refreshApplications()
+        isCheckingApplicationUpdates = true
+        defer { isCheckingApplicationUpdates = false }
+        applicationUpdateResults = await applicationUpdateChecker.check(
+            applications: installedApplications,
+            forceRefreshCatalog: true
+        )
+        applicationUpdatesCheckedAt = Date()
+    }
+
     func uninstallHomebrewCask(_ token: String) async {
         await performHomebrewCaskOperation(token, action: "uninstall", state: .uninstalling(portName: "Homebrew Cask \(token)"))
+    }
+
+    private func homebrewCommand(forInstalledCask token: String? = nil, installIfMissing: Bool = false) async -> String? {
+        if let token, let installedBrew = await HomebrewCaskCatalog.brewCommand(forInstalledCask: token) {
+            return installedBrew
+        }
+        if let existingBrew = await HomebrewCaskCatalog.preferredBrewCommand() {
+            return existingBrew
+        }
+        guard installIfMissing else { return nil }
+
+        appendToConsole("未检测到 Homebrew；按需准备 OSXUtility 内置 Homebrew")
+        do {
+            return try await AnnexHomebrewManager.ensureAvailable { [weak self] line in
+                Task { @MainActor [weak self] in self?.appendConsoleLog(line) }
+            }
+        } catch {
+            lastError = "Unable to prepare Homebrew: \(error.localizedDescription)"
+            appendToConsole("Homebrew 准备失败：\(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    private func homebrewEnvironmentOverrides(for brewCommand: String) -> [String: String] {
+        brewCommand == AnnexHomebrewManager.brewExecutable.path
+            ? AnnexHomebrewManager.annexEnvironmentOverrides
+            : [:]
+    }
+
+    private func runHomebrewCommand(
+        executable: String,
+        arguments: [String],
+        operationLabel: String
+    ) async -> (output: String, error: String, exitCode: Int32) {
+        await HomebrewCommandRunner.run(
+            executable: executable,
+            arguments: arguments,
+            operationLabel: operationLabel,
+            environmentOverrides: homebrewEnvironmentOverrides(for: executable),
+            onOutput: { [weak self] line in
+                Task { @MainActor [weak self] in self?.appendConsoleLog(line) }
+            }
+        )
+    }
+
+    private func operationDuration(since start: Date) -> String {
+        String(format: "%.2f 秒", Date().timeIntervalSince(start))
+    }
+
+    private func homebrewFailureMessage(_ result: (output: String, error: String, exitCode: Int32)) -> String {
+        if !result.error.isEmpty { return result.error }
+        if let lastOutputLine = result.output.split(whereSeparator: \.isNewline).last {
+            return String(lastOutputLine)
+        }
+        return "Homebrew exited with code \(result.exitCode)."
     }
 
     private func performHomebrewCaskOperation(_ token: String, action: String, state operationState: PortOperationState) async {
@@ -830,28 +1077,41 @@ class PortsManager: ObservableObject {
             lastError = "The Homebrew Cask identifier is invalid."
             return
         }
-        guard let brewCommand = ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]
-            .first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
-            lastError = Self.missingHomebrewInstallMessage
+        state = operationState
+        let operationName = "Homebrew Cask \(action) \(token)"
+        let startedAt = Date()
+        appendToConsole("[操作] 开始：\(operationName)")
+        appendToConsole("Homebrew Cask \(action): \(token)...")
+
+        let brewCommand = await homebrewCommand(
+            forInstalledCask: action == "uninstall" ? token : nil,
+            installIfMissing: action == "install"
+        )
+        guard let brewCommand else {
+            let message = action == "install" ? (lastError ?? Self.missingHomebrewInstallMessage) : Self.missingHomebrewInstallMessage
+            state = .error(message: message)
+            lastError = message
+            appendToConsole("[操作] 失败：\(operationName)（耗时 \(operationDuration(since: startedAt))）：\(message)")
             return
         }
 
-        state = operationState
-        appendToConsole("Homebrew Cask \(action): \(token)...")
-        let (output, error, exitCode) = await runExternalCommand(
+        var arguments = [action, "--cask", token]
+        if action == "install" { arguments.append("--force") }
+        let result = await runHomebrewCommand(
             executable: brewCommand,
-            arguments: [action, "--cask", token]
+            arguments: arguments,
+            operationLabel: token
         )
-        guard exitCode == 0 else {
-            let message = error.isEmpty ? output : error
+        guard result.exitCode == 0 else {
+            let message = homebrewFailureMessage(result)
             state = .error(message: message)
             lastError = "Failed to \(action) Homebrew Cask \(token): \(message)"
-            appendToConsole("Homebrew Cask \(action) failed: \(message)")
+            appendToConsole("[操作] 失败：\(operationName)（耗时 \(operationDuration(since: startedAt))）：\(message)")
             return
         }
 
-        appendToConsole(output)
         appendToConsole("Homebrew Cask \(token) \(action) completed")
+        appendToConsole("[操作] 完成：\(operationName)（耗时 \(operationDuration(since: startedAt))）")
         state = .idle
         await refreshApplications()
     }
@@ -964,6 +1224,7 @@ class PortsManager: ObservableObject {
         guard !ports.isEmpty else { return }
         guard !state.isLoading else {
             lastError = "Another operation is in progress. Please wait."
+            appendToConsole("[操作] 安装跳过：另一个操作正在运行")
             Self.logger.warning("installPorts blocked: another operation is in progress")
             return
         }
@@ -1024,6 +1285,7 @@ class PortsManager: ObservableObject {
         guard !ports.isEmpty else { return }
         guard !state.isLoading else {
             lastError = "Another operation is in progress. Please wait."
+            appendToConsole("[操作] 卸载跳过：另一个操作正在运行")
             Self.logger.warning("uninstallPorts blocked: another operation is in progress")
             return
         }
@@ -1104,6 +1366,7 @@ class PortsManager: ObservableObject {
                 appendToConsole("MacPorts 自动更新跳过：另一个操作正在运行")
             } else {
                 lastError = "Another operation is in progress. Please wait."
+                appendToConsole("[操作] MacPorts 更新跳过：另一个操作正在运行")
             }
             Self.logger.warning("updatePorts blocked: another operation is in progress")
             return false
@@ -1167,6 +1430,7 @@ class PortsManager: ObservableObject {
     func updateAllPorts() async {
         guard !state.isLoading else {
             lastError = "Another operation is in progress. Please wait."
+            appendToConsole("[操作] 全量更新跳过：另一个操作正在运行")
             return
         }
         state = .updating(portName: "all outdated")
@@ -1519,7 +1783,25 @@ class PortsManager: ObservableObject {
     private func appendToConsole(_ text: String) {
         let timestamp = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
         let line = "[\(timestamp)] \(text)\n"
-        consoleLogBuffer += line
+        OperationLogFile.shared.append(line)
+        let bufferedLine: String
+        if line.count > Self.maxConsoleLength {
+            bufferedLine = String(line.suffix(Self.maxConsoleLength))
+        } else {
+            bufferedLine = line
+        }
+        consoleLogBuffer.append(bufferedLine)
+        consoleLogBufferCharacterCount += bufferedLine.count
+        while consoleLogBufferCharacterCount > Self.maxConsoleLength,
+              consoleLogBufferHeadIndex < consoleLogBuffer.count {
+            consoleLogBufferCharacterCount -= consoleLogBuffer[consoleLogBufferHeadIndex].count
+            consoleLogBufferHeadIndex += 1
+        }
+        if consoleLogBufferHeadIndex >= 512,
+           consoleLogBufferHeadIndex * 2 >= consoleLogBuffer.count {
+            consoleLogBuffer.removeFirst(consoleLogBufferHeadIndex)
+            consoleLogBufferHeadIndex = 0
+        }
         scheduleConsoleFlush()
     }
 
@@ -1577,9 +1859,11 @@ class PortsManager: ObservableObject {
     }
 
     private func flushConsoleBuffer() {
-        guard !consoleLogBuffer.isEmpty else { return }
-        let flushedLines = consoleLogBuffer
-        consoleLogBuffer = ""
+        guard consoleLogBufferHeadIndex < consoleLogBuffer.count else { return }
+        let flushedLines = consoleLogBuffer[consoleLogBufferHeadIndex...].joined()
+        consoleLogBuffer.removeAll(keepingCapacity: true)
+        consoleLogBufferHeadIndex = 0
+        consoleLogBufferCharacterCount = 0
         Task.detached(priority: .utility) {
             for line in flushedLines.split(whereSeparator: \.isNewline) {
                 Self.logger.info("\(line)")
@@ -1616,9 +1900,12 @@ class PortsManager: ObservableObject {
     }
 
     func clearConsole() {
+        OperationLogFile.shared.record("[操作] 用户清空应用内控制台")
         consoleFlushTask?.cancel()
         consoleFlushTask = nil
-        consoleLogBuffer = ""
+        consoleLogBuffer.removeAll(keepingCapacity: true)
+        consoleLogBufferHeadIndex = 0
+        consoleLogBufferCharacterCount = 0
         consoleOutput = ""
     }
 }

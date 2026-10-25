@@ -18,6 +18,8 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 - **Rich Port Details** view version, categories, description, and full port info loaded automatically
 - **Drag & Drop** drag port names from search results
 - **Application Search** search installed apps by display name, Bundle ID, MacPorts port, or path
+- **Homebrew Cask discovery** search the full Cask catalog with locally indexed, ranked prefix matching; the catalog remains searchable from its last cached copy when offline
+- **One-click Cask install** stream Homebrew download progress in the console and prepare a private Homebrew runtime on demand when no system brew is installed
 - **Applications workspace** combines app inventory, app updates, app removal, port search, installed ports, and port updates behind one top-level sidebar entry
 
 ### Package Management
@@ -35,7 +37,8 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 ### Application Updates
 - **Update Sources** manually check MacPorts, Sparkle appcasts, the Homebrew Cask catalog, and App Store receipts for newer application versions
 - **Mixed-source update checks** compare every available provider for each application and display each source version in the app details
-- **Provider Actions** update MacPorts ports and installed Homebrew Casks, or open the App Store update page
+- **Provider Actions** install, update, or uninstall Homebrew Casks and App Store apps through their command-line tools; update MacPorts ports
+- **App Store management** uses the [mas CLI](https://github.com/mas-cli/mas) to get free apps, install previously purchased apps, update apps, and uninstall apps; app metadata remains sourced from Apple's iTunes Search API
 - **Store Region** choose an App Store country in Preferences
 - Sparkle updates open the vendor's HTTPS update page for manual download and installation; OSXUtility does not replace arbitrary application bundles
 
@@ -55,20 +58,22 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 ### System Statistics
 - **OSXStats** shows per-core CPU load and thermal state, memory pressure and swap activity, GPU and disk readings, battery health on supported Macs, system details, and processes sortable by CPU or memory
 - **Shared sampler** keeps OSXStats compatible with the existing menu bar status monitor without starting a second system metrics polling loop
+- **OSXSnap** captures displays, selects and annotates regions, copies or saves PNGs, pins images in floating windows, and runs on-device Vision OCR
 
 The per-core CPU sampler is adapted from [XStats](https://github.com/ysicing/XStats) and licensed under AGPL-3.0-or-later; see [ThirdPartyNotices.md](ThirdPartyNotices.md) and the included license text.
 
 ### BeagleX
 - **Memory monitor** adds a 24-hour memory pressure and per-process history, threshold alerts, configurable hold times, process cleanup suggestions, and an optional administrator-authorized memory purge
 - **Security scanner** combines the existing local ClamAV and system checks with known malware-family path markers, scheduled scans, and review-first quarantine to Trash
-- **Cache cleaner** inventories 30+ curated developer, browser, media, and application cache locations before moving selected data to Trash
+- **Cache cleaner** scans 30+ curated locations plus dynamic user caches, logs, Homebrew downloads, and Xcode Simulator caches before moving selected items to Trash
 - **Disk tools** find large files and SHA-256 verified duplicates in folders selected by the user
 - **App uninstaller** finds user-installed applications and matching user Library leftovers, with an option to move both to Trash
+- **Unified OSXClear workspace** groups cache cleanup, large-file and duplicate review, and application uninstalling in one place; scans are user-started and selected items move to Trash
 - **Launch item manager** inspects user and system LaunchAgents and LaunchDaemons, with enable, disable, and remove actions; it also lists OSXUtility's login item
 - **Login setting** lets OSXUtility register as a macOS login item
 - **Desktop overlay** optionally keeps a small CPU, RAM, and network panel visible across Spaces without taking keyboard focus
 
-BeagleX tools are available from the left sidebar. Automation, Large Files, and Launch Items have direct entries; security scanning, memory monitoring, and cache cleaning are combined under **OSXClam**, **OSXStats**, and **OSXClear**. App uninstalling is available in the **Applications** workspace. The sidebar uses direct top-level entries without expandable submenus. BeagleX-specific settings are available in Settings. Scheduled scans run while OSXUtility is open; automatic memory purge is off by default.
+BeagleX tools are available from the left sidebar. Automation and Launch Items have direct entries; security scanning, memory monitoring, and cleanup are grouped under **OSXClam**, **OSXStats**, and **OSXClear**. OSXClear contains cache/Mole cleanup, large-file and duplicate review, and app uninstalling. **OSXSnap** is a separate screenshot and floating-pin workspace below OSXClear. The sidebar uses direct top-level entries without expandable submenus. BeagleX-specific settings are available in Settings. Scheduled scans run while OSXUtility is open; automatic memory purge is off by default.
 
 ## Requirements
 
@@ -93,7 +98,7 @@ BeagleX tools are available from the left sidebar. Automation, Large Files, and 
 
 3. Press **⌘R** to build and run.
 
-Applications remain searchable across the installed app list, and update checks query all detected sources together. If MacPorts or Homebrew is missing when an install or update action needs it, OSXUtility offers the relevant download page at that action; browsing pages does not block on a package manager.
+Applications remain searchable across the installed app list, and update checks query all detected sources together. Homebrew Cask search uses a local SQLite FTS5 index with ranked prefix matching and can fall back to the cached catalog offline. Cask installs use an existing Homebrew when available; otherwise, the app downloads the official Homebrew source tarball into Application Support after the user chooses Install. Homebrew output and download percentages stream to the console. MacPorts remains a separate install dependency.
 
 ## Architecture
 
@@ -110,7 +115,14 @@ OSXUtility/
 │   ├── SearchState.swift       # Per-window search state with client-side category filtering
 │   ├── ApplicationCatalog.swift # System and user app discovery and MacPorts ownership
 │   ├── ApplicationUpdateChecker.swift # Sparkle, Homebrew Cask, and App Store checks
-│   ├── HomebrewCaskCatalog.swift # Cached Homebrew Cask metadata
+│   ├── HomebrewCaskCatalog.swift # Cached Homebrew Cask metadata and search results
+│   ├── HomebrewCaskSearchIndex.swift # Local SQLite FTS5 search index
+│   ├── HomebrewCommandRunner.swift # Streaming Homebrew pseudo-terminal runner
+│   ├── AnnexHomebrewManager.swift # On-demand private Homebrew setup
+│   ├── MasCommandService.swift # App Store app actions through the mas CLI
+	│   ├── OSXSnapCaptureService.swift # ScreenCaptureKit display capture
+	│   ├── OSXSnapImageProcessor.swift # Background crop, markup, PNG, and Vision OCR processing
+	│   ├── OSXSnapPinWindowManager.swift # Floating image pins across Spaces
 │   └── SparkleAppcastParser.swift # Sparkle appcast version parser
 ├── Views/
 │   ├── SearchView.swift        # Search interface with category dropdown & install queue
@@ -136,7 +148,7 @@ OSXUtility/
 
 OSXUtility wraps the `port` CLI at `/opt/local/bin/port`. It parses command output with compiled regular expressions to populate the UI.
 
-Application update checks run when the user selects **Check Updates**. The app reads Sparkle feed URLs from installed app metadata, checks App Store receipt apps against the selected store region, and matches installed Homebrew Casks against Homebrew's public catalog. Cask metadata is cached for 12 hours. Only Sparkle Feed URLs and Bundle IDs for apps with an App Store receipt are queried; the full local app list is not uploaded. Sparkle results open the vendor's HTTPS update page; installation remains with the app vendor or its own updater.
+Application update checks run when Applications opens and when the user refreshes the list. The app reads Sparkle feed URLs from installed app metadata, checks App Store receipt apps against the selected store region, and matches installed Homebrew Casks against Homebrew's public catalog. Cask metadata is cached for 12 hours and an expired copy remains available during network failures. The catalog search index uses SQLite FTS5, prefix matching, and BM25 ranking. Only Sparkle Feed URLs and Bundle IDs for apps with an App Store receipt are queried; the full local app list is not uploaded. Sparkle results use the app's verified update flow. App Store install, update, and uninstall actions call an installed `mas` executable; install uses `mas get` for free apps and `mas install` for apps already acquired with the signed-in Apple Account. Install `mas` with Homebrew or MacPorts when it is not present.
 
 Privileged operations (install, uninstall, update, sync) use **AppleScript** to request admin credentials via the system dialog, consolidating batch operations into a single password prompt. Port names are validated and shell-quoted before execution to prevent injection.
 
@@ -184,6 +196,7 @@ Contributions are welcome! Please feel free to submit a Pull Request.
 ## Acknowledgments
 
 - [MacPorts Project](https://www.macports.org/) for the incredible package management system i use for more than 15 years now!
+- [Applite](https://github.com/milanvarady/applite) for reference on Homebrew Cask search, streaming progress, and on-demand Homebrew setup; the adapted Git version shim is licensed under MIT in [ThirdPartyNotices.md](ThirdPartyNotices.md).
 - [WhiteSur GTK Theme](https://github.com/vinceliuice/WhiteSur-gtk-theme) for visual inspiration.
 - [拾新 (Shixin)](https://github.com/1m01m0/shixin) for reference on local app search and update-source discovery.
 

@@ -6,11 +6,16 @@ import SwiftUI
 final class BeagleXDesktopOverlayManager: ObservableObject {
     @Published var isEnabled = UserDefaults.standard.bool(forKey: "BeagleX.desktopOverlayEnabled") {
         didSet {
-            UserDefaults.standard.set(isEnabled, forKey: "BeagleX.desktopOverlayEnabled")
+            let enabled = isEnabled
+            persistenceQueue.async {
+                UserDefaults.standard.set(enabled, forKey: "BeagleX.desktopOverlayEnabled")
+            }
+            OperationLogFile.shared.record("[设置] 桌面性能浮窗\(enabled ? "已启用" : "已停用")")
             updatePanelVisibility()
         }
     }
 
+    private let persistenceQueue = DispatchQueue(label: "com.yumore.OSXUtility.desktop-overlay-settings", qos: .utility)
     private weak var metricsMonitor: SystemMetricsMonitor?
     private var panel: NSPanel?
 

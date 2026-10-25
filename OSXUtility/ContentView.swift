@@ -22,6 +22,8 @@ struct ContentView: View {
                         OSXClamView(securityScheduler: beagleXSecurityScheduler)
                     case .osxClear:
                         OSXClearView()
+                    case .osxSnap:
+                        OSXSnapView()
                     case .osxHosts:
                         OSXHostsView()
                     case .osxStats:
@@ -29,9 +31,6 @@ struct ContentView: View {
                     case .smartAutomation:
                         BeagleXAutomationView(automationManager: beagleXAutomationManager)
                             .navigationTitle("Automation")
-                    case .largeFiles:
-                        BeagleXLargeFilesView()
-                            .navigationTitle("Large Files")
                     case .launchItems:
                         BeagleXLaunchItemsView()
                             .navigationTitle("Launch Items")
@@ -52,25 +51,10 @@ struct ContentView: View {
         }
         .navigationSplitViewStyle(.balanced)
         .tint(Color.brandPrimary)
-        .toolbar {
-            if selectedNavItem != .applications {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Button {
-                        Task {
-                            await portsManager.syncPortTree()
-                        }
-                    } label: {
-                        Label("Sync", systemImage: "arrow.triangle.2.circlepath")
-                    }
-                    .disabled(portsManager.state.isLoading || !portsManager.isMacPortsInstalled)
-                    .accessibilityLabel("Sync port tree")
-                    .accessibilityHint("Updates the MacPorts port list")
-                }
-            }
-        }
         .alert(
             portsManager.lastError == PortsManager.missingMacPortsInstallMessage
                 || portsManager.lastError == PortsManager.missingHomebrewInstallMessage
+                || portsManager.lastError == PortsManager.missingMasInstallMessage
                 ? "Package Manager Required"
                 : "Error",
             isPresented: Binding(
@@ -88,6 +72,13 @@ struct ContentView: View {
             } else if portsManager.lastError == PortsManager.missingHomebrewInstallMessage {
                 Button("Install Homebrew") {
                     if let url = URL(string: "https://brew.sh/") {
+                        NSWorkspace.shared.open(url)
+                    }
+                    portsManager.lastError = nil
+                }
+            } else if portsManager.lastError == PortsManager.missingMasInstallMessage {
+                Button("mas Installation Guide") {
+                    if let url = URL(string: "https://github.com/mas-cli/mas#installation") {
                         NSWorkspace.shared.open(url)
                     }
                     portsManager.lastError = nil
@@ -289,6 +280,7 @@ struct ConsoleView: View {
                     .font(.subheadline)
                     .fontWeight(.semibold)
                     .foregroundStyle(Color.textPrimary)
+                    .help("Operation log file: \(OperationLogFile.shared.fileURL.path)")
                 
                 Spacer()
                 

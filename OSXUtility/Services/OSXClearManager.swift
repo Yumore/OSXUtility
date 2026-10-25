@@ -182,6 +182,7 @@ final class OSXClearManager: ObservableObject {
                 folderPath: cacheItem.folderPath,
                 fileType: cacheItem.fileType,
                 sizeBytes: max(cacheItem.sizeBytes, moleItem.sizeBytes),
+                modifiedDate: max(cacheItem.modifiedDate, moleItem.modifiedDate),
                 engines: cacheItem.engines.union(moleItem.engines),
                 caution: cacheItem.caution ?? moleItem.caution
             )

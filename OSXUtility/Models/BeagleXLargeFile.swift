@@ -1,6 +1,6 @@
 import Foundation
 
-struct BeagleXLargeFile: Identifiable, Hashable {
+struct BeagleXLargeFile: Identifiable, Hashable, Sendable {
     let path: String
     let sizeBytes: Int64
     let modifiedDate: Date

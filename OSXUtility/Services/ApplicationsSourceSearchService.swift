@@ -34,7 +34,7 @@ struct ApplicationsSourceSearchService {
         }
     }
 
-    struct Result: Identifiable, Hashable {
+    struct Result: Identifiable, Hashable, Sendable {
         let id: String
         let source: Source
         let name: String
@@ -45,6 +45,7 @@ struct ApplicationsSourceSearchService {
         let actionURL: URL?
         let sourceInstalled: Bool
         let installedApplication: InstalledApplication?
+        let isFreeAppStoreDownload: Bool?
         let developer: String?
         let description: String?
 
@@ -59,6 +60,7 @@ struct ApplicationsSourceSearchService {
             actionURL: URL?,
             sourceInstalled: Bool,
             installedApplication: InstalledApplication?,
+            isFreeAppStoreDownload: Bool? = nil,
             developer: String? = nil,
             description: String? = nil
         ) {
@@ -72,6 +74,7 @@ struct ApplicationsSourceSearchService {
             self.actionURL = actionURL
             self.sourceInstalled = sourceInstalled
             self.installedApplication = installedApplication
+            self.isFreeAppStoreDownload = isFreeAppStoreDownload
             self.developer = developer
             self.description = description
         }
@@ -92,15 +95,85 @@ struct ApplicationsSourceSearchService {
                 actionURL: actionURL,
                 sourceInstalled: sourceInstalled,
                 installedApplication: application,
+                isFreeAppStoreDownload: isFreeAppStoreDownload,
+                developer: developer,
+                description: description
+            )
+        }
+
+        func withSourceInstalled(_ isInstalled: Bool) -> Result {
+            Result(
+                id: id,
+                source: source,
+                name: name,
+                subtitle: subtitle,
+                version: version,
+                bundleIdentifier: bundleIdentifier,
+                packageIdentifier: packageIdentifier,
+                actionURL: actionURL,
+                sourceInstalled: isInstalled,
+                installedApplication: installedApplication,
+                isFreeAppStoreDownload: isFreeAppStoreDownload,
                 developer: developer,
                 description: description
             )
         }
     }
 
-    struct Response {
+    struct Response: Sendable {
         let results: [Result]
         let errors: [String]
+    }
+
+    static func matchingInstalledApplications(
+        in results: [Result],
+        applications: [InstalledApplication],
+        caskCatalog: [HomebrewCaskRelease]
+    ) -> [Result] {
+        results.map { result in
+            result.matching(installedApplication(
+                for: result,
+                among: applications,
+                caskCatalog: caskCatalog
+            ))
+        }
+        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    private static func installedApplication(
+        for result: Result,
+        among applications: [InstalledApplication],
+        caskCatalog: [HomebrewCaskRelease]
+    ) -> InstalledApplication? {
+        switch result.source {
+        case .macPorts:
+            return applications.first { $0.portName == result.packageIdentifier }
+        case .homeBrew:
+            if let identifier = result.bundleIdentifier?.lowercased(), !identifier.isEmpty,
+               let match = applications.first(where: { $0.bundleIdentifier?.lowercased() == identifier }) {
+                return match
+            }
+            guard let cask = caskCatalog.first(where: { $0.token == result.packageIdentifier }) else { return nil }
+            return applications.first { application in
+                cask.appFilenames.contains(application.fileName)
+                    || application.bundleIdentifier.map { cask.bundleIdentifiers.contains($0.lowercased()) } == true
+            }
+        case .appStore:
+            guard let identifier = result.bundleIdentifier?.lowercased(), !identifier.isEmpty else { return nil }
+            return applications.first {
+                $0.hasAppStoreReceipt && $0.bundleIdentifier?.lowercased() == identifier
+            }
+        case .repoStore:
+            let repoName = result.name.split(separator: "/").last.map(String.init) ?? result.name
+            let normalizedRepoName = normalize(repoName)
+            return applications.first { normalize($0.name) == normalizedRepoName }
+        case .all, .local:
+            return nil
+        }
+    }
+
+    private static func normalize(_ name: String) -> String {
+        String(name.lowercased().filter { $0.isLetter || $0.isNumber })
     }
 
     private static let session: URLSession = {
@@ -156,12 +229,9 @@ struct ApplicationsSourceSearchService {
 
     private static func searchHomebrew(query: String) async throws -> [Result] {
         let releases = try await HomebrewCaskCatalog.load()
-        return releases.compactMap { release in
-            let haystack = ([release.token, release.name, release.description]
-                + Array(release.appFilenames)
-                + Array(release.bundleIdentifiers))
-                .joined(separator: " ")
-            guard haystack.localizedCaseInsensitiveContains(query) else { return nil }
+        let installedCaskTokens = await HomebrewCaskCatalog.installedTokens()
+        let matchingReleases = await HomebrewCaskCatalog.search(query: query, in: releases, limit: 40)
+        return matchingReleases.map { release in
             return Result(
                 id: "homebrew:\(release.token)",
                 source: .homeBrew,
@@ -171,15 +241,12 @@ struct ApplicationsSourceSearchService {
                 bundleIdentifier: release.bundleIdentifiers.sorted().first,
                 packageIdentifier: release.token,
                 actionURL: release.homepage,
-                sourceInstalled: HomebrewCaskCatalog.isInstalled(release.token),
+                sourceInstalled: installedCaskTokens.contains(release.token),
                 installedApplication: nil,
                 developer: release.homepage?.host,
                 description: release.description
             )
         }
-        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        .prefix(40)
-        .map { $0 }
     }
 
     private static func searchAppStore(query: String) async throws -> [Result] {
@@ -201,10 +268,11 @@ struct ApplicationsSourceSearchService {
                 subtitle: item.artistName ?? "App Store",
                 version: item.version,
                 bundleIdentifier: item.bundleId,
-                packageIdentifier: nil,
+                packageIdentifier: String(item.trackId),
                 actionURL: item.trackViewUrl.flatMap(URL.init(string:)),
                 sourceInstalled: false,
                 installedApplication: nil,
+                isFreeAppStoreDownload: item.trackPrice.map { $0 == 0 },
                 developer: item.artistName,
                 description: item.description
             )
@@ -270,6 +338,7 @@ struct ApplicationsSourceSearchService {
         let artistName: String?
         let description: String?
         let trackViewUrl: String?
+        let trackPrice: Double?
     }
 
     private struct KomiStoreSearchResponse: Decodable {

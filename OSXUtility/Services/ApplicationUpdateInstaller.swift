@@ -122,7 +122,7 @@ final class ApplicationUpdateInstaller: @unchecked Sendable {
             return UpdateWorkspace(directory: directory, bundleIdentifier: bundleID, publicKey: publicKey)
         }.value
 
-        log("后台更新 \(application.name)：开始下载 \(downloadURL.absoluteString)")
+        log("应用更新 \(application.name)：开始下载 \(downloadURL.absoluteString)")
         do {
             let archiveURL = try await ApplicationUpdateDownloadSession(
                 directory: workspace.directory,
@@ -131,7 +131,7 @@ final class ApplicationUpdateInstaller: @unchecked Sendable {
                 progress: progress
             ).download(from: downloadURL)
 
-            log("后台更新 \(application.name)：下载完成，开始校验 EdDSA 签名")
+            log("应用更新 \(application.name)：下载完成，开始校验 EdDSA 签名")
             try await Task.detached(priority: .utility) {
                 try Self.verifyArchive(
                     archiveURL,
@@ -139,26 +139,27 @@ final class ApplicationUpdateInstaller: @unchecked Sendable {
                     publicKey: workspace.publicKey,
                     expectedLength: update.archiveLength
                 )
-                log("后台更新 \(application.name)：EdDSA 签名校验通过")
+                log("应用更新 \(application.name)：EdDSA 签名校验通过")
                 let appURL = try Self.extractApplication(
                     from: archiveURL,
                     into: workspace.directory,
                     bundleIdentifier: workspace.bundleIdentifier
                 )
-                log("后台更新 \(application.name)：归档解压完成")
+                log("应用更新 \(application.name)：归档解压完成")
+                log("应用更新 \(application.name)：开始执行应用替换安装")
                 try Self.install(
                     appURL,
                     at: URL(fileURLWithPath: application.path, isDirectory: true),
                     bundleIdentifier: workspace.bundleIdentifier,
                     expectedVersion: update.latestVersion
                 )
-                log("后台更新 \(application.name)：应用安装并验证完成")
+                log("应用更新 \(application.name)：应用安装并验证完成")
             }.value
             try await Self.removeWorkspace(workspace.directory)
-            log("后台更新 \(application.name)：已删除下载包及临时文件")
+            log("应用更新 \(application.name)：已删除下载包及临时文件")
         } catch {
             try? await Self.removeWorkspace(workspace.directory)
-            log("后台更新 \(application.name)：失败并清理临时下载文件：\(error.localizedDescription)")
+            log("应用更新 \(application.name)：失败并清理临时下载文件：\(error.localizedDescription)")
             throw error
         }
     }

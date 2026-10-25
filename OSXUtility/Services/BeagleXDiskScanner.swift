@@ -37,13 +37,45 @@ struct BeagleXDiskScanner {
         .sorted { $0.reclaimableBytes > $1.reclaimableBytes }
     }
 
-    func moveToTrash(_ files: [BeagleXLargeFile]) async -> TrashResult {
-        let paths = files.map(\.path)
+    func moveToTrash(
+        _ files: [BeagleXLargeFile],
+        expectedDuplicateHashes: [String: String] = [:],
+        protectedDuplicateFiles: [BeagleXLargeFile] = []
+    ) async -> TrashResult {
         return await Task.detached(priority: .userInitiated) {
             var movedPaths: [String] = []
             var failures: [String] = []
-            for path in paths {
+            var protectedFilesByHash: [String: [BeagleXLargeFile]] = [:]
+            for protectedFile in protectedDuplicateFiles {
+                guard let hash = expectedDuplicateHashes[protectedFile.path] else { continue }
+                protectedFilesByHash[hash, default: []].append(protectedFile)
+            }
+            var validatedProtectedHashes = Set<String>()
+            for (hash, protectedFiles) in protectedFilesByHash {
+                if protectedFiles.contains(where: { Self.matchesScan($0, expectedDuplicateHash: hash) }) {
+                    validatedProtectedHashes.insert(hash)
+                }
+            }
+            for file in files {
+                let path = file.path
                 do {
+                    if let expectedHash = expectedDuplicateHashes[path] {
+                        let hasValidProtectedCopy = validatedProtectedHashes.contains(expectedHash)
+                            && protectedFilesByHash[expectedHash, default: []].contains { protectedFile in
+                                Self.matchesScanMetadata(protectedFile)
+                            }
+                        guard hasValidProtectedCopy else {
+                            failures.append("\(path): protected duplicate copy changed or disappeared; group was not modified")
+                            continue
+                        }
+                    }
+                    guard Self.matchesScan(
+                        file,
+                        expectedDuplicateHash: expectedDuplicateHashes[path]
+                    ) else {
+                        failures.append("\(path): file changed since the scan")
+                        continue
+                    }
                     try Self.moveToTrash(path: path)
                     movedPaths.append(path)
                 } catch {
@@ -61,6 +93,34 @@ struct BeagleXDiskScanner {
         }
         var resultingURL: NSURL?
         try FileManager.default.trashItem(at: fileURL, resultingItemURL: &resultingURL)
+    }
+
+    private static func matchesScan(
+        _ file: BeagleXLargeFile,
+        expectedDuplicateHash: String?
+    ) -> Bool {
+        guard matchesScanMetadata(file) else { return false }
+        guard let expectedDuplicateHash else { return true }
+        return fullHash(at: file.path) == expectedDuplicateHash
+    }
+
+    private static func matchesScanMetadata(_ file: BeagleXLargeFile) -> Bool {
+        let url = URL(fileURLWithPath: file.path)
+        guard let values = try? url.resourceValues(forKeys: [
+            .fileSizeKey,
+            .contentModificationDateKey,
+            .isRegularFileKey,
+            .isSymbolicLinkKey,
+            .isPackageKey
+        ]),
+              values.isRegularFile == true,
+              values.isSymbolicLink != true,
+              values.isPackage != true,
+              Int64(values.fileSize ?? -1) == file.sizeBytes,
+              values.contentModificationDate == file.modifiedDate else {
+            return false
+        }
+        return true
     }
 
     private static func enumerate(_ folder: URL, minimumBytes: Int64) -> [BeagleXLargeFile] {

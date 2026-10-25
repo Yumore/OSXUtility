@@ -67,6 +67,8 @@ struct MonitoringPreferencesView: View {
     @State private var macPortsSourceStatus: String?
     @State private var macPortsSourceStatusIsError = false
     @State private var startsAtLogin = false
+    @State private var isUpdatingLoginItem = false
+    @State private var loginItemServiceStatus: SMAppService.Status = .notRegistered
     @State private var loginItemMessage: String?
 
     var body: some View {
@@ -229,7 +231,12 @@ struct MonitoringPreferencesView: View {
                     .foregroundStyle(.secondary)
 
                 Toggle("登录时启动 OSXUtility", isOn: $startsAtLogin)
+                    .disabled(isUpdatingLoginItem)
                     .onChange(of: startsAtLogin) { _, enabled in updateLoginItem(enabled: enabled) }
+                if isUpdatingLoginItem {
+                    ProgressView("正在更新登录项…")
+                        .font(.caption)
+                }
                 Text(loginItemStatus)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -248,17 +255,19 @@ struct MonitoringPreferencesView: View {
         .formStyle(.grouped)
         .padding(.top, 8)
         .frame(minWidth: 460, minHeight: 660)
-        .onAppear {
-            startsAtLogin = SMAppService.mainApp.status == .enabled
-        }
         .task {
+            let status = await Task.detached(priority: .utility) {
+                SMAppService.mainApp.status
+            }.value
+            loginItemServiceStatus = status
+            startsAtLogin = status == .enabled
             currentMacPortsSource = await portsManager.reloadMacPortsSource()
             loadMacPortsSourceSelection()
         }
     }
 
     private var loginItemStatus: String {
-        switch SMAppService.mainApp.status {
+        switch loginItemServiceStatus {
         case .enabled: "OSXUtility 已注册为登录项。"
         case .requiresApproval: "请在系统设置 → 通用 → 登录项中批准 OSXUtility。"
         case .notRegistered: "OSXUtility 当前不会在登录时启动。"
@@ -268,16 +277,32 @@ struct MonitoringPreferencesView: View {
     }
 
     private func updateLoginItem(enabled: Bool) {
-        do {
-            if enabled {
-                try SMAppService.mainApp.register()
+        isUpdatingLoginItem = true
+        loginItemMessage = nil
+        OperationLogFile.shared.record("[操作] \(enabled ? "注册" : "移除") OSXUtility 登录项：开始")
+        Task {
+            let (errorMessage, status) = await Task.detached(priority: .userInitiated) {
+                do {
+                    if enabled {
+                        try SMAppService.mainApp.register()
+                    } else {
+                        try SMAppService.mainApp.unregister()
+                    }
+                    return (nil as String?, SMAppService.mainApp.status)
+                } catch {
+                    return (error.localizedDescription, SMAppService.mainApp.status)
+                }
+            }.value
+            loginItemServiceStatus = status
+            isUpdatingLoginItem = false
+            if let errorMessage {
+                startsAtLogin = status == .enabled
+                loginItemMessage = errorMessage
+                OperationLogFile.shared.record("[操作] \(enabled ? "注册" : "移除") OSXUtility 登录项：失败，\(errorMessage)")
             } else {
-                try SMAppService.mainApp.unregister()
+                loginItemMessage = nil
+                OperationLogFile.shared.record("[操作] \(enabled ? "注册" : "移除") OSXUtility 登录项：完成")
             }
-            loginItemMessage = nil
-        } catch {
-            startsAtLogin = SMAppService.mainApp.status == .enabled
-            loginItemMessage = error.localizedDescription
         }
     }
 

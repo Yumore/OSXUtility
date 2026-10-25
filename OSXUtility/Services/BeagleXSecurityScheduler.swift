@@ -23,7 +23,13 @@ final class BeagleXSecurityScheduler: ObservableObject {
     @Published private(set) var statusMessage = "Ready to scan"
     @Published private(set) var lastScanDate: Date?
     @Published var schedule: Schedule = Schedule(rawValue: UserDefaults.standard.string(forKey: "BeagleX.scanSchedule") ?? "Off") ?? .off {
-        didSet { UserDefaults.standard.set(schedule.rawValue, forKey: "BeagleX.scanSchedule") }
+        didSet {
+            let scheduleValue = schedule.rawValue
+            persistenceQueue.async {
+                UserDefaults.standard.set(scheduleValue, forKey: "BeagleX.scanSchedule")
+            }
+            OperationLogFile.shared.record("[设置] 本地安全扫描计划已改为：\(scheduleValue)")
+        }
     }
 
     private let clamAVManager = ClamAVManager()
@@ -32,6 +38,7 @@ final class BeagleXSecurityScheduler: ObservableObject {
     private let processVisibilityScanner = BeagleXProcessVisibilityScanner()
     private let hostsIntegrityScanner = BeagleXHostsIntegrityScanner()
     private let rootkitScanner = MachuntRootkitScanner()
+    private let persistenceQueue = DispatchQueue(label: "com.yumore.OSXUtility.security-scheduler-persistence", qos: .utility)
     private var scheduleTask: Task<Void, Never>?
 
     init() {
@@ -59,7 +66,10 @@ final class BeagleXSecurityScheduler: ObservableObject {
         findings = (scanner.findings + signatures + visibilityFindings + hostsFindings + rootkit.findings)
             .sorted { rank($0.severity) > rank($1.severity) }
         lastScanDate = Date()
-        UserDefaults.standard.set(lastScanDate?.timeIntervalSince1970, forKey: "BeagleX.lastScheduledScan")
+        let scanTimestamp = lastScanDate?.timeIntervalSince1970
+        persistenceQueue.async {
+            UserDefaults.standard.set(scanTimestamp, forKey: "BeagleX.lastScheduledScan")
+        }
         let reviewCount = findings.filter { $0.severity != .info }.count
         let coverage = rootkit.hasElevatedPrivileges ? "" : " · system coverage limited"
         if !rootkit.engineAvailable {
