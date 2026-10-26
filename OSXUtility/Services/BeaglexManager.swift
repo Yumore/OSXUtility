@@ -19,10 +19,7 @@ final class BeaglexManager: ObservableObject {
         malwareScanMessage = ""
 
         await clamAVManager.refreshStatus()
-        var results: [BeaglexFinding] = []
-        if let malwareFindings = await scanMalware(using: clamAVManager) {
-            results.append(contentsOf: malwareFindings)
-        }
+        let malwareFindings = await scanMalware(using: clamAVManager)
 
         statusMessage = "Checking launch items, network connections, and permissions…"
         progress = 0.20
@@ -41,18 +38,18 @@ final class BeaglexManager: ObservableObject {
             networkConnections.value,
             permissions.value
         )
-        results.append(contentsOf: launchFindings)
         progress = 0.56
-        results.append(contentsOf: networkFindings)
         progress = 0.82
-        results.append(contentsOf: permissionFindings)
 
-        findings = results.sorted {
-            if $0.severity.rawValue != $1.severity.rawValue {
-                return severityRank($0.severity) > severityRank($1.severity)
+        findings = await Task.detached(priority: .utility) {
+            let results = (malwareFindings ?? []) + launchFindings + networkFindings + permissionFindings
+            return results.sorted {
+                if $0.severity.rawValue != $1.severity.rawValue {
+                    return Self.severityRank($0.severity) > Self.severityRank($1.severity)
+                }
+                return $0.category.rawValue < $1.category.rawValue
             }
-            return $0.category.rawValue < $1.category.rawValue
-        }
+        }.value
         progress = 1
         hasScanned = true
         lastScanDate = Date()
@@ -76,13 +73,15 @@ final class BeaglexManager: ObservableObject {
             return nil
         }
 
-        let fileManager = FileManager.default
-        let targets = [
-            fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents"),
-            URL(fileURLWithPath: "/Library/LaunchAgents", isDirectory: true),
-            URL(fileURLWithPath: "/Library/LaunchDaemons", isDirectory: true),
-            URL(fileURLWithPath: "/tmp", isDirectory: true)
-        ].filter { fileManager.fileExists(atPath: $0.path) }
+        let targets = await Task.detached(priority: .utility) {
+            let fileManager = FileManager.default
+            return [
+                fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents"),
+                URL(fileURLWithPath: "/Library/LaunchAgents", isDirectory: true),
+                URL(fileURLWithPath: "/Library/LaunchDaemons", isDirectory: true),
+                URL(fileURLWithPath: "/tmp", isDirectory: true)
+            ].filter { fileManager.fileExists(atPath: $0.path) }
+        }.value
 
         statusMessage = "Scanning common malware locations with ClamAV…"
         progress = 0.08
@@ -105,7 +104,7 @@ final class BeaglexManager: ObservableObject {
         }
     }
 
-    private func severityRank(_ severity: BeaglexFinding.Severity) -> Int {
+    nonisolated private static func severityRank(_ severity: BeaglexFinding.Severity) -> Int {
         switch severity {
         case .info: return 0
         case .warning: return 1

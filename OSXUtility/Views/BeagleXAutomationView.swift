@@ -5,12 +5,10 @@ struct BeagleXAutomationView: View {
     @ObservedObject var automationManager: BeagleXAutomationManager
     @State private var selectedProcessName = ""
 
-    private var processNames: [String] {
-        Array(Set(automationManager.processHistory.map(\.name))).sorted()
-    }
-
     private var visibleProcessName: String {
-        processNames.contains(selectedProcessName) ? selectedProcessName : (processNames.first ?? "")
+        automationManager.processNames.contains(selectedProcessName)
+            ? selectedProcessName
+            : (automationManager.processNames.first ?? "")
     }
 
     var body: some View {
@@ -83,17 +81,17 @@ struct BeagleXAutomationView: View {
             HStack {
                 Label("Process History", systemImage: "chart.xyaxis.line").font(.headline)
                 Spacer()
-                if !processNames.isEmpty {
+                if !automationManager.processNames.isEmpty {
                     Picker("Process", selection: Binding(
                         get: { visibleProcessName },
                         set: { selectedProcessName = $0 }
                     )) {
-                        ForEach(processNames, id: \.self) { name in Text(name).tag(name) }
+                        ForEach(automationManager.processNames, id: \.self) { name in Text(name).tag(name) }
                     }
                     .frame(width: 200)
                 }
             }
-            let points = automationManager.processHistory.filter { $0.name == visibleProcessName }
+            let points = automationManager.processChartHistoryByName[visibleProcessName] ?? []
             if points.isEmpty {
                 Text("Process history starts after the monitor collects its first readings.")
                     .font(.subheadline).foregroundStyle(Color.textSecondary)

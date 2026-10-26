@@ -299,7 +299,7 @@ struct OSXSnapView: View {
         defer { isWorking = false }
         do {
             let image = try await portsManager.withOperationLog("OSXSnap load image from clipboard") {
-                guard let data = NSPasteboard.general.data(forType: .png) ?? NSPasteboard.general.data(forType: .tiff) else {
+                guard let data = await imageProcessor.readClipboardImageData() else {
                     throw OSXSnapError.clipboardImageUnavailable
                 }
                 return try await imageProcessor.decodeImage(data: data)
@@ -321,8 +321,7 @@ struct OSXSnapView: View {
             try await portsManager.withOperationLog("OSXSnap copy selected image to clipboard") {
                 let image = try await outputImage()
                 let data = try await imageProcessor.pngData(from: image)
-                NSPasteboard.general.clearContents()
-                guard NSPasteboard.general.setData(data, forType: .png) else {
+                guard await imageProcessor.writeClipboardImageData(data) else {
                     throw OSXSnapError.clipboardWriteFailed
                 }
             }
@@ -383,8 +382,7 @@ struct OSXSnapView: View {
                 let image = try await outputImage()
                 let recognizedText = try await imageProcessor.recognizeText(in: image)
                 if !recognizedText.isEmpty {
-                    NSPasteboard.general.clearContents()
-                    guard NSPasteboard.general.setString(recognizedText, forType: .string) else {
+                    guard await imageProcessor.writeClipboardText(recognizedText) else {
                         throw OSXSnapError.clipboardWriteFailed
                     }
                 }
@@ -411,8 +409,7 @@ struct OSXSnapView: View {
         Task {
             do {
                 try await portsManager.withOperationLog("OSXSnap copy recognized text to clipboard") {
-                    NSPasteboard.general.clearContents()
-                    guard NSPasteboard.general.setString(text, forType: .string) else {
+                    guard await imageProcessor.writeClipboardText(text) else {
                         throw OSXSnapError.clipboardWriteFailed
                     }
                 }

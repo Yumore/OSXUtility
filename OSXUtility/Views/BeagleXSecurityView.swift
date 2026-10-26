@@ -120,7 +120,14 @@ struct BeagleXSecurityView: View {
                             HStack {
                                 Spacer()
                                 Button("Show in Finder") {
-                                    if let path = finding.path { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+                                    if let path = finding.path {
+                                        let url = URL(fileURLWithPath: path)
+                                        Task {
+                                            await portsManager.withOperationLog("Reveal security finding in Finder", operation: {
+                                                await SystemWorkspaceService.reveal(url)
+                                            })
+                                        }
+                                    }
                                 }
                                 .buttonStyle(.plain).font(.caption).foregroundStyle(Color.textSecondary)
                             }

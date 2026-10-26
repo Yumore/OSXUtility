@@ -33,10 +33,8 @@ struct OSXStatsView: View {
 
     private var visibleProcesses: [OSXStatsProcess] {
         switch selectedProcessSort {
-        case .memory:
-            Array(statsManager.processes.sorted { $0.memoryBytes > $1.memoryBytes }.prefix(10))
-        case .cpu:
-            Array(statsManager.processes.sorted { $0.cpuPercent > $1.cpuPercent }.prefix(10))
+        case .memory: statsManager.topProcessesByMemory
+        case .cpu: statsManager.topProcessesByCPU
         }
     }
 

@@ -53,7 +53,11 @@ struct AboutView: View {
             // GitHub Link
             Button {
                 if let url = URL(string: "https://github.com/Yumore/OSXUtility") {
-                    NSWorkspace.shared.open(url)
+                    OperationLogFile.shared.record("[操作] 打开 OSXUtility GitHub 页面：开始")
+                    Task {
+                        let opened = await SystemWorkspaceService.open(url)
+                        OperationLogFile.shared.record("[操作] 打开 OSXUtility GitHub 页面：\(opened ? "完成" : "失败")")
+                    }
                 }
             } label: {
                 HStack(spacing: 6) {

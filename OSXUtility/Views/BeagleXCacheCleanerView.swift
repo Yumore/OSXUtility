@@ -7,27 +7,10 @@ struct BeagleXCacheCleanerView: View {
     @State private var selectedPaths = Set<String>()
     @State private var selectedFileType = "All Types"
     @State private var expandedFolders = Set<String>()
+    @State private var fullySelectedFolders = Set<String>()
+    @State private var folderSelectionGeneration = 0
     @State private var showingConfirmation = false
     @State private var errorMessage: String?
-
-    private var fileTypes: [String] {
-        Array(Set(manager.candidates.map(\.fileType))).sorted {
-            $0.localizedStandardCompare($1) == .orderedAscending
-        }
-    }
-
-    private var visibleItems: [BeagleXCleanerItem] {
-        guard selectedFileType != "All Types" else { return manager.candidates }
-        return manager.candidates.filter { $0.fileType == selectedFileType }
-    }
-
-    private var groupedItems: [String: [BeagleXCleanerItem]] {
-        Dictionary(grouping: visibleItems, by: \.folderPath)
-    }
-
-    private var folderPaths: [String] {
-        groupedItems.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-    }
 
     var body: some View {
         ScrollView {
@@ -38,7 +21,10 @@ struct BeagleXCacheCleanerView: View {
 
                 if manager.candidates.isEmpty {
                     emptyState
-                } else if groupedItems.isEmpty {
+                } else if manager.isRefreshingPresentation {
+                    ProgressView("Preparing results…")
+                        .frame(maxWidth: .infinity, minHeight: 80)
+                } else if manager.folderPaths.isEmpty {
                     Text("No files match this file type.")
                         .font(.subheadline)
                         .foregroundStyle(Color.textSecondary)
@@ -85,7 +71,12 @@ struct BeagleXCacheCleanerView: View {
             portsManager.appendConsoleLog("[OSXClear] \(message)")
         }
         .onChange(of: selectedFileType) { _, _ in
-            selectedPaths.removeAll()
+            selectedPaths = []
+            refreshFolderSelectionState()
+            Task { await manager.refreshPresentation(for: selectedFileType) }
+        }
+        .onReceive(manager.$groupedItemsByFolder) { groups in
+            refreshFolderSelectionState(using: groups)
         }
     }
 
@@ -200,21 +191,22 @@ struct BeagleXCacheCleanerView: View {
         HStack(spacing: 10) {
             Picker("File Type", selection: $selectedFileType) {
                 Text("All Types").tag("All Types")
-                ForEach(fileTypes, id: \.self) { fileType in
+                ForEach(manager.fileTypes, id: \.self) { fileType in
                     Text(fileType).tag(fileType)
                 }
             }
             .frame(maxWidth: 180)
-            .disabled(manager.candidates.isEmpty || manager.isBusy)
+            .disabled(manager.candidates.isEmpty || manager.isBusy || manager.isRefreshingPresentation)
 
             Button("Select Visible") {
-                selectedPaths.formUnion(visibleItems.map(\.path))
+                selectVisibleItems()
             }
             .buttonStyle(.themeSecondary)
-            .disabled(visibleItems.isEmpty || manager.isBusy)
+            .disabled(manager.filteredCandidates.isEmpty || manager.isBusy || manager.isRefreshingPresentation)
 
             Button("Clear Selection") {
-                selectedPaths.removeAll()
+                selectedPaths = []
+                refreshFolderSelectionState()
             }
             .buttonStyle(.themeSecondary)
             .disabled(selectedPaths.isEmpty || manager.isBusy)
@@ -251,8 +243,8 @@ struct BeagleXCacheCleanerView: View {
 
     private var folderList: some View {
         LazyVStack(alignment: .leading, spacing: 10) {
-            ForEach(folderPaths, id: \.self) { folderPath in
-                if let items = groupedItems[folderPath] {
+            ForEach(manager.folderPaths, id: \.self) { folderPath in
+                if let items = manager.groupedItemsByFolder[folderPath] {
                     folderGroup(folderPath, items: items)
                 }
             }
@@ -270,7 +262,7 @@ struct BeagleXCacheCleanerView: View {
             .padding(.top, 8)
         } label: {
             HStack(spacing: 12) {
-                Toggle(isOn: folderSelectionBinding(for: items)) {
+                Toggle(isOn: folderSelectionBinding(for: folderPath, items: items)) {
                     EmptyView()
                 }
                 .labelsHidden()
@@ -281,14 +273,15 @@ struct BeagleXCacheCleanerView: View {
                         .foregroundStyle(Color.textPrimary)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    Text("\(items.count) file(s) · \(engineSummary(for: items))")
+                    let summary = manager.folderSummaries[folderPath]
+                    Text("\(summary?.fileCount ?? items.count) file(s) · \(summary?.engineSummary ?? "")")
                         .font(.caption2)
                         .foregroundStyle(Color.textTertiary)
                 }
 
                 Spacer()
 
-                Text(ByteCountFormatter.string(fromByteCount: items.reduce(0) { $0 + $1.sizeBytes }, countStyle: .file))
+                Text(ByteCountFormatter.string(fromByteCount: manager.folderSummaries[folderPath]?.totalSizeBytes ?? 0, countStyle: .file))
                     .font(.caption.monospaced())
                     .foregroundStyle(Color.textSecondary)
             }
@@ -405,16 +398,16 @@ struct BeagleXCacheCleanerView: View {
             set: { isSelected in
                 if isSelected { selectedPaths.insert(path) }
                 else { selectedPaths.remove(path) }
+                refreshFolderSelectionState()
             }
         )
     }
 
-    private func folderSelectionBinding(for items: [BeagleXCleanerItem]) -> Binding<Bool> {
+    private func folderSelectionBinding(for folderPath: String, items: [BeagleXCleanerItem]) -> Binding<Bool> {
         Binding(
-            get: { !items.isEmpty && items.allSatisfy { selectedPaths.contains($0.path) } },
+            get: { !items.isEmpty && fullySelectedFolders.contains(folderPath) },
             set: { isSelected in
-                if isSelected { selectedPaths.formUnion(items.map(\.path)) }
-                else { selectedPaths.subtract(items.map(\.path)) }
+                updateFolderSelection(items, selected: isSelected)
             }
         )
     }
@@ -433,15 +426,9 @@ struct BeagleXCacheCleanerView: View {
         item.engines.map(\.rawValue).sorted().joined(separator: " + ")
     }
 
-    private func engineSummary(for items: [BeagleXCleanerItem]) -> String {
-        let engines = items.reduce(into: Set<BeagleXCleanerItem.ScanEngine>()) {
-            $0.formUnion($1.engines)
-        }
-        return engines.map(\.rawValue).sorted().joined(separator: " + ")
-    }
-
     private func startScan() {
-        selectedPaths.removeAll()
+        selectedPaths = []
+        refreshFolderSelectionState()
         selectedFileType = "All Types"
         Task {
             await portsManager.withOperationLog("OSXClear scan with Cache and Mole") {
@@ -451,8 +438,9 @@ struct BeagleXCacheCleanerView: View {
     }
 
     private func cleanSelected() {
-        let paths = Array(selectedPaths)
+        let selected = selectedPaths
         Task {
+            let paths = await Task.detached(priority: .utility) { Array(selected) }.value
             guard let result = await portsManager.withOperationLog(
                 "OSXClear move \(paths.count) selected file(s) to Trash",
                 operation: { await manager.moveToTrash(paths: paths) },
@@ -461,11 +449,19 @@ struct BeagleXCacheCleanerView: View {
                     return result.failures.isEmpty ? nil : "\(result.failures.count) file(s) could not be moved."
                 }
             ) else { return }
-            selectedPaths.subtract(result.movedPaths)
-            for path in result.movedPaths {
-                portsManager.appendConsoleLog("[OSXClear] Moved to Trash: \(path)")
-            }
-            if selectedFileType != "All Types", !fileTypes.contains(selectedFileType) {
+            let currentSelection = selectedPaths
+            let processedResult = await Task.detached(priority: .utility) {
+                (
+                    selection: currentSelection.subtracting(Set(result.movedPaths)),
+                    movedLogs: result.movedPaths.map { "[OSXClear] Moved to Trash: \($0)" },
+                    failureLogs: result.failures.map { "[OSXClear] Failed to move to Trash: \($0)" },
+                    failureSummary: result.failures.joined(separator: "\n")
+                )
+            }.value
+            selectedPaths = processedResult.selection
+            refreshFolderSelectionState()
+            OperationLogFile.shared.record(contentsOf: processedResult.movedLogs)
+            if selectedFileType != "All Types", !manager.fileTypes.contains(selectedFileType) {
                 selectedFileType = "All Types"
             }
             let cleanedCount = result.movedPaths.count
@@ -476,11 +472,49 @@ struct BeagleXCacheCleanerView: View {
                 detail: "Moved \(cleanedCount) file(s) to Trash."
             )
             if !result.failures.isEmpty {
-                for failure in result.failures {
-                    portsManager.appendConsoleLog("[OSXClear] Failed to move to Trash: \(failure)")
-                }
-                errorMessage = result.failures.joined(separator: "\n")
+                OperationLogFile.shared.record(contentsOf: processedResult.failureLogs)
+                errorMessage = processedResult.failureSummary
             }
+        }
+    }
+
+    private func selectVisibleItems() {
+        let currentSelection = selectedPaths
+        let visibleCandidates = manager.filteredCandidates
+        Task {
+            let combinedSelection = await Task.detached(priority: .utility) {
+                currentSelection.union(visibleCandidates.map(\.path))
+            }.value
+            selectedPaths = combinedSelection
+            refreshFolderSelectionState()
+        }
+    }
+
+    private func updateFolderSelection(_ items: [BeagleXCleanerItem], selected: Bool) {
+        let currentSelection = selectedPaths
+        Task {
+            let updatedSelection = await Task.detached(priority: .utility) {
+                let paths = items.map(\.path)
+                return selected ? currentSelection.union(paths) : currentSelection.subtracting(paths)
+            }.value
+            selectedPaths = updatedSelection
+            refreshFolderSelectionState()
+        }
+    }
+
+    private func refreshFolderSelectionState(using updatedGroups: [String: [BeagleXCleanerItem]]? = nil) {
+        folderSelectionGeneration += 1
+        let generation = folderSelectionGeneration
+        let groups = updatedGroups ?? manager.groupedItemsByFolder
+        let selectedPaths = selectedPaths
+        Task {
+            let selectedFolders = await Task.detached(priority: .utility) {
+                Set(groups.compactMap { folderPath, items in
+                    !items.isEmpty && items.allSatisfy { selectedPaths.contains($0.path) } ? folderPath : nil
+                })
+            }.value
+            guard generation == folderSelectionGeneration else { return }
+            fullySelectedFolders = selectedFolders
         }
     }
 }

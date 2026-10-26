@@ -27,10 +27,12 @@ struct MacPortsUtilityApp: App {
     @StateObject private var portsManager = PortsManager()
     @StateObject private var menuBarSettings: MenuBarMonitoringSettings
     @StateObject private var systemMetricsMonitor: SystemMetricsMonitor
+    @StateObject private var menuBarStatusService: MenuBarStatusService
     @StateObject private var beagleXAutomationManager = BeagleXAutomationManager()
     @StateObject private var beagleXDesktopOverlayManager = BeagleXDesktopOverlayManager()
     @StateObject private var beagleXSecurityScheduler = BeagleXSecurityScheduler()
     @StateObject private var osxClearManager = OSXClearManager()
+    @StateObject private var osxMotrixManager = OSXMotrixManager()
     @State private var isMenuBarExtraInserted = true
     @State private var showingInstallMacPorts = false
     @State private var showingAbout = false
@@ -38,8 +40,10 @@ struct MacPortsUtilityApp: App {
 
     init() {
         let settings = MenuBarMonitoringSettings()
+        let monitor = SystemMetricsMonitor(settings: settings)
         _menuBarSettings = StateObject(wrappedValue: settings)
-        _systemMetricsMonitor = StateObject(wrappedValue: SystemMetricsMonitor(settings: settings))
+        _systemMetricsMonitor = StateObject(wrappedValue: monitor)
+        _menuBarStatusService = StateObject(wrappedValue: MenuBarStatusService(settings: settings, monitor: monitor))
         _isMenuBarExtraInserted = State(initialValue: settings.isEnabled)
     }
     
@@ -52,6 +56,7 @@ struct MacPortsUtilityApp: App {
                 .environmentObject(beagleXDesktopOverlayManager)
                 .environmentObject(beagleXSecurityScheduler)
                 .environmentObject(osxClearManager)
+                .environmentObject(osxMotrixManager)
                 .frame(minWidth: 900, minHeight: 600)
                 .preferredColorScheme(appearanceMode.colorScheme)
                 .onAppear {
@@ -87,18 +92,18 @@ struct MacPortsUtilityApp: App {
             CommandGroup(replacing: .help) {
                 Button("MacPorts Guide") {
                     if let url = URL(string: "https://guide.macports.org/") {
-                        NSWorkspace.shared.open(url)
+                        openExternalURL(url, operation: "Open MacPorts guide")
                     }
                 }
                 Button("MacPorts Website") {
                     if let url = URL(string: "https://www.macports.org/") {
-                        NSWorkspace.shared.open(url)
+                        openExternalURL(url, operation: "Open MacPorts website")
                     }
                 }
                 Divider()
                 Button("GitHub Repository") {
                     if let url = URL(string: "https://github.com/Zittersplitter/MacPortsUtility") {
-                        NSWorkspace.shared.open(url)
+                        openExternalURL(url, operation: "Open project GitHub repository")
                     }
                 }
             }
@@ -146,15 +151,24 @@ struct MacPortsUtilityApp: App {
                 .environmentObject(portsManager)
         } label: {
             MenuBarMetricsLabel()
-                .environmentObject(menuBarSettings)
-                .environmentObject(systemMetricsMonitor)
+                .environmentObject(menuBarStatusService)
         }
         .menuBarExtraStyle(.window)
     }
     
     private func openMacPortsDownload() {
         if let url = URL(string: "https://www.macports.org/install.php") {
-            NSWorkspace.shared.open(url)
+            openExternalURL(url, operation: "Open MacPorts download page")
+        }
+    }
+
+    private func openExternalURL(_ url: URL, operation: String) {
+        Task {
+            await portsManager.withOperationLog(
+                operation,
+                operation: { await SystemWorkspaceService.open(url) },
+                failureMessage: { opened in opened ? nil : "The link could not be opened." }
+            )
         }
     }
 }

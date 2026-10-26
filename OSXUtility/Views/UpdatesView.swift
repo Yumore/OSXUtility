@@ -82,9 +82,9 @@ struct UpdatesView: View {
                             HStack {
                                 Button {
                                     if selectedPorts.count == portsManager.outdatedPorts.count {
-                                        selectedPorts.removeAll()
+                                        selectedPorts = []
                                     } else {
-                                        selectedPorts = Set(portsManager.outdatedPorts.map { $0.id })
+                                        selectAllOutdatedPorts()
                                     }
                                 } label: {
                                     Image(systemName: selectedPorts.count == portsManager.outdatedPorts.count ? "checkmark.circle.fill" : "circle")
@@ -183,10 +183,23 @@ struct UpdatesView: View {
     }
     
     private func updateSelected() {
-        let portsToUpdate = portsManager.outdatedPorts.filter { selectedPorts.contains($0.id) }
+        let outdatedPorts = portsManager.outdatedPorts
+        let selectedIDs = selectedPorts
         Task {
+            let portsToUpdate = await Task.detached(priority: .utility) {
+                outdatedPorts.filter { selectedIDs.contains($0.id) }
+            }.value
             await portsManager.updatePorts(portsToUpdate)
-            selectedPorts.removeAll()
+            selectedPorts = []
+        }
+    }
+
+    private func selectAllOutdatedPorts() {
+        let ports = portsManager.outdatedPorts
+        Task {
+            selectedPorts = await Task.detached(priority: .utility) {
+                Set(ports.map(\.id))
+            }.value
         }
     }
 }

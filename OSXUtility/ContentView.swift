@@ -26,6 +26,8 @@ struct ContentView: View {
                         OSXSnapView()
                     case .osxHosts:
                         OSXHostsView()
+                    case .osxMotrix:
+                        OSXMotrixView()
                     case .osxStats:
                         OSXStatsView()
                     case .smartAutomation:
@@ -65,21 +67,21 @@ struct ContentView: View {
             if portsManager.lastError == PortsManager.missingMacPortsInstallMessage {
                 Button("Download MacPorts") {
                     if let url = URL(string: "https://www.macports.org/install.php") {
-                        NSWorkspace.shared.open(url)
+                        openExternalURL(url, operation: "Open MacPorts download page")
                     }
                     portsManager.lastError = nil
                 }
             } else if portsManager.lastError == PortsManager.missingHomebrewInstallMessage {
                 Button("Install Homebrew") {
                     if let url = URL(string: "https://brew.sh/") {
-                        NSWorkspace.shared.open(url)
+                        openExternalURL(url, operation: "Open Homebrew installation page")
                     }
                     portsManager.lastError = nil
                 }
             } else if portsManager.lastError == PortsManager.missingMasInstallMessage {
                 Button("mas Installation Guide") {
                     if let url = URL(string: "https://github.com/mas-cli/mas#installation") {
-                        NSWorkspace.shared.open(url)
+                        openExternalURL(url, operation: "Open mas installation guide")
                     }
                     portsManager.lastError = nil
                 }
@@ -89,6 +91,16 @@ struct ContentView: View {
             }
         } message: {
             Text(portsManager.lastError ?? "")
+        }
+    }
+
+    private func openExternalURL(_ url: URL, operation: String) {
+        Task {
+            await portsManager.withOperationLog(
+                operation,
+                operation: { await SystemWorkspaceService.open(url) },
+                failureMessage: { opened in opened ? nil : "The link could not be opened." }
+            )
         }
     }
 }

@@ -3,30 +3,16 @@ import SwiftUI
 struct InstalledView: View {
     @EnvironmentObject var portsManager: PortsManager
     @State private var searchText = ""
+    @State private var filteredPorts: [Port] = []
+    @State private var isFilteringPorts = false
+    @State private var filteringGeneration = 0
     @State private var selectedPort: Port?
     @State private var selectedPorts: Set<String> = []
     @State private var sortOrder: SortOrder = .name
     
-    enum SortOrder: String, CaseIterable {
+    enum SortOrder: String, CaseIterable, Sendable {
         case name = "Name"
         case version = "Version"
-    }
-    
-    var filteredPorts: [Port] {
-        var ports = portsManager.installedPorts
-        
-        if !searchText.isEmpty {
-            ports = ports.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
-        }
-        
-        switch sortOrder {
-        case .name:
-            ports.sort { $0.name < $1.name }
-        case .version:
-            ports.sort { $0.version.compare($1.version, options: .numeric) == .orderedDescending }
-        }
-        
-        return ports
     }
     
     var body: some View {
@@ -45,6 +31,10 @@ struct InstalledView: View {
                         }
                         .pickerStyle(.menu)
                         .frame(width: 110)
+
+                        if isFilteringPorts {
+                            ProgressView().controlSize(.small)
+                        }
                         
                         Button {
                             Task {
@@ -82,9 +72,9 @@ struct InstalledView: View {
                             HStack {
                                 Button {
                                     if selectedPorts.count == filteredPorts.count {
-                                        selectedPorts.removeAll()
+                                        selectedPorts = []
                                     } else {
-                                        selectedPorts = Set(filteredPorts.map { $0.id })
+                                        selectAllFilteredPorts()
                                     }
                                 } label: {
                                     Image(systemName: selectedPorts.count == filteredPorts.count && !filteredPorts.isEmpty ? "checkmark.circle.fill" : "circle")
@@ -158,7 +148,7 @@ struct InstalledView: View {
                             Spacer()
                             
                             Button("Clear") {
-                                selectedPorts.removeAll()
+                                selectedPorts = []
                             }
                             .buttonStyle(.plain)
                             .foregroundStyle(Color.textTertiary)
@@ -209,6 +199,15 @@ struct InstalledView: View {
             }
         }
         .navigationTitle("Installed Ports")
+        .onReceive(portsManager.$installedPorts) { ports in
+            refreshFilteredPorts(from: ports)
+        }
+        .onChange(of: searchText) { _, _ in
+            refreshFilteredPorts(from: portsManager.installedPorts)
+        }
+        .onChange(of: sortOrder) { _, _ in
+            refreshFilteredPorts(from: portsManager.installedPorts)
+        }
     }
     
     private func toggleSelection(_ port: Port) {
@@ -220,10 +219,51 @@ struct InstalledView: View {
     }
     
     private func uninstallSelected() {
-        let portsToUninstall = portsManager.installedPorts.filter { selectedPorts.contains($0.id) }
+        let installedPorts = portsManager.installedPorts
+        let selectedIDs = selectedPorts
         Task {
+            let portsToUninstall = await Task.detached(priority: .utility) {
+                installedPorts.filter { selectedIDs.contains($0.id) }
+            }.value
             await portsManager.uninstallPorts(portsToUninstall)
-            selectedPorts.removeAll()
+            selectedPorts = []
+        }
+    }
+
+    private func refreshFilteredPorts(from sourcePorts: [Port]) {
+        filteringGeneration += 1
+        let generation = filteringGeneration
+        let searchText = searchText
+        let sortOrder = sortOrder
+        isFilteringPorts = true
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                var ports = sourcePorts
+                if !searchText.isEmpty {
+                    ports = ports.filter { $0.name.localizedCaseInsensitiveContains(searchText) }
+                }
+                switch sortOrder {
+                case .name:
+                    ports.sort { $0.name < $1.name }
+                case .version:
+                    ports.sort { $0.version.compare($1.version, options: .numeric) == .orderedDescending }
+                }
+                return ports
+            }.value
+            guard generation == filteringGeneration,
+                  searchText == self.searchText,
+                  sortOrder == self.sortOrder else { return }
+            filteredPorts = result
+            isFilteringPorts = false
+        }
+    }
+
+    private func selectAllFilteredPorts() {
+        let ports = filteredPorts
+        Task {
+            selectedPorts = await Task.detached(priority: .utility) {
+                Set(ports.map(\.id))
+            }.value
         }
     }
 }

@@ -3,6 +3,22 @@ import Foundation
 
 @MainActor
 final class OSXClearManager: ObservableObject {
+    struct FolderPresentationSummary: Sendable {
+        let fileCount: Int
+        let totalSizeBytes: Int64
+        let engineSummary: String
+    }
+
+    private struct PresentationSnapshot: Sendable {
+        let fileTypes: [String]
+        let filteredCandidates: [BeagleXCleanerItem]
+        let groupedItems: [String: [BeagleXCleanerItem]]
+        let folderSummaries: [String: FolderPresentationSummary]
+        let folderPaths: [String]
+        let totalSizeBytes: Int64
+        let folderCount: Int
+    }
+
     enum MoleSetupState: Equatable {
         case notChecked
         case checking
@@ -26,6 +42,14 @@ final class OSXClearManager: ObservableObject {
     @Published private(set) var scanWarning: String?
     @Published private(set) var operationOutput = ""
     @Published private(set) var candidates: [BeagleXCleanerItem] = []
+    @Published private(set) var fileTypes: [String] = []
+    @Published private(set) var filteredCandidates: [BeagleXCleanerItem] = []
+    @Published private(set) var groupedItemsByFolder: [String: [BeagleXCleanerItem]] = [:]
+    @Published private(set) var folderSummaries: [String: FolderPresentationSummary] = [:]
+    @Published private(set) var folderPaths: [String] = []
+    @Published private(set) var totalSizeBytes: Int64 = 0
+    @Published private(set) var folderCount = 0
+    @Published private(set) var isRefreshingPresentation = false
     @Published private(set) var lastScanDate: Date?
     @Published private(set) var moleSetupState: MoleSetupState = .notChecked
     @Published private(set) var moleSetupMessage = "Mole will be checked each time you start a scan."
@@ -33,6 +57,8 @@ final class OSXClearManager: ObservableObject {
 
     private let cacheService = BeagleXCacheCleanerService()
     private let moleManager = MoleManager()
+    private var presentationGeneration = 0
+    private var currentFileTypeFilter = "All Types"
 
     var isPreparingMole: Bool {
         moleSetupState == .checking || moleSetupState == .installing
@@ -51,14 +77,6 @@ final class OSXClearManager: ObservableObject {
         isScanning || scanState == .cleaning || isPreparingMole
     }
 
-    var totalSizeBytes: Int64 {
-        candidates.reduce(0) { $0 + $1.sizeBytes }
-    }
-
-    var folderCount: Int {
-        Set(candidates.map(\.folderPath)).count
-    }
-
     func scan() async {
         guard !isBusy else { return }
 
@@ -69,13 +87,17 @@ final class OSXClearManager: ObservableObject {
         moleSetupMessage = "Mole will be checked each time you start a scan."
         operationOutput = ""
         candidates = []
+        resetPresentation()
 
         scanState = .scanningCache
         statusMessage = "Scanning cache folders with Cache…"
         appendOutput(statusMessage)
         let cacheRoots = await cacheService.scanCacheRoots()
         let cacheItems = await cacheService.collectFiles(cacheRoots: cacheRoots, molePaths: [])
-        appendOutput("Cache scan found \(cacheItems.count) file(s) in \(Set(cacheItems.map(\.folderPath)).count) folder(s).")
+        let cacheSummary = await Task.detached(priority: .utility) {
+            (cacheItems.count, Set(cacheItems.map(\.folderPath)).count)
+        }.value
+        appendOutput("Cache scan found \(cacheSummary.0) file(s) in \(cacheSummary.1) folder(s).")
 
         scanState = .scanningMole
         statusMessage = "Scanning with Mole…"
@@ -121,15 +143,16 @@ final class OSXClearManager: ObservableObject {
         statusMessage = "Merging scan results by folder…"
         appendOutput(statusMessage)
         let moleItems = await cacheService.collectFiles(cacheRoots: [], molePaths: molePaths)
-        candidates = await Task.detached(priority: .utility) {
+        let mergedCandidates = await Task.detached(priority: .utility) {
             Self.merge(cacheItems, moleItems)
         }.value
+        candidates = mergedCandidates
+        await refreshPresentation(for: currentFileTypeFilter)
         lastScanDate = Date()
         scanState = .ready
 
         let fileCount = candidates.count
-        let scannedFolderCount = Set(candidates.map(\.folderPath)).count
-        statusMessage = "Scan complete · \(fileCount) file(s) in \(scannedFolderCount) folder(s)"
+        statusMessage = "Scan complete · \(fileCount) file(s) in \(folderCount) folder(s)"
         appendOutput(statusMessage)
     }
 
@@ -143,7 +166,11 @@ final class OSXClearManager: ObservableObject {
 
         let result = await cacheService.moveToTrash(paths, among: candidates)
         let movedPaths = Set(result.movedPaths)
-        candidates.removeAll { movedPaths.contains($0.path) }
+        let remainingCandidates = candidates
+        candidates = await Task.detached(priority: .utility) {
+            remainingCandidates.filter { !movedPaths.contains($0.path) }
+        }.value
+        await refreshPresentation(for: currentFileTypeFilter)
         scanState = .ready
 
         if result.failures.isEmpty {
@@ -154,6 +181,66 @@ final class OSXClearManager: ObservableObject {
         }
         appendOutput(statusMessage)
         return result
+    }
+
+    func refreshPresentation(for fileTypeFilter: String) async {
+        currentFileTypeFilter = fileTypeFilter
+        presentationGeneration += 1
+        let generation = presentationGeneration
+        let candidates = candidates
+        isRefreshingPresentation = true
+        let snapshot = await Task.detached(priority: .utility) {
+            let fileTypes = Set(candidates.map(\.fileType)).sorted {
+                $0.localizedStandardCompare($1) == .orderedAscending
+            }
+            let visibleItems = fileTypeFilter == "All Types"
+                ? candidates
+                : candidates.filter { $0.fileType == fileTypeFilter }
+            let groupedItems = Dictionary(grouping: visibleItems, by: \.folderPath)
+            let folderSummaries = groupedItems.mapValues { items in
+                let engines = items.reduce(into: Set<BeagleXCleanerItem.ScanEngine>()) {
+                    $0.formUnion($1.engines)
+                }
+                return FolderPresentationSummary(
+                    fileCount: items.count,
+                    totalSizeBytes: items.reduce(0) { $0 + $1.sizeBytes },
+                    engineSummary: engines.map(\.rawValue).sorted().joined(separator: " + ")
+                )
+            }
+            let folderPaths = groupedItems.keys.sorted {
+                $0.localizedStandardCompare($1) == .orderedAscending
+            }
+            return PresentationSnapshot(
+                fileTypes: fileTypes,
+                filteredCandidates: visibleItems,
+                groupedItems: groupedItems,
+                folderSummaries: folderSummaries,
+                folderPaths: folderPaths,
+                totalSizeBytes: candidates.reduce(0) { $0 + $1.sizeBytes },
+                folderCount: Set(candidates.map(\.folderPath)).count
+            )
+        }.value
+        guard generation == presentationGeneration else { return }
+        fileTypes = snapshot.fileTypes
+        filteredCandidates = snapshot.filteredCandidates
+        groupedItemsByFolder = snapshot.groupedItems
+        folderSummaries = snapshot.folderSummaries
+        folderPaths = snapshot.folderPaths
+        totalSizeBytes = snapshot.totalSizeBytes
+        folderCount = snapshot.folderCount
+        isRefreshingPresentation = false
+    }
+
+    private func resetPresentation() {
+        presentationGeneration += 1
+        isRefreshingPresentation = false
+        fileTypes = []
+        filteredCandidates = []
+        groupedItemsByFolder = [:]
+        folderSummaries = [:]
+        folderPaths = []
+        totalSizeBytes = 0
+        folderCount = 0
     }
 
     private func appendOutput(_ text: String) {

@@ -31,6 +31,17 @@ final class OperationLogFile: @unchecked Sendable {
         }
     }
 
+    func record(contentsOf messages: [String]) {
+        guard !messages.isEmpty else { return }
+        queue.async { [weak self] in
+            guard let self else { return }
+            for message in messages where !message.isEmpty {
+                let timestamp = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
+                self.write("[\(timestamp)] \(message)\n")
+            }
+        }
+    }
+
     private func write(_ line: String) {
         let data = Data(line.utf8)
         do {

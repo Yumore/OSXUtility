@@ -42,6 +42,10 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 - **Store Region** choose an App Store country in Preferences
 - Sparkle updates open the vendor's HTTPS update page for manual download and installation; OSXUtility does not replace arbitrary application bundles
 
+### Download Management
+- **OSXMotrix** manages HTTP, HTTPS, FTP, BitTorrent magnet, and `.torrent` downloads through a local aria2 engine, with live progress, pause/resume, and task removal
+- aria2 RPC listens on localhost and uses a per-user secret; aria2 is installed separately with MacPorts or Homebrew and is not bundled in OSXUtility
+
 ### User Experience
 - **Native macOS Design** built with SwiftUI using a three-column `NavigationSplitView`
 - **WhiteSur-inspired appearance** soft neutral surfaces, macOS blue accents, rounded controls, and translucent section headers
@@ -73,7 +77,7 @@ The per-core CPU sampler is adapted from [XStats](https://github.com/ysicing/XSt
 - **Login setting** lets OSXUtility register as a macOS login item
 - **Desktop overlay** optionally keeps a small CPU, RAM, and network panel visible across Spaces without taking keyboard focus
 
-BeagleX tools are available from the left sidebar. Automation and Launch Items have direct entries; security scanning, memory monitoring, and cleanup are grouped under **OSXClam**, **OSXStats**, and **OSXClear**. OSXClear contains cache/Mole cleanup, large-file and duplicate review, and app uninstalling. **OSXSnap** is a separate screenshot and floating-pin workspace below OSXClear. The sidebar uses direct top-level entries without expandable submenus. BeagleX-specific settings are available in Settings. Scheduled scans run while OSXUtility is open; automatic memory purge is off by default.
+BeagleX tools are available from the left sidebar. Automation and Launch Items have direct entries; security scanning, memory monitoring, and cleanup are grouped under **OSXClam**, **OSXStats**, and **OSXClear**. OSXClear contains cache/Mole cleanup, large-file and duplicate review, and app uninstalling. **OSXSnap** is a separate screenshot and floating-pin workspace below OSXClear. **OSXMotrix** is the download workspace below OSXHosts and uses a separately installed aria2 engine. The sidebar uses direct top-level entries without expandable submenus. BeagleX-specific settings are available in Settings. Scheduled scans run while OSXUtility is open; automatic memory purge is off by default.
 
 ## Requirements
 
@@ -120,11 +124,14 @@ OSXUtility/
 │   ├── HomebrewCommandRunner.swift # Streaming Homebrew pseudo-terminal runner
 │   ├── AnnexHomebrewManager.swift # On-demand private Homebrew setup
 │   ├── MasCommandService.swift # App Store app actions through the mas CLI
+	│   ├── OSXMotrixEngineService.swift # Local aria2 JSON-RPC client and engine process
+	│   ├── OSXMotrixManager.swift # Download task state and refresh loop
 	│   ├── OSXSnapCaptureService.swift # ScreenCaptureKit display capture
 	│   ├── OSXSnapImageProcessor.swift # Background crop, markup, PNG, and Vision OCR processing
 	│   ├── OSXSnapPinWindowManager.swift # Floating image pins across Spaces
 │   └── SparkleAppcastParser.swift # Sparkle appcast version parser
 ├── Views/
+│   ├── OSXMotrixView.swift # aria2 download queue and controls
 │   ├── SearchView.swift        # Search interface with category dropdown & install queue
 │   ├── InstalledView.swift     # Installed ports list with filter, sort, multi-select
 │   ├── UpdatesView.swift       # Outdated ports list with batch & individual updates
@@ -197,6 +204,7 @@ Contributions are welcome! Please feel free to submit a Pull Request.
 
 - [MacPorts Project](https://www.macports.org/) for the incredible package management system i use for more than 15 years now!
 - [Applite](https://github.com/milanvarady/applite) for reference on Homebrew Cask search, streaming progress, and on-demand Homebrew setup; the adapted Git version shim is licensed under MIT in [ThirdPartyNotices.md](ThirdPartyNotices.md).
+- [MotrixMac](https://github.com/ShawnRn/MotrixMac) for reference on aria2-backed download workflows; OSXUtility uses its own RPC service and does not bundle MotrixMac code or the aria2 engine.
 - [WhiteSur GTK Theme](https://github.com/vinceliuice/WhiteSur-gtk-theme) for visual inspiration.
 - [拾新 (Shixin)](https://github.com/1m01m0/shixin) for reference on local app search and update-source discovery.
 

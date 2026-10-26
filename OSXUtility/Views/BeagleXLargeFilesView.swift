@@ -10,6 +10,10 @@ struct BeagleXLargeFilesView: View {
     @State private var files: [BeagleXLargeFile] = []
     @State private var duplicates: [BeagleXDuplicateGroup] = []
     @State private var selectedPaths = Set<String>()
+    @State private var protectedDuplicatePaths = Set<String>()
+    @State private var selectedPathsToMove = Set<String>()
+    @State private var isPreparingSelection = false
+    @State private var selectionAnalysisGeneration = 0
     @State private var mode = ScanMode.largeFiles
     @State private var isScanning = false
     @State private var isMovingToTrash = false
@@ -28,7 +32,10 @@ struct BeagleXLargeFilesView: View {
                 }
                 .pickerStyle(.segmented)
                 .disabled(isScanning || isMovingToTrash)
-                .onChange(of: mode) { _, _ in selectedPaths.removeAll() }
+                .onChange(of: mode) { _, _ in
+                    selectedPaths = []
+                    refreshSelectionAnalysis()
+                }
                 if !selectedPaths.isEmpty {
                     selectionActions
                 }
@@ -43,7 +50,7 @@ struct BeagleXLargeFilesView: View {
             Button("Move \(selectedPathsToMove.count) File(s) to Trash", role: .destructive) {
                 Task { await moveSelectedToTrash() }
             }
-            .disabled(selectedPathsToMove.isEmpty)
+            .disabled(selectedPathsToMove.isEmpty || isPreparingSelection)
             Button("Cancel", role: .cancel) { }
         } message: {
             if protectedDuplicatePaths.isEmpty {
@@ -99,7 +106,9 @@ struct BeagleXLargeFilesView: View {
     private var selectionActions: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("\(selectedPaths.count) selected · \(selectedPathsToMove.count) will move to Trash")
+                Text(isPreparingSelection
+                    ? "\(selectedPaths.count) selected · preparing selection…"
+                    : "\(selectedPaths.count) selected · \(selectedPathsToMove.count) will move to Trash")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Color.textPrimary)
                 if !protectedDuplicatePaths.isEmpty {
@@ -109,16 +118,19 @@ struct BeagleXLargeFilesView: View {
                 }
             }
             Spacer()
-            Button("Clear Selection") { selectedPaths.removeAll() }
+            Button("Clear Selection") {
+                selectedPaths = []
+                refreshSelectionAnalysis()
+            }
                 .buttonStyle(.themeSecondary)
-                .disabled(isScanning || isMovingToTrash)
+                .disabled(isScanning || isMovingToTrash || isPreparingSelection)
             Button {
                 showingConfirmation = true
             } label: {
                 Label("Move to Trash…", systemImage: "trash")
             }
             .buttonStyle(.themePrimary)
-            .disabled(selectedPathsToMove.isEmpty || isScanning || isMovingToTrash)
+            .disabled(selectedPathsToMove.isEmpty || isScanning || isMovingToTrash || isPreparingSelection)
         }
         .padding(14)
         .background(Color.surfaceElevated, in: RoundedRectangle(cornerRadius: 12))
@@ -156,7 +168,7 @@ struct BeagleXLargeFilesView: View {
         HStack(spacing: 10) {
             Toggle(isOn: Binding(
                 get: { selectedPaths.contains(file.path) },
-                set: { if $0 { selectedPaths.insert(file.path) } else { selectedPaths.remove(file.path) } }
+                set: { setPathSelected(file.path, selected: $0) }
             )) { EmptyView() }.labelsHidden()
             VStack(alignment: .leading, spacing: 3) {
                 Text(file.name).font(.subheadline).foregroundStyle(Color.textPrimary)
@@ -181,7 +193,7 @@ struct BeagleXLargeFilesView: View {
     private func scan() async {
         guard !isScanning, !isMovingToTrash else { return }
         isScanning = true
-        selectedPaths.removeAll()
+        selectedPaths = []
         let scanner = BeagleXDiskScanner()
         let scanMode = mode
         let scanFolders = folders
@@ -192,9 +204,11 @@ struct BeagleXLargeFilesView: View {
         ) {
             if scanMode == .largeFiles {
                 files = await scanner.largeFiles(in: scanFolders, minimumBytes: minimumBytes)
+                refreshSelectionAnalysis()
                 portsManager.appendConsoleLog("[BeagleX] Large-file scan found \(files.count) file(s).")
             } else {
                 duplicates = await scanner.duplicates(in: scanFolders, minimumBytes: minimumBytes)
+                refreshSelectionAnalysis()
                 portsManager.appendConsoleLog("[BeagleX] Duplicate scan found \(duplicates.count) group(s).")
             }
         }
@@ -202,56 +216,74 @@ struct BeagleXLargeFilesView: View {
     }
 
     private func moveSelectedToTrash() async {
-        guard !isMovingToTrash, !isScanning else { return }
+        guard !isMovingToTrash, !isScanning, !isPreparingSelection else { return }
         let service = BeagleXDiskScanner()
-        let movablePaths = selectedPathsToMove
-        let selected = (mode == .largeFiles ? files : duplicates.flatMap(\.files)).filter { movablePaths.contains($0.path) }
-        guard !selected.isEmpty else { return }
         isMovingToTrash = true
+        let selectedPaths = selectedPaths
+        let protectedPaths = protectedDuplicatePaths
+        let scanMode = mode
+        let files = files
+        let duplicateGroups = duplicates
+        let preparation = await Task.detached(priority: .utility) {
+            let movablePaths = selectedPaths.subtracting(protectedPaths)
+            let allFiles = scanMode == .largeFiles ? files : duplicateGroups.flatMap(\.files)
+            let selectedFiles = allFiles.filter { movablePaths.contains($0.path) }
+            let expectedDuplicateHashes = scanMode == .duplicates
+                ? Dictionary(
+                    duplicateGroups.flatMap { group in group.files.map { ($0.path, group.hash) } },
+                    uniquingKeysWith: { first, _ in first }
+                )
+                : [:]
+            let protectedDuplicateFiles = duplicateGroups.flatMap(\.files).filter {
+                protectedPaths.contains($0.path)
+            }
+            let reservationLogs = protectedPaths.sorted().map {
+                "[BeagleX] Reserved duplicate survivor before cleanup: \($0)"
+            }
+            return (selectedFiles, expectedDuplicateHashes, protectedDuplicateFiles, reservationLogs)
+        }.value
+        let selected = preparation.0
+        guard !selected.isEmpty else {
+            isMovingToTrash = false
+            return
+        }
         let operationName = "Move \(selected.count) selected disk item(s) to Trash"
-        for path in protectedDuplicatePaths {
-            portsManager.appendConsoleLog("[BeagleX] Reserved duplicate survivor before cleanup: \(path)")
-        }
-        let expectedDuplicateHashes: [String: String]
-        if mode == .duplicates {
-            expectedDuplicateHashes = Dictionary(
-                duplicates.flatMap { group in group.files.map { ($0.path, group.hash) } },
-                uniquingKeysWith: { first, _ in first }
-            )
-        } else {
-            expectedDuplicateHashes = [:]
-        }
-        let protectedDuplicateFiles = duplicates.flatMap(\.files).filter {
-            protectedDuplicatePaths.contains($0.path)
+        OperationLogFile.shared.record(contentsOf: preparation.3)
+        if !preparation.3.isEmpty {
+            portsManager.appendConsoleLog("[BeagleX] Reserved \(preparation.3.count) duplicate survivor(s) before cleanup.")
         }
         let result = await portsManager.withOperationLog(
             operationName,
             operation: {
                 await service.moveToTrash(
                     selected,
-                    expectedDuplicateHashes: expectedDuplicateHashes,
-                    protectedDuplicateFiles: protectedDuplicateFiles
+                    expectedDuplicateHashes: preparation.1,
+                    protectedDuplicateFiles: preparation.2
                 )
             },
             failureMessage: { result in
                 result.failures.isEmpty ? nil : "\(result.failures.count) item(s) could not be moved."
             }
         )
-        for path in result.movedPaths {
-            portsManager.appendConsoleLog("[BeagleX] Moved to Trash: \(path)")
-        }
-        for failure in result.failures {
-            portsManager.appendConsoleLog("[BeagleX] Failed to move to Trash: \(failure)")
-        }
+        let resultLog = await Task.detached(priority: .utility) {
+            let moved = result.movedPaths.map { "[BeagleX] Moved to Trash: \($0)" }
+            let failures = result.failures.map { "[BeagleX] Failed to move to Trash: \($0)" }
+            return (
+                messages: moved + failures,
+                failureSummary: result.failures.joined(separator: "\n")
+            )
+        }.value
+        OperationLogFile.shared.record(contentsOf: resultLog.messages)
         portsManager.appendConsoleLog("[BeagleX] Moved \(result.movedPaths.count) of \(selected.count) disk item(s) to Trash.")
         automationManager.recordAction(
             mode == .largeFiles ? "Remove Large Files" : "Remove Duplicate Files",
             target: "Selected files",
             detail: "Moved \(result.movedPaths.count) of \(selected.count) item(s) to Trash."
         )
-        selectedPaths.removeAll()
+        self.selectedPaths = []
+        refreshSelectionAnalysis()
         isMovingToTrash = false
-        if !result.failures.isEmpty { errorMessage = result.failures.joined(separator: "\n") }
+        if !result.failures.isEmpty { errorMessage = resultLog.failureSummary }
         await scan()
     }
 
@@ -266,18 +298,42 @@ struct BeagleXLargeFilesView: View {
         )
     }
 
-    private var protectedDuplicatePaths: Set<String> {
-        guard mode == .duplicates else { return [] }
-        return Set(duplicates.compactMap { group in
-            guard group.files.count > 1,
-                  group.files.allSatisfy({ selectedPaths.contains($0.path) }) else {
-                return nil
-            }
-            return group.files.map(\.path).min()
-        })
+    private func setPathSelected(_ path: String, selected: Bool) {
+        if selected { selectedPaths.insert(path) }
+        else { selectedPaths.remove(path) }
+        refreshSelectionAnalysis()
     }
 
-    private var selectedPathsToMove: Set<String> {
-        selectedPaths.subtracting(protectedDuplicatePaths)
+    private func refreshSelectionAnalysis() {
+        selectionAnalysisGeneration += 1
+        let generation = selectionAnalysisGeneration
+        let isDuplicateMode = mode == .duplicates
+        let duplicateGroups = duplicates
+        let selectedPaths = selectedPaths
+        isPreparingSelection = true
+        Task {
+            do {
+                try await Task.sleep(for: .milliseconds(75))
+            } catch {
+                return
+            }
+            guard generation == selectionAnalysisGeneration else { return }
+            let analysis = await Task.detached(priority: .utility) {
+                let protectedPaths = isDuplicateMode
+                    ? Set(duplicateGroups.compactMap { group in
+                        guard group.files.count > 1,
+                              group.files.allSatisfy({ selectedPaths.contains($0.path) }) else {
+                            return nil
+                        }
+                        return group.files.map(\.path).min()
+                    })
+                    : Set<String>()
+                return (protectedPaths, selectedPaths.subtracting(protectedPaths))
+            }.value
+            guard generation == selectionAnalysisGeneration else { return }
+            protectedDuplicatePaths = analysis.0
+            selectedPathsToMove = analysis.1
+            isPreparingSelection = false
+        }
     }
 }

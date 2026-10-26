@@ -3,7 +3,8 @@ import Foundation
 
 @MainActor
 final class OSXStatsManager: ObservableObject {
-    @Published private(set) var processes: [OSXStatsProcess] = []
+    @Published private(set) var topProcessesByMemory: [OSXStatsProcess] = []
+    @Published private(set) var topProcessesByCPU: [OSXStatsProcess] = []
     @Published private(set) var isRefreshingProcesses = false
     @Published private(set) var isPurgingMemory = false
     @Published private(set) var statusMessage = "Ready"
@@ -13,9 +14,15 @@ final class OSXStatsManager: ObservableObject {
         isRefreshingProcesses = true
         defer { isRefreshingProcesses = false }
 
-        processes = await Task.detached(priority: .utility) {
-            OSXStatsProcessSampler().allProcesses()
+        let topProcesses = await Task.detached(priority: .utility) {
+            let processes = OSXStatsProcessSampler().allProcesses()
+            return (
+                byMemory: Array(processes.sorted { $0.memoryBytes > $1.memoryBytes }.prefix(10)),
+                byCPU: Array(processes.sorted { $0.cpuPercent > $1.cpuPercent }.prefix(10))
+            )
         }.value
+        topProcessesByMemory = topProcesses.byMemory
+        topProcessesByCPU = topProcesses.byCPU
     }
 
     func purgeMemory(using portsManager: PortsManager) async {

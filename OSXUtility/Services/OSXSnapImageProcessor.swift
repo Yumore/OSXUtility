@@ -5,6 +5,26 @@ import UniformTypeIdentifiers
 import Vision
 
 struct OSXSnapImageProcessor {
+    func readClipboardImageData() async -> Data? {
+        await Task.detached(priority: .userInitiated) {
+            NSPasteboard.general.data(forType: .png) ?? NSPasteboard.general.data(forType: .tiff)
+        }.value
+    }
+
+    func writeClipboardImageData(_ data: Data) async -> Bool {
+        await Task.detached(priority: .utility) {
+            NSPasteboard.general.clearContents()
+            return NSPasteboard.general.setData(data, forType: .png)
+        }.value
+    }
+
+    func writeClipboardText(_ text: String) async -> Bool {
+        await Task.detached(priority: .utility) {
+            NSPasteboard.general.clearContents()
+            return NSPasteboard.general.setString(text, forType: .string)
+        }.value
+    }
+
     func render(
         image: CGImage,
         selection: CGRect?,

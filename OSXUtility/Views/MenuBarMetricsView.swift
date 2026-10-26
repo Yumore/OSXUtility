@@ -1,26 +1,21 @@
 import SwiftUI
 
 struct MenuBarMetricsLabel: View {
-    @EnvironmentObject private var settings: MenuBarMonitoringSettings
-    @EnvironmentObject private var monitor: SystemMetricsMonitor
-
-    private var visibleMetrics: [MenuBarMetric] {
-        MenuBarMetric.allCases.filter(settings.isEnabled)
-    }
+    @EnvironmentObject private var statusService: MenuBarStatusService
 
     var body: some View {
         Group {
-            if visibleMetrics.isEmpty {
+            if statusService.items.isEmpty {
                 Image(systemName: "chart.bar.xaxis")
             } else {
                 HStack(spacing: 0) {
-                    ForEach(visibleMetrics) { metric in
-                        if metric != visibleMetrics.first {
+                    ForEach(statusService.items) { item in
+                        if item.metric != statusService.items.first?.metric {
                             Rectangle()
                                 .fill(Color.white.opacity(0.18))
                                 .frame(width: 1, height: 18)
                         }
-                        metricLabel(metric)
+                        metricLabel(item)
                             .padding(.horizontal, 8)
                     }
                 }
@@ -33,29 +28,37 @@ struct MenuBarMetricsLabel: View {
                 .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
             }
         }
-        .fixedSize()
+        .fixedSize(horizontal: true, vertical: false)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilitySummary)
+        .accessibilityLabel(statusService.accessibilitySummary)
     }
 
     @ViewBuilder
-    private func metricLabel(_ metric: MenuBarMetric) -> some View {
-        if metric == .network {
+    private func metricLabel(_ item: MenuBarStatusService.Item) -> some View {
+        if item.metric == .network {
             HStack(spacing: 8) {
-                networkRate(compactRate(monitor.snapshot.networkUploadBytesPerSecond), color: Color(hex: 0xFF4F55))
-                networkRate(compactRate(monitor.snapshot.networkDownloadBytesPerSecond), color: Color(hex: 0x55A8FF))
+                networkRate(item.uploadValue ?? "--", color: Color(hex: 0xFF4F55))
+                networkRate(item.downloadValue ?? "--", color: Color(hex: 0x55A8FF))
             }
         } else {
             HStack(spacing: 5) {
-                Text(metric.abbreviation)
+                Text(item.metric.abbreviation)
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                     .foregroundStyle(Color(hex: 0xAAB6D0))
-                Text(monitor.snapshot.value(for: metric))
+                Text(item.value)
                     .font(.system(size: 14, weight: .bold, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(metric == .memory ? memoryUsageColor : Color.white)
+                    .foregroundStyle(memoryColor(for: item.memoryLevel))
                     .lineLimit(1)
             }
+        }
+    }
+
+    private func memoryColor(for level: MenuBarStatusService.MemoryLevel) -> Color {
+        switch level {
+        case .normal: Color.white
+        case .warning: Color(hex: 0xFFB02E)
+        case .critical: Color(hex: 0xFF4F55)
         }
     }
 
@@ -72,32 +75,4 @@ struct MenuBarMetricsLabel: View {
         }
     }
 
-    private func compactRate(_ bytesPerSecond: Double?) -> String {
-        guard let bytesPerSecond else { return "--" }
-        let kilobytesPerSecond = max(0, bytesPerSecond) / 1_024
-        if kilobytesPerSecond >= 1_024 {
-            return String(format: "%.1fM", kilobytesPerSecond / 1_024)
-        }
-        return "\(Int(kilobytesPerSecond.rounded()))K"
-    }
-
-    private func displayValue(for metric: MenuBarMetric) -> String {
-        if metric == .network {
-            return "Upload \(monitor.snapshot.networkUploadText), download \(monitor.snapshot.networkDownloadText)"
-        }
-        return monitor.snapshot.value(for: metric)
-    }
-
-    private var accessibilitySummary: String {
-        guard !visibleMetrics.isEmpty else { return "System status. No metrics enabled." }
-        let values = visibleMetrics.map { "\($0.abbreviation) \(displayValue(for: $0))" }
-        return "System status: \(values.joined(separator: ", "))"
-    }
-
-    private var memoryUsageColor: Color {
-        let usage = monitor.snapshot.memoryUsage ?? 0
-        if usage >= 85 { return Color(hex: 0xFF4F55) }
-        if usage >= 70 { return Color(hex: 0xFFB02E) }
-        return Color.white
-    }
 }

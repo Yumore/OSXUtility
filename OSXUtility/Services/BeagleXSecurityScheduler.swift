@@ -63,21 +63,30 @@ final class BeagleXSecurityScheduler: ObservableObject {
         let visibilityFindings = await processVisibilityFindings
         let hostsFindings = await hostsIntegrityFindings
         let rootkit = await rootkitOutcome
-        findings = (scanner.findings + signatures + visibilityFindings + hostsFindings + rootkit.findings)
-            .sorted { rank($0.severity) > rank($1.severity) }
+        let scannerFindings = scanner.findings
+        let scanSummary = await Task.detached(priority: .utility) {
+            let combinedFindings = scannerFindings + signatures + visibilityFindings + hostsFindings + rootkit.findings
+            let orderedFindings = combinedFindings.sorted { Self.rank($0.severity) > Self.rank($1.severity) }
+            return (
+                findings: orderedFindings,
+                reviewCount: orderedFindings.filter { $0.severity != .info }.count,
+                hasInformationalFindings: orderedFindings.contains { $0.severity == .info }
+            )
+        }.value
+        findings = scanSummary.findings
         lastScanDate = Date()
         let scanTimestamp = lastScanDate?.timeIntervalSince1970
         persistenceQueue.async {
             UserDefaults.standard.set(scanTimestamp, forKey: "BeagleX.lastScheduledScan")
         }
-        let reviewCount = findings.filter { $0.severity != .info }.count
+        let reviewCount = scanSummary.reviewCount
         let coverage = rootkit.hasElevatedPrivileges ? "" : " · system coverage limited"
         if !rootkit.engineAvailable {
             let reviewSummary = reviewCount > 0 ? " · \(reviewCount) item(s) to review" : ""
             statusMessage = "Scan complete · open-source rootkit audit unavailable\(reviewSummary)"
         } else if reviewCount > 0 {
             statusMessage = "Scan complete · \(reviewCount) item(s) to review\(coverage)"
-        } else if findings.contains(where: { $0.severity == .info }) {
+        } else if scanSummary.hasInformationalFindings {
             statusMessage = "Scan complete · no review signals · see informational notes\(coverage)"
         } else {
             statusMessage = "\(scanner.statusMessage)\(coverage)"
@@ -119,7 +128,7 @@ final class BeagleXSecurityScheduler: ObservableObject {
         }
     }
 
-    private func rank(_ severity: BeaglexFinding.Severity) -> Int {
+    nonisolated private static func rank(_ severity: BeaglexFinding.Severity) -> Int {
         switch severity {
         case .info: 0
         case .warning: 1

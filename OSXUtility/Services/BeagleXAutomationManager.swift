@@ -64,8 +64,11 @@ private enum BeagleXAutomationPersistence {
 
 @MainActor
 final class BeagleXAutomationManager: ObservableObject {
-    @Published private(set) var history: [BeagleXMemoryPoint] = []
-    @Published private(set) var processHistory: [BeagleXProcessHistoryPoint] = []
+    private var history: [BeagleXMemoryPoint] = []
+    @Published private(set) var chartHistory: [BeagleXMemoryPoint] = []
+    private var processHistory: [BeagleXProcessHistoryPoint] = []
+    @Published private(set) var processNames: [String] = []
+    @Published private(set) var processChartHistoryByName: [String: [BeagleXProcessHistoryPoint]] = [:]
     @Published private(set) var liveProcesses: [OSXStatsProcess] = []
     @Published private(set) var alerts: [BeagleXAlertEvent] = []
     @Published private(set) var actions: [BeagleXActionEvent] = []
@@ -96,10 +99,18 @@ final class BeagleXAutomationManager: ObservableObject {
     private let monitoringSessionID = UUID()
     init() {
         Task { [weak self] in
-            let state = await Task.detached(priority: .utility) {
-                BeagleXAutomationPersistence.load()
+            let loadedState = await Task.detached(priority: .utility) {
+                let state = BeagleXAutomationPersistence.load()
+                let processCharts = Self.makeProcessChartData(state.processHistory)
+                return (
+                    state: state,
+                    chartHistory: Self.downsampleMemoryHistory(state.history),
+                    processNames: processCharts.names,
+                    processCharts: processCharts.charts
+                )
             }.value
             guard let self else { return }
+            let state = loadedState.state
             self.warningThreshold = state.warningThreshold
             self.criticalThreshold = state.criticalThreshold
             self.emergencyThreshold = state.emergencyThreshold
@@ -108,25 +119,36 @@ final class BeagleXAutomationManager: ObservableObject {
             self.emergencyHoldSeconds = state.emergencyHoldSeconds
             self.autoPurgeEnabled = state.autoPurgeEnabled
             self.history = state.history
+            self.chartHistory = loadedState.chartHistory
             self.processHistory = state.processHistory
+            self.processNames = loadedState.processNames
+            self.processChartHistoryByName = loadedState.processCharts
             self.alerts = state.alerts
             self.actions = state.actions
             self.isLoadingPersistedState = false
         }
     }
 
-    func record(_ snapshot: SystemMetricsSnapshot) -> BeagleXAlertEvent? {
+    func record(_ snapshot: SystemMetricsSnapshot) async -> BeagleXAlertEvent? {
         guard let usedPercent = snapshot.memoryUsedPercent,
               let freeBytes = snapshot.memoryFreeBytes else { return nil }
         let now = Date()
         if history.last.map({ now.timeIntervalSince($0.date) >= 4 }) ?? true {
-            history.append(BeagleXMemoryPoint(
+            let point = BeagleXMemoryPoint(
                 date: now,
                 usedPercent: usedPercent,
                 freeBytes: freeBytes,
                 swapOutBytesPerSecond: snapshot.swapOutBytesPerSecond ?? 0
-            ))
-            history.removeAll { now.timeIntervalSince($0.date) > 24 * 60 * 60 }
+            )
+            let existingHistory = history
+            let updatedHistory = await Task.detached(priority: .utility) {
+                var updated = existingHistory
+                updated.append(point)
+                updated.removeAll { now.timeIntervalSince($0.date) > 24 * 60 * 60 }
+                return (history: updated, chart: Self.downsampleMemoryHistory(updated))
+            }.value
+            history = updatedHistory.history
+            chartHistory = updatedHistory.chart
             persist(history, key: historyKey)
         }
 
@@ -160,7 +182,7 @@ final class BeagleXAutomationManager: ObservableObject {
         monitoringTask = Task { [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
-                if let event = self.record(metricsMonitor.snapshot) {
+                if let event = await self.record(metricsMonitor.snapshot) {
                     portsManager.appendConsoleLog("[BeagleX] \(event.level.title): \(event.message)")
                     if self.autoPurgeEnabled && event.level != .warning {
                         await self.purgeMemory(using: portsManager)
@@ -170,7 +192,7 @@ final class BeagleXAutomationManager: ObservableObject {
                     OSXStatsProcessSampler().topProcesses(limit: 10)
                 }.value
                 self.liveProcesses = processes
-                self.recordProcesses(processes)
+                await self.recordProcesses(processes)
                 do {
                     try await Task.sleep(for: .seconds(5))
                 } catch {
@@ -180,17 +202,25 @@ final class BeagleXAutomationManager: ObservableObject {
         }
     }
 
-    func recordProcesses(_ processes: [OSXStatsProcess]) {
+    func recordProcesses(_ processes: [OSXStatsProcess]) async {
         let now = Date()
         guard lastProcessRecordAt.map({ now.timeIntervalSince($0) >= 60 }) ?? true else { return }
         lastProcessRecordAt = now
-        processHistory.append(contentsOf: processes.map {
-            BeagleXProcessHistoryPoint(date: now, pid: $0.pid, name: $0.name, memoryBytes: $0.memoryBytes, cpuPercent: $0.cpuPercent)
-        })
-        processHistory.removeAll { now.timeIntervalSince($0.date) > 24 * 60 * 60 }
-        if processHistory.count > 20_000 {
-            processHistory.removeFirst(processHistory.count - 20_000)
-        }
+        let existingHistory = processHistory
+        let update = await Task.detached(priority: .utility) {
+            var updatedHistory = existingHistory
+            updatedHistory.append(contentsOf: processes.map {
+                BeagleXProcessHistoryPoint(date: now, pid: $0.pid, name: $0.name, memoryBytes: $0.memoryBytes, cpuPercent: $0.cpuPercent)
+            })
+            updatedHistory.removeAll { now.timeIntervalSince($0.date) > 24 * 60 * 60 }
+            if updatedHistory.count > 20_000 {
+                updatedHistory.removeFirst(updatedHistory.count - 20_000)
+            }
+            return (history: updatedHistory, charts: Self.makeProcessChartData(updatedHistory))
+        }.value
+        processHistory = update.history
+        processNames = update.charts.names
+        processChartHistoryByName = update.charts.charts
         persist(processHistory, key: processHistoryKey)
     }
 
@@ -265,5 +295,69 @@ final class BeagleXAutomationManager: ObservableObject {
         case .critical: 1
         case .emergency: 2
         }
+    }
+
+    nonisolated private static func makeProcessChartData(
+        _ points: [BeagleXProcessHistoryPoint]
+    ) -> (names: [String], charts: [String: [BeagleXProcessHistoryPoint]]) {
+        let groups = Dictionary(grouping: points, by: \.name)
+        let charts = groups.mapValues { downsampleProcessHistory($0) }
+        return (groups.keys.sorted(), charts)
+    }
+
+    nonisolated private static func downsampleMemoryHistory(
+        _ points: [BeagleXMemoryPoint],
+        maximumPoints: Int = 600
+    ) -> [BeagleXMemoryPoint] {
+        guard points.count > maximumPoints, maximumPoints >= 2 else { return points }
+        let bucketCount = maximumPoints / 2
+        var sampled: [BeagleXMemoryPoint] = []
+        sampled.reserveCapacity(maximumPoints)
+        for bucket in 0..<bucketCount {
+            let start = bucket * points.count / bucketCount
+            let end = max(start + 1, (bucket + 1) * points.count / bucketCount)
+            let range = start..<min(end, points.count)
+            guard let minimumIndex = range.min(by: { points[$0].usedPercent < points[$1].usedPercent }),
+                  let maximumIndex = range.max(by: { points[$0].usedPercent < points[$1].usedPercent }) else { continue }
+            if minimumIndex == maximumIndex {
+                sampled.append(points[minimumIndex])
+            } else if minimumIndex < maximumIndex {
+                sampled.append(points[minimumIndex])
+                sampled.append(points[maximumIndex])
+            } else {
+                sampled.append(points[maximumIndex])
+                sampled.append(points[minimumIndex])
+            }
+        }
+        if let last = points.last, sampled.last?.id != last.id { sampled.append(last) }
+        return sampled
+    }
+
+    nonisolated private static func downsampleProcessHistory(
+        _ points: [BeagleXProcessHistoryPoint],
+        maximumPoints: Int = 600
+    ) -> [BeagleXProcessHistoryPoint] {
+        guard points.count > maximumPoints, maximumPoints >= 2 else { return points }
+        let bucketCount = maximumPoints / 2
+        var sampled: [BeagleXProcessHistoryPoint] = []
+        sampled.reserveCapacity(maximumPoints)
+        for bucket in 0..<bucketCount {
+            let start = bucket * points.count / bucketCount
+            let end = max(start + 1, (bucket + 1) * points.count / bucketCount)
+            let range = start..<min(end, points.count)
+            guard let minimumIndex = range.min(by: { points[$0].memoryBytes < points[$1].memoryBytes }),
+                  let maximumIndex = range.max(by: { points[$0].memoryBytes < points[$1].memoryBytes }) else { continue }
+            if minimumIndex == maximumIndex {
+                sampled.append(points[minimumIndex])
+            } else if minimumIndex < maximumIndex {
+                sampled.append(points[minimumIndex])
+                sampled.append(points[maximumIndex])
+            } else {
+                sampled.append(points[maximumIndex])
+                sampled.append(points[minimumIndex])
+            }
+        }
+        if let last = points.last, sampled.last?.id != last.id { sampled.append(last) }
+        return sampled
     }
 }

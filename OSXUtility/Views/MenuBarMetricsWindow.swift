@@ -180,12 +180,12 @@ struct MenuBarMetricsWindow: View {
                 .tracking(1.2)
                 .foregroundStyle(mutedText)
 
-            if statsManager.processes.isEmpty {
+            if statsManager.topProcessesByMemory.isEmpty {
                 Text("Process data is not available yet.")
                     .font(.caption)
                     .foregroundStyle(mutedText)
             } else {
-                ForEach(statsManager.processes.prefix(5)) { process in
+                ForEach(statsManager.topProcessesByMemory.prefix(5)) { process in
                     HStack(spacing: 8) {
                         Text(process.name)
                             .lineLimit(1)

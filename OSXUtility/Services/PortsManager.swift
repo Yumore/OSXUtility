@@ -485,10 +485,14 @@ class PortsManager: ObservableObject {
             async let scannedApplications = applicationCatalog.scan()
             async let homebrewCasks = HomebrewCaskCatalog.installedTokens()
             let (applications, caskTokens) = try await (scannedApplications, homebrewCasks)
+            let currentUpdateResults = applicationUpdateResults
+            let retainedUpdateResults = await Task.detached(priority: .utility) {
+                let applicationPaths = Set(applications.map(\.path))
+                return currentUpdateResults.filter { applicationPaths.contains($0.key) }
+            }.value
             installedHomebrewCaskTokens = caskTokens
             installedApplications = applications
-            let applicationPaths = Set(installedApplications.map(\.path))
-            applicationUpdateResults = applicationUpdateResults.filter { applicationPaths.contains($0.key) }
+            applicationUpdateResults = retainedUpdateResults
             appendToConsole("Found \(installedApplications.count) applications in /Applications and ~/Applications")
         } catch {
             let message = "Unable to scan applications: \(error.localizedDescription)"
@@ -1162,31 +1166,35 @@ class PortsManager: ObservableObject {
         }.value
         
         outdatedPorts = ports
-        applyUpdateStatus(toInstalledPorts: ports)
+        await applyUpdateStatus(toInstalledPorts: ports)
         state = .idle
         appendToConsole("Found \(ports.count) outdated ports")
     }
 
     /// Mirrors update availability onto installed ports so every view can show the same status.
-    private func applyUpdateStatus(toInstalledPorts updates: [Port]) {
-        let updatesByName = Dictionary(
-            updates.map { ($0.name, $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
+    private func applyUpdateStatus(toInstalledPorts updates: [Port]) async {
+        let installedPorts = installedPorts
+        let updatedPorts = await Task.detached(priority: .utility) {
+            let updatesByName = Dictionary(
+                updates.map { ($0.name, $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
 
-        installedPorts = installedPorts.map { installedPort in
-            var port = installedPort
-            guard let update = updatesByName[port.name] else {
-                port.version = installedPort.installedVersion ?? installedPort.version
-                port.hasUpdate = false
+            return installedPorts.map { installedPort in
+                var port = installedPort
+                guard let update = updatesByName[port.name] else {
+                    port.version = installedPort.installedVersion ?? installedPort.version
+                    port.hasUpdate = false
+                    return port
+                }
+
+                port.version = update.version
+                port.installedVersion = update.installedVersion ?? installedPort.version
+                port.hasUpdate = true
                 return port
             }
-
-            port.version = update.version
-            port.installedVersion = update.installedVersion ?? installedPort.version
-            port.hasUpdate = true
-            return port
-        }
+        }.value
+        self.installedPorts = updatedPorts
     }
     
     nonisolated private static func parseOutdatedPort(_ line: String) -> Port? {

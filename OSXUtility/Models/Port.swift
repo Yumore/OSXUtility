@@ -149,6 +149,7 @@ enum NavigationItem: String, CaseIterable, Identifiable {
     case osxClear = "OSXClear"
     case osxSnap = "OSXSnap"
     case osxHosts = "OSXHosts"
+    case osxMotrix = "OSXMotrix"
     case osxStats = "OSXStats"
     case smartAutomation = "Automation"
     case launchItems = "Launch Items"
@@ -160,6 +161,7 @@ enum NavigationItem: String, CaseIterable, Identifiable {
         .osxClear,
         .osxSnap,
         .osxHosts,
+        .osxMotrix,
         .osxStats,
         .smartAutomation,
         .launchItems
@@ -172,6 +174,7 @@ enum NavigationItem: String, CaseIterable, Identifiable {
         case .osxClear: return "sparkles"
         case .osxSnap: return "pin"
         case .osxHosts: return "network"
+        case .osxMotrix: return "arrow.down.circle"
         case .osxStats: return "chart.xyaxis.line"
         case .smartAutomation: return "waveform.path.ecg"
         case .launchItems: return "power"

@@ -334,8 +334,13 @@ struct ApplicationsView: View {
                         detailLine("Location", value: application.path)
                         updateDetails(for: application)
                         Button {
-                            portsManager.appendConsoleLog("[操作] 打开应用：\(application.name)，路径：\(application.path)")
-                            NSWorkspace.shared.open(application.url)
+                            Task {
+                                await portsManager.withOperationLog(
+                                    "Open application \(application.name) at \(application.path)",
+                                    operation: { await SystemWorkspaceService.open(application.url) },
+                                    failureMessage: { opened in opened ? nil : "The application could not be opened." }
+                                )
+                            }
                         } label: {
                             Label("Open Application", systemImage: "arrow.up.right.square")
                                 .frame(maxWidth: .infinity)

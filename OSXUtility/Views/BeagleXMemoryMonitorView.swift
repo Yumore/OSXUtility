@@ -127,12 +127,12 @@ struct BeagleXMemoryMonitorView: View {
         VStack(alignment: .leading, spacing: 12) {
             Label("Memory Pressure Timeline · 24 hours", systemImage: "chart.xyaxis.line")
                 .font(.headline).foregroundStyle(Color.textPrimary)
-            if automationManager.history.isEmpty {
+            if automationManager.chartHistory.isEmpty {
                 Text("The timeline fills as the monitor collects readings.")
                     .font(.subheadline).foregroundStyle(Color.textSecondary)
                     .frame(maxWidth: .infinity, minHeight: 130, alignment: .center)
             } else {
-                Chart(automationManager.history) { point in
+                Chart(automationManager.chartHistory) { point in
                     AreaMark(x: .value("Time", point.date), y: .value("RAM", point.usedPercent))
                         .foregroundStyle(Color.brandPrimary.opacity(0.12))
                     LineMark(x: .value("Time", point.date), y: .value("RAM", point.usedPercent))
