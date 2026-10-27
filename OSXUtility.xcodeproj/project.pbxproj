@@ -114,7 +114,41 @@
 		D0A710000000000000000003 /* OSXMotrixManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A720000000000000000003 /* OSXMotrixManager.swift */; };
 		D0A710000000000000000004 /* OSXMotrixView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A720000000000000000004 /* OSXMotrixView.swift */; };
 		D0A730000000000000000001 /* SystemWorkspaceService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A740000000000000000001 /* SystemWorkspaceService.swift */; };
+		B7A200000000000000000001 /* MenuBarAgentService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7A100000000000000000001 /* MenuBarAgentService.swift */; };
+		B7A200000000000000000002 /* OSXUtilityMenuBarAgent.app in Embed Login Item */ = {isa = PBXBuildFile; fileRef = B7A100000000000000000002 /* OSXUtilityMenuBarAgent.app */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		B7A200000000000000000003 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7A100000000000000000003 /* main.swift */; };
+		B7A200000000000000000004 /* MenuBarAgentDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7A100000000000000000004 /* MenuBarAgentDelegate.swift */; };
+		B7A200000000000000000005 /* MenuBarAgentMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7A100000000000000000005 /* MenuBarAgentMonitor.swift */; };
+		B7A200000000000000000006 /* MenuBarAgentLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7A100000000000000000006 /* MenuBarAgentLog.swift */; };
+		B7A200000000000000000007 /* MenuBarMetric.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6A200000000000000000001 /* MenuBarMetric.swift */; };
+		B7A200000000000000000008 /* SystemMetricsSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6A200000000000000000002 /* SystemMetricsSnapshot.swift */; };
+		B7A200000000000000000009 /* SystemMetricsSampler.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6A200000000000000000004 /* SystemMetricsSampler.swift */; };
+		B7A20000000000000000000A /* OSXStatsCPUSampler.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6C200000000000000000005 /* OSXStatsCPUSampler.swift */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		B7A700000000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 8A1B2C3D4E5F6A7B8C9D0EF8 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B7A400000000000000000001;
+			remoteInfo = OSXUtilityMenuBarAgent;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		B7A300000000000000000001 /* Embed Login Item */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = Contents/Library/LoginItems;
+			dstSubfolderSpec = 1;
+			files = (
+				B7A200000000000000000002 /* OSXUtilityMenuBarAgent.app in Embed Login Item */,
+			);
+			name = "Embed Login Item";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		8A1B2C3D4E5F6A7B8C9D0E00 /* OSXUtility.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OSXUtility.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -226,10 +260,23 @@
 		D0A720000000000000000003 /* OSXMotrixManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXMotrixManager.swift; sourceTree = "<group>"; };
 		D0A720000000000000000004 /* OSXMotrixView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXMotrixView.swift; sourceTree = "<group>"; };
 		D0A740000000000000000001 /* SystemWorkspaceService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemWorkspaceService.swift; sourceTree = "<group>"; };
+		B7A100000000000000000001 /* MenuBarAgentService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarAgentService.swift; sourceTree = "<group>"; };
+		B7A100000000000000000002 /* OSXUtilityMenuBarAgent.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OSXUtilityMenuBarAgent.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B7A100000000000000000003 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+		B7A100000000000000000004 /* MenuBarAgentDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarAgentDelegate.swift; sourceTree = "<group>"; };
+		B7A100000000000000000005 /* MenuBarAgentMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarAgentMonitor.swift; sourceTree = "<group>"; };
+		B7A100000000000000000006 /* MenuBarAgentLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarAgentLog.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		8A1B2C3D4E5F6A7B8C9D0EFD /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B7A300000000000000000003 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -244,6 +291,7 @@
 			isa = PBXGroup;
 			children = (
 				8A1B2C3D4E5F6A7B8C9D0E00 /* OSXUtility.app */,
+				B7A100000000000000000002 /* OSXUtilityMenuBarAgent.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -348,6 +396,7 @@
 				F6A200000000000000000008 /* ClamAVManager.swift */,
 				F6A200000000000000000003 /* MenuBarMonitoringSettings.swift */,
 				F6A200000000000000000010 /* MenuBarStatusService.swift */,
+				B7A100000000000000000001 /* MenuBarAgentService.swift */,
 				F6A200000000000000000004 /* SystemMetricsSampler.swift */,
 				F6C200000000000000000005 /* OSXStatsCPUSampler.swift */,
 				F6A200000000000000000005 /* SystemMetricsMonitor.swift */,
@@ -394,10 +443,22 @@
 			path = Theme;
 			sourceTree = "<group>";
 		};
+		B7A600000000000000000001 /* OSXUtilityMenuBarAgent */ = {
+			isa = PBXGroup;
+			children = (
+				B7A100000000000000000003 /* main.swift */,
+				B7A100000000000000000004 /* MenuBarAgentDelegate.swift */,
+				B7A100000000000000000005 /* MenuBarAgentMonitor.swift */,
+				B7A100000000000000000006 /* MenuBarAgentLog.swift */,
+			);
+			path = OSXUtilityMenuBarAgent;
+			sourceTree = "<group>";
+		};
 		8A1B2C3D4E5F6A7B8C9D0EF7 = {
 			isa = PBXGroup;
 			children = (
 				8A1B2C3D4E5F6A7B8C9D0E02 /* OSXUtility */,
+				B7A600000000000000000001 /* OSXUtilityMenuBarAgent */,
 				8A1B2C3D4E5F6A7B8C9D0E01 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -412,14 +473,32 @@
 				8A1B2C3D4E5F6A7B8C9D0EFC /* Sources */,
 				8A1B2C3D4E5F6A7B8C9D0EFD /* Frameworks */,
 				8A1B2C3D4E5F6A7B8C9D0EFE /* Resources */,
+				B7A300000000000000000001 /* Embed Login Item */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B7A700000000000000000002 /* PBXTargetDependency */,
+			);
+			name = OSXUtility;
+			productName = OSXUtility;
+			productReference = 8A1B2C3D4E5F6A7B8C9D0E00 /* OSXUtility.app */;
+			productType = "com.apple.product-type.application";
+		};
+		B7A400000000000000000001 /* OSXUtilityMenuBarAgent */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B7A500000000000000000003 /* Build configuration list for PBXNativeTarget "OSXUtilityMenuBarAgent" */;
+			buildPhases = (
+				B7A300000000000000000002 /* Sources */,
+				B7A300000000000000000003 /* Frameworks */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 			);
-			name = OSXUtility;
-			productName = OSXUtility;
-			productReference = 8A1B2C3D4E5F6A7B8C9D0E00 /* OSXUtility.app */;
+			name = OSXUtilityMenuBarAgent;
+			productName = OSXUtilityMenuBarAgent;
+			productReference = B7A100000000000000000002 /* OSXUtilityMenuBarAgent.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -433,6 +512,9 @@
 				LastUpgradeCheck = 2630;
 				TargetAttributes = {
 					8A1B2C3D4E5F6A7B8C9D0EFF = {
+						CreatedOnToolsVersion = 15.0;
+					};
+					B7A400000000000000000001 = {
 						CreatedOnToolsVersion = 15.0;
 					};
 				};
@@ -451,6 +533,7 @@
 			projectRoot = "";
 			targets = (
 				8A1B2C3D4E5F6A7B8C9D0EFF /* OSXUtility */,
+				B7A400000000000000000001 /* OSXUtilityMenuBarAgent */,
 			);
 		};
 /* End PBXProject section */
@@ -577,10 +660,34 @@
 				D0A710000000000000000003 /* OSXMotrixManager.swift in Sources */,
 				D0A710000000000000000004 /* OSXMotrixView.swift in Sources */,
 				D0A730000000000000000001 /* SystemWorkspaceService.swift in Sources */,
+				B7A200000000000000000001 /* MenuBarAgentService.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B7A300000000000000000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B7A200000000000000000003 /* main.swift in Sources */,
+				B7A200000000000000000004 /* MenuBarAgentDelegate.swift in Sources */,
+				B7A200000000000000000005 /* MenuBarAgentMonitor.swift in Sources */,
+				B7A200000000000000000006 /* MenuBarAgentLog.swift in Sources */,
+				B7A200000000000000000007 /* MenuBarMetric.swift in Sources */,
+				B7A200000000000000000008 /* SystemMetricsSnapshot.swift in Sources */,
+				B7A200000000000000000009 /* SystemMetricsSampler.swift in Sources */,
+				B7A20000000000000000000A /* OSXStatsCPUSampler.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		B7A700000000000000000002 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B7A400000000000000000001 /* OSXUtilityMenuBarAgent */;
+			targetProxy = B7A700000000000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		8A1B2C3D4E5F6A7B8C9D0EF2 /* Debug */ = {
@@ -783,6 +890,46 @@
 			};
 			name = Release;
 		};
+		B7A500000000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = VS9W37S93B;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "OSXUtility Menu Bar";
+				INFOPLIST_KEY_LSUIElement = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.9;
+				PRODUCT_BUNDLE_IDENTIFIER = com.yumore.OSXUtility.MenuBarAgent;
+				PRODUCT_NAME = OSXUtilityMenuBarAgent;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		B7A500000000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = VS9W37S93B;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "OSXUtility Menu Bar";
+				INFOPLIST_KEY_LSUIElement = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.9;
+				PRODUCT_BUNDLE_IDENTIFIER = com.yumore.OSXUtility.MenuBarAgent;
+				PRODUCT_NAME = OSXUtilityMenuBarAgent;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -800,6 +947,15 @@
 			buildConfigurations = (
 				8A1B2C3D4E5F6A7B8C9D0EF2 /* Debug */,
 				8A1B2C3D4E5F6A7B8C9D0EF3 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B7A500000000000000000003 /* Build configuration list for PBXNativeTarget "OSXUtilityMenuBarAgent" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B7A500000000000000000001 /* Debug */,
+				B7A500000000000000000002 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

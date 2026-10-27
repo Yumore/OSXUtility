@@ -53,6 +53,7 @@ struct MonitoringPreferencesView: View {
     @ObservedObject var automationManager: BeagleXAutomationManager
     @ObservedObject var desktopOverlayManager: BeagleXDesktopOverlayManager
     @ObservedObject var securityScheduler: BeagleXSecurityScheduler
+    @ObservedObject var menuBarAgentService: MenuBarAgentService
     var onMonitoringEnabledChanged: (Bool) -> Void = { _ in }
     @AppStorage("appearanceMode") private var appearanceMode: AppearanceMode = .system
     @AppStorage("applicationUpdateStoreRegion") private var applicationUpdateStoreRegion = AppStoreRegion.unitedStates.rawValue
@@ -200,6 +201,35 @@ struct MonitoringPreferencesView: View {
                 Text("在 macOS 菜单栏显示实时系统指标。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                HStack {
+                    Text(menuBarAgentService.statusDescription)
+                        .font(.caption)
+                    Spacer()
+                    if menuBarAgentService.isChecking {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+                if let errorMessage = menuBarAgentService.errorMessage {
+                    Text(errorMessage)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+                HStack {
+                    if menuBarAgentService.status == .notRegistered {
+                        Button("安装菜单栏服务") {
+                            Task { await menuBarAgentService.register(using: portsManager) }
+                        }
+                        .disabled(menuBarAgentService.isChecking)
+                    } else if menuBarAgentService.status == .requiresApproval {
+                        Button("打开登录项设置") {
+                            menuBarAgentService.openApprovalSettings()
+                        }
+                    }
+                    Button("重新检测") {
+                        Task { await menuBarAgentService.refreshStatus(using: portsManager) }
+                    }
+                    .disabled(menuBarAgentService.isChecking)
+                }
             }
 
             Section("显示项目") {
@@ -255,6 +285,9 @@ struct MonitoringPreferencesView: View {
         .formStyle(.grouped)
         .padding(.top, 8)
         .frame(minWidth: 460, minHeight: 660)
+        .onChange(of: menuBarAgentService.status) { _, _ in
+            onMonitoringEnabledChanged(settings.isEnabled)
+        }
         .task {
             let status = await Task.detached(priority: .utility) {
                 SMAppService.mainApp.status

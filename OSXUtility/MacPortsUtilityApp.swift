@@ -28,6 +28,7 @@ struct MacPortsUtilityApp: App {
     @StateObject private var menuBarSettings: MenuBarMonitoringSettings
     @StateObject private var systemMetricsMonitor: SystemMetricsMonitor
     @StateObject private var menuBarStatusService: MenuBarStatusService
+    @StateObject private var menuBarAgentService = MenuBarAgentService()
     @StateObject private var beagleXAutomationManager = BeagleXAutomationManager()
     @StateObject private var beagleXDesktopOverlayManager = BeagleXDesktopOverlayManager()
     @StateObject private var beagleXSecurityScheduler = BeagleXSecurityScheduler()
@@ -63,6 +64,15 @@ struct MacPortsUtilityApp: App {
                     beagleXAutomationManager.startMonitoring(using: portsManager, metricsMonitor: systemMetricsMonitor)
                     beagleXDesktopOverlayManager.configure(metricsMonitor: systemMetricsMonitor)
                     beagleXSecurityScheduler.startScheduleLoop(using: portsManager)
+                    Task {
+                        await menuBarAgentService.checkOnLaunch(
+                            using: portsManager,
+                            settings: menuBarSettings
+                        )
+                    }
+                }
+                .onChange(of: menuBarAgentService.status) { _, status in
+                    isMenuBarExtraInserted = menuBarSettings.isEnabled && status != .enabled
                 }
                 .sheet(isPresented: $showingAbout) {
                     AboutView()
@@ -138,9 +148,13 @@ struct MacPortsUtilityApp: App {
                 portsManager: portsManager,
                 automationManager: beagleXAutomationManager,
                 desktopOverlayManager: beagleXDesktopOverlayManager,
-                securityScheduler: beagleXSecurityScheduler
+                securityScheduler: beagleXSecurityScheduler,
+                menuBarAgentService: menuBarAgentService
             ) { enabled in
-                isMenuBarExtraInserted = enabled
+                isMenuBarExtraInserted = enabled && !menuBarAgentService.isEnabled
+                if enabled {
+                    Task { await menuBarAgentService.registerIfNeeded(using: portsManager) }
+                }
             }
         }
 
