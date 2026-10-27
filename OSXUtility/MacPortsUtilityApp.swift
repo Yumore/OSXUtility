@@ -71,8 +71,8 @@ struct MacPortsUtilityApp: App {
                         )
                     }
                 }
-                .onChange(of: menuBarAgentService.status) { _, status in
-                    isMenuBarExtraInserted = menuBarSettings.isEnabled && status != .enabled
+                .onChange(of: menuBarAgentService.isEnabled) { _, isEnabled in
+                    isMenuBarExtraInserted = menuBarSettings.isEnabled && !isEnabled
                 }
                 .sheet(isPresented: $showingAbout) {
                     AboutView()

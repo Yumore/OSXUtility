@@ -215,7 +215,9 @@ struct MonitoringPreferencesView: View {
                         .foregroundStyle(.red)
                 }
                 HStack {
-                    if menuBarAgentService.status == .notRegistered {
+                    if !menuBarAgentService.isEnabled
+                        && (menuBarAgentService.status == .notRegistered
+                            || menuBarAgentService.status == .notFound) {
                         Button("安装菜单栏服务") {
                             Task { await menuBarAgentService.register(using: portsManager) }
                         }
@@ -285,7 +287,7 @@ struct MonitoringPreferencesView: View {
         .formStyle(.grouped)
         .padding(.top, 8)
         .frame(minWidth: 460, minHeight: 660)
-        .onChange(of: menuBarAgentService.status) { _, _ in
+        .onChange(of: menuBarAgentService.isEnabled) { _, _ in
             onMonitoringEnabledChanged(settings.isEnabled)
         }
         .task {

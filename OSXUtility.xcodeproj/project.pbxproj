@@ -115,6 +115,7 @@
 		D0A710000000000000000004 /* OSXMotrixView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A720000000000000000004 /* OSXMotrixView.swift */; };
 		D0A730000000000000000001 /* SystemWorkspaceService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A740000000000000000001 /* SystemWorkspaceService.swift */; };
 		B7A200000000000000000001 /* MenuBarAgentService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7A100000000000000000001 /* MenuBarAgentService.swift */; };
+		B7A20000000000000000000B /* LocalMenuBarAgentService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7A10000000000000000000B /* LocalMenuBarAgentService.swift */; };
 		B7A200000000000000000002 /* OSXUtilityMenuBarAgent.app in Embed Login Item */ = {isa = PBXBuildFile; fileRef = B7A100000000000000000002 /* OSXUtilityMenuBarAgent.app */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		B7A200000000000000000003 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7A100000000000000000003 /* main.swift */; };
 		B7A200000000000000000004 /* MenuBarAgentDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7A100000000000000000004 /* MenuBarAgentDelegate.swift */; };
@@ -261,6 +262,7 @@
 		D0A720000000000000000004 /* OSXMotrixView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXMotrixView.swift; sourceTree = "<group>"; };
 		D0A740000000000000000001 /* SystemWorkspaceService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemWorkspaceService.swift; sourceTree = "<group>"; };
 		B7A100000000000000000001 /* MenuBarAgentService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarAgentService.swift; sourceTree = "<group>"; };
+		B7A10000000000000000000B /* LocalMenuBarAgentService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalMenuBarAgentService.swift; sourceTree = "<group>"; };
 		B7A100000000000000000002 /* OSXUtilityMenuBarAgent.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OSXUtilityMenuBarAgent.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B7A100000000000000000003 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		B7A100000000000000000004 /* MenuBarAgentDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarAgentDelegate.swift; sourceTree = "<group>"; };
@@ -397,6 +399,7 @@
 				F6A200000000000000000003 /* MenuBarMonitoringSettings.swift */,
 				F6A200000000000000000010 /* MenuBarStatusService.swift */,
 				B7A100000000000000000001 /* MenuBarAgentService.swift */,
+				B7A10000000000000000000B /* LocalMenuBarAgentService.swift */,
 				F6A200000000000000000004 /* SystemMetricsSampler.swift */,
 				F6C200000000000000000005 /* OSXStatsCPUSampler.swift */,
 				F6A200000000000000000005 /* SystemMetricsMonitor.swift */,
@@ -661,6 +664,7 @@
 				D0A710000000000000000004 /* OSXMotrixView.swift in Sources */,
 				D0A730000000000000000001 /* SystemWorkspaceService.swift in Sources */,
 				B7A200000000000000000001 /* MenuBarAgentService.swift in Sources */,
+				B7A20000000000000000000B /* LocalMenuBarAgentService.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

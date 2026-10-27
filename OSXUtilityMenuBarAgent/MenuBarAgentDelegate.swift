@@ -5,12 +5,16 @@ import Foundation
 final class MenuBarAgentDelegate: NSObject, NSApplicationDelegate {
     private let monitor = MenuBarAgentMonitor()
     private var monitoringTask: Task<Void, Never>?
-    private var statusItem: NSStatusItem?
+    private var statusItems: [MenuBarMetric: NSStatusItem] = [:]
+    private let displayOrder: [MenuBarMetric] = [.cpu, .memory, .storage, .network, .gpu, .sensor, .fan]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.menu = makeMenu()
-        statusItem = item
+        for metric in displayOrder.reversed() {
+            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+            item.menu = makeMenu()
+            item.isVisible = false
+            statusItems[metric] = item
+        }
 
         monitoringTask = Task { [weak self] in
             guard let self else { return }
@@ -40,26 +44,26 @@ final class MenuBarAgentDelegate: NSObject, NSApplicationDelegate {
         configuration: MenuBarAgentMonitor.Configuration,
         snapshot: SystemMetricsSnapshot?
     ) {
-        let shouldShow = configuration.isEnabled && !configuration.metrics.isEmpty
-        statusItem?.isVisible = shouldShow
-        guard shouldShow, let button = statusItem?.button else { return }
-
-        let order: [MenuBarMetric] = [.cpu, .memory, .storage, .network, .gpu, .sensor, .fan]
-        let labels = order.compactMap { metric -> String? in
-            guard configuration.metrics.contains(metric) else { return nil }
+        for metric in displayOrder {
+            guard let item = statusItems[metric] else { continue }
+            let shouldShow = configuration.isEnabled && configuration.metrics.contains(metric)
+            item.isVisible = shouldShow
+            guard shouldShow, let button = item.button else { continue }
+            let title: String
             if metric == .network {
-                return "↑\(Self.rate(snapshot?.networkUploadBytesPerSecond)) ↓\(Self.rate(snapshot?.networkDownloadBytesPerSecond))"
+                title = "↑\(Self.rate(snapshot?.networkUploadBytesPerSecond)) ↓\(Self.rate(snapshot?.networkDownloadBytesPerSecond))"
+            } else {
+                title = "\(metric.abbreviation) \(snapshot?.value(for: metric) ?? "--")"
             }
-            return "\(metric.abbreviation) \(snapshot?.value(for: metric) ?? "--")"
+            button.attributedTitle = NSAttributedString(
+                string: title,
+                attributes: [
+                    .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
+                    .foregroundColor: NSColor.labelColor
+                ]
+            )
+            button.setAccessibilityLabel("\(metric.title)：\(title)")
         }
-        button.attributedTitle = NSAttributedString(
-            string: labels.joined(separator: "  │  "),
-            attributes: [
-                .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
-                .foregroundColor: NSColor.labelColor
-            ]
-        )
-        button.setAccessibilityLabel("系统状态：\(labels.joined(separator: "，"))")
     }
 
     private static func rate(_ bytesPerSecond: Double?) -> String {
@@ -72,13 +76,14 @@ final class MenuBarAgentDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openMainApplication() {
-        let appURL = Bundle.main.bundleURL
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
         Task.detached(priority: .utility) {
-            let opened = NSWorkspace.shared.open(appURL)
+            let workspace = NSWorkspace.shared
+            let installedApp = URL(fileURLWithPath: "/Applications/OSXUtility.app", isDirectory: true)
+            let appURL = FileManager.default.fileExists(atPath: installedApp.path)
+                ? installedApp
+                : workspace.urlForApplication(withBundleIdentifier: "com.yumore.OSXUtility")
+                    ?? installedApp
+            let opened = workspace.open(appURL)
             await MenuBarAgentLog.shared.record(opened
                 ? "已请求打开 OSXUtility"
                 : "打开 OSXUtility 失败：\(appURL.path)")

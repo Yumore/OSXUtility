@@ -9,6 +9,8 @@ enum MenuBarMetric: String, CaseIterable, Identifiable, Hashable, Sendable {
     case fan
     case network
 
+    static let defaultMenuBarMetrics: [MenuBarMetric] = [.cpu, .memory, .storage, .network]
+
     var id: String { rawValue }
 
     var title: String {

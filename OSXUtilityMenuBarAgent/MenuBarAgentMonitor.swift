@@ -54,7 +54,7 @@ actor MenuBarAgentMonitor {
         let storedMetrics = CFPreferencesCopyAppValue(
             "menuBarMonitoringMetrics" as CFString,
             parentBundleIdentifier
-        ) as? [String] ?? MenuBarMetric.allCases.map(\.rawValue)
+        ) as? [String] ?? MenuBarMetric.defaultMenuBarMetrics.map(\.rawValue)
         let selectedMetrics = Set(storedMetrics.compactMap(MenuBarMetric.init(rawValue:)))
         return Configuration(
             isEnabled: enabled,

@@ -44,7 +44,7 @@ final class MenuBarMonitoringSettings: ObservableObject {
         defaultsWriter = MenuBarSettingsDefaultsWriter(defaults: defaults)
         defaults.register(defaults: [
             Self.enabledKey: true,
-            Self.metricsKey: MenuBarMetric.allCases.map(\.rawValue)
+            Self.metricsKey: MenuBarMetric.defaultMenuBarMetrics.map(\.rawValue)
         ])
         isEnabled = defaults.bool(forKey: Self.enabledKey)
         let savedMetrics = defaults.stringArray(forKey: Self.metricsKey) ?? []

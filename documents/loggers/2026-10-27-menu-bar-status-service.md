@@ -22,3 +22,10 @@
 - Debug 构建通过：`xcodebuild -quiet -project OSXUtility.xcodeproj -scheme OSXUtility -configuration Debug -destination 'generic/platform=macOS' -derivedDataPath /tmp/OSXUtility-menu-bar-agent-derivedData CODE_SIGNING_ALLOWED=NO -jobs 6 build`。构建产物中的登录项包含 `com.yumore.OSXUtility.MenuBarAgent` 标识、`LSUIElement=true`，并含 arm64 与 x86_64 架构。
 - 此次构建关闭了签名，尚未在已签名安装包上验证 ServiceManagement 注册、系统批准与菜单栏实时显示。
 - 从构建产物直接启动登录项进程后，进程持续运行并写入“服务已启动”和当前监控项目日志；结束该进程后已确认退出。此项仅验证组件启动和设置读取，不代表系统登录项注册或菜单栏视觉效果通过。
+
+## 2026-10-27 退出后消失修复
+
+- 在当前未签名的 `/Applications/OSXUtility.app` 上，登录项文件存在，但 `SMAppService` 返回 `notFound`。临时签名副本也返回相同状态。对此增加用户级 `launchd` 登录项回退，注册方式与检测结果写入操作日志。
+- 独立监控进程的指标拆为独立菜单栏状态项；默认显示 CPU、内存、SSD、网络，减少单个状态项超宽时只露出开头的情况。
+- 详细分析和验证见 `documents/bugfixes/2026-10-27-menu-bar-agent-disappears.md`。
+- 本机 Release 编译、安装和运行验证完成。主应用退出后，独立监控进程由用户级 `launchd` 保持运行，菜单栏仍显示 CPU、内存、SSD、网络读数。
