@@ -90,7 +90,7 @@
 		F5BA463F301D8571DF6C1F69 /* BeagleXCacheCleanerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90703E99A5FC51D839B7B30A /* BeagleXCacheCleanerView.swift */; };
 		DC4823617827966B623BB641 /* BeagleXLargeFilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 629B67DD3BD8D2D3BD015AD7 /* BeagleXLargeFilesView.swift */; };
 		80ABCFA024C189DC5B14181E /* BeagleXLaunchItemsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E945E6EFAB4DC92336EA4D2D /* BeagleXLaunchItemsView.swift */; };
-		8DB77518B433C11D0174CCA4 /* BeagleXMemoryMonitorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A05089D87895265BBE95C7D /* BeagleXMemoryMonitorView.swift */; };
+		8DB77518B433C11D0174CCA4 /* BeagleXMemoryInsightsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A05089D87895265BBE95C7D /* BeagleXMemoryInsightsView.swift */; };
 		5EF06A4EA53FAB7E1461FAE2 /* BeagleXSecurityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00CFFDA9B5E3B0DAED922205 /* BeagleXSecurityView.swift */; };
 		4A22F977BE2C7114A3711EA5 /* BeagleXUninstallerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49DC18C2CBBBE8E212A7A8E7 /* BeagleXUninstallerView.swift */; };
 		E99364644259F26AA12E16EB /* BeagleXActionEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAC5C79A20AFA67777CDD4C9 /* BeagleXActionEvent.swift */; };
@@ -242,7 +242,7 @@
 		90703E99A5FC51D839B7B30A /* BeagleXCacheCleanerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXCacheCleanerView.swift; sourceTree = "<group>"; };
 		629B67DD3BD8D2D3BD015AD7 /* BeagleXLargeFilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXLargeFilesView.swift; sourceTree = "<group>"; };
 		E945E6EFAB4DC92336EA4D2D /* BeagleXLaunchItemsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXLaunchItemsView.swift; sourceTree = "<group>"; };
-		3A05089D87895265BBE95C7D /* BeagleXMemoryMonitorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXMemoryMonitorView.swift; sourceTree = "<group>"; };
+		3A05089D87895265BBE95C7D /* BeagleXMemoryInsightsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXMemoryInsightsView.swift; sourceTree = "<group>"; };
 		00CFFDA9B5E3B0DAED922205 /* BeagleXSecurityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXSecurityView.swift; sourceTree = "<group>"; };
 		49DC18C2CBBBE8E212A7A8E7 /* BeagleXUninstallerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXUninstallerView.swift; sourceTree = "<group>"; };
 		AAC5C79A20AFA67777CDD4C9 /* BeagleXActionEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXActionEvent.swift; sourceTree = "<group>"; };
@@ -381,7 +381,7 @@
 				90703E99A5FC51D839B7B30A /* BeagleXCacheCleanerView.swift */,
 				629B67DD3BD8D2D3BD015AD7 /* BeagleXLargeFilesView.swift */,
 				E945E6EFAB4DC92336EA4D2D /* BeagleXLaunchItemsView.swift */,
-				3A05089D87895265BBE95C7D /* BeagleXMemoryMonitorView.swift */,
+				3A05089D87895265BBE95C7D /* BeagleXMemoryInsightsView.swift */,
 				00CFFDA9B5E3B0DAED922205 /* BeagleXSecurityView.swift */,
 				49DC18C2CBBBE8E212A7A8E7 /* BeagleXUninstallerView.swift */,
 				F7D200000000000000000002 /* BeagleXDesktopOverlayView.swift */,
@@ -664,7 +664,7 @@
 				F5BA463F301D8571DF6C1F69 /* BeagleXCacheCleanerView.swift in Sources */,
 				DC4823617827966B623BB641 /* BeagleXLargeFilesView.swift in Sources */,
 				80ABCFA024C189DC5B14181E /* BeagleXLaunchItemsView.swift in Sources */,
-				8DB77518B433C11D0174CCA4 /* BeagleXMemoryMonitorView.swift in Sources */,
+				8DB77518B433C11D0174CCA4 /* BeagleXMemoryInsightsView.swift in Sources */,
 				5EF06A4EA53FAB7E1461FAE2 /* BeagleXSecurityView.swift in Sources */,
 				4A22F977BE2C7114A3711EA5 /* BeagleXUninstallerView.swift in Sources */,
 				E99364644259F26AA12E16EB /* BeagleXActionEvent.swift in Sources */,

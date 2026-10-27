@@ -35,7 +35,7 @@ struct ContentView: View {
                             .navigationTitle("Automation")
                     case .launchItems:
                         BeagleXLaunchItemsView()
-                            .navigationTitle("Launch Items")
+                            .navigationTitle("OSXLaunch")
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

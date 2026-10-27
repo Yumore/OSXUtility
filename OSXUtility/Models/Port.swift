@@ -152,7 +152,7 @@ enum NavigationItem: String, CaseIterable, Identifiable {
     case osxMotrix = "OSXMotrix"
     case osxStats = "OSXStats"
     case smartAutomation = "Automation"
-    case launchItems = "Launch Items"
+    case launchItems = "OSXLaunch"
     
     var id: String { rawValue }
 

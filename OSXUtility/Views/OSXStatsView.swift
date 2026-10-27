@@ -7,14 +7,8 @@ struct OSXStatsView: View {
     @EnvironmentObject private var automationManager: BeagleXAutomationManager
     @StateObject private var statsManager = OSXStatsManager()
     @State private var monitorSession = UUID()
-    @State private var selectedSection: Section = .statistics
     @State private var selectedProcessSort: ProcessSort = .memory
     @State private var cpuHistory: [CPUHistoryPoint] = []
-
-    private enum Section: String, CaseIterable {
-        case statistics = "System Stats"
-        case memoryMonitor = "Memory Monitor"
-    }
 
     private enum ProcessSort: String, CaseIterable, Identifiable {
         case memory = "Memory"
@@ -39,29 +33,9 @@ struct OSXStatsView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Picker("Statistics", selection: $selectedSection) {
-                ForEach(Section.allCases, id: \.self) { section in
-                    Text(section.rawValue).tag(section)
-                }
-            }
-            .pickerStyle(.segmented)
-            .frame(maxWidth: 360)
-            .padding(.horizontal, 24)
-            .padding(.vertical, 14)
-
-            Group {
-                switch selectedSection {
-                case .statistics:
-                    statisticsDashboard
-                case .memoryMonitor:
-                    BeagleXMemoryMonitorView(automationManager: automationManager)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .background(Color.surfacePrimary)
-        .navigationTitle("OSXStats")
+        statisticsDashboard
+            .background(Color.surfacePrimary)
+            .navigationTitle("OSXStats")
     }
 
     private var statisticsDashboard: some View {
@@ -76,6 +50,7 @@ struct OSXStatsView: View {
                 batteryOverview
                 systemInformation
                 memoryBreakdown
+                BeagleXMemoryInsightsView(automationManager: automationManager)
                 processList
 
                 Text("OSXStats and the existing menu bar status monitor share the same system sampler. Detailed polling runs only while this page is open.")

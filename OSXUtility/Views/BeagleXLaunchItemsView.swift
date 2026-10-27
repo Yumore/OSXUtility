@@ -38,7 +38,7 @@ struct BeagleXLaunchItemsView: View {
     private var header: some View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Launch Items").font(.largeTitle.bold()).foregroundStyle(Color.textPrimary)
+                Text("OSXLaunch").font(.largeTitle.bold()).foregroundStyle(Color.textPrimary)
                 Text("Inspect and control launch agents, daemons, and the OSXUtility login item.")
                     .font(.subheadline).foregroundStyle(Color.textSecondary)
             }
