@@ -3,7 +3,7 @@ import Foundation
 struct BeagleXCacheCleanerService {
     struct CacheRoot: Hashable, Sendable {
         let path: String
-        let caution: String?
+        let rule: OSXClearRule
     }
 
     struct CleanupResult: Sendable {
@@ -13,7 +13,7 @@ struct BeagleXCacheCleanerService {
 
     private struct ScanRoot {
         var engines: Set<BeagleXCleanerItem.ScanEngine>
-        var caution: String?
+        var rules: Set<OSXClearRule>
     }
 
     private let fileManager = FileManager.default
@@ -22,58 +22,14 @@ struct BeagleXCacheCleanerService {
         fileManager.homeDirectoryForCurrentUser.standardizedFileURL.path
     }
 
-    private var definitions: [(id: String, name: String, path: String, caution: String?)] {
-        [
-            ("all-user-caches", "All User Application Caches", "~/Library/Caches/*", "Quit the related app before removing cache files; apps may be using them."),
-            ("user-logs", "Application Logs", "~/Library/Logs/*", "Logs can help troubleshoot app problems."),
-            ("xcode-simulator-cache", "Xcode Simulator Caches", "~/Library/Developer/CoreSimulator/Caches/*", "Quit Xcode and Simulator before removing these files."),
-            ("homebrew-downloads", "Homebrew Downloads", "~/Library/Caches/Homebrew/downloads/*", nil),
-            ("mail-downloads-container", "Mail Downloads", "~/Library/Containers/com.apple.mail/Data/Library/Mail Downloads/*", "Downloaded attachments may be the only local copy."),
-            ("mail-downloads", "Mail Downloads", "~/Library/Mail Downloads/*", "Downloaded attachments may be the only local copy."),
-            ("xcode-derived", "Xcode DerivedData", "~/Library/Developer/Xcode/DerivedData/*", nil),
-            ("xcode-archives", "Xcode Archives", "~/Library/Developer/Xcode/Archives/*", "Archives can contain release builds and dSYMs."),
-            ("swiftpm", "Swift Package Manager", "~/Library/Caches/org.swift.swiftpm/*", nil),
-            ("cocoapods", "CocoaPods cache", "~/Library/Caches/CocoaPods/*", nil),
-            ("npm", "npm cache", "~/.npm/_cacache/*", nil),
-            ("yarn", "Yarn cache", "~/Library/Caches/Yarn/*", nil),
-            ("pnpm", "pnpm cache", "~/Library/pnpm/store/*", nil),
-            ("gradle", "Gradle cache", "~/.gradle/caches/*", nil),
-            ("maven", "Maven cache", "~/.m2/repository/*", nil),
-            ("docker-logs", "Docker logs", "~/Library/Containers/com.docker.docker/Data/log/*", nil),
-            ("chrome", "Chrome cache", "~/Library/Caches/Google/Chrome/*", nil),
-            ("chrome-profile", "Chrome profile cache", "~/Library/Application Support/Google/Chrome/Default/Cache/*", nil),
-            ("safari", "Safari cache", "~/Library/Caches/com.apple.Safari/*", nil),
-            ("firefox", "Firefox cache", "~/Library/Caches/Firefox/Profiles/*", nil),
-            ("arc", "Arc cache", "~/Library/Caches/company.thebrowser.Browser/*", nil),
-            ("edge", "Edge cache", "~/Library/Caches/Microsoft Edge/*", nil),
-            ("brave", "Brave cache", "~/Library/Caches/BraveSoftware/*", nil),
-            ("opera", "Opera cache", "~/Library/Caches/com.operasoftware.Opera/*", nil),
-            ("quicktime", "QuickTime cache", "~/Library/Caches/com.apple.QuickTimePlayerX/*", nil),
-            ("quicklook", "Quick Look thumbnails", "~/Library/Caches/com.apple.QuickLook.thumbnailcache/*", nil),
-            ("music", "Music app cache", "~/Library/Caches/com.apple.Music/*", nil),
-            ("vlc", "VLC cache", "~/Library/Caches/org.videolan.vlc/*", nil),
-            ("slack", "Slack cache", "~/Library/Application Support/Slack/Cache/*", nil),
-            ("discord", "Discord cache", "~/Library/Application Support/discord/Cache/*", nil),
-            ("spotify", "Spotify cache", "~/Library/Caches/com.spotify.client/*", nil),
-            ("telegram", "Telegram cache", "~/Library/Caches/org.telegram.desktop/*", nil),
-            ("vscode", "VS Code cache", "~/Library/Caches/com.microsoft.VSCode/*", nil),
-            ("jetbrains", "JetBrains caches", "~/Library/Caches/JetBrains/*", nil),
-            ("zoom", "Zoom cache", "~/Library/Caches/us.zoom.xos/*", nil),
-            ("teams", "Microsoft Teams cache", "~/Library/Caches/com.microsoft.teams/*", nil),
-            ("notion", "Notion cache", "~/Library/Caches/notion.id/*", nil),
-            ("figma", "Figma cache", "~/Library/Caches/com.figma.Desktop/*", nil),
-            ("obsidian", "Obsidian cache", "~/Library/Caches/md.obsidian/*", nil)
-        ]
-    }
-
     func scanCacheRoots() async -> [CacheRoot] {
-        let definitions = definitions
+        let rules = OSXClearRuleCatalog.rules
         let homePath = homePath
         return await Task.detached(priority: .utility) {
-            definitions.flatMap { definition in
-                Self.expand(definition.path).compactMap { path in
+            rules.flatMap { rule in
+                Self.expand(rule.pathPattern).compactMap { path in
                     guard Self.isSafeRoot(path, homePath: homePath) else { return nil }
-                    return CacheRoot(path: path, caution: definition.caution)
+                    return CacheRoot(path: path, rule: rule)
                 }
             }
         }.value
@@ -88,13 +44,13 @@ struct BeagleXCacheCleanerService {
                 Self.addRoot(
                     root.path,
                     engine: .cache,
-                    caution: root.caution,
+                    rule: root.rule,
                     to: &scanRoots,
                     homePath: homePath
                 )
             }
             for path in molePaths {
-                Self.addRoot(path, engine: .mole, caution: nil, to: &scanRoots, homePath: homePath)
+                Self.addRoot(path, engine: .mole, rule: nil, to: &scanRoots, homePath: homePath)
             }
 
             let traversalRoots = Self.minimalRoots(Array(scanRoots.keys))
@@ -177,14 +133,14 @@ struct BeagleXCacheCleanerService {
     private static func addRoot(
         _ path: String,
         engine: BeagleXCleanerItem.ScanEngine,
-        caution: String?,
+        rule: OSXClearRule?,
         to roots: inout [String: ScanRoot],
         homePath: String
     ) {
         guard let path = normalizePath(path), isSafeRoot(path, homePath: homePath) else { return }
-        var root = roots[path] ?? ScanRoot(engines: [], caution: nil)
+        var root = roots[path] ?? ScanRoot(engines: [], rules: [])
         root.engines.insert(engine)
-        root.caution = root.caution ?? caution
+        if let rule { root.rules.insert(rule) }
         roots[path] = root
     }
 
@@ -219,7 +175,9 @@ struct BeagleXCacheCleanerService {
         let engines = matchingRoots.reduce(into: Set<BeagleXCleanerItem.ScanEngine>()) {
             $0.formUnion($1.engines)
         }
-        let caution = matchingRoots.compactMap(\.caution).first
+        let rules = Set(matchingRoots.flatMap(\.rules))
+        let safetyLevel = rules.map(\.safetyLevel).max() ?? .manualReview
+        let caution = Set(rules.compactMap(\.caution)).sorted().joined(separator: " ")
         itemsByPath[path] = BeagleXCleanerItem(
             id: path,
             name: url.lastPathComponent,
@@ -229,7 +187,11 @@ struct BeagleXCacheCleanerService {
             sizeBytes: Int64(values.fileSize ?? 0),
             modifiedDate: values.contentModificationDate ?? .distantPast,
             engines: engines,
-            caution: caution
+            ruleIDs: Set(rules.map(\.id)),
+            categories: Set(rules.map(\.category)),
+            modules: Set(rules.map(\.module)),
+            safetyLevel: safetyLevel,
+            caution: caution.isEmpty ? (engines.contains(.mole) ? "Mole scan result; review this path before cleanup." : nil) : caution
         )
     }
 
@@ -256,13 +218,21 @@ struct BeagleXCacheCleanerService {
 
     private static func expand(_ pattern: String) -> [String] {
         let expanded = NSString(string: pattern).expandingTildeInPath
-        guard expanded.hasSuffix("/*") else {
-            return FileManager.default.fileExists(atPath: expanded) ? [expanded] : []
+        let components = URL(fileURLWithPath: expanded).pathComponents
+        var paths = ["/"]
+        for component in components.dropFirst() {
+            if component == "*" {
+                paths = paths.flatMap { parent in
+                    (try? FileManager.default.contentsOfDirectory(atPath: parent))?.map {
+                        URL(fileURLWithPath: parent, isDirectory: true).appendingPathComponent($0).path
+                    } ?? []
+                }
+            } else {
+                paths = paths.map { URL(fileURLWithPath: $0, isDirectory: true).appendingPathComponent(component).path }
+            }
+            if paths.isEmpty { return [] }
         }
-        let parent = String(expanded.dropLast(2))
-        return (try? FileManager.default.contentsOfDirectory(atPath: parent))?.map {
-            URL(fileURLWithPath: parent, isDirectory: true).appendingPathComponent($0).path
-        } ?? []
+        return paths.filter { FileManager.default.fileExists(atPath: $0) }
     }
 
     private static func normalizePath(_ path: String) -> String? {

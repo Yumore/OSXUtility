@@ -11,25 +11,36 @@ struct BeagleXApplicationService {
         await Task.detached(priority: .utility) {
             let manager = FileManager.default
             let home = manager.homeDirectoryForCurrentUser
-            let roots = [URL(fileURLWithPath: "/Applications", isDirectory: true), home.appendingPathComponent("Applications", isDirectory: true)]
+            let roots = [
+                URL(fileURLWithPath: "/Applications", isDirectory: true),
+                home.appendingPathComponent("Applications", isDirectory: true)
+            ]
             var apps: [BeagleXManagedApp] = []
             var visited = Set<String>()
 
             for root in roots where manager.fileExists(atPath: root.path) {
-                let children = (try? manager.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isPackageKey])) ?? []
+                let children = (try? manager.contentsOfDirectory(
+                    at: root,
+                    includingPropertiesForKeys: [.isPackageKey, .isSymbolicLinkKey]
+                )) ?? []
                 for appURL in children where appURL.pathExtension == "app" {
-                    guard let bundle = Bundle(url: appURL), let bundleID = bundle.bundleIdentifier,
+                    guard let values = try? appURL.resourceValues(forKeys: [.isSymbolicLinkKey]),
+                          values.isSymbolicLink != true,
+                          let bundle = Bundle(url: appURL),
+                          let bundleID = bundle.bundleIdentifier,
                           visited.insert(bundleID).inserted else { continue }
                     let info = bundle.infoDictionary ?? [:]
-                    let name = (info["CFBundleDisplayName"] as? String) ?? (info["CFBundleName"] as? String) ?? appURL.deletingPathExtension().lastPathComponent
-                    let leftovers = Self.leftoverPaths(bundleID: bundleID, name: name, home: home)
+                    let name = (info["CFBundleDisplayName"] as? String)
+                        ?? (info["CFBundleName"] as? String)
+                        ?? appURL.deletingPathExtension().lastPathComponent
+                    let residuals = Self.residuals(bundleID: bundleID, home: home)
                     apps.append(BeagleXManagedApp(
                         bundleIdentifier: bundleID,
                         name: name,
                         version: (info["CFBundleShortVersionString"] as? String) ?? "—",
-                        path: appURL.path,
+                        path: appURL.standardizedFileURL.path,
                         sizeBytes: Self.size(of: appURL),
-                        leftoverPaths: leftovers
+                        residuals: residuals
                     ))
                 }
             }
@@ -38,58 +49,100 @@ struct BeagleXApplicationService {
     }
 
     @MainActor
-    func uninstall(_ app: BeagleXManagedApp, includeLeftovers: Bool, using portsManager: PortsManager) async throws {
-        let appPath = app.path
-        let leftoverPaths = includeLeftovers ? app.leftoverPaths : []
-        let pathsToMove = try await Task.detached(priority: .userInitiated) {
+    func uninstall(
+        _ app: BeagleXManagedApp,
+        residualPaths: Set<String>,
+        using portsManager: PortsManager
+    ) async throws {
+        let appTarget = try await Task.detached(priority: .userInitiated) {
             let manager = FileManager.default
-            let appURL = URL(fileURLWithPath: appPath).standardizedFileURL
-            let home = manager.homeDirectoryForCurrentUser.standardizedFileURL.path
-            let userApplications = ["/Applications/", home + "/Applications/"]
-            guard userApplications.contains(where: appURL.path.hasPrefix), !app.isSystemApp else {
-                throw CocoaError(.fileWriteNoPermission)
+            let appURL = URL(fileURLWithPath: app.path).standardizedFileURL
+            let home = manager.homeDirectoryForCurrentUser.standardizedFileURL
+            let userApplications = [
+                URL(fileURLWithPath: "/Applications", isDirectory: true).standardizedFileURL,
+                home.appendingPathComponent("Applications", isDirectory: true)
+            ]
+            guard userApplications.contains(where: { Self.isContained(appURL, in: $0) }),
+                  !app.isSystemApp,
+                  let values = try? appURL.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey]),
+                  values.isDirectory == true,
+                  values.isPackage == true,
+                  values.isSymbolicLink != true,
+                  (Bundle(url: appURL)?.bundleIdentifier == app.bundleIdentifier
+                    || (app.bundleIdentifier == app.path && app.residuals.isEmpty)),
+                  app.sizeBytes == 0 || Self.size(of: appURL) == app.sizeBytes else {
+                throw Self.changedTargetError(app.path)
             }
-
-            var targets = [appURL]
-            if includeLeftovers {
-                let libraryRoot = manager.homeDirectoryForCurrentUser
-                    .appendingPathComponent("Library", isDirectory: true)
-                    .standardizedFileURL.path + "/"
-                targets += leftoverPaths.map { URL(fileURLWithPath: $0).standardizedFileURL }
-                    .filter { $0.path.hasPrefix(libraryRoot) }
-            }
-            return targets.map(\.path)
+            return appURL
         }.value
 
-        let existingPaths = await Task.detached(priority: .utility) {
-            Set(pathsToMove.filter { FileManager.default.fileExists(atPath: $0) })
+        let selectedResiduals = app.residuals.filter { residualPaths.contains($0.path) }
+        guard selectedResiduals.count == residualPaths.count else {
+            throw Self.changedTargetError("Selected application leftovers")
+        }
+        let libraryRoot = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library", isDirectory: true).standardizedFileURL
+        let approvedResiduals = await Task.detached(priority: .utility) {
+            selectedResiduals.filter { residual in
+                let url = URL(fileURLWithPath: residual.path).standardizedFileURL
+                return Self.isUnchanged(residual, at: url) && Self.isContained(url, in: libraryRoot)
+            }
         }.value
-        var errors: [String] = []
-        for path in pathsToMove {
-            guard existingPaths.contains(path) else {
-                portsManager.appendConsoleLog("[BeagleX] Uninstall target was already absent: \(path)")
+        guard approvedResiduals.count == selectedResiduals.count else {
+            throw Self.changedTargetError("One or more selected application leftovers")
+        }
+
+        if let failure = await moveToTrash(appTarget, missingIsFailure: true, using: portsManager) {
+            throw NSError(domain: "BeagleX.Uninstaller", code: 1, userInfo: [NSLocalizedDescriptionKey: failure])
+        }
+        var failures: [String] = []
+        for residual in approvedResiduals {
+            let url = URL(fileURLWithPath: residual.path).standardizedFileURL
+            let isUnchanged = await Task.detached(priority: .utility) {
+                Self.isUnchanged(residual, at: url)
+                    && Self.isContained(url, in: libraryRoot)
+            }.value
+            guard isUnchanged else {
+                failures.append("\(residual.path): no longer matches the reviewed leftover")
                 continue
             }
-            let url = URL(fileURLWithPath: path)
-            do {
-                try await Task.detached(priority: .userInitiated) {
-                    var resultingURL: NSURL?
-                    try FileManager.default.trashItem(at: url, resultingItemURL: &resultingURL)
-                }.value
-                portsManager.appendConsoleLog("[BeagleX] Moved uninstall target to Trash: \(path)")
-            } catch {
-                do {
-                    try await moveToUserTrash(url, using: portsManager)
-                    portsManager.appendConsoleLog("[BeagleX] Moved uninstall target to Trash with administrator authorization: \(path)")
-                } catch {
-                    let failure = "\(path): \(error.localizedDescription)"
-                    errors.append(failure)
-                    portsManager.appendConsoleLog("[BeagleX] Failed to move uninstall target to Trash: \(failure)")
-                }
+            if let failure = await moveToTrash(url, using: portsManager) {
+                failures.append(failure)
             }
         }
-        if !errors.isEmpty {
-            throw NSError(domain: "BeagleX.Uninstaller", code: 1, userInfo: [NSLocalizedDescriptionKey: errors.joined(separator: "\n")])
+        try Self.throwIfFailures(failures)
+    }
+
+    @MainActor
+    private func moveToTrash(
+        _ url: URL,
+        missingIsFailure: Bool = false,
+        using portsManager: PortsManager
+    ) async -> String? {
+        let exists = await Task.detached(priority: .utility) {
+            FileManager.default.fileExists(atPath: url.path)
+        }.value
+        guard exists else {
+            portsManager.appendConsoleLog("[Applications] Skip missing uninstall target: \(url.path)")
+            return missingIsFailure ? "\(url.path): target no longer exists" : nil
+        }
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                var resultingURL: NSURL?
+                try FileManager.default.trashItem(at: url, resultingItemURL: &resultingURL)
+            }.value
+            portsManager.appendConsoleLog("[Applications] Moved uninstall target to Trash: \(url.path)")
+            return nil
+        } catch {
+            do {
+                try await moveToUserTrash(url, using: portsManager)
+                portsManager.appendConsoleLog("[Applications] Moved uninstall target to user Trash: \(url.path)")
+                return nil
+            } catch {
+                let failure = "\(url.path): \(error.localizedDescription)"
+                portsManager.appendConsoleLog("[Applications] Failed to move uninstall target to Trash: \(failure)")
+                return failure
+            }
         }
     }
 
@@ -105,30 +158,87 @@ struct BeagleXApplicationService {
         _ = try await portsManager.runPrivilegedCommand(command)
     }
 
-    private static func leftoverPaths(bundleID: String, name: String, home: URL) -> [String] {
-        let safeName = name.replacingOccurrences(of: "/", with: "").replacingOccurrences(of: "..", with: "")
-        let safeBundleID = bundleID.replacingOccurrences(of: "/", with: "").replacingOccurrences(of: "..", with: "")
+    private static func residuals(bundleID: String, home: URL) -> [BeagleXAppResidual] {
+        guard isValidBundleIdentifier(bundleID) else { return [] }
         let library = home.appendingPathComponent("Library", isDirectory: true)
-        let candidates = [
-            library.appendingPathComponent("Application Support/\(safeName)"),
-            library.appendingPathComponent("Application Support/\(safeBundleID)"),
-            library.appendingPathComponent("Caches/\(safeBundleID)"),
-            library.appendingPathComponent("Caches/\(safeName)"),
-            library.appendingPathComponent("Preferences/\(safeBundleID).plist"),
-            library.appendingPathComponent("Logs/\(safeBundleID)"),
-            library.appendingPathComponent("Containers/\(safeBundleID)"),
-            library.appendingPathComponent("Saved Application State/\(safeBundleID).savedState")
+        let candidates: [(URL, String, OSXClearRule.SafetyLevel, String)] = [
+            (library.appendingPathComponent("Caches/\(bundleID)"), "Application cache", .safe, "Matched by the app's Bundle ID; cache can be recreated."),
+            (library.appendingPathComponent("Logs/\(bundleID)"), "Application logs", .caution, "Matched by the app's Bundle ID; logs may help diagnose issues."),
+            (library.appendingPathComponent("Application Support/\(bundleID)"), "Application support data", .manualReview, "Matched by Bundle ID; may contain user-created data."),
+            (library.appendingPathComponent("Preferences/\(bundleID).plist"), "Application preferences", .manualReview, "Matched by Bundle ID; contains app settings."),
+            (library.appendingPathComponent("Containers/\(bundleID)"), "App sandbox container", .manualReview, "Matched by Bundle ID; may contain documents or other user data."),
+            (library.appendingPathComponent("Saved Application State/\(bundleID).savedState"), "Saved application state", .caution, "Matched by Bundle ID; stores the app's previous window state.")
         ]
-        return candidates.filter { FileManager.default.fileExists(atPath: $0.path) }.map(\.path)
+        return candidates.compactMap { url, name, safety, explanation in
+            guard let values = try? url.resourceValues(forKeys: [
+                .isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey
+            ]), values.isSymbolicLink != true,
+               values.isRegularFile == true || values.isDirectory == true,
+               values.isPackage != true else { return nil }
+            return BeagleXAppResidual(
+                name: name,
+                path: url.standardizedFileURL.path,
+                explanation: explanation,
+                safetyLevel: safety,
+                sizeBytes: size(of: url),
+                modifiedDate: values.contentModificationDate ?? .distantPast
+            )
+        }
+    }
+
+    private static func isValidBundleIdentifier(_ bundleID: String) -> Bool {
+        let components = bundleID.split(separator: ".")
+        return components.count >= 2 && components.allSatisfy { component in
+            !component.isEmpty && component.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+        }
+    }
+
+    private static func isUnchanged(_ residual: BeagleXAppResidual, at url: URL) -> Bool {
+        guard let values = try? url.resourceValues(forKeys: [
+            .isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .contentModificationDateKey
+        ]) else { return false }
+        return values.isSymbolicLink != true
+            && values.isPackage != true
+            && (values.isRegularFile == true || values.isDirectory == true)
+            && values.contentModificationDate == residual.modifiedDate
+            && size(of: url) == residual.sizeBytes
+    }
+
+    private static func isContained(_ url: URL, in root: URL) -> Bool {
+        let path = url.resolvingSymlinksInPath().standardizedFileURL.path
+        let rootPath = root.resolvingSymlinksInPath().standardizedFileURL.path
+        return path != rootPath && path.hasPrefix(rootPath.hasSuffix("/") ? rootPath : rootPath + "/")
     }
 
     private static func size(of url: URL) -> Int64 {
-        guard let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
+        guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey]) else { return 0 }
+        if values.isDirectory != true { return Int64(values.fileSize ?? 0) }
+        guard let enumerator = FileManager.default.enumerator(
+            at: url,
+            includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey, .isPackageKey]
+        ) else { return 0 }
         var total: Int64 = 0
-        for case let file as URL in enumerator {
-            total += Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        while let child = enumerator.nextObject() as? URL {
+            guard let childValues = try? child.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey, .isPackageKey]),
+                  childValues.isRegularFile == true,
+                  childValues.isSymbolicLink != true,
+                  childValues.isPackage != true else { continue }
+            total += Int64(childValues.fileSize ?? 0)
         }
         return total
+    }
+
+    private static func throwIfFailures(_ failures: [String]) throws {
+        guard !failures.isEmpty else { return }
+        throw NSError(domain: "BeagleX.Uninstaller", code: 1, userInfo: [
+            NSLocalizedDescriptionKey: failures.joined(separator: "\n")
+        ])
+    }
+
+    private static func changedTargetError(_ path: String) -> NSError {
+        NSError(domain: "BeagleX.Uninstaller", code: 2, userInfo: [
+            NSLocalizedDescriptionKey: "Target changed or is outside the reviewed location: \(path)"
+        ])
     }
 
     private static func shellQuote(_ value: String) -> String {

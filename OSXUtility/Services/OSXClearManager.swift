@@ -262,6 +262,7 @@ final class OSXClearManager: ObservableObject {
                 continue
             }
 
+            let cautions = Set([cacheItem.caution, moleItem.caution].compactMap { $0 })
             itemsByPath[moleItem.path] = BeagleXCleanerItem(
                 id: cacheItem.path,
                 name: cacheItem.name,
@@ -271,7 +272,11 @@ final class OSXClearManager: ObservableObject {
                 sizeBytes: max(cacheItem.sizeBytes, moleItem.sizeBytes),
                 modifiedDate: max(cacheItem.modifiedDate, moleItem.modifiedDate),
                 engines: cacheItem.engines.union(moleItem.engines),
-                caution: cacheItem.caution ?? moleItem.caution
+                ruleIDs: cacheItem.ruleIDs.union(moleItem.ruleIDs),
+                categories: cacheItem.categories.union(moleItem.categories),
+                modules: cacheItem.modules.union(moleItem.modules),
+                safetyLevel: max(cacheItem.safetyLevel, moleItem.safetyLevel),
+                caution: cautions.isEmpty ? nil : cautions.sorted().joined(separator: " ")
             )
         }
 

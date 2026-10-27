@@ -308,8 +308,14 @@ struct BeagleXCacheCleanerView: View {
                     Text(item.fileType)
                         .font(.caption2)
                         .foregroundStyle(Color.textTertiary)
+                    Text(item.safetyLevel.title)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(safetyColor(for: item.safetyLevel))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(safetyColor(for: item.safetyLevel).opacity(0.12), in: Capsule())
                 }
-                Text(engineSummary(for: item))
+                Text(categorySummary(for: item))
                     .font(.caption2)
                     .foregroundStyle(Color.textTertiary)
                 if let caution = item.caution {
@@ -424,6 +430,21 @@ struct BeagleXCacheCleanerView: View {
 
     private func engineSummary(for item: BeagleXCleanerItem) -> String {
         item.engines.map(\.rawValue).sorted().joined(separator: " + ")
+    }
+
+    private func categorySummary(for item: BeagleXCleanerItem) -> String {
+        let categories = item.categories.map(\.rawValue).sorted().joined(separator: ", ")
+        let modules = item.modules.map(\.title).sorted().joined(separator: ", ")
+        let engines = engineSummary(for: item)
+        return [categories, modules, engines].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private func safetyColor(for level: OSXClearRule.SafetyLevel) -> Color {
+        switch level {
+        case .safe: Color.statusSuccess
+        case .caution: Color.statusWarning
+        case .manualReview: Color.red
+        }
     }
 
     private func startScan() {

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ApplicationsView: View {
     @EnvironmentObject private var portsManager: PortsManager
+    @EnvironmentObject private var automationManager: BeagleXAutomationManager
     @State private var searchText = ""
     @State private var selectedSource: ApplicationsSourceSearchService.Source = .all
     @State private var selectedResultID: String?
@@ -776,10 +777,13 @@ struct ApplicationsView: View {
             version: application.bundleVersion ?? "—",
             path: application.path,
             sizeBytes: 0,
-            leftoverPaths: []
+            residuals: []
         )
         do {
-            try await uninstaller.uninstall(managedApp, includeLeftovers: false, using: portsManager)
+            try await portsManager.withOperationLog("Move \(managedApp.name) to Trash from Applications") {
+                try await uninstaller.uninstall(managedApp, residualPaths: [], using: portsManager)
+            }
+            automationManager.recordAction("Uninstall App", target: managedApp.name, detail: "Moved the app from Applications to Trash.")
             await portsManager.refreshApplications()
             selectedResultID = nil
         } catch {

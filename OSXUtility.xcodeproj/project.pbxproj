@@ -115,6 +115,11 @@
 		D0A710000000000000000004 /* OSXMotrixView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A720000000000000000004 /* OSXMotrixView.swift */; };
 		D0A730000000000000000001 /* SystemWorkspaceService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A740000000000000000001 /* SystemWorkspaceService.swift */; };
 		B7A200000000000000000001 /* MenuBarAgentService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7A100000000000000000001 /* MenuBarAgentService.swift */; };
+		B7C200000000000000000001 /* OSXClearRule.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7C100000000000000000001 /* OSXClearRule.swift */; };
+		B7C200000000000000000002 /* OSXClearRuleCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7C100000000000000000002 /* OSXClearRuleCatalog.swift */; };
+		B7C300000000000000000001 /* BeagleXAppResidual.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7C300000000000000000003 /* BeagleXAppResidual.swift */; };
+		B7C300000000000000000002 /* BeagleXOrphanContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7C300000000000000000004 /* BeagleXOrphanContainer.swift */; };
+		B7C400000000000000000001 /* BeagleXOrphanContainerService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7C400000000000000000002 /* BeagleXOrphanContainerService.swift */; };
 		B7A20000000000000000000B /* LocalMenuBarAgentService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7A10000000000000000000B /* LocalMenuBarAgentService.swift */; };
 		B7A200000000000000000002 /* OSXUtilityMenuBarAgent.app in Embed Login Item */ = {isa = PBXBuildFile; fileRef = B7A100000000000000000002 /* OSXUtilityMenuBarAgent.app */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		B7A200000000000000000003 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7A100000000000000000003 /* main.swift */; };
@@ -262,6 +267,11 @@
 		D0A720000000000000000004 /* OSXMotrixView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXMotrixView.swift; sourceTree = "<group>"; };
 		D0A740000000000000000001 /* SystemWorkspaceService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemWorkspaceService.swift; sourceTree = "<group>"; };
 		B7A100000000000000000001 /* MenuBarAgentService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarAgentService.swift; sourceTree = "<group>"; };
+		B7C100000000000000000001 /* OSXClearRule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXClearRule.swift; sourceTree = "<group>"; };
+		B7C100000000000000000002 /* OSXClearRuleCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXClearRuleCatalog.swift; sourceTree = "<group>"; };
+		B7C300000000000000000003 /* BeagleXAppResidual.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXAppResidual.swift; sourceTree = "<group>"; };
+		B7C300000000000000000004 /* BeagleXOrphanContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXOrphanContainer.swift; sourceTree = "<group>"; };
+		B7C400000000000000000002 /* BeagleXOrphanContainerService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXOrphanContainerService.swift; sourceTree = "<group>"; };
 		B7A10000000000000000000B /* LocalMenuBarAgentService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalMenuBarAgentService.swift; sourceTree = "<group>"; };
 		B7A100000000000000000002 /* OSXUtilityMenuBarAgent.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OSXUtilityMenuBarAgent.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B7A100000000000000000003 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
@@ -324,6 +334,7 @@
 				F6B200000000000000000001 /* BeaglexFinding.swift */,
 				F6C200000000000000000001 /* OSXStatsProcess.swift */,
 				F6A200000000000000000001 /* MenuBarMetric.swift */,
+				B7C100000000000000000001 /* OSXClearRule.swift */,
 				F6A200000000000000000002 /* SystemMetricsSnapshot.swift */,
 				F7F4C29832FE6152E56BA3A2 /* BeagleXAlertEvent.swift */,
 				805B011A3B6B5A57B1CD01A2 /* BeagleXCleanerItem.swift */,
@@ -331,6 +342,8 @@
 				3D6E7EB7B9546AD760F13B4D /* BeagleXLargeFile.swift */,
 				008C60F6DA16192B333484C9 /* BeagleXLaunchItem.swift */,
 				1DF2139F8997B97DEB6FD0CE /* BeagleXManagedApp.swift */,
+				B7C300000000000000000003 /* BeagleXAppResidual.swift */,
+				B7C300000000000000000004 /* BeagleXOrphanContainer.swift */,
 				7619DC7ED7EFE3E3C75C6513 /* BeagleXMemoryPoint.swift */,
 				AAC5C79A20AFA67777CDD4C9 /* BeagleXActionEvent.swift */,
 				156AD5B6411447076B10C7A9 /* BeagleXProcessHistoryPoint.swift */,
@@ -405,6 +418,7 @@
 				F6A200000000000000000005 /* SystemMetricsMonitor.swift */,
 				B80EBD4A079C45B1A728F102 /* MoleManager.swift */,
 				A1C200000000000000000001 /* OSXClearManager.swift */,
+				B7C100000000000000000002 /* OSXClearRuleCatalog.swift */,
 				DDFB338D910D4673932E612E /* OSXHostsManager.swift */,
 				F6B200000000000000000002 /* BeaglexCodeSignatureChecker.swift */,
 				F6B200000000000000000003 /* BeaglexLaunchItemScanner.swift */,
@@ -414,6 +428,7 @@
 				F6C200000000000000000002 /* OSXStatsProcessSampler.swift */,
 				F6C200000000000000000003 /* OSXStatsManager.swift */,
 				A5B3EDE6E4F58080744D6164 /* BeagleXApplicationService.swift */,
+				B7C400000000000000000002 /* BeagleXOrphanContainerService.swift */,
 				CD501FB001A9E6521FF84DBE /* BeagleXAutomationManager.swift */,
 				9E22BC57CD944EAA11A51831 /* BeagleXCacheCleanerService.swift */,
 				0D3EDA657F7F77510FE5D019 /* BeagleXDiskScanner.swift */,
@@ -627,8 +642,11 @@
 				7F5D9266377EA5BC6514E3E0 /* BeagleXLargeFile.swift in Sources */,
 				6176096E58C6350987A1DC30 /* BeagleXLaunchItem.swift in Sources */,
 				0E29128F87DF9C30624E950B /* BeagleXManagedApp.swift in Sources */,
+				B7C300000000000000000001 /* BeagleXAppResidual.swift in Sources */,
+				B7C300000000000000000002 /* BeagleXOrphanContainer.swift in Sources */,
 				8F866F85C9E2ADDA4D829754 /* BeagleXMemoryPoint.swift in Sources */,
 				4ABCA9857E12EFEEF1BFBBFF /* BeagleXApplicationService.swift in Sources */,
+				B7C400000000000000000001 /* BeagleXOrphanContainerService.swift in Sources */,
 				2EA5BA07658FC729B16E9EE1 /* BeagleXAutomationManager.swift in Sources */,
 				FF9F0D6D5DA40F2F875753B7 /* BeagleXCacheCleanerService.swift in Sources */,
 				2ADE4A5B1D846B0472534FAD /* BeagleXDiskScanner.swift in Sources */,
@@ -664,6 +682,8 @@
 				D0A710000000000000000004 /* OSXMotrixView.swift in Sources */,
 				D0A730000000000000000001 /* SystemWorkspaceService.swift in Sources */,
 				B7A200000000000000000001 /* MenuBarAgentService.swift in Sources */,
+				B7C200000000000000000001 /* OSXClearRule.swift in Sources */,
+				B7C200000000000000000002 /* OSXClearRuleCatalog.swift in Sources */,
 				B7A20000000000000000000B /* LocalMenuBarAgentService.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

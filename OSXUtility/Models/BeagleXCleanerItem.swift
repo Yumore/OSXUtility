@@ -14,5 +14,9 @@ struct BeagleXCleanerItem: Identifiable, Hashable, Sendable {
     let sizeBytes: Int64
     let modifiedDate: Date
     let engines: Set<ScanEngine>
+    let ruleIDs: Set<String>
+    let categories: Set<OSXClearRule.Category>
+    let modules: Set<OSXClearRule.Module>
+    let safetyLevel: OSXClearRule.SafetyLevel
     let caution: String?
 }
