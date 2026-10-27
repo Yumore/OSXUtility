@@ -126,7 +126,7 @@ struct ApplicationsView: View {
                     portsManager.lastError = nil
                 }
             } message: {
-                Text(errorMessage)
+                Text(ApplicationLanguage.localizedString(errorMessage))
             }
     }
 
@@ -155,7 +155,7 @@ struct ApplicationsView: View {
 
                 Picker("Filter", selection: $selectedSource) {
                     ForEach(sourceFilters) { source in
-                        Text(source.title).tag(source)
+                        Text(ApplicationLanguage.localizedString(source.title)).tag(source)
                     }
                 }
                 .pickerStyle(.menu)
@@ -193,9 +193,9 @@ struct ApplicationsView: View {
                     .background(Color.surfacePrimary)
             } else if visibleResults.isEmpty {
                 ContentUnavailableView {
-                    Label(emptyTitle, systemImage: "app.dashed")
+                    Label(ApplicationLanguage.localizedString(emptyTitle), systemImage: "app.dashed")
                 } description: {
-                    Text(emptyDescription)
+                    Text(ApplicationLanguage.localizedString(emptyDescription))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color.surfacePrimary)
@@ -251,7 +251,7 @@ struct ApplicationsView: View {
                         UpdateBadgeView()
                     }
                 }
-                Text("\(result.source.title) · \(result.subtitle)")
+                Text("\(ApplicationLanguage.localizedString(result.source.title)) · \(result.subtitle)")
                     .font(.caption)
                     .foregroundStyle(Color.textSecondary)
                     .lineLimit(1)
@@ -292,7 +292,7 @@ struct ApplicationsView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 10) {
-                    Label(installationStatus(for: result), systemImage: result.isInstalled ? "checkmark.circle.fill" : "arrow.down.circle")
+                    Label(ApplicationLanguage.localizedString(installationStatus(for: result)), systemImage: result.isInstalled ? "checkmark.circle.fill" : "arrow.down.circle")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(availableUpdate(for: result) == nil ? Color.textSecondary : Color.brandAccent)
                     if let path = result.installedApplication?.path,
@@ -369,7 +369,7 @@ struct ApplicationsView: View {
 
     private func detailLine(_ title: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(title)
+            Text(ApplicationLanguage.localizedString(title))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Color.textSecondary)
             Text(value)
@@ -500,10 +500,10 @@ struct ApplicationsView: View {
     private func actionButtonLabel(title: String, symbol: String, fullWidth: Bool) -> some View {
         Group {
             if fullWidth {
-                Label(title, systemImage: symbol)
+                Label(ApplicationLanguage.localizedString(title), systemImage: symbol)
                     .frame(maxWidth: .infinity)
             } else {
-                Text(title)
+                Text(ApplicationLanguage.localizedString(title))
             }
         }
     }
@@ -518,7 +518,7 @@ struct ApplicationsView: View {
                     .foregroundStyle(Color.textPrimary)
                 ForEach(updateResults, id: \.source) { update in
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(update.source.title)
+                        Text(ApplicationLanguage.localizedString(update.source.title))
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(update.isAvailable ? Color.brandAccent : Color.textSecondary)
                         if let percentage = portsManager.applicationUpdateProgress[application.path], update.source == .sparkle {
@@ -526,7 +526,7 @@ struct ApplicationsView: View {
                                 .font(.caption.monospacedDigit().weight(.semibold))
                                 .foregroundStyle(Color.brandAccent)
                         } else {
-                            Text(update.latestVersion.map { "\(update.installedVersion ?? application.bundleVersion ?? "Unknown") → \($0)" } ?? update.message)
+                            Text(update.latestVersion.map { "\(update.installedVersion ?? application.bundleVersion ?? "Unknown") → \($0)" } ?? ApplicationLanguage.localizedString(update.message))
                                 .font(.caption)
                                 .foregroundStyle(Color.textSecondary)
                         }

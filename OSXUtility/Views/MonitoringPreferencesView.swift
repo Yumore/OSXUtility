@@ -7,11 +7,11 @@ struct MonitoringPreferencesView: View {
         case tsinghua
         case custom
 
-        var title: String {
+        var title: LocalizedStringKey {
             switch self {
-            case .official: "MacPorts 官方源"
-            case .tsinghua: "清华大学镜像"
-            case .custom: "自定义源"
+            case .official: "Official MacPorts Source"
+            case .tsinghua: "Tsinghua University Mirror"
+            case .custom: "Custom Source"
             }
         }
 
@@ -35,15 +35,15 @@ struct MonitoringPreferencesView: View {
 
         var id: String { rawValue }
 
-        var title: String {
+        var title: LocalizedStringKey {
             switch self {
-            case .unitedStates: return "美国"
-            case .mainlandChina: return "中国大陆"
-            case .taiwan: return "中国台湾"
-            case .japan: return "日本"
-            case .unitedKingdom: return "英国"
-            case .canada: return "加拿大"
-            case .australia: return "澳大利亚"
+            case .unitedStates: "United States"
+            case .mainlandChina: "Mainland China"
+            case .taiwan: "Taiwan"
+            case .japan: "Japan"
+            case .unitedKingdom: "United Kingdom"
+            case .canada: "Canada"
+            case .australia: "Australia"
             }
         }
     }
@@ -56,6 +56,7 @@ struct MonitoringPreferencesView: View {
     @ObservedObject var menuBarAgentService: MenuBarAgentService
     var onMonitoringEnabledChanged: (Bool) -> Void = { _ in }
     @AppStorage("appearanceMode") private var appearanceMode: AppearanceMode = .system
+    @AppStorage("applicationLanguage") private var applicationLanguage = ApplicationLanguage.system.rawValue
     @AppStorage("applicationUpdateStoreRegion") private var applicationUpdateStoreRegion = AppStoreRegion.unitedStates.rawValue
     @State private var administratorPassword = ""
     @State private var isSavingPassword = false
@@ -74,8 +75,8 @@ struct MonitoringPreferencesView: View {
 
     var body: some View {
         Form {
-            Section("外观") {
-                Picker("主题", selection: $appearanceMode) {
+            Section("Appearance") {
+                Picker("Theme", selection: $appearanceMode) {
                     ForEach(AppearanceMode.allCases, id: \.self) { mode in
                         Text(mode.title).tag(mode)
                     }
@@ -83,23 +84,32 @@ struct MonitoringPreferencesView: View {
                 .pickerStyle(.segmented)
             }
 
-            Section("管理员密码") {
+            Section("Language") {
+                Picker("Application Language", selection: $applicationLanguage) {
+                    Text("Follow System").tag(ApplicationLanguage.system.rawValue)
+                    Text("English").tag(ApplicationLanguage.english.rawValue)
+                    Text("Simplified Chinese").tag(ApplicationLanguage.simplifiedChinese.rawValue)
+                }
+                .pickerStyle(.menu)
+            }
+
+            Section("Administrator Password") {
                 if portsManager.hasSavedAdministratorPassword {
-                    Label("已记住管理员密码", systemImage: "key.fill")
+                    Label("Administrator password saved", systemImage: "key.fill")
                         .foregroundStyle(.secondary)
                 }
 
-                SecureField("输入管理员密码", text: $administratorPassword)
+                SecureField("Enter administrator password", text: $administratorPassword)
                     .textContentType(.password)
 
                 HStack {
-                    Button(portsManager.hasSavedAdministratorPassword ? "更新密码" : "记住密码") {
+                    Button(portsManager.hasSavedAdministratorPassword ? "Update Password" : "Remember Password") {
                         saveAdministratorPassword()
                     }
                     .disabled(administratorPassword.isEmpty || isSavingPassword)
 
                     if portsManager.hasSavedAdministratorPassword {
-                        Button("忘记密码", role: .destructive) {
+                        Button("Forget Password", role: .destructive) {
                             forgetAdministratorPassword()
                         }
                         .disabled(isSavingPassword)
@@ -111,36 +121,36 @@ struct MonitoringPreferencesView: View {
                     }
                 }
 
-                Text("密码会安全保存在 macOS 钥匙串，并用于 MacPorts 安装、卸载、升级和同步。")
+                Text("The password is stored securely in the macOS Keychain and used for MacPorts installs, uninstalls, upgrades, and syncs.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
                 if let passwordStatus {
-                    Text(passwordStatus)
+                    Text(ApplicationLanguage.localizedString(passwordStatus))
                         .font(.caption)
                         .foregroundStyle(passwordStatusIsError ? Color.red : Color.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
-            Section("MacPorts 源管理") {
-                Picker("端口源", selection: $selectedMacPortsSourcePreset) {
+            Section("MacPorts Sources") {
+                Picker("Port Source", selection: $selectedMacPortsSourcePreset) {
                     ForEach(MacPortsSourcePreset.allCases, id: \.self) { preset in
                         Text(preset.title).tag(preset)
                     }
                 }
 
                 if selectedMacPortsSourcePreset == .custom {
-                    TextField("rsync://、https:// 或 file:// 地址", text: $customMacPortsSource)
+                    TextField("rsync://, https://, or file:// URL", text: $customMacPortsSource)
                         .textFieldStyle(.roundedBorder)
                 }
 
                 HStack(alignment: .top) {
-                    Text("当前默认源")
+                    Text("Current Default Source")
                     Spacer(minLength: 12)
                     Text(currentMacPortsSource.isEmpty
-                         ? "无法读取 sources.conf"
+                         ? ApplicationLanguage.localizedString("Could not read sources.conf")
                          : currentMacPortsSource)
                         .font(.caption.monospaced())
                         .foregroundStyle(.secondary)
@@ -148,7 +158,7 @@ struct MonitoringPreferencesView: View {
                         .textSelection(.enabled)
                 }
 
-                Text("切换后会更新 MacPorts 的 sources.conf，并立即同步端口列表。自定义源支持 rsync、HTTP、HTTPS 或本地 file URL。")
+                Text("Switching updates MacPorts sources.conf and immediately syncs the port list. Custom sources support rsync, HTTP, HTTPS, or a local file URL.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -161,7 +171,7 @@ struct MonitoringPreferencesView: View {
                             ProgressView()
                                 .controlSize(.small)
                         }
-                        Text(isApplyingMacPortsSource ? "正在切换并同步…" : "切换并同步")
+                        Text(isApplyingMacPortsSource ? "Switching and Syncing…" : "Switch and Sync")
                     }
                 }
                 .disabled(
@@ -172,37 +182,37 @@ struct MonitoringPreferencesView: View {
                 )
 
                 if let macPortsSourceStatus {
-                    Text(macPortsSourceStatus)
+                    Text(ApplicationLanguage.localizedString(macPortsSourceStatus))
                         .font(.caption)
                         .foregroundStyle(macPortsSourceStatusIsError ? Color.red : Color.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
-            Section("应用更新") {
-                Picker("App Store 地区", selection: $applicationUpdateStoreRegion) {
+            Section("Application Updates") {
+                Picker("App Store Region", selection: $applicationUpdateStoreRegion) {
                     ForEach(AppStoreRegion.allCases) { region in
                         Text(region.title).tag(region.rawValue)
                     }
                 }
-                Text("检查 App Store 应用版本时使用所选地区目录。")
+                Text("The selected storefront is used when checking App Store app versions.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
-            Section("菜单栏监控") {
-                Toggle("启用状态栏监控", isOn: Binding(
+            Section("Menu Bar Monitoring") {
+                Toggle("Enable Menu Bar Monitoring", isOn: Binding(
                     get: { settings.isEnabled },
                     set: { isEnabled in
                         settings.isEnabled = isEnabled
                         onMonitoringEnabledChanged(isEnabled)
                     }
                 ))
-                Text("在 macOS 菜单栏显示实时系统指标。")
+                Text("Show live system metrics in the macOS menu bar.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 HStack {
-                    Text(menuBarAgentService.statusDescription)
+                    Text(ApplicationLanguage.localizedString(menuBarAgentService.statusDescription))
                         .font(.caption)
                     Spacer()
                     if menuBarAgentService.isChecking {
@@ -210,7 +220,7 @@ struct MonitoringPreferencesView: View {
                     }
                 }
                 if let errorMessage = menuBarAgentService.errorMessage {
-                    Text(errorMessage)
+                    Text(ApplicationLanguage.localizedString(errorMessage))
                         .font(.caption)
                         .foregroundStyle(.red)
                 }
@@ -218,68 +228,68 @@ struct MonitoringPreferencesView: View {
                     if !menuBarAgentService.isEnabled
                         && (menuBarAgentService.status == .notRegistered
                             || menuBarAgentService.status == .notFound) {
-                        Button("安装菜单栏服务") {
+                        Button("Install Menu Bar Service") {
                             Task { await menuBarAgentService.register(using: portsManager) }
                         }
                         .disabled(menuBarAgentService.isChecking)
                     } else if menuBarAgentService.status == .requiresApproval {
-                        Button("打开登录项设置") {
+                        Button("Open Login Items Settings") {
                             menuBarAgentService.openApprovalSettings()
                         }
                     }
-                    Button("重新检测") {
+                    Button("Check Again") {
                         Task { await menuBarAgentService.refreshStatus(using: portsManager) }
                     }
                     .disabled(menuBarAgentService.isChecking)
                 }
             }
 
-            Section("显示项目") {
+            Section("Displayed Metrics") {
                 ForEach(MenuBarMetric.allCases) { metric in
-                    Toggle(metric.title, isOn: settings.binding(for: metric))
+                    Toggle(ApplicationLanguage.localizedString(metric.title), isOn: settings.binding(for: metric))
                         .disabled(!settings.isEnabled)
                 }
             }
 
-            Section("BeagleX 工具") {
-                Toggle("内存压力达到严重级别时自动清理", isOn: $automationManager.autoPurgeEnabled)
+            Section("BeagleX Tools") {
+                Toggle("Automatically Purge at Critical Memory Pressure", isOn: $automationManager.autoPurgeEnabled)
                     .disabled(automationManager.isLoadingPersistedState)
-                Text("自动清理默认关闭；启用后需要管理员授权，并有五分钟冷却时间。")
+                Text("Automatic purge is off by default. Enabling it requires administrator authorization and uses a five-minute cooldown.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                Toggle("桌面显示 CPU、内存和网络", isOn: $desktopOverlayManager.isEnabled)
-                Text("桌面浮窗会在不同 Space 中保持可见，不会接收键盘焦点。")
+                Toggle("Show CPU, Memory, and Network on Desktop", isOn: $desktopOverlayManager.isEnabled)
+                Text("The desktop overlay stays visible across Spaces and does not take keyboard focus.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                Picker("计划安全扫描", selection: $securityScheduler.schedule) {
+                Picker("Scheduled Security Scan", selection: $securityScheduler.schedule) {
                     ForEach(BeagleXSecurityScheduler.Schedule.allCases) { schedule in
-                        Text(schedule.rawValue).tag(schedule)
+                        Text(ApplicationLanguage.localizedString(schedule.rawValue)).tag(schedule)
                     }
                 }
-                Text("计划扫描会在 OSXUtility 运行期间执行。")
+                Text("Scheduled scans run while OSXUtility is open.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                Toggle("登录时启动 OSXUtility", isOn: $startsAtLogin)
+                Toggle("Start OSXUtility at Login", isOn: $startsAtLogin)
                     .disabled(isUpdatingLoginItem)
                     .onChange(of: startsAtLogin) { _, enabled in updateLoginItem(enabled: enabled) }
                 if isUpdatingLoginItem {
-                    ProgressView("正在更新登录项…")
+                    ProgressView("Updating Login Item…")
                         .font(.caption)
                 }
-                Text(loginItemStatus)
+                Text(ApplicationLanguage.localizedString(loginItemStatus))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 if let loginItemMessage {
-                    Text(loginItemMessage)
+                    Text(ApplicationLanguage.localizedString(loginItemMessage))
                         .font(.caption)
                         .foregroundStyle(Color.red)
                 }
             }
 
-            Text("GPU、温度和风扇读数取决于显卡驱动公开的传感器数据；硬件未提供时会显示 --。")
+            Text("GPU, temperature, and fan readings depend on sensors exposed by the graphics driver. Unsupported hardware displays --.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -303,11 +313,11 @@ struct MonitoringPreferencesView: View {
 
     private var loginItemStatus: String {
         switch loginItemServiceStatus {
-        case .enabled: "OSXUtility 已注册为登录项。"
-        case .requiresApproval: "请在系统设置 → 通用 → 登录项中批准 OSXUtility。"
-        case .notRegistered: "OSXUtility 当前不会在登录时启动。"
-        case .notFound: "在当前 App 包中找不到登录项服务。"
-        @unknown default: "macOS 登录项状态不可用。"
+        case .enabled: "OSXUtility is registered as a login item."
+        case .requiresApproval: "Approve OSXUtility in System Settings → General → Login Items."
+        case .notRegistered: "OSXUtility will not start at login."
+        case .notFound: "The login item service is missing from this app bundle."
+        @unknown default: "macOS login item status is unavailable."
         }
     }
 
@@ -356,7 +366,7 @@ struct MonitoringPreferencesView: View {
         let source = selectedMacPortsSourceURL
         guard !source.isEmpty else { return }
         guard source != currentMacPortsSource else {
-            macPortsSourceStatus = "当前已经使用该源。"
+            macPortsSourceStatus = "This source is already selected."
             macPortsSourceStatusIsError = false
             return
         }
@@ -383,10 +393,10 @@ struct MonitoringPreferencesView: View {
                 macPortsSourceStatus = message
                 macPortsSourceStatusIsError = true
             } else if currentMacPortsSource == source {
-                macPortsSourceStatus = "源已切换，MacPorts 端口列表已同步。"
+                macPortsSourceStatus = "Source switched and the MacPorts port list was synchronized."
                 macPortsSourceStatusIsError = false
             } else {
-                macPortsSourceStatus = "源切换未完成，请查看控制台日志。"
+                macPortsSourceStatus = "Source switch did not finish. Check the console log."
                 macPortsSourceStatusIsError = true
             }
         }
@@ -404,7 +414,7 @@ struct MonitoringPreferencesView: View {
                     try await portsManager.rememberAdministratorPassword(password)
                 }
                 administratorPassword = ""
-                passwordStatus = "密码已验证并保存。后续 MacPorts 操作会自动使用。"
+                passwordStatus = "Password verified and saved. MacPorts operations will use it automatically."
                 passwordStatusIsError = false
             } catch {
                 passwordStatus = error.localizedDescription
@@ -422,7 +432,7 @@ struct MonitoringPreferencesView: View {
                     try await portsManager.forgetAdministratorPassword()
                 }
                 administratorPassword = ""
-                passwordStatus = "已从钥匙串删除保存的密码。"
+                passwordStatus = "Saved password removed from the Keychain."
                 passwordStatusIsError = false
             } catch {
                 passwordStatus = error.localizedDescription

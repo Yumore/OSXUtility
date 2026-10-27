@@ -63,7 +63,7 @@ struct BeagleXAutomationView: View {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(alert.level == .warning ? Color.statusWarning : Color.statusError)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("\(alert.level.title) · \(alert.message)").font(.subheadline.weight(.medium))
+                            Text("\(ApplicationLanguage.localizedString(alert.level.title)) · \(ApplicationLanguage.localizedString(alert.message))").font(.subheadline.weight(.medium))
                             Text(alert.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(Color.textTertiary)
                         }
                         Spacer()
@@ -124,8 +124,9 @@ struct BeagleXAutomationView: View {
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: "checkmark.circle").foregroundStyle(Color.statusSuccess)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("\(event.action) · \(event.target)").font(.subheadline.weight(.medium))
-                            Text(event.detail).font(.caption).foregroundStyle(Color.textSecondary)
+                            Text("\(ApplicationLanguage.localizedString(event.action)) · \(ApplicationLanguage.localizedString(event.target))")
+                                .font(.subheadline.weight(.medium))
+                            Text(ApplicationLanguage.localizedString(event.detail)).font(.caption).foregroundStyle(Color.textSecondary)
                             Text(event.date.formatted(date: .abbreviated, time: .shortened))
                                 .font(.caption2).foregroundStyle(Color.textTertiary)
                         }
@@ -142,9 +143,9 @@ struct BeagleXAutomationView: View {
     private func thresholdSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, unit: String = "%") -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(title).font(.subheadline)
+                Text(ApplicationLanguage.localizedString(title)).font(.subheadline)
                 Spacer()
-                Text("\(Int(value.wrappedValue))\(unit)").font(.caption.monospaced()).foregroundStyle(Color.textSecondary)
+                Text("\(Int(value.wrappedValue))\(ApplicationLanguage.localizedString(unit))").font(.caption.monospaced()).foregroundStyle(Color.textSecondary)
             }
             Slider(value: value, in: range, step: 1)
         }

@@ -13,11 +13,11 @@ enum AppearanceMode: String, CaseIterable {
         }
     }
     
-    var title: String {
+    var title: LocalizedStringKey {
         switch self {
-        case .system: return "跟随系统"
-        case .light: return "浅色"
-        case .dark: return "深色"
+        case .system: "Follow System"
+        case .light: "Light"
+        case .dark: "Dark"
         }
     }
 }
@@ -38,6 +38,11 @@ struct MacPortsUtilityApp: App {
     @State private var showingInstallMacPorts = false
     @State private var showingAbout = false
     @AppStorage("appearanceMode") private var appearanceMode: AppearanceMode = .system
+    @AppStorage("applicationLanguage") private var applicationLanguage = ApplicationLanguage.system.rawValue
+
+    private var applicationLocale: Locale {
+        (ApplicationLanguage(rawValue: applicationLanguage) ?? .system).locale
+    }
 
     init() {
         let settings = MenuBarMonitoringSettings()
@@ -58,6 +63,7 @@ struct MacPortsUtilityApp: App {
                 .environmentObject(beagleXSecurityScheduler)
                 .environmentObject(osxClearManager)
                 .environmentObject(osxMotrixManager)
+                .environment(\.locale, applicationLocale)
                 .frame(minWidth: 900, minHeight: 600)
                 .preferredColorScheme(appearanceMode.colorScheme)
                 .onAppear {
@@ -156,6 +162,7 @@ struct MacPortsUtilityApp: App {
                     Task { await menuBarAgentService.registerIfNeeded(using: portsManager) }
                 }
             }
+            .environment(\.locale, applicationLocale)
         }
 
         MenuBarExtra(isInserted: $isMenuBarExtraInserted) {
@@ -163,9 +170,11 @@ struct MacPortsUtilityApp: App {
                 .environmentObject(menuBarSettings)
                 .environmentObject(systemMetricsMonitor)
                 .environmentObject(portsManager)
+                .environment(\.locale, applicationLocale)
         } label: {
             MenuBarMetricsLabel()
                 .environmentObject(menuBarStatusService)
+                .environment(\.locale, applicationLocale)
         }
         .menuBarExtraStyle(.window)
     }

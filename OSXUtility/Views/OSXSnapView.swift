@@ -98,7 +98,7 @@ struct OSXSnapView: View {
         )) {
             Button("OK", role: .cancel) { errorMessage = nil }
         } message: {
-            Text(errorMessage ?? "")
+            Text(ApplicationLanguage.localizedString(errorMessage ?? ""))
         }
     }
 
@@ -160,7 +160,9 @@ struct OSXSnapView: View {
     private var canvasToolbar: some View {
         HStack(spacing: 12) {
             Picker("Tool", selection: $tool) {
-                ForEach(CanvasTool.allCases) { item in Text(item.rawValue).tag(item) }
+                ForEach(CanvasTool.allCases) { item in
+                    Text(ApplicationLanguage.localizedString(item.rawValue)).tag(item)
+                }
             }
             .pickerStyle(.segmented)
             .frame(maxWidth: 520)

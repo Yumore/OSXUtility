@@ -59,7 +59,7 @@ struct BeagleXUninstallerView: View {
         }
         .alert("Uninstall Failed", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Button("OK", role: .cancel) { errorMessage = nil }
-        } message: { Text(errorMessage ?? "") }
+        } message: { Text(ApplicationLanguage.localizedString(errorMessage ?? "")) }
     }
 
     private var header: some View {
@@ -131,7 +131,7 @@ struct BeagleXUninstallerView: View {
                                                 .font(.system(.caption2, design: .monospaced))
                                                 .foregroundStyle(Color.textTertiary)
                                                 .textSelection(.enabled)
-                                            Text(residual.explanation)
+                                            Text(ApplicationLanguage.localizedString(residual.explanation))
                                                 .font(.caption2)
                                                 .foregroundStyle(Color.textSecondary)
                                         }

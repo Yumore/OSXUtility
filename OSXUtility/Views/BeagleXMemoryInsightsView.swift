@@ -33,7 +33,7 @@ struct BeagleXMemoryInsightsView: View {
         )) {
             Button("OK", role: .cancel) { actionError = nil }
         } message: {
-            Text(actionError ?? "")
+            Text(ApplicationLanguage.localizedString(actionError ?? ""))
         }
     }
 

@@ -24,7 +24,7 @@ struct PortRowView: View {
                         .foregroundStyle(isSelected ? Color.brandPrimary : Color.surfaceTertiary)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(isSelected ? "Deselect \(port.name)" : "Select \(port.name)")
+                .accessibilityLabel(ApplicationLanguage.localizedString(isSelected ? "Deselect \(port.name)" : "Select \(port.name)"))
             }
             
             // Port icon
@@ -73,7 +73,7 @@ struct PortRowView: View {
                 if !port.categories.isEmpty {
                     HStack(spacing: 5) {
                         ForEach(port.categories.prefix(3), id: \.self) { category in
-                            Text(category)
+                            Text(PortCategory.localizedName(for: category))
                                 .font(.caption2)
                                 .fontWeight(.medium)
                                 .padding(.horizontal, 8)
@@ -94,7 +94,7 @@ struct PortRowView: View {
                 Button {
                     action()
                 } label: {
-                    Label(actionLabel, systemImage: actionIcon)
+                    Label(ApplicationLanguage.localizedString(actionLabel), systemImage: actionIcon)
                         .font(.caption)
                 }
                 .buttonStyle(.bordered)

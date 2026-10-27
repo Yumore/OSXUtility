@@ -178,7 +178,7 @@ struct ClamAVView: View {
         VStack(alignment: .leading, spacing: 12) {
             if let resultMessage = clamAVManager.resultMessage {
                 HStack {
-                    Text(resultMessage)
+                    Text(ApplicationLanguage.localizedString(resultMessage))
                         .font(.headline)
                         .foregroundStyle(Color.textPrimary)
                     Spacer()
@@ -190,7 +190,7 @@ struct ClamAVView: View {
                 }
             }
             if let error = clamAVManager.operationError {
-                Text(error)
+                Text(ApplicationLanguage.localizedString(error))
                     .font(.subheadline)
                     .foregroundStyle(Color.statusError)
             }
@@ -216,16 +216,16 @@ struct ClamAVView: View {
 
     private func statistic(label: String, value: String, detail: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(label)
+            Text(ApplicationLanguage.localizedString(label))
                 .font(.caption)
                 .foregroundStyle(Color.textTertiary)
-            Text(value)
+            Text(ApplicationLanguage.localizedString(value))
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Color.textPrimary)
                 .lineLimit(1)
                 .truncationMode(.middle)
             if let detail {
-                Text(detail)
+                Text(ApplicationLanguage.localizedString(detail))
                     .font(.caption2)
                     .foregroundStyle(Color.textSecondary)
                     .lineLimit(1)

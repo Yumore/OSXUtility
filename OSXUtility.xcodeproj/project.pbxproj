@@ -8,6 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		8A1B2C3D4E5F6A7B8C9D0E1F /* MacPortsUtilityApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A1B2C3D4E5F6A7B8C9D0E10 /* MacPortsUtilityApp.swift */; };
+		F9A100000000000000000001 /* ApplicationLanguage.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9A200000000000000000001 /* ApplicationLanguage.swift */; };
+		F9A100000000000000000002 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = F9A300000000000000000001 /* Localizable.strings */; };
 		8A1B2C3D4E5F6A7B8C9D0E20 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A1B2C3D4E5F6A7B8C9D0E21 /* ContentView.swift */; };
 		8A1B2C3D4E5F6A7B8C9D0E30 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8A1B2C3D4E5F6A7B8C9D0E31 /* Assets.xcassets */; };
 		8A1B2C3D4E5F6A7B8C9D0E40 /* Port.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A1B2C3D4E5F6A7B8C9D0E41 /* Port.swift */; };
@@ -159,6 +161,9 @@
 /* Begin PBXFileReference section */
 		8A1B2C3D4E5F6A7B8C9D0E00 /* OSXUtility.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OSXUtility.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		8A1B2C3D4E5F6A7B8C9D0E10 /* MacPortsUtilityApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPortsUtilityApp.swift; sourceTree = "<group>"; };
+		F9A200000000000000000001 /* ApplicationLanguage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationLanguage.swift; sourceTree = "<group>"; };
+		F9A300000000000000000003 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
+		F9A300000000000000000002 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
 		8A1B2C3D4E5F6A7B8C9D0E21 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		8A1B2C3D4E5F6A7B8C9D0E31 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		8A1B2C3D4E5F6A7B8C9D0E32 /* MacPortsUtility.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MacPortsUtility.entitlements; sourceTree = "<group>"; };
@@ -313,6 +318,7 @@
 			children = (
 				8A1B2C3D4E5F6A7B8C9D0E10 /* MacPortsUtilityApp.swift */,
 				8A1B2C3D4E5F6A7B8C9D0E21 /* ContentView.swift */,
+				F9A300000000000000000001 /* Localizable.strings */,
 				8A1B2C3D4E5F6A7B8C9D0EC1 /* AppIconView.swift */,
 				8A1B2C3D4E5F6A7B8C9D0E03 /* Models */,
 				8A1B2C3D4E5F6A7B8C9D0E04 /* Views */,
@@ -329,6 +335,7 @@
 			isa = PBXGroup;
 			children = (
 				8A1B2C3D4E5F6A7B8C9D0E41 /* Port.swift */,
+				F9A200000000000000000001 /* ApplicationLanguage.swift */,
 				D87B40A0CB2041DCA4F83001 /* InstalledApplication.swift */,
 				F8C200000000000000000001 /* ApplicationUpdate.swift */,
 				F6B200000000000000000001 /* BeaglexFinding.swift */,
@@ -483,6 +490,18 @@
 		};
 /* End PBXGroup section */
 
+/* Begin PBXVariantGroup section */
+		F9A300000000000000000001 /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				F9A300000000000000000003 /* en */,
+				F9A300000000000000000002 /* zh-Hans */,
+			);
+			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
+
 /* Begin PBXNativeTarget section */
 		8A1B2C3D4E5F6A7B8C9D0EFF /* OSXUtility */ = {
 			isa = PBXNativeTarget;
@@ -543,6 +562,7 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				en,
+				"zh-Hans",
 				Base,
 			);
 			mainGroup = 8A1B2C3D4E5F6A7B8C9D0EF7;
@@ -561,6 +581,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F9A100000000000000000002 /* Localizable.strings in Resources */,
 				8A1B2C3D4E5F6A7B8C9D0E30 /* Assets.xcassets in Resources */,
 				A8B200000000000000000003 /* machunt.sh in Resources */,
 				A8B200000000000000000004 /* Machunt-LICENSE.txt in Resources */,
@@ -574,6 +595,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F9A100000000000000000001 /* ApplicationLanguage.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E1F /* MacPortsUtilityApp.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E20 /* ContentView.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E40 /* Port.swift in Sources */,

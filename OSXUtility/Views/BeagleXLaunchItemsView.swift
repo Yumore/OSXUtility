@@ -32,7 +32,7 @@ struct BeagleXLaunchItemsView: View {
         }
         .alert("Launch Item Action Failed", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Button("OK", role: .cancel) { errorMessage = nil }
-        } message: { Text(errorMessage ?? "") }
+        } message: { Text(ApplicationLanguage.localizedString(errorMessage ?? "")) }
     }
 
     private var header: some View {
@@ -64,7 +64,7 @@ struct BeagleXLaunchItemsView: View {
                             .foregroundStyle(item.isDisabled ? Color.statusWarning : Color.brandPrimary)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.label).font(.subheadline.weight(.medium)).foregroundStyle(Color.textPrimary)
-                            Text("\(item.kind.rawValue) · \(item.isDisabled ? "Disabled" : "Enabled")")
+                            Text("\(ApplicationLanguage.localizedString(item.kind.rawValue)) · \(ApplicationLanguage.localizedString(item.isDisabled ? "Disabled" : "Enabled"))")
                                 .font(.caption).foregroundStyle(Color.textSecondary)
                             Text(item.path).font(.system(.caption2, design: .monospaced)).foregroundStyle(Color.textTertiary).lineLimit(1)
                         }

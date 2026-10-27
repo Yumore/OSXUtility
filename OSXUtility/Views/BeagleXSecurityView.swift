@@ -29,7 +29,7 @@ struct BeagleXSecurityView: View {
         )) {
             Button("OK", role: .cancel) { operationError = nil }
         } message: {
-            Text(operationError ?? "")
+            Text(ApplicationLanguage.localizedString(operationError ?? ""))
         }
     }
 
@@ -68,7 +68,7 @@ struct BeagleXSecurityView: View {
             Image(systemName: "clock.badge.checkmark").foregroundStyle(Color.brandPrimary)
             VStack(alignment: .leading, spacing: 7) {
                 Text("Scheduled Scans").font(.headline).foregroundStyle(Color.textPrimary)
-                Text(scheduler.statusMessage).font(.subheadline).foregroundStyle(Color.textSecondary)
+                Text(ApplicationLanguage.localizedString(scheduler.statusMessage)).font(.subheadline).foregroundStyle(Color.textSecondary)
                 Text("Schedule: \(scheduler.schedule.rawValue)")
                     .font(.caption).foregroundStyle(Color.textTertiary)
                 if let date = scheduler.lastScanDate {
@@ -103,8 +103,8 @@ struct BeagleXSecurityView: View {
                                 Label(finding.category.title, systemImage: finding.category.icon)
                                     .font(.caption2.weight(.medium))
                                     .foregroundStyle(Color.textTertiary)
-                                Text(finding.title).font(.subheadline.weight(.semibold)).foregroundStyle(Color.textPrimary)
-                                Text(finding.detail).font(.caption).foregroundStyle(Color.textSecondary)
+                                Text(ApplicationLanguage.localizedString(finding.title)).font(.subheadline.weight(.semibold)).foregroundStyle(Color.textPrimary)
+                                Text(ApplicationLanguage.localizedString(finding.detail)).font(.caption).foregroundStyle(Color.textSecondary)
                                 if let path = finding.path {
                                     Text(path).font(.system(.caption2, design: .monospaced)).textSelection(.enabled).foregroundStyle(Color.textTertiary)
                                 }

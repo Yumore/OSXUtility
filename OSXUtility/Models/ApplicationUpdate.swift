@@ -58,7 +58,7 @@ struct ApplicationUpdateResult: Hashable, Sendable {
             archiveSignature: nil,
             archiveLength: nil,
             caskToken: nil,
-            message: "可通过 MacPorts 更新"
+            message: "Available through MacPorts"
         )
     }
 }

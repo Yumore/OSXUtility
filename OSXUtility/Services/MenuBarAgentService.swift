@@ -16,13 +16,13 @@ final class MenuBarAgentService: ObservableObject {
     var isEnabled: Bool { status == .enabled || isLocalAgentEnabled }
 
     var statusDescription: String {
-        if isLocalAgentEnabled { return "菜单栏监控服务已作为本地登录项运行。" }
+        if isLocalAgentEnabled { return "The menu bar monitor is running as a local login item." }
         return switch status {
-        case .enabled: "菜单栏监控服务已安装并启用。"
-        case .requiresApproval: "服务已注册，请在系统设置的登录项中批准。"
-        case .notRegistered: "菜单栏监控服务尚未注册。"
-        case .notFound: "系统无法识别应用内登录项，可安装本地菜单栏服务。"
-        @unknown default: "无法读取菜单栏监控服务状态。"
+        case .enabled: "The menu bar monitor is installed and enabled."
+        case .requiresApproval: "The service is registered. Approve it in System Settings → Login Items."
+        case .notRegistered: "The menu bar monitor is not registered."
+        case .notFound: "macOS cannot find the app login item. Install the local menu bar service."
+        @unknown default: "The menu bar monitor status is unavailable."
         }
     }
 

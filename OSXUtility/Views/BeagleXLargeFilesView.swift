@@ -28,7 +28,9 @@ struct BeagleXLargeFilesView: View {
                 header
                 scopeCard
                 Picker("Scan Type", selection: $mode) {
-                    ForEach(ScanMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    ForEach(ScanMode.allCases, id: \.self) {
+                        Text(ApplicationLanguage.localizedString($0.rawValue)).tag($0)
+                    }
                 }
                 .pickerStyle(.segmented)
                 .disabled(isScanning || isMovingToTrash)
@@ -61,7 +63,7 @@ struct BeagleXLargeFilesView: View {
         }
         .alert("Disk Scan Failed", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Button("OK", role: .cancel) { errorMessage = nil }
-        } message: { Text(errorMessage ?? "") }
+        } message: { Text(ApplicationLanguage.localizedString(errorMessage ?? "")) }
     }
 
     private var header: some View {

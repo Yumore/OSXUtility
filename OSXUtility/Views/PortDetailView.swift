@@ -67,7 +67,7 @@ struct PortDetailView: View {
                         
                         FlowLayout(spacing: 8) {
                             ForEach(port.categories, id: \.self) { category in
-                                Text(category)
+                                Text(PortCategory.localizedName(for: category))
                                     .font(.caption)
                                     .fontWeight(.medium)
                                     .padding(.horizontal, 12)

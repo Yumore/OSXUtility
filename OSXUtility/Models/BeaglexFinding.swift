@@ -16,18 +16,20 @@ struct BeaglexFinding: Identifiable, Equatable, Sendable {
         var id: String { rawValue }
 
         var title: String {
+            let key: String
             switch self {
-            case .malware: return "Malware"
-            case .launchItem: return "Launch Items"
-            case .network: return "Network Connections"
-            case .permission: return "Sensitive Permissions"
-            case .rootkit: return "Rootkit / Process Signals"
-            case .hiddenProcess: return "Hidden Process Check"
-            case .service: return "Services"
-            case .startupItem: return "Startup Items"
-            case .hosts: return "Hosts / DNS"
-            case .driver: return "Kernel & System Extensions"
+            case .malware: key = "Malware"
+            case .launchItem: key = "Launch Items"
+            case .network: key = "Network Connections"
+            case .permission: key = "Sensitive Permissions"
+            case .rootkit: key = "Rootkit / Process Signals"
+            case .hiddenProcess: key = "Hidden Process Check"
+            case .service: key = "Services"
+            case .startupItem: key = "Startup Items"
+            case .hosts: key = "Hosts / DNS"
+            case .driver: key = "Kernel & System Extensions"
             }
+            return ApplicationLanguage.localizedString(key)
         }
 
         var icon: String {
@@ -53,9 +55,9 @@ struct BeaglexFinding: Identifiable, Equatable, Sendable {
 
         var title: String {
             switch self {
-            case .info: return "Info"
-            case .warning: return "Review"
-            case .critical: return "High risk"
+            case .info: return ApplicationLanguage.localizedString("Info")
+            case .warning: return ApplicationLanguage.localizedString("Review")
+            case .critical: return ApplicationLanguage.localizedString("High risk")
             }
         }
     }

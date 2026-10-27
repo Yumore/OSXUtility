@@ -1,5 +1,14 @@
 # Release App 构建与安装记录（2026-10-28）
 
+## 2026-10-28 国际化版本 Release 构建
+
+- 构建前确认没有其他 Xcode 构建任务运行。
+- 命令：`xcodebuild -quiet -project OSXUtility.xcodeproj -scheme OSXUtility -configuration Release -destination 'generic/platform=macOS' -derivedDataPath build/DerivedData CONFIGURATION_BUILD_DIR=build/Release CODE_SIGNING_ALLOWED=NO -jobs 6 build`。
+- Release 构建成功，产物为 `build/Release/OSXUtility.app`（约 20 MiB）；主二进制包含 arm64 与 x86_64。
+- App 包包含英语与简体中文 `Localizable.strings`（英语 70 项、简体中文 733 项），两种资源及 Info.plist 均通过 `plutil -lint`。
+- 可执行文件包含 x86_64 与 arm64，Release App 约 20 MiB。
+- 未签名、未公证、未安装到 `/Applications`，未启动 GUI 验证语言切换。
+
 ## 2026-10-28 Release 构建
 
 - 构建前未发现其他 Xcode 构建任务。

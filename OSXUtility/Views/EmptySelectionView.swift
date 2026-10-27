@@ -8,7 +8,7 @@ struct EmptySelectionView: View {
         ContentUnavailableView {
             Label("No Selection", systemImage: icon)
         } description: {
-            Text(message)
+            Text(ApplicationLanguage.localizedString(message))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.surfacePrimary)

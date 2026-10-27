@@ -54,7 +54,7 @@ struct MenuBarMetricsWindow: View {
             .disabled(statsManager.isPurgingMemory || portsManager.state.isLoading)
 
             if statsManager.statusMessage != "Ready" {
-                Text(statsManager.statusMessage)
+                Text(ApplicationLanguage.localizedString(statsManager.statusMessage))
                     .font(.caption)
                     .foregroundStyle(secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -161,7 +161,7 @@ struct MenuBarMetricsWindow: View {
             } else {
                 ForEach(visibleMetrics) { metric in
                     HStack {
-                        Text(metricName(metric))
+                        Text(ApplicationLanguage.localizedString(metricName(metric)))
                             .foregroundStyle(mutedText)
                         Spacer()
                         Text(metricValue(metric))
@@ -205,7 +205,7 @@ struct MenuBarMetricsWindow: View {
     private func statRow(_ title: String, value: String, color: Color, fraction: Double? = nil) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(title)
+                Text(ApplicationLanguage.localizedString(title))
                     .font(.system(size: 12))
                     .foregroundStyle(mutedText)
                 Spacer()
@@ -235,7 +235,7 @@ struct MenuBarMetricsWindow: View {
         case .critical: title = "Critical"
         }
         let color = pressureColor
-        return Text(title.uppercased())
+        return Text(ApplicationLanguage.localizedString(title).uppercased())
             .font(.system(size: 9, weight: .bold))
             .tracking(1)
             .foregroundStyle(color)

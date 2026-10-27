@@ -26,7 +26,7 @@ struct InstalledView: View {
                         
                         Picker("Sort", selection: $sortOrder) {
                             ForEach(SortOrder.allCases, id: \.self) { order in
-                                Text(order.rawValue).tag(order)
+                                Text(ApplicationLanguage.localizedString(order.rawValue)).tag(order)
                             }
                         }
                         .pickerStyle(.menu)

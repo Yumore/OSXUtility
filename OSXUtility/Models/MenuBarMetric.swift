@@ -15,13 +15,13 @@ enum MenuBarMetric: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     var title: String {
         switch self {
-        case .cpu: "CPU 使用率"
-        case .gpu: "GPU 使用率"
-        case .memory: "内存使用率"
-        case .storage: "磁盘空间占用"
-        case .sensor: "温度传感器"
-        case .fan: "风扇转速"
-        case .network: "网络速率"
+        case .cpu: "CPU Usage"
+        case .gpu: "GPU Usage"
+        case .memory: "Memory Usage"
+        case .storage: "Disk Usage"
+        case .sensor: "Temperature Sensors"
+        case .fan: "Fan Speed"
+        case .network: "Network Speed"
         }
     }
 

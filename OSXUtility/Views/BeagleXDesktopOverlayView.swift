@@ -30,7 +30,7 @@ struct BeagleXDesktopOverlayView: View {
 
     private func metric(_ title: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.white.opacity(0.6))
+            Text(ApplicationLanguage.localizedString(title)).font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.white.opacity(0.6))
             Text(value).font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit()).foregroundStyle(.white)
         }
     }

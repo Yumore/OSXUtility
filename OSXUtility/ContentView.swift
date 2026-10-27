@@ -90,7 +90,7 @@ struct ContentView: View {
                 portsManager.lastError = nil
             }
         } message: {
-            Text(portsManager.lastError ?? "")
+            Text(ApplicationLanguage.localizedString(portsManager.lastError ?? ""))
         }
     }
 
@@ -181,7 +181,7 @@ struct SidebarView: View {
         NavigationLink(value: item) {
             Label {
                 HStack {
-                    Text(item.rawValue)
+                    Text(ApplicationLanguage.localizedString(item.rawValue))
                     Spacer()
                     if item == .applications && portsManager.outdatedApplicationsCount > 0 {
                         Text("\(portsManager.outdatedApplicationsCount)")
@@ -271,8 +271,13 @@ struct StatusBarView: View {
     }
 
     private var statusMessage: String {
-        if portsManager.state.isLoading { return portsManager.state.statusMessage }
-        return portsManager.activeOperationNames.last ?? portsManager.state.statusMessage
+        if portsManager.state.isLoading {
+            return ApplicationLanguage.localizedString(portsManager.state.statusMessage)
+        }
+        if let operation = portsManager.activeOperationNames.last {
+            return ApplicationLanguage.localizedString(operation)
+        }
+        return ApplicationLanguage.localizedString(portsManager.state.statusMessage)
     }
 }
 

@@ -163,7 +163,7 @@ struct OSXStatsView: View {
                     .foregroundStyle(Color.textPrimary)
                 Spacer()
                 if let pressure = snapshot.memoryPressure {
-                    Text("Pressure: \(pressure.title)")
+                    Text("Pressure: \(ApplicationLanguage.localizedString(pressure.title))")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(pressureColor(pressure))
                 }
@@ -198,7 +198,7 @@ struct OSXStatsView: View {
             }
 
             if !statsManager.statusMessage.isEmpty && statsManager.statusMessage != "Ready" {
-                Text(statsManager.statusMessage)
+                Text(ApplicationLanguage.localizedString(statsManager.statusMessage))
                     .font(.caption)
                     .foregroundStyle(Color.textSecondary)
                     .textSelection(.enabled)
@@ -216,7 +216,7 @@ struct OSXStatsView: View {
                     .foregroundStyle(Color.textPrimary)
                 Spacer()
                 if let details = snapshot.cpuDetails {
-                    Text("\(details.logicalCoreCount) logical cores · \(details.thermalCondition.title)")
+                    Text("\(details.logicalCoreCount) logical cores · \(ApplicationLanguage.localizedString(details.thermalCondition.title))")
                         .font(.caption)
                         .foregroundStyle(Color.textSecondary)
                 }
@@ -410,7 +410,7 @@ struct OSXStatsView: View {
     private var processList: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("Top Processes by \(selectedProcessSort.rawValue)", systemImage: "list.number")
+                Label("Top Processes by \(ApplicationLanguage.localizedString(selectedProcessSort.rawValue))", systemImage: "list.number")
                     .font(.headline)
                     .foregroundStyle(Color.textPrimary)
                 Spacer()
@@ -421,7 +421,7 @@ struct OSXStatsView: View {
                         .fixedSize(horizontal: true, vertical: false)
                     Picker("Sort by", selection: $selectedProcessSort) {
                         ForEach(ProcessSort.allCases) { sort in
-                            Text(sort.rawValue).tag(sort)
+                            Text(ApplicationLanguage.localizedString(sort.rawValue)).tag(sort)
                         }
                     }
                     .labelsHidden()
@@ -478,7 +478,7 @@ struct OSXStatsView: View {
 
     private func metricCard(_ title: String, value: String, icon: String) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label(title, systemImage: icon)
+            Label(ApplicationLanguage.localizedString(title), systemImage: icon)
                 .font(.caption.weight(.medium))
                 .foregroundStyle(Color.textSecondary)
             Text(value)
@@ -495,7 +495,7 @@ struct OSXStatsView: View {
 
     private func breakdownValue(_ title: String, bytes: UInt64?) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(title)
+            Text(ApplicationLanguage.localizedString(title))
                 .font(.caption)
                 .foregroundStyle(Color.textSecondary)
             Text(formatBytes(bytes))
@@ -510,7 +510,7 @@ struct OSXStatsView: View {
 
     private func detailValue(_ title: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title)
+            Text(ApplicationLanguage.localizedString(title))
                 .font(.caption)
                 .foregroundStyle(Color.textSecondary)
             Text(value.isEmpty ? "--" : value)
@@ -523,7 +523,7 @@ struct OSXStatsView: View {
 
     private func informationRow(_ title: String, value: String) -> some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title)
+            Text(ApplicationLanguage.localizedString(title))
                 .font(.subheadline)
                 .foregroundStyle(Color.textSecondary)
             Spacer()

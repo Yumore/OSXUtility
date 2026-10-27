@@ -16,7 +16,7 @@ struct OSXClearView: View {
         VStack(spacing: 0) {
             Picker("OSXClear Tool", selection: $selectedSection) {
                 ForEach(Section.allCases) { section in
-                    Text(section.rawValue).tag(section)
+                    Text(ApplicationLanguage.localizedString(section.rawValue)).tag(section)
                 }
             }
             .pickerStyle(.segmented)

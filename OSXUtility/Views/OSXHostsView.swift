@@ -20,7 +20,7 @@ struct OSXHostsView: View {
                 }
 
                 if let error = osxHostsManager.errorMessage {
-                    Text(error)
+                    Text(ApplicationLanguage.localizedString(error))
                         .font(.subheadline)
                         .foregroundStyle(Color.statusWarning)
                         .textSelection(.enabled)
@@ -115,7 +115,7 @@ struct OSXHostsView: View {
                         .foregroundStyle(Color.statusWarning)
                 }
 
-                Text(osxHostsManager.statusMessage)
+                Text(ApplicationLanguage.localizedString(osxHostsManager.statusMessage))
                     .font(.headline)
                     .foregroundStyle(Color.textPrimary)
             }

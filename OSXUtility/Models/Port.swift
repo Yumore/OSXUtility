@@ -98,25 +98,32 @@ enum PortCategory: String, CaseIterable, Identifiable {
     case editors = "editors"
     
     var id: String { rawValue }
+
+    static func localizedName(for identifier: String) -> String {
+        guard let category = allCases.first(where: {
+            $0.rawValue.caseInsensitiveCompare(identifier) == .orderedSame
+        }) else { return identifier }
+        return category.displayName
+    }
     
     var displayName: String {
         switch self {
-        case .all: return "All Categories"
-        case .devel: return "Development"
-        case .net: return "Networking"
-        case .python: return "Python"
-        case .ruby: return "Ruby"
-        case .perl: return "Perl"
-        case .java: return "Java"
-        case .databases: return "Databases"
-        case .www: return "Web"
-        case .graphics: return "Graphics"
-        case .audio: return "Audio"
-        case .video: return "Video"
-        case .security: return "Security"
-        case .sysutils: return "System Utilities"
-        case .textproc: return "Text Processing"
-        case .editors: return "Editors"
+        case .all: return ApplicationLanguage.localizedString("All Categories")
+        case .devel: return ApplicationLanguage.localizedString("Development")
+        case .net: return ApplicationLanguage.localizedString("Networking")
+        case .python: return ApplicationLanguage.localizedString("Python")
+        case .ruby: return ApplicationLanguage.localizedString("Ruby")
+        case .perl: return ApplicationLanguage.localizedString("Perl")
+        case .java: return ApplicationLanguage.localizedString("Java")
+        case .databases: return ApplicationLanguage.localizedString("Databases")
+        case .www: return ApplicationLanguage.localizedString("Web")
+        case .graphics: return ApplicationLanguage.localizedString("Graphics")
+        case .audio: return ApplicationLanguage.localizedString("Audio")
+        case .video: return ApplicationLanguage.localizedString("Video")
+        case .security: return ApplicationLanguage.localizedString("Security")
+        case .sysutils: return ApplicationLanguage.localizedString("System Utilities")
+        case .textproc: return ApplicationLanguage.localizedString("Text Processing")
+        case .editors: return ApplicationLanguage.localizedString("Editors")
         }
     }
     

@@ -8,6 +8,8 @@ struct OSXClearRule: Hashable, Sendable {
         case packageCache = "Package Cache"
         case logs = "Logs"
         case downloads = "Downloads"
+
+        var title: String { ApplicationLanguage.localizedString(rawValue) }
     }
 
     enum SafetyLevel: Int, CaseIterable, Hashable, Comparable, Sendable {
@@ -17,9 +19,9 @@ struct OSXClearRule: Hashable, Sendable {
 
         var title: String {
             switch self {
-            case .safe: "Safe cache"
-            case .caution: "Review first"
-            case .manualReview: "Manual review"
+            case .safe: ApplicationLanguage.localizedString("Safe cache")
+            case .caution: ApplicationLanguage.localizedString("Review first")
+            case .manualReview: ApplicationLanguage.localizedString("Manual review")
             }
         }
 
@@ -35,9 +37,9 @@ struct OSXClearRule: Hashable, Sendable {
 
         var title: String {
             switch self {
-            case .adieu: "Adieu"
-            case .macAegis: "MacAegis"
-            case .aiMacCleaner: "AIMacCleaner"
+            case .adieu: ApplicationLanguage.localizedString("Adieu")
+            case .macAegis: ApplicationLanguage.localizedString("MacAegis")
+            case .aiMacCleaner: ApplicationLanguage.localizedString("AIMacCleaner")
             }
         }
     }

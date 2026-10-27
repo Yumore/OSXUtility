@@ -58,7 +58,7 @@ struct BeagleXCacheCleanerView: View {
         )) {
             Button("OK", role: .cancel) { errorMessage = nil }
         } message: {
-            Text(errorMessage ?? "")
+            Text(ApplicationLanguage.localizedString(errorMessage ?? ""))
         }
         .onChange(of: manager.statusMessage) { _, message in
             portsManager.appendConsoleLog("[OSXClear] \(message)")
@@ -130,7 +130,7 @@ struct BeagleXCacheCleanerView: View {
                         .foregroundStyle(Color.textTertiary)
                 }
 
-                Text(manager.statusMessage)
+                Text(ApplicationLanguage.localizedString(manager.statusMessage))
                     .font(.headline)
                     .foregroundStyle(Color.textPrimary)
 
@@ -155,7 +155,7 @@ struct BeagleXCacheCleanerView: View {
                     Text("Mole Engine")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Color.textPrimary)
-                    Text(manager.moleSetupMessage)
+                    Text(ApplicationLanguage.localizedString(manager.moleSetupMessage))
                         .font(.caption)
                         .foregroundStyle(manager.moleSetupState == .failed ? Color.statusWarning : Color.textSecondary)
                         .textSelection(.enabled)
@@ -177,7 +177,7 @@ struct BeagleXCacheCleanerView: View {
                 .foregroundStyle(Color.textTertiary)
 
             if let warning = manager.scanWarning {
-                Text(warning)
+                Text(ApplicationLanguage.localizedString(warning))
                     .font(.caption)
                     .foregroundStyle(Color.statusWarning)
                     .textSelection(.enabled)
@@ -229,10 +229,10 @@ struct BeagleXCacheCleanerView: View {
 
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label(emptyStateTitle, systemImage: "folder.badge.magnifyingglass")
+            Label(ApplicationLanguage.localizedString(emptyStateTitle), systemImage: "folder.badge.magnifyingglass")
                 .font(.headline)
                 .foregroundStyle(Color.textPrimary)
-            Text(emptyStateDescription)
+            Text(ApplicationLanguage.localizedString(emptyStateDescription))
                 .font(.subheadline)
                 .foregroundStyle(Color.textSecondary)
         }
@@ -315,7 +315,7 @@ struct BeagleXCacheCleanerView: View {
                         .padding(.vertical, 2)
                         .background(safetyColor(for: item.safetyLevel).opacity(0.12), in: Capsule())
                 }
-                Text(categorySummary(for: item))
+                Text(ApplicationLanguage.localizedString(categorySummary(for: item)))
                     .font(.caption2)
                     .foregroundStyle(Color.textTertiary)
                 if let caution = item.caution {
@@ -393,7 +393,7 @@ struct BeagleXCacheCleanerView: View {
 
     private func summaryValue(label: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.caption2).foregroundStyle(Color.textTertiary)
+            Text(ApplicationLanguage.localizedString(label)).font(.caption2).foregroundStyle(Color.textTertiary)
             Text(value).font(.caption.weight(.semibold)).foregroundStyle(Color.textPrimary)
         }
     }
@@ -429,11 +429,11 @@ struct BeagleXCacheCleanerView: View {
     }
 
     private func engineSummary(for item: BeagleXCleanerItem) -> String {
-        item.engines.map(\.rawValue).sorted().joined(separator: " + ")
+        item.engines.map { ApplicationLanguage.localizedString($0.rawValue) }.sorted().joined(separator: " + ")
     }
 
     private func categorySummary(for item: BeagleXCleanerItem) -> String {
-        let categories = item.categories.map(\.rawValue).sorted().joined(separator: ", ")
+        let categories = item.categories.map(\.title).sorted().joined(separator: ", ")
         let modules = item.modules.map(\.title).sorted().joined(separator: ", ")
         let engines = engineSummary(for: item)
         return [categories, modules, engines].filter { !$0.isEmpty }.joined(separator: " · ")

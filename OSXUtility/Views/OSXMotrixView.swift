@@ -34,7 +34,7 @@ struct OSXMotrixView: View {
         )) {
             Button("OK", role: .cancel) { manager.clearOperationError() }
         } message: {
-            Text(manager.operationError ?? "")
+            Text(ApplicationLanguage.localizedString(manager.operationError ?? ""))
         }
     }
 
@@ -128,7 +128,7 @@ struct OSXMotrixView: View {
             }
 
             if let engineError = manager.engineError {
-                Text(engineError)
+                Text(ApplicationLanguage.localizedString(engineError))
                     .font(.subheadline)
                     .foregroundStyle(Color.statusWarning)
                     .textSelection(.enabled)
@@ -225,7 +225,7 @@ struct OSXMotrixView: View {
                             .textSelection(.enabled)
                     }
                     if let error = task.errorMessage, !error.isEmpty {
-                        Text(error)
+                        Text(ApplicationLanguage.localizedString(error))
                             .font(.caption)
                             .foregroundStyle(Color.statusWarning)
                             .lineLimit(2)
@@ -254,7 +254,7 @@ struct OSXMotrixView: View {
                 } else {
                     ProgressView(value: task.status == "complete" ? 1 : 0)
                         .tint(Color.statusWarning)
-                    Text(taskStatus(task.status))
+                    Text(ApplicationLanguage.localizedString(taskStatus(task.status)))
                         .font(.caption)
                         .foregroundStyle(Color.textSecondary)
                         .frame(width: 70, alignment: .trailing)
