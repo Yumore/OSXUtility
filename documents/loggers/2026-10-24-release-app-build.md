@@ -1,0 +1,73 @@
+# Release App 构建与安装记录（2026-10-28）
+
+## 2026-10-28 Release 构建
+
+- 构建前未发现其他 Xcode 构建任务。
+- 命令：`xcodebuild -quiet -project OSXUtility.xcodeproj -scheme OSXUtility -configuration Release -destination 'generic/platform=macOS' -derivedDataPath build/DerivedData CONFIGURATION_BUILD_DIR=build/Release CODE_SIGNING_ALLOWED=NO -jobs 6 build`
+- 结果：Release 构建成功，退出码为 0；Xcode 提示 scheme 未声明 supported platforms。
+- 产物：`build/Release/OSXUtility.app`，大小约 20 MiB；Bundle ID `com.yumore.OSXUtility`，版本 `0.9`（构建号 `1`）；可执行文件包含 `arm64` 与 `x86_64`，嵌入的 `OSXUtilityMenuBarAgent.app` 存在。
+- `Contents/Info.plist` 校验通过。本次未安装到 `/Applications`；构建未启用代码签名，未做公证或 GUI 启动验证。
+
+## 2026-10-25 OSX 应用图标与 Release 构建
+
+- AppIcon 主视图和备选预览的文字由 MPU 改为 OSX；保留蓝色渐变、白色字样和底部短横线，并重新生成 AppIcon.appiconset 中全部 10 张 PNG。
+- Release 构建成功：`xcodebuild -quiet -project OSXUtility.xcodeproj -scheme OSXUtility -configuration Release -destination 'generic/platform=macOS' -derivedDataPath /tmp/OSXUtility-release-derivedData -jobs 4 CODE_SIGNING_ALLOWED=NO build`。Xcode 提示 scheme 未声明 supported platforms。
+- 产物：`/tmp/OSXUtility-release-derivedData/Build/Products/Release/OSXUtility.app`。Bundle ID 为 `com.yumore.OSXUtility`，版本 `0.9`（构建号 `1`），可执行文件包含 `arm64` 和 `x86_64`。
+- 从 Release 产物提取 AppIcon.icns 并确认显示 OSX。构建未启用代码签名，未安装到 /Applications，未做公证或 GUI 启动验证。
+
+## 2026-10-25 移除窗口全局同步按钮后的 Release 构建
+
+- 构建前未发现其他 Xcode 构建任务。
+- 命令：`xcodebuild -quiet -project OSXUtility.xcodeproj -scheme OSXUtility -configuration Release -destination 'generic/platform=macOS' -derivedDataPath /tmp/OSXUtility-release-derivedData -jobs 4 CODE_SIGNING_ALLOWED=NO build`
+- 结果：构建成功，退出码为 0；产物位于 `/tmp/OSXUtility-release-derivedData/Build/Products/Release/OSXUtility.app`。Xcode 提示 scheme 未声明 supported platforms。
+- Bundle ID：`com.yumore.OSXUtility`，版本：`0.9`（构建号 `1`）；可执行文件包含 `arm64` 与 `x86_64`。
+- 本次只构建，没有替换 `/Applications/OSXUtility.app`；构建未启用代码签名，未做公证或 GUI 启动验证。
+
+## 2026-10-25 Release 构建
+
+- 构建前未发现其他 Xcode 构建任务。
+- 命令：`xcodebuild -quiet -project OSXUtility.xcodeproj -scheme OSXUtility -configuration Release -destination 'generic/platform=macOS' -derivedDataPath /tmp/OSXUtility-release-derivedData -jobs 4 CODE_SIGNING_ALLOWED=NO build`
+- 结果：构建成功，退出码为 0；产物位于 `/tmp/OSXUtility-release-derivedData/Build/Products/Release/OSXUtility.app`。Xcode 提示 scheme 未声明 supported platforms。
+- Bundle ID：`com.yumore.OSXUtility`，版本：`0.9`（构建号 `1`）；可执行文件包含 `arm64` 与 `x86_64`。
+- 本次只构建，没有替换 `/Applications/OSXUtility.app`；构建未启用代码签名，未做公证或 GUI 启动验证。
+
+## 2026-10-24 本次 Release 构建（08:41 CST）
+
+- 构建前未发现其他 Xcode 构建任务。
+- 命令：`xcodebuild -quiet -project OSXUtility.xcodeproj -scheme OSXUtility -configuration Release -destination 'generic/platform=macOS' -derivedDataPath build/DerivedData CONFIGURATION_BUILD_DIR=build/Release CODE_SIGNING_ALLOWED=NO -jobs 6 build`
+- 结果：构建成功，退出码为 0；产物位于 `build/Release/OSXUtility.app`。Xcode 输出一条非致命提示：当前 scheme 未声明 supported platforms。
+- Bundle ID：`com.yumore.OSXUtility`，版本：`1`；可执行文件包含 `arm64` 与 `x86_64`，`Info.plist` 校验通过。
+- 本次只构建，没有替换 `/Applications/OSXUtility.app`；构建未启用代码签名，未做公证或 GUI 启动验证。
+
+## 2026-10-24 再次构建 Release
+
+- 构建前未发现其他 Xcode 构建任务。
+- 命令：`xcodebuild -quiet -project OSXUtility.xcodeproj -scheme OSXUtility -configuration Release -destination 'generic/platform=macOS' -derivedDataPath build/DerivedData CONFIGURATION_BUILD_DIR=build/Release CODE_SIGNING_ALLOWED=NO -jobs 6 build`
+- 结果：构建成功，退出码为 0；产物位于 `build/Release/OSXUtility.app`。Xcode 输出一条非致命提示：当前 scheme 未声明 supported platforms。
+- Bundle ID：`com.yumore.OSXUtility`；可执行文件包含 `arm64` 与 `x86_64`，`Info.plist` 校验通过。
+- 本次只构建，没有替换 `/Applications/OSXUtility.app`；构建未启用代码签名，未做公证或 GUI 启动验证。
+
+## 2026-10-24 构建与安装
+
+- 启动前未发现其他 Xcode 构建任务。
+- 命令：`xcodebuild -quiet -project OSXUtility.xcodeproj -scheme OSXUtility -configuration Release -destination 'generic/platform=macOS' -derivedDataPath build/DerivedData CONFIGURATION_BUILD_DIR=build/Release CODE_SIGNING_ALLOWED=NO -jobs 6 build`
+- 结果：Release 构建成功，退出码为 0。Xcode 输出一条非致命提示：当前 scheme 未声明 supported platforms。
+- 新构建的 `OSXUtility.app` 已移动到 `/Applications/OSXUtility.app`。替换前的版本保留在 `build/PreviousRelease/OSXUtility-installed-20261024-074726-79425.app`。
+- Bundle ID：`com.yumore.OSXUtility`；可执行文件包含 `arm64` 与 `x86_64`。
+- `Info.plist` 校验通过。构建未启用代码签名，未做公证或 GUI 启动验证。
+
+## 2026-10-23 历史构建
+
+- 清理 `build/` 下旧的 Debug/Release 产物及 DerivedData 缓存后执行全量 Release 构建。
+- 命令：`xcodebuild -quiet -project OSXUtility.xcodeproj -scheme OSXUtility -configuration Release -destination 'generic/platform=macOS' -derivedDataPath build/DerivedData CONFIGURATION_BUILD_DIR=build/Release CODE_SIGNING_ALLOWED=NO -jobs 6 build`
+- 结果：构建成功；产物为 `build/Release/OSXUtility.app`（约 14 MB）。
+- Bundle ID：`com.yumore.OSXUtility`；可执行文件包含 `arm64` 与 `x86_64`。
+- 构建未启用代码签名，未做公证或 GUI 启动验证。
+
+## 2026-10-27 Release 构建
+
+- 构建前未发现其他 Xcode 构建任务。
+- 命令：`xcodebuild -quiet -project OSXUtility.xcodeproj -scheme OSXUtility -configuration Release -destination 'generic/platform=macOS' -derivedDataPath build/DerivedData CONFIGURATION_BUILD_DIR=build/Release CODE_SIGNING_ALLOWED=NO -jobs 6 build`
+- 结果：构建成功，退出码为 0；产物位于 `build/Release/OSXUtility.app`，大小约 19 MiB。Xcode 提示 scheme 未声明 supported platforms。
+- Bundle ID：`com.yumore.OSXUtility`，版本 `0.9`（构建号 `1`）；可执行文件包含 `arm64` 与 `x86_64`，`Info.plist` 校验通过。
+- 本次只构建，未替换 `/Applications/OSXUtility.app`；构建未启用代码签名，未做公证或 GUI 启动验证。
