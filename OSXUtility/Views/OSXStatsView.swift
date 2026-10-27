@@ -414,13 +414,20 @@ struct OSXStatsView: View {
                     .font(.headline)
                     .foregroundStyle(Color.textPrimary)
                 Spacer()
-                Picker("Sort by", selection: $selectedProcessSort) {
-                    ForEach(ProcessSort.allCases) { sort in
-                        Text(sort.rawValue).tag(sort)
+                HStack(spacing: 8) {
+                    Text("Sort by")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.textSecondary)
+                        .fixedSize(horizontal: true, vertical: false)
+                    Picker("Sort by", selection: $selectedProcessSort) {
+                        ForEach(ProcessSort.allCases) { sort in
+                            Text(sort.rawValue).tag(sort)
+                        }
                     }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .frame(width: 150)
                 }
-                .pickerStyle(.segmented)
-                .frame(width: 150)
                 if statsManager.isRefreshingProcesses {
                     ProgressView()
                         .controlSize(.small)
@@ -428,6 +435,7 @@ struct OSXStatsView: View {
                     Text("Refreshes every 5 seconds")
                         .font(.caption)
                         .foregroundStyle(Color.textTertiary)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
 
