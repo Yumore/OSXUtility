@@ -50,6 +50,7 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 - **Native macOS Design** built with SwiftUI using a three-column `NavigationSplitView`
 - **WhiteSur-inspired appearance** soft neutral surfaces, macOS blue accents, rounded controls, and translucent section headers
 - **Dark Mode** full dark-mode support with automatic or manual switching (System / Light / Dark)
+- **Interface Language** English and Simplified Chinese are available. The app follows the macOS system language by default; choose a language in Preferences to override it.
 - **Built-in Console** toggleable panel showing live operation output (capped at 50 KB)
 - **Status Bar** persistent indicator of the current operation state
 - **Keyboard Shortcuts** common actions accessible from the menu bar
@@ -77,7 +78,21 @@ The per-core CPU sampler is adapted from [XStats](https://github.com/ysicing/XSt
 - **Login setting** lets OSXUtility register as a macOS login item
 - **Desktop overlay** optionally keeps a small CPU, RAM, and network panel visible across Spaces without taking keyboard focus
 
-BeagleX tools are available from the left sidebar. Automation and Launch Items have direct entries; security scanning, memory monitoring, and cleanup are grouped under **OSXClam**, **OSXStats**, and **OSXClear**. OSXClear contains cache/Mole cleanup, large-file and duplicate review, and app uninstalling. **OSXSnap** is a separate screenshot and floating-pin workspace below OSXClear. **OSXMotrix** is the download workspace below OSXHosts and uses a separately installed aria2 engine. The sidebar uses direct top-level entries without expandable submenus. BeagleX-specific settings are available in Settings. Scheduled scans run while OSXUtility is open; automatic memory purge is off by default.
+BeagleX tools are available from the left sidebar. **Automation** and **OSXLaunch** have direct entries; security scanning, memory monitoring, and cleanup are grouped under **OSXClam**, **OSXStats**, and **OSXClear**. OSXClear contains cache/Mole cleanup, large-file and duplicate review, and app uninstalling. **OSXSnap** is a separate screenshot and floating-pin workspace below OSXClear. **OSXMotrix** is the download workspace below OSXHosts and uses a separately installed aria2 engine. The sidebar uses direct top-level entries without expandable submenus. BeagleX-specific settings are available in Settings. Scheduled scans run while OSXUtility is open; automatic memory purge is off by default.
+
+### Sidebar Labels
+
+| English | 简体中文 |
+| --- | --- |
+| Applications | 应用管理 |
+| OSXClam | 联合查杀 |
+| OSXClear | 深度清理 |
+| OSXSnap | 截了个图 |
+| OSXHosts | 探索之门 |
+| OSXMotrix | 磁力链接 |
+| OSXStats | 运行状态 |
+| Automation | 自己动着 |
+| OSXLaunch | 天赋神通 |
 
 ## Requirements
 
@@ -91,7 +106,7 @@ BeagleX tools are available from the left sidebar. Automation and Launch Items h
 
 1. Clone the repository:
    ```bash
-   git clone https://github.com/yourusername/MacPortsUtility.git OSXUtility
+   git clone https://github.com/Yumore/OSXUtility.git
    cd OSXUtility
    ```
 
