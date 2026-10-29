@@ -454,3 +454,29 @@
 "Each selected path is rechecked before removal. Review every item because leftover folders can contain personal data." = "삭제 전에 선택한 경로를 다시 확인합니다. 잔여 폴더에 개인 데이터가 있을 수 있으므로 항목을 검토하세요.";
 
 "Apps you uninstall with OSXUtility appear here, where you can review or restore them." = "OSXUtility로 제거한 앱이 여기에 표시되며, 확인하거나 복원할 수 있습니다.";
+
+"Matched by the app's Bundle ID; review before removing." = "앱의 Bundle ID와 일치합니다. 제거하기 전에 검토하세요.";
+"Matched by exact app name; review before removing." = "앱 이름과 정확히 일치합니다. 제거하기 전에 검토하세요.";
+"Matched by the app's signed App Group entitlement; review for shared or user data." = "서명된 앱의 App Group 권한과 일치합니다. 공유 데이터나 사용자 데이터를 확인하세요.";
+"Matched by developer Team ID only; verify that this app owns the data." = "개발자 Team ID만 일치합니다. 이 앱의 데이터인지 확인하세요.";
+"Matched by the app's Bundle ID; check whether this background task is still needed." = "앱의 Bundle ID와 일치합니다. 이 백그라운드 작업이 아직 필요한지 확인하세요.";
+"No installed app declares this App Group. Review its contents before removing." = "이 App Group을 선언한 설치된 앱이 없습니다. 제거하기 전에 내용을 확인하세요.";
+"Application cache" = "앱 캐시";
+"Application logs" = "앱 로그";
+"Application support data" = "앱 지원 데이터";
+"Application preferences" = "앱 환경설정";
+"App sandbox container" = "앱 샌드박스 컨테이너";
+"Saved application state" = "저장된 앱 상태";
+"Application scripts" = "앱 스크립트";
+"HTTP storage" = "HTTP 저장소";
+"WebKit data" = "WebKit 데이터";
+"Application cookies" = "앱 쿠키";
+"Launch agent" = "시작 에이전트";
+"Application support data (app name)" = "앱 이름의 지원 데이터";
+"Application logs (app name)" = "앱 이름의 로그";
+"App Group data" = "App Group 데이터";
+"Possible App Group data" = "가능성이 있는 App Group 데이터";
+"Application Scripts" = "앱 스크립트";
+"HTTPStorages" = "HTTP 저장소";
+"WebKit" = "WebKit";
+"Application preferences (by host)" = "앱 환경설정(호스트별)";

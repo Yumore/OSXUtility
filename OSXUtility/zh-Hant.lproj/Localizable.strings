@@ -454,3 +454,29 @@
 "Each selected path is rechecked before removal. Review every item because leftover folders can contain personal data." = "移除前會重新檢查所選路徑。請逐項確認，殘留資料夾可能包含個人資料。";
 
 "Apps you uninstall with OSXUtility appear here, where you can review or restore them." = "透過 OSXUtility 卸載的 App 會顯示在這裡，供你檢視或還原。";
+
+"Matched by the app's Bundle ID; review before removing." = "根據應用程式的 Bundle ID 比對；移除前請檢查。";
+"Matched by exact app name; review before removing." = "根據完全相符的應用程式名稱識別；移除前請檢查。";
+"Matched by the app's signed App Group entitlement; review for shared or user data." = "根據應用程式簽章中的 App Group 權限比對；請檢查是否包含共享或使用者資料。";
+"Matched by developer Team ID only; verify that this app owns the data." = "僅根據開發者 Team ID 比對；請確認資料確屬此應用程式。";
+"Matched by the app's Bundle ID; check whether this background task is still needed." = "根據應用程式的 Bundle ID 比對；請確認是否仍需要此背景工作。";
+"No installed app declares this App Group. Review its contents before removing." = "目前沒有已安裝的應用程式宣告此 App Group；移除前請檢查其內容。";
+"Application cache" = "應用程式快取";
+"Application logs" = "應用程式日誌";
+"Application support data" = "應用程式支援資料";
+"Application preferences" = "應用程式偏好設定";
+"App sandbox container" = "應用程式沙箱容器";
+"Saved application state" = "應用程式儲存狀態";
+"Application scripts" = "應用程式指令碼";
+"HTTP storage" = "HTTP 儲存資料";
+"WebKit data" = "WebKit 資料";
+"Application cookies" = "應用程式 Cookie";
+"Launch agent" = "啟動代理程式";
+"Application support data (app name)" = "應用程式支援資料（應用程式名稱）";
+"Application logs (app name)" = "應用程式日誌（應用程式名稱）";
+"App Group data" = "App Group 資料";
+"Possible App Group data" = "可能的 App Group 資料";
+"Application Scripts" = "應用程式指令碼";
+"HTTPStorages" = "HTTP 儲存資料";
+"WebKit" = "WebKit";
+"Application preferences (by host)" = "應用程式偏好設定（依主機）";

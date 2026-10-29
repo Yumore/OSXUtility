@@ -41,7 +41,7 @@ struct OrphanedLeftoversView: View {
                                 Text(leftover.name)
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(Color.textPrimary)
-                                Text("\(leftover.bundleIdentifier) · \(leftover.category)")
+                                Text("\(leftover.bundleIdentifier) · \(ApplicationLanguage.localizedString(leftover.category))")
                                     .font(.caption)
                                     .foregroundStyle(Color.textSecondary)
                                 Text(leftover.path)
@@ -49,7 +49,11 @@ struct OrphanedLeftoversView: View {
                                     .foregroundStyle(Color.textTertiary)
                                     .lineLimit(1)
                                     .textSelection(.enabled)
-                                Text("Review each candidate; it may contain user-created data.")
+                                Text(ApplicationLanguage.localizedString(
+                                    leftover.category == "Group Containers"
+                                        ? "No installed app declares this App Group. Review its contents before removing."
+                                        : "Review each candidate; it may contain user-created data."
+                                ))
                                     .font(.caption2)
                                     .foregroundStyle(Color.orange)
                             }

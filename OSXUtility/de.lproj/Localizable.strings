@@ -454,3 +454,29 @@
 "Each selected path is rechecked before removal. Review every item because leftover folders can contain personal data." = "Jeder ausgewählte Pfad wird vor dem Entfernen erneut geprüft. Prüfen Sie alle Einträge, da Reste persönliche Daten enthalten können.";
 
 "Apps you uninstall with OSXUtility appear here, where you can review or restore them." = "Mit OSXUtility deinstallierte Apps erscheinen hier, damit du sie überprüfen oder wiederherstellen kannst.";
+
+"Matched by the app's Bundle ID; review before removing." = "Über die Bundle-ID der App erkannt; vor dem Entfernen prüfen.";
+"Matched by exact app name; review before removing." = "Über den exakten App-Namen erkannt; vor dem Entfernen prüfen.";
+"Matched by the app's signed App Group entitlement; review for shared or user data." = "Über die signierte App-Group-Berechtigung erkannt; gemeinsame oder eigene Daten prüfen.";
+"Matched by developer Team ID only; verify that this app owns the data." = "Nur über die Team-ID des Entwicklers erkannt; prüfen, ob die Daten zu dieser App gehören.";
+"Matched by the app's Bundle ID; check whether this background task is still needed." = "Über die Bundle-ID der App erkannt; prüfen, ob dieser Hintergrunddienst noch benötigt wird.";
+"No installed app declares this App Group. Review its contents before removing." = "Keine installierte App deklariert diese App Group. Inhalt vor dem Entfernen prüfen.";
+"Application cache" = "App-Cache";
+"Application logs" = "App-Protokolle";
+"Application support data" = "App-Supportdaten";
+"Application preferences" = "App-Einstellungen";
+"App sandbox container" = "App-Sandbox-Container";
+"Saved application state" = "Gesicherter App-Zustand";
+"Application scripts" = "App-Skripte";
+"HTTP storage" = "HTTP-Speicher";
+"WebKit data" = "WebKit-Daten";
+"Application cookies" = "App-Cookies";
+"Launch agent" = "Startagent";
+"Application support data (app name)" = "App-Supportdaten (App-Name)";
+"Application logs (app name)" = "App-Protokolle (App-Name)";
+"App Group data" = "App-Group-Daten";
+"Possible App Group data" = "Mögliche App-Group-Daten";
+"Application Scripts" = "App-Skripte";
+"HTTPStorages" = "HTTP-Speicher";
+"WebKit" = "WebKit";
+"Application preferences (by host)" = "App-Einstellungen (pro Host)";

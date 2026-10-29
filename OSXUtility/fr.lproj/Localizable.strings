@@ -454,3 +454,29 @@
 "Each selected path is rechecked before removal. Review every item because leftover folders can contain personal data." = "Chaque chemin est vérifié avant suppression. Examinez chaque élément, car les dossiers résiduels peuvent contenir des données personnelles.";
 
 "Apps you uninstall with OSXUtility appear here, where you can review or restore them." = "Les apps désinstallées avec OSXUtility apparaîtront ici pour que vous puissiez les consulter ou les restaurer.";
+
+"Matched by the app's Bundle ID; review before removing." = "Correspondance par Bundle ID de l’app ; vérifiez avant suppression.";
+"Matched by exact app name; review before removing." = "Correspondance par nom exact de l’app ; vérifiez avant suppression.";
+"Matched by the app's signed App Group entitlement; review for shared or user data." = "Correspondance par l’autorisation App Group signée ; vérifiez les données partagées ou personnelles.";
+"Matched by developer Team ID only; verify that this app owns the data." = "Correspondance basée uniquement sur le Team ID du développeur ; vérifiez que ces données appartiennent à l’app.";
+"Matched by the app's Bundle ID; check whether this background task is still needed." = "Correspondance par Bundle ID de l’app ; vérifiez si cette tâche en arrière-plan est encore nécessaire.";
+"No installed app declares this App Group. Review its contents before removing." = "Aucune app installée ne déclare ce groupe App Group. Vérifiez son contenu avant suppression.";
+"Application cache" = "Cache de l’application";
+"Application logs" = "Journaux de l’application";
+"Application support data" = "Données de support de l’application";
+"Application preferences" = "Préférences de l’application";
+"App sandbox container" = "Conteneur sandbox de l’app";
+"Saved application state" = "État enregistré de l’application";
+"Application scripts" = "Scripts de l’application";
+"HTTP storage" = "Stockage HTTP";
+"WebKit data" = "Données WebKit";
+"Application cookies" = "Cookies de l’application";
+"Launch agent" = "Agent de lancement";
+"Application support data (app name)" = "Données de support (nom de l’app)";
+"Application logs (app name)" = "Journaux (nom de l’app)";
+"App Group data" = "Données App Group";
+"Possible App Group data" = "Données App Group possibles";
+"Application Scripts" = "Scripts des applications";
+"HTTPStorages" = "Stockages HTTP";
+"WebKit" = "WebKit";
+"Application preferences (by host)" = "Préférences de l’application (par hôte)";

@@ -1156,3 +1156,29 @@
 "Each selected path is rechecked before removal. Review every item because leftover folders can contain personal data." = "移除前会重新检查所选路径。请逐项确认，残留文件夹可能包含个人数据。";
 
 "Apps you uninstall with OSXUtility appear here, where you can review or restore them." = "通过 OSXUtility 卸载的应用会显示在这里，供你查看或恢复。";
+
+"Matched by the app's Bundle ID; review before removing." = "根据应用的 Bundle ID 匹配；移除前请复核。";
+"Matched by exact app name; review before removing." = "根据完全匹配的应用名称识别；移除前请复核。";
+"Matched by the app's signed App Group entitlement; review for shared or user data." = "根据应用签名中的 App Group 权限匹配；请检查是否包含共享或用户数据。";
+"Matched by developer Team ID only; verify that this app owns the data." = "仅根据开发者 Team ID 匹配；请确认数据确属此应用。";
+"Matched by the app's Bundle ID; check whether this background task is still needed." = "根据应用的 Bundle ID 匹配；请确认是否仍需要此后台任务。";
+"No installed app declares this App Group. Review its contents before removing." = "当前没有已安装应用声明此 App Group；移除前请检查其中的内容。";
+"Application cache" = "应用缓存";
+"Application logs" = "应用日志";
+"Application support data" = "应用支持数据";
+"Application preferences" = "应用偏好设置";
+"App sandbox container" = "应用沙盒容器";
+"Saved application state" = "应用保存状态";
+"Application scripts" = "应用脚本";
+"HTTP storage" = "HTTP 存储";
+"WebKit data" = "WebKit 数据";
+"Application cookies" = "应用 Cookie";
+"Launch agent" = "启动代理";
+"Application support data (app name)" = "应用支持数据（应用名称）";
+"Application logs (app name)" = "应用日志（应用名称）";
+"App Group data" = "App Group 数据";
+"Possible App Group data" = "可能的 App Group 数据";
+"Application Scripts" = "应用脚本";
+"HTTPStorages" = "HTTP 存储";
+"WebKit" = "WebKit";
+"Application preferences (by host)" = "应用偏好设置（按主机）";

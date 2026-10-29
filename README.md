@@ -73,11 +73,12 @@ The per-core CPU sampler is adapted from [XStats](https://github.com/ysicing/XSt
 - **Security scanner** combines the existing local ClamAV and system checks with known malware-family path markers, scheduled scans, and review-first quarantine to Trash
 - **Cache cleaner** scans 30+ curated locations plus dynamic user caches, logs, Homebrew downloads, and Xcode Simulator caches before moving selected items to Trash
 - **Disk tools** find large files and SHA-256 verified duplicates in folders selected by the user
-- **Application uninstaller** searches and sorts installed apps by name, size, install date, or developer; supports batch removal, reviewable Bundle ID-matched leftovers, and local collections
+- **Application uninstaller** searches and sorts installed apps by name, size, install date, or developer; supports batch removal, local collections, and reviewable leftovers matched by Bundle ID, unique app name, signing Team ID, or App Group entitlements from apps and extensions
 - **Homebrew package manager** lists and batch-uninstalls installed Casks and Formulae; Cask `--zap` cleanup is optional
 - **Finder right-click uninstall** sends selected apps to OSXUtility's review and confirmation flow. Enable the Finder Sync extension in System Settings > General > Login Items & Extensions > Finder; the menu is limited to apps directly inside `/Applications` and `~/Applications`.
 - **Recently Uninstalled** records app bundles and selected leftovers moved to Trash, and can restore items while they remain there and their original paths are free
-- **Leftover scanner** reviews likely orphan files from the current user's Library caches, logs, application support, containers, preferences, and saved application state before moving selected items to Trash
+- **Leftover scanner** reviews likely orphan files in the current user's Library caches, logs, application support, containers, preferences (including ByHost), saved state, Application Scripts, HTTPStorages, cookies, WebKit data, LaunchAgents, and Group Containers; selected items move to Trash only after path, installation, and applicable ownership checks
+- **Conservative matching** requires manual selection, rechecks App Group ownership before removal, treats Team ID and unique app-name matches as review-only evidence, and avoids broad vendor-prefix matching that could capture another app's data
 - **Local by design** collections and uninstall history are stored on this Mac. OSXUtility adds no analytics or account service; Homebrew and configured Sparkle update checks contact their package/update sources when used.
 - **Unified OSXClear workspace** groups cache cleanup, large-file and duplicate review, and application uninstalling in one place; scans are user-started and selected items move to Trash
 - **Launch item manager** inspects user and system LaunchAgents and LaunchDaemons, with enable, disable, and remove actions; it also lists OSXUtility's login item
@@ -250,6 +251,7 @@ Contributions are welcome! Please feel free to submit a Pull Request.
 - [WhiteSur GTK Theme](https://github.com/vinceliuice/WhiteSur-gtk-theme) for visual inspiration.
 - [拾新 (Shixin)](https://github.com/1m01m0/shixin) for reference on local app search and update-source discovery.
 - [Uninstally](https://github.com/gostonx/uninstally) for reference on app removal, leftovers, Finder integration, Homebrew package management, collections, and uninstall history. Its MIT license is included in [ThirdPartyNotices.md](ThirdPartyNotices.md).
+- [AppList](https://github.com/ura14h/AppList) for reference on macOS app-leftover locations and Bundle ID, Team ID, and App Group matching; OSXUtility implements its review and ownership rules independently.
 - [Sparkle](https://github.com/sparkle-project/Sparkle) for signed OSXUtility self-updates; distributed under its MIT license as documented in [ThirdPartyNotices.md](ThirdPartyNotices.md).
 
 

@@ -1,4 +1,4 @@
-# Uninstally 能力集成日志（2026-10-29）
+# Uninstally 能力集成与残留扫描扩展日志（2026-10-30）
 
 ## 参考与现状
 
@@ -29,3 +29,16 @@
 
 - 将自己的 Sparkle 公钥写入 Release 构建设置 `OSXUTILITY_SPARKLE_PUBLIC_ED_KEY`；私钥保存在发布密钥库/CI secret，不提交到 Git。
 - 发布经过代码签名、EdDSA 签名的更新归档及 `appcast.xml` 到 `https://github.com/Yumore/OSXUtility/releases/latest/download/appcast.xml`。当前仓库未提供发布私钥或已签名 appcast，故此 Release 构建的自动更新设置显示为未配置并禁用更新检查。
+
+## 残留扫描扩展（2026-10-30）
+
+- 参考 `ura14h/AppList` README 中 MIT 许可的匹配范围，独立加入 Bundle ID、唯一应用名和代码签名信息中的 Team ID、App Group 匹配；没有复制上游代码。
+- 已安装应用的残留列表现在检查精确 Bundle ID 路径、ByHost 偏好设置、Application Scripts、HTTPStorages、WebKit、Cookies、LaunchAgents 和应用/扩展签名声明的 Group Containers；应用名路径只在名称唯一且是单一路径组件时扫描。
+- Team ID 匹配只在当前扫描到的应用中该 Team 唯一时作为低置信度候选显示；多个已安装应用声明同一 App Group 时不将共享目录归入单个应用。
+- 不使用宽泛的厂商 Bundle ID 前缀来匹配应用数据，以免把同厂商其他应用的目录混入候选。
+- 手动孤儿扫描新增 Application Scripts、HTTPStorages、Cookies、WebKit、LaunchAgents 和 Group Containers；同 Team 的已安装应用存在时隐藏其组目录候选。移入废纸篓前仍通过既有路径、文件类型、符号链接、修改时间、大小和当前安装身份复核，应用卸载流程也会在扫描确认及移动前再次检查 App Group 所有者。
+- 新增说明已接入英语、意大利语、西班牙语、法语、德语、葡萄牙语、日语、韩语、简体中文和繁体中文。
+- `plutil -lint` 检查工程及十种语言资源通过；`git diff --check` 通过。
+- Debug macOS 构建通过：`xcodebuild -quiet -project OSXUtility.xcodeproj -scheme OSXUtility -configuration Debug -destination 'generic/platform=macOS' -derivedDataPath /tmp/OSXUtility-leftover-scan-derivedData CODE_SIGNING_ALLOWED=NO -jobs 6 build`。只报告编译结果，未运行测试。
+- 构建保留一条既有警告：`ApplicationsView.swift:783` 的 `withOperationLog` 返回值未使用，超出本次改动范围。
+- 独立审查覆盖签名身份匹配、共享 App Group 过滤、用户 Library 路径约束、符号链接与状态复核；未执行真实卸载演练或界面运行验证。

@@ -3,11 +3,17 @@ import Foundation
 struct BeagleXOrphanFileService {
     private static let candidateLimit = 1_000
 
+    private struct InstalledIdentityIndex {
+        let bundleIdentifiers: Set<String>
+        let applicationGroups: Set<String>
+        let teamIdentifiers: Set<String>
+    }
+
     func discover() async -> [BeagleXOrphanFile] {
         await Task.detached(priority: .utility) {
             let home = FileManager.default.homeDirectoryForCurrentUser
             let library = home.appendingPathComponent("Library", isDirectory: true)
-            let installedBundleIDs = Self.installedBundleIdentifiers(home: home)
+            guard let installedIdentityIndex = Self.installedIdentityIndex(home: home) else { return [] }
             let roots: [(URL, String)] = [
                 (library.appendingPathComponent("Caches", isDirectory: true), "Caches"),
                 (library.appendingPathComponent("Logs", isDirectory: true), "Logs"),
@@ -15,7 +21,12 @@ struct BeagleXOrphanFileService {
                 (library.appendingPathComponent("Containers", isDirectory: true), "Containers"),
                 (library.appendingPathComponent("Preferences", isDirectory: true), "Preferences"),
                 (library.appendingPathComponent("Preferences/ByHost", isDirectory: true), "Preferences by Host"),
-                (library.appendingPathComponent("Saved Application State", isDirectory: true), "Saved Application State")
+                (library.appendingPathComponent("Saved Application State", isDirectory: true), "Saved Application State"),
+                (library.appendingPathComponent("Application Scripts", isDirectory: true), "Application Scripts"),
+                (library.appendingPathComponent("HTTPStorages", isDirectory: true), "HTTPStorages"),
+                (library.appendingPathComponent("Cookies", isDirectory: true), "Cookies"),
+                (library.appendingPathComponent("WebKit", isDirectory: true), "WebKit"),
+                (library.appendingPathComponent("LaunchAgents", isDirectory: true), "Launch Agents")
             ]
             var results: [BeagleXOrphanFile] = []
             var visited = Set<String>()
@@ -30,7 +41,7 @@ struct BeagleXOrphanFileService {
                     if Task.isCancelled { return results }
                     guard let bundleID = Self.bundleIdentifier(from: child.lastPathComponent),
                           !bundleID.hasPrefix("com.apple."),
-                          !installedBundleIDs.contains(bundleID),
+                          !installedIdentityIndex.bundleIdentifiers.contains(bundleID),
                           visited.insert(child.standardizedFileURL.path).inserted,
                           let values = try? child.resourceValues(forKeys: [
                             .isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .contentModificationDateKey
@@ -45,6 +56,40 @@ struct BeagleXOrphanFileService {
                         path: child.standardizedFileURL.path,
                         category: category,
                         sizeBytes: Self.size(of: child),
+                        modifiedDate: values.contentModificationDate ?? .distantPast
+                    ))
+                    if results.count >= Self.candidateLimit { return results }
+                }
+            }
+
+            let groupContainersRoot = library.appendingPathComponent("Group Containers", isDirectory: true)
+            if Self.isSafeGroupContainerRoot(groupContainersRoot, libraryRoot: library),
+               let groupContainers = try? FileManager.default.contentsOfDirectory(
+                    at: groupContainersRoot,
+                    includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .contentModificationDateKey],
+                    options: [.skipsHiddenFiles]
+               ) {
+                for groupContainer in groupContainers {
+                    if Task.isCancelled { return results }
+                    let groupIdentifier = groupContainer.lastPathComponent
+                    let teamIdentifier = groupIdentifier.split(separator: ".").first.map(String.init)
+                    guard Self.bundleIdentifier(from: groupIdentifier) != nil,
+                          !installedIdentityIndex.applicationGroups.contains(groupIdentifier),
+                          teamIdentifier.map({ !installedIdentityIndex.teamIdentifiers.contains($0) }) ?? true,
+                          visited.insert(groupContainer.standardizedFileURL.path).inserted,
+                          let values = try? groupContainer.resourceValues(forKeys: [
+                            .isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .contentModificationDateKey
+                          ]),
+                          values.isDirectory == true,
+                          values.isSymbolicLink != true,
+                          values.isPackage != true else { continue }
+
+                    results.append(BeagleXOrphanFile(
+                        bundleIdentifier: groupIdentifier,
+                        name: groupIdentifier,
+                        path: groupContainer.standardizedFileURL.path,
+                        category: "Group Containers",
+                        sizeBytes: Self.size(of: groupContainer),
                         modifiedDate: values.contentModificationDate ?? .distantPast
                     ))
                     if results.count >= Self.candidateLimit { return results }
@@ -71,8 +116,17 @@ struct BeagleXOrphanFileService {
                   values.isRegularFile == true || values.isDirectory == true,
                   values.contentModificationDate == orphan.modifiedDate,
                   Self.size(of: source) == orphan.sizeBytes else { return false }
-            return !Self.installedBundleIdentifiers(home: FileManager.default.homeDirectoryForCurrentUser)
-                .contains(orphan.bundleIdentifier)
+            guard let installedIdentityIndex = Self.installedIdentityIndex(
+                home: FileManager.default.homeDirectoryForCurrentUser
+            ) else { return false }
+            if orphan.category == "Group Containers" {
+                guard Self.isSafeGroupContainerPath(source, libraryRoot: library),
+                      source.lastPathComponent == orphan.bundleIdentifier else { return false }
+                let teamIdentifier = orphan.bundleIdentifier.split(separator: ".").first.map(String.init)
+                return !installedIdentityIndex.applicationGroups.contains(orphan.bundleIdentifier)
+                    && (teamIdentifier.map { !installedIdentityIndex.teamIdentifiers.contains($0) } ?? true)
+            }
+            return !installedIdentityIndex.bundleIdentifiers.contains(orphan.bundleIdentifier)
         }.value
         guard unchanged else {
             throw NSError(domain: "BeagleX.OrphanFiles", code: 2, userInfo: [
@@ -92,32 +146,43 @@ struct BeagleXOrphanFileService {
         }
     }
 
-    private static func installedBundleIdentifiers(home: URL) -> Set<String> {
+    private static func installedIdentityIndex(home: URL) -> InstalledIdentityIndex? {
         let roots = [
             URL(fileURLWithPath: "/Applications", isDirectory: true),
             home.appendingPathComponent("Applications", isDirectory: true),
             URL(fileURLWithPath: "/System/Applications", isDirectory: true),
             URL(fileURLWithPath: "/System/Library/CoreServices", isDirectory: true)
         ]
-        var identifiers = Set<String>()
-        for root in roots {
+        var bundleIdentifiers = Set<String>()
+        var applicationGroups = Set<String>()
+        var teamIdentifiers = Set<String>()
+        for root in roots where FileManager.default.fileExists(atPath: root.path) {
             guard let children = try? FileManager.default.contentsOfDirectory(
                 at: root,
                 includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
                 options: [.skipsHiddenFiles]
-            ) else { continue }
+            ) else { return nil }
             for child in children where child.pathExtension == "app" {
                 guard (try? child.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]))?.isSymbolicLink != true,
                       let bundleID = Bundle(url: child)?.bundleIdentifier else { continue }
-                identifiers.insert(bundleID)
+                bundleIdentifiers.insert(bundleID)
+                let identity = BeagleXApplicationService.signingIdentity(for: child)
+                applicationGroups.formUnion(identity.applicationGroups)
+                if let teamIdentifier = identity.teamIdentifier {
+                    teamIdentifiers.insert(teamIdentifier)
+                }
             }
         }
-        return identifiers
+        return InstalledIdentityIndex(
+            bundleIdentifiers: bundleIdentifiers,
+            applicationGroups: applicationGroups,
+            teamIdentifiers: teamIdentifiers
+        )
     }
 
     private static func bundleIdentifier(from filename: String) -> String? {
         var candidate = filename
-        for suffix in [".savedState", ".lockfile", ".plist"] where candidate.hasSuffix(suffix) {
+        for suffix in [".savedState", ".lockfile", ".binarycookies", ".plist"] where candidate.hasSuffix(suffix) {
             candidate.removeLast(suffix.count)
         }
         if let byHostUUID = candidate.range(of: #"\.[0-9A-Fa-f-]{24,}$"#, options: .regularExpression) {
@@ -134,6 +199,22 @@ struct BeagleXOrphanFileService {
         let path = url.resolvingSymlinksInPath().standardizedFileURL.path
         let rootPath = root.resolvingSymlinksInPath().standardizedFileURL.path
         return path != rootPath && path.hasPrefix(rootPath.hasSuffix("/") ? rootPath : rootPath + "/")
+    }
+
+    private static func isSafeGroupContainerPath(_ url: URL, libraryRoot: URL) -> Bool {
+        let groupRoot = libraryRoot.appendingPathComponent("Group Containers", isDirectory: true).standardizedFileURL
+        guard url.standardizedFileURL.deletingLastPathComponent() == groupRoot,
+              isContained(url, in: groupRoot),
+              isSafeGroupContainerRoot(groupRoot, libraryRoot: libraryRoot) else { return false }
+        return true
+    }
+
+    private static func isSafeGroupContainerRoot(_ groupRoot: URL, libraryRoot: URL) -> Bool {
+        guard isContained(groupRoot, in: libraryRoot),
+              let values = try? groupRoot.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+              values.isDirectory == true,
+              values.isSymbolicLink != true else { return false }
+        return true
     }
 
     private static func size(of url: URL) -> Int64 {

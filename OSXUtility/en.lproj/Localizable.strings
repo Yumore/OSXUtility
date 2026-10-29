@@ -525,3 +525,29 @@
 "Each selected path is rechecked before removal. Review every item because leftover folders can contain personal data." = "Each selected path is rechecked before removal. Review every item because leftover folders can contain personal data.";
 
 "Apps you uninstall with OSXUtility appear here, where you can review or restore them." = "Apps you uninstall with OSXUtility appear here, where you can review or restore them.";
+
+"Matched by the app's Bundle ID; review before removing." = "Matched by the app's Bundle ID; review before removing.";
+"Matched by exact app name; review before removing." = "Matched by exact app name; review before removing.";
+"Matched by the app's signed App Group entitlement; review for shared or user data." = "Matched by the app's signed App Group entitlement; review for shared or user data.";
+"Matched by developer Team ID only; verify that this app owns the data." = "Matched by developer Team ID only; verify that this app owns the data.";
+"Matched by the app's Bundle ID; check whether this background task is still needed." = "Matched by the app's Bundle ID; check whether this background task is still needed.";
+"No installed app declares this App Group. Review its contents before removing." = "No installed app declares this App Group. Review its contents before removing.";
+"Application cache" = "Application cache";
+"Application logs" = "Application logs";
+"Application support data" = "Application support data";
+"Application preferences" = "Application preferences";
+"App sandbox container" = "App sandbox container";
+"Saved application state" = "Saved application state";
+"Application scripts" = "Application scripts";
+"HTTP storage" = "HTTP storage";
+"WebKit data" = "WebKit data";
+"Application cookies" = "Application cookies";
+"Launch agent" = "Launch agent";
+"Application support data (app name)" = "Application support data (app name)";
+"Application logs (app name)" = "Application logs (app name)";
+"App Group data" = "App Group data";
+"Possible App Group data" = "Possible App Group data";
+"Application Scripts" = "Application Scripts";
+"HTTPStorages" = "HTTPStorages";
+"WebKit" = "WebKit";
+"Application preferences (by host)" = "Application preferences (by host)";

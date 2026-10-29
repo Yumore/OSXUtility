@@ -1,4 +1,4 @@
-# Uninstally 能力集成需求（2026-10-29）
+# Uninstally 能力集成与残留扫描扩展（2026-10-30）
 
 ## 目标
 
@@ -29,9 +29,18 @@
 - Sparkle appcast 地址为本项目 GitHub Release 的 `appcast.xml`。构建配置 `OSXUTILITY_SPARKLE_PUBLIC_ED_KEY` 默认留空；缺少有效的 32 字节 EdDSA 公钥时 updater 不会启动。发布者需要生成本项目自己的 Sparkle 密钥、将公钥配置到发布构建，并将签名安装包与 appcast 发布到该地址。上游密钥不会复用，也不把私钥写入仓库。
 - Sparkle 稳定、Beta、Nightly 通道在设置中可选；Beta/Nightly appcast 项通过 Sparkle channel 元数据发布。
 
+## 开源残留扫描策略
+
+- 参考 [AppList](https://github.com/ura14h/AppList) 的 MIT 许可残留清单思路：检查 Bundle ID、应用名称、Team ID、App Group，以及缓存、日志、支持数据、容器、偏好设置和启动代理等常见位置。本工程独立实现，不复制上游脚本。
+- 已安装应用页扫描当前用户 Library 中的精确 Bundle ID 路径、ByHost 偏好设置、唯一应用名路径和应用/扩展签名声明的 App Group；当 App Group 被多个已发现应用声明时，不把它列为单应用卸载残留。
+- Team ID 仅作为低置信度候选证据，且只在该 Team ID 对应一个已发现应用时列出。名称、Team ID 和 App Group 候选都需要逐项审阅。
+- 不采用宽泛的厂商前缀匹配，避免把同一厂商其他应用的数据归到当前应用。
+- 手动残留扫描增加 Application Scripts、HTTPStorages、Cookies、WebKit、LaunchAgents 和 Group Containers。Group Container 只有在当前扫描到的应用签名均未声明该组、且没有同 Team 的应用时才会显示；卸载前和移入废纸篓前复核组归属。
+- 扫描和签名读取在后台任务执行；候选只覆盖当前用户 `~/Library`。系统级 `/Library` 与特权 helper 不进入移动流程，所有清理仍须用户选择并移入废纸篓。
+
 ## 验收与验证
 
 - 应用卸载、批量卸载、Finder 入口、Homebrew 套件、集合、历史恢复和孤儿扫描共用校验与日志边界。
 - 所有扫描/目录遍历/命令执行在后台任务运行；UI 只接收不可变结果并显示进度。
 - 每次变更文件系统前再次验证目标类型、路径包含关系、符号链接、修改时间及大小；删除目标只允许移入废纸篓。
-- Release 构建、工程/本地化资源静态检查通过；分别记录未覆盖的 Finder 扩展实际启用、自更新发布服务和真实应用卸载演练。
+- 本次残留扫描扩展完成 Debug macOS 编译和工程/本地化资源静态检查；Release 构建未在本次变更后重跑。Finder 扩展实际启用、自更新发布服务和真实应用卸载演练仍需单独验证。

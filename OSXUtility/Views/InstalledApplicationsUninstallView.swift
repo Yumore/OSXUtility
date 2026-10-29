@@ -264,7 +264,7 @@ struct InstalledApplicationsUninstallView: View {
                             Toggle(isOn: residualSelection(residual, for: app)) {
                                 VStack(alignment: .leading, spacing: 3) {
                                     HStack {
-                                        Text(residual.name).font(.caption.weight(.medium))
+                                        Text(ApplicationLanguage.localizedString(residual.name)).font(.caption.weight(.medium))
                                         Spacer()
                                         Text(ByteCountFormatter.string(fromByteCount: residual.sizeBytes, countStyle: .file))
                                             .font(.caption2.monospaced())

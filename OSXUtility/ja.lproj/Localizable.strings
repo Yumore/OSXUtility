@@ -454,3 +454,29 @@
 "Each selected path is rechecked before removal. Review every item because leftover folders can contain personal data." = "削除前に選択したパスを再確認します。残存フォルダに個人データが含まれる場合があるため、各項目を確認してください。";
 
 "Apps you uninstall with OSXUtility appear here, where you can review or restore them." = "OSXUtilityでアンインストールしたアプリがここに表示され、確認や復元ができます。";
+
+"Matched by the app's Bundle ID; review before removing." = "アプリの Bundle ID と一致します。削除前に確認してください。";
+"Matched by exact app name; review before removing." = "アプリ名が完全一致します。削除前に確認してください。";
+"Matched by the app's signed App Group entitlement; review for shared or user data." = "署名済み App Group 権限と一致します。共有データやユーザーデータを確認してください。";
+"Matched by developer Team ID only; verify that this app owns the data." = "開発者 Team ID のみで一致しました。このアプリのデータか確認してください。";
+"Matched by the app's Bundle ID; check whether this background task is still needed." = "アプリの Bundle ID と一致します。このバックグラウンドタスクが必要か確認してください。";
+"No installed app declares this App Group. Review its contents before removing." = "この App Group を宣言しているインストール済みアプリはありません。削除前に内容を確認してください。";
+"Application cache" = "アプリのキャッシュ";
+"Application logs" = "アプリのログ";
+"Application support data" = "アプリのサポートデータ";
+"Application preferences" = "アプリの環境設定";
+"App sandbox container" = "アプリのサンドボックスコンテナ";
+"Saved application state" = "アプリの保存状態";
+"Application scripts" = "アプリのスクリプト";
+"HTTP storage" = "HTTP ストレージ";
+"WebKit data" = "WebKit データ";
+"Application cookies" = "アプリの Cookie";
+"Launch agent" = "起動エージェント";
+"Application support data (app name)" = "アプリ名のサポートデータ";
+"Application logs (app name)" = "アプリ名のログ";
+"App Group data" = "App Group データ";
+"Possible App Group data" = "App Group の可能性があるデータ";
+"Application Scripts" = "アプリケーションスクリプト";
+"HTTPStorages" = "HTTP ストレージ";
+"WebKit" = "WebKit";
+"Application preferences (by host)" = "アプリの環境設定（ホスト別）";
