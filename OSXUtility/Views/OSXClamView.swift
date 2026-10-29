@@ -15,6 +15,6 @@ struct OSXClamView: View {
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .background(Color.surfacePrimary)
-        .navigationTitle("OSXClam")
+        .navigationTitle(Text(ApplicationLanguage.localizedString("OSXClam")))
     }
 }

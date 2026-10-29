@@ -10,7 +10,7 @@ struct ThemedSearchField: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(Color.textSecondary)
 
-            TextField(placeholder, text: $text)
+            TextField(ApplicationLanguage.localizedString(placeholder), text: $text)
                 .textFieldStyle(.plain)
                 .font(.body)
                 .onSubmit { onSubmit?() }

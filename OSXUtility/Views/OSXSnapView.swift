@@ -91,7 +91,7 @@ struct OSXSnapView: View {
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .background(Color.surfacePrimary)
-        .navigationTitle("OSXSnap")
+        .navigationTitle(Text(ApplicationLanguage.localizedString("OSXSnap")))
         .alert("OSXSnap", isPresented: Binding(
             get: { errorMessage != nil },
             set: { if !$0 { errorMessage = nil } }

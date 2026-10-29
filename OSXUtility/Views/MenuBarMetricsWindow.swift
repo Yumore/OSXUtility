@@ -6,6 +6,7 @@ struct MenuBarMetricsWindow: View {
     @EnvironmentObject private var monitor: SystemMetricsMonitor
     @EnvironmentObject private var portsManager: PortsManager
     @Environment(\.openWindow) private var openWindow
+    @AppStorage("applicationLanguage") private var applicationLanguage = ApplicationLanguage.system.rawValue
     @StateObject private var statsManager = OSXStatsManager()
     @State private var statsSession = UUID()
 
@@ -17,6 +18,10 @@ struct MenuBarMetricsWindow: View {
 
     private var visibleMetrics: [MenuBarMetric] {
         MenuBarMetric.allCases.filter(settings.isEnabled)
+    }
+
+    private var applicationLocale: Locale {
+        ApplicationLanguage.locale(for: applicationLanguage)
     }
 
     var body: some View {
@@ -98,6 +103,7 @@ struct MenuBarMetricsWindow: View {
                 }
             }
         }
+        .environment(\.locale, applicationLocale)
     }
 
     private var header: some View {

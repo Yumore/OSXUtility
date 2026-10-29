@@ -34,7 +34,7 @@ struct OSXHostsView: View {
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .background(Color.surfacePrimary)
-        .navigationTitle("OSXHosts")
+        .navigationTitle(Text(ApplicationLanguage.localizedString("OSXHosts")))
     }
 
     private var header: some View {

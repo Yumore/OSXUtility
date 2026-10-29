@@ -35,7 +35,7 @@ struct OSXStatsView: View {
     var body: some View {
         statisticsDashboard
             .background(Color.surfacePrimary)
-            .navigationTitle("OSXStats")
+            .navigationTitle(Text(ApplicationLanguage.localizedString("OSXStats")))
     }
 
     private var statisticsDashboard: some View {

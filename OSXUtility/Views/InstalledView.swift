@@ -198,7 +198,7 @@ struct InstalledView: View {
                 .frame(minWidth: 300, maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .navigationTitle("Installed Ports")
+        .navigationTitle(Text(ApplicationLanguage.localizedString("Installed Ports")))
         .onReceive(portsManager.$installedPorts) { ports in
             refreshFilteredPorts(from: ports)
         }

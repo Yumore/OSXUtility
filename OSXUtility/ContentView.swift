@@ -7,6 +7,11 @@ struct ContentView: View {
     @State private var selectedNavItem: NavigationItem = .applications
     @State private var showingConsole = true
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @AppStorage("applicationLanguage") private var applicationLanguage = ApplicationLanguage.system.rawValue
+
+    private var applicationLocale: Locale {
+        ApplicationLanguage.locale(for: applicationLanguage)
+    }
     
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
@@ -32,10 +37,10 @@ struct ContentView: View {
                         OSXStatsView()
                     case .smartAutomation:
                         BeagleXAutomationView(automationManager: beagleXAutomationManager)
-                            .navigationTitle("Automation")
+                            .navigationTitle(Text(ApplicationLanguage.localizedString("Automation")))
                     case .launchItems:
                         BeagleXLaunchItemsView()
-                            .navigationTitle("OSXLaunch")
+                            .navigationTitle(Text(ApplicationLanguage.localizedString("OSXLaunch")))
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -92,6 +97,7 @@ struct ContentView: View {
         } message: {
             Text(ApplicationLanguage.localizedString(portsManager.lastError ?? ""))
         }
+        .environment(\.locale, applicationLocale)
     }
 
     private func openExternalURL(_ url: URL, operation: String) {

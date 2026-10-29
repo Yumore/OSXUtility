@@ -1013,8 +1013,56 @@ class PortsManager: ObservableObject {
         applicationUpdatesCheckedAt = Date()
     }
 
-    func uninstallHomebrewCask(_ token: String) async {
-        await performHomebrewCaskOperation(token, action: "uninstall", state: .uninstalling(portName: "Homebrew Cask \(token)"))
+    func uninstallHomebrewCask(_ token: String, zap: Bool = false) async {
+        await performHomebrewCaskOperation(
+            token,
+            action: "uninstall",
+            state: .uninstalling(portName: "Homebrew Cask \(token)"),
+            zap: zap
+        )
+    }
+
+    func uninstallHomebrewFormula(_ token: String) async {
+        guard !state.isLoading else {
+            lastError = "Another operation is in progress. Please wait."
+            return
+        }
+        guard HomebrewCaskCatalog.isValidToken(token) else {
+            lastError = "The Homebrew Formula identifier is invalid."
+            return
+        }
+        state = .uninstalling(portName: "Homebrew Formula \(token)")
+        let operationName = "Homebrew Formula uninstall \(token)"
+        let startedAt = Date()
+        appendToConsole("[操作] 开始：\(operationName)")
+        let brewCommand = await HomebrewCaskCatalog.preferredBrewCommand()
+            ?? (FileManager.default.isExecutableFile(atPath: AnnexHomebrewManager.brewExecutable.path)
+                ? AnnexHomebrewManager.brewExecutable.path
+                : nil)
+        guard let brewCommand else {
+            let message = Self.missingHomebrewInstallMessage
+            lastError = message
+            state = .error(message: message)
+            appendToConsole("[操作] 失败：\(operationName)（耗时 \(operationDuration(since: startedAt))）：\(message)")
+            return
+        }
+
+        let result = await runHomebrewCommand(
+            executable: brewCommand,
+            arguments: ["uninstall", token],
+            operationLabel: "Homebrew Formula \(token)"
+        )
+        guard result.exitCode == 0 else {
+            let message = homebrewFailureMessage(result)
+            lastError = "Failed to uninstall Homebrew Formula \(token): \(message)"
+            state = .error(message: message)
+            appendToConsole("[操作] 失败：\(operationName)（耗时 \(operationDuration(since: startedAt))）：\(message)")
+            return
+        }
+        appendToConsole("Homebrew Formula \(token) uninstall completed")
+        appendToConsole("[操作] 完成：\(operationName)（耗时 \(operationDuration(since: startedAt))）")
+        state = .idle
+        await refreshApplications()
     }
 
     private func homebrewCommand(forInstalledCask token: String? = nil, installIfMissing: Bool = false) async -> String? {
@@ -1072,7 +1120,12 @@ class PortsManager: ObservableObject {
         return "Homebrew exited with code \(result.exitCode)."
     }
 
-    private func performHomebrewCaskOperation(_ token: String, action: String, state operationState: PortOperationState) async {
+    private func performHomebrewCaskOperation(
+        _ token: String,
+        action: String,
+        state operationState: PortOperationState,
+        zap: Bool = false
+    ) async {
         guard !state.isLoading else {
             lastError = "Another operation is in progress. Please wait."
             return
@@ -1099,7 +1152,9 @@ class PortsManager: ObservableObject {
             return
         }
 
-        var arguments = [action, "--cask", token]
+        var arguments = [action, "--cask"]
+        if action == "uninstall", zap { arguments.append("--zap") }
+        arguments.append(token)
         if action == "install" { arguments.append("--force") }
         let result = await runHomebrewCommand(
             executable: brewCommand,

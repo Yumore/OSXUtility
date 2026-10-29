@@ -25,6 +25,8 @@ enum AppearanceMode: String, CaseIterable {
 @main
 struct MacPortsUtilityApp: App {
     @StateObject private var portsManager = PortsManager()
+    @StateObject private var finderUninstallCoordinator = FinderUninstallCoordinator()
+    @StateObject private var softwareUpdateManager = OSXUtilityUpdateManager()
     @StateObject private var menuBarSettings: MenuBarMonitoringSettings
     @StateObject private var systemMetricsMonitor: SystemMetricsMonitor
     @StateObject private var menuBarStatusService: MenuBarStatusService
@@ -41,7 +43,7 @@ struct MacPortsUtilityApp: App {
     @AppStorage("applicationLanguage") private var applicationLanguage = ApplicationLanguage.system.rawValue
 
     private var applicationLocale: Locale {
-        (ApplicationLanguage(rawValue: applicationLanguage) ?? .system).locale
+        ApplicationLanguage.locale(for: applicationLanguage)
     }
 
     init() {
@@ -57,6 +59,8 @@ struct MacPortsUtilityApp: App {
         WindowGroup(id: "main") {
             ContentView()
                 .environmentObject(portsManager)
+                .environmentObject(finderUninstallCoordinator)
+                .environmentObject(softwareUpdateManager)
                 .environmentObject(systemMetricsMonitor)
                 .environmentObject(beagleXAutomationManager)
                 .environmentObject(beagleXDesktopOverlayManager)
@@ -64,6 +68,7 @@ struct MacPortsUtilityApp: App {
                 .environmentObject(osxClearManager)
                 .environmentObject(osxMotrixManager)
                 .environment(\.locale, applicationLocale)
+                .onOpenURL { finderUninstallCoordinator.receive($0) }
                 .frame(minWidth: 900, minHeight: 600)
                 .preferredColorScheme(appearanceMode.colorScheme)
                 .onAppear {
@@ -89,7 +94,7 @@ struct MacPortsUtilityApp: App {
         .commands {
             // Replace default About menu item
             CommandGroup(replacing: .appInfo) {
-                Button("About OSXUtility") {
+                Button(ApplicationLanguage.localizedString("About OSXUtility")) {
                     showingAbout = true
                 }
             }
@@ -99,25 +104,25 @@ struct MacPortsUtilityApp: App {
             
             CommandGroup(after: .appInfo) {
                 Divider()
-                Button("Install MacPorts...") {
+                Button(ApplicationLanguage.localizedString("Install MacPorts...")) {
                     openMacPortsDownload()
                 }
                 .keyboardShortcut("I", modifiers: [.command, .shift])
             }
             
             CommandGroup(replacing: .help) {
-                Button("MacPorts Guide") {
+                Button(ApplicationLanguage.localizedString("MacPorts Guide")) {
                     if let url = URL(string: "https://guide.macports.org/") {
                         openExternalURL(url, operation: "Open MacPorts guide")
                     }
                 }
-                Button("MacPorts Website") {
+                Button(ApplicationLanguage.localizedString("MacPorts Website")) {
                     if let url = URL(string: "https://www.macports.org/") {
                         openExternalURL(url, operation: "Open MacPorts website")
                     }
                 }
                 Divider()
-                Button("GitHub Repository") {
+                Button(ApplicationLanguage.localizedString("GitHub Repository")) {
                     if let url = URL(string: "https://github.com/Zittersplitter/MacPortsUtility") {
                         openExternalURL(url, operation: "Open project GitHub repository")
                     }
@@ -126,14 +131,14 @@ struct MacPortsUtilityApp: App {
             
             CommandGroup(after: .sidebar) {
                 Divider()
-                Button("Refresh") {
+                Button(ApplicationLanguage.localizedString("Refresh")) {
                     Task {
                         await portsManager.refreshInstalledPorts()
                     }
                 }
                 .keyboardShortcut("R", modifiers: .command)
                 
-                Button("Sync Port Tree") {
+                Button(ApplicationLanguage.localizedString("Sync Port Tree")) {
                     Task {
                         await portsManager.syncPortTree()
                     }
@@ -141,7 +146,7 @@ struct MacPortsUtilityApp: App {
                 .keyboardShortcut("S", modifiers: [.command, .shift])
                 
                 Divider()
-                Button("Clear Console") {
+                Button(ApplicationLanguage.localizedString("Clear Console")) {
                     portsManager.clearConsole()
                 }
                 .keyboardShortcut("K", modifiers: .command)
@@ -155,7 +160,8 @@ struct MacPortsUtilityApp: App {
                 automationManager: beagleXAutomationManager,
                 desktopOverlayManager: beagleXDesktopOverlayManager,
                 securityScheduler: beagleXSecurityScheduler,
-                menuBarAgentService: menuBarAgentService
+                menuBarAgentService: menuBarAgentService,
+                softwareUpdateManager: softwareUpdateManager
             ) { enabled in
                 isMenuBarExtraInserted = enabled && !menuBarAgentService.isEnabled
                 if enabled {

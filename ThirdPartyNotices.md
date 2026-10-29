@@ -6,6 +6,14 @@ The Homebrew Cask integration uses ideas from [Applite](https://github.com/milan
 
 When no system Homebrew is available, OSXUtility downloads the official Homebrew `main` tarball at the user's request and installs it in the user's Application Support directory. It is not bundled in the app; the upstream source and its license files remain in that runtime installation.
 
+## Uninstally uninstaller integration reference
+
+The application-uninstall workflow uses the upstream [gostonx/uninstally](https://github.com/gostonx/uninstally) localization catalog and feature behavior as a reference. Reference source revision: `26ac1a0e967c0effac390122ef4f1ab8f61409a1`. The repository is licensed under MIT; the full text is in [LICENSES/Uninstally-MIT.txt](LICENSES/Uninstally-MIT.txt).
+
+## Sparkle software updates
+
+OSXUtility links Sparkle 2.10.1 from the official `sparkle-project/Sparkle` Swift package for application self-updates and release channels. Sparkle is distributed under its MIT license; the upstream license file is in [LICENSES/Sparkle-MIT.txt](LICENSES/Sparkle-MIT.txt).
+
 ## XStats CPU sampler
 
 `OSXUtility/Services/OSXStatsCPUSampler.swift` is adapted from `CPUSampler.swift` in [ysicing/XStats](https://github.com/ysicing/XStats). Copyright © 2026 ysicing. The adapted file is licensed under AGPL-3.0-or-later. The full license text is in [LICENSES/XStats-AGPL-3.0-or-later.txt](LICENSES/XStats-AGPL-3.0-or-later.txt).

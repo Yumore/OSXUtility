@@ -54,6 +54,7 @@ struct MonitoringPreferencesView: View {
     @ObservedObject var desktopOverlayManager: BeagleXDesktopOverlayManager
     @ObservedObject var securityScheduler: BeagleXSecurityScheduler
     @ObservedObject var menuBarAgentService: MenuBarAgentService
+    @ObservedObject var softwareUpdateManager: OSXUtilityUpdateManager
     var onMonitoringEnabledChanged: (Bool) -> Void = { _ in }
     @AppStorage("appearanceMode") private var appearanceMode: AppearanceMode = .system
     @AppStorage("applicationLanguage") private var applicationLanguage = ApplicationLanguage.system.rawValue
@@ -73,6 +74,10 @@ struct MonitoringPreferencesView: View {
     @State private var loginItemServiceStatus: SMAppService.Status = .notRegistered
     @State private var loginItemMessage: String?
 
+    private var applicationLocale: Locale {
+        ApplicationLanguage.locale(for: applicationLanguage)
+    }
+
     var body: some View {
         Form {
             Section("Appearance") {
@@ -86,9 +91,12 @@ struct MonitoringPreferencesView: View {
 
             Section("Language") {
                 Picker("Application Language", selection: $applicationLanguage) {
-                    Text("Follow System").tag(ApplicationLanguage.system.rawValue)
-                    Text("English").tag(ApplicationLanguage.english.rawValue)
-                    Text("Simplified Chinese").tag(ApplicationLanguage.simplifiedChinese.rawValue)
+                    ForEach(ApplicationLanguage.allCases) { language in
+                        Text(language == .system
+                            ? ApplicationLanguage.localizedString("Follow System")
+                            : language.nativeName
+                        ).tag(language.rawValue)
+                    }
                 }
                 .pickerStyle(.menu)
             }
@@ -200,6 +208,8 @@ struct MonitoringPreferencesView: View {
                     .foregroundStyle(.secondary)
             }
 
+            SoftwareUpdatePreferencesView(updateManager: softwareUpdateManager)
+
             Section("Menu Bar Monitoring") {
                 Toggle("Enable Menu Bar Monitoring", isOn: Binding(
                     get: { settings.isEnabled },
@@ -309,6 +319,7 @@ struct MonitoringPreferencesView: View {
             currentMacPortsSource = await portsManager.reloadMacPortsSource()
             loadMacPortsSourceSelection()
         }
+        .environment(\.locale, applicationLocale)
     }
 
     private var loginItemStatus: String {

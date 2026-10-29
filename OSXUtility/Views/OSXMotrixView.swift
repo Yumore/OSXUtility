@@ -24,7 +24,7 @@ struct OSXMotrixView: View {
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .background(Color.surfacePrimary)
-        .navigationTitle("OSXMotrix")
+        .navigationTitle(Text(ApplicationLanguage.localizedString("OSXMotrix")))
         .onAppear {
             Task { await manager.start(using: portsManager) }
         }

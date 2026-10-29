@@ -7,6 +7,8 @@ struct BeagleXManagedApp: Identifiable, Hashable, Sendable {
     let path: String
     let sizeBytes: Int64
     let residuals: [BeagleXAppResidual]
+    var developer: String = ""
+    var installDate: Date = .distantPast
 
     var id: String { bundleIdentifier }
     var leftoverPaths: [String] { residuals.map(\.path) }

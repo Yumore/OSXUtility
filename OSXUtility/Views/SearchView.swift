@@ -98,7 +98,7 @@ struct SearchView: View {
                 .frame(minWidth: 300, maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .navigationTitle("Search Ports")
+        .navigationTitle(Text(ApplicationLanguage.localizedString("Search Ports")))
         .onAppear {
             // Connect the search state to the ports manager
             searchState.setPortsManager(portsManager)

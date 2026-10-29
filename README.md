@@ -40,7 +40,8 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 - **Provider Actions** install, update, or uninstall Homebrew Casks and App Store apps through their command-line tools; update MacPorts ports
 - **App Store management** uses the [mas CLI](https://github.com/mas-cli/mas) to get free apps, install previously purchased apps, update apps, and uninstall apps; app metadata remains sourced from Apple's iTunes Search API
 - **Store Region** choose an App Store country in Preferences
-- Sparkle updates open the vendor's HTTPS update page for manual download and installation; OSXUtility does not replace arbitrary application bundles
+- **Vendor Sparkle updates** open the vendor's HTTPS update page for manual download and installation; OSXUtility does not replace arbitrary third-party application bundles
+- **OSXUtility self-updates** use Sparkle with Stable, Beta, and Nightly channels. Update checks stay disabled until a release build includes the project's EdDSA public key and a signed appcast is published; see [ThirdPartyNotices.md](ThirdPartyNotices.md) for the release configuration boundary.
 
 ### Download Management
 - **OSXMotrix** manages HTTP, HTTPS, FTP, BitTorrent magnet, and `.torrent` downloads through a local aria2 engine, with live progress, pause/resume, and task removal
@@ -50,7 +51,7 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 - **Native macOS Design** built with SwiftUI using a three-column `NavigationSplitView`
 - **WhiteSur-inspired appearance** soft neutral surfaces, macOS blue accents, rounded controls, and translucent section headers
 - **Dark Mode** full dark-mode support with automatic or manual switching (System / Light / Dark)
-- **Interface Language** English and Simplified Chinese are available. The app follows the macOS system language by default; choose a language in Preferences to override it.
+- **Interface Language** English, Italian, Spanish, French, German, Portuguese, Japanese, Korean, Simplified Chinese, and Traditional Chinese are available. The app follows the macOS system language by default; choose a language in Preferences to override it.
 - **Built-in Console** toggleable panel showing live operation output (capped at 50 KB)
 - **Status Bar** persistent indicator of the current operation state
 - **Keyboard Shortcuts** common actions accessible from the menu bar
@@ -72,7 +73,12 @@ The per-core CPU sampler is adapted from [XStats](https://github.com/ysicing/XSt
 - **Security scanner** combines the existing local ClamAV and system checks with known malware-family path markers, scheduled scans, and review-first quarantine to Trash
 - **Cache cleaner** scans 30+ curated locations plus dynamic user caches, logs, Homebrew downloads, and Xcode Simulator caches before moving selected items to Trash
 - **Disk tools** find large files and SHA-256 verified duplicates in folders selected by the user
-- **App uninstaller** finds user-installed applications and matching user Library leftovers, with an option to move both to Trash
+- **Application uninstaller** searches and sorts installed apps by name, size, install date, or developer; supports batch removal, reviewable Bundle ID-matched leftovers, and local collections
+- **Homebrew package manager** lists and batch-uninstalls installed Casks and Formulae; Cask `--zap` cleanup is optional
+- **Finder right-click uninstall** sends selected apps to OSXUtility's review and confirmation flow. Enable the Finder Sync extension in System Settings > General > Login Items & Extensions > Finder; the menu is limited to apps directly inside `/Applications` and `~/Applications`.
+- **Recently Uninstalled** records app bundles and selected leftovers moved to Trash, and can restore items while they remain there and their original paths are free
+- **Leftover scanner** reviews likely orphan files from the current user's Library caches, logs, application support, containers, preferences, and saved application state before moving selected items to Trash
+- **Local by design** collections and uninstall history are stored on this Mac. OSXUtility adds no analytics or account service; Homebrew and configured Sparkle update checks contact their package/update sources when used.
 - **Unified OSXClear workspace** groups cache cleanup, large-file and duplicate review, and application uninstalling in one place; scans are user-started and selected items move to Trash
 - **Launch item manager** inspects user and system LaunchAgents and LaunchDaemons, with enable, disable, and remove actions; it also lists OSXUtility's login item
 - **Login setting** lets OSXUtility register as a macOS login item
@@ -117,6 +123,8 @@ BeagleX tools are available from the left sidebar. **Automation** and **OSXLaunc
 
 3. Press **⌘R** to build and run.
 
+Finder integration is delivered as a Finder Sync extension. After installing a signed build, enable **OSXUtility Finder Integration** in **System Settings > General > Login Items & Extensions > Finder**. Self-updates require the publisher's Sparkle EdDSA key in `OSXUTILITY_SPARKLE_PUBLIC_ED_KEY` and a signed appcast at the configured HTTPS feed; the repository does not contain a private signing key.
+
 Applications remain searchable across the installed app list, and update checks query all detected sources together. Homebrew Cask search uses a local SQLite FTS5 index with ranked prefix matching and can fall back to the cached catalog offline. Cask installs use an existing Homebrew when available; otherwise, the app downloads the official Homebrew source tarball into Application Support after the user chooses Install. Homebrew output and download percentages stream to the console. MacPorts remains a separate install dependency.
 
 ## Architecture
@@ -128,7 +136,12 @@ OSXUtility/
 ├── AppIconView.swift           # Custom app-icon view
 ├── Models/
 │   ├── Port.swift              # Port model, PortCategory, PortOperationState enums
-│   └── ApplicationUpdate.swift # Application update source and result model
+│   ├── ApplicationUpdate.swift # Application update source and result model
+│   ├── ApplicationCollection.swift # Local application collection model
+│   ├── ApplicationUninstallRecord.swift # Trash-backed uninstall history model
+│   ├── ApplicationUninstallerSort.swift # Application list sorting options
+│   ├── BeagleXOrphanFile.swift  # Reviewed orphan candidate model
+│   └── HomebrewPackage.swift    # Installed Cask and Formula model
 ├── Services/
 │   ├── PortsManager.swift      # Core service — search, install, update, cache, shell execution
 │   ├── SearchState.swift       # Per-window search state with client-side category filtering
@@ -139,19 +152,33 @@ OSXUtility/
 │   ├── HomebrewCommandRunner.swift # Streaming Homebrew pseudo-terminal runner
 │   ├── AnnexHomebrewManager.swift # On-demand private Homebrew setup
 │   ├── MasCommandService.swift # App Store app actions through the mas CLI
-	│   ├── OSXMotrixEngineService.swift # Local aria2 JSON-RPC client and engine process
-	│   ├── OSXMotrixManager.swift # Download task state and refresh loop
-	│   ├── OSXSnapCaptureService.swift # ScreenCaptureKit display capture
-	│   ├── OSXSnapImageProcessor.swift # Background crop, markup, PNG, and Vision OCR processing
-	│   ├── OSXSnapPinWindowManager.swift # Floating image pins across Spaces
+│   ├── BeagleXApplicationService.swift # App discovery, reviewed uninstall, Trash restore
+│   ├── BeagleXOrphanFileService.swift # User Library orphan scan and revalidation
+│   ├── HomebrewPackageService.swift # Installed Cask and Formula inventory
+│   ├── ApplicationUninstallHistoryStore.swift # Local Trash-backed history
+│   ├── ApplicationCollectionStore.swift # Local app collections
+│   ├── FinderUninstallCoordinator.swift # Finder URL request to app review flow
+│   ├── OSXUtilityUpdateManager.swift # Sparkle self-update channels and settings
+│   ├── OSXMotrixEngineService.swift # Local aria2 JSON-RPC client and engine process
+│   ├── OSXMotrixManager.swift # Download task state and refresh loop
+│   ├── OSXSnapCaptureService.swift # ScreenCaptureKit display capture
+│   ├── OSXSnapImageProcessor.swift # Background crop, markup, PNG, and Vision OCR processing
+│   ├── OSXSnapPinWindowManager.swift # Floating image pins across Spaces
 │   └── SparkleAppcastParser.swift # Sparkle appcast version parser
+├── OSXUtilityFinderExtension/  # Finder Sync context-menu extension
 ├── Views/
-│   ├── OSXMotrixView.swift # aria2 download queue and controls
 │   ├── SearchView.swift        # Search interface with category dropdown & install queue
 │   ├── InstalledView.swift     # Installed ports list with filter, sort, multi-select
 │   ├── UpdatesView.swift       # Outdated ports list with batch & individual updates
 │   ├── PortDetailView.swift    # Port info panel with auto-loaded details
 │   ├── PortRowView.swift       # Reusable port list-row component
+│   ├── OSXMotrixView.swift     # aria2 download queue and controls
+│   ├── BeagleXUninstallerView.swift # Applications, Homebrew, leftovers, and history sections
+│   ├── InstalledApplicationsUninstallView.swift # App search, sort, collections, batch removal
+│   ├── HomebrewPackagesView.swift # Cask and Formula inventory and uninstall
+│   ├── OrphanedLeftoversView.swift # Reviewed orphan cleanup
+│   ├── RecentlyUninstalledView.swift # Restore and history review
+│   ├── SoftwareUpdatePreferencesView.swift # Sparkle channel preferences
 │   └── AboutView.swift         # About dialog with version & author info
 ├── Theme/
 │   └── AppTheme.swift          # Design system — colours, gradients, button styles, card modifier
@@ -222,6 +249,8 @@ Contributions are welcome! Please feel free to submit a Pull Request.
 - [MotrixMac](https://github.com/ShawnRn/MotrixMac) for reference on aria2-backed download workflows; OSXUtility uses its own RPC service and does not bundle MotrixMac code or the aria2 engine.
 - [WhiteSur GTK Theme](https://github.com/vinceliuice/WhiteSur-gtk-theme) for visual inspiration.
 - [拾新 (Shixin)](https://github.com/1m01m0/shixin) for reference on local app search and update-source discovery.
+- [Uninstally](https://github.com/gostonx/uninstally) for reference on app removal, leftovers, Finder integration, Homebrew package management, collections, and uninstall history. Its MIT license is included in [ThirdPartyNotices.md](ThirdPartyNotices.md).
+- [Sparkle](https://github.com/sparkle-project/Sparkle) for signed OSXUtility self-updates; distributed under its MIT license as documented in [ThirdPartyNotices.md](ThirdPartyNotices.md).
 
 
 ## Disclaimer

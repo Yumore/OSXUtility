@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 struct BeagleXApplicationService {
     func size(ofApplicationAt path: String) async -> Int64 {
@@ -33,6 +34,7 @@ struct BeagleXApplicationService {
                     let name = (info["CFBundleDisplayName"] as? String)
                         ?? (info["CFBundleName"] as? String)
                         ?? appURL.deletingPathExtension().lastPathComponent
+                    let installDate = (try? appURL.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast
                     let residuals = Self.residuals(bundleID: bundleID, home: home)
                     apps.append(BeagleXManagedApp(
                         bundleIdentifier: bundleID,
@@ -40,7 +42,9 @@ struct BeagleXApplicationService {
                         version: (info["CFBundleShortVersionString"] as? String) ?? "—",
                         path: appURL.standardizedFileURL.path,
                         sizeBytes: Self.size(of: appURL),
-                        residuals: residuals
+                        residuals: residuals,
+                        developer: Self.developerName(bundleIdentifier: bundleID, info: info),
+                        installDate: installDate
                     ))
                 }
             }
@@ -53,7 +57,7 @@ struct BeagleXApplicationService {
         _ app: BeagleXManagedApp,
         residualPaths: Set<String>,
         using portsManager: PortsManager
-    ) async throws {
+    ) async throws -> ApplicationUninstallRecord {
         let appTarget = try await Task.detached(priority: .userInitiated) {
             let manager = FileManager.default
             let appURL = URL(fileURLWithPath: app.path).standardizedFileURL
@@ -92,9 +96,21 @@ struct BeagleXApplicationService {
             throw Self.changedTargetError("One or more selected application leftovers")
         }
 
-        if let failure = await moveToTrash(appTarget, missingIsFailure: true, using: portsManager) {
-            throw NSError(domain: "BeagleX.Uninstaller", code: 1, userInfo: [NSLocalizedDescriptionKey: failure])
-        }
+        let appTrashPath = try await moveToTrash(appTarget, using: portsManager)?.path
+        var record = ApplicationUninstallRecord(
+            id: UUID(),
+            bundleIdentifier: app.bundleIdentifier,
+            applicationName: app.name,
+            applicationVersion: app.version,
+            uninstalledAt: Date(),
+            items: [ApplicationUninstallRecord.Item(
+                originalPath: appTarget.path,
+                trashedPath: appTrashPath,
+                kind: .application,
+                displayName: app.name
+            )]
+        )
+        await saveHistory(record, using: portsManager)
         var failures: [String] = []
         for residual in approvedResiduals {
             let url = URL(fileURLWithPath: residual.path).standardizedFileURL
@@ -106,9 +122,68 @@ struct BeagleXApplicationService {
                 failures.append("\(residual.path): no longer matches the reviewed leftover")
                 continue
             }
-            if let failure = await moveToTrash(url, using: portsManager) {
-                failures.append(failure)
+            do {
+                let trashPath = try await moveToTrash(url, using: portsManager)?.path
+                record.items.append(ApplicationUninstallRecord.Item(
+                    originalPath: url.path,
+                    trashedPath: trashPath,
+                    kind: .leftover,
+                    displayName: residual.name
+                ))
+                await saveHistory(record, using: portsManager)
+            } catch {
+                failures.append("\(residual.path): \(error.localizedDescription)")
             }
+        }
+        try Self.throwIfFailures(failures)
+        return record
+    }
+
+    @MainActor
+    func restore(
+        _ record: ApplicationUninstallRecord,
+        using portsManager: PortsManager
+    ) async throws {
+        var remainingItems = record.items
+        var failures: [String] = []
+        for item in record.items {
+            guard let trashedPath = item.trashedPath else {
+                failures.append("\(item.displayName): no Trash location was recorded")
+                continue
+            }
+            let source = URL(fileURLWithPath: trashedPath).standardizedFileURL
+            let destination = URL(fileURLWithPath: item.originalPath).standardizedFileURL
+            let allowed = await Task.detached(priority: .utility) {
+                Self.isRestorableItem(item, from: source, to: destination)
+            }.value
+            guard allowed else {
+                failures.append("\(item.displayName): restore location changed or is unavailable")
+                continue
+            }
+
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    try FileManager.default.moveItem(at: source, to: destination)
+                }.value
+            } catch {
+                do {
+                    let command = "/bin/mv -- \(Self.shellQuote(source.path)) \(Self.shellQuote(destination.path)) && /usr/sbin/chown -R \(Self.shellQuote(NSUserName())) \(Self.shellQuote(destination.path))"
+                    _ = try await portsManager.runPrivilegedCommand(command)
+                } catch {
+                    failures.append("\(item.displayName): \(error.localizedDescription)")
+                    continue
+                }
+            }
+            remainingItems.removeAll { $0.id == item.id }
+            portsManager.appendConsoleLog("[Applications] Restored \(item.displayName) from Trash to \(destination.path)")
+        }
+
+        if remainingItems.isEmpty {
+            try await ApplicationUninstallHistoryStore.shared.remove(id: record.id)
+        } else {
+            var updatedRecord = record
+            updatedRecord.items = remainingItems
+            try await ApplicationUninstallHistoryStore.shared.upsert(updatedRecord)
         }
         try Self.throwIfFailures(failures)
     }
@@ -116,38 +191,36 @@ struct BeagleXApplicationService {
     @MainActor
     private func moveToTrash(
         _ url: URL,
-        missingIsFailure: Bool = false,
         using portsManager: PortsManager
-    ) async -> String? {
+    ) async throws -> URL? {
         let exists = await Task.detached(priority: .utility) {
             FileManager.default.fileExists(atPath: url.path)
         }.value
         guard exists else {
-            portsManager.appendConsoleLog("[Applications] Skip missing uninstall target: \(url.path)")
-            return missingIsFailure ? "\(url.path): target no longer exists" : nil
+            throw Self.changedTargetError(url.path)
         }
         do {
-            try await Task.detached(priority: .userInitiated) {
+            let resultingURL = try await Task.detached(priority: .userInitiated) {
                 var resultingURL: NSURL?
                 try FileManager.default.trashItem(at: url, resultingItemURL: &resultingURL)
+                return resultingURL as URL?
             }.value
             portsManager.appendConsoleLog("[Applications] Moved uninstall target to Trash: \(url.path)")
-            return nil
+            return resultingURL
         } catch {
             do {
-                try await moveToUserTrash(url, using: portsManager)
+                let trashURL = try await moveToUserTrash(url, using: portsManager)
                 portsManager.appendConsoleLog("[Applications] Moved uninstall target to user Trash: \(url.path)")
-                return nil
+                return trashURL
             } catch {
-                let failure = "\(url.path): \(error.localizedDescription)"
-                portsManager.appendConsoleLog("[Applications] Failed to move uninstall target to Trash: \(failure)")
-                return failure
+                portsManager.appendConsoleLog("[Applications] Failed to move uninstall target to Trash: \(url.path): \(error.localizedDescription)")
+                throw error
             }
         }
     }
 
     @MainActor
-    private func moveToUserTrash(_ url: URL, using portsManager: PortsManager) async throws {
+    private func moveToUserTrash(_ url: URL, using portsManager: PortsManager) async throws -> URL {
         let sourcePath = url.path
         let destinationPath = try await Task.detached(priority: .utility) {
             let trash = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash", isDirectory: true)
@@ -156,6 +229,50 @@ struct BeagleXApplicationService {
         }.value
         let command = "/bin/mv -- \(Self.shellQuote(sourcePath)) \(Self.shellQuote(destinationPath)) && /usr/sbin/chown -R \(Self.shellQuote(NSUserName())) \(Self.shellQuote(destinationPath))"
         _ = try await portsManager.runPrivilegedCommand(command)
+        return URL(fileURLWithPath: destinationPath)
+    }
+
+    @MainActor
+    private func saveHistory(_ record: ApplicationUninstallRecord, using portsManager: PortsManager) async {
+        do {
+            try await ApplicationUninstallHistoryStore.shared.upsert(record)
+        } catch {
+            portsManager.appendConsoleLog("[Applications] Unable to persist uninstall history for \(record.applicationName): \(error.localizedDescription)")
+        }
+    }
+
+    private static func isRestorableItem(
+        _ item: ApplicationUninstallRecord.Item,
+        from source: URL,
+        to destination: URL
+    ) -> Bool {
+        let manager = FileManager.default
+        guard manager.fileExists(atPath: source.path),
+              !manager.fileExists(atPath: destination.path),
+              let sourceValues = try? source.resourceValues(forKeys: [.isSymbolicLinkKey]),
+              sourceValues.isSymbolicLink != true else { return false }
+
+        let homeTrash = manager.homeDirectoryForCurrentUser.appendingPathComponent(".Trash", isDirectory: true)
+        let uid = getuid()
+        let components = source.pathComponents
+        let isInVolumeTrash = components.indices.contains { index in
+            components[index] == ".Trashes"
+                && components.dropFirst(index + 1).first == String(uid)
+                && components.count > index + 2
+        }
+        let isInTrash = isContained(source, in: homeTrash) || isInVolumeTrash
+        guard isInTrash else { return false }
+
+        switch item.kind {
+        case .application:
+            let home = manager.homeDirectoryForCurrentUser.standardizedFileURL
+            let roots = [URL(fileURLWithPath: "/Applications", isDirectory: true), home.appendingPathComponent("Applications", isDirectory: true)]
+            return roots.contains(where: { isContained(destination, in: $0) })
+                && destination.pathExtension == "app"
+        case .leftover:
+            let library = manager.homeDirectoryForCurrentUser.appendingPathComponent("Library", isDirectory: true)
+            return isContained(destination, in: library)
+        }
     }
 
     private static func residuals(bundleID: String, home: URL) -> [BeagleXAppResidual] {
@@ -191,6 +308,21 @@ struct BeagleXApplicationService {
         return components.count >= 2 && components.allSatisfy { component in
             !component.isEmpty && component.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
         }
+    }
+
+    private static func developerName(bundleIdentifier: String, info: [String: Any]) -> String {
+        if let copyright = info["NSHumanReadableCopyright"] as? String {
+            let cleaned = copyright
+                .replacingOccurrences(of: "Copyright", with: "", options: .caseInsensitive)
+                .replacingOccurrences(of: "©", with: "")
+                .replacingOccurrences(of: "(c)", with: "", options: .caseInsensitive)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cleaned.isEmpty { return cleaned }
+        }
+        let components = bundleIdentifier.split(separator: ".")
+        guard components.count > 1 else { return "" }
+        let organization = String(components[1])
+        return organization.prefix(1).uppercased() + organization.dropFirst()
     }
 
     private static func isUnchanged(_ residual: BeagleXAppResidual, at url: URL) -> Bool {

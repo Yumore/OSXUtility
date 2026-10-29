@@ -3,43 +3,69 @@ import Foundation
 enum ApplicationLanguage: String, CaseIterable, Identifiable {
     case system = "system"
     case english = "en"
+    case italian = "it"
+    case spanish = "es"
+    case french = "fr"
+    case german = "de"
+    case portuguese = "pt"
+    case japanese = "ja"
+    case korean = "ko"
     case simplifiedChinese = "zh-Hans"
+    case traditionalChinese = "zh-Hant"
 
     var id: String { rawValue }
 
     var locale: Locale {
+        Locale(identifier: self == .system ? Self.systemLocalization : rawValue)
+    }
+
+    var nativeName: String {
         switch self {
-        case .system:
-            .current
-        case .english:
-            Locale(identifier: "en")
-        case .simplifiedChinese:
-            Locale(identifier: "zh-Hans")
+        case .system: "Follow System"
+        case .english: "English"
+        case .italian: "Italiano"
+        case .spanish: "Español"
+        case .french: "Français"
+        case .german: "Deutsch"
+        case .portuguese: "Português"
+        case .japanese: "日本語"
+        case .korean: "한국어"
+        case .simplifiedChinese: "简体中文"
+        case .traditionalChinese: "繁體中文"
         }
+    }
+
+    static func locale(for selection: String) -> Locale {
+        (Self(rawValue: selection) ?? .system).locale
     }
 
     static func localizedString(_ key: String) -> String {
         let localization = selectedLocalization
-        if localization == ApplicationLanguage.english.rawValue {
-            if let translated = englishStrings[key], translated != key { return translated }
-            return localizedFormattedValue(for: key, using: formattedEnglishStrings) ?? key
+        let translations = stringsByLocalization[localization] ?? englishStrings
+        let formattedTranslations = formattedStringsByLocalization[localization] ?? formattedEnglishStrings
+        if let translated = translations[key], translated != key {
+            return localizedFormattedValue(for: key, using: formattedTranslations) ?? translated
         }
-        guard localization == Self.simplifiedChinese.rawValue else {
-            return Bundle.main.localizedString(forKey: key, value: key, table: nil)
+        if let english = englishStrings[key], english != key {
+            return localizedFormattedValue(for: key, using: formattedEnglishStrings) ?? english
         }
-
-        let translated = simplifiedChineseStrings[key]
-        if let translated, translated != key { return translated }
-        return localizedFormattedValue(for: key, using: formattedChineseStrings) ?? key
+        return key
     }
 
     private static var selectedLocalization: String {
         let selectedLanguage = UserDefaults.standard.string(forKey: "applicationLanguage") ?? Self.system.rawValue
         guard selectedLanguage == Self.system.rawValue else { return selectedLanguage }
-        return Bundle.preferredLocalizations(
-            from: Bundle.main.localizations,
-            forPreferences: Locale.preferredLanguages
-        ).first ?? "en"
+        return systemLocalization
+    }
+
+    private static var systemLocalization: String {
+        Bundle.main.preferredLocalizations.first
+            ?? Bundle.preferredLocalizations(
+                from: Bundle.main.localizations,
+                forPreferences: Locale.preferredLanguages
+            ).first
+            ?? Bundle.main.developmentLocalization
+            ?? "en"
     }
 
     private static let simplifiedChineseStrings: [String: String] = {
@@ -48,6 +74,25 @@ enum ApplicationLanguage: String, CaseIterable, Identifiable {
 
     private static let englishStrings: [String: String] = {
         loadStrings(for: Self.english.rawValue)
+    }()
+
+    private static let stringsByLocalization: [String: [String: String]] = {
+        Dictionary(uniqueKeysWithValues: supportedLanguages.map { ($0.rawValue, loadStrings(for: $0.rawValue)) })
+    }()
+
+    private static let supportedLanguages: [ApplicationLanguage] = [
+        .english, .italian, .spanish, .french, .german, .portuguese, .japanese,
+        .korean, .simplifiedChinese, .traditionalChinese
+    ]
+
+    private static let formattedStringsByLocalization: [String: [(template: String, translation: String)]] = {
+        Dictionary(uniqueKeysWithValues: stringsByLocalization.map { localization, strings in
+            let formatted = strings
+                .filter { !formatMatches(in: $0.key).isEmpty }
+                .map { (template: $0.key, translation: $0.value) }
+                .sorted { $0.template.count > $1.template.count }
+            return (localization, formatted)
+        })
     }()
 
     private static func loadStrings(for localization: String) -> [String: String] {

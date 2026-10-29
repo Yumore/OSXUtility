@@ -2,6 +2,7 @@ import SwiftUI
 
 struct OSXClearView: View {
     @EnvironmentObject private var clearManager: OSXClearManager
+    @EnvironmentObject private var finderUninstallCoordinator: FinderUninstallCoordinator
     @State private var selectedSection: Section = .cleaner
 
     private enum Section: String, CaseIterable, Identifiable {
@@ -38,6 +39,14 @@ struct OSXClearView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Color.surfacePrimary)
-        .navigationTitle("OSXClear")
+        .navigationTitle(Text(ApplicationLanguage.localizedString("OSXClear")))
+        .task {
+            if finderUninstallCoordinator.request != nil {
+                selectedSection = .applications
+            }
+        }
+        .onChange(of: finderUninstallCoordinator.request?.id) { _, requestID in
+            if requestID != nil { selectedSection = .applications }
+        }
     }
 }

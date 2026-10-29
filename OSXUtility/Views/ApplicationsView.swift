@@ -69,7 +69,7 @@ struct ApplicationsView: View {
     var body: some View {
         applicationBrowser
             .background(Color.surfacePrimary)
-            .navigationTitle("Applications")
+            .navigationTitle(Text(ApplicationLanguage.localizedString("Applications")))
             .task {
                 await loadHomebrewCatalog()
                 await refreshCaskMatches()

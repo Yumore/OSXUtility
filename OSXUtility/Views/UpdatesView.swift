@@ -171,7 +171,7 @@ struct UpdatesView: View {
                 .frame(minWidth: 300, maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .navigationTitle("Port Updates")
+        .navigationTitle(Text(ApplicationLanguage.localizedString("Port Updates")))
     }
     
     private func toggleSelection(_ port: Port) {
