@@ -529,3 +529,17 @@
 
 /* Leftover Scanner Homebrew confirmation */
 "Homebrew uses its own uninstall records. Review remaining application data after the scan." = "Homebrew usa sus propios registros de desinstalación. Después del análisis, revisa los datos restantes de las aplicaciones.";
+"Refresh Installed Ports" = "Actualizar puertos instalados";
+"Start aria2" = "Iniciar aria2";
+"Unsupported archive format." = "Formato de archivo no compatible.";
+"This archive format is not supported." = "Este formato de archivo no es compatible.";
+"Upgrade" = "Actualizar";
+"Check for Updates" = "Buscar actualizaciones";
+"No Updates Available" = "No hay actualizaciones disponibles";
+"No installed applications have updates available." = "Ninguna app instalada tiene actualizaciones disponibles.";
+"Select for Batch Uninstall" = "Seleccionar para desinstalación por lotes";
+"Remove from Batch Uninstall" = "Quitar de la desinstalación por lotes";
+"Upgrade all software with available updates" = "Actualizar todo el software con actualizaciones disponibles";
+"Some software updates failed. See the console for details." = "Algunas actualizaciones de software fallaron. Consulta la consola para ver los detalles.";
+"Update" = "Actualización";
+"Update All" = "Actualizar todo";

@@ -8,7 +8,7 @@ struct OSXMotrixView: View {
     @State private var sourceInput = ""
 
     private var isBusy: Bool {
-        manager.isStarting || portsManager.state.isLoading
+        manager.isStarting || manager.isRefreshing || portsManager.state.isLoading
     }
 
     var body: some View {
@@ -55,16 +55,18 @@ struct OSXMotrixView: View {
                     .foregroundStyle(Color.textSecondary)
             }
             Spacer()
-            if isBusy || manager.isRefreshing {
+            if isBusy {
                 ProgressView().controlSize(.small)
             }
-            Button {
-                Task { await manager.start(using: portsManager) }
-            } label: {
-                Label("Reconnect", systemImage: "arrow.clockwise")
+            if !manager.isEngineRunning {
+                Button {
+                    Task { await manager.start(using: portsManager) }
+                } label: {
+                    Label("Start aria2", systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(.themeSecondary)
+                .disabled(isBusy)
             }
-            .buttonStyle(.themeSecondary)
-            .disabled(isBusy || manager.isEngineRunning)
         }
     }
 

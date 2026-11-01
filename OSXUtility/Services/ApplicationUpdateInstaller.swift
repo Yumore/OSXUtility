@@ -6,6 +6,31 @@ final class ApplicationUpdateInstaller: @unchecked Sendable {
     static let maximumArchiveSize: Int64 = 1_500_000_000
     private static let backupSuffix = ".osxutility-backup"
 
+    func canInstall(application: InstalledApplication, update: ApplicationUpdateResult) -> Bool {
+        guard update.source == .sparkle,
+              let downloadURL = update.downloadURL,
+              downloadURL.scheme?.lowercased() == "https",
+              downloadURL.host != nil,
+              ["zip", "dmg"].contains(downloadURL.pathExtension.lowercased()),
+              let signature = update.archiveSignature?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let signatureData = Data(base64Encoded: signature),
+              signatureData.count == 64,
+              let installedBundle = Bundle(url: URL(fileURLWithPath: application.path, isDirectory: true)),
+              let bundleIdentifier = application.bundleIdentifier,
+              installedBundle.bundleIdentifier == bundleIdentifier,
+              let publicKey = installedBundle.object(forInfoDictionaryKey: "SUPublicEDKey") as? String,
+              let publicKeyData = Data(base64Encoded: publicKey.trimmingCharacters(in: .whitespacesAndNewlines)),
+              publicKeyData.count == 32,
+              (try? Curve25519.Signing.PublicKey(rawRepresentation: publicKeyData)) != nil else {
+            return false
+        }
+        if let archiveLength = update.archiveLength,
+           archiveLength <= 0 || archiveLength > Self.maximumArchiveSize {
+            return false
+        }
+        return true
+    }
+
     func recoverInterruptedInstalls(in roots: [URL]) async -> [String] {
         await Task.detached(priority: .utility) {
             var messages: [String] = []

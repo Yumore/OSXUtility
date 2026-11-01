@@ -3,6 +3,39 @@ import FinderSync
 import SwiftUI
 
 struct ApplicationsView: View {
+    private enum FilterOption: String, CaseIterable, Identifiable {
+        case all
+        case macPorts
+        case homeBrew
+        case appStore
+        case repoStore
+        case updates
+
+        var id: Self { self }
+
+        var source: ApplicationsSourceSearchService.Source? {
+            switch self {
+            case .all: .all
+            case .macPorts: .macPorts
+            case .homeBrew: .homeBrew
+            case .appStore: .appStore
+            case .repoStore: .repoStore
+            case .updates: nil
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .all: "All"
+            case .macPorts: "MacPorts"
+            case .homeBrew: "HomeBrew"
+            case .appStore: "App Store"
+            case .repoStore: "Repo Store"
+            case .updates: "Update"
+            }
+        }
+    }
+
     private enum SheetRoute: String, Identifiable {
         case uninstallReview
         case homebrew
@@ -14,8 +47,8 @@ struct ApplicationsView: View {
     @EnvironmentObject private var portsManager: PortsManager
     @EnvironmentObject private var finderUninstallCoordinator: FinderUninstallCoordinator
     @StateObject private var collectionStore = ApplicationCollectionStore()
-    @State private var searchText = ""
-    @State private var selectedSource: ApplicationsSourceSearchService.Source = .all
+    @SceneStorage("applications.searchText") private var searchText = ""
+    @SceneStorage("applications.selectedSource") private var selectedSourceRaw = ApplicationsSourceSearchService.Source.all.rawValue
     @State private var selectedResultID: String?
     @State private var remoteResults: [ApplicationsSourceSearchService.Result] = []
     @State private var caskCatalog: [HomebrewCaskRelease] = []
@@ -33,7 +66,7 @@ struct ApplicationsView: View {
     @State private var queuedUninstallReviewPaths = Set<String>()
     @State private var preparingUninstallPaths = Set<String>()
     @State private var selectedApplicationPaths = Set<String>()
-    @State private var selectedCollectionID = "all"
+    @SceneStorage("applications.selectedCollectionID") private var selectedCollectionID = "all"
     @State private var pendingCollectionApplicationKeys = Set<String>()
     @State private var newCollectionName = ""
     @State private var isShowingCollectionPrompt = false
@@ -44,14 +77,29 @@ struct ApplicationsView: View {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private var sourceFilters: [ApplicationsSourceSearchService.Source] {
-        [.all, .macPorts, .homeBrew, .appStore, .repoStore]
+    private var selectedFilter: FilterOption {
+        FilterOption(rawValue: selectedSourceRaw) ?? .all
+    }
+
+    private var selectedSource: ApplicationsSourceSearchService.Source {
+        selectedFilter.source ?? .all
+    }
+
+    private var selectedFilterBinding: Binding<FilterOption> {
+        Binding(
+            get: { selectedFilter },
+            set: { selectedSourceRaw = $0.rawValue }
+        )
+    }
+
+    private var sourceFilters: [FilterOption] {
+        FilterOption.allCases
     }
 
     private var localResults: [ApplicationsSourceSearchService.Result] {
         portsManager.installedApplications.compactMap { application in
             let source = source(for: application)
-            guard selectedSource == .all || selectedSource == source else { return nil }
+            guard selectedFilter == .all || selectedFilter == .updates || selectedFilter.source == source else { return nil }
             let cask = matchedCasksByApplicationPath[application.path]
             let isManagedByHomebrew = cask.map { portsManager.isHomebrewCaskInstalled($0.token) } ?? false
             return ApplicationsSourceSearchService.Result(
@@ -70,7 +118,18 @@ struct ApplicationsView: View {
     }
 
     private var visibleResults: [ApplicationsSourceSearchService.Result] {
-        let results = query.isEmpty ? localResults : remoteResults
+        let results: [ApplicationsSourceSearchService.Result]
+        if selectedFilter == .updates {
+            results = localResults.filter { result in
+                guard availableUpdate(for: result) != nil else { return false }
+                guard !query.isEmpty else { return true }
+                return [result.name, result.subtitle, result.bundleIdentifier, result.packageIdentifier]
+                    .compactMap { $0 }
+                    .contains { $0.localizedStandardContains(query) }
+            }
+        } else {
+            results = query.isEmpty ? localResults : remoteResults
+        }
         guard let collection = selectedCollection else { return results }
         return results.filter { result in
             guard let key = collectionKey(for: result) else { return false }
@@ -95,7 +154,15 @@ struct ApplicationsView: View {
     }
 
     private var searchTaskID: String {
-        "\(selectedSource.rawValue)|\(query)"
+        "\(selectedFilter.rawValue)|\(query)"
+    }
+
+    private var isApplicationOperationBusy: Bool {
+        isRefreshingList
+            || portsManager.isCheckingApplicationUpdates
+            || portsManager.isUpgradingApplications
+            || portsManager.state.isLoading
+            || portsManager.isRefreshingApplications
     }
 
     private var applicationUpdatesNeedRefresh: Bool {
@@ -121,6 +188,11 @@ struct ApplicationsView: View {
             }
             .onChange(of: portsManager.installedApplications) { _, _ in
                 updateRemoteInstalledMatches()
+            }
+            .onChange(of: selectedSourceRaw) { _, rawValue in
+                guard FilterOption(rawValue: rawValue) == .updates,
+                      applicationUpdatesNeedRefresh else { return }
+                Task { await checkSoftwareUpdatesWhenReady() }
             }
             .onChange(of: portsManager.installedHomebrewCaskTokens) { _, tokens in
                 remoteResults = remoteResults.map { result in
@@ -195,9 +267,9 @@ struct ApplicationsView: View {
                     .frame(maxWidth: .infinity)
                     .layoutPriority(1)
 
-                Picker("Filter", selection: $selectedSource) {
-                    ForEach(sourceFilters) { source in
-                        Text(ApplicationLanguage.localizedString(source.title)).tag(source)
+                Picker("Filter", selection: selectedFilterBinding) {
+                    ForEach(sourceFilters) { filter in
+                        Text(ApplicationLanguage.localizedString(filter.title)).tag(filter)
                     }
                 }
                 .pickerStyle(.menu)
@@ -217,6 +289,12 @@ struct ApplicationsView: View {
                 }
 
                 Menu {
+                    Button {
+                        Task { await refreshApplicationsList() }
+                    } label: {
+                        Label("Check for Updates", systemImage: "arrow.clockwise")
+                    }
+                    Divider()
                     Button {
                         presentedSheet = .homebrew
                     } label: {
@@ -247,29 +325,63 @@ struct ApplicationsView: View {
                 .buttonStyle(.themeSecondary)
                 .help("More software management options")
 
-                Button {
-                    Task { await refreshApplicationsList() }
-                } label: {
-                    if isRefreshingList
-                        || portsManager.isCheckingApplicationUpdates
-                        || portsManager.isAutomaticallyUpdatingApplications
-                        || portsManager.state.isLoading {
-                        ProgressView()
-                            .controlSize(.small)
-                            .frame(width: 18, height: 18)
-                    } else {
-                        Image(systemName: "arrow.clockwise")
+                if selectedFilter == .updates {
+                    Button {
+                        let selectedApplications = visibleResults.compactMap(\.installedApplication)
+                        Task { await portsManager.upgradeAvailableApplications(selectedApplications) }
+                    } label: {
+                        HStack(spacing: 7) {
+                            if isApplicationOperationBusy {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .frame(width: 16, height: 16)
+                            } else {
+                                Image(systemName: "arrow.up.circle")
+                                    .frame(width: 16, height: 16)
+                            }
+                            Text("Update All")
+                        }
+                        .frame(height: 20)
                     }
+                    .buttonStyle(.themeAccent)
+                    .frame(height: 36)
+                    .help("Upgrade all software with available updates")
+                    .disabled(isApplicationOperationBusy || visibleResults.isEmpty)
+                } else {
+                    Button {
+                        Task { await refreshApplicationsList() }
+                    } label: {
+                        HStack(spacing: 7) {
+                            if isApplicationOperationBusy {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .frame(width: 16, height: 16)
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                                    .frame(width: 16, height: 16)
+                            }
+                            Text("Refresh")
+                        }
+                        .frame(height: 20)
+                    }
+                    .buttonStyle(.themeSecondary)
+                    .frame(height: 36)
+                    .help("Refresh applications and check for updates")
+                    .disabled(isApplicationOperationBusy)
                 }
-                .buttonStyle(.themeSecondary)
-                .help("Refresh applications and check for updates")
-                .disabled(isRefreshingList || portsManager.isCheckingApplicationUpdates || portsManager.isAutomaticallyUpdatingApplications || portsManager.state.isLoading || portsManager.isRefreshingApplications)
             }
             .panelHeaderStyle()
 
             collectionTabs
 
-            if (portsManager.isInitializing || portsManager.isRefreshingApplications)
+            if selectedFilter == .updates
+                && (portsManager.isCheckingApplicationUpdates
+                    || portsManager.isInitializing
+                    || portsManager.isRefreshingApplications) {
+                ProgressView("Checking software updates...")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.surfacePrimary)
+            } else if (portsManager.isInitializing || portsManager.isRefreshingApplications)
                 && portsManager.installedApplications.isEmpty
                 && query.isEmpty {
                 ProgressView("Scanning applications...")
@@ -358,15 +470,6 @@ struct ApplicationsView: View {
 
     private func applicationRow(_ result: ApplicationsSourceSearchService.Result) -> some View {
         HStack(spacing: 12) {
-            if let application = result.installedApplication,
-               supportsReviewedUninstall(result) {
-                Toggle(isOn: uninstallSelection(for: application)) { EmptyView() }
-                    .labelsHidden()
-                    .toggleStyle(.checkbox)
-                    .accessibilityLabel("Select \(application.name) for uninstall")
-                    .disabled(isPreparingUninstallReview)
-            }
-
             appIcon(for: result)
                 .resizable()
                 .frame(width: 38, height: 38)
@@ -411,20 +514,30 @@ struct ApplicationsView: View {
 
             Spacer(minLength: 8)
 
-            if result.installedApplication != nil {
-                collectionMenu(for: result)
-            }
             actionButtons(for: result)
         }
         .padding(.vertical, 8)
         .padding(.horizontal, 6)
         .contentShape(Rectangle())
-    }
+        .contextMenu {
+            if let application = result.installedApplication,
+               supportsReviewedUninstall(result) {
+                let isSelected = selectedApplicationPaths.contains(application.path)
+                Button {
+                    if isSelected { selectedApplicationPaths.remove(application.path) }
+                    else { selectedApplicationPaths.insert(application.path) }
+                } label: {
+                    Label(
+                        isSelected ? "Remove from Batch Uninstall" : "Select for Batch Uninstall",
+                        systemImage: isSelected ? "minus.circle" : "checkmark.circle"
+                    )
+                }
+                .disabled(isPreparingUninstallReview)
+                Divider()
+            }
 
-    @ViewBuilder
-    private func collectionMenu(for result: ApplicationsSourceSearchService.Result) -> some View {
-        if let key = collectionKey(for: result) {
-            Menu {
+            if result.installedApplication != nil,
+               let key = collectionKey(for: result) {
                 ForEach(collectionStore.collections) { collection in
                     if collection.applicationKeys.contains(key) {
                         Button("Remove from \(collection.name)") {
@@ -444,12 +557,7 @@ struct ApplicationsView: View {
                     newCollectionName = ""
                     isShowingCollectionPrompt = true
                 }
-            } label: {
-                Image(systemName: "folder")
-                    .frame(width: 28, height: 28)
             }
-            .menuStyle(.borderlessButton)
-            .accessibilityLabel("Manage collections for \(result.name)")
         }
     }
 
@@ -467,16 +575,6 @@ struct ApplicationsView: View {
         result.installedApplication?.bundleIdentifier
             ?? result.bundleIdentifier
             ?? result.installedApplication?.path
-    }
-
-    private func uninstallSelection(for application: InstalledApplication) -> Binding<Bool> {
-        Binding(
-            get: { selectedApplicationPaths.contains(application.path) },
-            set: { isSelected in
-                if isSelected { selectedApplicationPaths.insert(application.path) }
-                else { selectedApplicationPaths.remove(application.path) }
-            }
-        )
     }
 
     @ViewBuilder
@@ -683,13 +781,15 @@ struct ApplicationsView: View {
     @ViewBuilder
     private func actionButtons(for result: ApplicationsSourceSearchService.Result, fullWidth: Bool = false) -> some View {
         let isActionDisabled = portsManager.state.isLoading
-            || portsManager.isAutomaticallyUpdatingApplications
+            || portsManager.isUpgradingApplications
             || portsManager.isRefreshingApplications
             || portsManager.isCheckingApplicationUpdates
             || !portsManager.repositoryApplicationsInstalling.isEmpty
             || isPreparingUninstallReview
         let isRepositoryInstallInProgress = portsManager.repositoryApplicationsInstalling.contains(result.id)
         let installProgress = portsManager.repositoryApplicationInstallProgress[result.id] ?? 0
+        let updateForApplication = availableUpdate(for: result)
+        let shouldOpenSparkleUpdatePage = shouldOpenUpdatePage(for: result, update: updateForApplication)
         let isPreparingThisUninstall = result.installedApplication.map {
             preparingUninstallPaths.contains($0.path)
         } ?? false
@@ -712,11 +812,15 @@ struct ApplicationsView: View {
                 .buttonStyle(.themeSecondary)
                 .disabled(isActionDisabled)
 
-                if availableUpdate(for: result) != nil {
+                if updateForApplication != nil {
                     Button {
                         performUpdate(for: result)
                     } label: {
-                        actionButtonLabel(title: "Upgrade", symbol: "arrow.up.circle", fullWidth: fullWidth)
+                        actionButtonLabel(
+                            title: shouldOpenSparkleUpdatePage ? "Open" : "Upgrade",
+                            symbol: shouldOpenSparkleUpdatePage ? "arrow.up.right.square" : "arrow.up.circle",
+                            fullWidth: fullWidth
+                        )
                     }
                     .buttonStyle(.themeAccent)
                     .disabled(isActionDisabled)
@@ -782,10 +886,14 @@ struct ApplicationsView: View {
     }
 
     private var emptyTitle: String {
-        query.isEmpty ? "No Installed Applications" : "No Search Results"
+        if selectedFilter == .updates { return "No Updates Available" }
+        return query.isEmpty ? "No Installed Applications" : "No Search Results"
     }
 
     private var emptyDescription: String {
+        if selectedFilter == .updates {
+            return "No installed applications have updates available."
+        }
         if query.isEmpty {
             return "No installed applications match this source filter."
         }
@@ -846,6 +954,12 @@ struct ApplicationsView: View {
     }
 
     private func searchSources() async {
+        if selectedFilter == .updates {
+            remoteResults = []
+            searchMessage = ""
+            selectedResultID = nil
+            return
+        }
         guard !query.isEmpty else {
             remoteResults = []
             searchMessage = ""
@@ -1093,6 +1207,18 @@ struct ApplicationsView: View {
             return nil
         }
         return .macPorts(port)
+    }
+
+    private func shouldOpenUpdatePage(
+        for result: ApplicationsSourceSearchService.Result,
+        update: ApplicationUpdateResult?
+    ) -> Bool {
+        guard let application = result.installedApplication,
+              let update,
+              update.source == .sparkle else {
+            return false
+        }
+        return !portsManager.canInstallSparkleUpdate(application, update: update)
     }
 
     private func performUpdate(for result: ApplicationsSourceSearchService.Result) {

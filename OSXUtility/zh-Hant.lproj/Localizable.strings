@@ -556,3 +556,16 @@
 "The archive expands beyond the 100 GB safety limit." = "壓縮檔展開後超過 100 GB 安全限制。";
 "The extraction folder was not created." = "未能建立解壓縮資料夾。";
 "7-Zip is needed for this format. Install 7zz with MacPorts or Homebrew, then try again." = "此格式需要 7-Zip。請透過 MacPorts 或 Homebrew 安裝 7zz 後重試。";
+"Refresh Installed Ports" = "重新整理已安裝連接埠";
+"Start aria2" = "啟動 aria2";
+"Unsupported archive format." = "不支援的壓縮檔格式。";
+"Upgrade" = "升級";
+"Check for Updates" = "檢查更新";
+"No Updates Available" = "沒有可用更新";
+"No installed applications have updates available." = "沒有已安裝的應用程式需要更新。";
+"Select for Batch Uninstall" = "選取以批次解除安裝";
+"Remove from Batch Uninstall" = "從批次解除安裝中移除";
+"Upgrade all software with available updates" = "升級所有可更新的軟體";
+"Some software updates failed. See the console for details." = "部分軟體更新失敗，請查看主控台了解詳情。";
+"Update" = "更新";
+"Update All" = "全部更新";

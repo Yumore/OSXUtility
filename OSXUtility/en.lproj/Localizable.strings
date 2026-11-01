@@ -627,3 +627,16 @@
 "The archive expands beyond the 100 GB safety limit." = "The archive expands beyond the 100 GB safety limit.";
 "The extraction folder was not created." = "The extraction folder was not created.";
 "7-Zip is needed for this format. Install 7zz with MacPorts or Homebrew, then try again." = "7-Zip is needed for this format. Install 7zz with MacPorts or Homebrew, then try again.";
+"Refresh Installed Ports" = "Refresh Installed Ports";
+"Start aria2" = "Start aria2";
+"Unsupported archive format." = "Unsupported archive format.";
+"Upgrade" = "Upgrade";
+"Check for Updates" = "Check for Updates";
+"No Updates Available" = "No Updates Available";
+"No installed applications have updates available." = "No installed applications have updates available.";
+"Select for Batch Uninstall" = "Select for Batch Uninstall";
+"Remove from Batch Uninstall" = "Remove from Batch Uninstall";
+"Upgrade all software with available updates" = "Upgrade all software with available updates";
+"Some software updates failed. See the console for details." = "Some software updates failed. See the console for details.";
+"Update" = "Update";
+"Update All" = "Update All";

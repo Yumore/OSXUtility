@@ -131,7 +131,7 @@ struct MacPortsUtilityApp: App {
                 }
                 Divider()
                 Button(ApplicationLanguage.localizedString("GitHub Repository")) {
-                    if let url = URL(string: "https://github.com/Zittersplitter/MacPortsUtility") {
+                    if let url = URL(string: "https://github.com/Yumore/OSXUtility") {
                         openExternalURL(url, operation: "Open project GitHub repository")
                     }
                 }
@@ -139,7 +139,7 @@ struct MacPortsUtilityApp: App {
             
             CommandGroup(after: .sidebar) {
                 Divider()
-                Button(ApplicationLanguage.localizedString("Refresh")) {
+                Button(ApplicationLanguage.localizedString("Refresh Installed Ports")) {
                     Task {
                         await portsManager.refreshInstalledPorts()
                     }

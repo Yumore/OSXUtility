@@ -858,7 +858,6 @@
 "Source language — translation ready" = "源语言 — 翻译就绪";
 "Source switch did not finish. Check the console log." = "源切换未完成，请查看控制台日志。";
 "Source switched and the MacPorts port list was synchronized." = "源已切换，MacPorts 端口列表已同步。";
-"Sparkle 更新没有可验证签名的 HTTPS 安装包，无法直接安装。" = "Sparkle 更新未提供可验证签名的 HTTPS 安装包，无法直接安装。";
 "Spotlight Metadata" = "Spotlight 元数据";
 "Stable" = "稳定版";
 "Start OSXUtility at Login" = "登录时启动 OSXUtility";
@@ -1258,3 +1257,14 @@
 "The archive expands beyond the 100 GB safety limit." = "压缩包展开后超过 100 GB 安全限制。";
 "The extraction folder was not created." = "未能创建解压目录。";
 "7-Zip is needed for this format. Install 7zz with MacPorts or Homebrew, then try again." = "此格式需要 7-Zip。请通过 MacPorts 或 Homebrew 安装 7zz 后重试。";
+"Refresh Installed Ports" = "刷新已安装端口";
+"Start aria2" = "启动 aria2";
+"Unsupported archive format." = "不支持的压缩包格式。";
+"Upgrade" = "升级";
+"Check for Updates" = "检查更新";
+"No Updates Available" = "没有可用更新";
+"No installed applications have updates available." = "没有已安装的应用需要更新。";
+"Select for Batch Uninstall" = "选择以批量卸载";
+"Remove from Batch Uninstall" = "从批量卸载中移除";
+"Upgrade all software with available updates" = "升级所有有可用更新的软件";
+"Some software updates failed. See the console for details." = "部分软件更新失败，请查看控制台了解详情。";

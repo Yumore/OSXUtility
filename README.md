@@ -35,13 +35,14 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 - **Visual Badges** sidebar and list badges show the number of available updates
 
 ### Application Updates
-- **Update Sources** manually check MacPorts, Sparkle appcasts, the Homebrew Cask catalog, and App Store receipts for newer application versions
+- **Update-only filter** choose **Filter > Update** in Applications to show installed apps with detected updates. Scans report available versions without installing software in the background; the fixed-height **Update All** toolbar action updates the currently visible matching apps when clicked. Other filters show **Refresh** to rescan applications and update availability.
+- **Update Sources** check MacPorts, Sparkle appcasts, the Homebrew Cask catalog, and App Store receipts for newer application versions when Applications opens or the user requests a check
 - **Mixed-source update checks** compare every available provider for each application and display each source version in the app details
 - **Provider Actions** install, update, or uninstall Homebrew Casks and App Store apps through their command-line tools; update MacPorts ports
 - **Repo Store installs** download the latest macOS release asset, unpack ZIP and common TAR variants, then process a single `.app`, DMG, PKG, or MPKG payload. DMGs are mounted read-only and apps are copied to `/Applications`; PKG/MPKG files run through macOS Installer. The staged source is removed after successful installation; 7z, RAR, and arbitrary self-extracting installers are not supported.
 - **App Store management** uses the [mas CLI](https://github.com/mas-cli/mas) to get free apps, install previously purchased apps, update apps, and uninstall apps; app metadata remains sourced from Apple's iTunes Search API
 - **Store Region** choose an App Store country in Preferences
-- **Vendor Sparkle updates** open the vendor's HTTPS update page for manual download and installation; OSXUtility does not replace arbitrary third-party application bundles
+- **Vendor Sparkle updates** use the verified installer for supported signed ZIP/DMG archives; if the archive format or EdDSA metadata is unsupported, **Open** visits the vendor's HTTPS update page for manual installation. OSXUtility does not replace arbitrary third-party application bundles.
 - **OSXUtility self-updates** use Sparkle with Stable, Beta, and Nightly channels. Update checks stay disabled until a release build includes the project's EdDSA public key and a signed appcast is published; see [ThirdPartyNotices.md](ThirdPartyNotices.md) for the release configuration boundary.
 
 ### Download Management
@@ -79,8 +80,8 @@ The per-core CPU sampler is adapted from [XStats](https://github.com/ysicing/XSt
 - **Security scanner** combines the existing local ClamAV and system checks with known malware-family path markers, scheduled scans, and review-first quarantine to Trash
 - **Cache cleaner** scans 30+ curated locations plus dynamic user caches, logs, Homebrew downloads, and Xcode Simulator caches before moving selected items to Trash
 - **Disk tools** find large files and SHA-256 verified duplicates in folders selected by the user
-- **Application removal** starts from installed software rows in Applications, supports batch selection for local apps, reviews matching user Library leftovers, and moves only the app and leftovers selected by the user to Trash
-- **App collections** filter the Applications list and keep their Bundle ID membership locally; row menus add and remove apps without changing their installed state
+- **Application removal** starts from installed software rows in Applications; row context menus select local apps for batch removal, review matching user Library leftovers, and move only the app and leftovers selected by the user to Trash
+- **App collections** filter the Applications list and keep their Bundle ID membership locally; row context menus add and remove apps without changing their installed state
 - **Homebrew package manager** is available from the Applications tools menu and Leftover Scanner, which lists installed Casks and Formulae and uninstalls them through Homebrew
 - **Finder right-click uninstall** sends selected apps to the same Applications review and confirmation flow. Enable the Finder Sync extension from the Applications tools menu or in System Settings > General > Login Items & Extensions > Finder; the menu is limited to apps directly inside `/Applications` and `~/Applications`.
 - **Recently Uninstalled** is available from the Applications tools menu. It records app bundles and selected leftovers moved to Trash, and can restore items while they remain there and their original paths are free
@@ -141,13 +142,14 @@ Build an unsigned universal macOS Release app and package it as a ZIP:
 xcodebuild -quiet -project OSXUtility.xcodeproj -scheme OSXUtility -configuration Release -destination 'generic/platform=macOS' -derivedDataPath build/DerivedData -jobs 6 CODE_SIGNING_ALLOWED=NO build
 mkdir -p build/Release
 ditto -c -k --sequesterRsrc --keepParent build/DerivedData/Build/Products/Release/OSXUtility.app build/Release/OSXUtility.zip
+unzip -t build/Release/OSXUtility.zip
 ```
 
 The app is built at `build/DerivedData/Build/Products/Release/OSXUtility.app`, and the ZIP package is `build/Release/OSXUtility.zip`. This local package is not code-signed or notarized. Sparkle self-updates also remain disabled until a release is signed with the publisher's key and a signed appcast is published.
 
 Finder integration is delivered as a Finder Sync extension. After installing a signed build, enable **OSXUtility Finder Integration** in **System Settings > General > Login Items & Extensions > Finder**. Self-updates require the publisher's Sparkle EdDSA key in `OSXUTILITY_SPARKLE_PUBLIC_ED_KEY` and a signed appcast at the configured HTTPS feed; the repository does not contain a private signing key.
 
-Applications remain searchable across the installed app list, and update checks query all detected sources together. Homebrew Cask search uses a local SQLite FTS5 index with ranked prefix matching and can fall back to the cached catalog offline. Cask installs use an existing Homebrew when available; otherwise, the app downloads the official Homebrew source tarball into Application Support after the user chooses Install. Homebrew output and download percentages stream to the console. MacPorts remains a separate install dependency.
+Applications remain searchable across the installed app list, and update checks query all detected sources together. Sparkle updates install directly only when the feed archive and embedded EdDSA key pass the app's preflight checks; unsupported formats or signature metadata offer an HTTPS vendor page for manual installation. Homebrew Cask search uses a local SQLite FTS5 index with ranked prefix matching and can fall back to the cached catalog offline. Cask installs use an existing Homebrew when available; otherwise, the app downloads the official Homebrew source tarball into Application Support after the user chooses Install. Homebrew output and download percentages stream to the console. MacPorts remains a separate install dependency.
 
 ## Architecture
 

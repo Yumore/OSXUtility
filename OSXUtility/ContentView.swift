@@ -6,18 +6,29 @@ struct ContentView: View {
     @EnvironmentObject private var osxUnzipManager: OSXUnzipManager
     @EnvironmentObject private var beagleXAutomationManager: BeagleXAutomationManager
     @EnvironmentObject private var beagleXSecurityScheduler: BeagleXSecurityScheduler
-    @State private var selectedNavItem: NavigationItem = .applications
-    @State private var showingConsole = true
+    @SceneStorage("navigation.selectedItem") private var selectedNavItemRaw = NavigationItem.applications.rawValue
+    @SceneStorage("console.isVisible") private var showingConsole = true
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @AppStorage("applicationLanguage") private var applicationLanguage = ApplicationLanguage.system.rawValue
 
     private var applicationLocale: Locale {
         ApplicationLanguage.locale(for: applicationLanguage)
     }
+
+    private var selectedNavItem: NavigationItem {
+        NavigationItem(rawValue: selectedNavItemRaw) ?? .applications
+    }
+
+    private var selectedNavItemBinding: Binding<NavigationItem> {
+        Binding(
+            get: { selectedNavItem },
+            set: { selectedNavItemRaw = $0.rawValue }
+        )
+    }
     
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            SidebarView(selectedItem: $selectedNavItem)
+            SidebarView(selectedItem: selectedNavItemBinding)
         } detail: {
             VStack(spacing: 0) {
                 // Main content
@@ -63,10 +74,10 @@ struct ContentView: View {
         .navigationSplitViewStyle(.balanced)
         .tint(Color.brandPrimary)
         .onChange(of: finderUninstallCoordinator.request?.id) { _, requestID in
-            if requestID != nil { selectedNavItem = .applications }
+            if requestID != nil { selectedNavItemRaw = NavigationItem.applications.rawValue }
         }
         .onChange(of: osxUnzipManager.selectedArchive) { _, archive in
-            if archive != nil { selectedNavItem = .osxUnzip }
+            if archive != nil { selectedNavItemRaw = NavigationItem.osxUnzip.rawValue }
         }
         .alert(
             portsManager.lastError == PortsManager.missingMacPortsInstallMessage

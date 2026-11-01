@@ -529,3 +529,17 @@
 
 /* Leftover Scanner Homebrew confirmation */
 "Homebrew uses its own uninstall records. Review remaining application data after the scan." = "Homebrew 独自のアンインストール情報を使用します。スキャン後に残ったアプリデータを確認してください。";
+"Refresh Installed Ports" = "インストール済み Port を更新";
+"Start aria2" = "aria2 を起動";
+"Unsupported archive format." = "サポートされていないアーカイブ形式です。";
+"This archive format is not supported." = "このアーカイブ形式はサポートされていません。";
+"Upgrade" = "アップグレード";
+"Check for Updates" = "アップデートを確認";
+"No Updates Available" = "利用可能なアップデートはありません";
+"No installed applications have updates available." = "アップデート可能なインストール済みアプリはありません。";
+"Select for Batch Uninstall" = "一括アンインストールに選択";
+"Remove from Batch Uninstall" = "一括アンインストール対象から削除";
+"Upgrade all software with available updates" = "アップデート可能なすべてのソフトウェアを更新";
+"Some software updates failed. See the console for details." = "一部のソフトウェア更新に失敗しました。詳細はコンソールを確認してください。";
+"Update" = "アップデート";
+"Update All" = "すべてをアップデート";

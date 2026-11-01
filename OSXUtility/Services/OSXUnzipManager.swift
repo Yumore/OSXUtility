@@ -8,6 +8,8 @@ final class OSXUnzipManager: ObservableObject {
     @Published private(set) var extractionDestination: URL?
     @Published private(set) var isExtracting = false
     @Published private(set) var isRegisteringDefaultHandler = false
+    @Published private(set) var isShowingError = false
+    @Published private(set) var isExtractionComplete = false
     @Published private(set) var progress: Double?
     @Published private(set) var statusMessage = ApplicationLanguage.localizedString("Choose an archive to get started.")
     @Published private(set) var resultMessage: String?
@@ -35,14 +37,21 @@ final class OSXUnzipManager: ObservableObject {
         extractionDestination ?? suggestedDestination
     }
 
+    var isSelectedArchiveSupported: Bool {
+        selectedArchive.map(OSXUnzipArchiveType.supports) ?? false
+    }
+
     func openArchive(_ url: URL) {
         guard url.isFileURL else { return }
         selectedArchive = url.standardizedFileURL
         destinationParent = url.deletingLastPathComponent()
         extractionDestination = nil
         resultMessage = nil
+        isShowingError = false
+        isExtractionComplete = false
         progress = nil
         statusMessage = ApplicationLanguage.localizedString("Ready to extract.")
+        showUnsupportedArchiveMessageIfNeeded()
     }
 
     func chooseDestinationParent(_ url: URL) {
@@ -50,15 +59,22 @@ final class OSXUnzipManager: ObservableObject {
         destinationParent = url.standardizedFileURL
         extractionDestination = nil
         resultMessage = nil
+        isShowingError = false
+        isExtractionComplete = false
         statusMessage = ApplicationLanguage.localizedString("Ready to extract.")
+        showUnsupportedArchiveMessageIfNeeded()
     }
 
-    func extractSelectedArchive() {
+    func extractSelectedArchive(using portsManager: PortsManager) {
         guard !isExtracting,
+              !isRegisteringDefaultHandler,
+              isSelectedArchiveSupported,
               let selectedArchive,
               let destination = suggestedDestination else { return }
 
         isExtracting = true
+        isShowingError = false
+        isExtractionComplete = false
         extractionDestination = destination
         resultMessage = nil
         progress = nil
@@ -66,12 +82,17 @@ final class OSXUnzipManager: ObservableObject {
 
         Task {
             do {
-                let output = try await archiveService.extract(archive: selectedArchive, to: destination) { [weak self] fraction, message in
-                    Task { @MainActor in
-                        self?.progress = fraction
-                        self?.statusMessage = message
+                let output = try await portsManager.withOperationLog(
+                    "Extract archive \(selectedArchive.lastPathComponent)",
+                    operation: {
+                        try await archiveService.extract(archive: selectedArchive, to: destination) { [weak self] fraction, message in
+                            Task { @MainActor in
+                                self?.progress = fraction
+                                self?.statusMessage = message
+                            }
+                        }
                     }
-                }
+                )
                 extractionDestination = output
                 resultMessage = String(
                     format: ApplicationLanguage.localizedString("Extraction complete: %@"),
@@ -79,21 +100,29 @@ final class OSXUnzipManager: ObservableObject {
                 )
                 statusMessage = ApplicationLanguage.localizedString("Extraction complete.")
                 progress = 1
+                isExtractionComplete = true
             } catch {
                 resultMessage = error.localizedDescription
                 statusMessage = ApplicationLanguage.localizedString("Extraction failed.")
+                isShowingError = true
             }
             isExtracting = false
         }
     }
 
-    func registerDefaultHandler() {
+    func registerDefaultHandler(using portsManager: PortsManager) {
         guard !isExtracting, !isRegisteringDefaultHandler else { return }
         isRegisteringDefaultHandler = true
         defaultHandlerMessage = ApplicationLanguage.localizedString("Waiting for macOS confirmation…")
 
         Task {
-            let result = await defaultHandler.setAsDefaultHandler()
+            let result = await portsManager.withOperationLog(
+                "Register OSXUtility as the default archive handler",
+                operation: { await defaultHandler.setAsDefaultHandler() },
+                failureMessage: { result in
+                    result.failures.isEmpty ? nil : result.failures.joined(separator: ", ")
+                }
+            )
             if result.failures.isEmpty {
                 defaultHandlerMessage = ApplicationLanguage.localizedString("OSXUtility is now the default app for supported archive types.")
             } else {
@@ -105,5 +134,12 @@ final class OSXUnzipManager: ObservableObject {
             }
             isRegisteringDefaultHandler = false
         }
+    }
+
+    private func showUnsupportedArchiveMessageIfNeeded() {
+        guard selectedArchive != nil, !isSelectedArchiveSupported else { return }
+        resultMessage = ApplicationLanguage.localizedString("This archive format is not supported.")
+        statusMessage = ApplicationLanguage.localizedString("Unsupported archive format.")
+        isShowingError = true
     }
 }

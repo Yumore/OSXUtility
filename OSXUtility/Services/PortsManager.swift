@@ -16,7 +16,7 @@ class PortsManager: ObservableObject {
     @Published var isRefreshingApplications = false
     @Published private(set) var applicationUpdateResults: [String: [ApplicationUpdateResult]] = [:]
     @Published private(set) var isCheckingApplicationUpdates = false
-    @Published private(set) var isAutomaticallyUpdatingApplications = false
+    @Published private(set) var isUpgradingApplications = false
     @Published private(set) var applicationUpdateProgress: [String: Int] = [:]
     @Published private(set) var repositoryApplicationInstallProgress: [String: Int] = [:]
     @Published private(set) var repositoryApplicationsInstalling: Set<String> = []
@@ -78,7 +78,6 @@ class PortsManager: ObservableObject {
     private var consoleLogBufferHeadIndex = 0
     private var consoleLogBufferCharacterCount = 0
     private var consoleFlushTask: Task<Void, Never>?
-    private var automaticApplicationUpdateTask: Task<Void, Never>?
     private var loggedOperations: [(id: UUID, name: String)] = []
     
     /// Invalidate all caches (after install/uninstall/update/sync)
@@ -277,7 +276,7 @@ class PortsManager: ObservableObject {
     /// Install all ports in the queue
     func installQueuedPorts() async {
         guard !installQueue.isEmpty else { return }
-        guard !state.isLoading else {
+        guard !state.isLoading, !isUpgradingApplications else {
             lastError = "Another operation is in progress. Please wait."
             return
         }
@@ -527,7 +526,7 @@ class PortsManager: ObservableObject {
         guard !isCheckingApplicationUpdates,
               !isInitializing,
               !isRefreshingApplications,
-              !isAutomaticallyUpdatingApplications,
+              !isUpgradingApplications,
               repositoryApplicationsInstalling.isEmpty,
               !state.isLoading else { return }
         isCheckingApplicationUpdates = true
@@ -544,180 +543,189 @@ class PortsManager: ObservableObject {
         applicationUpdateResults = results
         applicationUpdatesCheckedAt = Date()
         appendToConsole("Software update check completed; found \(outdatedApplicationsCount) application update(s)")
-        scheduleAutomaticApplicationUpdates()
     }
 
-    private func scheduleAutomaticApplicationUpdates() {
-        guard automaticApplicationUpdateTask == nil else { return }
-        var scheduledOperations = Set<String>()
-        let candidates = installedApplications.compactMap { application -> (InstalledApplication, ApplicationUpdateResult)? in
-            let available = applicationUpdates(for: application).filter(\.isAvailable)
-            guard let update = available.max(by: isOlderUpdate), isAutomaticallyInstallable(update, for: application) else {
-                return nil
-            }
+    func upgradeAvailableApplications(_ selectedApplications: [InstalledApplication]) async {
+        guard !isUpgradingApplications,
+              !isCheckingApplicationUpdates,
+              !state.isLoading,
+              repositoryApplicationsInstalling.isEmpty else {
+            lastError = "Another update or package operation is already in progress."
+            return
+        }
+
+        var seenOperations = Set<String>()
+        var sparkleUpdates: [(InstalledApplication, ApplicationUpdateResult)] = []
+        var homebrewTokens = Set<String>()
+        var macPortsByName: [String: Port] = [:]
+        var appStoreApplications: [String: InstalledApplication] = [:]
+
+        let installedPaths = Set(installedApplications.map(\.path))
+        for application in selectedApplications where installedPaths.contains(application.path) {
+            guard let update = applicationUpdate(for: application) else { continue }
             let operationKey: String
             switch update.source {
-            case .homebrew:
-                operationKey = "homebrew:\(update.caskToken ?? application.path)"
-            case .macPorts:
-                operationKey = "macports:\(application.portName ?? application.path)"
             case .sparkle:
                 operationKey = "sparkle:\(application.path)"
+            case .homebrew:
+                guard let token = update.caskToken else { continue }
+                operationKey = "homebrew:\(token)"
+            case .macPorts:
+                guard let portName = application.portName else { continue }
+                operationKey = "macports:\(portName)"
             case .appStore:
-                return nil
+                guard let bundleIdentifier = application.bundleIdentifier else { continue }
+                operationKey = "appstore:\(bundleIdentifier)"
             }
-            guard scheduledOperations.insert(operationKey).inserted else { return nil }
-            return (application, update)
-        }
+            guard seenOperations.insert(operationKey).inserted else { continue }
 
-        logAutomaticUpdateDeferrals()
-        guard !candidates.isEmpty else { return }
-        automaticApplicationUpdateTask = Task { [weak self] in
-            guard let self else { return }
-            await self.performAutomaticApplicationUpdates(candidates)
-            self.automaticApplicationUpdateTask = nil
-        }
-    }
-
-    private func isAutomaticallyInstallable(_ update: ApplicationUpdateResult, for application: InstalledApplication) -> Bool {
-        switch update.source {
-        case .sparkle:
-            return update.downloadURL != nil && update.archiveSignature != nil
-        case .homebrew:
-            return update.caskToken.map(installedHomebrewCaskTokens.contains) ?? false
-        case .macPorts:
-            return hasSavedAdministratorPassword
-                && application.portName != nil
-                && outdatedPorts.contains { $0.name == application.portName }
-        case .appStore:
-            return false
-        }
-    }
-
-    private func isOlderUpdate(_ lhs: ApplicationUpdateResult, _ rhs: ApplicationUpdateResult) -> Bool {
-        guard let left = lhs.latestVersion, let right = rhs.latestVersion else {
-            return lhs.latestVersion == nil && rhs.latestVersion != nil
-        }
-        let comparison = left.compare(right, options: .numeric)
-        return comparison == .orderedAscending
-            || (comparison == .orderedSame && lhs.source.title > rhs.source.title)
-    }
-
-    private func logAutomaticUpdateDeferrals() {
-        for application in installedApplications {
-            for update in applicationUpdates(for: application) where update.isAvailable {
-                switch update.source {
-                case .sparkle where update.downloadURL == nil || update.archiveSignature == nil:
-                    appendToConsole("自动更新跳过 \(application.name)：Sparkle 更新包没有可验证的 HTTPS 归档签名")
-                case .macPorts where !hasSavedAdministratorPassword:
-                    appendToConsole("自动更新跳过 \(application.name)：MacPorts 更新需要管理员凭据，且钥匙串中没有已保存的密码")
-                case .appStore:
-                    appendToConsole("自动更新跳过 \(application.name)：App Store 查询只提供版本信息，无法通过公开接口静默安装")
-                default:
-                    break
+            switch update.source {
+            case .sparkle:
+                sparkleUpdates.append((application, update))
+            case .homebrew:
+                if let token = update.caskToken { homebrewTokens.insert(token) }
+            case .macPorts:
+                if let portName = application.portName,
+                   let port = outdatedPorts.first(where: { $0.name == portName }) {
+                    macPortsByName[portName] = port
+                }
+            case .appStore:
+                if let bundleIdentifier = application.bundleIdentifier {
+                    appStoreApplications[bundleIdentifier] = application
                 }
             }
         }
-    }
 
-    private func performAutomaticApplicationUpdates(
-        _ candidates: [(InstalledApplication, ApplicationUpdateResult)]
-    ) async {
-        isAutomaticallyUpdatingApplications = true
-        appendToConsole("开始后台自动更新：共 \(candidates.count) 个应用")
-        defer {
-            isAutomaticallyUpdatingApplications = false
-            applicationUpdateProgress.removeAll()
+        let manualSparkleUpdates = sparkleUpdates.filter {
+            !applicationUpdateInstaller.canInstall(application: $0.0, update: $0.1)
+        }
+        let installableSparkleUpdates = sparkleUpdates.filter {
+            applicationUpdateInstaller.canInstall(application: $0.0, update: $0.1)
+        }
+        lastError = nil
+        if !manualSparkleUpdates.isEmpty {
+            let appNames = manualSparkleUpdates.map { $0.0.name }.joined(separator: ", ")
+            appendToConsole("[Applications] Sparkle updates require manual installation: \(appNames). Use Open on each application to visit its vendor update page.")
         }
 
-        for (application, update) in candidates {
-            guard !Task.isCancelled else { break }
-            if let bundleIdentifier = application.bundleIdentifier,
-               !NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).isEmpty {
-                appendToConsole("自动更新跳过 \(application.name)：应用当前正在运行")
-                continue
-            }
+        let totalOperations = installableSparkleUpdates.count + homebrewTokens.count + macPortsByName.count + appStoreApplications.count
+        guard totalOperations > 0 else {
+            appendToConsole(manualSparkleUpdates.isEmpty
+                ? "No software updates are available to install."
+                : "No automatically installable software updates are available.")
+            return
+        }
 
-            switch update.source {
-            case .sparkle:
-                await automaticallyInstallSparkleUpdate(application, update: update)
-            case .homebrew:
-                guard let token = update.caskToken else { continue }
-                _ = await withOperationLog(
-                    "后台自动更新 \(application.name)（Homebrew Cask \(token)）",
-                    operation: { await self.updateHomebrewCask(token, automatically: true) },
-                    failureMessage: { $0 ? nil : "Homebrew Cask 更新失败；请查看前面的命令输出。" }
-                )
-            case .macPorts:
-                guard hasSavedAdministratorPassword,
-                      let portName = application.portName,
-                      let port = outdatedPorts.first(where: { $0.name == portName }) else { continue }
-                _ = await withOperationLog(
-                    "后台自动更新 \(application.name)（MacPorts \(portName)）",
-                    operation: { await self.updatePort(port, automatically: true) },
-                    failureMessage: { $0 ? nil : "MacPorts 更新失败；请查看前面的命令输出。" }
-                )
-            case .appStore:
-                break
+        isUpgradingApplications = true
+        defer { isUpgradingApplications = false }
+        appendToConsole("Starting manual upgrade for \(totalOperations) software package(s).")
+        var succeeded = 0
+
+        for (application, update) in installableSparkleUpdates {
+            if await installSparkleUpdate(application, update: update) { succeeded += 1 }
+        }
+        for token in homebrewTokens.sorted() {
+            if await updateHomebrewCask(token, checkForUpdatesAfter: false, duringBulkUpgrade: true) {
+                succeeded += 1
+            }
+        }
+        let macPorts = macPortsByName.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        if !macPorts.isEmpty, await updatePorts(macPorts, duringBulkUpgrade: true) {
+            succeeded += macPorts.count
+        }
+        for identifier in appStoreApplications.keys.sorted() {
+            guard let application = appStoreApplications[identifier] else { continue }
+            if await performAppStoreCommand(
+                .update,
+                applicationName: application.name,
+                applicationIdentifier: identifier,
+                refreshAfterCommand: false,
+                duringBulkUpgrade: true
+            ) {
+                succeeded += 1
             }
         }
 
-        await refreshApplications()
-        let refreshedResults = await applicationUpdateChecker.check(
-            applications: installedApplications,
-            forceRefreshCatalog: true
-        )
-        applicationUpdateResults = refreshedResults
-        applicationUpdatesCheckedAt = Date()
-        appendToConsole("后台自动更新流程完成；目前仍有 \(outdatedApplicationsCount) 个应用可更新")
+        isUpgradingApplications = false
+        await checkSoftwareUpdates()
+        if succeeded < totalOperations {
+            lastError = ApplicationLanguage.localizedString("Some software updates failed. See the console for details.")
+        }
+        appendToConsole("Manual software upgrade completed: \(succeeded) of \(totalOperations) package(s) upgraded.")
     }
 
-    private func automaticallyInstallSparkleUpdate(
-        _ application: InstalledApplication,
-        update: ApplicationUpdateResult
-    ) async {
-        _ = await installSparkleUpdate(application, update: update, automatically: true)
-    }
-
+    @discardableResult
     func updateSparkleApplication(
         _ application: InstalledApplication,
-        update: ApplicationUpdateResult
-    ) async {
-        guard update.source == .sparkle else { return }
+        update: ApplicationUpdateResult,
+        refreshAfterUpdate: Bool = true
+    ) async -> Bool {
+        guard update.source == .sparkle else { return false }
         guard !state.isLoading,
               !isCheckingApplicationUpdates,
-              !isAutomaticallyUpdatingApplications,
+              !isUpgradingApplications,
               repositoryApplicationsInstalling.isEmpty else {
             let message = "Another update or package operation is already in progress."
             lastError = message
             appendToConsole("[操作] 更新 \(application.name) 跳过：\(message)")
-            return
+            return false
         }
 
         lastError = nil
-        let didInstall = await installSparkleUpdate(application, update: update, automatically: false)
-        if didInstall {
+        guard applicationUpdateInstaller.canInstall(application: application, update: update) else {
+            await openSparkleUpdatePage(for: application, update: update)
+            return false
+        }
+        let didInstall = await installSparkleUpdate(application, update: update)
+        if didInstall && refreshAfterUpdate {
             await checkSoftwareUpdates()
         }
+        return didInstall
+    }
+
+    func canInstallSparkleUpdate(
+        _ application: InstalledApplication,
+        update: ApplicationUpdateResult
+    ) -> Bool {
+        applicationUpdateInstaller.canInstall(application: application, update: update)
+    }
+
+    @discardableResult
+    func openSparkleUpdatePage(
+        for application: InstalledApplication,
+        update: ApplicationUpdateResult
+    ) async -> Bool {
+        guard update.source == .sparkle,
+              let updateURL = update.updateURL,
+              updateURL.scheme?.lowercased() == "https",
+              updateURL.host != nil else {
+            appendToConsole("[Applications] \(application.name) has no valid HTTPS vendor update page.")
+            return false
+        }
+
+        let didOpen = await SystemWorkspaceService.open(updateURL)
+        if didOpen {
+            appendToConsole("[Applications] Opened the HTTPS vendor update page for \(application.name).")
+        } else {
+            appendToConsole("[Applications] Could not open the vendor update page for \(application.name): \(updateURL.absoluteString)")
+        }
+        return didOpen
     }
 
     private func installSparkleUpdate(
         _ application: InstalledApplication,
-        update: ApplicationUpdateResult,
-        automatically: Bool
+        update: ApplicationUpdateResult
     ) async -> Bool {
         let path = application.path
         let applicationName = application.name
-        guard update.downloadURL != nil, update.archiveSignature != nil else {
-            let message = "Sparkle 更新没有可验证签名的 HTTPS 安装包，无法直接安装。"
-            if !automatically { lastError = message }
-            appendToConsole("[操作] 更新 \(application.name) 跳过：\(message)")
+        guard applicationUpdateInstaller.canInstall(application: application, update: update) else {
+            appendToConsole("[Applications] Skipped direct Sparkle installation for \(application.name); the update must be installed manually from its vendor page.")
             return false
         }
         if let bundleIdentifier = application.bundleIdentifier,
            !NSRunningApplication.runningApplications(withBundleIdentifier: bundleIdentifier).isEmpty {
             let message = "应用当前正在运行，无法安全替换。"
-            if !automatically { lastError = message }
+            lastError = message
             appendToConsole("[操作] 更新 \(application.name) 跳过：\(message)")
             return false
         }
@@ -730,7 +738,7 @@ class PortsManager: ObservableObject {
         }
 
         do {
-            try await withOperationLog("\(automatically ? "后台自动更新" : "更新")应用 \(application.name)", operation: {
+            try await withOperationLog("更新应用 \(application.name)", operation: {
                 try await applicationUpdateInstaller.downloadAndInstall(
                     application: application,
                     update: update,
@@ -748,7 +756,7 @@ class PortsManager: ObservableObject {
             })
             return true
         } catch {
-            if !automatically { lastError = error.localizedDescription }
+            lastError = error.localizedDescription
             Self.logger.error("Application update failed for \(application.name): \(error.localizedDescription)")
             return false
         }
@@ -813,13 +821,14 @@ class PortsManager: ObservableObject {
     }
 
     @discardableResult
-    func updateHomebrewCask(_ token: String, automatically: Bool = false) async -> Bool {
-        guard !state.isLoading else {
-            if automatically {
-                appendToConsole("Homebrew 自动更新跳过 \(token)：另一个操作正在运行")
-            } else {
-                lastError = "Another operation is in progress. Please wait."
-            }
+    func updateHomebrewCask(
+        _ token: String,
+        checkForUpdatesAfter: Bool = true,
+        duringBulkUpgrade: Bool = false
+    ) async -> Bool {
+        guard !state.isLoading,
+              (!isUpgradingApplications || duringBulkUpgrade) else {
+            lastError = "Another operation is already in progress. Please wait."
             return false
         }
         if !installedHomebrewCaskTokens.contains(token) {
@@ -827,13 +836,11 @@ class PortsManager: ObservableObject {
         }
         guard HomebrewCaskCatalog.isValidToken(token), installedHomebrewCaskTokens.contains(token) else {
             let message = "Could not verify an installed Homebrew Cask for this application."
-            if automatically { appendToConsole("Homebrew 自动更新跳过 \(token)：\(message)") }
-            else { lastError = message }
+            lastError = message
             return false
         }
         guard let brewCommand = await homebrewCommand(forInstalledCask: token) else {
-            if automatically { appendToConsole("Homebrew 自动更新跳过 \(token)：\(Self.missingHomebrewInstallMessage)") }
-            else { lastError = Self.missingHomebrewInstallMessage }
+            lastError = Self.missingHomebrewInstallMessage
             return false
         }
 
@@ -841,7 +848,7 @@ class PortsManager: ObservableObject {
         let operationName = "更新 Homebrew Cask \(token)"
         let startedAt = Date()
         appendToConsole("[操作] 开始：\(operationName)")
-        appendToConsole("\(automatically ? "后台自动更新" : "Updating") Homebrew Cask \(token)...")
+        appendToConsole("Updating Homebrew Cask \(token)...")
         let result = await runHomebrewCommand(
             executable: brewCommand,
             arguments: ["upgrade", "--cask", "--greedy", token],
@@ -849,71 +856,18 @@ class PortsManager: ObservableObject {
         )
         guard result.exitCode == 0 else {
             let message = homebrewFailureMessage(result)
-            state = automatically ? .idle : .error(message: message)
-            if !automatically { lastError = "Failed to update Homebrew Cask \(token): \(message)" }
+            state = .error(message: message)
+            lastError = "Failed to update Homebrew Cask \(token): \(message)"
             appendToConsole("[操作] 失败：\(operationName)（耗时 \(operationDuration(since: startedAt))）：\(message)")
             Self.logger.error("Homebrew Cask update failed for \(token): \(message)")
             return false
         }
 
         appendToConsole("Homebrew Cask \(token) updated")
-        var cleanupSucceeded = true
-        if automatically {
-            cleanupSucceeded = await removeHomebrewCaskDownload(token, using: brewCommand)
-        }
         state = .idle
         appendToConsole("[操作] 完成：\(operationName)（耗时 \(operationDuration(since: startedAt))）")
-        if automatically {
-            await refreshApplications()
-        } else {
-            await checkSoftwareUpdates()
-        }
-        return cleanupSucceeded
-    }
-
-    private func removeHomebrewCaskDownload(_ token: String, using brewCommand: String) async -> Bool {
-        let cacheResult = await runHomebrewCommand(
-            executable: brewCommand,
-            arguments: ["--cache"],
-            operationLabel: "Homebrew 缓存目录"
-        )
-        let downloadResult = await runHomebrewCommand(
-            executable: brewCommand,
-            arguments: ["--cache", "--cask", token],
-            operationLabel: "Homebrew Cask 缓存"
-        )
-        guard cacheResult.exitCode == 0, downloadResult.exitCode == 0 else {
-            let detail = [cacheResult.error, downloadResult.error, cacheResult.output, downloadResult.output]
-                .filter { !$0.isEmpty }
-                .joined(separator: "\n")
-            appendToConsole("Homebrew Cask \(token) 更新成功，但无法定位下载缓存：\(detail)")
-            return false
-        }
-
-        let cachePath = cacheResult.output.trimmingCharacters(in: .whitespacesAndNewlines)
-        let downloadPath = downloadResult.output.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleanupResult = await Task.detached(priority: .utility) {
-            let cacheRoot = URL(fileURLWithPath: cachePath, isDirectory: true).standardizedFileURL
-            let packageURL = URL(fileURLWithPath: downloadPath).standardizedFileURL
-            guard packageURL.path.hasPrefix(cacheRoot.path + "/") else {
-                return (false, "Homebrew Cask \(token) 更新成功；下载缓存路径不在 Homebrew 缓存目录内")
-            }
-            guard FileManager.default.fileExists(atPath: packageURL.path) else {
-                return (true, "Homebrew Cask \(token) 下载包已由 Homebrew 自动清理")
-            }
-            guard let attributes = try? FileManager.default.attributesOfItem(atPath: packageURL.path),
-                  attributes[.type] as? FileAttributeType == .typeRegular else {
-                return (false, "Homebrew Cask \(token) 更新成功；缓存目标不是单个普通文件，未删除")
-            }
-            do {
-                try FileManager.default.removeItem(at: packageURL)
-                return (true, "已删除 Homebrew Cask \(token) 下载包：\(packageURL.path)")
-            } catch {
-                return (false, "删除 Homebrew Cask \(token) 下载包失败：\(error.localizedDescription)")
-            }
-        }.value
-        appendToConsole(cleanupResult.1)
-        return cleanupResult.0
+        if checkForUpdatesAfter { await checkSoftwareUpdates() }
+        return true
     }
 
     func installHomebrewCask(_ token: String) async {
@@ -925,8 +879,7 @@ class PortsManager: ObservableObject {
         guard !repositoryApplicationsInstalling.contains(resultID),
               !state.isLoading,
               !isCheckingApplicationUpdates,
-              !isAutomaticallyUpdatingApplications,
-              automaticApplicationUpdateTask == nil else {
+              !isUpgradingApplications else {
             lastError = "Another application or package operation is already in progress."
             return
         }
@@ -972,18 +925,21 @@ class PortsManager: ObservableObject {
         }
     }
 
+    @discardableResult
     func performAppStoreCommand(
         _ action: MasCommandService.Action,
         applicationName: String,
-        applicationIdentifier: String
-    ) async {
+        applicationIdentifier: String,
+        refreshAfterCommand: Bool = true,
+        duringBulkUpgrade: Bool = false
+    ) async -> Bool {
         guard !state.isLoading,
               !isCheckingApplicationUpdates,
-              !isAutomaticallyUpdatingApplications,
+              (!isUpgradingApplications || duringBulkUpgrade),
               repositoryApplicationsInstalling.isEmpty else {
             lastError = "Another application or package operation is already in progress."
             appendToConsole("[操作] App Store \(action.commandName) \(applicationName) 跳过：另一个操作正在运行")
-            return
+            return false
         }
 
         lastError = nil
@@ -1011,7 +967,8 @@ class PortsManager: ObservableObject {
                 self.appendToConsole("执行 mas 命令：\(command)")
                 _ = try await self.runPrivilegedCommand(command)
             }
-            await refreshApplicationsAfterAppStoreCommand()
+            if refreshAfterCommand { await refreshApplicationsAfterAppStoreCommand() }
+            return true
         } catch {
             if let commandError = error as? MasCommandService.CommandError,
                case .executableNotFound = commandError {
@@ -1019,6 +976,7 @@ class PortsManager: ObservableObject {
             } else {
                 lastError = "\(actionName) failed: \(error.localizedDescription)"
             }
+            return false
         }
     }
 
@@ -1043,7 +1001,7 @@ class PortsManager: ObservableObject {
     }
 
     func uninstallHomebrewFormula(_ token: String) async {
-        guard !state.isLoading else {
+        guard !state.isLoading, !isUpgradingApplications else {
             lastError = "Another operation is in progress. Please wait."
             return
         }
@@ -1146,7 +1104,7 @@ class PortsManager: ObservableObject {
         state operationState: PortOperationState,
         zap: Bool = false
     ) async {
-        guard !state.isLoading else {
+        guard !state.isLoading, !isUpgradingApplications else {
             lastError = "Another operation is in progress. Please wait."
             return
         }
@@ -1305,7 +1263,7 @@ class PortsManager: ObservableObject {
     /// Install multiple ports with a single password prompt
     func installPorts(_ ports: [Port]) async {
         guard !ports.isEmpty else { return }
-        guard !state.isLoading else {
+        guard !state.isLoading, !isUpgradingApplications else {
             lastError = "Another operation is in progress. Please wait."
             appendToConsole("[操作] 安装跳过：另一个操作正在运行")
             Self.logger.warning("installPorts blocked: another operation is in progress")
@@ -1366,7 +1324,7 @@ class PortsManager: ObservableObject {
     /// Uninstall multiple ports with a single password prompt
     func uninstallPorts(_ ports: [Port]) async {
         guard !ports.isEmpty else { return }
-        guard !state.isLoading else {
+        guard !state.isLoading, !isUpgradingApplications else {
             lastError = "Another operation is in progress. Please wait."
             appendToConsole("[操作] 卸载跳过：另一个操作正在运行")
             Self.logger.warning("uninstallPorts blocked: another operation is in progress")
@@ -1429,28 +1387,12 @@ class PortsManager: ObservableObject {
     
     /// Update multiple ports with a single password prompt
     @discardableResult
-    func updatePorts(_ ports: [Port], automatically: Bool = false) async -> Bool {
+    func updatePorts(_ ports: [Port], duringBulkUpgrade: Bool = false) async -> Bool {
         guard !ports.isEmpty else { return false }
-        let passwordOverride: String?
-        if automatically {
-            let savedPassword = await Task.detached(priority: .utility) {
-                try? Self.loadAdministratorPassword()
-            }.value ?? nil
-            guard let savedPassword else {
-                appendToConsole("MacPorts 自动更新跳过：钥匙串中没有可读取的管理员凭据")
-                return false
-            }
-            passwordOverride = savedPassword
-        } else {
-            passwordOverride = nil
-        }
-        guard !state.isLoading else {
-            if automatically {
-                appendToConsole("MacPorts 自动更新跳过：另一个操作正在运行")
-            } else {
-                lastError = "Another operation is in progress. Please wait."
-                appendToConsole("[操作] MacPorts 更新跳过：另一个操作正在运行")
-            }
+        guard !state.isLoading,
+              (!isUpgradingApplications || duringBulkUpgrade) else {
+            lastError = "Another operation is already in progress. Please wait."
+            appendToConsole("[操作] MacPorts 更新跳过：另一个操作正在运行")
             Self.logger.warning("updatePorts blocked: another operation is in progress")
             return false
         }
@@ -1458,60 +1400,44 @@ class PortsManager: ObservableObject {
         let portNames = ports.map { $0.name }
         let invalidNames = portNames.filter { !Self.isValidPortName($0) }
         if !invalidNames.isEmpty {
-            if !automatically {
-                state = .error(message: "Invalid port name(s): \(invalidNames.joined(separator: ", "))")
-                lastError = "Invalid port name(s): \(invalidNames.joined(separator: ", "))"
-            }
+            state = .error(message: "Invalid port name(s): \(invalidNames.joined(separator: ", "))")
+            lastError = "Invalid port name(s): \(invalidNames.joined(separator: ", "))"
             appendToConsole("Rejected update — invalid port name(s): \(invalidNames.joined(separator: ", "))")
             return false
         }
         
         state = .updating(portName: portNames.joined(separator: ", "))
-        appendToConsole("\(automatically ? "后台自动更新" : "Updating") \(portNames.count) port(s): \(portNames.joined(separator: ", "))...")
+        appendToConsole("Updating \(portNames.count) port(s): \(portNames.joined(separator: ", "))...")
         
         let commands = privilegedCommands.command(action: "upgrade", portNames: portNames)
-        let script = await makePrivilegedScript(for: commands, passwordOverride: passwordOverride)
+        let script = await makePrivilegedScript(for: commands)
         
         let (output, error) = await runAppleScript(script)
         
         let didUpdate = error.isEmpty
-        var cleanupSucceeded = true
         if !didUpdate {
-            state = automatically ? .idle : .error(message: error)
-            if !automatically { lastError = "Failed to update port(s): \(error)" }
+            state = .error(message: error)
+            lastError = "Failed to update port(s): \(error)"
             appendToConsole("Error updating ports: \(error)")
             Self.logger.error("Update failed: \(error)")
         } else {
             appendToConsole("Successfully updated \(portNames.count) port(s)")
             appendToConsole(output)
             state = .idle
-            if automatically {
-                for name in portNames {
-                    let cleanup = privilegedCommands.command(action: "clean --all", portNames: [name])
-                    let cleanupScript = await makePrivilegedScript(for: cleanup, passwordOverride: passwordOverride)
-                    let (_, cleanupError) = await runAppleScript(cleanupScript)
-                    if cleanupError.isEmpty {
-                        appendToConsole("MacPorts downloaded and build files removed for \(name)")
-                    } else {
-                        cleanupSucceeded = false
-                        appendToConsole("MacPorts \(name) updated, but cache cleanup failed: \(cleanupError)")
-                    }
-                }
-            }
         }
         
         invalidateCache()
         await refreshInstalledPorts()
-        return didUpdate && cleanupSucceeded
+        return didUpdate
     }
     
     @discardableResult
-    func updatePort(_ port: Port, automatically: Bool = false) async -> Bool {
-        await updatePorts([port], automatically: automatically)
+    func updatePort(_ port: Port) async -> Bool {
+        await updatePorts([port])
     }
     
     func updateAllPorts() async {
-        guard !state.isLoading else {
+        guard !state.isLoading, !isUpgradingApplications else {
             lastError = "Another operation is in progress. Please wait."
             appendToConsole("[操作] 全量更新跳过：另一个操作正在运行")
             return
@@ -1547,7 +1473,7 @@ class PortsManager: ObservableObject {
     }
 
     func switchMacPortsSource(to source: String) async {
-        guard !state.isLoading else {
+        guard !state.isLoading, !isUpgradingApplications else {
             lastError = "Another operation is in progress. Please wait."
             return
         }
@@ -1692,7 +1618,7 @@ class PortsManager: ObservableObject {
     }
     
     func syncPortTree() async {
-        guard !state.isLoading else {
+        guard !state.isLoading, !isUpgradingApplications else {
             lastError = "Another operation is in progress. Please wait."
             return
         }

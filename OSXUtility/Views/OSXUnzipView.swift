@@ -1,8 +1,10 @@
+import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
 struct OSXUnzipView: View {
     @EnvironmentObject private var manager: OSXUnzipManager
+    @EnvironmentObject private var portsManager: PortsManager
     @State private var showingArchivePicker = false
     @State private var showingDestinationPicker = false
 
@@ -43,7 +45,7 @@ struct OSXUnzipView: View {
             Spacer()
 
             Button {
-                manager.registerDefaultHandler()
+                manager.registerDefaultHandler(using: portsManager)
             } label: {
                 Label("Set as Default Extractor", systemImage: "arrow.down.doc")
             }
@@ -126,7 +128,7 @@ struct OSXUnzipView: View {
             if let resultMessage = manager.resultMessage {
                 Text(resultMessage)
                     .font(.subheadline)
-                    .foregroundStyle(Color.textSecondary)
+                    .foregroundStyle(manager.isShowingError ? Color.statusError : Color.textSecondary)
                     .textSelection(.enabled)
             }
 
@@ -144,13 +146,20 @@ struct OSXUnzipView: View {
                 .buttonStyle(.themeSecondary)
                 .disabled(manager.isExtracting)
 
+                if manager.isExtractionComplete, let destination = manager.extractionDestination {
+                    Button("Show in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([destination])
+                    }
+                    .buttonStyle(.themeSecondary)
+                }
+
                 Spacer()
 
                 Button("Extract") {
-                    manager.extractSelectedArchive()
+                    manager.extractSelectedArchive(using: portsManager)
                 }
                 .buttonStyle(.themePrimary)
-                .disabled(manager.isExtracting)
+                .disabled(manager.isExtracting || manager.isRegisteringDefaultHandler || !manager.isSelectedArchiveSupported)
             }
             Spacer(minLength: 0)
         }

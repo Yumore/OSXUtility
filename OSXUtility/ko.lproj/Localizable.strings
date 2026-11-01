@@ -529,3 +529,17 @@
 
 /* Leftover Scanner Homebrew confirmation */
 "Homebrew uses its own uninstall records. Review remaining application data after the scan." = "Homebrew 자체 제거 기록을 사용합니다. 검색 후 남은 앱 데이터를 확인하세요.";
+"Refresh Installed Ports" = "설치된 포트 새로고침";
+"Start aria2" = "aria2 시작";
+"Unsupported archive format." = "지원하지 않는 압축 형식입니다.";
+"This archive format is not supported." = "지원되지 않는 압축 형식입니다.";
+"Upgrade" = "업그레이드";
+"Check for Updates" = "업데이트 확인";
+"No Updates Available" = "사용 가능한 업데이트 없음";
+"No installed applications have updates available." = "업데이트할 설치된 앱이 없습니다.";
+"Select for Batch Uninstall" = "일괄 제거 대상으로 선택";
+"Remove from Batch Uninstall" = "일괄 제거 대상에서 제외";
+"Upgrade all software with available updates" = "업데이트가 있는 모든 소프트웨어 업그레이드";
+"Some software updates failed. See the console for details." = "일부 소프트웨어 업데이트에 실패했습니다. 자세한 내용은 콘솔을 확인하세요.";
+"Update" = "업데이트";
+"Update All" = "모두 업데이트";

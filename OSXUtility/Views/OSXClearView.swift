@@ -2,7 +2,18 @@ import SwiftUI
 
 struct OSXClearView: View {
     @EnvironmentObject private var clearManager: OSXClearManager
-    @State private var selectedSection: Section = .cleaner
+    @SceneStorage("osxClear.selectedSection") private var selectedSectionRaw = Section.cleaner.rawValue
+
+    private var selectedSection: Section {
+        Section(rawValue: selectedSectionRaw) ?? .cleaner
+    }
+
+    private var selectedSectionBinding: Binding<Section> {
+        Binding(
+            get: { selectedSection },
+            set: { selectedSectionRaw = $0.rawValue }
+        )
+    }
 
     private enum Section: String, CaseIterable, Identifiable {
         case cleaner = "Cleaner"
@@ -14,7 +25,7 @@ struct OSXClearView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("OSXClear Tool", selection: $selectedSection) {
+            Picker("OSXClear Tool", selection: selectedSectionBinding) {
                 ForEach(Section.allCases) { section in
                     Text(ApplicationLanguage.localizedString(section.rawValue)).tag(section)
                 }
