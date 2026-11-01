@@ -480,3 +480,52 @@
 "HTTPStorages" = "HTTP ストレージ";
 "WebKit" = "WebKit";
 "Application preferences (by host)" = "アプリの環境設定（ホスト別）";
+
+"Review App Removal" = "アプリの削除を確認";
+"Review App Removals" = "アプリの削除を確認";
+"Choose any application leftovers to move to Trash with the app." = "アプリと一緒にゴミ箱へ移動する残存データを選択してください。";
+"Selected leftovers: %lld" = "選択した残存項目: %lld";
+"No known application leftovers were found in the scanned user Library locations." = "スキャンしたユーザーライブラリの場所に既知の残存データは見つかりませんでした。";
+"Review %lld possible leftover(s)" = "%lld 件の残存候補を確認";
+"Uninstall incomplete" = "アンインストールが未完了";
+"Finder Uninstall Menu…" = "Finder のアンインストールメニュー…";
+"More software management options" = "その他のソフトウェア管理オプション";
+
+"アンインストールするインストール済みアプリが見つかりません。" = "アンインストールするインストール済みアプリが見つかりません。";
+"システムアプリはアンインストールできません。" = "システムアプリはアンインストールできません。";
+
+"Add to %@" = "%@ に追加";
+"Remove from %@" = "%@ から削除";
+"Select %@ for uninstall" = "アンインストールする %@ を選択";
+
+/* Leftover Scanner app and package manager flow */
+"Scanning installed software and leftovers…" = "インストール済みソフトウェアと残留ファイルをスキャン中…";
+"No Software or Leftovers Found" = "ソフトウェアまたは残留ファイルが見つかりません";
+"No removable applications, managed packages, or leftover files were found." = "削除できるアプリ、管理対象パッケージ、残留ファイルは見つかりませんでした。";
+"Uninstall %lld Selected Homebrew Package(s)?" = "選択した Homebrew パッケージ %lld 個をアンインストールしますか？";
+"Uninstall Homebrew Packages" = "Homebrew パッケージをアンインストール";
+"Uninstall %lld Selected MacPorts Port(s)?" = "選択した MacPorts ポート %lld 個をアンインストールしますか？";
+"Uninstall MacPorts Ports" = "MacPorts ポートをアンインストール";
+"MacPorts removes the selected ports and their recorded build cache." = "MacPorts が選択したポートと記録済みのビルドキャッシュを削除します。";
+"Removal failed." = "削除に失敗しました。";
+"Homebrew Packages" = "Homebrew パッケージ";
+"MacPorts Packages" = "MacPorts パッケージ";
+"Orphaned Leftovers" = "孤立した残留ファイル";
+"%@ · Version %@" = "%@ · バージョン %@";
+"Homebrew %@ · Version %@" = "Homebrew %@ · バージョン %@";
+"MacPorts · Version %@" = "MacPorts · バージョン %@";
+"%lld possible leftover(s) · %@" = "残留ファイル候補 %lld 件 · %@";
+"Search software and leftovers" = "ソフトウェアと残留ファイルを検索";
+"Scan Software" = "ソフトウェアをスキャン";
+"Review App Removal (%lld)" = "アプリの削除を確認 (%lld)";
+"Uninstall Homebrew Packages (%lld)" = "Homebrew パッケージをアンインストール (%lld)";
+"Uninstall MacPorts Ports (%lld)" = "MacPorts ポートをアンインストール (%lld)";
+"Remove Leftovers (%lld)" = "残留ファイルを削除 (%lld)";
+"Review app leftovers, installed Homebrew and MacPorts packages, and orphaned files in the current user's Library." = "アプリの残留ファイル、インストール済み Homebrew と MacPorts パッケージ、および現在のユーザーのライブラリにある孤立ファイルを確認します。";
+
+/* Leftover Scanner package removal status */
+"Some selected Homebrew packages remain installed. Review the operation log for details." = "選択した Homebrew パッケージがまだインストールされています。操作ログを確認してください。";
+"Some selected MacPorts ports remain installed. Review the operation log for details." = "選択した MacPorts ポートがまだインストールされています。操作ログを確認してください。";
+
+/* Leftover Scanner Homebrew confirmation */
+"Homebrew uses its own uninstall records. Review remaining application data after the scan." = "Homebrew 独自のアンインストール情報を使用します。スキャン後に残ったアプリデータを確認してください。";

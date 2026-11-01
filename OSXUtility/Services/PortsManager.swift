@@ -443,6 +443,23 @@ class PortsManager: ObservableObject {
     }
     
     // MARK: - Installed Ports
+
+    /// Refreshes the installed-port inventory without running update checks or rescanning applications.
+    func refreshInstalledPortsInventory() async {
+        guard isMacPortsInstalled, !state.isLoading else { return }
+        appendToConsole("Refreshing installed port inventory...")
+
+        let (output, error) = await runCommand([portCommand, "installed"])
+        guard error.isEmpty else {
+            appendToConsole("Unable to refresh installed port inventory: \(error)")
+            return
+        }
+
+        installedPorts = await Task.detached(priority: .utility) {
+            output.components(separatedBy: "\n").compactMap(Self.parseInstalledPort)
+        }.value
+        appendToConsole("Found \(installedPorts.count) installed port record(s)")
+    }
     
     func refreshInstalledPorts() async {
         appendToConsole("Refreshing installed ports...")
@@ -924,7 +941,7 @@ class PortsManager: ObservableObject {
         }
 
         do {
-            try await withOperationLog("Install Repo Store application \(repository)") {
+            let cleanupWarning = try await withOperationLog("Install Repo Store application \(repository)") {
                 try await self.applicationPackageInstaller.downloadAndInstall(
                     repository: repository,
                     privilegedCommand: { [weak self] command in
@@ -947,6 +964,9 @@ class PortsManager: ObservableObject {
                 )
             }
             await refreshApplications()
+            if let cleanupWarning {
+                lastError = cleanupWarning
+            }
         } catch {
             lastError = error.localizedDescription
         }

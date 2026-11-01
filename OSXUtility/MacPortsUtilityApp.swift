@@ -35,6 +35,7 @@ struct MacPortsUtilityApp: App {
     @StateObject private var beagleXDesktopOverlayManager = BeagleXDesktopOverlayManager()
     @StateObject private var beagleXSecurityScheduler = BeagleXSecurityScheduler()
     @StateObject private var osxClearManager = OSXClearManager()
+    @StateObject private var osxUnzipManager = OSXUnzipManager()
     @StateObject private var osxMotrixManager = OSXMotrixManager()
     @State private var isMenuBarExtraInserted = true
     @State private var showingInstallMacPorts = false
@@ -66,9 +67,16 @@ struct MacPortsUtilityApp: App {
                 .environmentObject(beagleXDesktopOverlayManager)
                 .environmentObject(beagleXSecurityScheduler)
                 .environmentObject(osxClearManager)
+                .environmentObject(osxUnzipManager)
                 .environmentObject(osxMotrixManager)
                 .environment(\.locale, applicationLocale)
-                .onOpenURL { finderUninstallCoordinator.receive($0) }
+                .onOpenURL { url in
+                    if url.isFileURL {
+                        osxUnzipManager.openArchive(url)
+                    } else {
+                        finderUninstallCoordinator.receive(url)
+                    }
+                }
                 .frame(minWidth: 900, minHeight: 600)
                 .preferredColorScheme(appearanceMode.colorScheme)
                 .onAppear {

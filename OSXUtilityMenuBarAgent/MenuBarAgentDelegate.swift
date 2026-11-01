@@ -5,16 +5,15 @@ import Foundation
 final class MenuBarAgentDelegate: NSObject, NSApplicationDelegate {
     private let monitor = MenuBarAgentMonitor()
     private var monitoringTask: Task<Void, Never>?
-    private var statusItems: [MenuBarMetric: NSStatusItem] = [:]
+    private var statusItem: NSStatusItem?
+    private var rightClickMonitor: Any?
     private let displayOrder: [MenuBarMetric] = [.cpu, .memory, .storage, .network, .gpu, .sensor, .fan]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        for metric in displayOrder.reversed() {
-            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-            item.menu = makeMenu()
-            item.isVisible = false
-            statusItems[metric] = item
-        }
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.isVisible = false
+        statusItem = item
+        installRightClickMenuMonitor()
 
         monitoringTask = Task { [weak self] in
             guard let self else { return }
@@ -27,8 +26,27 @@ final class MenuBarAgentDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         monitoringTask?.cancel()
+        if let rightClickMonitor {
+            NSEvent.removeMonitor(rightClickMonitor)
+            self.rightClickMonitor = nil
+        }
         Task.detached(priority: .utility) {
             await MenuBarAgentLog.shared.record("菜单栏监控服务已停止")
+        }
+    }
+
+    private func installRightClickMenuMonitor() {
+        rightClickMonitor = NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) { [weak self] event in
+            guard let self,
+                  let button = self.statusItem?.button,
+                  let window = button.window,
+                  event.window === window,
+                  button.bounds.contains(button.convert(event.locationInWindow, from: nil)) else {
+                return event
+            }
+
+            NSMenu.popUpContextMenu(self.makeMenu(), with: event, for: button)
+            return nil
         }
     }
 
@@ -37,6 +55,10 @@ final class MenuBarAgentDelegate: NSObject, NSApplicationDelegate {
         let openItem = NSMenuItem(title: "打开 OSXUtility", action: #selector(openMainApplication), keyEquivalent: "")
         openItem.target = self
         menu.addItem(openItem)
+        menu.addItem(.separator())
+        let quitItem = NSMenuItem(title: "退出 OSXUtility", action: #selector(quitApplication), keyEquivalent: "")
+        quitItem.target = self
+        menu.addItem(quitItem)
         return menu
     }
 
@@ -44,26 +66,36 @@ final class MenuBarAgentDelegate: NSObject, NSApplicationDelegate {
         configuration: MenuBarAgentMonitor.Configuration,
         snapshot: SystemMetricsSnapshot?
     ) {
-        for metric in displayOrder {
-            guard let item = statusItems[metric] else { continue }
-            let shouldShow = configuration.isEnabled && configuration.metrics.contains(metric)
-            item.isVisible = shouldShow
-            guard shouldShow, let button = item.button else { continue }
-            let title: String
+        guard let statusItem else { return }
+        let metrics = displayOrder.reversed().filter { configuration.metrics.contains($0) }
+        let shouldShow = configuration.isEnabled && !metrics.isEmpty
+        statusItem.isVisible = shouldShow
+        guard shouldShow, let button = statusItem.button else { return }
+
+        let title = metrics.map { metric in
             if metric == .network {
-                title = "↑\(Self.rate(snapshot?.networkUploadBytesPerSecond)) ↓\(Self.rate(snapshot?.networkDownloadBytesPerSecond))"
-            } else {
-                title = "\(metric.abbreviation) \(snapshot?.value(for: metric) ?? "--")"
+                return "↑\(Self.rate(snapshot?.networkUploadBytesPerSecond)) ↓\(Self.rate(snapshot?.networkDownloadBytesPerSecond))"
             }
-            button.attributedTitle = NSAttributedString(
-                string: title,
-                attributes: [
-                    .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
-                    .foregroundColor: NSColor.labelColor
-                ]
-            )
-            button.setAccessibilityLabel("\(metric.title)：\(title)")
+            return "\(metric.abbreviation) \(snapshot?.value(for: metric) ?? "--")"
+        }.joined(separator: "   ")
+        button.attributedTitle = NSAttributedString(
+            string: title,
+            attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
+                .foregroundColor: NSColor.labelColor
+            ]
+        )
+        let accessibilityLabel = metrics.map { metric in
+            "\(metric.title)：\(Self.title(for: metric, snapshot: snapshot))"
+        }.joined(separator: "，")
+        button.setAccessibilityLabel(accessibilityLabel)
+    }
+
+    private static func title(for metric: MenuBarMetric, snapshot: SystemMetricsSnapshot?) -> String {
+        if metric == .network {
+            return "↑\(rate(snapshot?.networkUploadBytesPerSecond)) ↓\(rate(snapshot?.networkDownloadBytesPerSecond))"
         }
+        return snapshot?.value(for: metric) ?? "--"
     }
 
     private static func rate(_ bytesPerSecond: Double?) -> String {
@@ -87,6 +119,48 @@ final class MenuBarAgentDelegate: NSObject, NSApplicationDelegate {
             await MenuBarAgentLog.shared.record(opened
                 ? "已请求打开 OSXUtility"
                 : "打开 OSXUtility 失败：\(appURL.path)")
+        }
+    }
+
+    @objc private func quitApplication() {
+        Task { @MainActor [weak self] in
+            NSRunningApplication.runningApplications(withBundleIdentifier: "com.yumore.OSXUtility")
+                .first(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier })?
+                .terminate()
+
+            let launchAgentURL = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/LaunchAgents/com.yumore.OSXUtility.MenuBarAgent.local.plist")
+            if FileManager.default.fileExists(atPath: launchAgentURL.path) {
+                let target = "gui/\(getuid())/com.yumore.OSXUtility.MenuBarAgent.local"
+                let result = await Task.detached(priority: .utility) {
+                    Self.runLaunchctl(["bootout", target])
+                }.value
+                guard result.code == 0 else {
+                    await MenuBarAgentLog.shared.record("退出菜单栏监控失败：\(result.output)")
+                    return
+                }
+                try? FileManager.default.removeItem(at: launchAgentURL)
+            }
+
+            await MenuBarAgentLog.shared.record("用户从菜单栏退出监控")
+            NSApplication.shared.terminate(self)
+        }
+    }
+
+    nonisolated private static func runLaunchctl(_ arguments: [String]) -> (code: Int32, output: String) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+        process.arguments = arguments
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = output
+        do {
+            try process.run()
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            return (process.terminationStatus, String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+        } catch {
+            return (-1, error.localizedDescription)
         }
     }
 }

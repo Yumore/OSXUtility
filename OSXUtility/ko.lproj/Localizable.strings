@@ -480,3 +480,52 @@
 "HTTPStorages" = "HTTP 저장소";
 "WebKit" = "WebKit";
 "Application preferences (by host)" = "앱 환경설정(호스트별)";
+
+"Review App Removal" = "앱 제거 검토";
+"Review App Removals" = "앱 제거 검토";
+"Choose any application leftovers to move to Trash with the app." = "앱과 함께 휴지통으로 옮길 앱 잔여 항목을 선택하세요.";
+"Selected leftovers: %lld" = "선택한 잔여 항목: %lld";
+"No known application leftovers were found in the scanned user Library locations." = "검사한 사용자 라이브러리 위치에서 알려진 앱 잔여 항목을 찾지 못했습니다.";
+"Review %lld possible leftover(s)" = "가능성이 있는 잔여 항목 %lld개 검토";
+"Uninstall incomplete" = "앱 제거 미완료";
+"Finder Uninstall Menu…" = "Finder 제거 메뉴…";
+"More software management options" = "추가 소프트웨어 관리 옵션";
+
+"제거할 설치된 앱을 찾을 수 없습니다." = "제거할 설치된 앱을 찾을 수 없습니다.";
+"시스템 앱은 제거할 수 없습니다." = "시스템 앱은 제거할 수 없습니다.";
+
+"Add to %@" = "%@에 추가";
+"Remove from %@" = "%@에서 제거";
+"Select %@ for uninstall" = "제거할 %@ 선택";
+
+/* Leftover Scanner app and package manager flow */
+"Scanning installed software and leftovers…" = "설치된 소프트웨어와 잔여 파일을 검색하는 중…";
+"No Software or Leftovers Found" = "소프트웨어 또는 잔여 파일을 찾을 수 없음";
+"No removable applications, managed packages, or leftover files were found." = "제거할 앱, 패키지 관리자 항목 또는 잔여 파일이 없습니다.";
+"Uninstall %lld Selected Homebrew Package(s)?" = "선택한 Homebrew 패키지 %lld개를 제거할까요?";
+"Uninstall Homebrew Packages" = "Homebrew 패키지 제거";
+"Uninstall %lld Selected MacPorts Port(s)?" = "선택한 MacPorts 포트 %lld개를 제거할까요?";
+"Uninstall MacPorts Ports" = "MacPorts 포트 제거";
+"MacPorts removes the selected ports and their recorded build cache." = "MacPorts가 선택한 포트와 기록된 빌드 캐시를 제거합니다.";
+"Removal failed." = "제거하지 못했습니다.";
+"Homebrew Packages" = "Homebrew 패키지";
+"MacPorts Packages" = "MacPorts 패키지";
+"Orphaned Leftovers" = "고아 잔여 파일";
+"%@ · Version %@" = "%@ · 버전 %@";
+"Homebrew %@ · Version %@" = "Homebrew %@ · 버전 %@";
+"MacPorts · Version %@" = "MacPorts · 버전 %@";
+"%lld possible leftover(s) · %@" = "잔여 파일 후보 %lld개 · %@";
+"Search software and leftovers" = "소프트웨어 및 잔여 파일 검색";
+"Scan Software" = "소프트웨어 검색";
+"Review App Removal (%lld)" = "앱 제거 검토 (%lld)";
+"Uninstall Homebrew Packages (%lld)" = "Homebrew 패키지 제거 (%lld)";
+"Uninstall MacPorts Ports (%lld)" = "MacPorts 포트 제거 (%lld)";
+"Remove Leftovers (%lld)" = "잔여 파일 제거 (%lld)";
+"Review app leftovers, installed Homebrew and MacPorts packages, and orphaned files in the current user's Library." = "앱 잔여 파일, 설치된 Homebrew 및 MacPorts 패키지, 현재 사용자 라이브러리의 고아 파일을 검토합니다.";
+
+/* Leftover Scanner package removal status */
+"Some selected Homebrew packages remain installed. Review the operation log for details." = "선택한 Homebrew 패키지 일부가 아직 설치되어 있습니다. 작업 로그를 확인하세요.";
+"Some selected MacPorts ports remain installed. Review the operation log for details." = "선택한 MacPorts 포트 일부가 아직 설치되어 있습니다. 작업 로그를 확인하세요.";
+
+/* Leftover Scanner Homebrew confirmation */
+"Homebrew uses its own uninstall records. Review remaining application data after the scan." = "Homebrew 자체 제거 기록을 사용합니다. 검색 후 남은 앱 데이터를 확인하세요.";

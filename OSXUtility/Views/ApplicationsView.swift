@@ -1,9 +1,19 @@
 import AppKit
+import FinderSync
 import SwiftUI
 
 struct ApplicationsView: View {
+    private enum SheetRoute: String, Identifiable {
+        case uninstallReview
+        case homebrew
+        case uninstallHistory
+
+        var id: String { rawValue }
+    }
+
     @EnvironmentObject private var portsManager: PortsManager
-    @EnvironmentObject private var automationManager: BeagleXAutomationManager
+    @EnvironmentObject private var finderUninstallCoordinator: FinderUninstallCoordinator
+    @StateObject private var collectionStore = ApplicationCollectionStore()
     @State private var searchText = ""
     @State private var selectedSource: ApplicationsSourceSearchService.Source = .all
     @State private var selectedResultID: String?
@@ -17,6 +27,16 @@ struct ApplicationsView: View {
     @State private var applicationIcons: [String: NSImage] = [:]
     @State private var matchedCasksByApplicationPath: [String: HomebrewCaskRelease] = [:]
     @State private var installedApplicationsGeneration = 0
+    @State private var reviewApplications: [BeagleXManagedApp] = []
+    @State private var isPreparingUninstallReview = false
+    @State private var presentedSheet: SheetRoute?
+    @State private var queuedUninstallReviewPaths = Set<String>()
+    @State private var preparingUninstallPaths = Set<String>()
+    @State private var selectedApplicationPaths = Set<String>()
+    @State private var selectedCollectionID = "all"
+    @State private var pendingCollectionApplicationKeys = Set<String>()
+    @State private var newCollectionName = ""
+    @State private var isShowingCollectionPrompt = false
 
     private let uninstaller = BeagleXApplicationService()
 
@@ -50,7 +70,24 @@ struct ApplicationsView: View {
     }
 
     private var visibleResults: [ApplicationsSourceSearchService.Result] {
-        query.isEmpty ? localResults : remoteResults
+        let results = query.isEmpty ? localResults : remoteResults
+        guard let collection = selectedCollection else { return results }
+        return results.filter { result in
+            guard let key = collectionKey(for: result) else { return false }
+            return collection.applicationKeys.contains(key)
+        }
+    }
+
+    private var selectedCollection: ApplicationCollection? {
+        guard let id = UUID(uuidString: selectedCollectionID) else { return nil }
+        return collectionStore.collections.first { $0.id == id }
+    }
+
+    private var selectedApplicationCollectionKeys: Set<String> {
+        Set(portsManager.installedApplications.compactMap { application in
+            guard selectedApplicationPaths.contains(application.path) else { return nil }
+            return application.bundleIdentifier ?? application.path
+        })
     }
 
     private var selectedResult: ApplicationsSourceSearchService.Result? {
@@ -83,27 +120,7 @@ struct ApplicationsView: View {
                 await searchSources()
             }
             .onChange(of: portsManager.installedApplications) { _, _ in
-                installedApplicationsGeneration += 1
-                let generation = installedApplicationsGeneration
-                let results = remoteResults
-                let applications = portsManager.installedApplications
-                let catalog = caskCatalog
-                let matchingTaskID = searchTaskID
-                Task {
-                    let updatedResults = await Task.detached(priority: .utility) {
-                        ApplicationsSourceSearchService.matchingInstalledApplications(
-                            in: results,
-                            applications: applications,
-                            caskCatalog: catalog
-                        )
-                    }.value
-                    guard !Task.isCancelled,
-                          generation == installedApplicationsGeneration,
-                          matchingTaskID == searchTaskID,
-                          results == remoteResults else { return }
-                    remoteResults = updatedResults
-                    await refreshCaskMatches()
-                }
+                updateRemoteInstalledMatches()
             }
             .onChange(of: portsManager.installedHomebrewCaskTokens) { _, tokens in
                 remoteResults = remoteResults.map { result in
@@ -127,6 +144,31 @@ struct ApplicationsView: View {
                 }
             } message: {
                 Text(ApplicationLanguage.localizedString(errorMessage))
+            }
+            .sheet(item: $presentedSheet, onDismiss: {
+                reviewApplications = []
+            }) { route in
+                switch route {
+                case .uninstallReview:
+                    ApplicationUninstallReviewSheet(applications: reviewApplications) {
+                        selectedResultID = nil
+                        Task { await portsManager.refreshApplications() }
+                    }
+                case .homebrew:
+                    HomebrewPackagesView()
+                        .frame(minWidth: 760, minHeight: 520)
+                case .uninstallHistory:
+                    RecentlyUninstalledView()
+                        .frame(minWidth: 760, minHeight: 520)
+                }
+            }
+            .onChange(of: finderUninstallCoordinator.request?.id) { _, requestID in
+                guard requestID != nil else { return }
+                Task { await handleFinderRequest() }
+            }
+            .task {
+                guard finderUninstallCoordinator.request != nil else { return }
+                await handleFinderRequest()
             }
     }
 
@@ -161,6 +203,50 @@ struct ApplicationsView: View {
                 .pickerStyle(.menu)
                 .fixedSize()
 
+                if !selectedApplicationPaths.isEmpty {
+                    Button {
+                        Task { await prepareUninstallReview(for: Array(selectedApplicationPaths)) }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Label("Batch Uninstall", systemImage: "trash")
+                            Text("(\(selectedApplicationPaths.count))")
+                        }
+                    }
+                    .buttonStyle(.themeAccent)
+                    .disabled(isPreparingUninstallReview)
+                }
+
+                Menu {
+                    Button {
+                        presentedSheet = .homebrew
+                    } label: {
+                        Label("Homebrew", systemImage: "shippingbox")
+                    }
+                    Button {
+                        presentedSheet = .uninstallHistory
+                    } label: {
+                        Label("Recently Uninstalled", systemImage: "clock.arrow.circlepath")
+                    }
+                    Divider()
+                    Button {
+                        FIFinderSyncController.showExtensionManagementInterface()
+                    } label: {
+                        Label("Finder Uninstall Menu…", systemImage: "cursorarrow.click")
+                    }
+                    Divider()
+                    Button {
+                        pendingCollectionApplicationKeys = selectedApplicationCollectionKeys
+                        newCollectionName = ""
+                        isShowingCollectionPrompt = true
+                    } label: {
+                        Label("New Collection…", systemImage: "folder.badge.plus")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .buttonStyle(.themeSecondary)
+                .help("More software management options")
+
                 Button {
                     Task { await refreshApplicationsList() }
                 } label: {
@@ -180,6 +266,8 @@ struct ApplicationsView: View {
                 .disabled(isRefreshingList || portsManager.isCheckingApplicationUpdates || portsManager.isAutomaticallyUpdatingApplications || portsManager.state.isLoading || portsManager.isRefreshingApplications)
             }
             .panelHeaderStyle()
+
+            collectionTabs
 
             if (portsManager.isInitializing || portsManager.isRefreshingApplications)
                 && portsManager.installedApplications.isEmpty
@@ -216,10 +304,69 @@ struct ApplicationsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.surfacePrimary)
+        .alert("New Collection", isPresented: $isShowingCollectionPrompt) {
+            TextField("Collection name", text: $newCollectionName)
+            Button("Create") { createCollection() }
+            Button("Cancel", role: .cancel) {
+                pendingCollectionApplicationKeys = []
+                newCollectionName = ""
+            }
+        } message: {
+            Text("Collections only organize apps — they never change what's installed.")
+        }
+    }
+
+    @ViewBuilder
+    private var collectionTabs: some View {
+        if !collectionStore.collections.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    collectionTab("All Applications", id: "all")
+                    ForEach(collectionStore.collections) { collection in
+                        collectionTab(collection.name, id: collection.id.uuidString)
+                            .contextMenu {
+                                Button("Delete Collection", role: .destructive) {
+                                    collectionStore.delete(collection.id)
+                                    if selectedCollectionID == collection.id.uuidString {
+                                        selectedCollectionID = "all"
+                                    }
+                                    portsManager.appendConsoleLog("[Collections] Deleted collection \(collection.name).")
+                                }
+                            }
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 8)
+            }
+            .background(Color.surfacePrimary)
+        }
+    }
+
+    private func collectionTab(_ title: String, id: String) -> some View {
+        Button {
+            selectedCollectionID = id
+        } label: {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(selectedCollectionID == id ? Color.textOnAccent : Color.textSecondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(selectedCollectionID == id ? Color.brandPrimary : Color.surfaceElevated, in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     private func applicationRow(_ result: ApplicationsSourceSearchService.Result) -> some View {
         HStack(spacing: 12) {
+            if let application = result.installedApplication,
+               supportsReviewedUninstall(result) {
+                Toggle(isOn: uninstallSelection(for: application)) { EmptyView() }
+                    .labelsHidden()
+                    .toggleStyle(.checkbox)
+                    .accessibilityLabel("Select \(application.name) for uninstall")
+                    .disabled(isPreparingUninstallReview)
+            }
+
             appIcon(for: result)
                 .resizable()
                 .frame(width: 38, height: 38)
@@ -264,11 +411,72 @@ struct ApplicationsView: View {
 
             Spacer(minLength: 8)
 
+            if result.installedApplication != nil {
+                collectionMenu(for: result)
+            }
             actionButtons(for: result)
         }
         .padding(.vertical, 8)
         .padding(.horizontal, 6)
         .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private func collectionMenu(for result: ApplicationsSourceSearchService.Result) -> some View {
+        if let key = collectionKey(for: result) {
+            Menu {
+                ForEach(collectionStore.collections) { collection in
+                    if collection.applicationKeys.contains(key) {
+                        Button("Remove from \(collection.name)") {
+                            collectionStore.remove(key, from: collection.id)
+                            portsManager.appendConsoleLog("[Collections] Removed \(result.name) from \(collection.name).")
+                        }
+                    } else {
+                        Button("Add to \(collection.name)") {
+                            collectionStore.add(key, to: collection.id)
+                            portsManager.appendConsoleLog("[Collections] Added \(result.name) to \(collection.name).")
+                        }
+                    }
+                }
+                if !collectionStore.collections.isEmpty { Divider() }
+                Button("New Collection…") {
+                    pendingCollectionApplicationKeys = [key]
+                    newCollectionName = ""
+                    isShowingCollectionPrompt = true
+                }
+            } label: {
+                Image(systemName: "folder")
+                    .frame(width: 28, height: 28)
+            }
+            .menuStyle(.borderlessButton)
+            .accessibilityLabel("Manage collections for \(result.name)")
+        }
+    }
+
+    private func supportsReviewedUninstall(_ result: ApplicationsSourceSearchService.Result) -> Bool {
+        guard result.installedApplication != nil else { return false }
+        switch result.source {
+        case .macPorts, .homeBrew, .appStore:
+            return false
+        case .all, .local, .repoStore:
+            return true
+        }
+    }
+
+    private func collectionKey(for result: ApplicationsSourceSearchService.Result) -> String? {
+        result.installedApplication?.bundleIdentifier
+            ?? result.bundleIdentifier
+            ?? result.installedApplication?.path
+    }
+
+    private func uninstallSelection(for application: InstalledApplication) -> Binding<Bool> {
+        Binding(
+            get: { selectedApplicationPaths.contains(application.path) },
+            set: { isSelected in
+                if isSelected { selectedApplicationPaths.insert(application.path) }
+                else { selectedApplicationPaths.remove(application.path) }
+            }
+        )
     }
 
     @ViewBuilder
@@ -447,6 +655,31 @@ struct ApplicationsView: View {
         }
     }
 
+    private func updateRemoteInstalledMatches() {
+        installedApplicationsGeneration += 1
+        let generation = installedApplicationsGeneration
+        let results = remoteResults
+        let applications = portsManager.installedApplications
+        selectedApplicationPaths.formIntersection(Set(applications.map(\.path)))
+        let catalog = caskCatalog
+        let matchingTaskID = searchTaskID
+        Task {
+            let updatedResults = await Task.detached(priority: .utility) {
+                ApplicationsSourceSearchService.matchingInstalledApplications(
+                    in: results,
+                    applications: applications,
+                    caskCatalog: catalog
+                )
+            }.value
+            let matchesCurrentSearch = generation == installedApplicationsGeneration
+                && matchingTaskID == searchTaskID
+                && results == remoteResults
+            guard !Task.isCancelled, matchesCurrentSearch else { return }
+            remoteResults = updatedResults
+            await refreshCaskMatches()
+        }
+    }
+
     @ViewBuilder
     private func actionButtons(for result: ApplicationsSourceSearchService.Result, fullWidth: Bool = false) -> some View {
         let isActionDisabled = portsManager.state.isLoading
@@ -454,15 +687,27 @@ struct ApplicationsView: View {
             || portsManager.isRefreshingApplications
             || portsManager.isCheckingApplicationUpdates
             || !portsManager.repositoryApplicationsInstalling.isEmpty
+            || isPreparingUninstallReview
         let isRepositoryInstallInProgress = portsManager.repositoryApplicationsInstalling.contains(result.id)
         let installProgress = portsManager.repositoryApplicationInstallProgress[result.id] ?? 0
+        let isPreparingThisUninstall = result.installedApplication.map {
+            preparingUninstallPaths.contains($0.path)
+        } ?? false
 
         if result.isInstalled {
             HStack(spacing: 8) {
                 Button {
                     performAction(for: result)
                 } label: {
-                    actionButtonLabel(title: "Uninstall", symbol: "trash", fullWidth: fullWidth)
+                    if isPreparingThisUninstall {
+                        HStack(spacing: 7) {
+                            ProgressView().controlSize(.small)
+                            Text("Preparing…")
+                        }
+                        .frame(maxWidth: fullWidth ? .infinity : nil)
+                    } else {
+                        actionButtonLabel(title: "Uninstall", symbol: "trash", fullWidth: fullWidth)
+                    }
                 }
                 .buttonStyle(.themeSecondary)
                 .disabled(isActionDisabled)
@@ -770,25 +1015,71 @@ struct ApplicationsView: View {
             errorMessage = "The installed application could not be located for uninstall."
             return
         }
+        await prepareUninstallReview(for: [application.path])
+    }
 
-        let managedApp = BeagleXManagedApp(
-            bundleIdentifier: application.bundleIdentifier ?? application.path,
-            name: application.name,
-            version: application.bundleVersion ?? "—",
-            path: application.path,
-            sizeBytes: 0,
-            residuals: []
-        )
-        do {
-            try await portsManager.withOperationLog("Move \(managedApp.name) to Trash from Applications") {
-                try await uninstaller.uninstall(managedApp, residualPaths: [], using: portsManager)
-            }
-            automationManager.recordAction("Uninstall App", target: managedApp.name, detail: "Moved the app from Applications to Trash.")
-            await portsManager.refreshApplications()
-            selectedResultID = nil
-        } catch {
-            errorMessage = error.localizedDescription
+    private func prepareUninstallReview(for paths: [String]) async {
+        let normalizedPaths = Set(paths.map { URL(fileURLWithPath: $0).standardizedFileURL.path })
+        guard !normalizedPaths.isEmpty else { return }
+        guard !isPreparingUninstallReview else {
+            queuedUninstallReviewPaths.formUnion(normalizedPaths)
+            preparingUninstallPaths.formUnion(normalizedPaths)
+            return
         }
+        var requestedPaths = normalizedPaths
+        isPreparingUninstallReview = true
+        preparingUninstallPaths.formUnion(normalizedPaths)
+        defer {
+            isPreparingUninstallReview = false
+            preparingUninstallPaths.subtract(requestedPaths)
+        }
+
+        let discovered = await portsManager.withOperationLog(
+            "Find installed applications and Bundle ID leftovers"
+        ) {
+            await uninstaller.discover()
+        }
+        requestedPaths.formUnion(queuedUninstallReviewPaths)
+        queuedUninstallReviewPaths.removeAll()
+        let foundApplications = discovered.filter {
+            requestedPaths.contains(URL(fileURLWithPath: $0.path).standardizedFileURL.path)
+        }
+        let matches = foundApplications.filter { !$0.isSystemApp }
+        let matchedPaths = Set(matches.map { URL(fileURLWithPath: $0.path).standardizedFileURL.path })
+        let missingCount = requestedPaths.subtracting(matchedPaths).count
+        if missingCount > 0 {
+            portsManager.appendConsoleLog("[Applications] \(missingCount) uninstall target(s) were missing, protected, or could not be verified in supported user application folders.")
+        }
+        guard !matches.isEmpty else {
+            errorMessage = foundApplications.isEmpty
+                ? "The installed application could not be located for uninstall."
+                : "System applications cannot be uninstalled."
+            return
+        }
+        reviewApplications = matches
+        presentedSheet = .uninstallReview
+    }
+
+    private func handleFinderRequest() async {
+        guard let pending = finderUninstallCoordinator.request,
+              let request = finderUninstallCoordinator.consumeRequest(id: pending.id) else { return }
+        await prepareUninstallReview(for: request.applicationPaths)
+    }
+
+    private func createCollection() {
+        guard let id = collectionStore.create(
+            name: newCollectionName,
+            applicationKeys: pendingCollectionApplicationKeys
+        ) else {
+            errorMessage = "Enter a new name for this collection."
+            return
+        }
+        selectedCollectionID = id.uuidString
+        portsManager.appendConsoleLog(
+            "[Collections] Created collection \(newCollectionName.trimmingCharacters(in: .whitespacesAndNewlines)) with \(pendingCollectionApplicationKeys.count) app(s)."
+        )
+        pendingCollectionApplicationKeys = []
+        newCollectionName = ""
     }
 
     private func availableUpdate(for result: ApplicationsSourceSearchService.Result) -> ApplicationUpdateResult? {

@@ -2,6 +2,8 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject var portsManager: PortsManager
+    @EnvironmentObject private var finderUninstallCoordinator: FinderUninstallCoordinator
+    @EnvironmentObject private var osxUnzipManager: OSXUnzipManager
     @EnvironmentObject private var beagleXAutomationManager: BeagleXAutomationManager
     @EnvironmentObject private var beagleXSecurityScheduler: BeagleXSecurityScheduler
     @State private var selectedNavItem: NavigationItem = .applications
@@ -27,6 +29,8 @@ struct ContentView: View {
                         OSXClamView(securityScheduler: beagleXSecurityScheduler)
                     case .osxClear:
                         OSXClearView()
+                    case .osxUnzip:
+                        OSXUnzipView()
                     case .osxSnap:
                         OSXSnapView()
                     case .osxHosts:
@@ -58,6 +62,12 @@ struct ContentView: View {
         }
         .navigationSplitViewStyle(.balanced)
         .tint(Color.brandPrimary)
+        .onChange(of: finderUninstallCoordinator.request?.id) { _, requestID in
+            if requestID != nil { selectedNavItem = .applications }
+        }
+        .onChange(of: osxUnzipManager.selectedArchive) { _, archive in
+            if archive != nil { selectedNavItem = .osxUnzip }
+        }
         .alert(
             portsManager.lastError == PortsManager.missingMacPortsInstallMessage
                 || portsManager.lastError == PortsManager.missingHomebrewInstallMessage

@@ -1,4 +1,4 @@
-# Uninstally 能力集成与残留扫描扩展日志（2026-10-30）
+# Uninstally 能力集成与残留扫描扩展日志（2026-10-31）
 
 ## 参考与现状
 
@@ -42,3 +42,24 @@
 - Debug macOS 构建通过：`xcodebuild -quiet -project OSXUtility.xcodeproj -scheme OSXUtility -configuration Debug -destination 'generic/platform=macOS' -derivedDataPath /tmp/OSXUtility-leftover-scan-derivedData CODE_SIGNING_ALLOWED=NO -jobs 6 build`。只报告编译结果，未运行测试。
 - 构建保留一条既有警告：`ApplicationsView.swift:783` 的 `withOperationLog` 返回值未使用，超出本次改动范围。
 - 独立审查覆盖签名身份匹配、共享 App Group 过滤、用户 Library 路径约束、符号链接与状态复核；未执行真实卸载演练或界面运行验证。
+
+## Applications 卸载流程收敛（2026-10-31）
+
+- 从 OSXClear 移除 App Uninstaller 分段；OSXClear 保留 Cleaner、Storage 和 Leftover Scanner。
+- Applications 已安装软件行的普通应用卸载改为重新发现应用与残留候选，先逐项审阅并二次确认，再复用既有安全服务移入废纸篓、写入历史和操作日志。
+- Finder 右键 URL 将主窗口切到 Applications，并复用同一审阅弹窗。Applications 列表承接批量选择与集合筛选/管理，集合继续按 Bundle ID 保存；Homebrew 包管理和最近卸载历史收进工具菜单。
+- 删除 OSXClear 专用的重复卸载列表与分段容器；MacPorts、Homebrew Cask 与 App Store 继续按来源调用原卸载命令。
+- 十种语言资源增加审阅与菜单文本；更新 README 以及 Applications、OSXClear 需求记录。
+- 工程文件与十种 `.strings` 均通过 `plutil -lint`，`git diff --check` 通过。Release macOS 构建通过；未运行测试或真实 Finder/GUI 卸载演练。产物未启用代码签名或公证。
+- 独立复核覆盖 OSXClear 分段穷尽性、Applications/ Finder 路由、来源卸载分支、残留审阅及服务侧再校验；未验证 Homebrew、MAS、Finder 扩展及实际废纸篓行为。
+
+## Leftover Scanner 接入 AppCleaner 审阅与包管理器（2026-10-31）
+
+- 保留原有 Leftover Scanner 入口，在同一页面新增普通应用、Homebrew Cask/Formula、MacPorts Port 和孤儿文件分区，没有新增侧边栏或 OSXClear 导航项。
+- 普通应用复用已安装应用残留扫描和 `ApplicationUninstallReviewSheet`；Homebrew/MacPorts 应用按来源从普通应用区过滤，包由其所属管理器命令卸载。
+- 新增 MacPorts 安装清单的轻量刷新方法，扫描时只读取已安装 Port，不触发过时包检查或应用重复扫描。
+- 更新 README、需求说明与操作日志；补齐十种语言的新增界面文本。参考 AppCleaner 的先审阅后移除流程，没有复制其代码。
+- 兼容边界：只列出 Homebrew 和 MacPorts 登记的包。应用外独立执行的任意命令、自解压 shell 安装程序没有通用文件清单，不能据此承诺自动卸载；仍由现有用户 Library 孤儿扫描提供审阅候选。
+- `xcodebuild -quiet -project OSXUtility.xcodeproj -scheme OSXUtility -configuration Debug -destination 'generic/platform=macOS' -derivedDataPath /tmp/OSXUtility-leftover-scanner-derivedData CODE_SIGNING_ALLOWED=NO -jobs 6 build` 通过；Xcode 有一条非阻断的 `Supported platforms for the buildables in the scheme is empty` 目标提示。`swiftc -frontend -parse` 对扫描视图、卸载服务和 PortsManager 通过；工程与十种 `.strings` 经 `plutil -lint` 通过，`git diff --check` 及字符串键重复检查通过。
+- 未运行测试、未构建 Release、未在运行中的应用中验证界面，也未执行 Homebrew/MacPorts 实际卸载。Homebrew Cask 与 `.app` 的关联依赖 Cask 元数据；元数据不可用时只记录日志，无法确认的应用来源仍是残留风险。
+- 独立复核确认普通应用继续走现有重新发现、残留审阅、确认及 Trash 服务；包卸载只调用对应管理器；孤儿路径仍通过原有 Library 包含关系、文件类型、时间、大小和安装身份复核。没有发现需要修正的本任务范围内安全回归。

@@ -27,3 +27,9 @@ OSXUtility modifications add an app-integration mode that skips Apple Events log
 ## TwinClams ClamAV community signatures
 
 OSXClam downloads the `twinclams.ldb`, `twinclams.hdb`, and `twinwave.ign2` signature files from [splunk/twinclams](https://github.com/splunk/twinclams) at runtime. Copyright © 2019 TwinWave Security. The repository is licensed under BSD 2-Clause; the full license text is in [LICENSES/TwinClams-BSD-2-Clause.txt](LICENSES/TwinClams-BSD-2-Clause.txt). The rules are stored per-user, validated by the installed ClamAV scanner before activation, and loaded alongside the official ClamAV database when scanning.
+
+## OSXUnzip archive engines
+
+OSXUnzip links `MacZipCore` from [wzlstudy/MacZip](https://github.com/wzlstudy/MacZip), pinned to revision `f41d40b9dbfa86e4fd2ab25e4418a89ee49abb8f`, and `LiteZipCore` from [gentpan/LiteZip](https://github.com/gentpan/LiteZip), pinned to revision `ea3ad1242a6ab44e1099aca0520b84383dc3c4e8`. Both upstream projects declare MIT licensing. The complete MIT notices are bundled in `OSXUtility/Resources/OSXUnzip-Licenses.md`.
+
+The [kadevin/ilab-zip](https://github.com/kadevin/ilab-zip) repository is pinned as an integration reference at `bbb3af4d1dfafc99d8e6ca256396ae6bd157b207`. It is an application project, not a Swift Package library. Its repository is LGPL-2.1 and its 7zz engine carries an unRAR restriction. OSXUtility does not copy its source or executable; extended formats use a compatible 7zz/7z command already installed by the user.

@@ -551,3 +551,79 @@
 "HTTPStorages" = "HTTPStorages";
 "WebKit" = "WebKit";
 "Application preferences (by host)" = "Application preferences (by host)";
+
+"Review App Removal" = "Review App Removal";
+"Review App Removals" = "Review App Removals";
+"Choose any application leftovers to move to Trash with the app." = "Choose any application leftovers to move to Trash with the app.";
+"Selected leftovers: %lld" = "Selected leftovers: %lld";
+"No known application leftovers were found in the scanned user Library locations." = "No known application leftovers were found in the scanned user Library locations.";
+"Review %lld possible leftover(s)" = "Review %lld possible leftover(s)";
+"Uninstall incomplete" = "Uninstall incomplete";
+"Finder Uninstall Menu…" = "Finder Uninstall Menu…";
+"More software management options" = "More software management options";
+
+"The installed application could not be located for uninstall." = "The installed application could not be located for uninstall.";
+"System applications cannot be uninstalled." = "System applications cannot be uninstalled.";
+
+"Add to %@" = "Add to %@";
+"Remove from %@" = "Remove from %@";
+"Select %@ for uninstall" = "Select %@ for uninstall";
+
+/* Leftover Scanner app and package manager flow */
+"Scanning installed software and leftovers…" = "Scanning installed software and leftovers…";
+"No Software or Leftovers Found" = "No Software or Leftovers Found";
+"No removable applications, managed packages, or leftover files were found." = "No removable applications, managed packages, or leftover files were found.";
+"Uninstall %lld Selected Homebrew Package(s)?" = "Uninstall %lld Selected Homebrew Package(s)?";
+"Uninstall Homebrew Packages" = "Uninstall Homebrew Packages";
+"Uninstall %lld Selected MacPorts Port(s)?" = "Uninstall %lld Selected MacPorts Port(s)?";
+"Uninstall MacPorts Ports" = "Uninstall MacPorts Ports";
+"MacPorts removes the selected ports and their recorded build cache." = "MacPorts removes the selected ports and their recorded build cache.";
+"Removal failed." = "Removal failed.";
+"Homebrew Packages" = "Homebrew Packages";
+"MacPorts Packages" = "MacPorts Packages";
+"Orphaned Leftovers" = "Orphaned Leftovers";
+"%@ · Version %@" = "%@ · Version %@";
+"Homebrew %@ · Version %@" = "Homebrew %@ · Version %@";
+"MacPorts · Version %@" = "MacPorts · Version %@";
+"%lld possible leftover(s) · %@" = "%lld possible leftover(s) · %@";
+"Search software and leftovers" = "Search software and leftovers";
+"Scan Software" = "Scan Software";
+"Review App Removal (%lld)" = "Review App Removal (%lld)";
+"Uninstall Homebrew Packages (%lld)" = "Uninstall Homebrew Packages (%lld)";
+"Uninstall MacPorts Ports (%lld)" = "Uninstall MacPorts Ports (%lld)";
+"Remove Leftovers (%lld)" = "Remove Leftovers (%lld)";
+"Review app leftovers, installed Homebrew and MacPorts packages, and orphaned files in the current user's Library." = "Review app leftovers, installed Homebrew and MacPorts packages, and orphaned files in the current user's Library.";
+
+/* Leftover Scanner package removal status */
+"Some selected Homebrew packages remain installed. Review the operation log for details." = "Some selected Homebrew packages remain installed. Review the operation log for details.";
+"Some selected MacPorts ports remain installed. Review the operation log for details." = "Some selected MacPorts ports remain installed. Review the operation log for details.";
+
+/* Leftover Scanner Homebrew confirmation */
+"Homebrew uses its own uninstall records. Review remaining application data after the scan." = "Homebrew uses its own uninstall records. Review remaining application data after the scan.";
+
+/* OSXUnzip */
+"OSXUnzip" = "OSXUnzip";
+"Extract archives on this Mac" = "Extract archives on this Mac";
+"Set as Default Extractor" = "Set as Default Extractor";
+"Open an archive to extract" = "Open an archive to extract";
+"ZIP, 7Z, RAR, TAR and other supported formats" = "ZIP, 7Z, RAR, TAR and other supported formats";
+"Choose Archive…" = "Choose Archive…";
+"Choose Another…" = "Choose Another…";
+"Selected Archive" = "Selected Archive";
+"Extraction Folder" = "Extraction Folder";
+"Choose Parent Folder…" = "Choose Parent Folder…";
+"Extract" = "Extract";
+"Choose an archive to get started." = "Choose an archive to get started.";
+"Ready to extract." = "Ready to extract.";
+"Preparing archive extraction" = "Preparing archive extraction";
+"Extracting archive" = "Extracting archive";
+"Extraction complete: %@" = "Extraction complete: %@";
+"Extraction complete." = "Extraction complete.";
+"Extraction failed." = "Extraction failed.";
+"Waiting for macOS confirmation…" = "Waiting for macOS confirmation…";
+"OSXUtility is now the default app for supported archive types." = "OSXUtility is now the default app for supported archive types.";
+"Registered %1$d archive types. macOS did not approve: %2$@" = "Registered %1$d archive types. macOS did not approve: %2$@";
+"This archive format is not supported." = "This archive format is not supported.";
+"The archive expands beyond the 100 GB safety limit." = "The archive expands beyond the 100 GB safety limit.";
+"The extraction folder was not created." = "The extraction folder was not created.";
+"7-Zip is needed for this format. Install 7zz with MacPorts or Homebrew, then try again." = "7-Zip is needed for this format. Install 7zz with MacPorts or Homebrew, then try again.";

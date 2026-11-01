@@ -2,13 +2,12 @@ import SwiftUI
 
 struct OSXClearView: View {
     @EnvironmentObject private var clearManager: OSXClearManager
-    @EnvironmentObject private var finderUninstallCoordinator: FinderUninstallCoordinator
     @State private var selectedSection: Section = .cleaner
 
     private enum Section: String, CaseIterable, Identifiable {
         case cleaner = "Cleaner"
         case storage = "Storage"
-        case applications = "App Uninstaller"
+        case leftovers = "Leftover Scanner"
 
         var id: Self { self }
     }
@@ -32,21 +31,13 @@ struct OSXClearView: View {
                     BeagleXCacheCleanerView(manager: clearManager)
                 case .storage:
                     BeagleXLargeFilesView()
-                case .applications:
-                    BeagleXUninstallerView()
+                case .leftovers:
+                    OrphanedLeftoversView()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Color.surfacePrimary)
         .navigationTitle(Text(ApplicationLanguage.localizedString("OSXClear")))
-        .task {
-            if finderUninstallCoordinator.request != nil {
-                selectedSection = .applications
-            }
-        }
-        .onChange(of: finderUninstallCoordinator.request?.id) { _, requestID in
-            if requestID != nil { selectedSection = .applications }
-        }
     }
 }

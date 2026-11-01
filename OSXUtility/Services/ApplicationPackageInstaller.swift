@@ -10,16 +10,20 @@ final class ApplicationPackageInstaller: @unchecked Sendable {
         privilegedCommand: @escaping @Sendable (String) async throws -> String,
         progress: @escaping @Sendable (Int) -> Void,
         log: @escaping @Sendable (String) -> Void
-    ) async throws {
+    ) async throws -> String? {
         let repositoryParts = try Self.repositoryParts(repository)
         let workspace = try await Task.detached(priority: .utility) {
             try Self.createWorkspace()
         }.value
+        var sourceAssetName = "安装包"
+        var downloadedPackageURL: URL?
+        var installationWarnings: [String] = []
 
         do {
             log("Repo Store 安装：查询 \(repository) 的最新 GitHub Release")
             let release = try await Self.fetchLatestRelease(owner: repositoryParts.owner, name: repositoryParts.name)
             let asset = try Self.selectMacOSAsset(from: release.assets)
+            sourceAssetName = asset.name
             guard asset.size > 0, asset.size <= Self.maximumPackageSize else {
                 throw ApplicationPackageInstallError.invalidPackageSize
             }
@@ -36,9 +40,10 @@ final class ApplicationPackageInstaller: @unchecked Sendable {
                 expectedLength: asset.size,
                 progress: progress
             ).download(from: downloadURL)
+            downloadedPackageURL = packageURL
             log("Repo Store 安装：下载完成，开始识别安装包格式 \(asset.format.displayName)")
 
-            try await Self.install(
+            installationWarnings = try await Self.install(
                 packageURL,
                 format: asset.format,
                 workspace: workspace,
@@ -47,6 +52,9 @@ final class ApplicationPackageInstaller: @unchecked Sendable {
                 nestingDepth: 0
             )
             log("Repo Store 安装：\(repository) 安装完成")
+            for warning in installationWarnings {
+                log("Repo Store 安装警告：\(warning)")
+            }
         } catch {
             log("Repo Store 安装：\(repository) 失败：\(error.localizedDescription)")
             do {
@@ -60,11 +68,18 @@ final class ApplicationPackageInstaller: @unchecked Sendable {
 
         do {
             try await Self.removeWorkspace(workspace)
-            log("Repo Store 安装：已清理下载文件和临时目录")
+            log("Repo Store 安装：已移除安装包源文件 \(sourceAssetName) 和临时解压目录")
         } catch {
-            log("Repo Store 安装：临时文件清理失败：\(error.localizedDescription)")
-            throw error
+            let reason = error.localizedDescription
+            if await Self.removeDownloadedPackage(downloadedPackageURL, within: workspace) {
+                log("Repo Store 安装：安装包源文件已单独移除；临时目录清理失败：\(reason)")
+                installationWarnings.append("安装包源文件已移除，但临时目录清理失败：\(reason)")
+            } else {
+                log("Repo Store 安装：应用已安装，但安装包源文件清理失败：\(reason)")
+                installationWarnings.append("安装包源文件清理失败：\(reason)")
+            }
         }
+        return installationWarnings.isEmpty ? nil : installationWarnings.joined(separator: "\n")
     }
 
     private static func repositoryParts(_ repository: String) throws -> (owner: String, name: String) {
@@ -178,7 +193,7 @@ final class ApplicationPackageInstaller: @unchecked Sendable {
         privilegedCommand: @escaping @Sendable (String) async throws -> String,
         log: @escaping @Sendable (String) -> Void,
         nestingDepth: Int
-    ) async throws {
+    ) async throws -> [String] {
         guard nestingDepth <= 2 else { throw ApplicationPackageInstallError.nestedPackageTooDeep }
         switch format {
         case .applicationArchive:
@@ -198,7 +213,7 @@ final class ApplicationPackageInstaller: @unchecked Sendable {
             let payload = try await Task.detached(priority: .utility) {
                 try findInstallablePayload(in: extractionDirectory)
             }.value
-            try await install(
+            return try await install(
                 payload.url,
                 format: payload.format,
                 workspace: workspace,
@@ -207,7 +222,7 @@ final class ApplicationPackageInstaller: @unchecked Sendable {
                 nestingDepth: nestingDepth + 1
             )
         case .diskImage:
-            try await installDiskImage(
+            return try await installDiskImage(
                 packageURL,
                 workspace: workspace,
                 privilegedCommand: privilegedCommand,
@@ -220,8 +235,10 @@ final class ApplicationPackageInstaller: @unchecked Sendable {
             if !output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 log("Repo Store 安装：PKG 安装程序输出：\(output.trimmingCharacters(in: .whitespacesAndNewlines))")
             }
+            return []
         case .applicationBundle:
             try await installApplicationBundle(at: packageURL, privilegedCommand: privilegedCommand, log: log)
+            return []
         case .unsupported:
             throw ApplicationPackageInstallError.unsupportedPackageFormat
         }
@@ -233,7 +250,7 @@ final class ApplicationPackageInstaller: @unchecked Sendable {
         privilegedCommand: @escaping @Sendable (String) async throws -> String,
         log: @escaping @Sendable (String) -> Void,
         nestingDepth: Int
-    ) async throws {
+    ) async throws -> [String] {
         let mountPoint = workspace.appendingPathComponent("mounted-\(UUID().uuidString)", isDirectory: true)
         try await Task.detached(priority: .utility) {
             try FileManager.default.createDirectory(at: mountPoint, withIntermediateDirectories: true)
@@ -253,8 +270,9 @@ final class ApplicationPackageInstaller: @unchecked Sendable {
             throw error
         }
 
+        var installationWarnings: [String]
         do {
-            try await install(
+            installationWarnings = try await install(
                 payload.url,
                 format: payload.format,
                 workspace: workspace,
@@ -271,8 +289,9 @@ final class ApplicationPackageInstaller: @unchecked Sendable {
             log("Repo Store 安装：DMG 已卸载")
         } catch {
             log("Repo Store 安装：DMG 卸载失败：\(error.localizedDescription)")
-            throw error
+            installationWarnings.append("安装内容已部署，但 DMG 未能卸载：\(error.localizedDescription)")
         }
+        return installationWarnings
     }
 
     private static func logDetachResult(
@@ -316,7 +335,7 @@ final class ApplicationPackageInstaller: @unchecked Sendable {
             if suffix == "app" {
                 applications.append(url)
                 enumerator.skipDescendants()
-            } else if suffix == "pkg" {
+            } else if suffix == "pkg" || suffix == "mpkg" {
                 packages.append(InstallablePayload(url: url, format: .packageInstaller))
                 enumerator.skipDescendants()
             } else if suffix == "dmg" {
@@ -405,6 +424,25 @@ final class ApplicationPackageInstaller: @unchecked Sendable {
             try FileManager.default.removeItem(at: workspace)
         }.value
     }
+
+    private static func removeDownloadedPackage(_ packageURL: URL?, within workspace: URL) async -> Bool {
+        guard let packageURL else { return false }
+        let packagePath = packageURL.standardizedFileURL.path
+        let workspacePath = workspace.standardizedFileURL.path
+        guard packagePath.hasPrefix(workspacePath.hasSuffix("/") ? workspacePath : workspacePath + "/") else {
+            return false
+        }
+        return await Task.detached(priority: .utility) {
+            if FileManager.default.fileExists(atPath: packagePath) {
+                do {
+                    try FileManager.default.removeItem(atPath: packagePath)
+                } catch {
+                    return false
+                }
+            }
+            return !FileManager.default.fileExists(atPath: packagePath)
+        }.value
+    }
 }
 
 private enum Architecture: Equatable, Sendable {
@@ -428,14 +466,16 @@ private enum PackageFormat: Equatable, Sendable {
         let lowercased = filename.lowercased()
         if lowercased.hasSuffix(".tar.gz") || lowercased.hasSuffix(".tgz") ||
             lowercased.hasSuffix(".tar.xz") || lowercased.hasSuffix(".txz") ||
-            lowercased.hasSuffix(".tar.bz2") || lowercased.hasSuffix(".tbz2") ||
+            lowercased.hasSuffix(".tar.bz2") || lowercased.hasSuffix(".tbz2") || lowercased.hasSuffix(".tbz") ||
+            lowercased.hasSuffix(".tar.lzma") || lowercased.hasSuffix(".tlz") ||
+            lowercased.hasSuffix(".tar.z") || lowercased.hasSuffix(".taz") ||
             lowercased.hasSuffix(".tar") {
             self = .applicationArchive(.tar)
         } else if lowercased.hasSuffix(".zip") {
             self = .applicationArchive(.zip)
         } else if lowercased.hasSuffix(".dmg") {
             self = .diskImage
-        } else if lowercased.hasSuffix(".pkg") {
+        } else if lowercased.hasSuffix(".pkg") || lowercased.hasSuffix(".mpkg") {
             self = .packageInstaller
         } else {
             return nil
@@ -530,11 +570,11 @@ private enum ApplicationPackageInstallError: LocalizedError {
         case .noMacOSInstallAsset: return "最新 GitHub Release 中没有可识别的 macOS 安装包。"
         case .invalidDownloadURL: return "安装包下载地址不是可信的 GitHub HTTPS 地址。"
         case .invalidPackageSize: return "安装包大小无效或超过 1.5 GB。"
-        case .unsupportedPackageFormat: return "不支持此安装包格式；当前支持 ZIP、TAR、DMG 和 PKG。"
+        case .unsupportedPackageFormat: return "不支持此安装包格式；当前支持 ZIP、常见 TAR 压缩变体、DMG、PKG 和 MPKG。"
         case .nestedPackageTooDeep: return "安装包嵌套层数过多，已停止处理。"
-        case .installablePayloadNotFound: return "压缩包或磁盘映像中没有找到 .app、.dmg 或 .pkg 安装内容。"
+        case .installablePayloadNotFound: return "压缩包或磁盘映像中没有找到 .app、.dmg、.pkg 或 .mpkg 安装内容。"
         case .multipleApplicationsFound: return "安装包中包含多个 .app，无法安全判断要安装哪一个。"
-        case .multipleInstallersFound: return "安装包中包含多个 DMG 或 PKG，无法安全判断要运行哪一个。"
+        case .multipleInstallersFound: return "安装包中包含多个 DMG 或 PKG/MPKG，无法安全判断要运行哪一个。"
         case .invalidApplicationBundle: return "安装包中的 .app 无法识别或 Bundle ID 缺失。"
         case .commandFailed(let command, let output): return "\(command) 执行失败：\(output)"
         }

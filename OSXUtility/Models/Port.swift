@@ -154,6 +154,7 @@ enum NavigationItem: String, CaseIterable, Identifiable {
     case applications = "Applications"
     case osxClam = "OSXClam"
     case osxClear = "OSXClear"
+    case osxUnzip = "OSXUnzip"
     case osxSnap = "OSXSnap"
     case osxHosts = "OSXHosts"
     case osxMotrix = "OSXMotrix"
@@ -166,6 +167,7 @@ enum NavigationItem: String, CaseIterable, Identifiable {
     static let utilityItems: [NavigationItem] = [
         .osxClam,
         .osxClear,
+        .osxUnzip,
         .osxSnap,
         .osxHosts,
         .osxMotrix,
@@ -179,6 +181,7 @@ enum NavigationItem: String, CaseIterable, Identifiable {
         case .applications: return "app.badge"
         case .osxClam: return "shield.lefthalf.filled"
         case .osxClear: return "sparkles"
+        case .osxUnzip: return "archivebox"
         case .osxSnap: return "pin"
         case .osxHosts: return "network"
         case .osxMotrix: return "arrow.down.circle"

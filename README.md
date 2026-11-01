@@ -38,6 +38,7 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 - **Update Sources** manually check MacPorts, Sparkle appcasts, the Homebrew Cask catalog, and App Store receipts for newer application versions
 - **Mixed-source update checks** compare every available provider for each application and display each source version in the app details
 - **Provider Actions** install, update, or uninstall Homebrew Casks and App Store apps through their command-line tools; update MacPorts ports
+- **Repo Store installs** download the latest macOS release asset, unpack ZIP and common TAR variants, then process a single `.app`, DMG, PKG, or MPKG payload. DMGs are mounted read-only and apps are copied to `/Applications`; PKG/MPKG files run through macOS Installer. The staged source is removed after successful installation; 7z, RAR, and arbitrary self-extracting installers are not supported.
 - **App Store management** uses the [mas CLI](https://github.com/mas-cli/mas) to get free apps, install previously purchased apps, update apps, and uninstall apps; app metadata remains sourced from Apple's iTunes Search API
 - **Store Region** choose an App Store country in Preferences
 - **Vendor Sparkle updates** open the vendor's HTTPS update page for manual download and installation; OSXUtility does not replace arbitrary third-party application bundles
@@ -46,6 +47,11 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 ### Download Management
 - **OSXMotrix** manages HTTP, HTTPS, FTP, BitTorrent magnet, and `.torrent` downloads through a local aria2 engine, with live progress, pause/resume, and task removal
 - aria2 RPC listens on localhost and uses a per-user secret; aria2 is installed separately with MacPorts or Homebrew and is not bundled in OSXUtility
+
+### Archive Management
+- **OSXUnzip** adds a dedicated sidebar workspace for extracting supported archives into a conflict-free folder, keeps the active output path visible, and reports success only after confirming that the result directory exists
+- **MacZipCore and LiteZipCore** handle ZIP/JAR/TAR, Apple Archive, and extended formats; ZIP/JAR and LiteZip extraction enforce a 100 GB output ceiling, while MacZip's system `tar`/`gzip` fallback does not apply that aggregate limit. Apple Archive uses the system archive API; 7Z/RAR and several less common formats use an installed `7zz`/`7z` command from MacPorts or Homebrew
+- **Default file handler** declares archive content types with Launch Services. Use **Set as Default Extractor** to ask macOS to approve OSXUtility for the supported formats; macOS may ask for consent per format
 
 ### User Experience
 - **Native macOS Design** built with SwiftUI using a three-column `NavigationSplitView`
@@ -73,19 +79,20 @@ The per-core CPU sampler is adapted from [XStats](https://github.com/ysicing/XSt
 - **Security scanner** combines the existing local ClamAV and system checks with known malware-family path markers, scheduled scans, and review-first quarantine to Trash
 - **Cache cleaner** scans 30+ curated locations plus dynamic user caches, logs, Homebrew downloads, and Xcode Simulator caches before moving selected items to Trash
 - **Disk tools** find large files and SHA-256 verified duplicates in folders selected by the user
-- **Application uninstaller** searches and sorts installed apps by name, size, install date, or developer; supports batch removal, local collections, and reviewable leftovers matched by Bundle ID, unique app name, signing Team ID, or App Group entitlements from apps and extensions
-- **Homebrew package manager** lists and batch-uninstalls installed Casks and Formulae; Cask `--zap` cleanup is optional
-- **Finder right-click uninstall** sends selected apps to OSXUtility's review and confirmation flow. Enable the Finder Sync extension in System Settings > General > Login Items & Extensions > Finder; the menu is limited to apps directly inside `/Applications` and `~/Applications`.
-- **Recently Uninstalled** records app bundles and selected leftovers moved to Trash, and can restore items while they remain there and their original paths are free
-- **Leftover scanner** reviews likely orphan files in the current user's Library caches, logs, application support, containers, preferences (including ByHost), saved state, Application Scripts, HTTPStorages, cookies, WebKit data, LaunchAgents, and Group Containers; selected items move to Trash only after path, installation, and applicable ownership checks
+- **Application removal** starts from installed software rows in Applications, supports batch selection for local apps, reviews matching user Library leftovers, and moves only the app and leftovers selected by the user to Trash
+- **App collections** filter the Applications list and keep their Bundle ID membership locally; row menus add and remove apps without changing their installed state
+- **Homebrew package manager** is available from the Applications tools menu and Leftover Scanner, which lists installed Casks and Formulae and uninstalls them through Homebrew
+- **Finder right-click uninstall** sends selected apps to the same Applications review and confirmation flow. Enable the Finder Sync extension from the Applications tools menu or in System Settings > General > Login Items & Extensions > Finder; the menu is limited to apps directly inside `/Applications` and `~/Applications`.
+- **Recently Uninstalled** is available from the Applications tools menu. It records app bundles and selected leftovers moved to Trash, and can restore items while they remain there and their original paths are free
+- **Leftover Scanner** reviews installed applications and their possible Library leftovers, installed Homebrew Casks and Formulae, MacPorts ports, and orphan files in the current user's Library. App removals use the same review and Trash flow as Applications; managed packages are removed by their owning package manager.
 - **Conservative matching** requires manual selection, rechecks App Group ownership before removal, treats Team ID and unique app-name matches as review-only evidence, and avoids broad vendor-prefix matching that could capture another app's data
 - **Local by design** collections and uninstall history are stored on this Mac. OSXUtility adds no analytics or account service; Homebrew and configured Sparkle update checks contact their package/update sources when used.
-- **Unified OSXClear workspace** groups cache cleanup, large-file and duplicate review, and application uninstalling in one place; scans are user-started and selected items move to Trash
+- **Unified OSXClear workspace** groups cache cleanup, large-file and duplicate review, and the Leftover Scanner's app, package-manager, and orphan review flows without adding another OSXClear entry
 - **Launch item manager** inspects user and system LaunchAgents and LaunchDaemons, with enable, disable, and remove actions; it also lists OSXUtility's login item
 - **Login setting** lets OSXUtility register as a macOS login item
 - **Desktop overlay** optionally keeps a small CPU, RAM, and network panel visible across Spaces without taking keyboard focus
 
-BeagleX tools are available from the left sidebar. **Automation** and **OSXLaunch** have direct entries; security scanning, memory monitoring, and cleanup are grouped under **OSXClam**, **OSXStats**, and **OSXClear**. OSXClear contains cache/Mole cleanup, large-file and duplicate review, and app uninstalling. **OSXSnap** is a separate screenshot and floating-pin workspace below OSXClear. **OSXMotrix** is the download workspace below OSXHosts and uses a separately installed aria2 engine. The sidebar uses direct top-level entries without expandable submenus. BeagleX-specific settings are available in Settings. Scheduled scans run while OSXUtility is open; automatic memory purge is off by default.
+BeagleX tools are available from the left sidebar. **Automation** and **OSXLaunch** have direct entries; security scanning, memory monitoring, and cleanup are grouped under **OSXClam**, **OSXStats**, and **OSXClear**. OSXClear contains cache/Mole cleanup, large-file and duplicate review, and Leftover Scanner. The scanner reviews installed apps and package-manager inventory in the existing OSXClear workspace. **OSXUnzip** is a direct sidebar workspace for archive extraction and default file-handler setup. **OSXSnap** is a separate screenshot and floating-pin workspace below OSXClear. **OSXMotrix** is the download workspace below OSXHosts and uses a separately installed aria2 engine. The sidebar uses direct top-level entries without expandable submenus. BeagleX-specific settings are available in Settings. Scheduled scans run while OSXUtility is open; automatic memory purge is off by default.
 
 ### Sidebar Labels
 
@@ -94,6 +101,7 @@ BeagleX tools are available from the left sidebar. **Automation** and **OSXLaunc
 | Applications | 应用管理 |
 | OSXClam | 联合查杀 |
 | OSXClear | 深度清理 |
+| OSXUnzip | OSXUnzip |
 | OSXSnap | 截了个图 |
 | OSXHosts | 探索之门 |
 | OSXMotrix | 磁力链接 |
@@ -106,6 +114,7 @@ BeagleX tools are available from the left sidebar. **Automation** and **OSXLaunc
 - **macOS 14.0 (Sonoma)** or later
 - **[MacPorts](https://www.macports.org/install.php)** installed at `/opt/local/bin/port`
 - **Xcode 15+** (for building from source)
+- **Optional 7-Zip CLI** (`7zz` or `7z` from MacPorts/Homebrew) for 7Z, RAR, and extended archive formats; ZIP/JAR and common TAR formats use the integrated Swift packages
 
 ## Installation
 
@@ -124,6 +133,18 @@ BeagleX tools are available from the left sidebar. **Automation** and **OSXLaunc
 
 3. Press **⌘R** to build and run.
 
+### Build Release Package
+
+Build an unsigned universal macOS Release app and package it as a ZIP:
+
+```bash
+xcodebuild -quiet -project OSXUtility.xcodeproj -scheme OSXUtility -configuration Release -destination 'generic/platform=macOS' -derivedDataPath build/DerivedData -jobs 6 CODE_SIGNING_ALLOWED=NO build
+mkdir -p build/Release
+ditto -c -k --sequesterRsrc --keepParent build/DerivedData/Build/Products/Release/OSXUtility.app build/Release/OSXUtility.zip
+```
+
+The app is built at `build/DerivedData/Build/Products/Release/OSXUtility.app`, and the ZIP package is `build/Release/OSXUtility.zip`. This local package is not code-signed or notarized. Sparkle self-updates also remain disabled until a release is signed with the publisher's key and a signed appcast is published.
+
 Finder integration is delivered as a Finder Sync extension. After installing a signed build, enable **OSXUtility Finder Integration** in **System Settings > General > Login Items & Extensions > Finder**. Self-updates require the publisher's Sparkle EdDSA key in `OSXUTILITY_SPARKLE_PUBLIC_ED_KEY` and a signed appcast at the configured HTTPS feed; the repository does not contain a private signing key.
 
 Applications remain searchable across the installed app list, and update checks query all detected sources together. Homebrew Cask search uses a local SQLite FTS5 index with ranked prefix matching and can fall back to the cached catalog offline. Cask installs use an existing Homebrew when available; otherwise, the app downloads the official Homebrew source tarball into Application Support after the user chooses Install. Homebrew output and download percentages stream to the console. MacPorts remains a separate install dependency.
@@ -140,7 +161,7 @@ OSXUtility/
 │   ├── ApplicationUpdate.swift # Application update source and result model
 │   ├── ApplicationCollection.swift # Local application collection model
 │   ├── ApplicationUninstallRecord.swift # Trash-backed uninstall history model
-│   ├── ApplicationUninstallerSort.swift # Application list sorting options
+│   ├── OSXUnzipArchiveType.swift # Supported archive extensions and Launch Services UTIs
 │   ├── BeagleXOrphanFile.swift  # Reviewed orphan candidate model
 │   └── HomebrewPackage.swift    # Installed Cask and Formula model
 ├── Services/
@@ -148,6 +169,8 @@ OSXUtility/
 │   ├── SearchState.swift       # Per-window search state with client-side category filtering
 │   ├── ApplicationCatalog.swift # System and user app discovery and MacPorts ownership
 │   ├── ApplicationUpdateChecker.swift # Sparkle, Homebrew Cask, and App Store checks
+│   ├── OSXUnzipArchiveService.swift # Routes ZIP/TAR and extended formats to archive engines
+│   ├── OSXUnzipDefaultHandler.swift # Requests macOS archive associations
 │   ├── HomebrewCaskCatalog.swift # Cached Homebrew Cask metadata and search results
 │   ├── HomebrewCaskSearchIndex.swift # Local SQLite FTS5 search index
 │   ├── HomebrewCommandRunner.swift # Streaming Homebrew pseudo-terminal runner
@@ -174,8 +197,8 @@ OSXUtility/
 │   ├── PortDetailView.swift    # Port info panel with auto-loaded details
 │   ├── PortRowView.swift       # Reusable port list-row component
 │   ├── OSXMotrixView.swift     # aria2 download queue and controls
-│   ├── BeagleXUninstallerView.swift # Applications, Homebrew, leftovers, and history sections
-│   ├── InstalledApplicationsUninstallView.swift # App search, sort, collections, batch removal
+│   ├── OSXUnzipView.swift    # Archive selection, destination, and extraction flow
+│   ├── ApplicationUninstallReviewSheet.swift # Review app leftovers from the Applications flow
 │   ├── HomebrewPackagesView.swift # Cask and Formula inventory and uninstall
 │   ├── OrphanedLeftoversView.swift # Reviewed orphan cleanup
 │   ├── RecentlyUninstalledView.swift # Restore and history review

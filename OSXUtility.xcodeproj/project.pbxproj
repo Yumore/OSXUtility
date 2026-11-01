@@ -29,6 +29,7 @@
 		D87B40A0CB2041DCA4F83002 /* InstalledApplication.swift in Sources */ = {isa = PBXBuildFile; fileRef = D87B40A0CB2041DCA4F83001 /* InstalledApplication.swift */; };
 		D87B40A0CB2041DCA4F83004 /* ApplicationCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = D87B40A0CB2041DCA4F83003 /* ApplicationCatalog.swift */; };
 		D87B40A0CB2041DCA4F83006 /* ApplicationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D87B40A0CB2041DCA4F83005 /* ApplicationsView.swift */; };
+		B77E51000000000000000001 /* ApplicationUninstallReviewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B77E52000000000000000001 /* ApplicationUninstallReviewSheet.swift */; };
 		D87B40A0CB2041DCA4F83008 /* PrivilegedPortCommandBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = D87B40A0CB2041DCA4F83007 /* PrivilegedPortCommandBuilder.swift */; };
 		B12000000000000000000001 /* ApplicationsWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B12000000000000000000002 /* ApplicationsWorkspaceView.swift */; };
 		F8C100000000000000000001 /* ApplicationUpdate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8C200000000000000000001 /* ApplicationUpdate.swift */; };
@@ -97,7 +98,6 @@
 		80ABCFA024C189DC5B14181E /* BeagleXLaunchItemsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E945E6EFAB4DC92336EA4D2D /* BeagleXLaunchItemsView.swift */; };
 		8DB77518B433C11D0174CCA4 /* BeagleXMemoryInsightsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A05089D87895265BBE95C7D /* BeagleXMemoryInsightsView.swift */; };
 		5EF06A4EA53FAB7E1461FAE2 /* BeagleXSecurityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00CFFDA9B5E3B0DAED922205 /* BeagleXSecurityView.swift */; };
-		4A22F977BE2C7114A3711EA5 /* BeagleXUninstallerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49DC18C2CBBBE8E212A7A8E7 /* BeagleXUninstallerView.swift */; };
 		E99364644259F26AA12E16EB /* BeagleXActionEvent.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAC5C79A20AFA67777CDD4C9 /* BeagleXActionEvent.swift */; };
 		AFCC3865230506697D230BAE /* BeagleXProcessHistoryPoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = 156AD5B6411447076B10C7A9 /* BeagleXProcessHistoryPoint.swift */; };
 		F7D100000000000000000001 /* BeagleXDesktopOverlayManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7D200000000000000000001 /* BeagleXDesktopOverlayManager.swift */; };
@@ -137,7 +137,6 @@
 		B7A20000000000000000000A /* OSXStatsCPUSampler.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6C200000000000000000005 /* OSXStatsCPUSampler.swift */; };
 		A6BE7D66BA784350FF67CD7C /* ApplicationCollection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E76AD2B92AD8BD3A611E13C /* ApplicationCollection.swift */; };
 		BD0E70FBE859007F180A5D24 /* ApplicationUninstallRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9D8406E4E99BC8816F6B671 /* ApplicationUninstallRecord.swift */; };
-		115BC9352A01D026F9FC3760 /* ApplicationUninstallerSort.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C31C324E6C1E89F06D7BA20 /* ApplicationUninstallerSort.swift */; };
 		3AE7155FDBEFEC4A1E7E23FC /* BeagleXOrphanFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E24A9E0586458793ED3D7B4 /* BeagleXOrphanFile.swift */; };
 		DDABB76AB11FE7B6B0713253 /* FinderUninstallRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 283987D42E0E59CA6C91F565 /* FinderUninstallRequest.swift */; };
 		E2D3009AB0E5F39D34410E25 /* HomebrewPackage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C7AA75F7A19FA46299527A0 /* HomebrewPackage.swift */; };
@@ -147,12 +146,19 @@
 		7615C2A815FBA6C243ABEF0B /* FinderUninstallCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABBB2FC3F9CDADBEBA65923A /* FinderUninstallCoordinator.swift */; };
 		EE08305090A603F0611837B7 /* HomebrewPackageService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2736EBB08154AB5ECDD627C3 /* HomebrewPackageService.swift */; };
 		D1C07999BCA1BB1166CACE93 /* HomebrewPackagesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0E4DFC30BEDA65CF30B8C2F /* HomebrewPackagesView.swift */; };
-		FF5755F7D2C9AB23908570E4 /* InstalledApplicationsUninstallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74504FB61355B5B197B9D58C /* InstalledApplicationsUninstallView.swift */; };
 		D646EBD7E6ED16CE52F08673 /* OrphanedLeftoversView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 621B3488094DF63A5A94347B /* OrphanedLeftoversView.swift */; };
 		9BD1231209195124DAE1D256 /* RecentlyUninstalledView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF42EA4623482FC70F82397C /* RecentlyUninstalledView.swift */; };
 		33C3CE23FD9053F9B3D7DEAF /* OSXUtilityUpdateManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDDF91EA54079094AB5F7267 /* OSXUtilityUpdateManager.swift */; };
 		F9F7D3F53DF1F0CF8260DFB2 /* SoftwareUpdatePreferencesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C66E292B6510D7F9B3F38F61 /* SoftwareUpdatePreferencesView.swift */; };
 		F12100000000000000000001 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = F12100000000000000000002 /* Sparkle */; };
+		C8A100000000000000000001 /* MacZipCore in Frameworks */ = {isa = PBXBuildFile; productRef = C8A500000000000000000001 /* MacZipCore */; };
+		C8A100000000000000000002 /* LiteZipCore in Frameworks */ = {isa = PBXBuildFile; productRef = C8A500000000000000000002 /* LiteZipCore */; };
+		C8A100000000000000000010 /* OSXUnzipArchiveType.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8A200000000000000000001 /* OSXUnzipArchiveType.swift */; };
+		C8A100000000000000000011 /* OSXUnzipArchiveService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8A200000000000000000002 /* OSXUnzipArchiveService.swift */; };
+		C8A100000000000000000012 /* OSXUnzipDefaultHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8A200000000000000000003 /* OSXUnzipDefaultHandler.swift */; };
+		C8A100000000000000000013 /* OSXUnzipManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8A200000000000000000004 /* OSXUnzipManager.swift */; };
+		C8A100000000000000000014 /* OSXUnzipView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8A200000000000000000005 /* OSXUnzipView.swift */; };
+		C8A100000000000000000020 /* OSXUnzip-Licenses.md in Resources */ = {isa = PBXBuildFile; fileRef = C8A200000000000000000006 /* OSXUnzip-Licenses.md */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -236,6 +242,7 @@
 		D87B40A0CB2041DCA4F83001 /* InstalledApplication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstalledApplication.swift; sourceTree = "<group>"; };
 		D87B40A0CB2041DCA4F83003 /* ApplicationCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationCatalog.swift; sourceTree = "<group>"; };
 		D87B40A0CB2041DCA4F83005 /* ApplicationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationsView.swift; sourceTree = "<group>"; };
+		B77E52000000000000000001 /* ApplicationUninstallReviewSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationUninstallReviewSheet.swift; sourceTree = "<group>"; };
 		D87B40A0CB2041DCA4F83007 /* PrivilegedPortCommandBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivilegedPortCommandBuilder.swift; sourceTree = "<group>"; };
 		B12000000000000000000002 /* ApplicationsWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationsWorkspaceView.swift; sourceTree = "<group>"; };
 		F8C200000000000000000001 /* ApplicationUpdate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationUpdate.swift; sourceTree = "<group>"; };
@@ -304,7 +311,6 @@
 		E945E6EFAB4DC92336EA4D2D /* BeagleXLaunchItemsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXLaunchItemsView.swift; sourceTree = "<group>"; };
 		3A05089D87895265BBE95C7D /* BeagleXMemoryInsightsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXMemoryInsightsView.swift; sourceTree = "<group>"; };
 		00CFFDA9B5E3B0DAED922205 /* BeagleXSecurityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXSecurityView.swift; sourceTree = "<group>"; };
-		49DC18C2CBBBE8E212A7A8E7 /* BeagleXUninstallerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXUninstallerView.swift; sourceTree = "<group>"; };
 		AAC5C79A20AFA67777CDD4C9 /* BeagleXActionEvent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXActionEvent.swift; sourceTree = "<group>"; };
 		156AD5B6411447076B10C7A9 /* BeagleXProcessHistoryPoint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXProcessHistoryPoint.swift; sourceTree = "<group>"; };
 		F7D200000000000000000001 /* BeagleXDesktopOverlayManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXDesktopOverlayManager.swift; sourceTree = "<group>"; };
@@ -340,7 +346,6 @@
 		B7A100000000000000000006 /* MenuBarAgentLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarAgentLog.swift; sourceTree = "<group>"; };
 		7E76AD2B92AD8BD3A611E13C /* ApplicationCollection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationCollection.swift; sourceTree = "<group>"; };
 		C9D8406E4E99BC8816F6B671 /* ApplicationUninstallRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationUninstallRecord.swift; sourceTree = "<group>"; };
-		3C31C324E6C1E89F06D7BA20 /* ApplicationUninstallerSort.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationUninstallerSort.swift; sourceTree = "<group>"; };
 		8E24A9E0586458793ED3D7B4 /* BeagleXOrphanFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BeagleXOrphanFile.swift; sourceTree = "<group>"; };
 		283987D42E0E59CA6C91F565 /* FinderUninstallRequest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinderUninstallRequest.swift; sourceTree = "<group>"; };
 		3C7AA75F7A19FA46299527A0 /* HomebrewPackage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomebrewPackage.swift; sourceTree = "<group>"; };
@@ -350,11 +355,16 @@
 		ABBB2FC3F9CDADBEBA65923A /* FinderUninstallCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FinderUninstallCoordinator.swift; sourceTree = "<group>"; };
 		2736EBB08154AB5ECDD627C3 /* HomebrewPackageService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomebrewPackageService.swift; sourceTree = "<group>"; };
 		D0E4DFC30BEDA65CF30B8C2F /* HomebrewPackagesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomebrewPackagesView.swift; sourceTree = "<group>"; };
-		74504FB61355B5B197B9D58C /* InstalledApplicationsUninstallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstalledApplicationsUninstallView.swift; sourceTree = "<group>"; };
 		621B3488094DF63A5A94347B /* OrphanedLeftoversView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrphanedLeftoversView.swift; sourceTree = "<group>"; };
 		FF42EA4623482FC70F82397C /* RecentlyUninstalledView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecentlyUninstalledView.swift; sourceTree = "<group>"; };
 		CDDF91EA54079094AB5F7267 /* OSXUtilityUpdateManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXUtilityUpdateManager.swift; sourceTree = "<group>"; };
 		C66E292B6510D7F9B3F38F61 /* SoftwareUpdatePreferencesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoftwareUpdatePreferencesView.swift; sourceTree = "<group>"; };
+		C8A200000000000000000001 /* OSXUnzipArchiveType.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXUnzipArchiveType.swift; sourceTree = "<group>"; };
+		C8A200000000000000000002 /* OSXUnzipArchiveService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXUnzipArchiveService.swift; sourceTree = "<group>"; };
+		C8A200000000000000000003 /* OSXUnzipDefaultHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXUnzipDefaultHandler.swift; sourceTree = "<group>"; };
+		C8A200000000000000000004 /* OSXUnzipManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXUnzipManager.swift; sourceTree = "<group>"; };
+		C8A200000000000000000005 /* OSXUnzipView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXUnzipView.swift; sourceTree = "<group>"; };
+		C8A200000000000000000006 /* OSXUnzip-Licenses.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "OSXUnzip-Licenses.md"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -371,6 +381,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				F12100000000000000000001 /* Sparkle in Frameworks */,
+				C8A100000000000000000001 /* MacZipCore in Frameworks */,
+				C8A100000000000000000002 /* LiteZipCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -395,7 +407,7 @@
 			sourceTree = "<group>";
 		};
 
-		A8B100000000000000000005 /* Resources */ = {isa = PBXGroup; children = (A8B100000000000000000003 /* machunt.sh */, A8B100000000000000000004 /* Machunt-LICENSE.txt */,); path = Resources; sourceTree = "<group>"; };
+		A8B100000000000000000005 /* Resources */ = {isa = PBXGroup; children = (A8B100000000000000000003 /* machunt.sh */, A8B100000000000000000004 /* Machunt-LICENSE.txt */, C8A200000000000000000006 /* OSXUnzip-Licenses.md */,); path = Resources; sourceTree = "<group>"; };
 		8A1B2C3D4E5F6A7B8C9D0E01 /* Products */ = {
 			isa = PBXGroup;
 			children = (
@@ -452,7 +464,7 @@
 				D0A720000000000000000001 /* OSXMotrixDownloadTask.swift */,
 				7E76AD2B92AD8BD3A611E13C /* ApplicationCollection.swift */,
 				C9D8406E4E99BC8816F6B671 /* ApplicationUninstallRecord.swift */,
-				3C31C324E6C1E89F06D7BA20 /* ApplicationUninstallerSort.swift */,
+				C8A200000000000000000001 /* OSXUnzipArchiveType.swift */,
 				8E24A9E0586458793ED3D7B4 /* BeagleXOrphanFile.swift */,
 				283987D42E0E59CA6C91F565 /* FinderUninstallRequest.swift */,
 				3C7AA75F7A19FA46299527A0 /* HomebrewPackage.swift */,
@@ -467,6 +479,7 @@
 				8A1B2C3D4E5F6A7B8C9D0E61 /* SearchView.swift */,
 				8A1B2C3D4E5F6A7B8C9D0E71 /* InstalledView.swift */,
 				D87B40A0CB2041DCA4F83005 /* ApplicationsView.swift */,
+				B77E52000000000000000001 /* ApplicationUninstallReviewSheet.swift */,
 				B12000000000000000000002 /* ApplicationsWorkspaceView.swift */,
 				8A1B2C3D4E5F6A7B8C9D0E81 /* UpdatesView.swift */,
 				8A1B2C3D4E5F6A7B8C9D0E91 /* PortRowView.swift */,
@@ -490,13 +503,12 @@
 				E945E6EFAB4DC92336EA4D2D /* BeagleXLaunchItemsView.swift */,
 				3A05089D87895265BBE95C7D /* BeagleXMemoryInsightsView.swift */,
 				00CFFDA9B5E3B0DAED922205 /* BeagleXSecurityView.swift */,
-				49DC18C2CBBBE8E212A7A8E7 /* BeagleXUninstallerView.swift */,
 				F7D200000000000000000002 /* BeagleXDesktopOverlayView.swift */,
 				D0E4DFC30BEDA65CF30B8C2F /* HomebrewPackagesView.swift */,
-				74504FB61355B5B197B9D58C /* InstalledApplicationsUninstallView.swift */,
 				621B3488094DF63A5A94347B /* OrphanedLeftoversView.swift */,
 				FF42EA4623482FC70F82397C /* RecentlyUninstalledView.swift */,
 				C66E292B6510D7F9B3F38F61 /* SoftwareUpdatePreferencesView.swift */,
+				C8A200000000000000000005 /* OSXUnzipView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -530,6 +542,9 @@
 				F6A200000000000000000005 /* SystemMetricsMonitor.swift */,
 				B80EBD4A079C45B1A728F102 /* MoleManager.swift */,
 				A1C200000000000000000001 /* OSXClearManager.swift */,
+				C8A200000000000000000002 /* OSXUnzipArchiveService.swift */,
+				C8A200000000000000000003 /* OSXUnzipDefaultHandler.swift */,
+				C8A200000000000000000004 /* OSXUnzipManager.swift */,
 				B7C100000000000000000002 /* OSXClearRuleCatalog.swift */,
 				DDFB338D910D4673932E612E /* OSXHostsManager.swift */,
 				F6B200000000000000000002 /* BeaglexCodeSignatureChecker.swift */,
@@ -661,6 +676,8 @@
 			productName = OSXUtility;
 			packageProductDependencies = (
 				F12100000000000000000002 /* Sparkle */,
+				C8A500000000000000000001 /* MacZipCore */,
+				C8A500000000000000000002 /* LiteZipCore */,
 			);
 			productReference = 8A1B2C3D4E5F6A7B8C9D0E00 /* OSXUtility.app */;
 			productType = "com.apple.product-type.application";
@@ -725,6 +742,8 @@
 			projectRoot = "";
 			packageReferences = (
 				F12100000000000000000003 /* XCRemoteSwiftPackageReference "Sparkle" */,
+				C8A400000000000000000001 /* XCRemoteSwiftPackageReference "MacZip" */,
+				C8A400000000000000000002 /* XCRemoteSwiftPackageReference "LiteZip" */,
 			);
 			targets = (
 				8A1B2C3D4E5F6A7B8C9D0EFF /* OSXUtility */,
@@ -751,6 +770,7 @@
 				8A1B2C3D4E5F6A7B8C9D0E30 /* Assets.xcassets in Resources */,
 				A8B200000000000000000003 /* machunt.sh in Resources */,
 				A8B200000000000000000004 /* Machunt-LICENSE.txt in Resources */,
+				C8A100000000000000000020 /* OSXUnzip-Licenses.md in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -796,6 +816,7 @@
 				8A1B2C3D4E5F6A7B8C9D0E60 /* SearchView.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E70 /* InstalledView.swift in Sources */,
 				D87B40A0CB2041DCA4F83006 /* ApplicationsView.swift in Sources */,
+				B77E51000000000000000001 /* ApplicationUninstallReviewSheet.swift in Sources */,
 				B12000000000000000000001 /* ApplicationsWorkspaceView.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E80 /* UpdatesView.swift in Sources */,
 				8A1B2C3D4E5F6A7B8C9D0E90 /* PortRowView.swift in Sources */,
@@ -817,6 +838,11 @@
 				F6A100000000000000000009 /* ClamAVView.swift in Sources */,
 				B80EBD4A079C45B1A728F101 /* MoleManager.swift in Sources */,
 				A1C100000000000000000001 /* OSXClearManager.swift in Sources */,
+				C8A100000000000000000010 /* OSXUnzipArchiveType.swift in Sources */,
+				C8A100000000000000000011 /* OSXUnzipArchiveService.swift in Sources */,
+				C8A100000000000000000012 /* OSXUnzipDefaultHandler.swift in Sources */,
+				C8A100000000000000000013 /* OSXUnzipManager.swift in Sources */,
+				C8A100000000000000000014 /* OSXUnzipView.swift in Sources */,
 				B80EBD4A079C45B1A728F103 /* OSXClearView.swift in Sources */,
 				E2CD9E2366694BB5A701F1A3 /* OSXHostsManager.swift in Sources */,
 				527FECDCEB854CB8994935CD /* OSXHostsView.swift in Sources */,
@@ -863,7 +889,6 @@
 				80ABCFA024C189DC5B14181E /* BeagleXLaunchItemsView.swift in Sources */,
 				8DB77518B433C11D0174CCA4 /* BeagleXMemoryInsightsView.swift in Sources */,
 				5EF06A4EA53FAB7E1461FAE2 /* BeagleXSecurityView.swift in Sources */,
-				4A22F977BE2C7114A3711EA5 /* BeagleXUninstallerView.swift in Sources */,
 				E99364644259F26AA12E16EB /* BeagleXActionEvent.swift in Sources */,
 				AFCC3865230506697D230BAE /* BeagleXProcessHistoryPoint.swift in Sources */,
 				F7D100000000000000000001 /* BeagleXDesktopOverlayManager.swift in Sources */,
@@ -884,7 +909,6 @@
 				B7A20000000000000000000B /* LocalMenuBarAgentService.swift in Sources */,
 				A6BE7D66BA784350FF67CD7C /* ApplicationCollection.swift in Sources */,
 				BD0E70FBE859007F180A5D24 /* ApplicationUninstallRecord.swift in Sources */,
-				115BC9352A01D026F9FC3760 /* ApplicationUninstallerSort.swift in Sources */,
 				3AE7155FDBEFEC4A1E7E23FC /* BeagleXOrphanFile.swift in Sources */,
 				DDABB76AB11FE7B6B0713253 /* FinderUninstallRequest.swift in Sources */,
 				E2D3009AB0E5F39D34410E25 /* HomebrewPackage.swift in Sources */,
@@ -894,7 +918,6 @@
 				7615C2A815FBA6C243ABEF0B /* FinderUninstallCoordinator.swift in Sources */,
 				EE08305090A603F0611837B7 /* HomebrewPackageService.swift in Sources */,
 				D1C07999BCA1BB1166CACE93 /* HomebrewPackagesView.swift in Sources */,
-				FF5755F7D2C9AB23908570E4 /* InstalledApplicationsUninstallView.swift in Sources */,
 				D646EBD7E6ED16CE52F08673 /* OrphanedLeftoversView.swift in Sources */,
 				9BD1231209195124DAE1D256 /* RecentlyUninstalledView.swift in Sources */,
 				33C3CE23FD9053F9B3D7DEAF /* OSXUtilityUpdateManager.swift in Sources */,
@@ -1268,6 +1291,22 @@
 				minimumVersion = 2.10.0;
 			};
 		};
+		C8A400000000000000000001 /* XCRemoteSwiftPackageReference "MacZip" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/wzlstudy/MacZip.git";
+			requirement = {
+				kind = revision;
+				revision = f41d40b9dbfa86e4fd2ab25e4418a89ee49abb8f;
+			};
+		};
+		C8A400000000000000000002 /* XCRemoteSwiftPackageReference "LiteZip" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/gentpan/LiteZip.git";
+			requirement = {
+				kind = revision;
+				revision = ea3ad1242a6ab44e1099aca0520b84383dc3c4e8;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -1275,6 +1314,16 @@
 			isa = XCSwiftPackageProductDependency;
 			package = F12100000000000000000003 /* XCRemoteSwiftPackageReference "Sparkle" */;
 			productName = Sparkle;
+		};
+		C8A500000000000000000001 /* MacZipCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C8A400000000000000000001 /* XCRemoteSwiftPackageReference "MacZip" */;
+			productName = MacZipCore;
+		};
+		C8A500000000000000000002 /* LiteZipCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C8A400000000000000000002 /* XCRemoteSwiftPackageReference "LiteZip" */;
+			productName = LiteZipCore;
 		};
 /* End XCSwiftPackageProductDependency section */
 

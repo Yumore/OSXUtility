@@ -480,3 +480,52 @@
 "HTTPStorages" = "Stockages HTTP";
 "WebKit" = "WebKit";
 "Application preferences (by host)" = "Préférences de l’application (par hôte)";
+
+"Review App Removal" = "Examiner la suppression de l’app";
+"Review App Removals" = "Examiner la suppression des apps";
+"Choose any application leftovers to move to Trash with the app." = "Choisissez les éventuels résidus de l’application à déplacer dans la corbeille avec l’app.";
+"Selected leftovers: %lld" = "Résidus sélectionnés : %lld";
+"No known application leftovers were found in the scanned user Library locations." = "Aucun résidu connu de l’application n’a été trouvé dans les emplacements de la bibliothèque utilisateur analysés.";
+"Review %lld possible leftover(s)" = "Examiner %lld résidus potentiels";
+"Uninstall incomplete" = "Désinstallation incomplète";
+"Finder Uninstall Menu…" = "Menu de désinstallation du Finder…";
+"More software management options" = "Autres options de gestion des logiciels";
+
+"L’application installée à désinstaller est introuvable." = "L’application installée à désinstaller est introuvable.";
+"Les applications système ne peuvent pas être désinstallées." = "Les applications système ne peuvent pas être désinstallées.";
+
+"Add to %@" = "Ajouter à %@";
+"Remove from %@" = "Retirer de %@";
+"Select %@ for uninstall" = "Sélectionner %@ pour la désinstallation";
+
+/* Leftover Scanner app and package manager flow */
+"Scanning installed software and leftovers…" = "Recherche des logiciels installés et des résidus…";
+"No Software or Leftovers Found" = "Aucun logiciel ni résidu trouvé";
+"No removable applications, managed packages, or leftover files were found." = "Aucune app, aucun paquet géré ni fichier résiduel supprimable n'a été trouvé.";
+"Uninstall %lld Selected Homebrew Package(s)?" = "Désinstaller les %lld paquets Homebrew sélectionnés ?";
+"Uninstall Homebrew Packages" = "Désinstaller les paquets Homebrew";
+"Uninstall %lld Selected MacPorts Port(s)?" = "Désinstaller les %lld ports MacPorts sélectionnés ?";
+"Uninstall MacPorts Ports" = "Désinstaller les ports MacPorts";
+"MacPorts removes the selected ports and their recorded build cache." = "MacPorts supprime les ports sélectionnés et leur cache de compilation enregistré.";
+"Removal failed." = "Échec de la suppression.";
+"Homebrew Packages" = "Paquets Homebrew";
+"MacPorts Packages" = "Paquets MacPorts";
+"Orphaned Leftovers" = "Résidus orphelins";
+"%@ · Version %@" = "%@ · Version %@";
+"Homebrew %@ · Version %@" = "Homebrew %@ · Version %@";
+"MacPorts · Version %@" = "MacPorts · Version %@";
+"%lld possible leftover(s) · %@" = "%lld résidus possibles · %@";
+"Search software and leftovers" = "Rechercher des logiciels et des résidus";
+"Scan Software" = "Analyser les logiciels";
+"Review App Removal (%lld)" = "Examiner la désinstallation (%lld)";
+"Uninstall Homebrew Packages (%lld)" = "Désinstaller les paquets Homebrew (%lld)";
+"Uninstall MacPorts Ports (%lld)" = "Désinstaller les ports MacPorts (%lld)";
+"Remove Leftovers (%lld)" = "Supprimer les résidus (%lld)";
+"Review app leftovers, installed Homebrew and MacPorts packages, and orphaned files in the current user's Library." = "Examinez les résidus des apps, les paquets Homebrew et MacPorts installés et les fichiers orphelins dans la bibliothèque de l'utilisateur actuel.";
+
+/* Leftover Scanner package removal status */
+"Some selected Homebrew packages remain installed. Review the operation log for details." = "Certains paquets Homebrew sélectionnés sont toujours installés. Consultez le journal des opérations.";
+"Some selected MacPorts ports remain installed. Review the operation log for details." = "Certains ports MacPorts sélectionnés sont toujours installés. Consultez le journal des opérations.";
+
+/* Leftover Scanner Homebrew confirmation */
+"Homebrew uses its own uninstall records. Review remaining application data after the scan." = "Homebrew utilise ses propres données de désinstallation. Après l'analyse, vérifiez les données restantes des apps.";

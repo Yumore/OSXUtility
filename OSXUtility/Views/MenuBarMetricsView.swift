@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct MenuBarMetricsLabel: View {
@@ -31,6 +32,11 @@ struct MenuBarMetricsLabel: View {
         .fixedSize(horizontal: true, vertical: false)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(statusService.accessibilitySummary)
+        .contextMenu {
+            Button(ApplicationLanguage.localizedString("Quit"), role: .destructive) {
+                NSApplication.shared.terminate(nil)
+            }
+        }
     }
 
     @ViewBuilder
