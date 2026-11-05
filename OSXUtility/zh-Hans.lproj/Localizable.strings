@@ -1268,3 +1268,19 @@
 "Remove from Batch Uninstall" = "从批量卸载中移除";
 "Upgrade all software with available updates" = "升级所有有可用更新的软件";
 "Some software updates failed. See the console for details." = "部分软件更新失败，请查看控制台了解详情。";
+
+/* OSXUnzip archive creation */
+"Create Archive…" = "创建压缩包…";
+"Choose files or folders to archive" = "选择要压缩的文件或文件夹";
+"Compress" = "压缩";
+"Preparing archive compression" = "正在准备压缩";
+"Compressing archive" = "正在压缩";
+"Finalizing archive" = "正在完成压缩";
+"Compression complete." = "压缩完成。";
+"Compression complete: %@" = "压缩完成：%@";
+"Compression failed." = "压缩失败。";
+"Choose at least one existing file or folder to archive." = "请选择至少一个仍存在的文件或文件夹进行压缩。";
+"TAR.GZ output and selected items must be in the same folder." = "TAR.GZ 的输出位置必须与所选项目位于同一文件夹。";
+"The archive file was not created." = "未生成压缩包文件。";
+"The selected output folder is no longer available." = "所选输出文件夹已不可用。";
+"Choose an output location outside the selected folders." = "请选择所选文件夹之外的输出位置。";

@@ -6,6 +6,12 @@ private struct MoleCommandResult: Sendable {
     let output: String
 }
 
+private enum MoleRelease {
+    static let version = "1.69.0"
+    static let tag = "V1.69.0"
+    static let revision = "5e44e5a7755cbce2e0d9c782ccbf6a5ddb624235"
+}
+
 @MainActor
 final class MoleManager: ObservableObject {
     enum SetupPhase: Equatable {
@@ -22,7 +28,7 @@ final class MoleManager: ObservableObject {
     @Published private(set) var isRunning = false
 
     private let fileManager = FileManager.default
-    private let installerURL = URL(string: "https://raw.githubusercontent.com/tw93/Mole/main/install.sh")!
+    private let installerURL = URL(string: "https://raw.githubusercontent.com/tw93/Mole/\(MoleRelease.revision)/install.sh")!
 
     func installAndScan(onPhaseChange: @escaping @MainActor (SetupPhase) -> Void) async throws -> [String] {
         guard !isRunning else { throw MoleManagerError.alreadyRunning }
@@ -36,6 +42,12 @@ final class MoleManager: ObservableObject {
 
         do {
             let executablePath = try await ensureInstalled(onPhaseChange: onPhaseChange)
+
+            if let versionResult = try? await runProcess(executablePath: executablePath, arguments: ["--version"]),
+               versionResult.exitCode == 0,
+               !versionResult.output.isEmpty {
+                appendOutput("Mole version: \(versionResult.output)")
+            }
 
             statusMessage = "Scanning with Mole…"
             appendOutput("Executing: \(executablePath) clean --dry-run")
@@ -71,7 +83,7 @@ final class MoleManager: ObservableObject {
 
         onPhaseChange(.installing)
         statusMessage = "Installing Mole to ~/.local/bin…"
-        appendOutput("Mole was not found. Installing the official CLI into the current user account.")
+        appendOutput("Mole was not found. Installing the official CLI \(MoleRelease.tag) (\(MoleRelease.revision)) into the current user account.")
         try await installMole()
 
         guard let installedPath = await findMoleExecutable() else {
@@ -122,7 +134,7 @@ final class MoleManager: ObservableObject {
     }
 
     private func installMole() async throws {
-        let command = "set -o pipefail; /usr/bin/curl -fsSL \(installerURL.absoluteString) | /bin/bash -s -- --prefix \"$HOME/.local/bin\""
+        let command = "set -o pipefail; /usr/bin/curl -fsSL \(installerURL.absoluteString) | /bin/bash -s -- \(MoleRelease.version) --prefix \"$HOME/.local/bin\""
         let result = try await runProcess(executablePath: "/bin/bash", arguments: ["-c", command])
         appendOutput(result.output)
         guard result.exitCode == 0 else {

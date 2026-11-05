@@ -1,6 +1,6 @@
-# OSXUnzip 压缩包工作区集成记录（2026-11-01）
+# OSXUnzip 压缩包工作区集成记录（2026-11-05）
 
-## 实施
+## 初次集成（2026-11-01）
 
 - 在 `NavigationItem` 和 `ContentView` 加入 OSXUnzip 侧边栏入口、文件导入页及归档打开 URL 路由。
 - 增加 MacZipCore、LiteZipCore 固定 revision Swift Package 依赖；ZIP/JAR/TAR 常见格式走 MacZipCore，扩展格式走 LiteZipCore。
@@ -24,3 +24,17 @@
 - Xcode 输出 scheme supported platforms 为空的非阻塞提示；该 macOS Release 构建完成且退出码为 0。
 - 首次编译曾使用自定义相对 `CONFIGURATION_BUILD_DIR`，造成 SwiftPM 模块搜索路径不匹配；改用 Xcode 默认产品目录后编译通过。随后修复默认关联按钮重复触发状态，并再次完成 Release 编译。
 - 未运行实际解压或 macOS 默认关联确认 UI；编译结果不代表已验证归档运行时或系统弹窗行为。
+
+## 创建压缩包（2026-11-05）
+
+- 保留 OSXUnzip 现有侧栏入口，在工作区标题栏增加 ZIP/TAR.GZ 创建菜单；通过系统文件选择器选择多项输入，再用保存面板指定输出路径。
+- ZIP/TAR.GZ 调用已锁定版本的 MacZipCore；归档任务和输入快照校验在后台执行，通过 `ArchiveProgressReporting` 更新界面进度。
+- 输入去重并移除由已选父目录覆盖的嵌套路径；拒绝把归档输出写进待压缩目录；TAR.GZ 校验所有输入和输出在同一目录，避开上游系统 tar 对相对路径和工作目录的限制。
+- 文件选择器授权在整个任务期间保持有效；MacZipCore 自动生成不冲突的唯一输出名，完成后确认结果文件存在并允许在 Finder 中定位。
+- 第三方来源及许可在 `ThirdPartyNotices.md` 更新，README 与 10 种界面语言同步说明压缩流程。
+
+### 本次验证（2026-11-05）
+
+- `xcodebuild -quiet -project OSXUtility.xcodeproj -scheme OSXUtility -configuration Debug -destination 'generic/platform=macOS' -derivedDataPath /tmp/OSXUtility-github-macos-integrations-derived CODE_SIGNING_ALLOWED=NO -jobs 6 build`：退出码 0。
+- `plutil -lint` 检查 Xcode 工程及 10 个 `Localizable.strings` 文件通过；归档新文案的 key 在 10 种语言中齐全；`git diff --check` 通过。
+- 未运行自动化测试或真实压缩/解压任务，未打开 macOS 文件选择器、保存面板或在设备上检查 UI；编译通过不代表归档运行时、文件权限或 UI 交互已验证。

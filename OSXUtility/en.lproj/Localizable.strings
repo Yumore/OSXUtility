@@ -640,3 +640,19 @@
 "Some software updates failed. See the console for details." = "Some software updates failed. See the console for details.";
 "Update" = "Update";
 "Update All" = "Update All";
+
+/* OSXUnzip archive creation */
+"Create Archive…" = "Create Archive…";
+"Choose files or folders to archive" = "Choose files or folders to archive";
+"Compress" = "Compress";
+"Preparing archive compression" = "Preparing archive compression";
+"Compressing archive" = "Compressing archive";
+"Finalizing archive" = "Finalizing archive";
+"Compression complete." = "Compression complete.";
+"Compression complete: %@" = "Compression complete: %@";
+"Compression failed." = "Compression failed.";
+"Choose at least one existing file or folder to archive." = "Choose at least one existing file or folder to archive.";
+"TAR.GZ output and selected items must be in the same folder." = "TAR.GZ output and selected items must be in the same folder.";
+"The archive file was not created." = "The archive file was not created.";
+"The selected output folder is no longer available." = "The selected output folder is no longer available.";
+"Choose an output location outside the selected folders." = "Choose an output location outside the selected folders.";

@@ -1,4 +1,13 @@
-# Release App 构建与安装记录（2026-11-01）
+# Release App 构建与安装记录（更新至 2026-11-06）
+
+## 2026-11-06 Release 构建与 ZIP 打包
+
+- 构建前确认没有其他 Xcode 构建任务运行。
+- Release 编译成功：`xcodebuild -quiet -project OSXUtility.xcodeproj -scheme OSXUtility -configuration Release -destination 'generic/platform=macOS' -derivedDataPath build/DerivedData -jobs 6 CODE_SIGNING_ALLOWED=NO build`。
+- 使用 `ditto -c -k --sequesterRsrc --keepParent build/DerivedData/Build/Products/Release/OSXUtility.app build/Release/OSXUtility.zip` 打包；`unzip -t build/Release/OSXUtility.zip` 检查通过。
+- 产物：`build/DerivedData/Build/Products/Release/OSXUtility.app`（约 30 MiB）和 `build/Release/OSXUtility.zip`（约 9.0 MiB）；Bundle ID `com.yumore.OSXUtility`，版本 `0.9`（构建号 `1`）。
+- 主程序包含 `arm64` 与 `x86_64`；App 的 `Info.plist` 校验通过。
+- Xcode 提示 scheme 未声明 supported platforms，但 Release 构建退出码为 0。产物未签名、未公证；未启动 GUI 或运行测试。
 
 ## 2026-11-01 OSXUnzip 修复后的 Release ZIP
 

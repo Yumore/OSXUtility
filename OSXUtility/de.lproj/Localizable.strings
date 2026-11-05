@@ -543,3 +543,19 @@
 "Some software updates failed. See the console for details." = "Einige Softwareupdates sind fehlgeschlagen. Weitere Informationen stehen in der Konsole.";
 "Update" = "Aktualisierung";
 "Update All" = "Alle aktualisieren";
+
+/* OSXUnzip archive creation */
+"Create Archive…" = "Archiv erstellen…";
+"Choose files or folders to archive" = "Dateien oder Ordner zum Archivieren auswählen";
+"Compress" = "Komprimieren";
+"Preparing archive compression" = "Komprimierung wird vorbereitet";
+"Compressing archive" = "Archiv wird komprimiert";
+"Finalizing archive" = "Archiv wird fertiggestellt";
+"Compression complete." = "Komprimierung abgeschlossen.";
+"Compression complete: %@" = "Komprimierung abgeschlossen: %@";
+"Compression failed." = "Komprimierung fehlgeschlagen.";
+"Choose at least one existing file or folder to archive." = "Wähle mindestens eine vorhandene Datei oder einen Ordner zum Archivieren aus.";
+"TAR.GZ output and selected items must be in the same folder." = "TAR.GZ-Ausgabe und ausgewählte Elemente müssen sich im selben Ordner befinden.";
+"The archive file was not created." = "Die Archivdatei wurde nicht erstellt.";
+"The selected output folder is no longer available." = "Der ausgewählte Ausgabeordner ist nicht mehr verfügbar.";
+"Choose an output location outside the selected folders." = "Wähle einen Ausgabeort außerhalb der ausgewählten Ordner.";

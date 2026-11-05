@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
+import MacZipCore
 
 struct OSXUnzipView: View {
     @EnvironmentObject private var manager: OSXUnzipManager
@@ -44,13 +45,26 @@ struct OSXUnzipView: View {
 
             Spacer()
 
+            Menu {
+                Button("ZIP") {
+                    chooseItemsToCompress(format: .zip)
+                }
+                Button("TAR.GZ") {
+                    chooseItemsToCompress(format: .tarGz)
+                }
+            } label: {
+                Label("Create Archive…", systemImage: "archivebox")
+            }
+            .buttonStyle(.themeSecondary)
+            .disabled(manager.isBusy || manager.isRegisteringDefaultHandler)
+
             Button {
                 manager.registerDefaultHandler(using: portsManager)
             } label: {
                 Label("Set as Default Extractor", systemImage: "arrow.down.doc")
             }
             .buttonStyle(.themeSecondary)
-            .disabled(manager.isExtracting || manager.isRegisteringDefaultHandler)
+            .disabled(manager.isBusy || manager.isRegisteringDefaultHandler)
         }
         .padding(20)
         .background(Color.surfacePrimary)
@@ -80,6 +94,30 @@ struct OSXUnzipView: View {
                 showingArchivePicker = true
             }
             .buttonStyle(.themePrimary)
+            .disabled(manager.isBusy)
+
+            if manager.isBusy {
+                ProgressView(value: manager.progress)
+                    .progressViewStyle(.linear)
+                    .frame(maxWidth: 360)
+                Label(manager.statusMessage, systemImage: manager.isCompressing ? "archivebox" : "arrow.down.circle")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.textSecondary)
+            }
+
+            if let resultMessage = manager.resultMessage {
+                Text(resultMessage)
+                    .font(.subheadline)
+                    .foregroundStyle(manager.isShowingError ? Color.statusError : Color.textSecondary)
+                    .textSelection(.enabled)
+            }
+
+            if let output = manager.compressionResultURL {
+                Button("Show in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([output])
+                }
+                .buttonStyle(.themeSecondary)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -111,16 +149,16 @@ struct OSXUnzipView: View {
                         showingDestinationPicker = true
                     }
                     .buttonStyle(.themeSecondary)
-                    .disabled(manager.isExtracting)
+                    .disabled(manager.isBusy)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 4)
             }
 
-            if manager.isExtracting {
+            if manager.isBusy {
                 ProgressView(value: manager.progress)
                     .progressViewStyle(.linear)
-                Label(manager.statusMessage, systemImage: "arrow.down.circle")
+                Label(manager.statusMessage, systemImage: manager.isCompressing ? "archivebox" : "arrow.down.circle")
                     .font(.subheadline)
                     .foregroundStyle(Color.textSecondary)
             }
@@ -144,11 +182,16 @@ struct OSXUnzipView: View {
                     showingArchivePicker = true
                 }
                 .buttonStyle(.themeSecondary)
-                .disabled(manager.isExtracting)
+                .disabled(manager.isBusy)
 
                 if manager.isExtractionComplete, let destination = manager.extractionDestination {
                     Button("Show in Finder") {
                         NSWorkspace.shared.activateFileViewerSelecting([destination])
+                    }
+                    .buttonStyle(.themeSecondary)
+                } else if let output = manager.compressionResultURL {
+                    Button("Show in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([output])
                     }
                     .buttonStyle(.themeSecondary)
                 }
@@ -159,7 +202,7 @@ struct OSXUnzipView: View {
                     manager.extractSelectedArchive(using: portsManager)
                 }
                 .buttonStyle(.themePrimary)
-                .disabled(manager.isExtracting || manager.isRegisteringDefaultHandler || !manager.isSelectedArchiveSupported)
+                .disabled(manager.isBusy || manager.isRegisteringDefaultHandler || !manager.isSelectedArchiveSupported)
             }
             Spacer(minLength: 0)
         }
@@ -175,5 +218,33 @@ struct OSXUnzipView: View {
     private func handleDestinationSelection(_ result: Result<[URL], Error>) {
         guard case let .success(urls) = result, let url = urls.first else { return }
         manager.chooseDestinationParent(url)
+    }
+
+    private func chooseItemsToCompress(format: MacZipCore.ArchiveService.CompressFormat) {
+        let panel = NSOpenPanel()
+        panel.title = ApplicationLanguage.localizedString("Choose files or folders to archive")
+        panel.prompt = ApplicationLanguage.localizedString("Compress")
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.resolvesAliases = true
+
+        guard panel.runModal() == .OK else { return }
+        let inputs = panel.urls
+        let temporaryScopes = inputs.filter { $0.startAccessingSecurityScopedResource() }
+        defer { temporaryScopes.forEach { $0.stopAccessingSecurityScopedResource() } }
+
+        let defaultOutput = MacZipCore.ArchiveService.defaultOutputURL(for: inputs, format: format)
+        let suggestedOutput = MacZipCore.ArchiveService.uniqueOutputURL(for: defaultOutput)
+        let savePanel = NSSavePanel()
+        savePanel.title = ApplicationLanguage.localizedString("Create Archive…")
+        savePanel.prompt = ApplicationLanguage.localizedString("Compress")
+        savePanel.directoryURL = suggestedOutput.deletingLastPathComponent()
+        savePanel.nameFieldStringValue = suggestedOutput.lastPathComponent
+        savePanel.isExtensionHidden = false
+        savePanel.canCreateDirectories = true
+
+        guard savePanel.runModal() == .OK, let output = savePanel.url else { return }
+        manager.compressSelectedItems(inputs, output: output, format: format, using: portsManager)
     }
 }

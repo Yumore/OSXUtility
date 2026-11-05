@@ -569,3 +569,19 @@
 "Some software updates failed. See the console for details." = "部分軟體更新失敗，請查看主控台了解詳情。";
 "Update" = "更新";
 "Update All" = "全部更新";
+
+/* OSXUnzip archive creation */
+"Create Archive…" = "建立壓縮檔…";
+"Choose files or folders to archive" = "選擇要壓縮的檔案或資料夾";
+"Compress" = "壓縮";
+"Preparing archive compression" = "正在準備壓縮";
+"Compressing archive" = "正在壓縮";
+"Finalizing archive" = "正在完成壓縮";
+"Compression complete." = "壓縮完成。";
+"Compression complete: %@" = "壓縮完成：%@";
+"Compression failed." = "壓縮失敗。";
+"Choose at least one existing file or folder to archive." = "請至少選擇一個仍存在的檔案或資料夾進行壓縮。";
+"TAR.GZ output and selected items must be in the same folder." = "TAR.GZ 的輸出位置必須與所選項目位於同一資料夾。";
+"The archive file was not created." = "未產生壓縮檔。";
+"The selected output folder is no longer available." = "所選輸出資料夾已無法使用。";
+"Choose an output location outside the selected folders." = "請選擇所選資料夾之外的輸出位置。";

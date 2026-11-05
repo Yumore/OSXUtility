@@ -543,3 +543,19 @@
 "Some software updates failed. See the console for details." = "일부 소프트웨어 업데이트에 실패했습니다. 자세한 내용은 콘솔을 확인하세요.";
 "Update" = "업데이트";
 "Update All" = "모두 업데이트";
+
+/* OSXUnzip archive creation */
+"Create Archive…" = "압축 파일 만들기…";
+"Choose files or folders to archive" = "압축할 파일 또는 폴더 선택";
+"Compress" = "압축";
+"Preparing archive compression" = "압축 준비 중";
+"Compressing archive" = "압축 중";
+"Finalizing archive" = "압축 마무리 중";
+"Compression complete." = "압축이 완료되었습니다.";
+"Compression complete: %@" = "압축 완료: %@";
+"Compression failed." = "압축에 실패했습니다.";
+"Choose at least one existing file or folder to archive." = "존재하는 파일 또는 폴더를 하나 이상 선택하세요.";
+"TAR.GZ output and selected items must be in the same folder." = "TAR.GZ 출력 위치와 선택한 항목은 같은 폴더에 있어야 합니다.";
+"The archive file was not created." = "압축 파일을 만들지 못했습니다.";
+"The selected output folder is no longer available." = "선택한 출력 폴더를 더 이상 사용할 수 없습니다.";
+"Choose an output location outside the selected folders." = "선택한 폴더 외부의 출력 위치를 선택하세요.";

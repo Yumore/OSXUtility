@@ -50,8 +50,9 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 - aria2 RPC listens on localhost and uses a per-user secret; aria2 is installed separately with MacPorts or Homebrew and is not bundled in OSXUtility
 
 ### Archive Management
-- **OSXUnzip** adds a dedicated sidebar workspace for extracting supported archives into a conflict-free folder, keeps the active output path visible, and reports success only after confirming that the result directory exists
+- **OSXUnzip** keeps archive creation and extraction in the existing sidebar workspace. Create ZIP or TAR.GZ archives from selected files and folders, or extract supported archives into a conflict-free folder; the workspace shows progress and offers Finder access to the verified output
 - **MacZipCore and LiteZipCore** handle ZIP/JAR/TAR, Apple Archive, and extended formats; ZIP/JAR and LiteZip extraction enforce a 100 GB output ceiling, while MacZip's system `tar`/`gzip` fallback does not apply that aggregate limit. Apple Archive uses the system archive API; 7Z/RAR and several less common formats use an installed `7zz`/`7z` command from MacPorts or Homebrew
+- **Archive creation** uses the existing pinned MacZipCore dependency for ZIP and macOS `tar` for TAR.GZ. TAR.GZ requires the selected inputs and output folder to share a parent; outputs inside selected folders are rejected to avoid archiving the file being written. Existing archives are given a unique name instead of being overwritten
 - **Default file handler** declares archive content types with Launch Services. Use **Set as Default Extractor** to ask macOS to approve OSXUtility for the supported formats; macOS may ask for consent per format
 
 ### User Experience
@@ -93,7 +94,7 @@ The per-core CPU sampler is adapted from [XStats](https://github.com/ysicing/XSt
 - **Login setting** lets OSXUtility register as a macOS login item
 - **Desktop overlay** optionally keeps a small CPU, RAM, and network panel visible across Spaces without taking keyboard focus
 
-BeagleX tools are available from the left sidebar. **Automation** and **OSXLaunch** have direct entries; security scanning, memory monitoring, and cleanup are grouped under **OSXClam**, **OSXStats**, and **OSXClear**. OSXClear contains cache/Mole cleanup, large-file and duplicate review, and Leftover Scanner. The scanner reviews installed apps and package-manager inventory in the existing OSXClear workspace. **OSXUnzip** is a direct sidebar workspace for archive extraction and default file-handler setup. **OSXSnap** is a separate screenshot and floating-pin workspace below OSXClear. **OSXMotrix** is the download workspace below OSXHosts and uses a separately installed aria2 engine. The sidebar uses direct top-level entries without expandable submenus. BeagleX-specific settings are available in Settings. Scheduled scans run while OSXUtility is open; automatic memory purge is off by default.
+BeagleX tools are available from the left sidebar. **Automation** and **OSXLaunch** have direct entries; security scanning, memory monitoring, and cleanup are grouped under **OSXClam**, **OSXStats**, and **OSXClear**. OSXClear contains cache/Mole cleanup, large-file and duplicate review, and Leftover Scanner. The scanner reviews installed apps and package-manager inventory in the existing OSXClear workspace. **OSXUnzip** is a direct sidebar workspace for archive creation, extraction, and default file-handler setup. **OSXSnap** is a separate screenshot and floating-pin workspace below OSXClear. **OSXMotrix** is the download workspace below OSXHosts and uses a separately installed aria2 engine. The sidebar uses direct top-level entries without expandable submenus. BeagleX-specific settings are available in Settings. Scheduled scans run while OSXUtility is open; automatic memory purge is off by default.
 
 ### Sidebar Labels
 
@@ -171,7 +172,8 @@ OSXUtility/
 │   ├── SearchState.swift       # Per-window search state with client-side category filtering
 │   ├── ApplicationCatalog.swift # System and user app discovery and MacPorts ownership
 │   ├── ApplicationUpdateChecker.swift # Sparkle, Homebrew Cask, and App Store checks
-│   ├── OSXUnzipArchiveService.swift # Routes ZIP/TAR and extended formats to archive engines
+│   ├── OSXUnzipArchiveService.swift # Routes archive creation, extraction, and progress reporting
+│   ├── OSXUnzipArchiveProgressReporter.swift # Bridges MacZip progress into the workspace status
 │   ├── OSXUnzipDefaultHandler.swift # Requests macOS archive associations
 │   ├── HomebrewCaskCatalog.swift # Cached Homebrew Cask metadata and search results
 │   ├── HomebrewCaskSearchIndex.swift # Local SQLite FTS5 search index

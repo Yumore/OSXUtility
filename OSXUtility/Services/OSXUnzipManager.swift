@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import MacZipCore
 
 @MainActor
 final class OSXUnzipManager: ObservableObject {
@@ -7,9 +8,11 @@ final class OSXUnzipManager: ObservableObject {
     @Published private(set) var destinationParent: URL?
     @Published private(set) var extractionDestination: URL?
     @Published private(set) var isExtracting = false
+    @Published private(set) var isCompressing = false
     @Published private(set) var isRegisteringDefaultHandler = false
     @Published private(set) var isShowingError = false
     @Published private(set) var isExtractionComplete = false
+    @Published private(set) var compressionResultURL: URL?
     @Published private(set) var progress: Double?
     @Published private(set) var statusMessage = ApplicationLanguage.localizedString("Choose an archive to get started.")
     @Published private(set) var resultMessage: String?
@@ -41,11 +44,16 @@ final class OSXUnzipManager: ObservableObject {
         selectedArchive.map(OSXUnzipArchiveType.supports) ?? false
     }
 
+    var isBusy: Bool {
+        isExtracting || isCompressing
+    }
+
     func openArchive(_ url: URL) {
-        guard url.isFileURL else { return }
+        guard url.isFileURL, !isBusy else { return }
         selectedArchive = url.standardizedFileURL
         destinationParent = url.deletingLastPathComponent()
         extractionDestination = nil
+        compressionResultURL = nil
         resultMessage = nil
         isShowingError = false
         isExtractionComplete = false
@@ -58,6 +66,7 @@ final class OSXUnzipManager: ObservableObject {
         guard url.isFileURL else { return }
         destinationParent = url.standardizedFileURL
         extractionDestination = nil
+        compressionResultURL = nil
         resultMessage = nil
         isShowingError = false
         isExtractionComplete = false
@@ -66,7 +75,7 @@ final class OSXUnzipManager: ObservableObject {
     }
 
     func extractSelectedArchive(using portsManager: PortsManager) {
-        guard !isExtracting,
+        guard !isBusy,
               !isRegisteringDefaultHandler,
               isSelectedArchiveSupported,
               let selectedArchive,
@@ -76,6 +85,7 @@ final class OSXUnzipManager: ObservableObject {
         isShowingError = false
         isExtractionComplete = false
         extractionDestination = destination
+        compressionResultURL = nil
         resultMessage = nil
         progress = nil
         statusMessage = ApplicationLanguage.localizedString("Preparing archive extraction")
@@ -110,8 +120,61 @@ final class OSXUnzipManager: ObservableObject {
         }
     }
 
+    func compressSelectedItems(
+        _ inputs: [URL],
+        output: URL,
+        format: MacZipCore.ArchiveService.CompressFormat,
+        using portsManager: PortsManager
+    ) {
+        guard !isBusy, !isRegisteringDefaultHandler else { return }
+
+        var securityScopedInputs = inputs.filter { $0.startAccessingSecurityScopedResource() }
+        if output.startAccessingSecurityScopedResource() {
+            securityScopedInputs.append(output)
+        }
+        isCompressing = true
+        isShowingError = false
+        isExtractionComplete = false
+        extractionDestination = nil
+        compressionResultURL = nil
+        resultMessage = nil
+        progress = nil
+        statusMessage = ApplicationLanguage.localizedString("Preparing archive compression")
+
+        Task {
+            defer {
+                securityScopedInputs.forEach { $0.stopAccessingSecurityScopedResource() }
+            }
+            do {
+                let output = try await portsManager.withOperationLog(
+                    "Create \(format.localizedName) archive",
+                    operation: {
+                        try await archiveService.compress(inputs: inputs, to: output, format: format) { [weak self] fraction, message in
+                            Task { @MainActor in
+                                self?.progress = fraction
+                                self?.statusMessage = message
+                            }
+                        }
+                    }
+                )
+                compressionResultURL = output
+                resultMessage = String(
+                    format: ApplicationLanguage.localizedString("Compression complete: %@"),
+                    output.path
+                )
+                statusMessage = ApplicationLanguage.localizedString("Compression complete.")
+                progress = 1
+            } catch {
+                resultMessage = error.localizedDescription
+                statusMessage = ApplicationLanguage.localizedString("Compression failed.")
+                isShowingError = true
+            }
+            isCompressing = false
+        }
+    }
+
     func registerDefaultHandler(using portsManager: PortsManager) {
-        guard !isExtracting, !isRegisteringDefaultHandler else { return }
+        guard !isBusy, !isRegisteringDefaultHandler else { return }
         isRegisteringDefaultHandler = true
         defaultHandlerMessage = ApplicationLanguage.localizedString("Waiting for macOS confirmation…")
 

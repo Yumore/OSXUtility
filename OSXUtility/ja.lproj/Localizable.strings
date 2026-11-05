@@ -543,3 +543,19 @@
 "Some software updates failed. See the console for details." = "一部のソフトウェア更新に失敗しました。詳細はコンソールを確認してください。";
 "Update" = "アップデート";
 "Update All" = "すべてをアップデート";
+
+/* OSXUnzip archive creation */
+"Create Archive…" = "アーカイブを作成…";
+"Choose files or folders to archive" = "圧縮するファイルまたはフォルダを選択";
+"Compress" = "圧縮";
+"Preparing archive compression" = "圧縮を準備中";
+"Compressing archive" = "圧縮中";
+"Finalizing archive" = "圧縮を完了中";
+"Compression complete." = "圧縮が完了しました。";
+"Compression complete: %@" = "圧縮が完了しました: %@";
+"Compression failed." = "圧縮に失敗しました。";
+"Choose at least one existing file or folder to archive." = "存在するファイルまたはフォルダを1つ以上選択してください。";
+"TAR.GZ output and selected items must be in the same folder." = "TAR.GZの出力先と選択した項目は同じフォルダにある必要があります。";
+"The archive file was not created." = "アーカイブファイルを作成できませんでした。";
+"The selected output folder is no longer available." = "選択した出力フォルダを利用できなくなりました。";
+"Choose an output location outside the selected folders." = "選択したフォルダの外に出力先を選択してください。";

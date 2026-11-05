@@ -155,6 +155,7 @@
 		C8A100000000000000000002 /* LiteZipCore in Frameworks */ = {isa = PBXBuildFile; productRef = C8A500000000000000000002 /* LiteZipCore */; };
 		C8A100000000000000000010 /* OSXUnzipArchiveType.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8A200000000000000000001 /* OSXUnzipArchiveType.swift */; };
 		C8A100000000000000000011 /* OSXUnzipArchiveService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8A200000000000000000002 /* OSXUnzipArchiveService.swift */; };
+		E50100000000000000000101 /* OSXUnzipArchiveProgressReporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = E50100000000000000000102 /* OSXUnzipArchiveProgressReporter.swift */; };
 		C8A100000000000000000012 /* OSXUnzipDefaultHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8A200000000000000000003 /* OSXUnzipDefaultHandler.swift */; };
 		C8A100000000000000000013 /* OSXUnzipManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8A200000000000000000004 /* OSXUnzipManager.swift */; };
 		C8A100000000000000000014 /* OSXUnzipView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8A200000000000000000005 /* OSXUnzipView.swift */; };
@@ -365,6 +366,7 @@
 		C8A200000000000000000004 /* OSXUnzipManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXUnzipManager.swift; sourceTree = "<group>"; };
 		C8A200000000000000000005 /* OSXUnzipView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXUnzipView.swift; sourceTree = "<group>"; };
 		C8A200000000000000000006 /* OSXUnzip-Licenses.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "OSXUnzip-Licenses.md"; sourceTree = "<group>"; };
+		E50100000000000000000102 /* OSXUnzipArchiveProgressReporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OSXUnzipArchiveProgressReporter.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -543,6 +545,7 @@
 				B80EBD4A079C45B1A728F102 /* MoleManager.swift */,
 				A1C200000000000000000001 /* OSXClearManager.swift */,
 				C8A200000000000000000002 /* OSXUnzipArchiveService.swift */,
+				E50100000000000000000102 /* OSXUnzipArchiveProgressReporter.swift */,
 				C8A200000000000000000003 /* OSXUnzipDefaultHandler.swift */,
 				C8A200000000000000000004 /* OSXUnzipManager.swift */,
 				B7C100000000000000000002 /* OSXClearRuleCatalog.swift */,
@@ -840,6 +843,7 @@
 				A1C100000000000000000001 /* OSXClearManager.swift in Sources */,
 				C8A100000000000000000010 /* OSXUnzipArchiveType.swift in Sources */,
 				C8A100000000000000000011 /* OSXUnzipArchiveService.swift in Sources */,
+				E50100000000000000000101 /* OSXUnzipArchiveProgressReporter.swift in Sources */,
 				C8A100000000000000000012 /* OSXUnzipDefaultHandler.swift in Sources */,
 				C8A100000000000000000013 /* OSXUnzipManager.swift in Sources */,
 				C8A100000000000000000014 /* OSXUnzipView.swift in Sources */,
