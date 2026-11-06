@@ -11,6 +11,7 @@ final class MenuBarAgentDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.autosaveName = "com.yumore.OSXUtility.menu-bar-status"
         item.isVisible = false
         statusItem = item
         installRightClickMenuMonitor()
