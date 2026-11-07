@@ -1,0 +1,7 @@
+[build]
+target = "x86_64-pc-windows-gnu"
+jobs = 4
+target-dir = "../outputs/cargo-target"
+
+[target.x86_64-pc-windows-gnu]
+linker = "gcc"

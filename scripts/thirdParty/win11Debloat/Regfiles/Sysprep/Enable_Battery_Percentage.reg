@@ -1,0 +1,4 @@
+Windows Registry Editor Version 5.00
+
+[HKEY_USERS\default\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced]
+"IsBatteryPercentageEnabled"=dword:00000001

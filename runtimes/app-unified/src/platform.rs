@@ -1,0 +1,105 @@
+use app_core::platform::PlatformSnapshot;
+use std::env;
+use std::path::{Path, PathBuf};
+
+pub struct Capability {
+    pub name: &'static str,
+    pub available: bool,
+    pub detail: &'static str,
+}
+
+pub struct Platform {
+    pub snapshot: PlatformSnapshot,
+    pub capabilities: Vec<Capability>,
+}
+
+impl Platform {
+    pub fn detect() -> Self {
+        let name = if cfg!(target_os = "macos") {
+            "macOS"
+        } else if cfg!(target_os = "windows") {
+            "Windows"
+        } else if cfg!(target_os = "linux") {
+            "Linux"
+        } else {
+            "Unsupported"
+        };
+        let mut capabilities = Vec::new();
+        if cfg!(target_os = "macos") {
+            capabilities.push(Capability {
+                name: "MacPorts",
+                available: find_executable("port", &["/opt/local/bin/port"]).is_some(),
+                detail: "Tool detected; integration pending",
+            });
+            capabilities.push(Capability {
+                name: "Homebrew",
+                available: find_executable(
+                    "brew",
+                    &["/opt/homebrew/bin/brew", "/usr/local/bin/brew"],
+                )
+                .is_some(),
+                detail: "Tool detected; integration pending",
+            });
+        }
+        if cfg!(target_os = "windows") {
+            capabilities.push(Capability {
+                name: "WinGet",
+                available: find_executable("winget.exe", &[]).is_some(),
+                detail: "Tool detected; integration pending",
+            });
+            capabilities.push(Capability {
+                name: "PowerShell",
+                available: find_executable("powershell.exe", &[]).is_some(),
+                detail: "Tool detected; integration pending",
+            });
+        }
+        if cfg!(target_os = "linux") {
+            for (name, executable_name) in [("APT", "apt"), ("DNF", "dnf"), ("Pacman", "pacman")] {
+                capabilities.push(Capability {
+                    name,
+                    available: find_executable(executable_name, &[]).is_some(),
+                    detail: "Tool detected; integration pending",
+                });
+            }
+        }
+        capabilities.push(Capability {
+            name: "ClamAV",
+            available: clamav_executable().is_some(),
+            detail: "Optional antivirus engine",
+        });
+        Self {
+            snapshot: PlatformSnapshot {
+                name: name.to_owned(),
+                supported: name != "Unsupported",
+                elevated: false,
+            },
+            capabilities,
+        }
+    }
+}
+
+pub fn clamav_executable() -> Option<PathBuf> {
+    find_executable(
+        if cfg!(windows) {
+            "clamscan.exe"
+        } else {
+            "clamscan"
+        },
+        &[],
+    )
+}
+
+fn find_executable(name: &str, known_paths: &[&str]) -> Option<PathBuf> {
+    known_paths
+        .iter()
+        .map(Path::new)
+        .find(|path| path.is_file())
+        .map(Path::to_path_buf)
+        .or_else(|| {
+            env::var_os("PATH").and_then(|value| {
+                env::split_paths(&value)
+                    .map(|directory| directory.join(name))
+                    .find(|path| path.is_file())
+            })
+        })
+}

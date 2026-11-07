@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 1,
+  "vendors": [
+    {
+      "vendorId": "18D1",
+      "displayName": "Google",
+      "officialSourceUrl": "https://developer.android.com/studio/run/win-usb",
+      "driverPageUrl": "https://dl.google.com/android/repository/latest_usb_driver_windows.zip",
+      "acceptedSignerNames": ["Google LLC", "Google Inc"]
+    },
+    {
+      "vendorId": "04E8",
+      "displayName": "Samsung",
+      "officialSourceUrl": "https://developer.samsung.com/android-usb-driver",
+      "driverPageUrl": "https://developer.samsung.com/android-usb-driver",
+      "acceptedSignerNames": ["SAMSUNG Electronics CO., LTD.", "SAMSUNG Electronics Co., Ltd."]
+    },
+    {
+      "vendorId": "12D1",
+      "displayName": "Huawei",
+      "officialSourceUrl": "https://developer.android.com/studio/run/oem-usb",
+      "driverPageUrl": "https://developer.android.com/studio/run/oem-usb",
+      "acceptedSignerNames": []
+    },
+    {
+      "vendorId": "339B",
+      "displayName": "Honor",
+      "officialSourceUrl": "https://developer.android.com/studio/run/oem-usb",
+      "driverPageUrl": "https://developer.android.com/studio/run/oem-usb",
+      "acceptedSignerNames": []
+    },
+    {
+      "vendorId": "2717",
+      "displayName": "Xiaomi",
+      "officialSourceUrl": "https://developer.android.com/studio/run/oem-usb",
+      "driverPageUrl": "https://developer.android.com/studio/run/oem-usb",
+      "acceptedSignerNames": []
+    },
+    {
+      "vendorId": "2A70",
+      "displayName": "OnePlus",
+      "officialSourceUrl": "https://developer.android.com/studio/run/oem-usb",
+      "driverPageUrl": "https://developer.android.com/studio/run/oem-usb",
+      "acceptedSignerNames": []
+    },
+    {
+      "vendorId": "22D9",
+      "displayName": "OPPO",
+      "officialSourceUrl": "https://developer.android.com/studio/run/oem-usb",
+      "driverPageUrl": "https://developer.android.com/studio/run/oem-usb",
+      "acceptedSignerNames": []
+    },
+    {
+      "vendorId": "2D95",
+      "displayName": "vivo",
+      "officialSourceUrl": "https://developer.android.com/studio/run/oem-usb",
+      "driverPageUrl": "https://developer.android.com/studio/run/oem-usb",
+      "acceptedSignerNames": []
+    },
+    {
+      "vendorId": "0FCE",
+      "displayName": "Sony Mobile",
+      "officialSourceUrl": "https://developer.android.com/studio/run/oem-usb",
+      "driverPageUrl": "https://developer.android.com/studio/run/oem-usb",
+      "acceptedSignerNames": []
+    },
+    {
+      "vendorId": "22B8",
+      "displayName": "Motorola",
+      "officialSourceUrl": "https://developer.android.com/studio/run/oem-usb",
+      "driverPageUrl": "https://developer.android.com/studio/run/oem-usb",
+      "acceptedSignerNames": []
+    },
+    {
+      "vendorId": "0B05",
+      "displayName": "ASUS",
+      "officialSourceUrl": "https://developer.android.com/studio/run/oem-usb",
+      "driverPageUrl": "https://developer.android.com/studio/run/oem-usb",
+      "acceptedSignerNames": []
+    },
+    {
+      "vendorId": "2A45",
+      "displayName": "Meizu",
+      "officialSourceUrl": "https://developer.android.com/studio/run/oem-usb",
+      "driverPageUrl": "https://developer.android.com/studio/run/oem-usb",
+      "acceptedSignerNames": []
+    },
+    {
+      "vendorId": "1004",
+      "displayName": "LG",
+      "officialSourceUrl": "https://developer.android.com/studio/run/oem-usb",
+      "driverPageUrl": "https://developer.android.com/studio/run/oem-usb",
+      "acceptedSignerNames": []
+    },
+    {
+      "vendorId": "0BB4",
+      "displayName": "HTC",
+      "officialSourceUrl": "https://developer.android.com/studio/run/oem-usb",
+      "driverPageUrl": "https://developer.android.com/studio/run/oem-usb",
+      "acceptedSignerNames": []
+    },
+    {
+      "vendorId": "17EF",
+      "displayName": "Lenovo",
+      "officialSourceUrl": "https://developer.android.com/studio/run/oem-usb",
+      "driverPageUrl": "https://developer.android.com/studio/run/oem-usb",
+      "acceptedSignerNames": []
+    },
+    {
+      "vendorId": "19D2",
+      "displayName": "ZTE",
+      "officialSourceUrl": "https://developer.android.com/studio/run/oem-usb",
+      "driverPageUrl": "https://developer.android.com/studio/run/oem-usb",
+      "acceptedSignerNames": []
+    },
+    {
+      "vendorId": "0E8D",
+      "displayName": "MediaTek",
+      "officialSourceUrl": "https://developer.android.com/studio/run/oem-usb",
+      "driverPageUrl": "https://developer.android.com/studio/run/oem-usb",
+      "acceptedSignerNames": []
+    },
+    {
+      "vendorId": "05C6",
+      "displayName": "Qualcomm",
+      "officialSourceUrl": "https://developer.android.com/studio/run/oem-usb",
+      "driverPageUrl": "https://developer.android.com/studio/run/oem-usb",
+      "acceptedSignerNames": []
+    }
+  ]
+}

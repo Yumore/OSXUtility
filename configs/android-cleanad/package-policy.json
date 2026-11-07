@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "sourceRevision": "ed1cef11e955262caef20a4a90a7c7fe933f816c",
+  "blockedPackages": [
+    "com.heytap.quicksearchbox",
+    "com.coloros.assistantscreen",
+    "com.android.systemui",
+    "com.vivo.systemuiplugin",
+    "com.heytap.market",
+    "com.xiaomi.market",
+    "com.hihonor.appmarket",
+    "com.oplus.appdetail"
+  ],
+  "components": [
+    { "packageName": "com.opos.ads", "displayName": "OPPO 系统广告服务", "brandFamily": "oppo", "kind": "system_ads", "suspensionTested": true },
+    { "packageName": "com.heytap.pictorial", "displayName": "OPPO 锁屏画报", "brandFamily": "oppo", "kind": "system_ads", "suspensionTested": false, "keepReason": "当前基线未找到此包独立挂起的实测依据；迁移验证完成前仅显示状态。" },
+    { "packageName": "com.miui.systemAdSolution", "displayName": "小米系统广告服务", "brandFamily": "xiaomi", "kind": "system_ads", "suspensionTested": false, "keepReason": "上游还会执行系统网络隔离和强制停止；该联动尚未迁移，避免仅挂起造成部分完成。" },
+    { "packageName": "com.miui.msa.global", "displayName": "小米海外广告服务", "brandFamily": "xiaomi", "kind": "system_ads", "suspensionTested": false, "keepReason": "上游还会执行系统网络隔离和强制停止；该联动尚未迁移，避免仅挂起造成部分完成。" },
+    { "packageName": "com.nearme.instant.platform", "displayName": "快应用平台", "brandFamily": "oppo", "kind": "quick_app", "suspensionTested": true, "keepReason": "负一屏快递助手等系统卡片依赖此主框架。" },
+    { "packageName": "com.oppo.instant.local.service", "displayName": "快应用本地服务", "brandFamily": "oppo", "kind": "quick_app", "suspensionTested": true },
+    { "packageName": "com.nearme.instant.card", "displayName": "快应用卡片", "brandFamily": "oppo", "kind": "quick_app", "suspensionTested": true },
+    { "packageName": "com.hihonor.quickengine", "displayName": "荣耀快应用引擎", "brandFamily": "honor", "kind": "quick_app", "suspensionTested": true },
+    { "packageName": "com.hihonor.quickgame", "displayName": "荣耀快游戏", "brandFamily": "honor", "kind": "quick_app", "suspensionTested": true },
+    { "packageName": "com.honor.quickgamecenter", "displayName": "荣耀快游戏中心", "brandFamily": "honor", "kind": "quick_app", "suspensionTested": true },
+    { "packageName": "com.huawei.fastapp", "displayName": "华为快应用中心", "brandFamily": "huawei", "kind": "quick_app", "suspensionTested": false },
+    { "packageName": "com.miui.hybrid", "displayName": "小米快应用服务框架", "brandFamily": "xiaomi", "kind": "quick_app", "suspensionTested": false },
+    { "packageName": "com.miui.hybrid.accessory", "displayName": "小米快应用服务框架辅件", "brandFamily": "xiaomi", "kind": "quick_app", "suspensionTested": false },
+    { "packageName": "com.vivo.hybrid", "displayName": "vivo 快应用服务", "brandFamily": "vivo", "kind": "quick_app", "suspensionTested": false }
+  ]
+}

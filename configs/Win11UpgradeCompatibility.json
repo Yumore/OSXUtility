@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "enabled": false,
+  "defaultWaitTimeoutSeconds": 1800,
+  "minimumWaitTimeoutSeconds": 60,
+  "maximumWaitTimeoutSeconds": 7200,
+  "pollIntervalSeconds": 2
+}

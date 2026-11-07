@@ -1,0 +1,1650 @@
+{
+  "apps": [
+    {
+      "id": "docker-build-cache",
+      "name": "Docker Build Cache",
+      "paths": [
+        "${HOME}"
+      ],
+      "cleanupAction": "docker-build-prune"
+    },
+    {
+      "id": "discord",
+      "name": "Discord",
+      "paths": [
+        "${APPDATA}/discord/Cache/Cache_Data",
+        "${APPDATA}/discord/Code Cache",
+        "${APPDATA}/discord/GPUCache",
+        "${APPDATA}/discord/logs"
+      ]
+    },
+    {
+      "id": "teams",
+      "name": "Microsoft Teams",
+      "paths": [
+        "${APPDATA}/Microsoft/Teams/Cache"
+      ]
+    },
+    {
+      "id": "slack",
+      "name": "Slack",
+      "paths": [
+        "${APPDATA}/Slack/Cache/Cache_Data",
+        "${APPDATA}/Slack/Code Cache",
+        "${APPDATA}/Slack/GPUCache",
+        "${APPDATA}/Slack/logs"
+      ]
+    },
+    {
+      "id": "zoom",
+      "name": "Zoom",
+      "paths": [
+        "${APPDATA}/Zoom/data/Cache",
+        "${APPDATA}/Zoom/data/GPUCache",
+        "${APPDATA}/Zoom/data/logs",
+        "${APPDATA}/Zoom/logs"
+      ]
+    },
+    {
+      "id": "telegram",
+      "name": "Telegram",
+      "paths": [
+        "${APPDATA}/Telegram Desktop/tdata/user_data",
+        "${APPDATA}/Telegram Desktop/tdata/emoji"
+      ]
+    },
+    {
+      "id": "vscode",
+      "name": "VS Code",
+      "paths": [
+        "${APPDATA}/Code/Cache/Cache_Data",
+        "${APPDATA}/Code/Code Cache",
+        "${APPDATA}/Code/GPUCache",
+        "${APPDATA}/Code/CachedData",
+        "${APPDATA}/Code/CachedExtensions",
+        "${APPDATA}/Code/CachedExtensionVSIXs",
+        "${APPDATA}/Code/logs"
+      ]
+    },
+    {
+      "id": "jetbrains",
+      "name": "JetBrains IDEs",
+      "paths": [
+        "${LOCALAPPDATA}/JetBrains"
+      ],
+      "childSubdir": "caches"
+    },
+    {
+      "id": "spotify",
+      "name": "Spotify",
+      "paths": [
+        "${LOCALAPPDATA}/Spotify/Storage",
+        "${LOCALAPPDATA}/Spotify/Data"
+      ]
+    },
+    {
+      "id": "obs",
+      "name": "OBS Studio",
+      "paths": [
+        "${APPDATA}/obs-studio/logs",
+        "${APPDATA}/obs-studio/profiler_data"
+      ]
+    },
+    {
+      "id": "adobe",
+      "name": "Adobe Creative Cloud",
+      "paths": [
+        "${LOCALAPPDATA}/Adobe/AcroCef/Cache",
+        "${APPDATA}/Adobe/Common/Media Cache Files",
+        "${APPDATA}/Adobe/Common/Media Cache"
+      ]
+    },
+    {
+      "id": "npm",
+      "name": "npm Cache",
+      "paths": [
+        "${LOCALAPPDATA}/npm-cache",
+        "${APPDATA}/npm-cache"
+      ]
+    },
+    {
+      "id": "yarn",
+      "name": "Yarn Cache",
+      "paths": [
+        "${LOCALAPPDATA}/Yarn/Cache"
+      ]
+    },
+    {
+      "id": "pnpm",
+      "name": "pnpm Unused Packages",
+      "paths": [
+        "${LOCALAPPDATA}/pnpm/store",
+        "${LOCALAPPDATA}/pnpm-cache",
+        "${LOCALAPPDATA}/pnpm-store",
+        "${HOME}/.pnpm-store"
+      ],
+      "cleanupAction": "pnpm-prune"
+    },
+    {
+      "id": "uv",
+      "name": "uv Unused Packages",
+      "paths": [
+        "${HOME}"
+      ],
+      "cleanupAction": "uv-prune"
+    },
+    {
+      "id": "bun",
+      "name": "Bun Cache",
+      "paths": [
+        "${HOME}/.bun/install/cache"
+      ]
+    },
+    {
+      "id": "pip",
+      "name": "pip Cache",
+      "paths": [
+        "${LOCALAPPDATA}/pip/Cache"
+      ]
+    },
+    {
+      "id": "pipenv",
+      "name": "Pipenv Cache",
+      "paths": [
+        "${LOCALAPPDATA}/pipenv/pipenv/Cache"
+      ]
+    },
+    {
+      "id": "nuget",
+      "name": "NuGet Cache",
+      "paths": [
+        "${LOCALAPPDATA}/NuGet/v3-cache",
+        "${LOCALAPPDATA}/NuGet/plugins-cache"
+      ]
+    },
+    {
+      "id": "sccache",
+      "name": "sccache",
+      "paths": [
+        "${LOCALAPPDATA}/Mozilla/sccache/cache"
+      ]
+    },
+    {
+      "id": "cargo",
+      "name": "Cargo/Rust Cache",
+      "paths": [
+        "${HOME}/.cargo/registry/cache",
+        "${HOME}/.cargo/registry/src",
+        "${HOME}/.cargo/git/checkouts"
+      ]
+    },
+    {
+      "id": "go",
+      "name": "Go Module Cache",
+      "paths": [
+        "${HOME}/go/pkg/mod/cache"
+      ]
+    },
+    {
+      "id": "gradle",
+      "name": "Gradle Cache",
+      "paths": [
+        "${HOME}/.gradle/caches",
+        "${HOME}/.gradle/daemon"
+      ]
+    },
+    {
+      "id": "maven",
+      "name": "Maven Cache",
+      "paths": [
+        "${HOME}/.m2/repository"
+      ]
+    },
+    {
+      "id": "modern-mtr",
+      "name": "Modern MTR",
+      "paths": [
+        "${APPDATA}/Modern MTR/Cache/Cache_Data",
+        "${APPDATA}/Modern MTR/Code Cache",
+        "${APPDATA}/Modern MTR/GPUCache"
+      ]
+    },
+    {
+      "id": "composer",
+      "name": "Composer Cache",
+      "paths": [
+        "${LOCALAPPDATA}/Composer/cache"
+      ]
+    },
+    {
+      "id": "docker",
+      "name": "Docker Desktop",
+      "paths": [
+        "${APPDATA}/Docker Desktop/cache",
+        "${APPDATA}/Docker Desktop/Code Cache",
+        "${APPDATA}/Docker Desktop/GPUCache",
+        "${LOCALAPPDATA}/Docker/log/host",
+        "${LOCALAPPDATA}/Docker/log/vm"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor IDE",
+      "paths": [
+        "${APPDATA}/Cursor/Cache/Cache_Data",
+        "${APPDATA}/Cursor/Code Cache",
+        "${APPDATA}/Cursor/GPUCache",
+        "${APPDATA}/Cursor/CachedData",
+        "${APPDATA}/Cursor/CachedExtensions",
+        "${APPDATA}/Cursor/logs"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "signal",
+      "name": "Signal Desktop",
+      "paths": [
+        "${APPDATA}/Signal/Cache/Cache_Data",
+        "${APPDATA}/Signal/GPUCache"
+      ]
+    },
+    {
+      "id": "postman",
+      "name": "Postman",
+      "paths": [
+        "${APPDATA}/Postman/Cache/Cache_Data",
+        "${APPDATA}/Postman/GPUCache"
+      ]
+    },
+    {
+      "id": "figma",
+      "name": "Figma",
+      "paths": [
+        "${APPDATA}/Figma/Cache/Cache_Data",
+        "${APPDATA}/Figma/GPUCache"
+      ]
+    },
+    {
+      "id": "github-desktop",
+      "name": "GitHub Desktop",
+      "paths": [
+        "${APPDATA}/GitHub Desktop/Cache/Cache_Data",
+        "${APPDATA}/GitHub Desktop/GPUCache"
+      ]
+    },
+    {
+      "id": "vlc",
+      "name": "VLC",
+      "paths": [
+        "${APPDATA}/vlc/art_cache"
+      ]
+    },
+    {
+      "id": "thunderbird",
+      "name": "Thunderbird",
+      "paths": [
+        "${LOCALAPPDATA}/Thunderbird/Profiles"
+      ],
+      "childSubdir": "cache2"
+    },
+    {
+      "id": "gimp",
+      "name": "GIMP",
+      "paths": [
+        "${APPDATA}/GIMP"
+      ],
+      "childSubdir": "tmp"
+    },
+    {
+      "id": "blender",
+      "name": "Blender",
+      "paths": [
+        "${APPDATA}/Blender Foundation/Blender"
+      ],
+      "childSubdir": "cache"
+    },
+    {
+      "id": "libreoffice",
+      "name": "LibreOffice",
+      "paths": [
+        "${APPDATA}/LibreOffice"
+      ],
+      "childSubdir": "cache"
+    },
+    {
+      "id": "teamviewer",
+      "name": "TeamViewer",
+      "paths": [
+        "${APPDATA}/TeamViewer/Logs"
+      ]
+    },
+    {
+      "id": "google-earth",
+      "name": "Google Earth",
+      "paths": [
+        "${LOCALAPPDATA}/Google/GoogleEarth/Cache"
+      ]
+    },
+    {
+      "id": "inkscape",
+      "name": "Inkscape",
+      "paths": [
+        "${LOCALAPPDATA}/inkscape/cache"
+      ]
+    },
+    {
+      "id": "krita",
+      "name": "Krita",
+      "paths": [
+        "${LOCALAPPDATA}/krita/cache"
+      ]
+    },
+    {
+      "id": "filezilla",
+      "name": "FileZilla",
+      "paths": [
+        "${APPDATA}/FileZilla/cache"
+      ]
+    },
+    {
+      "id": "fontconfig",
+      "name": "fontconfig",
+      "paths": [
+        "${LOCALAPPDATA}/fontconfig/cache"
+      ]
+    },
+    {
+      "id": "pidgin",
+      "name": "Pidgin",
+      "paths": [
+        "${APPDATA}/.purple/icons"
+      ]
+    },
+    {
+      "id": "transmission",
+      "name": "Transmission",
+      "paths": [
+        "${LOCALAPPDATA}/Transmission/cache"
+      ]
+    },
+    {
+      "id": "android-studio",
+      "name": "Android Studio",
+      "paths": [
+        "${LOCALAPPDATA}/Google"
+      ],
+      "childSubdir": "caches"
+    },
+    {
+      "id": "conda",
+      "name": "Conda Package Cache",
+      "paths": [
+        "${HOME}/anaconda3/pkgs",
+        "${HOME}/miniconda3/pkgs",
+        "${HOME}/.conda/pkgs"
+      ]
+    },
+    {
+      "id": "unity",
+      "name": "Unity Editor",
+      "paths": [
+        "${LOCALAPPDATA}/Unity/cache"
+      ]
+    },
+    {
+      "id": "visual-studio",
+      "name": "Visual Studio",
+      "paths": [
+        "${LOCALAPPDATA}/Microsoft/VisualStudio"
+      ],
+      "childSubdir": "ComponentModelCache"
+    },
+    {
+      "id": "notion",
+      "name": "Notion",
+      "paths": [
+        "${APPDATA}/Notion/Cache/Cache_Data",
+        "${APPDATA}/Notion/Code Cache",
+        "${APPDATA}/Notion/GPUCache",
+        "${APPDATA}/Notion/logs",
+        "${APPDATA}/Notion/Partitions/notion/Cache/Cache_Data",
+        "${APPDATA}/Notion/Partitions/notion/Code Cache",
+        "${APPDATA}/Notion/Partitions/notion/GPUCache",
+        "${APPDATA}/Notion/Partitions/notion/DawnCache",
+        "${APPDATA}/Notion/Partitions/notion/DawnGraphiteCache",
+        "${APPDATA}/Notion/Partitions/notion/DawnWebGPUCache",
+        "${APPDATA}/Notion/Partitions/notion/Shared Dictionary/cache"
+      ]
+    },
+    {
+      "id": "obsidian",
+      "name": "Obsidian",
+      "paths": [
+        "${APPDATA}/obsidian/Cache/Cache_Data",
+        "${APPDATA}/obsidian/Code Cache",
+        "${APPDATA}/obsidian/GPUCache"
+      ]
+    },
+    {
+      "id": "whatsapp",
+      "name": "WhatsApp Desktop",
+      "paths": [
+        "${APPDATA}/WhatsApp/Cache/Cache_Data",
+        "${APPDATA}/WhatsApp/Code Cache",
+        "${APPDATA}/WhatsApp/GPUCache"
+      ]
+    },
+    {
+      "id": "bitwarden",
+      "name": "Bitwarden",
+      "paths": [
+        "${APPDATA}/Bitwarden/Cache/Cache_Data",
+        "${APPDATA}/Bitwarden/Code Cache",
+        "${APPDATA}/Bitwarden/GPUCache"
+      ]
+    },
+    {
+      "id": "1password",
+      "name": "1Password",
+      "paths": [
+        "${APPDATA}/1Password/Cache/Cache_Data",
+        "${APPDATA}/1Password/Code Cache",
+        "${APPDATA}/1Password/GPUCache"
+      ]
+    },
+    {
+      "id": "ruby-gems",
+      "name": "Ruby Gem Cache",
+      "paths": [
+        "${HOME}/.gem"
+      ],
+      "childSubdir": "cache"
+    },
+    {
+      "id": "deno",
+      "name": "Deno Cache",
+      "paths": [
+        "${LOCALAPPDATA}/deno"
+      ]
+    },
+    {
+      "id": "claude",
+      "name": "Claude Desktop Caches",
+      "paths": [
+        "${APPDATA}/Claude/Cache/Cache_Data",
+        "${APPDATA}/Claude/Code Cache",
+        "${APPDATA}/Claude/GPUCache",
+        "${APPDATA}/Claude/DawnGraphiteCache",
+        "${APPDATA}/Claude/DawnWebGPUCache",
+        "${APPDATA}/Claude/Shared Dictionary/cache",
+        "${LOCALAPPDATA}/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude/Cache/Cache_Data",
+        "${LOCALAPPDATA}/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude/Code Cache",
+        "${LOCALAPPDATA}/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude/GPUCache",
+        "${LOCALAPPDATA}/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude/DawnGraphiteCache",
+        "${LOCALAPPDATA}/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude/DawnWebGPUCache",
+        "${LOCALAPPDATA}/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude/Shared Dictionary/cache"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "claude-partitions",
+      "name": "Claude Desktop Partition Caches",
+      "paths": [
+        "${APPDATA}/Claude/Partitions",
+        "${LOCALAPPDATA}/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude/Partitions"
+      ],
+      "minAgeDays": 1,
+      "recursiveMatch": {
+        "anchor": "Partitions",
+        "targets": [
+          "Cache",
+          "Code Cache",
+          "GPUCache",
+          "DawnCache",
+          "DawnGraphiteCache",
+          "DawnWebGPUCache"
+        ],
+        "excludedAncestors": [
+          "File System",
+          "IndexedDB",
+          "Local Storage",
+          "Network",
+          "Service Worker",
+          "Session Storage",
+          "Sessions",
+          "Sync Data",
+          "WebStorage",
+          "blob_storage",
+          "databases"
+        ],
+        "maxDepth": 8
+      }
+    },
+    {
+      "id": "claude-code-cache",
+      "name": "Claude Code Cache",
+      "paths": [
+        "${HOME}/.claude/cache",
+        "${HOME}/.claude/plugins/cache"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "claude-logs",
+      "name": "Claude Logs",
+      "paths": [
+        "${APPDATA}/Claude/logs",
+        "${LOCALAPPDATA}/Claude/Logs",
+        "${LOCALAPPDATA}/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Local/Claude/Logs",
+        "${HOME}/.claude/debug",
+        "${HOME}/.claude/logs"
+      ],
+      "minAgeDays": 7
+    },
+    {
+      "id": "claude-crash-reports",
+      "name": "Claude Crash Reports",
+      "paths": [
+        "${APPDATA}/Claude/Crashpad/reports",
+        "${LOCALAPPDATA}/Packages/Claude_pzs8sxrjxfjjc/LocalCache/Roaming/Claude/Crashpad/reports"
+      ],
+      "minAgeDays": 7
+    },
+    {
+      "id": "chatgpt-desktop-cache",
+      "name": "ChatGPT Desktop Caches",
+      "paths": [
+        "${LOCALAPPDATA}/Packages/OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0/LocalCache/Roaming/ChatGPT/Cache/Cache_Data",
+        "${LOCALAPPDATA}/Packages/OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0/LocalCache/Roaming/ChatGPT/Code Cache",
+        "${LOCALAPPDATA}/Packages/OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0/LocalCache/Roaming/ChatGPT/GPUCache",
+        "${LOCALAPPDATA}/Packages/OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0/LocalCache/Roaming/ChatGPT/DawnGraphiteCache",
+        "${LOCALAPPDATA}/Packages/OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0/LocalCache/Roaming/ChatGPT/DawnWebGPUCache",
+        "${LOCALAPPDATA}/Packages/OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0/LocalCache/Roaming/ChatGPT/Shared Dictionary/cache"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "chatgpt-desktop-partitions",
+      "name": "ChatGPT Desktop Partition Caches",
+      "paths": [
+        "${LOCALAPPDATA}/Packages/OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0/LocalCache/Roaming/ChatGPT/Partitions"
+      ],
+      "minAgeDays": 1,
+      "recursiveMatch": {
+        "anchor": "Partitions",
+        "targets": [
+          "Cache",
+          "Code Cache",
+          "GPUCache",
+          "DawnCache",
+          "DawnGraphiteCache",
+          "DawnWebGPUCache"
+        ],
+        "excludedAncestors": [
+          "File System",
+          "IndexedDB",
+          "Local Storage",
+          "Network",
+          "Service Worker",
+          "Session Storage",
+          "Sessions",
+          "Sync Data",
+          "WebStorage",
+          "blob_storage",
+          "databases"
+        ],
+        "maxDepth": 8
+      }
+    },
+    {
+      "id": "chatgpt-desktop-logs",
+      "name": "ChatGPT Desktop Logs",
+      "paths": [
+        "${LOCALAPPDATA}/Packages/OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0/LocalCache/Local/ChatGPT/Logs"
+      ],
+      "minAgeDays": 7
+    },
+    {
+      "id": "chatgpt-desktop-crash-reports",
+      "name": "ChatGPT Desktop Crash Reports",
+      "paths": [
+        "${LOCALAPPDATA}/Packages/OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0/LocalCache/Roaming/ChatGPT/Crashpad/reports"
+      ],
+      "minAgeDays": 7
+    },
+    {
+      "id": "codex-cache",
+      "name": "Codex Cache",
+      "paths": [
+        "${HOME}/.codex/cache"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "codex-temp",
+      "name": "Codex Temporary Files",
+      "paths": [
+        "${HOME}/.codex/tmp"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "codex-desktop-cache",
+      "name": "Codex Desktop Caches",
+      "paths": [
+        "${APPDATA}/Codex/Cache/Cache_Data",
+        "${APPDATA}/Codex/Code Cache",
+        "${APPDATA}/Codex/GPUCache",
+        "${APPDATA}/Codex/DawnGraphiteCache",
+        "${APPDATA}/Codex/DawnWebGPUCache",
+        "${APPDATA}/Codex/Shared Dictionary/cache",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/Cache/Cache_Data",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/Code Cache",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/GPUCache",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/DawnGraphiteCache",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/DawnWebGPUCache",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/Shared Dictionary/cache",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/web/Codex/Default/Cache/Cache_Data",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/web/Codex/Default/Code Cache",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/web/Codex/Default/GPUCache",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/web/Codex/Default/DawnGraphiteCache",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/web/Codex/Default/DawnWebGPUCache",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/web/Codex/Default/Shared Dictionary/cache",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/web/Codex/codex-browser-app/Cache/Cache_Data",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/web/Codex/codex-browser-app/Code Cache",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/web/Codex/codex-browser-app/GPUCache",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/web/Codex/codex-browser-app/DawnGraphiteCache",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/web/Codex/codex-browser-app/DawnWebGPUCache",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/web/Codex/codex-browser-app/Shared Dictionary/cache",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/web/Codex/component_crx_cache",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/web/Codex/extensions_crx_cache",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/web/Codex/GrShaderCache",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/web/Codex/ShaderCache",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/web/Codex/GPUPersistentCache/DawnGraphiteCache"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "codex-desktop-partitions",
+      "name": "Codex Desktop Partition Caches",
+      "paths": [
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/web/Codex/Default/Partitions"
+      ],
+      "minAgeDays": 1,
+      "recursiveMatch": {
+        "anchor": "Partitions",
+        "targets": [
+          "Cache",
+          "Code Cache",
+          "GPUCache",
+          "DawnCache",
+          "DawnGraphiteCache",
+          "DawnWebGPUCache"
+        ],
+        "excludedAncestors": [
+          "File System",
+          "IndexedDB",
+          "Local Storage",
+          "Network",
+          "Service Worker",
+          "Session Storage",
+          "Sessions",
+          "Sync Data",
+          "WebStorage",
+          "blob_storage",
+          "databases"
+        ],
+        "maxDepth": 8
+      }
+    },
+    {
+      "id": "codex-desktop-logs",
+      "name": "Codex Desktop Logs",
+      "paths": [
+        "${APPDATA}/Codex/logs",
+        "${LOCALAPPDATA}/Codex/Logs",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Local/Codex/Logs"
+      ],
+      "minAgeDays": 7
+    },
+    {
+      "id": "codex-desktop-crash-reports",
+      "name": "Codex Desktop Crash Reports",
+      "paths": [
+        "${APPDATA}/Codex/Crashpad/reports",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/Crashpad/reports",
+        "${LOCALAPPDATA}/Packages/OpenAI.Codex_2p2nqsd0c76g0/LocalCache/Roaming/Codex/web/Codex/Crashpad/reports"
+      ],
+      "minAgeDays": 7
+    },
+    {
+      "id": "github-copilot-logs",
+      "name": "GitHub Copilot Logs",
+      "paths": [
+        "${HOME}/.copilot/logs"
+      ],
+      "minAgeDays": 7
+    },
+    {
+      "id": "sublime-text",
+      "name": "Sublime Text",
+      "paths": [
+        "${LOCALAPPDATA}/Sublime Text/Cache"
+      ]
+    },
+    {
+      "id": "termius",
+      "name": "Termius",
+      "paths": [
+        "${APPDATA}/Termius/Cache/Cache_Data",
+        "${APPDATA}/Termius/Code Cache",
+        "${APPDATA}/Termius/GPUCache"
+      ]
+    },
+    {
+      "id": "ledger-live",
+      "name": "Ledger Live",
+      "paths": [
+        "${APPDATA}/Ledger Live/Cache/Cache_Data",
+        "${APPDATA}/Ledger Live/Code Cache",
+        "${APPDATA}/Ledger Live/GPUCache"
+      ]
+    },
+    {
+      "id": "node-gyp",
+      "name": "node-gyp Cache",
+      "paths": [
+        "${LOCALAPPDATA}/node-gyp/Cache"
+      ]
+    },
+    {
+      "id": "electron-builder",
+      "name": "electron-builder Cache",
+      "paths": [
+        "${LOCALAPPDATA}/electron-builder/Cache"
+      ]
+    },
+    {
+      "id": "electron",
+      "name": "Electron Runtime Cache",
+      "paths": [
+        "${LOCALAPPDATA}/electron/Cache"
+      ]
+    },
+    {
+      "id": "ffmpeg-static",
+      "name": "ffmpeg-static Cache",
+      "paths": [
+        "${LOCALAPPDATA}/ffmpeg-static-nodejs/Cache"
+      ]
+    },
+    {
+      "id": "curseforge",
+      "name": "CurseForge",
+      "paths": [
+        "${APPDATA}/CurseForge/Cache/Cache_Data",
+        "${APPDATA}/CurseForge/Code Cache",
+        "${APPDATA}/CurseForge/GPUCache",
+        "${APPDATA}/CurseForge/logs"
+      ]
+    },
+    {
+      "id": "logitech-ghub",
+      "name": "Logitech G HUB",
+      "paths": [
+        "${APPDATA}/G HUB/Cache/Cache_Data",
+        "${APPDATA}/G HUB/Code Cache",
+        "${APPDATA}/G HUB/GPUCache",
+        "${PROGRAMDATA}/LGHUB/cache"
+      ],
+      "minAgeDays": 7
+    },
+    {
+      "id": "zen-browser",
+      "name": "Zen Browser",
+      "paths": [
+        "${LOCALAPPDATA}/Zen/Profiles"
+      ],
+      "childSubdir": "cache2"
+    },
+    {
+      "id": "kodi",
+      "name": "Kodi",
+      "paths": [
+        "${APPDATA}/Kodi/cache",
+        "${APPDATA}/Kodi/userdata/Thumbnails"
+      ]
+    },
+    {
+      "id": "qbittorrent",
+      "name": "qBittorrent",
+      "paths": [
+        "${LOCALAPPDATA}/qBittorrent/logs"
+      ]
+    },
+    {
+      "id": "handbrake",
+      "name": "HandBrake",
+      "paths": [
+        "${APPDATA}/HandBrake/logs"
+      ]
+    },
+    {
+      "id": "java-cache",
+      "name": "Java Runtime Cache",
+      "paths": [
+        "${HOME}/AppData/LocalLow/Sun/Java/Deployment/cache"
+      ]
+    },
+    {
+      "id": "windsurf",
+      "name": "Windsurf IDE",
+      "paths": [
+        "${APPDATA}/Windsurf/Cache/Cache_Data",
+        "${APPDATA}/Windsurf/CachedData",
+        "${APPDATA}/Windsurf/CachedExtensions",
+        "${APPDATA}/Windsurf/logs"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "hyper",
+      "name": "Hyper Terminal",
+      "paths": [
+        "${APPDATA}/Hyper/Cache/Cache_Data",
+        "${APPDATA}/Hyper/Code Cache",
+        "${APPDATA}/Hyper/GPUCache"
+      ]
+    },
+    {
+      "id": "linear",
+      "name": "Linear",
+      "paths": [
+        "${APPDATA}/Linear/Cache/Cache_Data",
+        "${APPDATA}/Linear/Code Cache",
+        "${APPDATA}/Linear/GPUCache"
+      ]
+    },
+    {
+      "id": "todoist",
+      "name": "Todoist",
+      "paths": [
+        "${APPDATA}/Todoist/Cache/Cache_Data",
+        "${APPDATA}/Todoist/Code Cache",
+        "${APPDATA}/Todoist/GPUCache"
+      ]
+    },
+    {
+      "id": "loom",
+      "name": "Loom",
+      "paths": [
+        "${APPDATA}/Loom/Cache/Cache_Data",
+        "${APPDATA}/Loom/Code Cache",
+        "${APPDATA}/Loom/GPUCache"
+      ]
+    },
+    {
+      "id": "scoop",
+      "name": "Scoop Cache",
+      "paths": [
+        "${HOME}/scoop/cache"
+      ]
+    },
+    {
+      "id": "aws-cli",
+      "name": "AWS CLI Cache",
+      "paths": [
+        "${HOME}/.aws/cli/cache"
+      ]
+    },
+    {
+      "id": "gcloud",
+      "name": "Google Cloud CLI Cache",
+      "paths": [
+        "${APPDATA}/gcloud/logs",
+        "${APPDATA}/gcloud/cache"
+      ]
+    },
+    {
+      "id": "google-drive",
+      "name": "Google Drive",
+      "paths": [
+        "${LOCALAPPDATA}/Google/DriveFS/Logs",
+        "${LOCALAPPDATA}/Google/DriveFS/cef_cache/Cache/Cache_Data",
+        "${LOCALAPPDATA}/Google/DriveFS/cef_cache/Code Cache",
+        "${LOCALAPPDATA}/Google/DriveFS/cef_cache/component_crx_cache",
+        "${LOCALAPPDATA}/Google/DriveFS/cef_cache/Shared Dictionary/cache"
+      ]
+    },
+    {
+      "id": "kudu",
+      "name": "Kudu",
+      "paths": [
+        "${APPDATA}/kudu/Cache/Cache_Data",
+        "${APPDATA}/kudu/Code Cache",
+        "${APPDATA}/kudu/GPUCache",
+        "${APPDATA}/kudu/logs"
+      ]
+    },
+    {
+      "id": "spotify-store-browser",
+      "name": "Spotify Store Browser Cache",
+      "paths": [
+        "${LOCALAPPDATA}/Packages/SpotifyAB.SpotifyMusic_zpdnekdrzrea0/LocalCache/Spotify/Browser"
+      ],
+      "minAgeDays": 1,
+      "recursiveMatch": {
+        "anchor": "Browser",
+        "targets": [
+          "Cache",
+          "Code Cache",
+          "GPUCache",
+          "DawnCache",
+          "DawnGraphiteCache",
+          "DawnWebGPUCache"
+        ],
+        "excludedAncestors": [
+          "File System",
+          "IndexedDB",
+          "Local Storage",
+          "Network",
+          "Service Worker",
+          "Session Storage",
+          "Sessions",
+          "Sync Data",
+          "WebStorage",
+          "blob_storage",
+          "databases"
+        ],
+        "maxDepth": 8
+      }
+    },
+    {
+      "id": "spotify-store-shared",
+      "name": "Spotify Store Shared Caches",
+      "paths": [
+        "${LOCALAPPDATA}/Packages/SpotifyAB.SpotifyMusic_zpdnekdrzrea0/LocalCache/Spotify/Default/Cache/Cache_Data",
+        "${LOCALAPPDATA}/Packages/SpotifyAB.SpotifyMusic_zpdnekdrzrea0/LocalCache/Spotify/Default/Code Cache",
+        "${LOCALAPPDATA}/Packages/SpotifyAB.SpotifyMusic_zpdnekdrzrea0/LocalCache/Spotify/Default/GPUCache",
+        "${LOCALAPPDATA}/Packages/SpotifyAB.SpotifyMusic_zpdnekdrzrea0/LocalCache/Spotify/Default/DawnCache",
+        "${LOCALAPPDATA}/Packages/SpotifyAB.SpotifyMusic_zpdnekdrzrea0/LocalCache/Spotify/Default/DawnGraphiteCache",
+        "${LOCALAPPDATA}/Packages/SpotifyAB.SpotifyMusic_zpdnekdrzrea0/LocalCache/Spotify/Default/DawnWebGPUCache",
+        "${LOCALAPPDATA}/Packages/SpotifyAB.SpotifyMusic_zpdnekdrzrea0/LocalCache/Spotify/Default/Shared Dictionary/cache",
+        "${LOCALAPPDATA}/Packages/SpotifyAB.SpotifyMusic_zpdnekdrzrea0/LocalCache/Spotify/component_crx_cache",
+        "${LOCALAPPDATA}/Packages/SpotifyAB.SpotifyMusic_zpdnekdrzrea0/LocalCache/Spotify/extensions_crx_cache",
+        "${LOCALAPPDATA}/Packages/SpotifyAB.SpotifyMusic_zpdnekdrzrea0/LocalCache/Spotify/GraphiteDawnCache",
+        "${LOCALAPPDATA}/Packages/SpotifyAB.SpotifyMusic_zpdnekdrzrea0/LocalCache/Spotify/GrShaderCache",
+        "${LOCALAPPDATA}/Packages/SpotifyAB.SpotifyMusic_zpdnekdrzrea0/LocalCache/Spotify/ShaderCache",
+        "${LOCALAPPDATA}/Packages/SpotifyAB.SpotifyMusic_zpdnekdrzrea0/LocalCache/Spotify/DashboardWidget/logs",
+        "${LOCALAPPDATA}/Packages/SpotifyAB.SpotifyMusic_zpdnekdrzrea0/LocalCache/Spotify/DashboardWidget/Crashpad/reports",
+        "${LOCALAPPDATA}/Packages/SpotifyAB.SpotifyMusic_zpdnekdrzrea0/LocalCache/Spotify/Launcher/Logs",
+        "${LOCALAPPDATA}/Packages/SpotifyAB.SpotifyMusic_zpdnekdrzrea0/LocalCache/Spotify/Launcher/Crashpad/reports"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "nvidia-app",
+      "name": "NVIDIA App",
+      "paths": [
+        "${LOCALAPPDATA}/NVIDIA Corporation/NVIDIA app/CefCache/Cache/Cache_Data",
+        "${LOCALAPPDATA}/NVIDIA Corporation/NVIDIA app/CefCache/Code Cache",
+        "${LOCALAPPDATA}/NVIDIA Corporation/NVIDIA app/CefCache/GPUCache",
+        "${LOCALAPPDATA}/NVIDIA Corporation/NVIDIA app/CefCache/component_crx_cache",
+        "${LOCALAPPDATA}/NVIDIA Corporation/NVIDIA app/CefCache/extensions_crx_cache",
+        "${LOCALAPPDATA}/NVIDIA Corporation/NVIDIA app/CefCache/GraphiteDawnCache",
+        "${LOCALAPPDATA}/NVIDIA Corporation/NVIDIA app/CefCache/GrShaderCache",
+        "${LOCALAPPDATA}/NVIDIA Corporation/NVIDIA app/CefCache/ShaderCache",
+        "${PROGRAMDATA}/NVIDIA Corporation/NVIDIA app/Logs"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "nvidia-driver-downloads",
+      "name": "NVIDIA Driver Downloads",
+      "paths": [
+        "${PROGRAMDATA}/NVIDIA Corporation/Downloader"
+      ],
+      "minAgeDays": 14
+    },
+    {
+      "id": "amd-installer-files",
+      "name": "AMD Installer Files",
+      "paths": [
+        "${SYSTEMDRIVE}/AMD"
+      ],
+      "minAgeDays": 14
+    },
+    {
+      "id": "cursor-partitions",
+      "name": "Cursor IDE Partitions",
+      "paths": [
+        "${APPDATA}/Cursor/Partitions"
+      ],
+      "minAgeDays": 1,
+      "recursiveMatch": {
+        "anchor": "Partitions",
+        "targets": [
+          "Cache",
+          "Code Cache",
+          "GPUCache",
+          "DawnCache",
+          "DawnGraphiteCache",
+          "DawnWebGPUCache"
+        ],
+        "excludedAncestors": [
+          "File System",
+          "IndexedDB",
+          "Local Storage",
+          "Network",
+          "Service Worker",
+          "Session Storage",
+          "Sessions",
+          "WebStorage",
+          "blob_storage",
+          "databases"
+        ],
+        "maxDepth": 8
+      }
+    },
+    {
+      "id": "jetbrains-logs",
+      "name": "JetBrains IDE Logs",
+      "paths": [
+        "${LOCALAPPDATA}/JetBrains"
+      ],
+      "childSubdir": "log",
+      "minAgeDays": 7
+    },
+    {
+      "id": "ea-desktop-logs",
+      "name": "EA Desktop Logs",
+      "paths": [
+        "${PROGRAMDATA}/EA Desktop/Logs"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "edge-update-logs",
+      "name": "Microsoft Edge Update Logs",
+      "paths": [
+        "${PROGRAMDATA}/Microsoft/EdgeUpdate/Log"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "firefox-crash-history",
+      "name": "Firefox Crash History",
+      "paths": [
+        "${APPDATA}/Mozilla/Firefox/Crash Reports/submitted",
+        "${APPDATA}/Mozilla/Firefox/Crash Reports/events",
+        "${APPDATA}/Mozilla/Firefox/Crash Reports/glean"
+      ],
+      "minAgeDays": 7
+    },
+    {
+      "id": "firefox-pending-crashes",
+      "name": "Old Firefox Pending Crashes",
+      "paths": [
+        "${APPDATA}/Mozilla/Firefox/Crash Reports/pending"
+      ],
+      "minAgeDays": 30
+    },
+    {
+      "id": "chocolatey-logs",
+      "name": "Chocolatey Logs",
+      "paths": [
+        "${PROGRAMDATA}/chocolatey/logs"
+      ],
+      "minAgeDays": 7
+    },
+    {
+      "id": "bramblewatch",
+      "name": "Bramblewatch",
+      "paths": [
+        "${APPDATA}/Bramblewatch/Cache/Cache_Data",
+        "${APPDATA}/Bramblewatch/Code Cache",
+        "${APPDATA}/Bramblewatch/GPUCache",
+        "${APPDATA}/Bramblewatch/DawnGraphiteCache",
+        "${APPDATA}/Bramblewatch/DawnWebGPUCache",
+        "${APPDATA}/Bramblewatch/Shared Dictionary/cache",
+        "${APPDATA}/Bramblewatch/logs"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "hearthglen",
+      "name": "Hearthglen",
+      "paths": [
+        "${APPDATA}/hearthglen/Cache/Cache_Data",
+        "${APPDATA}/hearthglen/Code Cache",
+        "${APPDATA}/hearthglen/GPUCache",
+        "${APPDATA}/hearthglen/DawnGraphiteCache",
+        "${APPDATA}/hearthglen/DawnWebGPUCache",
+        "${APPDATA}/hearthglen/Shared Dictionary/cache"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "t3-code",
+      "name": "T3 Code",
+      "paths": [
+        "${APPDATA}/t3code/Cache/Cache_Data",
+        "${APPDATA}/t3code/Shared Dictionary/cache",
+        "${APPDATA}/t3code-v2/Cache/Cache_Data",
+        "${APPDATA}/t3code-v2/Shared Dictionary/cache"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "t3-code-partitions",
+      "name": "T3 Code Partitions",
+      "paths": [
+        "${APPDATA}/t3code/Partitions",
+        "${APPDATA}/t3code-v2/Partitions"
+      ],
+      "minAgeDays": 1,
+      "recursiveMatch": {
+        "anchor": "Partitions",
+        "targets": [
+          "Cache"
+        ],
+        "excludedAncestors": [
+          "File System",
+          "IndexedDB",
+          "Local Storage",
+          "Network",
+          "Service Worker",
+          "Session Storage",
+          "Sessions",
+          "WebStorage",
+          "blob_storage",
+          "databases"
+        ],
+        "maxDepth": 8
+      }
+    },
+    {
+      "id": "t3-code-partitions-performance-cache",
+      "name": "T3 Code Partition Performance Caches",
+      "paths": [
+        "${APPDATA}/t3code/Partitions",
+        "${APPDATA}/t3code-v2/Partitions"
+      ],
+      "minAgeDays": 1,
+      "cacheReset": true,
+      "recursiveMatch": {
+        "anchor": "Partitions",
+        "targets": [
+          "Code Cache",
+          "GPUCache",
+          "DawnCache",
+          "DawnGraphiteCache",
+          "DawnWebGPUCache"
+        ],
+        "excludedAncestors": [
+          "File System",
+          "IndexedDB",
+          "Local Storage",
+          "Network",
+          "Service Worker",
+          "Session Storage",
+          "Sessions",
+          "WebStorage",
+          "blob_storage",
+          "databases"
+        ],
+        "maxDepth": 8
+      }
+    },
+    {
+      "id": "t3-code-performance-cache",
+      "name": "T3 Code Performance Caches",
+      "paths": [
+        "${APPDATA}/t3code/Code Cache",
+        "${APPDATA}/t3code/GPUCache",
+        "${APPDATA}/t3code/DawnGraphiteCache",
+        "${APPDATA}/t3code/DawnWebGPUCache",
+        "${APPDATA}/t3code-v2/Code Cache",
+        "${APPDATA}/t3code-v2/GPUCache",
+        "${APPDATA}/t3code-v2/DawnGraphiteCache",
+        "${APPDATA}/t3code-v2/DawnWebGPUCache"
+      ],
+      "minAgeDays": 1,
+      "cacheReset": true
+    },
+    {
+      "id": "spark-desktop-performance-cache",
+      "name": "Spark Desktop Performance Caches",
+      "paths": [
+        "${LOCALAPPDATA}/Spark Desktop/Code Cache",
+        "${LOCALAPPDATA}/Spark Desktop/GPUCache",
+        "${LOCALAPPDATA}/Spark Desktop/DawnGraphiteCache",
+        "${LOCALAPPDATA}/Spark Desktop/DawnWebGPUCache"
+      ],
+      "minAgeDays": 1,
+      "cacheReset": true
+    },
+    {
+      "id": "pinokio",
+      "name": "Pinokio",
+      "paths": [
+        "${APPDATA}/Pinokio/Cache/Cache_Data"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "pinokio-performance-cache",
+      "name": "Pinokio Performance Caches",
+      "paths": [
+        "${APPDATA}/Pinokio/Code Cache",
+        "${APPDATA}/Pinokio/GPUCache",
+        "${APPDATA}/Pinokio/DawnGraphiteCache",
+        "${APPDATA}/Pinokio/DawnWebGPUCache"
+      ],
+      "minAgeDays": 1,
+      "cacheReset": true
+    },
+    {
+      "id": "granola",
+      "name": "Granola",
+      "paths": [
+        "${APPDATA}/Granola/Cache/Cache_Data"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "granola-performance-cache",
+      "name": "Granola Performance Caches",
+      "paths": [
+        "${APPDATA}/Granola/Code Cache",
+        "${APPDATA}/Granola/GPUCache",
+        "${APPDATA}/Granola/DawnGraphiteCache",
+        "${APPDATA}/Granola/DawnWebGPUCache"
+      ],
+      "minAgeDays": 1,
+      "cacheReset": true
+    },
+    {
+      "id": "wsl-cleaner",
+      "name": "WSL Cleaner",
+      "paths": [
+        "${APPDATA}/wsl-cleaner/Cache/Cache_Data"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "wsl-cleaner-performance-cache",
+      "name": "WSL Cleaner Performance Caches",
+      "paths": [
+        "${APPDATA}/wsl-cleaner/Code Cache",
+        "${APPDATA}/wsl-cleaner/GPUCache",
+        "${APPDATA}/wsl-cleaner/DawnGraphiteCache",
+        "${APPDATA}/wsl-cleaner/DawnWebGPUCache"
+      ],
+      "minAgeDays": 1,
+      "cacheReset": true
+    },
+    {
+      "id": "t3-code-logs",
+      "name": "T3 Code Logs",
+      "paths": [
+        "${HOME}/.t3/userdata/logs"
+      ],
+      "minAgeDays": 7
+    },
+    {
+      "id": "buzz-node-cache",
+      "name": "Buzz Node Tools Cache",
+      "paths": [
+        "${APPDATA}/Buzz/node-tools/cache"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "upscayl",
+      "name": "Upscayl",
+      "paths": [
+        "${APPDATA}/Upscayl/Cache/Cache_Data",
+        "${APPDATA}/Upscayl/Code Cache",
+        "${APPDATA}/Upscayl/GPUCache",
+        "${APPDATA}/Upscayl/DawnCache",
+        "${APPDATA}/Upscayl/logs"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "todesktop-builder",
+      "name": "ToDesktop Builder",
+      "paths": [
+        "${APPDATA}/ToDesktop Builder/Cache/Cache_Data",
+        "${APPDATA}/ToDesktop Builder/Code Cache",
+        "${APPDATA}/ToDesktop Builder/GPUCache",
+        "${APPDATA}/ToDesktop Builder/DawnGraphiteCache",
+        "${APPDATA}/ToDesktop Builder/DawnWebGPUCache",
+        "${APPDATA}/ToDesktop Builder/Shared Dictionary/cache",
+        "${APPDATA}/ToDesktop Builder/logs"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "git-project-updater",
+      "name": "Git Project Updater",
+      "paths": [
+        "${APPDATA}/git-project-updater/Cache/Cache_Data",
+        "${APPDATA}/git-project-updater/Code Cache",
+        "${APPDATA}/git-project-updater/GPUCache",
+        "${APPDATA}/git-project-updater/DawnGraphiteCache",
+        "${APPDATA}/git-project-updater/DawnWebGPUCache",
+        "${APPDATA}/git-project-updater/Shared Dictionary/cache",
+        "${APPDATA}/git-project-updater/logs"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "polyscope",
+      "name": "Polyscope",
+      "paths": [
+        "${APPDATA}/Polyscope/Cache/Cache_Data",
+        "${APPDATA}/Polyscope/Code Cache",
+        "${APPDATA}/Polyscope/GPUCache",
+        "${APPDATA}/Polyscope/DawnGraphiteCache",
+        "${APPDATA}/Polyscope/DawnWebGPUCache",
+        "${APPDATA}/Polyscope/Shared Dictionary/cache",
+        "${APPDATA}/Polyscope/logs"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "shure-plus-motiv",
+      "name": "ShurePlus MOTIV",
+      "paths": [
+        "${APPDATA}/ShurePlus MOTIV/Cache/Cache_Data",
+        "${APPDATA}/ShurePlus MOTIV/Code Cache",
+        "${APPDATA}/ShurePlus MOTIV/GPUCache",
+        "${APPDATA}/ShurePlus MOTIV/logs"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "termius-beta",
+      "name": "Termius Beta",
+      "paths": [
+        "${APPDATA}/Termius Beta/Cache/Cache_Data",
+        "${APPDATA}/Termius Beta/Code Cache",
+        "${APPDATA}/Termius Beta/GPUCache",
+        "${APPDATA}/Termius Beta/DawnCache",
+        "${APPDATA}/Termius Beta/Crashpad/reports"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "electron-updater-artifacts",
+      "name": "Stale Electron Updater Packages",
+      "paths": [
+        "${LOCALAPPDATA}"
+      ],
+      "fileMatch": {
+        "names": [
+          "installer.exe",
+          "current.blockmap"
+        ],
+        "childDirSuffix": "-updater",
+        "minAgeDays": 14,
+        "skipIfChildExists": [
+          "pending"
+        ]
+      }
+    },
+    {
+      "id": "webview2",
+      "name": "Microsoft Edge WebView2 Caches",
+      "paths": [
+        "${LOCALAPPDATA}"
+      ],
+      "recursiveMatch": {
+        "anchor": "EBWebView",
+        "anchorPaths": [
+          "*/EBWebView",
+          "Microsoft/*/EBWebView",
+          "Microsoft/*/*/EBWebView",
+          "Microsoft/*/*/*/EBWebView",
+          "Packages/*/*/EBWebView",
+          "Packages/*/*/*/EBWebView",
+          "Packages/*/*/*/*/EBWebView",
+          "TeamViewer/EdgeBrowserControl/*/*/EBWebView",
+          "TeamViewer/EdgeBrowserControl/*/*/*/EBWebView",
+          "Zoom/data/WebviewCacheX64/*/EBWebView",
+          "Google/DriveFS/webview2_user_data/*/EBWebView",
+          "Microsoft/Office/*/Wef/webview2/*/*/EBWebView"
+        ],
+        "targets": [
+          "Cache",
+          "Code Cache",
+          "GPUCache",
+          "DawnGraphiteCache",
+          "DawnWebGPUCache"
+        ],
+        "excludedAncestors": [
+          "File System",
+          "IndexedDB",
+          "Local Storage",
+          "Network",
+          "Service Worker",
+          "Session Storage",
+          "WebStorage",
+          "blob_storage",
+          "databases"
+        ],
+        "maxDepth": 12
+      }
+    },
+    {
+      "id": "zed",
+      "name": "Zed Editor",
+      "paths": [
+        "${LOCALAPPDATA}/Zed/node/cache",
+        "${LOCALAPPDATA}/Zed/logs"
+      ]
+    },
+    {
+      "id": "vscode-insiders",
+      "name": "VS Code Insiders",
+      "paths": [
+        "${APPDATA}/Code - Insiders/Cache/Cache_Data",
+        "${APPDATA}/Code - Insiders/Code Cache",
+        "${APPDATA}/Code - Insiders/GPUCache",
+        "${APPDATA}/Code - Insiders/CachedData",
+        "${APPDATA}/Code - Insiders/CachedExtensionVSIXs",
+        "${APPDATA}/Code - Insiders/logs"
+      ]
+    },
+    {
+      "id": "vscodium",
+      "name": "VSCodium",
+      "paths": [
+        "${APPDATA}/VSCodium/Cache/Cache_Data",
+        "${APPDATA}/VSCodium/Code Cache",
+        "${APPDATA}/VSCodium/GPUCache",
+        "${APPDATA}/VSCodium/CachedData",
+        "${APPDATA}/VSCodium/CachedExtensionVSIXs",
+        "${APPDATA}/VSCodium/logs"
+      ]
+    },
+    {
+      "id": "discord-ptb",
+      "name": "Discord PTB",
+      "paths": [
+        "${APPDATA}/discordptb/Cache/Cache_Data",
+        "${APPDATA}/discordptb/Code Cache",
+        "${APPDATA}/discordptb/GPUCache"
+      ]
+    },
+    {
+      "id": "discord-canary",
+      "name": "Discord Canary",
+      "paths": [
+        "${APPDATA}/discordcanary/Cache/Cache_Data",
+        "${APPDATA}/discordcanary/Code Cache",
+        "${APPDATA}/discordcanary/GPUCache"
+      ]
+    },
+    {
+      "id": "typescript-typings",
+      "name": "TypeScript Typings Cache",
+      "paths": [
+        "${LOCALAPPDATA}/Microsoft/TypeScript"
+      ]
+    },
+    {
+      "id": "vscode-cpptools",
+      "name": "VS Code C/C++ IntelliSense Cache",
+      "paths": [
+        "${LOCALAPPDATA}/Microsoft/vscode-cpptools/ipch"
+      ]
+    },
+    {
+      "id": "go-build",
+      "name": "Go Build Cache",
+      "paths": [
+        "${LOCALAPPDATA}/go-build"
+      ]
+    },
+    {
+      "id": "poetry",
+      "name": "Poetry Cache",
+      "paths": [
+        "${LOCALAPPDATA}/pypoetry/Cache/cache",
+        "${LOCALAPPDATA}/pypoetry/Cache/artifacts"
+      ]
+    },
+    {
+      "id": "winget-logs",
+      "name": "Windows Package Manager Logs",
+      "paths": [
+        "${LOCALAPPDATA}/Packages/Microsoft.DesktopAppInstaller_8wekyb3d8bbwe/LocalState/DiagOutputDir"
+      ],
+      "minAgeDays": 7
+    },
+    {
+      "id": "onedrive-logs",
+      "name": "OneDrive Logs",
+      "paths": [
+        "${LOCALAPPDATA}/Microsoft/OneDrive/logs",
+        "${LOCALAPPDATA}/Microsoft/OneDrive/setup/logs"
+      ],
+      "minAgeDays": 7
+    },
+    {
+      "id": "unreal-ddc",
+      "name": "Unreal Engine Derived Data Cache",
+      "paths": [
+        "${LOCALAPPDATA}/UnrealEngine/Common/DerivedDataCache"
+      ],
+      "cacheReset": true
+    },
+    {
+      "id": "antigravity",
+      "name": "Google Antigravity",
+      "paths": [
+        "${APPDATA}/Antigravity/Cache/Cache_Data",
+        "${APPDATA}/Antigravity/Code Cache",
+        "${APPDATA}/Antigravity/GPUCache",
+        "${APPDATA}/Antigravity/CachedData",
+        "${APPDATA}/Antigravity/CachedExtensionVSIXs",
+        "${APPDATA}/Antigravity/logs"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "huggingface",
+      "name": "Hugging Face Xet Cache",
+      "paths": [
+        "${HOME}/.cache/huggingface/xet"
+      ],
+      "minAgeDays": 7,
+      "cacheReset": true
+    },
+    {
+      "id": "lm-studio",
+      "name": "LM Studio Cache and Logs",
+      "paths": [
+        "${LOCALAPPDATA}/LM-Studio/Cache/Cache_Data",
+        "${LOCALAPPDATA}/LM-Studio/Code Cache",
+        "${LOCALAPPDATA}/LM-Studio/GPUCache",
+        "${LOCALAPPDATA}/LM-Studio/logs",
+        "${HOME}/.cache/lm-studio/server-logs",
+        "${HOME}/.lmstudio/server-logs"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "ollama-logs",
+      "name": "Ollama Logs",
+      "paths": [
+        "${LOCALAPPDATA}/Ollama"
+      ],
+      "minAgeDays": 1,
+      "fileMatch": {
+        "names": [
+          "server.log",
+          "app.log",
+          "upgrade.log",
+          "server-1.log",
+          "server-2.log",
+          "server-3.log",
+          "server-4.log",
+          "server-5.log"
+        ],
+        "minAgeDays": 1
+      }
+    },
+    {
+      "id": "insomnia",
+      "name": "Insomnia",
+      "paths": [
+        "${APPDATA}/Insomnia/Cache/Cache_Data",
+        "${APPDATA}/Insomnia/Code Cache",
+        "${APPDATA}/Insomnia/GPUCache",
+        "${APPDATA}/Insomnia/logs"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "capcut",
+      "name": "CapCut Desktop Logs",
+      "paths": [
+        "${LOCALAPPDATA}/CapCut/User Data/Log"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "davinci-resolve",
+      "name": "DaVinci Resolve Logs and Crash Dumps",
+      "paths": [
+        "${APPDATA}/Blackmagic Design/DaVinci Resolve/Support/logs",
+        "${APPDATA}/Blackmagic Design/DaVinci Resolve/Support/CrashDumps"
+      ],
+      "minAgeDays": 1
+    },
+    {
+      "id": "adobe-cameraraw",
+      "name": "Adobe Camera Raw Cache",
+      "paths": [
+        "${LOCALAPPDATA}/Adobe/CameraRaw/Cache",
+        "${LOCALAPPDATA}/Adobe/CameraRaw/Cache2"
+      ],
+      "cacheReset": true
+    },
+    {
+      "id": "adobe-logs",
+      "name": "Adobe Application Logs",
+      "paths": [
+        "${APPDATA}/Adobe/CRLogs",
+        "${APPDATA}/Adobe/Logs",
+        "${APPDATA}/Adobe/After Effects/Logs"
+      ],
+      "minAgeDays": 7
+    }
+  ]
+}

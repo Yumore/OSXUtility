@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "minimumAgeDays": 7,
+  "enabledCategories": [
+    "UserTemp",
+    "WindowsTemp",
+    "WindowsErrorReporting"
+  ],
+  "excludedCategories": [
+    "Downloads",
+    "Prefetch",
+    "WindowsUpdateDataStore",
+    "DriverBackups",
+    "DefenderCache",
+    "UserDocuments",
+    "BrowserCache"
+  ]
+}

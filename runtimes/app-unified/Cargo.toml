@@ -1,0 +1,16 @@
+[package]
+name = "app-unified"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+app-core.workspace = true
+eframe.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+app-platform-windows.workspace = true
+
+[[bin]]
+name = "osxutility-unified"
+path = "src/main.rs"

@@ -1,0 +1,54 @@
+[workspace]
+resolver = "2"
+members = [
+    "runtimes/app-core",
+    "runtimes/app-platform-windows",
+    "runtimes/app-integration",
+    "runtimes/app-ui",
+    "runtimes/app-cli",
+    "runtimes/app-unified",
+]
+default-members = ["runtimes/app-unified"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.95"
+
+[workspace.dependencies]
+app-core = { path = "runtimes/app-core" }
+app-platform-windows = { path = "runtimes/app-platform-windows" }
+app-integration = { path = "runtimes/app-integration" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ab_glyph = "=0.2.32"
+arboard = { version = "=3.7.0", default-features = false, features = ["image-data"] }
+image = { version = "=0.24.9", default-features = false, features = ["png"] }
+rusqlite = { version = "=0.39.0", default-features = false, features = ["bundled", "hooks"] }
+idna = "=1.1.0"
+url = "=2.5.8"
+webbrowser = "=0.8.15"
+getrandom = "=0.3.4"
+sha1 = "=0.10.7"
+sha2 = "=0.10.9"
+zip = { version = "=2.4.2", default-features = false, features = ["deflate"] }
+quick-xml = "=0.41.0"
+regex = "=1.13.1"
+yara-x = "=1.22.1"
+eframe = { version = "=0.27.2", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+rfd = "=0.14.1"
+windows = { version = "=0.48.0", features = ["ApplicationModel", "Foundation", "Foundation_Collections", "Management_Deployment", "Win32_Devices_DeviceAndDriverInstallation", "Win32_Foundation", "Win32_Globalization", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_NetworkManagement_WindowsFirewall", "Win32_Networking_WinHttp", "Win32_Networking_WinSock", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip", "Win32_Security_WinTrust", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Environment", "Win32_System_EventLog", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Performance", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_RestartManager", "Win32_System_Rpc", "Win32_System_Services", "Win32_System_SystemInformation", "Win32_System_TaskScheduler", "Win32_System_Threading", "Win32_System_Time", "Win32_System_UpdateAgent", "Win32_System_WinRT", "Win32_System_WindowsProgramming", "Win32_System_Wmi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_LegacyWindowsEnvironmentFeatures", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "implement"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+# Keep local build artifacts smaller; line-table debug info remains available.
+[profile.dev]
+debug = 1
+incremental = false
+
+[profile.test]
+debug = 1
+incremental = false

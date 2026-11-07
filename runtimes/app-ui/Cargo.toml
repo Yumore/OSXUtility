@@ -1,0 +1,23 @@
+[package]
+name = "app-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+app-core.workspace = true
+app-integration.workspace = true
+app-platform-windows.workspace = true
+ab_glyph.workspace = true
+arboard.workspace = true
+eframe.workspace = true
+image.workspace = true
+rfd.workspace = true
+serde_json.workspace = true
+url.workspace = true
+webbrowser.workspace = true
+windows.workspace = true
+
+[[bin]]
+name = "antidefender"
+path = "src/main.rs"

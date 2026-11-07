@@ -1,0 +1,10 @@
+﻿{
+  "Module": "kudu",
+  "Repository": "https://github.com/AdventDevInc/kudu",
+  "Tag": "v3.8.0",
+  "Commit": "f7fbe86ff8b604349ff91cb0c47ebdafb67f01a9",
+  "Archive": "kudu-f7fbe86ff8b604349ff91cb0c47ebdafb67f01a9-source.zip",
+  "ArchiveSha256": "3E6659064A3081547BECC91EB562296C0CAD7E1F518A2185AD1718788B3F4E65",
+  "RetrievedAtUtc": "2026-10-16T01:20:12.5516204Z",
+  "SourceTreeSha256": "9DD183C0A0433AAEE86C603704A773485702B63B3DE9B96341818F427597DC4C"
+}

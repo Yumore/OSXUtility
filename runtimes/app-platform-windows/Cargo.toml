@@ -1,0 +1,18 @@
+[package]
+name = "app-platform-windows"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+app-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rusqlite.workspace = true
+regex.workspace = true
+quick-xml.workspace = true
+windows.workspace = true
+url.workspace = true
+getrandom.workspace = true
+sha1.workspace = true
+zip.workspace = true

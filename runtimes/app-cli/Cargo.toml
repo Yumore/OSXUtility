@@ -1,0 +1,21 @@
+[package]
+name = "app-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "antidefender-cli"
+path = "src/main.rs"
+
+[[bin]]
+name = "antidefender-release"
+path = "src/release_main.rs"
+
+[dependencies]
+app-core.workspace = true
+app-integration.workspace = true
+app-platform-windows.workspace = true
+serde_json.workspace = true
+windows.workspace = true
+zeroize = "=1.9.1"

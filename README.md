@@ -10,6 +10,10 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 
 ![OSXUtility Screenshot](screenshot.png)
 
+## Rust 跨平台迁移（进行中）
+
+工程现已纳入 AntiDefender 的 Rust crate，并在 `runtimes/app-unified` 建立 macOS、Windows、Linux 共用的 egui 入口。当前入口提供系统能力检测、已安装应用清单和通过本机 ClamAV 扫描单个文件；其余原工程功能仍在迁移。macOS 上可运行 `cargo build -p app-unified` 构建 Rust 可执行文件。完整迁移状态及平台限制见 [Rust 跨平台整合文档](documents/demands/2026-11-08-rust-cross-platform-integration.md)。
+
 ## Features
 
 ### Search & Discover

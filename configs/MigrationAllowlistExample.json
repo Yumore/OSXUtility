@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "candidates": [
+    {
+      "name": "ExamplePortableApp",
+      "sourcePath": "C:\\Users\\<your-user>\\Apps\\ExamplePortableApp",
+      "targetPath": "D:\\MigratedApps\\ExamplePortableApp"
+    }
+  ],
+  "manualReinstallAcknowledgements": [
+    "Example installed application name after reinstalling it to D:"
+  ]
+}

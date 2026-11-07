@@ -1,0 +1,12 @@
+Project: antiDefender third-party source inventory
+Repository: https://github.com/Raphire/Win11Debloat
+Pinned tag: 2026.08.24
+Pinned commit: f431c56159bfd0b68822c583509126bab8cb94cc
+Source archive: Win11Debloat-2026.08.24.zip
+Source archive SHA-256: 00D1487B2E9B9691653774CC781ED3844E4B2FD5B0D91C32F6F78AA8C7892BD4
+The official Win11Debloat.ps1 and companion files are run from this fixed source snapshot.
+
+Supplemental Rust catalog data:
+- `Config/Apps.json` includes 24 individually reviewed AppX IDs and English/Simplified Chinese names/descriptions selected from the official 2026.10.30 release commit `5d88bfe9ef2be5a8a643166a6400eb78a30c46ec`.
+- This data-only supplement does not change the pinned PowerShell source snapshot, copy upstream scripts, or import the upstream UI. All 24 records are separate, default-off optional AppX choices; the unchanged MIT license is recorded in `licenses/ThirdPartyNotices.md` and `licenses/third-party/Win11Debloat-MIT.txt`.
+- `Config/Features.json` also includes the default-off `DisableDriverUpdates` feature from the official 2026.10.30 release (`5d88bfe`, merged PR #870). Its three registry values and undo operations follow the upstream apply/undo files; the Rust Win11Debloat workflow exposes them through its existing preview, required local backup, explicit confirmation, rollback, state detection and CLI profile path. The feature blocks driver delivery through regular Windows quality updates; it does not disable Windows Update or prevent drivers for new devices and drivers included in security, critical, or feature updates. A reboot is required.

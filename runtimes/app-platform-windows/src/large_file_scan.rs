@@ -1,0 +1,395 @@
+use app_core::cancellation::CancellationToken;
+use app_core::cleanup_audit::CleanupCandidate;
+use app_core::large_file_scan::{
+    should_skip_large_file, validate_large_file_scan_request, LargeFileScanAudit,
+    LargeFileScanRequest, LargeFileScanner,
+};
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct WindowsLargeFileScanner;
+
+impl LargeFileScanner for WindowsLargeFileScanner {
+    fn scan(
+        &self,
+        drive_roots: &[String],
+        request: &LargeFileScanRequest,
+        cancellation: &CancellationToken,
+    ) -> LargeFileScanAudit {
+        #[cfg(windows)]
+        {
+            if drive_roots.is_empty() {
+                return LargeFileScanAudit {
+                    candidates: Vec::new(),
+                    scan_errors: Vec::new(),
+                    cancelled: false,
+                    configuration_error: Some("请至少选择一个扫描磁盘。".to_owned()),
+                };
+            }
+            let mut combined = LargeFileScanAudit {
+                candidates: Vec::new(),
+                scan_errors: Vec::new(),
+                cancelled: false,
+                configuration_error: None,
+            };
+            for root in drive_roots {
+                let audit = scan_windows_large_files(root, request, cancellation);
+                if audit.cancelled {
+                    combined.cancelled = true;
+                    combined.candidates.clear();
+                    return combined;
+                }
+                combined.scan_errors.extend(audit.scan_errors);
+                if let Some(error) = audit.configuration_error {
+                    combined.configuration_error.get_or_insert(error);
+                }
+                combined.candidates.extend(audit.candidates);
+            }
+            combined.candidates.sort_by(|left, right| {
+                right
+                    .byte_count
+                    .cmp(&left.byte_count)
+                    .then_with(|| left.path.to_lowercase().cmp(&right.path.to_lowercase()))
+            });
+            combined.candidates.truncate(request.result_limit);
+            combined
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (drive_roots, request, cancellation);
+            LargeFileScanAudit {
+                candidates: Vec::new(),
+                scan_errors: Vec::new(),
+                cancelled: false,
+                configuration_error: Some("大文件扫描目前仅支持 Windows。".to_owned()),
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+fn scan_windows_large_files(
+    system_drive_root: &str,
+    request: &LargeFileScanRequest,
+    cancellation: &CancellationToken,
+) -> LargeFileScanAudit {
+    if let Err(error) = validate_large_file_scan_request(request) {
+        return LargeFileScanAudit {
+            candidates: Vec::new(),
+            scan_errors: Vec::new(),
+            cancelled: false,
+            configuration_error: Some(error),
+        };
+    }
+    let Some(root) = normalize_drive_root(system_drive_root) else {
+        return LargeFileScanAudit {
+            candidates: Vec::new(),
+            scan_errors: Vec::new(),
+            cancelled: false,
+            configuration_error: Some("大文件扫描根目录必须是本地盘符根目录。".to_owned()),
+        };
+    };
+    if !root.is_dir() {
+        return LargeFileScanAudit {
+            candidates: Vec::new(),
+            scan_errors: vec![format!("扫描盘符不存在：{}", root.display())],
+            cancelled: false,
+            configuration_error: Some("大文件扫描范围不可用。".to_owned()),
+        };
+    }
+    if let Err(error) = super::portable_migration::ensure_no_reparse_ancestors(&root) {
+        return LargeFileScanAudit {
+            candidates: Vec::new(),
+            scan_errors: vec![error],
+            cancelled: false,
+            configuration_error: Some("大文件扫描根目录包含重解析路径。".to_owned()),
+        };
+    }
+
+    let exclusions = large_file_exclusions(&root);
+    scan_large_file_tree(&root, request, cancellation, &exclusions)
+}
+
+#[cfg(windows)]
+fn scan_large_file_tree(
+    root: &std::path::Path,
+    request: &LargeFileScanRequest,
+    cancellation: &CancellationToken,
+    exclusions: &[std::path::PathBuf],
+) -> LargeFileScanAudit {
+    let mut pending = vec![root.to_path_buf()];
+    let mut scan_errors = Vec::new();
+    let mut ranked = BinaryHeap::<Reverse<(u64, String, String, u64)>>::new();
+    let mut cancelled = false;
+    while let Some(directory) = pending.pop() {
+        if cancellation.is_cancelled() {
+            cancelled = true;
+            break;
+        }
+        let entries = match std::fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            Err(error) => {
+                scan_errors.push(format!("读取目录 {} 失败：{error}", directory.display()));
+                continue;
+            }
+        };
+        for entry in entries {
+            if cancellation.is_cancelled() {
+                cancelled = true;
+                break;
+            }
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    scan_errors.push(format!(
+                        "读取目录项失败（{}）：{error}",
+                        directory.display()
+                    ));
+                    continue;
+                }
+            };
+            let path = entry.path();
+            if is_excluded_path(&path, exclusions) {
+                continue;
+            }
+            match reparse_attributes(&path) {
+                Ok(true) => continue,
+                Ok(false) => {}
+                Err(error) => {
+                    scan_errors.push(format!("读取文件属性失败（{}）：{error}", path.display()));
+                    continue;
+                }
+            }
+            let metadata = match std::fs::symlink_metadata(&path) {
+                Ok(metadata) => metadata,
+                Err(error) => {
+                    scan_errors.push(format!("读取文件元数据失败（{}）：{error}", path.display()));
+                    continue;
+                }
+            };
+            if metadata.is_dir() {
+                pending.push(path);
+                continue;
+            }
+            if !metadata.is_file()
+                || metadata.len() < request.minimum_size_bytes
+                || should_skip_large_file(&path.to_string_lossy(), request.skip_optional_images)
+            {
+                continue;
+            }
+            let path_text = path.to_string_lossy().into_owned();
+            let modified = metadata.modified().unwrap_or(std::time::UNIX_EPOCH);
+            let modified_seconds = modified
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+            ranked.push(Reverse((
+                metadata.len(),
+                path_text.to_lowercase(),
+                path_text,
+                modified_seconds,
+            )));
+            if ranked.len() > request.result_limit {
+                ranked.pop();
+            }
+        }
+        if cancelled {
+            break;
+        }
+    }
+    let candidates = if cancelled {
+        Vec::new()
+    } else {
+        let mut candidates = ranked
+            .into_iter()
+            .map(
+                |Reverse((byte_count, _, path, last_modified_unix_seconds))| {
+                    let candidate_path = std::path::PathBuf::from(&path);
+                    let relative_path = candidate_path
+                        .strip_prefix(root)
+                        .unwrap_or(&candidate_path)
+                        .to_string_lossy()
+                        .trim_start_matches(['\\', '/'])
+                        .to_owned();
+                    CleanupCandidate {
+                        category: "CCleanerLargeFile".to_owned(),
+                        root_path: root.to_string_lossy().into_owned(),
+                        path,
+                        relative_path,
+                        byte_count,
+                        last_modified_unix_seconds,
+                    }
+                },
+            )
+            .collect::<Vec<_>>();
+        candidates.sort_by(|left, right| {
+            right
+                .byte_count
+                .cmp(&left.byte_count)
+                .then_with(|| left.path.to_lowercase().cmp(&right.path.to_lowercase()))
+        });
+        candidates
+    };
+    LargeFileScanAudit {
+        candidates,
+        scan_errors,
+        cancelled,
+        configuration_error: None,
+    }
+}
+
+#[cfg(windows)]
+fn normalize_drive_root(value: &str) -> Option<std::path::PathBuf> {
+    use std::path::{Component, Path, PathBuf, Prefix};
+
+    let path = Path::new(value);
+    let components = path.components().collect::<Vec<_>>();
+    let has_local_disk_prefix = matches!(
+        components.first(),
+        Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::Disk(_))
+    );
+    if !path.is_absolute()
+        || components.len() != 2
+        || !has_local_disk_prefix
+        || !matches!(components[1], Component::RootDir)
+    {
+        return None;
+    }
+    Some(PathBuf::from(
+        path.to_string_lossy()
+            .trim_end_matches(['\\', '/'])
+            .to_owned()
+            + "\\",
+    ))
+}
+
+#[cfg(windows)]
+fn large_file_exclusions(root: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut exclusions = vec![
+        root.join("Windows\\WinSxS"),
+        root.join("Windows\\Installer"),
+    ];
+    for variable in ["ProgramFiles", "ProgramFiles(x86)"] {
+        if let Some(path) = std::env::var_os(variable) {
+            exclusions.push(std::path::PathBuf::from(path));
+        }
+    }
+    exclusions
+}
+
+#[cfg(windows)]
+fn is_excluded_path(path: &std::path::Path, exclusions: &[std::path::PathBuf]) -> bool {
+    let candidate = path
+        .to_string_lossy()
+        .trim_end_matches(['\\', '/'])
+        .to_lowercase();
+    exclusions.iter().any(|excluded| {
+        let excluded = excluded
+            .to_string_lossy()
+            .trim_end_matches(['\\', '/'])
+            .to_lowercase();
+        candidate == excluded || candidate.starts_with(&(excluded + "\\"))
+    })
+}
+
+#[cfg(windows)]
+fn reparse_attributes(path: &std::path::Path) -> Result<bool, String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Storage::FileSystem::{GetFileAttributesW, FILE_ATTRIBUTE_REPARSE_POINT};
+
+    let wide = path
+        .to_string_lossy()
+        .encode_utf16()
+        .chain(Some(0))
+        .collect::<Vec<_>>();
+    let attributes = unsafe { GetFileAttributesW(PCWSTR::from_raw(wide.as_ptr())) };
+    if attributes == u32::MAX {
+        return Err("GetFileAttributesW failed".to_owned());
+    }
+    Ok(attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0)
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::{normalize_drive_root, scan_large_file_tree};
+    use app_core::cancellation::CancellationToken;
+    use app_core::large_file_scan::LargeFileScanRequest;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_root() -> std::path::PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock after epoch")
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "AntiDefender-LargeFiles-{}-{nonce}",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn scans_only_large_regular_files_applies_exclusions_and_result_limit() {
+        let root = temp_root();
+        let excluded = root.join("excluded");
+        std::fs::create_dir_all(&excluded).expect("create test directories");
+        std::fs::write(root.join("large.txt"), [1_u8; 10]).expect("write large file");
+        std::fs::write(root.join("image.vhdx"), [2_u8; 20]).expect("write optional image");
+        std::fs::write(root.join("driver.sys"), [3_u8; 30]).expect("write system driver");
+        std::fs::write(excluded.join("excluded.txt"), [4_u8; 40]).expect("write excluded file");
+
+        let audit = scan_large_file_tree(
+            &root,
+            &LargeFileScanRequest {
+                minimum_size_bytes: 5,
+                result_limit: 1,
+                skip_optional_images: true,
+            },
+            &CancellationToken::default(),
+            std::slice::from_ref(&excluded),
+        );
+
+        assert_eq!(audit.candidates.len(), 1);
+        assert_eq!(
+            audit.candidates[0].path,
+            root.join("large.txt").to_string_lossy().into_owned()
+        );
+        assert_eq!(audit.candidates[0].byte_count, 10);
+        assert!(audit.scan_errors.is_empty());
+        std::fs::remove_dir_all(&root).expect("remove test root");
+    }
+
+    #[test]
+    fn cancellation_discards_partial_large_file_results() {
+        let root = temp_root();
+        std::fs::create_dir_all(&root).expect("create test root");
+        std::fs::write(root.join("large.txt"), [1_u8; 10]).expect("write large file");
+        let cancellation = CancellationToken::default();
+        cancellation.cancel();
+
+        let audit = scan_large_file_tree(
+            &root,
+            &LargeFileScanRequest {
+                minimum_size_bytes: 1,
+                result_limit: 10,
+                skip_optional_images: true,
+            },
+            &cancellation,
+            &[],
+        );
+
+        assert!(audit.cancelled);
+        assert!(audit.candidates.is_empty());
+        std::fs::remove_dir_all(&root).expect("remove test root");
+    }
+
+    #[test]
+    fn scan_root_accepts_local_drive_root_and_rejects_network_share() {
+        assert_eq!(
+            normalize_drive_root("C:\\").expect("local drive root"),
+            std::path::PathBuf::from("C:\\")
+        );
+        assert!(normalize_drive_root("\\\\server\\share\\").is_none());
+        assert!(normalize_drive_root("C:\\Temp").is_none());
+    }
+}
