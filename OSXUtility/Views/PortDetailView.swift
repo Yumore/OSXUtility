@@ -4,7 +4,12 @@ struct PortDetailView: View {
     let port: Port
     @EnvironmentObject var portsManager: PortsManager
     @State private var portInfo: String = ""
-    @State private var isLoadingInfo = false
+    @State private var isLoadingInfo = true
+    @State private var loadedPort: Port?
+
+    private var isLoadingDetails: Bool {
+        isLoadingInfo || loadedPort != port
+    }
     
     var body: some View {
         ScrollView {
@@ -104,22 +109,12 @@ struct PortDetailView: View {
                         Text("Port Information")
                             .font(.headline)
                             .foregroundStyle(Color.textPrimary)
-                        
-                        Spacer()
-                        
-                        if isLoadingInfo {
-                            ProgressView()
-                                .scaleEffect(0.7)
-                        }
                     }
                     
-                    if portInfo.isEmpty && !isLoadingInfo {
+                    if portInfo.isEmpty {
                         Text("No information available")
                             .font(.subheadline)
                             .foregroundStyle(Color.textTertiary)
-                    } else if portInfo.isEmpty {
-                        ProgressView("Loading details...")
-                            .font(.subheadline)
                     } else {
                         Text(portInfo)
                             .font(.system(.caption, design: .monospaced))
@@ -194,20 +189,27 @@ struct PortDetailView: View {
             .padding(24)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .overlay {
+            if isLoadingDetails {
+                ProgressView("Loading details...")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.surfacePrimary)
+            }
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.surfacePrimary)
         .onChange(of: port) { _, _ in
             portInfo = ""
+            isLoadingInfo = true
+            loadedPort = nil
         }
-        .task(id: port.name) {
-            loadPortInfo()
-        }
-    }
-    
-    private func loadPortInfo() {
-        isLoadingInfo = true
-        Task {
-            portInfo = await portsManager.getPortInfo(name: port.name)
+        .task(id: port) {
+            isLoadingInfo = true
+            let requestedPort = port
+            let info = await portsManager.getPortInfo(name: port.name)
+            guard !Task.isCancelled else { return }
+            portInfo = info
+            loadedPort = requestedPort
             isLoadingInfo = false
         }
     }
