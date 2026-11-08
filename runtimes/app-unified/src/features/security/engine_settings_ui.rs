@@ -7,8 +7,7 @@ use app_core::combined_scan::CombinedScanner;
 use app_core::kudu_config::KuduSettingsProvider;
 #[cfg(windows)]
 use app_core::kudu_software_updater::KuduSoftwareUpdaterProvider;
-#[cfg(windows)]
-use app_core::kudu_software_updater::WINDOWS_SOFTWARE_MANAGERS;
+use app_core::kudu_software_updater::{SoftwarePackageManager, WINDOWS_SOFTWARE_MANAGERS};
 use eframe::egui;
 #[cfg(windows)]
 use std::sync::mpsc;
@@ -73,6 +72,10 @@ impl Operations {
         self.preferences.scan_default
     }
 
+    pub(super) fn software_order(&self) -> Vec<SoftwarePackageManager> {
+        self.preferences.software_order(&WINDOWS_SOFTWARE_MANAGERS)
+    }
+
     pub(super) fn is_busy(&self) -> bool {
         self.pending_save.is_some() || self.pending_readiness.is_some()
     }
@@ -99,8 +102,8 @@ impl Operations {
         }
     }
 
-    fn refresh_readiness(&mut self) {
-        if self.is_busy() {
+    fn refresh_readiness(&mut self, package_operations_busy: bool) {
+        if self.is_busy() || package_operations_busy {
             return;
         }
         #[cfg(windows)]
@@ -146,10 +149,11 @@ impl Operations {
 }
 
 pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
-    let can_edit = !app.security_operation_running();
+    let package_operations_busy = app.windows_package_operations_busy();
+    let can_edit = !app.security_operation_running() && !package_operations_busy;
     let operations = &mut app.engine_settings_operations;
     ui.heading("Windows engine preferences");
-    ui.label("Choose the default Windows scan engine. Automatic mode selects all scan engines; the combined scan page starts with the saved preference, which you can adjust for each run.");
+    ui.label("Choose default Windows scan and package update engines. Automatic mode selects all available engines; the combined scan page starts with the saved scan preference, which you can adjust for each run.");
     ui.small("Refreshing readiness reads local scanner status and checks WinGet, Chocolatey, Scoop, and npm for update availability. It does not install or update software.");
     material_card(ui, app.theme, |ui| {
         let before = operations.preferences;
@@ -172,6 +176,27 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
                             &mut operations.preferences.scan_default,
                             Some(engine),
                             engine.label(),
+                        );
+                    }
+                });
+            egui::ComboBox::from_id_salt("unified_default_software_engine")
+                .selected_text(
+                    operations
+                        .preferences
+                        .software_default
+                        .map_or("Automatic (all managers)", SoftwarePackageManager::label),
+                )
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut operations.preferences.software_default,
+                        None,
+                        "Automatic (all managers)",
+                    );
+                    for manager in WINDOWS_SOFTWARE_MANAGERS {
+                        ui.selectable_value(
+                            &mut operations.preferences.software_default,
+                            Some(manager),
+                            manager.label(),
                         );
                     }
                 });
@@ -200,12 +225,15 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
                 )
                 .clicked()
             {
-                operations.refresh_readiness();
+                operations.refresh_readiness(package_operations_busy);
             }
             if operations.pending_readiness.is_some() {
                 ui.spinner();
             }
         });
+        if package_operations_busy {
+            ui.small("Windows package scan or update is running; engine settings are paused until it finishes.");
+        }
         if let Some(error) = &operations.readiness_error {
             ui.colored_label(app_material::error(), error);
         }

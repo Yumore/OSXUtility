@@ -520,8 +520,15 @@ impl UnifiedApp {
     }
 
     fn show_windows_packages(&mut self, ui: &mut egui::Ui) {
-        ui.heading("WinGet updates");
-        ui.small("Scanning uses WinGet's source agreement acceptance flag.");
+        let engine_settings_busy = self.engine_settings_operations.is_busy();
+        ui.heading("Windows package manager updates");
+        ui.small("Scans the selected manager from Security engine preferences, or all managers in automatic mode. WinGet may accept its configured source agreements during the read-only scan.");
+        if engine_settings_busy {
+            loading(
+                ui,
+                "Waiting for Windows engine preferences or readiness check...",
+            );
+        }
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.windows_filter)
@@ -529,8 +536,10 @@ impl UnifiedApp {
             );
             if ui
                 .add_enabled(
-                    self.pending_windows_updates.is_none() && self.pending_windows_update.is_none(),
-                    egui::Button::new("Scan WinGet"),
+                    !engine_settings_busy
+                        && self.pending_windows_updates.is_none()
+                        && self.pending_windows_update.is_none(),
+                    egui::Button::new("Scan package managers"),
                 )
                 .clicked()
             {
@@ -557,20 +566,38 @@ impl UnifiedApp {
             }
         }
         if self.pending_windows_updates.is_some() && self.windows_updates.is_none() {
-            loading(ui, "Scanning WinGet packages and available updates...");
+            loading(
+                ui,
+                "Scanning Windows package managers and available updates...",
+            );
             return;
         }
         if self.pending_windows_updates.is_some() {
-            loading(ui, "Refreshing WinGet packages...");
+            loading(ui, "Refreshing Windows package managers...");
         }
         let Some(report) = &self.windows_updates else {
             return;
         };
         for manager in &report.managers {
             if let Some(error) = &manager.error {
-                ui.colored_label(app_material::warning(), error);
+                ui.colored_label(
+                    app_material::warning(),
+                    format!("{} · {error}", manager.name.label()),
+                );
             } else if !manager.available {
-                ui.label("WinGet is unavailable on this Windows installation.");
+                ui.colored_label(
+                    app_material::text_secondary(),
+                    format!(
+                        "{} is unavailable on this Windows installation.",
+                        manager.name.label()
+                    ),
+                );
+            } else {
+                ui.small(format!(
+                    "{} · {} outdated package(s)",
+                    manager.name.label(),
+                    manager.outdated_count
+                ));
             }
         }
         ui.label(format!(
@@ -598,12 +625,21 @@ impl UnifiedApp {
                             "{} · {} → {}",
                             package.id, package.current_version, package.available_version
                         ));
-                        let supported_source =
-                            matches!(package.source.as_str(), "winget" | "msstore");
+                        let supported_source = matches!(
+                            package.source.as_str(),
+                            "winget" | "msstore" | "choco" | "scoop" | "npm"
+                        ) && app_core::kudu_software_updater::validate_software_update_id(
+                            &package.id,
+                            &package.source,
+                        );
+                        if !supported_source {
+                            ui.small("This package ID or source is not supported for a safe update action.");
+                        }
                         if ui
                             .add_enabled(
                                 self.pending_windows_updates.is_none()
                                     && self.pending_windows_update.is_none()
+                                    && !engine_settings_busy
                                     && supported_source,
                                 egui::Button::new("Update"),
                             )
@@ -646,13 +682,14 @@ impl UnifiedApp {
         if !self.confirm_windows_scan {
             return;
         }
+        let engine_settings_busy = self.engine_settings_operations.is_busy();
         let mut open = true;
-        egui::Window::new("Confirm WinGet scan")
+        egui::Window::new("Confirm package manager scan")
             .collapsible(false)
             .resizable(false)
             .open(&mut open)
             .show(context, |ui| {
-                ui.label("WinGet may accept its configured source agreements during this scan.");
+                ui.label("This check reads installed packages and available updates. WinGet may accept its configured source agreements; no packages are installed or changed.");
                 ui.horizontal(|ui| {
                     if ui.button("Cancel").clicked() {
                         self.confirm_windows_scan = false;
@@ -660,8 +697,9 @@ impl UnifiedApp {
                     if ui
                         .add_enabled(
                             self.pending_windows_updates.is_none()
-                                && self.pending_windows_update.is_none(),
-                            egui::Button::new("Accept and scan"),
+                                && self.pending_windows_update.is_none()
+                                && !engine_settings_busy,
+                            egui::Button::new("Scan"),
                         )
                         .clicked()
                     {
@@ -679,14 +717,15 @@ impl UnifiedApp {
         let Some(item) = self.confirm_windows_update.clone() else {
             return;
         };
+        let engine_settings_busy = self.engine_settings_operations.is_busy();
         let mut open = true;
-        egui::Window::new("Confirm WinGet update")
+        egui::Window::new("Confirm package update")
             .collapsible(false)
             .resizable(false)
             .open(&mut open)
             .show(context, |ui| {
-                ui.label(format!("Update {}?", item.id));
-                ui.label("WinGet may accept source and package agreements, download software, and change installed files.");
+                ui.label(format!("Update {} using {}?", item.id, item.source));
+                ui.label("The selected package manager may accept agreements, download software, and change installed files.");
                 ui.horizontal(|ui| {
                     if ui.button("Cancel").clicked() {
                         self.confirm_windows_update = None;
@@ -694,7 +733,8 @@ impl UnifiedApp {
                     if ui
                         .add_enabled(
                             self.pending_windows_updates.is_none()
-                                && self.pending_windows_update.is_none(),
+                                && self.pending_windows_update.is_none()
+                                && !engine_settings_busy,
                             egui::Button::new("Accept and update"),
                         )
                         .clicked()

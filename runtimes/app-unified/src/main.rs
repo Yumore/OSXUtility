@@ -448,6 +448,12 @@ struct UnifiedApp {
 }
 
 impl UnifiedApp {
+    pub(crate) fn windows_package_operations_busy(&self) -> bool {
+        self.pending_windows_updates.is_some()
+            || self.pending_windows_update.is_some()
+            || self.running_windows_update.is_some()
+    }
+
     fn new(context: &egui::Context) -> Self {
         let theme = ThemeMode::Light;
         app_material::apply_theme(context, theme);
@@ -1422,14 +1428,18 @@ impl UnifiedApp {
     }
 
     fn refresh_windows_updates(&mut self) {
-        if self.pending_windows_updates.is_some() || self.pending_windows_update.is_some() {
+        if self.pending_windows_updates.is_some()
+            || self.pending_windows_update.is_some()
+            || self.engine_settings_operations.is_busy()
+        {
             return;
         }
         self.windows_updates_loaded = true;
         self.windows_updates_error = None;
+        let managers = self.engine_settings_operations.software_order();
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(windows_updates::scan());
+            let _ = sender.send(windows_updates::scan(&managers));
         });
         self.pending_windows_updates = Some(receiver);
     }
@@ -1438,7 +1448,10 @@ impl UnifiedApp {
         &mut self,
         item: app_core::kudu_software_updater::SoftwareUpdateRequestItem,
     ) {
-        if self.pending_windows_updates.is_some() || self.pending_windows_update.is_some() {
+        if self.pending_windows_updates.is_some()
+            || self.pending_windows_update.is_some()
+            || self.engine_settings_operations.is_busy()
+        {
             return;
         }
         if !self.windows_updates.as_ref().is_some_and(|report| {
@@ -1447,8 +1460,10 @@ impl UnifiedApp {
                 .iter()
                 .any(|package| package.id == item.id && package.source == item.source)
         }) {
-            self.windows_update_notice =
-                Some(Err("Rescan WinGet before updating this package.".to_owned()));
+            self.windows_update_notice = Some(Err(
+                "Rescan the selected Windows package managers before updating this package."
+                    .to_owned(),
+            ));
             return;
         }
         let task = item.clone();
