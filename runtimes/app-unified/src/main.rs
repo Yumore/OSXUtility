@@ -54,6 +54,8 @@ mod overview_ui;
 mod packages_ui;
 #[path = "features/platform/platform.rs"]
 mod platform;
+#[path = "features/security/process_visibility.rs"]
+mod process_visibility;
 #[path = "features/screenshots/screenshots.rs"]
 mod screenshots;
 #[path = "features/screenshots/annotations.rs"]
@@ -349,6 +351,9 @@ struct UnifiedApp {
     malware_marker_report: Option<malware_markers::Report>,
     malware_marker_error: Option<String>,
     pending_malware_marker_scan: Option<Receiver<Result<malware_markers::Report, String>>>,
+    process_visibility_report: Option<process_visibility::Report>,
+    process_visibility_error: Option<String>,
+    pending_process_visibility_scan: Option<Receiver<Result<process_visibility::Report, String>>>,
     community_signature_update: Option<community_signatures::UpdateReport>,
     community_signature_update_error: Option<String>,
     pending_community_signature_update:
@@ -627,6 +632,9 @@ impl UnifiedApp {
             malware_marker_report: None,
             malware_marker_error: None,
             pending_malware_marker_scan: None,
+            process_visibility_report: None,
+            process_visibility_error: None,
+            pending_process_visibility_scan: None,
             community_signature_update: None,
             community_signature_update_error: None,
             pending_community_signature_update: None,
@@ -794,6 +802,7 @@ impl UnifiedApp {
     fn start_signature_update(&mut self) {
         if self.pending_signature_update.is_some()
             || self.pending_malware_marker_scan.is_some()
+            || self.pending_process_visibility_scan.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_quarantine.is_some()
             || self.confirm_quarantine.is_some()
@@ -813,6 +822,7 @@ impl UnifiedApp {
     fn start_security_scan(&mut self, target: String, scheduled: bool) -> bool {
         if self.pending_security_scan.is_some()
             || self.pending_malware_marker_scan.is_some()
+            || self.pending_process_visibility_scan.is_some()
             || self.pending_signature_update.is_some()
             || self.pending_community_signature_update.is_some()
             || self.pending_quarantine.is_some()
@@ -836,6 +846,7 @@ impl UnifiedApp {
 
     fn start_malware_marker_scan(&mut self) {
         if self.pending_malware_marker_scan.is_some()
+            || self.pending_process_visibility_scan.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_signature_update.is_some()
             || self.pending_community_signature_update.is_some()
@@ -851,6 +862,26 @@ impl UnifiedApp {
         self.malware_marker_report = None;
         self.malware_marker_error = None;
         self.pending_malware_marker_scan = Some(receiver);
+    }
+
+    fn start_process_visibility_scan(&mut self) {
+        if self.pending_process_visibility_scan.is_some()
+            || self.pending_malware_marker_scan.is_some()
+            || self.pending_security_scan.is_some()
+            || self.pending_signature_update.is_some()
+            || self.pending_community_signature_update.is_some()
+            || self.pending_quarantine.is_some()
+            || self.confirm_quarantine.is_some()
+        {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(process_visibility::scan());
+        });
+        self.process_visibility_report = None;
+        self.process_visibility_error = None;
+        self.pending_process_visibility_scan = Some(receiver);
     }
 
     fn maybe_start_scheduled_security_scan(&mut self) {
@@ -875,6 +906,7 @@ impl UnifiedApp {
     fn start_community_signature_update(&mut self) {
         if self.pending_signature_update.is_some()
             || self.pending_malware_marker_scan.is_some()
+            || self.pending_process_visibility_scan.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_quarantine.is_some()
             || self.confirm_quarantine.is_some()
@@ -2256,6 +2288,48 @@ impl UnifiedApp {
                         &error,
                     );
                     self.malware_marker_error = Some(error);
+                }
+            }
+        }
+        let mut process_visibility_completion = None;
+        if let Some(receiver) = &self.pending_process_visibility_scan {
+            match receiver.try_recv() {
+                Ok(result) => process_visibility_completion = Some(result),
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    process_visibility_completion = Some(Err(
+                        "Process visibility cross-check stopped unexpectedly.".to_owned(),
+                    ));
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+            }
+        }
+        if let Some(result) = process_visibility_completion {
+            self.pending_process_visibility_scan = None;
+            match result {
+                Ok(report) => {
+                    let detail = format!(
+                        "Compared /bin/ps and proc_listallpids ({} vs {} PIDs); {} persistent mismatch(es){}.",
+                        report.ps_process_count,
+                        report.libproc_process_count,
+                        report.findings.len(),
+                        if report.truncated { "; findings truncated" } else { "" }
+                    );
+                    self.record_automation_action(
+                        "Process Visibility Cross-check",
+                        "macOS process list",
+                        &detail,
+                    );
+                    self.process_visibility_report = Some(report);
+                }
+                Err(error) => {
+                    self.record_automation_action(
+                        "Process Visibility Cross-check",
+                        "macOS process list",
+                        &error,
+                    );
+                    self.process_visibility_error = Some(error);
                 }
             }
         }

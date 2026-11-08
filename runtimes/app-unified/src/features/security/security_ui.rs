@@ -12,11 +12,79 @@ impl UnifiedApp {
             ui.separator();
         }
         if cfg!(target_os = "macos") {
+            ui.heading("BeagleX process visibility cross-check");
+            ui.label("Compares macOS libproc with /bin/ps across three snapshots. Persistent differences are review signals, not proof of a hidden process.");
+            if ui
+                .add_enabled(
+                    self.pending_process_visibility_scan.is_none()
+                        && self.pending_malware_marker_scan.is_none()
+                        && self.pending_security_scan.is_none()
+                        && self.pending_signature_update.is_none()
+                        && self.pending_community_signature_update.is_none()
+                        && self.pending_quarantine.is_none()
+                        && self.confirm_quarantine.is_none(),
+                    egui::Button::new("Check process visibility"),
+                )
+                .clicked()
+            {
+                self.start_process_visibility_scan();
+            }
+            if self.pending_process_visibility_scan.is_some() {
+                loading(ui, "Comparing macOS process lists...");
+            }
+            if let Some(error) = &self.process_visibility_error {
+                ui.colored_label(app_material::error(), error);
+            }
+            if let Some(report) = &self.process_visibility_report {
+                material_card(ui, self.theme, |ui| {
+                    ui.label(format!(
+                        "/bin/ps: {} PIDs · proc_listallpids: {} PIDs · {} persistent difference(s)",
+                        report.ps_process_count,
+                        report.libproc_process_count,
+                        report.findings.len()
+                    ));
+                    if report.findings.is_empty() {
+                        ui.colored_label(
+                            app_material::success(),
+                            "No persistent process-list differences were found.",
+                        );
+                    } else {
+                        ui.colored_label(
+                            app_material::warning(),
+                            "Review these process-list differences with another scanner.",
+                        );
+                        egui::ScrollArea::vertical()
+                            .max_height(220.0)
+                            .show(ui, |ui| {
+                                for finding in &report.findings {
+                                    ui.colored_label(
+                                        app_material::warning(),
+                                        format!(
+                                            "PID {} appeared only in {}",
+                                            finding.pid, finding.source
+                                        ),
+                                    );
+                                    if let Some(path) = &finding.path {
+                                        ui.small(path);
+                                    }
+                                }
+                            });
+                    }
+                    if report.truncated {
+                        ui.colored_label(
+                            app_material::warning(),
+                            "Only the first 200 persistent differences are shown.",
+                        );
+                    }
+                });
+            }
+            ui.add_space(12.0);
             ui.heading("BeagleX known malware path markers");
             ui.label("Checks common launch, temporary, and Downloads locations for known family path markers. Matches are review signals, not proof of infection.");
             if ui
                 .add_enabled(
                     self.pending_malware_marker_scan.is_none()
+                        && self.pending_process_visibility_scan.is_none()
                         && self.pending_security_scan.is_none()
                         && self.pending_signature_update.is_none()
                         && self.pending_community_signature_update.is_none()
@@ -78,6 +146,7 @@ impl UnifiedApp {
                 .add_enabled(
                     platform::freshclam_executable().is_some()
                         && self.pending_malware_marker_scan.is_none()
+                        && self.pending_process_visibility_scan.is_none()
                         && self.pending_signature_update.is_none()
                         && self.pending_community_signature_update.is_none()
                         && self.pending_security_scan.is_none()
@@ -184,6 +253,7 @@ impl UnifiedApp {
                 platform::clamav_executable().is_some()
                     && platform::curl_executable().is_some()
                     && self.pending_malware_marker_scan.is_none()
+                    && self.pending_process_visibility_scan.is_none()
                     && self.pending_signature_update.is_none()
                     && self.pending_community_signature_update.is_none()
                     && self.pending_security_scan.is_none()
@@ -229,6 +299,7 @@ impl UnifiedApp {
             );
             let ready = self.pending_security_scan.is_none()
                 && self.pending_malware_marker_scan.is_none()
+                && self.pending_process_visibility_scan.is_none()
                 && self.pending_signature_update.is_none()
                 && self.pending_community_signature_update.is_none()
                 && self.pending_quarantine.is_none()
@@ -404,6 +475,7 @@ impl UnifiedApp {
                         .add_enabled(
                             self.pending_quarantine.is_none()
                                 && self.pending_malware_marker_scan.is_none()
+                                && self.pending_process_visibility_scan.is_none()
                                 && self.pending_security_scan.is_none()
                                 && self.pending_signature_update.is_none()
                                 && self.pending_community_signature_update.is_none(),
