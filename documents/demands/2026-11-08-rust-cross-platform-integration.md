@@ -41,7 +41,7 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 | Hosts | macOS/Linux 下载验证、冲突预览、备份、授权写入与 DNS 刷新；Windows 复用现有 provider | 三平台写入和 DNS 实际运行验收 |
 | 下载 | Rust Material 页启动本机 aria2c；私有配置与会话文件、本机随机令牌 RPC、链接及 `.torrent` 添加、任务自动刷新、暂停/恢复/移除、下载目录偏好、完成/失败界面提示与退出时保存会话 | 系统通知、Windows/Linux 实际运行验收 |
 | 监控 | 跨平台 CPU、内存、磁盘、网络接口累计收发量与相邻快照速率、前 30 个高 CPU 进程；监控页每 5 秒自动刷新，可关闭；确认后按 PID、启动时间、名称和同用户校验终止进程 | 菜单栏代理、监控历史和进程运行时验收 |
-| 自动化与启动项 | 统一 Material 页接入 Windows 启动项扫描、来源/名称筛选、启动耗时只读数据及确认后的启用、禁用和移除；Linux XDG autostart 用户/系统 `.desktop` 扫描、过滤、确认启停，系统项用用户级覆盖、用户项移入废纸篓 | macOS LaunchAgent/LaunchDaemon 与登录项、规则、调度和执行记录 |
+| 自动化与启动项 | 统一 Material 页接入 Windows 启动项扫描、来源/名称筛选、启动耗时只读数据及确认后的启用、禁用和移除；Linux XDG autostart 用户/系统 `.desktop` 扫描、过滤、确认启停，系统项用用户级覆盖、用户项移入废纸篓；macOS LaunchAgent/LaunchDaemon 和自有应用登录启动项扫描、确认启停及移入用户废纸篓 | 规则、调度和执行记录；其他应用通过 ServiceManagement 注册的 Login Items 仍由系统设置管理 |
 | 系统集成 | 未接入统一入口 | Finder 扩展、菜单栏代理、通知、权限与系统事件处理 |
 | Android 与 Windows 专项 | 保留在原 Rust crate，未进入统一 UI | 共同导航、能力契约、目标平台适配与验收 |
 
@@ -160,3 +160,5 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 2026-11-08 Windows 启动项 UI 接线：统一 Material 页复用 `app-platform-windows::WindowsKuduStartup`，显示 Run 注册表、用户/公共启动目录和登录计划任务扫描、过滤、风险提示、Windows 启动事件日志摘要，以及确认后的启用、禁用和移除。操作继续调用既有 provider 的目标重检和禁用恢复记录；公共启动目录保持只读。macOS 开发版构建通过，但本机非 Windows，Windows 条件编译路径、实际注册表/计划任务、管理员权限与窗口交互未验证；macOS/Linux 启动项适配仍待迁移。
 
 2026-11-08 Linux XDG autostart 迁移：统一 Material 启动项页读取用户配置目录和 `XDG_CONFIG_DIRS` 中的 `.desktop` 文件，展示名称、Exec、TryExec 和启用状态；限制最多 64 个系统配置目录、20,000 项及 64 MiB 总读取量、单文件 1 MB，拒绝符号链接。`Hidden` 全局标记始终生效，`X-GNOME-Autostart-enabled` 仅在 `XDG_CURRENT_DESKTOP` 表明 GNOME 会话时参与状态判断。用户项启停以同目录原子替换；系统项保持只读，禁用用用户目录 `Hidden=true` 覆盖，恢复时删除纯隐藏覆盖或为原本禁用的系统项写入显式启用覆盖；删除仅允许将用户自有项移入系统废纸篓，操作前复核扫描指纹。macOS `cargo build --locked --offline -p app-unified -j 6` 通过，覆盖共享 Rust/Linux 分支的编译但不等同 Linux 目标编译或运行；本机缺少 Linux Rust target，XDG 目录、桌面环境语义和废纸篓操作尚未实机验证。
+
+2026-11-08 macOS 启动项迁移：Material 页扫描用户 `~/Library/LaunchAgents`、系统 `/Library/LaunchAgents` 和 `/Library/LaunchDaemons` 的 `.plist` 及 `.plist.disabled` 文件，通过系统 `plutil` 读取 XML/二进制 plist；后台呈现 Label、ProgramArguments、来源、启用和目标缺失状态。用户与系统项启停先复核 SHA-256，再调用 `launchctl` 并将 plist 改名；系统目录操作经 macOS 管理员授权，授权命令再次检查普通文件、目标路径和指纹，失败时尝试回滚。用户项删除走系统废纸篓；系统项确认后仅移入当前用户所有、权限为 0700 的 `~/.Trash` 并恢复文件所有权，拒绝多硬链接文件。自有应用登录启动使用受控的用户 LaunchAgent plist，只有从预览 `.app` bundle 启动时可注册；旧路径可在用户确认后更新。其他应用的 ServiceManagement Login Items 仍由系统设置管理，运行时状态和注册 API 与原 Swift `SMAppService.mainApp` 不同。macOS `cargo build --locked --offline -p app-unified -j 6` 通过；未执行 launchctl/授权操作，窗口交互、启动时注册和系统项变更尚未实机验收。

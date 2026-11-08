@@ -1,4 +1,4 @@
-use crate::{loading, material_card, startup, UnifiedApp};
+use crate::{loading, material_card, startup, startup_macos, UnifiedApp};
 use app_core::kudu_startup::{StartupImpact, StartupItem, StartupSource};
 use eframe::egui;
 use std::sync::mpsc;
@@ -11,6 +11,12 @@ pub(super) enum StartupAction {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum LinuxStartupAction {
+    SetEnabled(bool),
+    Delete,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum MacStartupAction {
     SetEnabled(bool),
     Delete,
 }
@@ -38,6 +44,10 @@ impl UnifiedApp {
         ui.heading("Startup items");
         if cfg!(target_os = "linux") {
             self.show_linux_startup(ui);
+            return;
+        }
+        if cfg!(target_os = "macos") {
+            self.show_mac_startup(ui);
             return;
         }
         ui.label("Review Windows login commands, scheduled tasks, and startup folders. Changes require confirmation.");
@@ -370,6 +380,317 @@ impl UnifiedApp {
             self.linux_startup_confirmation = Some(action);
             self.linux_startup_error = None;
             self.linux_startup_message = None;
+        }
+    }
+
+    fn show_mac_startup(&mut self, ui: &mut egui::Ui) {
+        ui.label("Review LaunchAgents, LaunchDaemons, and the OSXUtility login item. System changes request administrator authorization.");
+        ui.small("Other applications' Login Items registered in System Settings remain managed by macOS.");
+        if !self.mac_startup_scan_attempted {
+            self.refresh_mac_startup();
+        }
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(
+                    self.pending_mac_startup_scan.is_none()
+                        && self.pending_mac_startup_action.is_none(),
+                    egui::Button::new("Rescan"),
+                )
+                .clicked()
+            {
+                self.refresh_mac_startup();
+            }
+        });
+        if self.pending_mac_startup_scan.is_some() {
+            loading(ui, "Scanning macOS launch items...");
+        }
+        if let Some(message) = &self.mac_startup_message {
+            ui.colored_label(app_material::success(), message);
+        }
+        if let Some(error) = &self.mac_startup_error {
+            ui.colored_label(app_material::error(), error);
+        }
+        let Some(report) = self.mac_startup_report.as_ref() else {
+            return;
+        };
+        ui.label(format!(
+            "{} launch items · {} enabled · {} disabled · {} missing programs",
+            report.items.len(),
+            report.items.iter().filter(|item| item.enabled).count(),
+            report.items.iter().filter(|item| !item.enabled).count(),
+            report.items.iter().filter(|item| item.stale).count(),
+        ));
+        if report.truncated {
+            ui.colored_label(
+                app_material::warning(),
+                "The scan reached a safety limit or some launch folders were unreadable.",
+            );
+        }
+        for warning in &report.warnings {
+            ui.colored_label(app_material::warning(), warning);
+        }
+        ui.add(
+            egui::TextEdit::singleline(&mut self.mac_startup_search)
+                .hint_text("Filter by label, command, or location"),
+        );
+        let query = self.mac_startup_search.trim().to_lowercase();
+        let visible = report
+            .items
+            .iter()
+            .filter(|item| {
+                query.is_empty()
+                    || item.label.to_lowercase().contains(&query)
+                    || item.command.to_lowercase().contains(&query)
+                    || item.location.to_lowercase().contains(&query)
+                    || item.kind.label().to_lowercase().contains(&query)
+            })
+            .collect::<Vec<_>>();
+        ui.label(format!("{} matching entries", visible.len()));
+        let mut requested_action = None;
+        egui::ScrollArea::vertical()
+            .max_height(600.0)
+            .show(ui, |ui| {
+                for item in visible.iter().take(self.mac_startup_shown) {
+                    material_card(ui, self.theme, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.strong(&item.label);
+                            ui.label(item.kind.label());
+                            if item.enabled {
+                                ui.colored_label(app_material::success(), "Enabled");
+                            } else {
+                                ui.colored_label(app_material::warning(), "Disabled");
+                            }
+                            if item.stale {
+                                ui.colored_label(
+                                    app_material::warning(),
+                                    "Program is missing or the login plist needs repair",
+                                );
+                            }
+                            if item.conflict {
+                                ui.colored_label(
+                                    app_material::error(),
+                                    "Conflicting launch files; rescan before changing",
+                                );
+                            }
+                        });
+                        if !item.command.is_empty() {
+                            ui.monospace(&item.command);
+                        }
+                        ui.small(&item.location);
+                        ui.horizontal(|ui| {
+                            let can_change = !item.conflict
+                                && self.pending_mac_startup_action.is_none()
+                                && (item.enabled || item.can_enable);
+                            if ui
+                                .add_enabled(
+                                    can_change,
+                                    egui::Button::new(if item.enabled {
+                                        "Disable"
+                                    } else {
+                                        "Enable"
+                                    }),
+                                )
+                                .clicked()
+                            {
+                                requested_action = Some((
+                                    (*item).clone(),
+                                    MacStartupAction::SetEnabled(!item.enabled),
+                                ));
+                            }
+                            if item.kind != startup_macos::MacStartupKind::AppLogin {
+                                if ui
+                                    .add_enabled(
+                                        !item.conflict && self.pending_mac_startup_action.is_none(),
+                                        egui::Button::new("Move to Trash"),
+                                    )
+                                    .clicked()
+                                {
+                                    requested_action =
+                                        Some(((*item).clone(), MacStartupAction::Delete));
+                                }
+                            }
+                        });
+                    });
+                    ui.add_space(8.0);
+                }
+            });
+        if visible.len() > self.mac_startup_shown && ui.button("Load more").clicked() {
+            self.mac_startup_shown = self.mac_startup_shown.saturating_add(100);
+        }
+        if self.pending_mac_startup_action.is_some() {
+            ui.label("Applying the confirmed launch item change...");
+        }
+        if let Some(action) = requested_action {
+            self.mac_startup_confirmation = Some(action);
+            self.mac_startup_error = None;
+            self.mac_startup_message = None;
+        }
+    }
+
+    pub(super) fn show_mac_startup_confirmation(&mut self, context: &egui::Context) {
+        let Some((item, action)) = self.mac_startup_confirmation.clone() else {
+            return;
+        };
+        let title = match action {
+            MacStartupAction::SetEnabled(true) => "Enable launch item",
+            MacStartupAction::SetEnabled(false) => "Disable launch item",
+            MacStartupAction::Delete => "Move launch item to Trash",
+        };
+        let mut open = true;
+        egui::Window::new(title)
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut open)
+            .show(context, |ui| {
+                ui.strong(&item.label);
+                ui.label(item.kind.label());
+                if !item.command.is_empty() {
+                    ui.monospace(&item.command);
+                }
+                ui.label(&item.location);
+                ui.label(match action {
+                    MacStartupAction::SetEnabled(true)
+                        if item.kind == startup_macos::MacStartupKind::AppLogin && item.stale =>
+                    {
+                        "This refreshes the managed plist to point at this app bundle and starts it at login."
+                    }
+                    MacStartupAction::SetEnabled(true)
+                        if item.kind == startup_macos::MacStartupKind::AppLogin =>
+                    {
+                        "This installs the OSXUtility LaunchAgent in your account and starts the app at login."
+                    }
+                    MacStartupAction::SetEnabled(false)
+                        if item.kind == startup_macos::MacStartupKind::AppLogin =>
+                    {
+                        "This unloads the OSXUtility LaunchAgent and keeps its plist disabled in your account."
+                    }
+                    MacStartupAction::SetEnabled(true) => {
+                        "This restores the launch plist and asks launchd to load it. System items require administrator authorization."
+                    }
+                    MacStartupAction::SetEnabled(false) => {
+                        "This asks launchd to unload the item and renames its plist to .disabled. System items require administrator authorization."
+                    }
+                    MacStartupAction::Delete
+                        if item.kind == startup_macos::MacStartupKind::UserAgent =>
+                    {
+                        "This unloads the user LaunchAgent and moves its plist to the system Trash."
+                    }
+                    MacStartupAction::Delete => {
+                        "This unloads the system launch item and moves its plist to your Trash with administrator authorization."
+                    }
+                });
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() {
+                        self.mac_startup_confirmation = None;
+                    }
+                    if ui
+                        .add_enabled(
+                            self.pending_mac_startup_action.is_none(),
+                            egui::Button::new(match action {
+                                MacStartupAction::SetEnabled(true) => "Enable",
+                                MacStartupAction::SetEnabled(false) => "Disable",
+                                MacStartupAction::Delete => "Move to Trash",
+                            }),
+                        )
+                        .clicked()
+                    {
+                        self.start_mac_startup_action(item.clone(), action);
+                        self.mac_startup_confirmation = None;
+                    }
+                });
+            });
+        if !open {
+            self.mac_startup_confirmation = None;
+        }
+    }
+
+    fn refresh_mac_startup(&mut self) {
+        if self.pending_mac_startup_scan.is_some() || self.pending_mac_startup_action.is_some() {
+            return;
+        }
+        self.mac_startup_scan_attempted = true;
+        self.mac_startup_error = None;
+        self.mac_startup_report = None;
+        self.mac_startup_shown = 100;
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(startup_macos::scan());
+        });
+        self.pending_mac_startup_scan = Some(receiver);
+    }
+
+    fn start_mac_startup_action(
+        &mut self,
+        item: startup_macos::MacStartupItem,
+        action: MacStartupAction,
+    ) {
+        if self.pending_mac_startup_action.is_some() {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let result = match action {
+                MacStartupAction::SetEnabled(enabled) => startup_macos::set_enabled(&item, enabled),
+                MacStartupAction::Delete => match item.kind {
+                    startup_macos::MacStartupKind::UserAgent => {
+                        startup_macos::delete_user_item(&item)
+                    }
+                    startup_macos::MacStartupKind::SystemAgent
+                    | startup_macos::MacStartupKind::SystemDaemon => {
+                        startup_macos::delete_system_item(&item)
+                    }
+                    startup_macos::MacStartupKind::AppLogin => {
+                        Err("The OSXUtility login item is disabled instead of removed.".to_owned())
+                    }
+                },
+            };
+            let _ = sender.send(result);
+        });
+        self.pending_mac_startup_action = Some(receiver);
+    }
+
+    pub(super) fn poll_mac_startup_tasks(&mut self, context: &egui::Context) {
+        if let Some(receiver) = &self.pending_mac_startup_scan {
+            match receiver.try_recv() {
+                Ok(Ok(report)) => {
+                    self.mac_startup_report = Some(report);
+                    self.pending_mac_startup_scan = None;
+                }
+                Ok(Err(error)) => {
+                    self.mac_startup_error = Some(error);
+                    self.pending_mac_startup_scan = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.mac_startup_error =
+                        Some("Launch item scan stopped unexpectedly.".to_owned());
+                    self.pending_mac_startup_scan = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_mac_startup_action {
+            match receiver.try_recv() {
+                Ok(Ok(())) => {
+                    self.pending_mac_startup_action = None;
+                    self.mac_startup_message =
+                        Some("macOS launch item change completed.".to_owned());
+                    self.refresh_mac_startup();
+                }
+                Ok(Err(error)) => {
+                    self.pending_mac_startup_action = None;
+                    self.mac_startup_error = Some(error);
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.pending_mac_startup_action = None;
+                    self.mac_startup_error =
+                        Some("Launch item change stopped unexpectedly.".to_owned());
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+            }
         }
     }
 

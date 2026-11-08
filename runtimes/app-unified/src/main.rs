@@ -60,6 +60,8 @@ mod security_ui;
 mod signature_update;
 #[path = "features/automation/startup.rs"]
 mod startup;
+#[path = "features/automation/startup_macos.rs"]
+mod startup_macos;
 #[path = "features/automation/startup_ui.rs"]
 mod startup_ui;
 #[path = "features/packages/windows_updates.rs"]
@@ -285,6 +287,15 @@ struct UnifiedApp {
     linux_startup_message: Option<String>,
     linux_startup_search: String,
     linux_startup_shown: usize,
+    mac_startup_report: Option<startup_macos::MacStartupReport>,
+    pending_mac_startup_scan: Option<Receiver<Result<startup_macos::MacStartupReport, String>>>,
+    mac_startup_scan_attempted: bool,
+    pending_mac_startup_action: Option<Receiver<Result<(), String>>>,
+    mac_startup_confirmation: Option<(startup_macos::MacStartupItem, startup_ui::MacStartupAction)>,
+    mac_startup_error: Option<String>,
+    mac_startup_message: Option<String>,
+    mac_startup_search: String,
+    mac_startup_shown: usize,
     scan_report: Option<security::ScanReport>,
     defender_status: Option<app_core::defender_status::DefenderStatus>,
     defender_loaded: bool,
@@ -520,6 +531,15 @@ impl UnifiedApp {
             linux_startup_message: None,
             linux_startup_search: String::new(),
             linux_startup_shown: 100,
+            mac_startup_report: None,
+            pending_mac_startup_scan: None,
+            mac_startup_scan_attempted: false,
+            pending_mac_startup_action: None,
+            mac_startup_confirmation: None,
+            mac_startup_error: None,
+            mac_startup_message: None,
+            mac_startup_search: String::new(),
+            mac_startup_shown: 100,
             scan_report: None,
             defender_status: None,
             defender_loaded: false,
@@ -1218,6 +1238,7 @@ impl UnifiedApp {
         self.poll_screenshot_tasks(context);
         self.poll_startup_tasks(context);
         self.poll_linux_startup_tasks(context);
+        self.poll_mac_startup_tasks(context);
         self.poll_downloads(context);
         self.poll_linux_operation(context);
         self.poll_process_termination(context);
@@ -2155,6 +2176,7 @@ impl eframe::App for UnifiedApp {
         self.show_process_confirmation(context);
         self.show_startup_confirmation(context);
         self.show_linux_startup_confirmation(context);
+        self.show_mac_startup_confirmation(context);
         self.show_empty_folder_confirmation(context);
         self.show_large_file_confirmation(context);
         self.show_duplicate_confirmation(context);
