@@ -1,0 +1,237 @@
+use crate::{loading, screenshots, UnifiedApp};
+use eframe::egui;
+use std::sync::{mpsc, Arc};
+
+impl UnifiedApp {
+    pub(super) fn show_screenshots(&mut self, ui: &mut egui::Ui) {
+        if !self.screenshot_displays_loaded && self.pending_screenshot_displays.is_none() {
+            self.refresh_screenshot_displays();
+        }
+        ui.heading("Screenshots");
+        ui.label("Capture a display and save it as PNG. Your operating system may request screen recording permission.");
+        ui.add_space(10.0);
+        let busy = self.pending_screenshot_displays.is_some()
+            || self.pending_screenshot_capture.is_some()
+            || self.pending_screenshot_save.is_some();
+        ui.horizontal(|ui| {
+            let selected_name = self
+                .screenshot_displays
+                .iter()
+                .find(|display| Some(display.id) == self.selected_screenshot_display)
+                .map(|display| format!("{} · {} × {}", display.name, display.width, display.height))
+                .unwrap_or_else(|| "Choose a display".to_owned());
+            ui.add_enabled_ui(!busy, |ui| {
+                egui::ComboBox::from_id_salt("screenshot_display")
+                    .selected_text(selected_name)
+                    .show_ui(ui, |ui| {
+                        for display in &self.screenshot_displays {
+                            ui.selectable_value(
+                                &mut self.selected_screenshot_display,
+                                Some(display.id),
+                                format!(
+                                    "{} · {} × {}",
+                                    display.name, display.width, display.height
+                                ),
+                            );
+                        }
+                    });
+            });
+            if ui
+                .add_enabled(!busy, egui::Button::new("Refresh displays"))
+                .clicked()
+            {
+                self.refresh_screenshot_displays();
+            }
+            if ui
+                .add_enabled(
+                    !busy && self.selected_screenshot_display.is_some(),
+                    egui::Button::new("Capture display"),
+                )
+                .clicked()
+            {
+                self.start_screenshot_capture();
+            }
+        });
+        if self.pending_screenshot_displays.is_some() {
+            loading(ui, "Finding displays...");
+        }
+        if self.pending_screenshot_capture.is_some() {
+            loading(ui, "Capturing display...");
+        }
+        if let Some(notice) = &self.screenshot_notice {
+            match notice {
+                Ok(message) => {
+                    ui.colored_label(app_material::success(), message);
+                }
+                Err(error) => {
+                    ui.colored_label(app_material::error(), error);
+                }
+            }
+        }
+        if let (Some(frame), Some(texture)) = (
+            self.screenshot_frame.clone(),
+            self.screenshot_texture.clone(),
+        ) {
+            ui.add_space(12.0);
+            ui.label(format!(
+                "Captured {} × {} pixels",
+                frame.width, frame.height
+            ));
+            if ui
+                .add_enabled(
+                    self.pending_screenshot_save.is_none(),
+                    egui::Button::new("Save PNG..."),
+                )
+                .clicked()
+            {
+                self.choose_screenshot_save_path();
+            }
+            if self.pending_screenshot_save.is_some() {
+                loading(ui, "Saving PNG...");
+            }
+            let scale = (ui.available_width().max(1.0) / frame.preview_width as f32).min(1.0);
+            let size = egui::vec2(
+                frame.preview_width as f32 * scale,
+                frame.preview_height as f32 * scale,
+            );
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.image((texture.id(), size));
+            });
+        }
+    }
+
+    fn refresh_screenshot_displays(&mut self) {
+        if self.pending_screenshot_displays.is_some()
+            || self.pending_screenshot_capture.is_some()
+            || self.pending_screenshot_save.is_some()
+        {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(screenshots::displays());
+        });
+        self.pending_screenshot_displays = Some(receiver);
+        self.screenshot_displays_loaded = true;
+        self.screenshot_notice = None;
+    }
+
+    fn start_screenshot_capture(&mut self) {
+        let Some(id) = self.selected_screenshot_display else {
+            return;
+        };
+        if self.pending_screenshot_displays.is_some()
+            || self.pending_screenshot_capture.is_some()
+            || self.pending_screenshot_save.is_some()
+        {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(screenshots::capture_display(id));
+        });
+        self.screenshot_frame = None;
+        self.screenshot_texture = None;
+        self.screenshot_notice = None;
+        self.pending_screenshot_capture = Some(receiver);
+    }
+
+    fn choose_screenshot_save_path(&mut self) {
+        let Some(frame) = self.screenshot_frame.as_ref().map(Arc::clone) else {
+            return;
+        };
+        if self.pending_screenshot_save.is_some() {
+            return;
+        }
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("PNG image", &["png"])
+            .set_file_name("Screenshot.png")
+            .save_file()
+        else {
+            return;
+        };
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(screenshots::save_png(&frame, &path));
+        });
+        self.screenshot_notice = None;
+        self.pending_screenshot_save = Some(receiver);
+    }
+
+    pub(super) fn poll_screenshot_tasks(&mut self, context: &egui::Context) {
+        if let Some(receiver) = &self.pending_screenshot_displays {
+            match receiver.try_recv() {
+                Ok(Ok(displays)) => {
+                    if !displays
+                        .iter()
+                        .any(|display| Some(display.id) == self.selected_screenshot_display)
+                    {
+                        self.selected_screenshot_display =
+                            displays.first().map(|display| display.id);
+                    }
+                    self.screenshot_displays = displays;
+                    if self.screenshot_displays.is_empty() {
+                        self.screenshot_notice = Some(Err("No displays are available.".to_owned()));
+                    }
+                    self.pending_screenshot_displays = None;
+                }
+                Ok(Err(error)) => {
+                    self.screenshot_notice = Some(Err(error));
+                    self.pending_screenshot_displays = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.screenshot_notice =
+                        Some(Err("Display discovery stopped unexpectedly.".to_owned()));
+                    self.pending_screenshot_displays = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_screenshot_capture {
+            match receiver.try_recv() {
+                Ok(Ok(frame)) => {
+                    let image = egui::ColorImage::from_rgba_unmultiplied(
+                        [frame.preview_width as usize, frame.preview_height as usize],
+                        &frame.preview_rgba,
+                    );
+                    self.screenshot_texture = Some(context.load_texture(
+                        "screenshot-preview",
+                        image,
+                        egui::TextureOptions::LINEAR,
+                    ));
+                    self.screenshot_frame = Some(Arc::new(frame));
+                    self.pending_screenshot_capture = None;
+                }
+                Ok(Err(error)) => {
+                    self.screenshot_notice = Some(Err(error));
+                    self.pending_screenshot_capture = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.screenshot_notice = Some(Err("Capture stopped unexpectedly.".to_owned()));
+                    self.pending_screenshot_capture = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_screenshot_save {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    self.screenshot_notice = Some(result);
+                    self.pending_screenshot_save = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.screenshot_notice =
+                        Some(Err("Saving PNG stopped unexpectedly.".to_owned()));
+                    self.pending_screenshot_save = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+    }
+}

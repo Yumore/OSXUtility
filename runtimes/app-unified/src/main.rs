@@ -44,6 +44,10 @@ mod overview_ui;
 mod packages_ui;
 #[path = "features/platform/platform.rs"]
 mod platform;
+#[path = "features/screenshots/screenshots.rs"]
+mod screenshots;
+#[path = "features/screenshots/screenshots_ui.rs"]
+mod screenshots_ui;
 #[path = "features/security/security.rs"]
 mod security;
 #[path = "features/security/security_ui.rs"]
@@ -73,6 +77,7 @@ enum Page {
     Hosts,
     Archives,
     Downloads,
+    Screenshots,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -213,6 +218,15 @@ struct UnifiedApp {
     confirm_empty_folder_trash: Option<std::path::PathBuf>,
     pending_empty_folder_trash: Option<Receiver<Result<String, String>>>,
     empty_folder_trash_notice: Option<Result<String, String>>,
+    screenshot_displays: Vec<screenshots::DisplayInfo>,
+    screenshot_displays_loaded: bool,
+    selected_screenshot_display: Option<u32>,
+    pending_screenshot_displays: Option<Receiver<Result<Vec<screenshots::DisplayInfo>, String>>>,
+    pending_screenshot_capture: Option<Receiver<Result<screenshots::CaptureFrame, String>>>,
+    screenshot_frame: Option<std::sync::Arc<screenshots::CaptureFrame>>,
+    screenshot_texture: Option<egui::TextureHandle>,
+    pending_screenshot_save: Option<Receiver<Result<String, String>>>,
+    screenshot_notice: Option<Result<String, String>>,
     monitor_snapshot: Option<monitoring::Snapshot>,
     monitor_snapshot_at: Option<std::time::Instant>,
     monitor_error: Option<String>,
@@ -397,6 +411,15 @@ impl UnifiedApp {
             confirm_empty_folder_trash: None,
             pending_empty_folder_trash: None,
             empty_folder_trash_notice: None,
+            screenshot_displays: Vec::new(),
+            screenshot_displays_loaded: false,
+            selected_screenshot_display: None,
+            pending_screenshot_displays: None,
+            pending_screenshot_capture: None,
+            screenshot_frame: None,
+            screenshot_texture: None,
+            pending_screenshot_save: None,
+            screenshot_notice: None,
             monitor_snapshot: None,
             monitor_snapshot_at: None,
             monitor_error: None,
@@ -1076,6 +1099,7 @@ impl UnifiedApp {
     }
 
     fn poll_tasks(&mut self, context: &egui::Context) {
+        self.poll_screenshot_tasks(context);
         self.poll_downloads(context);
         self.poll_linux_operation(context);
         self.poll_process_termination(context);
@@ -1892,65 +1916,74 @@ impl eframe::App for UnifiedApp {
                     .inner_margin(egui::Margin::same(16)),
             )
             .show(context, |ui| {
-                ui.add_space(12.0);
-                ui.label(
-                    RichText::new("WORKSPACE")
-                        .small()
-                        .strong()
-                        .color(colors.text_secondary),
-                );
-                ui.add_space(10.0);
-                navigation_item(
-                    ui,
-                    &mut self.page,
-                    Page::Overview,
-                    "Overview",
-                    colors.primary,
-                );
-                navigation_item(
-                    ui,
-                    &mut self.page,
-                    Page::Applications,
-                    "Applications",
-                    colors.primary,
-                );
-                navigation_item(
-                    ui,
-                    &mut self.page,
-                    Page::Packages,
-                    "Packages",
-                    colors.primary,
-                );
-                navigation_item(
-                    ui,
-                    &mut self.page,
-                    Page::Security,
-                    "Security",
-                    colors.primary,
-                );
-                navigation_item(ui, &mut self.page, Page::Cleanup, "Cleanup", colors.primary);
-                navigation_item(
-                    ui,
-                    &mut self.page,
-                    Page::Monitoring,
-                    "Monitoring",
-                    colors.primary,
-                );
-                navigation_item(ui, &mut self.page, Page::Hosts, "Hosts", colors.primary);
-                navigation_item(
-                    ui,
-                    &mut self.page,
-                    Page::Archives,
-                    "Archives",
-                    colors.primary,
-                );
-                navigation_item(
-                    ui,
-                    &mut self.page,
-                    Page::Downloads,
-                    "Downloads",
-                    colors.primary,
-                );
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.add_space(12.0);
+                    ui.label(
+                        RichText::new("WORKSPACE")
+                            .small()
+                            .strong()
+                            .color(colors.text_secondary),
+                    );
+                    ui.add_space(10.0);
+                    navigation_item(
+                        ui,
+                        &mut self.page,
+                        Page::Overview,
+                        "Overview",
+                        colors.primary,
+                    );
+                    navigation_item(
+                        ui,
+                        &mut self.page,
+                        Page::Applications,
+                        "Applications",
+                        colors.primary,
+                    );
+                    navigation_item(
+                        ui,
+                        &mut self.page,
+                        Page::Packages,
+                        "Packages",
+                        colors.primary,
+                    );
+                    navigation_item(
+                        ui,
+                        &mut self.page,
+                        Page::Security,
+                        "Security",
+                        colors.primary,
+                    );
+                    navigation_item(ui, &mut self.page, Page::Cleanup, "Cleanup", colors.primary);
+                    navigation_item(
+                        ui,
+                        &mut self.page,
+                        Page::Monitoring,
+                        "Monitoring",
+                        colors.primary,
+                    );
+                    navigation_item(ui, &mut self.page, Page::Hosts, "Hosts", colors.primary);
+                    navigation_item(
+                        ui,
+                        &mut self.page,
+                        Page::Archives,
+                        "Archives",
+                        colors.primary,
+                    );
+                    navigation_item(
+                        ui,
+                        &mut self.page,
+                        Page::Downloads,
+                        "Downloads",
+                        colors.primary,
+                    );
+                    navigation_item(
+                        ui,
+                        &mut self.page,
+                        Page::Screenshots,
+                        "Screenshots",
+                        colors.primary,
+                    );
+                });
             });
         egui::CentralPanel::default()
             .frame(
@@ -1968,6 +2001,7 @@ impl eframe::App for UnifiedApp {
                 Page::Hosts => self.show_hosts(ui),
                 Page::Archives => self.show_archives(ui),
                 Page::Downloads => self.show_downloads(ui),
+                Page::Screenshots => self.show_screenshots(ui),
             });
         self.show_port_confirmation(context);
         self.show_mas_confirmation(context);

@@ -19,6 +19,8 @@ getrandom.workspace = true
 base64.workspace = true
 rfd.workspace = true
 trash.workspace = true
+xcap.workspace = true
+image_capture.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 app-platform-windows.workspace = true
