@@ -20,6 +20,8 @@ mod composite_audit;
 mod defender;
 #[path = "features/security/defender_ui.rs"]
 mod defender_ui;
+#[path = "features/security/definition_update_ui.rs"]
+mod definition_update_ui;
 #[path = "features/downloads/downloads.rs"]
 mod downloads;
 #[path = "features/downloads/downloads_ui.rs"]
@@ -351,6 +353,7 @@ struct UnifiedApp {
     pending_defender_status: Option<Receiver<app_core::defender_status::DefenderStatus>>,
     defender_operations: defender_ui::Operations,
     yara_operations: yara_ui::Operations,
+    definition_update_operations: definition_update_ui::Operations,
     scan_error: Option<String>,
     pending_security_scan: Option<Receiver<Result<security::ScanReport, String>>>,
     security_scan_target: Option<String>,
@@ -653,6 +656,7 @@ impl UnifiedApp {
             pending_defender_status: None,
             defender_operations: defender_ui::Operations::default(),
             yara_operations: yara_ui::Operations::default(),
+            definition_update_operations: definition_update_ui::Operations::default(),
             scan_error: None,
             pending_security_scan: None,
             security_scan_target: None,
@@ -852,6 +856,7 @@ impl UnifiedApp {
     fn start_signature_update(&mut self) {
         if self.defender_operations.is_running()
             || self.yara_operations.is_running()
+            || self.definition_update_operations.is_running()
             || self.pending_signature_update.is_some()
             || self.pending_malware_marker_scan.is_some()
             || self.pending_process_visibility_scan.is_some()
@@ -879,6 +884,7 @@ impl UnifiedApp {
     fn start_security_scan(&mut self, target: String, scheduled: bool) -> bool {
         if self.defender_operations.is_running()
             || self.yara_operations.is_running()
+            || self.definition_update_operations.is_running()
             || self.pending_security_scan.is_some()
             || self.pending_malware_marker_scan.is_some()
             || self.pending_process_visibility_scan.is_some()
@@ -911,6 +917,7 @@ impl UnifiedApp {
     fn start_malware_marker_scan(&mut self) {
         if self.defender_operations.is_running()
             || self.yara_operations.is_running()
+            || self.definition_update_operations.is_running()
             || self.pending_malware_marker_scan.is_some()
             || self.pending_process_visibility_scan.is_some()
             || self.pending_network_process_scan.is_some()
@@ -938,6 +945,7 @@ impl UnifiedApp {
     fn start_process_visibility_scan(&mut self) {
         if self.defender_operations.is_running()
             || self.yara_operations.is_running()
+            || self.definition_update_operations.is_running()
             || self.pending_process_visibility_scan.is_some()
             || self.pending_malware_marker_scan.is_some()
             || self.pending_network_process_scan.is_some()
@@ -965,6 +973,7 @@ impl UnifiedApp {
     fn start_network_process_scan(&mut self) {
         if self.defender_operations.is_running()
             || self.yara_operations.is_running()
+            || self.definition_update_operations.is_running()
             || self.pending_network_process_scan.is_some()
             || self.pending_process_visibility_scan.is_some()
             || self.pending_malware_marker_scan.is_some()
@@ -992,6 +1001,7 @@ impl UnifiedApp {
     fn start_permission_audit(&mut self) {
         if self.defender_operations.is_running()
             || self.yara_operations.is_running()
+            || self.definition_update_operations.is_running()
             || self.pending_permission_audit.is_some()
             || self.pending_network_process_scan.is_some()
             || self.pending_process_visibility_scan.is_some()
@@ -1019,6 +1029,7 @@ impl UnifiedApp {
     fn start_machunt_audit(&mut self) {
         if self.defender_operations.is_running()
             || self.yara_operations.is_running()
+            || self.definition_update_operations.is_running()
             || self.pending_machunt_audit.is_some()
             || self.pending_launch_item_audit.is_some()
             || self.pending_composite_security_scan.is_some()
@@ -1046,6 +1057,7 @@ impl UnifiedApp {
     fn start_launch_item_audit(&mut self) {
         if self.defender_operations.is_running()
             || self.yara_operations.is_running()
+            || self.definition_update_operations.is_running()
             || self.pending_launch_item_audit.is_some()
             || self.pending_composite_security_scan.is_some()
             || self.pending_machunt_audit.is_some()
@@ -1073,6 +1085,7 @@ impl UnifiedApp {
     fn start_composite_security_scan(&mut self, scheduled: bool) -> bool {
         if self.defender_operations.is_running()
             || self.yara_operations.is_running()
+            || self.definition_update_operations.is_running()
             || self.pending_composite_security_scan.is_some()
             || self.pending_launch_item_audit.is_some()
             || self.pending_machunt_audit.is_some()
@@ -1138,6 +1151,7 @@ impl UnifiedApp {
     fn start_community_signature_update(&mut self) {
         if self.defender_operations.is_running()
             || self.yara_operations.is_running()
+            || self.definition_update_operations.is_running()
             || self.pending_signature_update.is_some()
             || self.pending_malware_marker_scan.is_some()
             || self.pending_process_visibility_scan.is_some()
@@ -1177,6 +1191,7 @@ impl UnifiedApp {
     fn security_operation_running(&self) -> bool {
         self.defender_operations.is_running()
             || self.yara_operations.is_running()
+            || self.definition_update_operations.is_running()
             || self.pending_security_scan.is_some()
             || self.pending_malware_marker_scan.is_some()
             || self.pending_process_visibility_scan.is_some()
@@ -1809,6 +1824,7 @@ impl UnifiedApp {
     fn poll_tasks(&mut self, context: &egui::Context) {
         defender_ui::poll(self, context);
         yara_ui::poll(self, context);
+        definition_update_ui::poll(self, context);
         self.poll_screenshot_tasks(context);
         self.poll_startup_tasks(context);
         self.poll_linux_startup_tasks(context);
