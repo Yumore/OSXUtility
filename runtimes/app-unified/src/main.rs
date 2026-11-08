@@ -72,6 +72,8 @@ mod permission_audit;
 mod platform;
 #[path = "features/security/process_visibility.rs"]
 mod process_visibility;
+#[path = "features/security/rootkit_ui.rs"]
+mod rootkit_ui;
 #[path = "features/screenshots/screenshots.rs"]
 mod screenshots;
 #[path = "features/screenshots/annotations.rs"]
@@ -357,6 +359,7 @@ struct UnifiedApp {
     yara_operations: yara_ui::Operations,
     definition_update_operations: definition_update_ui::Operations,
     combined_scan_operations: combined_scan_ui::Operations,
+    rootkit_operations: rootkit_ui::Operations,
     scan_error: Option<String>,
     pending_security_scan: Option<Receiver<Result<security::ScanReport, String>>>,
     security_scan_target: Option<String>,
@@ -661,6 +664,7 @@ impl UnifiedApp {
             yara_operations: yara_ui::Operations::default(),
             definition_update_operations: definition_update_ui::Operations::default(),
             combined_scan_operations: combined_scan_ui::Operations::default(),
+            rootkit_operations: rootkit_ui::Operations::default(),
             scan_error: None,
             pending_security_scan: None,
             security_scan_target: None,
@@ -862,6 +866,7 @@ impl UnifiedApp {
             || self.yara_operations.is_running()
             || self.definition_update_operations.is_running()
             || self.combined_scan_operations.is_running()
+            || self.rootkit_operations.is_running()
             || self.pending_signature_update.is_some()
             || self.pending_malware_marker_scan.is_some()
             || self.pending_process_visibility_scan.is_some()
@@ -1198,6 +1203,7 @@ impl UnifiedApp {
             || self.yara_operations.is_running()
             || self.definition_update_operations.is_running()
             || self.combined_scan_operations.is_running()
+            || self.rootkit_operations.is_running()
             || self.pending_security_scan.is_some()
             || self.pending_malware_marker_scan.is_some()
             || self.pending_process_visibility_scan.is_some()
@@ -1832,6 +1838,7 @@ impl UnifiedApp {
         yara_ui::poll(self, context);
         definition_update_ui::poll(self, context);
         combined_scan_ui::poll(self, context);
+        rootkit_ui::poll(self, context);
         self.poll_screenshot_tasks(context);
         self.poll_startup_tasks(context);
         self.poll_linux_startup_tasks(context);
