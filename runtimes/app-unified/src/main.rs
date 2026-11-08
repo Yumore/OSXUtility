@@ -98,6 +98,9 @@ struct UnifiedApp {
     confirm_operation: Option<PortOperation>,
     running_operation: Option<PortOperation>,
     pending_operation: Option<Receiver<Result<String, String>>>,
+    install_queue: Vec<String>,
+    confirm_install_queue: bool,
+    running_install_queue: bool,
     confirm_port_batch: Option<PortBatchUpgrade>,
     running_port_batch: Option<PortBatchUpgrade>,
     pending_port_batch: Option<Receiver<Result<String, String>>>,
@@ -232,6 +235,9 @@ impl UnifiedApp {
             confirm_operation: None,
             running_operation: None,
             pending_operation: None,
+            install_queue: Vec::new(),
+            confirm_install_queue: false,
+            running_install_queue: false,
             confirm_port_batch: None,
             running_port_batch: None,
             pending_port_batch: None,
@@ -633,6 +639,26 @@ impl UnifiedApp {
         self.operation_notice = None;
     }
 
+    fn start_port_install_queue(&mut self) {
+        if self.install_queue.is_empty()
+            || self.pending_operation.is_some()
+            || self.pending_ports.is_some()
+            || self.pending_port_batch.is_some()
+            || self.pending_port_selfupdate.is_some()
+            || self.pending_port_source_apply.is_some()
+        {
+            return;
+        }
+        let names = self.install_queue.clone();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(macports::perform_install_queue(&names));
+        });
+        self.pending_operation = Some(receiver);
+        self.running_install_queue = true;
+        self.operation_notice = None;
+    }
+
     fn start_port_batch(&mut self, plan: PortBatchUpgrade) {
         if self.pending_operation.is_some()
             || self.pending_ports.is_some()
@@ -933,14 +959,57 @@ impl UnifiedApp {
             match receiver.try_recv() {
                 Ok(Ok(inventory)) => {
                     self.ports = inventory.ports;
+                    let queued_before_refresh = self.install_queue.len();
+                    self.install_queue
+                        .retain(|name| !self.ports.iter().any(|port| &port.name == name));
+                    if self.running_install_queue {
+                        if self.install_queue.is_empty()
+                            && matches!(self.operation_notice.as_ref(), Some(Ok(_)))
+                        {
+                            self.operation_notice = Some(Ok(format!(
+                                "Installed {queued_before_refresh} queued MacPorts ports; inventory verified."
+                            )));
+                        } else if matches!(self.operation_notice.as_ref(), Some(Ok(_))) {
+                            self.operation_notice = Some(Err(format!(
+                                "MacPorts install command completed, but {} queued ports are not in the installed inventory: {}",
+                                self.install_queue.len(),
+                                self.install_queue.join(", ")
+                            )));
+                        }
+                        self.running_install_queue = false;
+                    }
                     self.update_error = inventory.update_error;
                     self.pending_ports = None;
                 }
                 Ok(Err(error)) => {
+                    if self.running_install_queue {
+                        let previous = self
+                            .operation_notice
+                            .as_ref()
+                            .and_then(|result| result.as_ref().err());
+                        self.operation_notice = Some(Err(match previous {
+                            Some(command_error) => format!(
+                                "{command_error} Could not verify queued installation: {error}"
+                            ),
+                            None => format!("Could not verify queued installation: {error}"),
+                        }));
+                        self.running_install_queue = false;
+                    }
                     self.ports_error = Some(error);
                     self.pending_ports = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
+                    if self.running_install_queue {
+                        let previous = self
+                            .operation_notice
+                            .as_ref()
+                            .and_then(|result| result.as_ref().err());
+                        self.operation_notice = Some(Err(match previous {
+                            Some(command_error) => format!("{command_error} Could not verify queued installation: inventory task stopped unexpectedly."),
+                            None => "Could not verify queued installation: inventory task stopped unexpectedly.".to_owned(),
+                        }));
+                        self.running_install_queue = false;
+                    }
                     self.ports_error = Some("MacPorts inventory stopped unexpectedly.".to_owned());
                     self.pending_ports = None;
                 }
@@ -1178,6 +1247,7 @@ impl UnifiedApp {
                         Some(Err("MacPorts operation stopped unexpectedly.".to_owned()));
                     self.pending_operation = None;
                     self.running_operation = None;
+                    self.running_install_queue = false;
                     self.refresh_ports();
                 }
                 Err(mpsc::TryRecvError::Empty) => {
@@ -1503,6 +1573,7 @@ impl eframe::App for UnifiedApp {
                 Page::Archives => self.show_archives(ui),
             });
         self.show_port_confirmation(context);
+        self.show_port_install_queue_confirmation(context);
         self.show_port_batch_confirmation(context);
         self.show_port_selfupdate_confirmation(context);
         self.show_port_source_confirmation(context);

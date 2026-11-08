@@ -1,5 +1,5 @@
 use crate::platform;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -97,6 +97,71 @@ pub fn perform(operation: &PortOperation) -> Result<String, String> {
         let _ = executable;
         Err("MacPorts operations require macOS.".to_owned())
     }
+}
+
+pub fn perform_install_queue(names: &[String]) -> Result<String, String> {
+    let unique = names.iter().collect::<BTreeSet<_>>();
+    if names.is_empty()
+        || names.len() > 100
+        || unique.len() != names.len()
+        || names
+            .iter()
+            .any(|name| PortOperation::new(PortAction::Install, name).is_err())
+    {
+        return Err("MacPorts install queue must contain 1–100 distinct valid ports.".to_owned());
+    }
+    let inventory = scan()?;
+    if names
+        .iter()
+        .any(|name| inventory.ports.iter().any(|port| port.name == *name))
+    {
+        return Err(
+            "Some queued ports are already installed; refresh before installing.".to_owned(),
+        );
+    }
+    let executable = platform::macports_executable()
+        .ok_or_else(|| "MacPorts is unavailable on this system.".to_owned())?;
+    #[cfg(target_os = "macos")]
+    {
+        let command = privileged_install_queue_command(&executable, names);
+        let script = format!(
+            "do shell script \"{}\" with administrator privileges",
+            applescript_escape(&command)
+        );
+        let output = Command::new("/usr/bin/osascript")
+            .args(["-e", &script])
+            .output()
+            .map_err(|error| format!("Could not request administrator access: {error}"))?;
+        if output.status.success() {
+            Ok(format!(
+                "MacPorts install command completed for {} queued ports; verifying inventory.",
+                names.len()
+            ))
+        } else {
+            Err(format!(
+                "MacPorts queue install failed; some ports may already be installed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ))
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = executable;
+        Err("MacPorts queue installation requires macOS.".to_owned())
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn privileged_install_queue_command(executable: &std::path::Path, names: &[String]) -> String {
+    let arguments = names
+        .iter()
+        .map(|name| shell_quote(name))
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!(
+        "{} install {arguments} > /dev/null",
+        shell_quote(&executable.to_string_lossy())
+    )
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -460,5 +525,21 @@ mod tests {
         assert_eq!(plan.updates, [("aria2".to_owned(), "1.37_7".to_owned())]);
         ports[0].update = Some("1.38_0".to_owned());
         assert_ne!(PortBatchUpgrade::from_ports(&ports).unwrap(), plan);
+    }
+
+    #[test]
+    fn install_queue_rejects_duplicates_and_quotes_each_port() {
+        let duplicate = vec!["aria2".to_owned(), "aria2".to_owned()];
+        assert!(perform_install_queue(&duplicate).is_err());
+        let invalid = vec!["aria2;id".to_owned()];
+        assert!(perform_install_queue(&invalid).is_err());
+        let command = privileged_install_queue_command(
+            std::path::Path::new("/opt/local/bin/port"),
+            &["aria2".to_owned(), "wget".to_owned()],
+        );
+        assert_eq!(
+            command,
+            "'/opt/local/bin/port' install 'aria2' 'wget' > /dev/null"
+        );
     }
 }

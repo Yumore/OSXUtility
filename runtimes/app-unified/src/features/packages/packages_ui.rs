@@ -336,6 +336,9 @@ impl UnifiedApp {
                 &format!("{} {}…", operation.action.label(), operation.name),
             );
         }
+        if self.running_install_queue {
+            loading(ui, "Installing queued MacPorts ports...");
+        }
         if let Some(plan) = &self.running_port_batch {
             loading(
                 ui,
@@ -351,6 +354,64 @@ impl UnifiedApp {
                     ui.colored_label(app_material::error(), message);
                 }
             }
+        }
+        if !self.install_queue.is_empty() {
+            material_card(ui, self.theme, |ui| {
+                ui.strong(format!(
+                    "Install queue · {} ports",
+                    self.install_queue.len()
+                ));
+                let mut remove = None;
+                egui::ScrollArea::vertical()
+                    .max_height(100.0)
+                    .show(ui, |ui| {
+                        for name in &self.install_queue {
+                            ui.horizontal(|ui| {
+                                ui.monospace(name);
+                                if ui
+                                    .add_enabled(
+                                        self.pending_operation.is_none()
+                                            && !self.running_install_queue,
+                                        egui::Button::new("Remove"),
+                                    )
+                                    .clicked()
+                                {
+                                    remove = Some(name.clone());
+                                }
+                            });
+                        }
+                    });
+                if let Some(name) = remove {
+                    self.install_queue.retain(|queued| queued != &name);
+                }
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(
+                            self.pending_operation.is_none() && !self.running_install_queue,
+                            egui::Button::new("Clear queue"),
+                        )
+                        .clicked()
+                    {
+                        self.install_queue.clear();
+                    }
+                    if ui
+                        .add_enabled(
+                            self.pending_operation.is_none()
+                                && !self.running_install_queue
+                                && self.pending_ports.is_none()
+                                && self.pending_port_batch.is_none()
+                                && self.pending_port_selfupdate.is_none()
+                                && self.pending_port_source_apply.is_none()
+                                && !self.install_queue.is_empty(),
+                            egui::Button::new("Install queued ports"),
+                        )
+                        .clicked()
+                    {
+                        self.confirm_install_queue = true;
+                    }
+                });
+            });
+            ui.add_space(10.0);
         }
         if self.show_port_source {
             self.show_port_source_settings(ui);
@@ -972,6 +1033,7 @@ impl UnifiedApp {
         ui.label(format!("{} results", self.catalog_results.len()));
         ui.add_space(8.0);
         let mut requested_operation = None;
+        let mut requested_queue_name = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
             for result in &self.catalog_results {
                 material_card(ui, self.theme, |ui| {
@@ -994,12 +1056,72 @@ impl UnifiedApp {
                         requested_operation =
                             PortOperation::new(PortAction::Install, &result.name).ok();
                     }
+                    let queued = self.install_queue.contains(&result.name);
+                    let installed = self.ports.iter().any(|port| port.name == result.name);
+                    if ui
+                        .add_enabled(
+                            !queued
+                                && !installed
+                                && PortOperation::new(PortAction::Install, &result.name).is_ok()
+                                && self.install_queue.len() < 100
+                                && self.pending_operation.is_none()
+                                && !self.running_install_queue,
+                            egui::Button::new(if queued { "Queued" } else { "Add to queue" }),
+                        )
+                        .clicked()
+                    {
+                        requested_queue_name = Some(result.name.clone());
+                    }
                 });
                 ui.add_space(8.0);
             }
         });
         if let Some(operation) = requested_operation {
             self.confirm_operation = Some(operation);
+        }
+        if let Some(name) = requested_queue_name {
+            if PortOperation::new(PortAction::Install, &name).is_ok()
+                && !self.install_queue.contains(&name)
+            {
+                self.install_queue.push(name);
+            }
+        }
+    }
+
+    pub(super) fn show_port_install_queue_confirmation(&mut self, context: &egui::Context) {
+        if !self.confirm_install_queue {
+            return;
+        }
+        if self.install_queue.is_empty() {
+            self.confirm_install_queue = false;
+            return;
+        }
+        let mut open = true;
+        egui::Window::new("Confirm MacPorts queue installation")
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut open)
+            .show(context, |ui| {
+                ui.label(format!("Install {} queued ports?", self.install_queue.len()));
+                ui.label(self.install_queue.join(", "));
+                ui.label("macOS will request administrator authorization. MacPorts may install dependencies and change files.");
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() {
+                        self.confirm_install_queue = false;
+                    }
+                    if ui.add_enabled(
+                        self.pending_operation.is_none() && self.pending_ports.is_none()
+                            && self.pending_port_batch.is_none() && self.pending_port_selfupdate.is_none()
+                            && self.pending_port_source_apply.is_none(),
+                        egui::Button::new("Install queued ports"),
+                    ).clicked() {
+                        self.start_port_install_queue();
+                        self.confirm_install_queue = false;
+                    }
+                });
+            });
+        if !open {
+            self.confirm_install_queue = false;
         }
     }
 
