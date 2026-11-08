@@ -1,4 +1,6 @@
 use crate::app_store::{MasAction, MasOperation};
+use crate::linux_operations::{Action as LinuxAction, Operation as LinuxOperation};
+use crate::linux_packages;
 use crate::{
     homebrew, loading, macports, material_card, platform, PackageSource, PackageTab, UnifiedApp,
 };
@@ -268,6 +270,22 @@ impl UnifiedApp {
     }
 
     fn show_linux_packages(&mut self, ui: &mut egui::Ui) {
+        if let Some(operation) = &self.running_linux_operation {
+            loading(ui, &format!("{}…", operation.summary()));
+        }
+        if let Some(result) = &self.linux_operation_notice {
+            match result {
+                Ok(message) => {
+                    ui.colored_label(app_material::success(), message);
+                }
+                Err(message) => {
+                    ui.colored_label(app_material::error(), message);
+                }
+            }
+        }
+        if platform::pkexec_executable().is_none() {
+            ui.small("Package changes require pkexec for administrator authorization.");
+        }
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.linux_tab, PackageTab::Installed, "Installed");
             ui.selectable_value(&mut self.linux_tab, PackageTab::Search, "Search catalog");
@@ -280,7 +298,7 @@ impl UnifiedApp {
     }
 
     fn show_linux_installed(&mut self, ui: &mut egui::Ui) {
-        if !self.linux_loaded {
+        if !self.linux_loaded && self.pending_linux_operation.is_none() {
             self.refresh_linux_packages();
         }
         ui.horizontal(|ui| {
@@ -290,7 +308,7 @@ impl UnifiedApp {
             );
             if ui
                 .add_enabled(
-                    self.pending_linux_packages.is_none(),
+                    self.pending_linux_packages.is_none() && self.pending_linux_operation.is_none(),
                     egui::Button::new("Refresh"),
                 )
                 .clicked()
@@ -316,6 +334,18 @@ impl UnifiedApp {
             inventory.packages.len(),
             inventory.manager.label()
         ));
+        let manager = inventory.manager;
+        let can_change = platform::pkexec_executable().is_some()
+            && self.pending_linux_packages.is_none()
+            && self.pending_linux_operation.is_none();
+        let mut requested = None;
+        if manager == linux_packages::Manager::Pacman
+            && ui
+                .add_enabled(can_change, egui::Button::new("Upgrade entire system"))
+                .clicked()
+        {
+            requested = Some(LinuxOperation::new(manager, LinuxAction::UpgradeAll, ""));
+        }
         let query = self.linux_filter.trim().to_lowercase();
         egui::ScrollArea::vertical().show(ui, |ui| {
             for package in inventory
@@ -326,10 +356,39 @@ impl UnifiedApp {
                 material_card(ui, self.theme, |ui| {
                     ui.strong(&package.name);
                     ui.small(&package.version);
+                    ui.horizontal(|ui| {
+                        if manager != linux_packages::Manager::Pacman
+                            && ui
+                                .add_enabled(can_change, egui::Button::new("Upgrade"))
+                                .clicked()
+                        {
+                            requested = Some(LinuxOperation::new(
+                                manager,
+                                LinuxAction::Upgrade,
+                                &package.name,
+                            ));
+                        }
+                        if ui
+                            .add_enabled(can_change, egui::Button::new("Remove"))
+                            .clicked()
+                        {
+                            requested = Some(LinuxOperation::new(
+                                manager,
+                                LinuxAction::Remove,
+                                &package.name,
+                            ));
+                        }
+                    });
                 });
                 ui.add_space(8.0);
             }
         });
+        if let Some(requested) = requested {
+            match requested {
+                Ok(operation) => self.confirm_linux_operation = Some(operation),
+                Err(error) => self.linux_operation_notice = Some(Err(error)),
+            }
+        }
     }
 
     fn show_linux_search(&mut self, ui: &mut egui::Ui) {
@@ -340,12 +399,12 @@ impl UnifiedApp {
             );
             let submit = ui
                 .add_enabled(
-                    self.pending_linux_search.is_none(),
+                    self.pending_linux_search.is_none() && self.pending_linux_operation.is_none(),
                     egui::Button::new("Search"),
                 )
                 .clicked()
                 || (response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)));
-            if submit {
+            if submit && self.pending_linux_operation.is_none() {
                 self.search_linux_catalog();
             }
         });
@@ -368,6 +427,13 @@ impl UnifiedApp {
         }
         ui.label(format!("{} results", self.linux_results.len()));
         ui.add_space(8.0);
+        let manager = linux_packages::available_manager().map(|(manager, _)| manager);
+        let can_change = manager.is_some()
+            && platform::pkexec_executable().is_some()
+            && self.pending_linux_search.is_none()
+            && self.pending_linux_operation.is_none()
+            && self.pending_linux_packages.is_none();
+        let mut requested = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
             for result in &self.linux_results {
                 material_card(ui, self.theme, |ui| {
@@ -376,10 +442,81 @@ impl UnifiedApp {
                     if !result.summary.is_empty() {
                         ui.label(&result.summary);
                     }
+                    if ui
+                        .add_enabled(can_change, egui::Button::new("Install"))
+                        .clicked()
+                    {
+                        if let Some(manager) = manager {
+                            requested = Some(LinuxOperation::new(
+                                manager,
+                                LinuxAction::Install,
+                                &result.name,
+                            ));
+                        }
+                    }
                 });
                 ui.add_space(8.0);
             }
         });
+        if let Some(requested) = requested {
+            match requested {
+                Ok(operation) => self.confirm_linux_operation = Some(operation),
+                Err(error) => self.linux_operation_notice = Some(Err(error)),
+            }
+        }
+    }
+
+    pub(super) fn show_linux_confirmation(&mut self, context: &egui::Context) {
+        let Some(operation) = self.confirm_linux_operation.clone() else {
+            return;
+        };
+        let mut confirm = false;
+        let mut cancel = false;
+        let mut open = true;
+        egui::Window::new("Confirm Linux package change").collapsible(false).resizable(false).open(&mut open).show(context, |ui| {
+            ui.label(operation.summary());
+            ui.label("Administrator authorization may be requested. Dependencies and installed files may change; the package manager will accept its own confirmation prompts.");
+            ui.horizontal(|ui| {
+                cancel = ui.button("Cancel").clicked();
+                confirm = ui.add_enabled(self.pending_linux_operation.is_none(), egui::Button::new("Authorize and run")).clicked();
+            });
+        });
+        if cancel || !open {
+            self.confirm_linux_operation = None;
+        }
+        if confirm {
+            self.confirm_linux_operation = None;
+            self.running_linux_operation = Some(operation.clone());
+            self.linux_operation_notice = None;
+            let (sender, receiver) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = sender.send(operation.execute());
+            });
+            self.pending_linux_operation = Some(receiver);
+        }
+    }
+
+    pub(super) fn poll_linux_operation(&mut self, context: &egui::Context) {
+        let Some(receiver) = &self.pending_linux_operation else {
+            return;
+        };
+        match receiver.try_recv() {
+            Ok(result) => {
+                self.linux_operation_notice = Some(result);
+                self.running_linux_operation = None;
+                self.pending_linux_operation = None;
+                self.refresh_linux_packages();
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.linux_operation_notice = Some(Err("Linux package operation stopped unexpectedly; refresh inventory before retrying.".into()));
+                self.running_linux_operation = None;
+                self.pending_linux_operation = None;
+                self.refresh_linux_packages();
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                context.request_repaint_after(std::time::Duration::from_millis(100))
+            }
+        }
     }
 
     fn show_windows_packages(&mut self, ui: &mut egui::Ui) {

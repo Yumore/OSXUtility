@@ -55,14 +55,21 @@ impl Platform {
                 available: crate::linux_packages::available_manager().is_some(),
                 detail: "Installed packages via dpkg, RPM, or Pacman",
             });
-            for (name, executable_name) in [("APT", "apt"), ("DNF", "dnf"), ("Pacman", "pacman")] {
+            for (name, executable_name) in
+                [("APT", "apt-get"), ("DNF", "dnf"), ("Pacman", "pacman")]
+            {
                 capabilities.push(Capability {
                     name,
                     available: find_executable(executable_name, &[]).is_some(),
-                    detail: "Tool detected; integration pending",
+                    detail: "Catalog search; package changes require pkexec",
                 });
             }
         }
+        capabilities.push(Capability {
+            name: "aria2",
+            available: crate::downloads::executable().is_some(),
+            detail: "Local RPC download engine",
+        });
         capabilities.push(Capability {
             name: "ClamAV",
             available: clamav_executable().is_some(),

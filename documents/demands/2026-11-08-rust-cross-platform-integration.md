@@ -33,7 +33,7 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 
 | 功能 | Rust 统一入口现状 | 仍需迁移 |
 | --- | --- | --- |
-| 应用与包管理 | 跨平台已安装应用列表；macOS MacPorts 已安装端口、更新列表、名称搜索、单项安装/卸载/升级、搜索结果安装队列、卸载后缓存清理、过期端口全量升级、自更新及默认源管理；Homebrew Formula/Cask 清单、过期清单、名称搜索、单项操作、过期包批量升级和确认后的元数据更新；App Store Mac 软件目录搜索、`mas` 已安装/更新清单及单项获取/安装/更新/卸载；Linux dpkg/RPM/Pacman 已安装包清单和 APT/DNF/Pacman 目录搜索；Windows WinGet 更新扫描和确认后的单项更新 | Homebrew 附属模式、App Store 实际运行验收、历史与恢复；Windows/Linux 其余包管理操作 |
+| 应用与包管理 | 跨平台已安装应用列表；macOS MacPorts 已安装端口、更新列表、名称搜索、单项安装/卸载/升级、搜索结果安装队列、卸载后缓存清理、过期端口全量升级、自更新及默认源管理；Homebrew Formula/Cask 清单、过期清单、名称搜索、单项操作、过期包批量升级和确认后的元数据更新；App Store Mac 软件目录搜索、`mas` 已安装/更新清单及单项获取/安装/更新/卸载；Linux dpkg/RPM/Pacman 已安装包清单、APT/DNF/Pacman 目录搜索及授权安装/升级/卸载；Windows WinGet 更新扫描和确认后的单项更新 | Homebrew 附属模式、App Store 实际运行验收、历史与恢复；Windows 其余包管理操作及 Linux 真机验收 |
 | 安全 | 跨平台 ClamAV 文件/目录扫描、摘要及命中项；macOS 复用现有签名库；FreshClam 官方签名更新入口；Windows Defender 状态只读卡片 | 社区签名、隔离、计划扫描、BeagleX 及 Windows 安全操作整合 |
 | 清理 | 跨平台指定目录大文件、重复文件和空目录只读扫描，后台加载、大小阈值与结果上限 | OSXClear、残留、缓存、移入废纸篓与各平台规则 |
 | 压缩 | ZIP/JAR/TAR/TAR.GZ/TGZ 内容预览与安全解压，新目录输出；文件或目录 ZIP/TAR.GZ 压缩 | 其他格式、进度、取消和默认处理程序 |
@@ -122,3 +122,5 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 2026-11-08 App Store 安装补充：搜索结果依据美国区接口的 `formattedPrice` 或 `trackPrice` 显示“免费获取”或“安装已购应用”。免费项调用 `mas get <数字 ID>`，其他项调用 `mas install <数字 ID>`；后者不会购买新应用，若账户未拥有则由 `mas` 报错。执行前复核应用未在 `mas list` 中，弹窗说明管理员和 App Store 账户授权，结束后刷新清单与应用列表。`mas` 对 iOS/iPadOS 应用不提供支持，目录过滤依据 [mas 官方限制](https://github.com/mas-cli/mas/blob/main/README.md)。27 个 Rust 测试与 macOS 构建通过；本机未安装 `mas`，实际获取、安装和授权窗口尚未验收。
 
 2026-11-08 Linux 包目录搜索补充：统一包管理页新增搜索标签，根据本机包数据库选择 APT 的 `apt-cache search --names-only`、DNF 的 `dnf -C search` 或 Pacman 的 `pacman -Ss`，以独立参数传递 1–64 字符查询，最多展示 200 条结果。DNF 使用本地缓存，不触发元数据联网刷新；若 RPM 系统没有 DNF，会报告目录工具不可用，尚未接入 Zypper。命令语义依据 [Debian apt-cache 手册](https://manpages.debian.org/bookworm/apt/apt-cache.8.en.html)、[DNF 命令手册](https://dnf.readthedocs.io/en/stable/command_ref.html) 和 [Arch Pacman 手册](https://man.archlinux.org/man/pacman.8)。29 个 Rust 测试和 macOS 构建通过；本机无 Linux 目标或设备，目录实时查询和窗口操作尚未验证。
+
+2026-11-08 Linux 包操作补充：统一包管理页的搜索结果可安装、已安装项可卸载；APT/DNF 支持单项升级，Pacman 使用整机 `-Syu` 升级，避免单包升级导致部分升级。操作先检查当前包数据库和名称，再显示依赖及文件可能变更的确认窗口；后台通过 `pkexec` 管理员授权分别调用 `apt-get`、`dnf` 或 `pacman`，直接传递结构化参数，不经 shell。命令输出每路限 2 MiB，事务等待包管理器自行结束，避免固定超时中断安装；结束后重新查询包数据库，APT 多架构后缀和 DNF 架构后缀会归并核对。参数依据 [Debian apt-get 手册](https://manpages.debian.org/testing/apt/apt-get.8.en.html)、[DNF 命令手册](https://dnf.readthedocs.io/en/stable/command_ref.html) 与 [Arch Pacman 手册](https://man.archlinux.org/man/pacman.8)。Rust 单元测试和 macOS 编译覆盖命令规划与模拟授权程序传参；本机没有 Linux 目标，真实授权、包事务、数据库核对和窗口交互待 Linux 验收。

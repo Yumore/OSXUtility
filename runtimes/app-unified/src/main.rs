@@ -24,6 +24,8 @@ mod homebrew;
 mod hosts;
 #[path = "features/network/hosts_ui.rs"]
 mod hosts_ui;
+#[path = "features/packages/linux_operations.rs"]
+mod linux_operations;
 #[path = "features/packages/linux_packages.rs"]
 mod linux_packages;
 #[path = "features/packages/linux_search.rs"]
@@ -172,6 +174,10 @@ struct UnifiedApp {
     linux_loaded: bool,
     linux_error: Option<String>,
     pending_linux_packages: Option<Receiver<Result<linux_packages::Inventory, String>>>,
+    confirm_linux_operation: Option<linux_operations::Operation>,
+    running_linux_operation: Option<linux_operations::Operation>,
+    pending_linux_operation: Option<Receiver<Result<String, String>>>,
+    linux_operation_notice: Option<Result<String, String>>,
     windows_updates: Option<app_core::kudu_software_updater::SoftwareUpdateCheckResult>,
     windows_updates_loaded: bool,
     confirm_windows_scan: bool,
@@ -341,6 +347,10 @@ impl UnifiedApp {
             linux_loaded: false,
             linux_error: None,
             pending_linux_packages: None,
+            confirm_linux_operation: None,
+            running_linux_operation: None,
+            pending_linux_operation: None,
+            linux_operation_notice: None,
             windows_updates: None,
             windows_updates_loaded: false,
             confirm_windows_scan: false,
@@ -970,6 +980,7 @@ impl UnifiedApp {
 
     fn poll_tasks(&mut self, context: &egui::Context) {
         self.poll_downloads(context);
+        self.poll_linux_operation(context);
         if let Some(receiver) = &self.pending_monitoring {
             match receiver.try_recv() {
                 Ok(Ok(mut snapshot)) => {
@@ -1806,6 +1817,7 @@ impl eframe::App for UnifiedApp {
         self.show_brew_update_confirmation(context);
         self.show_windows_scan_confirmation(context);
         self.show_windows_update_confirmation(context);
+        self.show_linux_confirmation(context);
         self.show_hosts_confirmation(context);
         self.show_archive_confirmation(context);
         self.show_download_confirmation(context);
