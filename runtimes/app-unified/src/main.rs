@@ -89,6 +89,11 @@ struct UnifiedApp {
     package_search: String,
     package_source: PackageSource,
     app_store_query: String,
+    app_store_tab: PackageTab,
+    mas_inventory: Option<app_store::StoreInventory>,
+    mas_loaded: bool,
+    mas_error: Option<String>,
+    pending_mas: Option<Receiver<Result<app_store::StoreInventory, String>>>,
     app_store_results: Vec<app_store::StoreResult>,
     app_store_error: Option<String>,
     app_store_searched: bool,
@@ -231,6 +236,11 @@ impl UnifiedApp {
                 PackageSource::Homebrew
             },
             app_store_query: String::new(),
+            app_store_tab: PackageTab::Search,
+            mas_inventory: None,
+            mas_loaded: false,
+            mas_error: None,
+            pending_mas: None,
             app_store_results: Vec::new(),
             app_store_error: None,
             app_store_searched: false,
@@ -631,6 +641,20 @@ impl UnifiedApp {
             let _ = sender.send(macports::search(&query));
         });
         self.pending_catalog = Some(receiver);
+    }
+
+    fn refresh_mas(&mut self) {
+        if self.pending_mas.is_some() {
+            return;
+        }
+        self.mas_loaded = true;
+        self.mas_error = None;
+        self.mas_inventory = None;
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(app_store::scan_installed());
+        });
+        self.pending_mas = Some(receiver);
     }
 
     fn search_app_store(&mut self) {
@@ -1219,6 +1243,25 @@ impl UnifiedApp {
                     ));
                     self.pending_brew_update = None;
                     self.refresh_brew();
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_mas {
+            match receiver.try_recv() {
+                Ok(Ok(inventory)) => {
+                    self.mas_inventory = Some(inventory);
+                    self.pending_mas = None;
+                }
+                Ok(Err(error)) => {
+                    self.mas_error = Some(error);
+                    self.pending_mas = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.mas_error = Some("App Store inventory stopped unexpectedly.".to_owned());
+                    self.pending_mas = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))

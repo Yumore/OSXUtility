@@ -209,6 +209,21 @@ pub fn curl_executable() -> Option<PathBuf> {
     }
 }
 
+pub fn mas_executable() -> Option<PathBuf> {
+    if cfg!(target_os = "macos") {
+        find_executable(
+            "mas",
+            &[
+                "/opt/homebrew/bin/mas",
+                "/usr/local/bin/mas",
+                "/opt/local/bin/mas",
+            ],
+        )
+    } else {
+        None
+    }
+}
+
 pub fn pkexec_executable() -> Option<PathBuf> {
     if cfg!(target_os = "linux") {
         find_executable("pkexec", &["/usr/bin/pkexec", "/bin/pkexec"])

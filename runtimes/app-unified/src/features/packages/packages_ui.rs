@@ -43,6 +43,19 @@ impl UnifiedApp {
     }
 
     fn show_app_store(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.app_store_tab, PackageTab::Installed, "Installed");
+            ui.selectable_value(
+                &mut self.app_store_tab,
+                PackageTab::Search,
+                "Search catalog",
+            );
+        });
+        ui.add_space(10.0);
+        if self.app_store_tab == PackageTab::Installed {
+            self.show_mas_installed(ui);
+            return;
+        }
         ui.heading("Mac App Store catalog");
         ui.small("Search results are from Apple's public catalog for the US storefront.");
         ui.horizontal(|ui| {
@@ -90,6 +103,52 @@ impl UnifiedApp {
                     }
                     if !result.developer.is_empty() {
                         ui.small(&result.developer);
+                    }
+                });
+                ui.add_space(8.0);
+            }
+        });
+    }
+
+    fn show_mas_installed(&mut self, ui: &mut egui::Ui) {
+        if !self.mas_loaded {
+            self.refresh_mas();
+        }
+        ui.horizontal(|ui| {
+            ui.heading("Installed App Store apps");
+            if ui
+                .add_enabled(self.pending_mas.is_none(), egui::Button::new("Refresh"))
+                .clicked()
+            {
+                self.refresh_mas();
+            }
+        });
+        if let Some(error) = &self.mas_error {
+            ui.colored_label(app_material::error(), error);
+        }
+        if self.pending_mas.is_some() {
+            loading(ui, "Loading installed App Store apps...");
+            return;
+        }
+        let Some(inventory) = &self.mas_inventory else {
+            return;
+        };
+        if let Some(error) = &inventory.update_error {
+            ui.colored_label(app_material::warning(), error);
+        }
+        ui.label(format!(
+            "{} installed · {} updates",
+            inventory.apps.len(),
+            inventory.apps.iter().filter(|app| app.outdated).count()
+        ));
+        ui.add_space(8.0);
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for app in &inventory.apps {
+                material_card(ui, self.theme, |ui| {
+                    ui.strong(&app.name);
+                    ui.small(format!("App Store ID {} · Version {}", app.id, app.version));
+                    if app.outdated {
+                        ui.colored_label(app_material::warning(), "Update available");
                     }
                 });
                 ui.add_space(8.0);

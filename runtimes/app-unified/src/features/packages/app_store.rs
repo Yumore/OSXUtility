@@ -1,6 +1,9 @@
 use crate::platform;
 use serde_json::Value;
-use std::process::Command;
+use std::io::Read;
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 #[derive(Clone)]
 pub struct StoreResult {
@@ -8,6 +11,161 @@ pub struct StoreResult {
     pub name: String,
     pub version: String,
     pub developer: String,
+}
+
+#[derive(Clone)]
+pub struct InstalledStoreApp {
+    pub id: u64,
+    pub name: String,
+    pub version: String,
+    pub outdated: bool,
+}
+
+pub struct StoreInventory {
+    pub apps: Vec<InstalledStoreApp>,
+    pub update_error: Option<String>,
+}
+
+pub fn scan_installed() -> Result<StoreInventory, String> {
+    let mas = platform::mas_executable()
+        .ok_or_else(|| "mas is unavailable. Install it with MacPorts or Homebrew to read App Store installations.".to_owned())?;
+    let listed = run_mas(&mas, "list")?;
+    if !listed.status.success() {
+        return Err(format!(
+            "Could not list installed App Store apps: {}",
+            String::from_utf8_lossy(&listed.stderr).trim()
+        ));
+    }
+    let mut apps = parse_mas_list(&String::from_utf8_lossy(&listed.stdout));
+    if !listed.stdout.iter().all(u8::is_ascii_whitespace) && apps.is_empty() {
+        return Err("mas list output could not be parsed.".to_owned());
+    }
+    let update_error = match run_mas(&mas, "outdated") {
+        Ok(output) if output.status.success() => {
+            let outdated = parse_mas_list(&String::from_utf8_lossy(&output.stdout));
+            if !output.stdout.iter().all(u8::is_ascii_whitespace) && outdated.is_empty() {
+                Some("mas outdated output could not be parsed.".to_owned())
+            } else {
+                for app in &mut apps {
+                    app.outdated = outdated.iter().any(|item| item.id == app.id);
+                }
+                None
+            }
+        }
+        Ok(output) => Some(format!(
+            "Could not check App Store updates: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )),
+        Err(error) => Some(format!("Could not check App Store updates: {error}")),
+    };
+    Ok(StoreInventory { apps, update_error })
+}
+
+fn run_mas(executable: &Path, subcommand: &str) -> Result<Output, String> {
+    let mut child = Command::new(executable)
+        .arg(subcommand)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("Could not start mas {subcommand}: {error}"))?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "Could not capture mas output.".to_owned())?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| "Could not capture mas errors.".to_owned())?;
+    let output_reader = std::thread::spawn(move || read_limited(stdout));
+    let error_reader = std::thread::spawn(move || read_limited(stderr));
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if started.elapsed() < Duration::from_secs(60) => {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = output_reader.join();
+                let _ = error_reader.join();
+                return Err(format!("mas {subcommand} timed out after 60 seconds."));
+            }
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = output_reader.join();
+                let _ = error_reader.join();
+                return Err(format!("Could not wait for mas {subcommand}: {error}"));
+            }
+        }
+    }
+    let status = child
+        .wait()
+        .map_err(|error| format!("Could not finish mas {subcommand}: {error}"))?;
+    let (stdout, stdout_exceeded) = output_reader
+        .join()
+        .map_err(|_| "mas output reader stopped unexpectedly.".to_owned())?
+        .map_err(|error| format!("Could not read mas output: {error}"))?;
+    let (stderr, stderr_exceeded) = error_reader
+        .join()
+        .map_err(|_| "mas error reader stopped unexpectedly.".to_owned())?
+        .map_err(|error| format!("Could not read mas errors: {error}"))?;
+    if stdout_exceeded || stderr_exceeded {
+        return Err(format!("mas {subcommand} output exceeded 4 MB."));
+    }
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
+fn read_limited(mut input: impl Read) -> std::io::Result<(Vec<u8>, bool)> {
+    let mut bytes = Vec::new();
+    let mut exceeded = false;
+    let mut buffer = [0_u8; 8192];
+    loop {
+        let count = input.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        let remaining = 4_000_000_usize.saturating_sub(bytes.len());
+        bytes.extend_from_slice(&buffer[..count.min(remaining)]);
+        exceeded |= count > remaining;
+    }
+    Ok((bytes, exceeded))
+}
+
+fn parse_mas_list(output: &str) -> Vec<InstalledStoreApp> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let (id, rest) = line.trim().split_once(char::is_whitespace)?;
+            if id.len() > 20 || !id.bytes().all(|byte| byte.is_ascii_digit()) {
+                return None;
+            }
+            let id = id.parse::<u64>().ok().filter(|id| *id > 0)?;
+            let rest = rest.trim();
+            let (name, version) = rest
+                .rsplit_once(" (")
+                .and_then(|(name, version)| {
+                    version.strip_suffix(')').map(|version| (name, version))
+                })
+                .unwrap_or((rest, ""));
+            if name.is_empty() {
+                return None;
+            }
+            Some(InstalledStoreApp {
+                id,
+                name: name.to_owned(),
+                version: version.to_owned(),
+                outdated: false,
+            })
+        })
+        .take(10_000)
+        .collect()
 }
 
 pub fn search(input: &str) -> Result<Vec<StoreResult>, String> {
@@ -112,5 +270,15 @@ mod tests {
         assert_eq!(result[0].id, 497799835);
         assert_eq!(result[0].name, "Xcode");
         assert!(parse_results(br#"{"resultCount":0}"#).is_err());
+    }
+
+    #[test]
+    fn parses_mas_list_with_spaces_and_versions() {
+        let apps =
+            parse_mas_list("497799835 Xcode (26.0)\n409183694 Keynote (14.2)\ninvalid row\n");
+        assert_eq!(apps.len(), 2);
+        assert_eq!(apps[0].id, 497799835);
+        assert_eq!(apps[0].name, "Xcode");
+        assert_eq!(apps[1].version, "14.2");
     }
 }
