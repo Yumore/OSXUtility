@@ -38,6 +38,19 @@ impl UnifiedApp {
         if let Some(error) = &self.monitor_error {
             ui.colored_label(app_material::error(), error);
         }
+        if let Some(notice) = &self.process_notice {
+            match notice {
+                Ok(message) => {
+                    ui.colored_label(app_material::success(), message);
+                }
+                Err(message) => {
+                    ui.colored_label(app_material::error(), message);
+                }
+            }
+        }
+        if self.pending_process_termination.is_some() {
+            loading(ui, "Sending process termination request...");
+        }
         let Some(snapshot) = &self.monitor_snapshot else {
             return;
         };
@@ -92,6 +105,7 @@ impl UnifiedApp {
                 }
             }
             ui.heading("Top processes by CPU");
+            let mut selected_process = None;
             for process in &snapshot.processes {
                 material_card(ui, self.theme, |ui| {
                     ui.strong(&process.name);
@@ -101,9 +115,82 @@ impl UnifiedApp {
                         process.cpu_percent,
                         process.memory as f64 / 1_048_576.0
                     ));
+                    if ui
+                        .add_enabled(
+                            process.owned_by_current_user
+                                && self.pending_process_termination.is_none()
+                                && process
+                                    .pid
+                                    .parse::<u32>()
+                                    .ok()
+                                    .is_some_and(|pid| pid > 1 && pid != std::process::id()),
+                            egui::Button::new(if cfg!(windows) {
+                                "Force stop"
+                            } else {
+                                "Terminate"
+                            }),
+                        )
+                        .clicked()
+                    {
+                        selected_process = Some(process.clone());
+                    }
                 });
                 ui.add_space(8.0);
             }
+            if let Some(process) = selected_process {
+                self.confirm_process_termination = Some(process);
+            }
         });
+    }
+
+    pub(super) fn show_process_confirmation(&mut self, context: &egui::Context) {
+        let Some(process) = self.confirm_process_termination.clone() else {
+            return;
+        };
+        let mut open = true;
+        let mut confirm = false;
+        let mut cancel = false;
+        egui::Window::new("Confirm process action").collapsible(false).resizable(false).open(&mut open).show(context, |ui| {
+            ui.label(format!("{} {} (PID {})?", if cfg!(windows) { "Force stop" } else { "Send a termination signal to" }, process.name, process.pid));
+            ui.label("Unsaved work in this process may be lost. The process identity and owner will be checked again.");
+            ui.horizontal(|ui| {
+                cancel = ui.button("Cancel").clicked();
+                confirm = ui.add_enabled(self.pending_process_termination.is_none(), egui::Button::new("Confirm")).clicked();
+            });
+        });
+        if cancel || !open {
+            self.confirm_process_termination = None;
+        }
+        if confirm {
+            self.confirm_process_termination = None;
+            self.process_notice = None;
+            let (sender, receiver) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = sender.send(crate::monitoring::terminate(&process));
+            });
+            self.pending_process_termination = Some(receiver);
+        }
+    }
+
+    pub(super) fn poll_process_termination(&mut self, context: &egui::Context) {
+        let Some(receiver) = &self.pending_process_termination else {
+            return;
+        };
+        match receiver.try_recv() {
+            Ok(result) => {
+                self.process_notice = Some(result);
+                self.pending_process_termination = None;
+                if self.pending_monitoring.is_none() {
+                    self.refresh_monitoring();
+                }
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.process_notice = Some(Err("Process action stopped unexpectedly.".into()));
+                self.pending_process_termination = None;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                context.request_repaint_after(std::time::Duration::from_millis(100))
+            }
+        }
     }
 }

@@ -40,7 +40,7 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 | 截图 | 未接入 | 捕获、编辑、OCR、置顶及平台权限 |
 | Hosts | macOS/Linux 下载验证、冲突预览、备份、授权写入与 DNS 刷新；Windows 复用现有 provider | 三平台写入和 DNS 实际运行验收 |
 | 下载 | Rust Material 页启动本机 aria2c；私有配置与会话文件、本机随机令牌 RPC、链接及 `.torrent` 添加、任务自动刷新、暂停/恢复/移除、下载目录偏好、完成/失败界面提示与退出时保存会话 | 系统通知、Windows/Linux 实际运行验收 |
-| 监控 | 跨平台 CPU、内存、磁盘、网络接口累计收发量与相邻快照速率、前 30 个高 CPU 进程；监控页每 5 秒自动刷新，可关闭 | 进程操作、菜单栏代理和历史 |
+| 监控 | 跨平台 CPU、内存、磁盘、网络接口累计收发量与相邻快照速率、前 30 个高 CPU 进程；监控页每 5 秒自动刷新，可关闭；确认后按 PID、启动时间、名称和同用户校验终止进程 | 菜单栏代理、监控历史和进程运行时验收 |
 | 自动化与启动项 | 未接入 | 规则、调度、执行记录及各平台启动项适配 |
 | 系统集成 | 未接入统一入口 | Finder 扩展、菜单栏代理、通知、权限与系统事件处理 |
 | Android 与 Windows 专项 | 保留在原 Rust crate，未进入统一 UI | 共同导航、能力契约、目标平台适配与验收 |
@@ -124,3 +124,5 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 2026-11-08 Linux 包目录搜索补充：统一包管理页新增搜索标签，根据本机包数据库选择 APT 的 `apt-cache search --names-only`、DNF 的 `dnf -C search` 或 Pacman 的 `pacman -Ss`，以独立参数传递 1–64 字符查询，最多展示 200 条结果。DNF 使用本地缓存，不触发元数据联网刷新；若 RPM 系统没有 DNF，会报告目录工具不可用，尚未接入 Zypper。命令语义依据 [Debian apt-cache 手册](https://manpages.debian.org/bookworm/apt/apt-cache.8.en.html)、[DNF 命令手册](https://dnf.readthedocs.io/en/stable/command_ref.html) 和 [Arch Pacman 手册](https://man.archlinux.org/man/pacman.8)。29 个 Rust 测试和 macOS 构建通过；本机无 Linux 目标或设备，目录实时查询和窗口操作尚未验证。
 
 2026-11-08 Linux 包操作补充：统一包管理页的搜索结果可安装、已安装项可卸载；APT/DNF 支持单项升级，Pacman 使用整机 `-Syu` 升级，避免单包升级导致部分升级。操作先检查当前包数据库和名称，再显示依赖及文件可能变更的确认窗口；后台通过 `pkexec` 管理员授权分别调用 `apt-get`、`dnf` 或 `pacman`，直接传递结构化参数，不经 shell。命令输出每路限 2 MiB，事务等待包管理器自行结束，避免固定超时中断安装；结束后重新查询包数据库，APT 多架构后缀和 DNF 架构后缀会归并核对。参数依据 [Debian apt-get 手册](https://manpages.debian.org/testing/apt/apt-get.8.en.html)、[DNF 命令手册](https://dnf.readthedocs.io/en/stable/command_ref.html) 与 [Arch Pacman 手册](https://man.archlinux.org/man/pacman.8)。Rust 单元测试和 macOS 编译覆盖命令规划与模拟授权程序传参；本机没有 Linux 目标，真实授权、包事务、数据库核对和窗口交互待 Linux 验收。
+
+2026-11-08 进程操作迁移：监控页的前 30 个高 CPU 进程增加确认后的终止按钮，仅当前用户的进程可点击。快照保存 PID、名称及启动时间，后台执行前重新读取进程表，拒绝 PID 0/1、本程序及非当前用户进程，并检查名称和启动时间未变化。macOS/Linux 发送 TERM，Windows 使用系统终止调用，因此确认文案提示“强制停止”。成功后刷新快照；不会等待进程退出或自动升级为强制停止。实现依据 [sysinfo 0.40.1 Process API](https://docs.rs/sysinfo/0.40.1/sysinfo/struct.Process.html)。本机单元测试启动并终止了临时 `sleep` 子进程；37 个 Rust 测试通过，Windows/Linux 行为和窗口交互仍待验收。

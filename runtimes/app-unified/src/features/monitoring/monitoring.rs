@@ -1,4 +1,4 @@
-use sysinfo::{Disks, Networks, ProcessesToUpdate, System, MINIMUM_CPU_UPDATE_INTERVAL};
+use sysinfo::{Disks, Networks, Pid, ProcessesToUpdate, System, MINIMUM_CPU_UPDATE_INTERVAL};
 
 pub struct Snapshot {
     pub cpu_percent: f32,
@@ -24,9 +24,12 @@ pub struct NetworkRow {
     pub transmit_rate: Option<f64>,
 }
 
+#[derive(Clone)]
 pub struct ProcessRow {
     pub pid: String,
     pub name: String,
+    pub start_time: u64,
+    pub owned_by_current_user: bool,
     pub cpu_percent: f32,
     pub memory: u64,
 }
@@ -37,12 +40,17 @@ pub fn sample() -> Result<Snapshot, String> {
     system.refresh_cpu_usage();
     system.refresh_memory();
     system.refresh_processes(ProcessesToUpdate::All, true);
+    let current_user = system
+        .process(Pid::from_u32(std::process::id()))
+        .and_then(|process| process.user_id());
     let mut processes = system
         .processes()
         .iter()
         .map(|(pid, process)| ProcessRow {
             pid: pid.to_string(),
             name: process.name().to_string_lossy().into_owned(),
+            start_time: process.start_time(),
+            owned_by_current_user: current_user.is_some() && process.user_id() == current_user,
             cpu_percent: process.cpu_usage(),
             memory: process.memory(),
         })
@@ -104,6 +112,50 @@ pub fn sample() -> Result<Snapshot, String> {
     })
 }
 
+pub fn terminate(row: &ProcessRow) -> Result<String, String> {
+    let pid_number = row.pid.parse::<u32>().map_err(|_| "Invalid process ID.")?;
+    if pid_number <= 1 || pid_number == std::process::id() {
+        return Err("System and OSXUtility processes cannot be stopped here.".into());
+    }
+    let pid = Pid::from_u32(pid_number);
+    let system = System::new_all().map_err(|error| error.to_string())?;
+    let own = system
+        .process(Pid::from_u32(std::process::id()))
+        .ok_or("Could not check the current user.")?;
+    let target = system
+        .process(pid)
+        .ok_or("Process has already exited; refresh the list.")?;
+    if target.start_time() != row.start_time || target.name().to_string_lossy() != row.name {
+        return Err("Process identity changed; refresh the list before retrying.".into());
+    }
+    if own.user_id().is_none() || own.user_id() != target.user_id() {
+        return Err("Only processes owned by the current user can be stopped here.".into());
+    }
+    #[cfg(unix)]
+    {
+        match target.kill_with(sysinfo::Signal::Term) {
+            Some(true) => Ok(format!(
+                "Sent termination signal to {} (PID {}).",
+                row.name, row.pid
+            )),
+            Some(false) => Err("The process rejected the termination signal.".into()),
+            None => Err("Termination signal is unavailable on this platform.".into()),
+        }
+    }
+    #[cfg(windows)]
+    {
+        if target.kill() {
+            Ok(format!("Stopped {} (PID {}).", row.name, row.pid))
+        } else {
+            Err("Could not stop the process.".into())
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        Err("Process termination is unavailable on this platform.".into())
+    }
+}
+
 pub fn apply_network_rates(current: &mut Snapshot, previous: &Snapshot, elapsed_seconds: f64) {
     if !elapsed_seconds.is_finite() || !(1.0..=15.0).contains(&elapsed_seconds) {
         return;
@@ -157,5 +209,36 @@ mod tests {
         assert_eq!(too_soon.networks[0].receive_rate, None);
         apply_network_rates(&mut too_soon, &current, 60.0);
         assert_eq!(too_soon.networks[0].receive_rate, None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn terminates_only_the_matching_child_process() {
+        use super::{terminate, ProcessRow};
+        use std::process::Command;
+        use sysinfo::{Pid, System};
+        let mut child = Command::new("sleep").arg("20").spawn().unwrap();
+        let system = System::new_all().unwrap();
+        let process = system.process(Pid::from_u32(child.id())).unwrap();
+        let row = ProcessRow {
+            pid: child.id().to_string(),
+            name: process.name().to_string_lossy().into_owned(),
+            start_time: process.start_time(),
+            owned_by_current_user: true,
+            cpu_percent: 0.0,
+            memory: 0,
+        };
+        let mut wrong = row.clone();
+        wrong.start_time = wrong.start_time.saturating_sub(1);
+        assert!(terminate(&wrong).is_err());
+        assert!(terminate(&row).is_ok());
+        for _ in 0..20 {
+            if child.try_wait().unwrap().is_some() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let _ = child.kill();
+        panic!("child did not exit after SIGTERM");
     }
 }

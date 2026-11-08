@@ -211,6 +211,9 @@ struct UnifiedApp {
     monitor_auto_refresh: bool,
     monitor_last_refresh: Option<std::time::Instant>,
     pending_monitoring: Option<Receiver<Result<monitoring::Snapshot, String>>>,
+    confirm_process_termination: Option<monitoring::ProcessRow>,
+    pending_process_termination: Option<Receiver<Result<String, String>>>,
+    process_notice: Option<Result<String, String>>,
     scan_report: Option<security::ScanReport>,
     defender_status: Option<app_core::defender_status::DefenderStatus>,
     defender_loaded: bool,
@@ -383,6 +386,9 @@ impl UnifiedApp {
             monitor_auto_refresh: true,
             monitor_last_refresh: None,
             pending_monitoring: None,
+            confirm_process_termination: None,
+            pending_process_termination: None,
+            process_notice: None,
             scan_report: None,
             defender_status: None,
             defender_loaded: false,
@@ -983,6 +989,7 @@ impl UnifiedApp {
     fn poll_tasks(&mut self, context: &egui::Context) {
         self.poll_downloads(context);
         self.poll_linux_operation(context);
+        self.poll_process_termination(context);
         if let Some(receiver) = &self.pending_monitoring {
             match receiver.try_recv() {
                 Ok(Ok(mut snapshot)) => {
@@ -1823,6 +1830,7 @@ impl eframe::App for UnifiedApp {
         self.show_hosts_confirmation(context);
         self.show_archive_confirmation(context);
         self.show_download_confirmation(context);
+        self.show_process_confirmation(context);
         self.show_compression_confirmation(context);
     }
 }
