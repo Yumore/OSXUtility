@@ -45,7 +45,7 @@ use app_core::hosts_update::HostsUpdatePreview;
 use app_material::{palette, ThemeMode};
 use applications::InstalledApp;
 use eframe::egui::{self, Color32, RichText};
-use homebrew::{BrewPackage, Operation as BrewOperation};
+use homebrew::{BatchUpgrade, BrewPackage, Operation as BrewOperation};
 use macports::{Inventory, Port, PortOperation, SearchResult};
 use platform::Platform;
 use std::sync::mpsc::{self, Receiver};
@@ -111,6 +111,11 @@ struct UnifiedApp {
     confirm_brew_operation: Option<BrewOperation>,
     running_brew_operation: Option<BrewOperation>,
     pending_brew_operation: Option<Receiver<Result<String, String>>>,
+    confirm_brew_batch: Option<BatchUpgrade>,
+    running_brew_batch: Option<BatchUpgrade>,
+    pending_brew_batch: Option<Receiver<Result<String, String>>>,
+    confirm_brew_update: bool,
+    pending_brew_update: Option<Receiver<Result<String, String>>>,
     brew_notice: Option<Result<String, String>>,
     linux_inventory: Option<linux_packages::Inventory>,
     linux_filter: String,
@@ -225,6 +230,11 @@ impl UnifiedApp {
             confirm_brew_operation: None,
             running_brew_operation: None,
             pending_brew_operation: None,
+            confirm_brew_batch: None,
+            running_brew_batch: None,
+            pending_brew_batch: None,
+            confirm_brew_update: false,
+            pending_brew_update: None,
             brew_notice: None,
             linux_inventory: None,
             linux_filter: String::new(),
@@ -410,7 +420,11 @@ impl UnifiedApp {
     }
 
     fn refresh_brew(&mut self) {
-        if self.pending_brew.is_some() || self.pending_brew_operation.is_some() {
+        if self.pending_brew.is_some()
+            || self.pending_brew_operation.is_some()
+            || self.pending_brew_batch.is_some()
+            || self.pending_brew_update.is_some()
+        {
             return;
         }
         self.brew_loaded = true;
@@ -476,7 +490,11 @@ impl UnifiedApp {
     }
 
     fn search_brew(&mut self) {
-        if self.pending_brew_search.is_some() || self.pending_brew_operation.is_some() {
+        if self.pending_brew_search.is_some()
+            || self.pending_brew_operation.is_some()
+            || self.pending_brew_batch.is_some()
+            || self.pending_brew_update.is_some()
+        {
             return;
         }
         let query = self.brew_query.clone();
@@ -494,6 +512,8 @@ impl UnifiedApp {
         if self.pending_brew.is_some()
             || self.pending_brew_operation.is_some()
             || self.pending_brew_search.is_some()
+            || self.pending_brew_batch.is_some()
+            || self.pending_brew_update.is_some()
         {
             return;
         }
@@ -504,6 +524,42 @@ impl UnifiedApp {
         });
         self.running_brew_operation = Some(operation);
         self.pending_brew_operation = Some(receiver);
+        self.brew_notice = None;
+    }
+
+    fn start_brew_batch(&mut self, plan: BatchUpgrade) {
+        if self.pending_brew.is_some()
+            || self.pending_brew_operation.is_some()
+            || self.pending_brew_search.is_some()
+            || self.pending_brew_batch.is_some()
+            || self.pending_brew_update.is_some()
+        {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        let task = plan.clone();
+        std::thread::spawn(move || {
+            let _ = sender.send(homebrew::run_batch_upgrade(&task));
+        });
+        self.running_brew_batch = Some(plan);
+        self.pending_brew_batch = Some(receiver);
+        self.brew_notice = None;
+    }
+
+    fn start_brew_update(&mut self) {
+        if self.pending_brew.is_some()
+            || self.pending_brew_operation.is_some()
+            || self.pending_brew_search.is_some()
+            || self.pending_brew_batch.is_some()
+            || self.pending_brew_update.is_some()
+        {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(homebrew::update_catalog());
+        });
+        self.pending_brew_update = Some(receiver);
         self.brew_notice = None;
     }
 
@@ -902,6 +958,46 @@ impl UnifiedApp {
                 }
             }
         }
+        if let Some(receiver) = &self.pending_brew_batch {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    self.brew_notice = Some(result);
+                    self.pending_brew_batch = None;
+                    self.running_brew_batch = None;
+                    self.refresh_brew();
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.brew_notice = Some(Err(
+                        "Homebrew batch upgrade stopped unexpectedly.".to_owned()
+                    ));
+                    self.pending_brew_batch = None;
+                    self.running_brew_batch = None;
+                    self.refresh_brew();
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_brew_update {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    self.brew_notice = Some(result);
+                    self.pending_brew_update = None;
+                    self.refresh_brew();
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.brew_notice = Some(Err(
+                        "Homebrew metadata update stopped unexpectedly.".to_owned()
+                    ));
+                    self.pending_brew_update = None;
+                    self.refresh_brew();
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
         if let Some(receiver) = &self.pending_catalog {
             match receiver.try_recv() {
                 Ok(Ok(results)) => {
@@ -1193,6 +1289,8 @@ impl eframe::App for UnifiedApp {
             });
         self.show_port_confirmation(context);
         self.show_brew_confirmation(context);
+        self.show_brew_batch_confirmation(context);
+        self.show_brew_update_confirmation(context);
         self.show_windows_scan_confirmation(context);
         self.show_windows_update_confirmation(context);
         self.show_hosts_confirmation(context);

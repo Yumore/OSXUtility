@@ -16,7 +16,7 @@
 
 Hosts 页沿用原 macOS 程序的固定 [fetch-github-hosts 来源](https://github.com/Licoy/fetch-github-hosts) `https://hosts.gitcdn.top/hosts.txt`，使用已导入的 Rust `app-core::hosts_update` 解析、冲突检测及托管区块规划。macOS/Linux 下载经 HTTPS、大小/超时和区块标记校验；确认后校验预览与当前文件哈希，保存私有备份，使用管理员授权原子替换文件。macOS 使用系统授权对话框并刷新 DNS；Linux 检测 `pkexec`，使用其授权并尝试 `resolvectl` 或 `systemd-resolve` 刷新 DNS，未安装授权工具时禁用写入。Windows 复用已导入的 `WindowsHostsUpdater`，写入仍要求以管理员身份运行。调用 `curl` 是 macOS/Linux 运行时工具依赖，概览和 Hosts 页会检测它是否可用。
 
-统一入口的界面已经使用 Rust `app-material` 主题 crate：包含 Material 风格配色、圆角卡片、导航、控件间距，以及明暗模式切换。Windows 原 egui 入口仍使用其现有 Material 风格代码和 eframe 0.27；其页面 API 尚未升级到统一入口的 eframe 0.33，故暂未共用新主题适配层。`runtimes/materialSkin/MaterialSkin.dll` 是原 Windows 工程的 .NET 运行库，不能作为 Rust 主题依赖。macOS 的 MacPorts 页面已接入 Rust `port installed`、`port outdated` 和按名称的 `port search`，在后台读取、合并活动版本与更新状态，提供列表过滤、目录搜索和刷新。安装、卸载和单项升级也已接入：用户先在窗口确认，再由 macOS 系统管理员授权对话框授权；后台执行结束后刷新清单。Homebrew 页从现有系统 `brew` 读取 Formula/Cask 已安装版本，提供筛选、后台刷新、目录名称搜索和单项安装/升级/卸载确认；没有安装 Homebrew 时显示不可用状态。尚未迁入 MacPorts 批量队列、卸载后缓存清理、全量升级和源管理，以及 Homebrew 全量更新、批量操作和附属安装模式。
+统一入口的界面已经使用 Rust `app-material` 主题 crate：包含 Material 风格配色、圆角卡片、导航、控件间距，以及明暗模式切换。Windows 原 egui 入口仍使用其现有 Material 风格代码和 eframe 0.27；其页面 API 尚未升级到统一入口的 eframe 0.33，故暂未共用新主题适配层。`runtimes/materialSkin/MaterialSkin.dll` 是原 Windows 工程的 .NET 运行库，不能作为 Rust 主题依赖。macOS 的 MacPorts 页面已接入 Rust `port installed`、`port outdated` 和按名称的 `port search`，在后台读取、合并活动版本与更新状态，提供列表过滤、目录搜索和刷新。安装、卸载和单项升级也已接入：用户先在窗口确认，再由 macOS 系统管理员授权对话框授权；后台执行结束后刷新清单。Homebrew 页从现有系统 `brew` 读取 Formula/Cask 已安装版本与过期清单，提供筛选、后台刷新、目录名称搜索、单项安装/升级/卸载确认、过期包批量升级及确认后的元数据更新；没有安装 Homebrew 时显示不可用状态。尚未迁入 MacPorts 批量队列、卸载后缓存清理、全量升级和源管理，以及 Homebrew 附属安装模式。
 
 在 macOS 构建当前入口：
 
@@ -33,7 +33,7 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 
 | 功能 | Rust 统一入口现状 | 仍需迁移 |
 | --- | --- | --- |
-| 应用与包管理 | 跨平台已安装应用列表；macOS MacPorts 已安装端口、更新列表、名称搜索及单项安装/卸载/升级；Homebrew Formula/Cask 清单、名称搜索和单项安装/升级/卸载；Linux dpkg/RPM/Pacman 已安装包只读清单；Windows WinGet 更新扫描和确认后的单项更新 | MacPorts 批量队列与源管理、Homebrew 全量更新与批量操作、App Store、历史与恢复；Windows/Linux 其余包管理操作 |
+| 应用与包管理 | 跨平台已安装应用列表；macOS MacPorts 已安装端口、更新列表、名称搜索及单项安装/卸载/升级；Homebrew Formula/Cask 清单、过期清单、名称搜索、单项操作、过期包批量升级和确认后的元数据更新；Linux dpkg/RPM/Pacman 已安装包只读清单；Windows WinGet 更新扫描和确认后的单项更新 | MacPorts 批量队列与源管理、Homebrew 附属模式、App Store、历史与恢复；Windows/Linux 其余包管理操作 |
 | 安全 | 跨平台 ClamAV 文件/目录扫描、摘要及命中项；macOS 复用现有签名库；FreshClam 官方签名更新入口；Windows Defender 状态只读卡片 | 社区签名、隔离、计划扫描、BeagleX 及 Windows 安全操作整合 |
 | 清理 | 跨平台指定目录大文件、重复文件和空目录只读扫描，后台加载、大小阈值与结果上限 | OSXClear、残留、缓存、移入废纸篓与各平台规则 |
 | 压缩 | ZIP/JAR/TAR/TAR.GZ/TGZ 内容预览与安全解压，新目录输出；文件或目录 ZIP/TAR.GZ 压缩 | 其他格式、进度、取消和默认处理程序 |
@@ -96,3 +96,7 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 2026-11-08 TAR/TAR.GZ 解压补充：统一归档页可预览并解压 `.tar`、`.tar.gz`、`.tgz`，使用 [tar 0.4.46](https://github.com/composefs/tar-rs) 与 [flate2 1.1.10](https://github.com/rust-lang/flate2-rs)，按 MIT 许可证使用，许可证文本归档于 `LICENSES/third-party/`，未修改上游源码。预览限制 100,000 条和 100 GiB 声明展开大小，拒绝链接、特殊文件、重复名称与路径穿越；确认后解压到归档旁的新目录，运行时再次限制累计写入量。单元测试覆盖 TAR/TAR.GZ 往返、链接和路径穿越拒绝；本机 macOS Rust 测试通过。界面实测、Windows/Linux 构建与运行、其他格式、TAR 创建、进度和取消仍待完成。
 
 2026-11-08 TAR.GZ 创建补充：归档页可在 ZIP 与 TAR.GZ 之间选择输出格式；预览时使用相同的目录遍历、符号链接拒绝、条目和大小限制，确认后在输入旁创建不覆盖已有文件的 TAR.GZ，保留空目录，错误时清理不完整产物。单元测试已覆盖目录与空目录压缩后解压往返；本机 macOS Rust 测试通过。格式选择和后台压缩的实际窗口操作、Windows/Linux 构建与运行、其他格式、进度和取消仍待验证或迁移。
+
+2026-11-08 Homebrew 过期与批量升级补充：后台清单读取加入 `brew outdated --formula --quiet` 和 `--cask --quiet`，已安装项使用 `list --versions --full-name` 保留 tap 名称，在列表标记过期项。点击“Upgrade all outdated”后先展示全部待升级 Formula/Cask 名称及依赖变更提示，确认时复查清单未变化，再分两组调用 `brew upgrade --formula <names...>` 与 `--cask <names...>`；完成或失败后刷新清单，失败提示可能已有部分包变化。最多一次升级 500 包，参数独立传入。命令依据 [Homebrew 官方手册](https://docs.brew.sh/Manpage)；模拟 `brew` 集成测试覆盖扫描与两组批量命令。本机未安装 Homebrew，实际升级和窗口操作尚未验收。
+
+2026-11-08 Homebrew 元数据更新补充：统一页面新增显式确认的 `brew update` 入口，在后台更新 Homebrew、Formula、Cask 与 tap 元数据；操作期间禁用同页的清单刷新、搜索、安装、升级和卸载，完成或失败后重新读取清单。该操作不会主动升级已安装软件，但可修改 Homebrew 自身与本地元数据。命令行为依据 [Homebrew 官方手册](https://docs.brew.sh/Manpage)；模拟 `brew` 命令测试覆盖调用。本机未安装 Homebrew，真实联网更新和窗口操作尚未验收。

@@ -1,7 +1,8 @@
 use crate::platform;
+use std::collections::BTreeSet;
 use std::process::Command;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum PackageKind {
     Formula,
     Cask,
@@ -28,6 +29,44 @@ pub struct BrewPackage {
     pub name: String,
     pub version: String,
     pub kind: PackageKind,
+    pub outdated: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BatchUpgrade {
+    pub formulae: Vec<String>,
+    pub casks: Vec<String>,
+}
+
+impl BatchUpgrade {
+    pub fn from_packages(packages: &[BrewPackage]) -> Result<Self, String> {
+        let mut formulae = BTreeSet::new();
+        let mut casks = BTreeSet::new();
+        for package in packages.iter().filter(|package| package.outdated) {
+            if !valid_name(&package.name) {
+                return Err("Outdated package has an invalid name.".to_owned());
+            }
+            match package.kind {
+                PackageKind::Formula => {
+                    formulae.insert(package.name.clone());
+                }
+                PackageKind::Cask => {
+                    casks.insert(package.name.clone());
+                }
+            }
+        }
+        if formulae.len() + casks.len() > 500 {
+            return Err("Batch upgrade is limited to 500 packages.".to_owned());
+        }
+        Ok(Self {
+            formulae: formulae.into_iter().collect(),
+            casks: casks.into_iter().collect(),
+        })
+    }
+
+    pub fn len(&self) -> usize {
+        self.formulae.len() + self.casks.len()
+    }
 }
 
 #[derive(Clone)]
@@ -94,9 +133,11 @@ fn search_with(executable: &std::path::Path, query: &str) -> Result<Vec<SearchRe
         || query.starts_with('-')
         || !query
             .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b"._+-@ ".contains(&byte))
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._+-@ /".contains(&byte))
     {
-        return Err("Enter a package name to search (letters, numbers, spaces, ._+-@).".to_owned());
+        return Err(
+            "Enter a package name to search (letters, numbers, spaces, ._+-@/).".to_owned(),
+        );
     }
     let mut results = Vec::new();
     for kind in [PackageKind::Formula, PackageKind::Cask] {
@@ -153,7 +194,7 @@ fn scan_with(executable: &std::path::Path) -> Result<Vec<BrewPackage>, String> {
     let mut packages = Vec::new();
     for kind in [PackageKind::Cask, PackageKind::Formula] {
         let output = brew_command(&executable)
-            .args(["list", kind.argument(), "--versions"])
+            .args(["list", kind.argument(), "--versions", "--full-name"])
             .output()
             .map_err(|error| format!("Could not list Homebrew {}s: {error}", kind.label()))?;
         if !output.status.success() {
@@ -167,6 +208,36 @@ fn scan_with(executable: &std::path::Path) -> Result<Vec<BrewPackage>, String> {
             return Err("Homebrew inventory returned too much data.".to_owned());
         }
         packages.extend(parse_list(&String::from_utf8_lossy(&output.stdout), kind));
+    }
+    let mut outdated = BTreeSet::new();
+    for kind in [PackageKind::Cask, PackageKind::Formula] {
+        let output = brew_command(executable)
+            .args(["outdated", kind.argument(), "--quiet"])
+            .output()
+            .map_err(|error| {
+                format!(
+                    "Could not check outdated Homebrew {}s: {error}",
+                    kind.label()
+                )
+            })?;
+        if !output.status.success() {
+            return Err(format!(
+                "Homebrew outdated check failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        if output.stdout.len() > 4_000_000 {
+            return Err("Homebrew outdated check returned too much data.".to_owned());
+        }
+        for name in output.stdout.split(|byte| *byte == b'\n') {
+            let name = String::from_utf8_lossy(name).trim().to_owned();
+            if valid_name(&name) {
+                outdated.insert((kind, name));
+            }
+        }
+    }
+    for package in &mut packages {
+        package.outdated = outdated.contains(&(package.kind, package.name.clone()));
     }
     packages.sort_by(|left, right| {
         left.name
@@ -183,6 +254,78 @@ pub fn run_operation(operation: &Operation) -> Result<String, String> {
     let executable = platform::homebrew_executable()
         .ok_or_else(|| "Homebrew is unavailable on this system.".to_owned())?;
     run_operation_with(&executable, operation)
+}
+
+pub fn run_batch_upgrade(plan: &BatchUpgrade) -> Result<String, String> {
+    let executable = platform::homebrew_executable()
+        .ok_or_else(|| "Homebrew is unavailable on this system.".to_owned())?;
+    run_batch_upgrade_with(&executable, plan)
+}
+
+pub fn update_catalog() -> Result<String, String> {
+    let executable = platform::homebrew_executable()
+        .ok_or_else(|| "Homebrew is unavailable on this system.".to_owned())?;
+    update_catalog_with(&executable)
+}
+
+fn update_catalog_with(executable: &std::path::Path) -> Result<String, String> {
+    let output = brew_command(executable)
+        .arg("update")
+        .output()
+        .map_err(|error| format!("Could not update Homebrew metadata: {error}"))?;
+    if output.status.success() {
+        Ok("Homebrew metadata updated. Refreshing package inventory.".to_owned())
+    } else {
+        Err(format!(
+            "Homebrew metadata update failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))
+    }
+}
+
+fn run_batch_upgrade_with(
+    executable: &std::path::Path,
+    plan: &BatchUpgrade,
+) -> Result<String, String> {
+    if plan.len() == 0
+        || plan.len() > 500
+        || plan
+            .formulae
+            .iter()
+            .chain(&plan.casks)
+            .any(|name| !valid_name(name))
+    {
+        return Err("Invalid Homebrew batch upgrade plan.".to_owned());
+    }
+    let current = BatchUpgrade::from_packages(&scan_with(executable)?)?;
+    if &current != plan {
+        return Err(
+            "Homebrew updates changed since preview; refresh the inventory before upgrading."
+                .to_owned(),
+        );
+    }
+    for (kind, names) in [
+        (PackageKind::Formula, &plan.formulae),
+        (PackageKind::Cask, &plan.casks),
+    ] {
+        if names.is_empty() {
+            continue;
+        }
+        let output = brew_command(executable)
+            .arg("upgrade")
+            .arg(kind.argument())
+            .args(names)
+            .output()
+            .map_err(|error| format!("Could not upgrade Homebrew {}s: {error}", kind.label()))?;
+        if !output.status.success() {
+            return Err(format!(
+                "Homebrew {} upgrade failed; some packages may already have changed: {}",
+                kind.label(),
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+    }
+    Ok(format!("Upgraded {} Homebrew packages.", plan.len()))
 }
 
 fn run_operation_with(
@@ -241,18 +384,27 @@ fn parse_list(output: &str, kind: PackageKind) -> Vec<BrewPackage> {
                 name: name.to_owned(),
                 version: fields.collect::<Vec<_>>().join(" "),
                 kind,
+                outdated: false,
             })
         })
         .collect()
 }
 
 fn valid_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 128
-        && !name.starts_with('-')
-        && name
-            .bytes()
-            .all(|character| character.is_ascii_alphanumeric() || b"._+-@".contains(&character))
+    if name.is_empty() || name.len() > 128 || name.starts_with('-') {
+        return false;
+    }
+    let parts = name.split('/').collect::<Vec<_>>();
+    (parts.len() == 1 || parts.len() == 3)
+        && parts.iter().all(|part| {
+            !part.is_empty()
+                && *part != "."
+                && *part != ".."
+                && !part.starts_with('-')
+                && part.bytes().all(|character| {
+                    character.is_ascii_alphanumeric() || b"._+-@".contains(&character)
+                })
+        })
 }
 
 #[cfg(test)]
@@ -268,6 +420,8 @@ mod tests {
         assert!(!valid_name("--zap"));
         assert!(!valid_name("foo;rm"));
         assert!(!valid_name("../foo"));
+        assert!(valid_name("vendor/tap/formula@2"));
+        assert!(!valid_name("vendor/../formula"));
         assert_eq!(
             parse_search("==> Formulae\nfoo bar@2\n", PackageKind::Formula).len(),
             2
@@ -277,7 +431,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn invokes_structured_brew_commands() {
-        use super::{run_operation_with, scan_with, search_with, BrewAction, Operation};
+        use super::{
+            run_batch_upgrade_with, run_operation_with, scan_with, search_with,
+            update_catalog_with, BatchUpgrade, BrewAction, Operation,
+        };
         use std::fs;
         use std::os::unix::fs::PermissionsExt;
         let root = std::env::temp_dir().join(format!(
@@ -292,12 +449,16 @@ mod tests {
         let script = root.join("brew");
         let log = root.join("calls");
         fs::write(&script, format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\ncase \"$*\" in\n  'list --cask --versions') echo 'sample-cask 1.0' ;;\n  'list --formula --versions') echo 'sample@2 2.0' ;;\n  'search --formula sample') echo 'sample@2' ;;\n  'search --cask sample') echo 'sample-cask' ;;\n  'search --formula formulaonly') echo 'sample@2' ;;\n  'search --cask formulaonly') echo 'Error: No casks found' >&2; exit 1 ;;\n  'install --formula sample@2' | 'upgrade --formula sample@2' | 'uninstall --cask sample-cask') ;;\n  *) exit 9 ;;\nesac\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\ncase \"$*\" in\n  'list --cask --versions --full-name') echo 'sample-cask 1.0' ;;\n  'list --formula --versions --full-name') echo 'sample@2 2.0' ;;\n  'outdated --cask --quiet') echo 'sample-cask' ;;\n  'outdated --formula --quiet') echo 'sample@2' ;;\n  'search --formula sample') echo 'sample@2' ;;\n  'search --cask sample') echo 'sample-cask' ;;\n  'search --formula formulaonly') echo 'sample@2' ;;\n  'search --cask formulaonly') echo 'Error: No casks found' >&2; exit 1 ;;\n  'install --formula sample@2' | 'upgrade --formula sample@2' | 'uninstall --cask sample-cask' | 'upgrade --cask sample-cask' | 'update') ;;\n  *) exit 9 ;;\nesac\n",
             log.display()
         )).unwrap();
         fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
         let packages = scan_with(&script).unwrap();
         assert_eq!(packages.len(), 2);
+        assert!(packages.iter().all(|package| package.outdated));
+        let batch = BatchUpgrade::from_packages(&packages).unwrap();
+        assert_eq!(batch.len(), 2);
+        run_batch_upgrade_with(&script, &batch).unwrap();
         let cask = packages
             .iter()
             .find(|package| package.kind == PackageKind::Cask)
@@ -321,10 +482,19 @@ mod tests {
             &Operation::new(BrewAction::Uninstall, cask.kind, &cask.name).unwrap(),
         )
         .unwrap();
+        update_catalog_with(&script).unwrap();
         assert_eq!(
             fs::read_to_string(log).unwrap(),
-            "list --cask --versions\nlist --formula --versions\nsearch --formula sample\nsearch --cask sample\nsearch --formula formulaonly\nsearch --cask formulaonly\ninstall --formula sample@2\nupgrade --formula sample@2\nuninstall --cask sample-cask\n"
+            "list --cask --versions --full-name\nlist --formula --versions --full-name\noutdated --cask --quiet\noutdated --formula --quiet\nlist --cask --versions --full-name\nlist --formula --versions --full-name\noutdated --cask --quiet\noutdated --formula --quiet\nupgrade --formula sample@2\nupgrade --cask sample-cask\nsearch --formula sample\nsearch --cask sample\nsearch --formula formulaonly\nsearch --cask formulaonly\ninstall --formula sample@2\nupgrade --formula sample@2\nuninstall --cask sample-cask\nupdate\n"
         );
+        let stale = BatchUpgrade {
+            formulae: vec!["other".to_owned()],
+            casks: Vec::new(),
+        };
+        assert!(run_batch_upgrade_with(&script, &stale).is_err());
+        assert!(!fs::read_to_string(root.join("calls"))
+            .unwrap()
+            .contains("upgrade --formula other"));
         fs::remove_dir_all(root).unwrap();
     }
 }

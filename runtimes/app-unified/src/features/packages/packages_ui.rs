@@ -3,7 +3,7 @@ use crate::{
 };
 use app_core::kudu_software_updater::SoftwareUpdateRequestItem;
 use eframe::egui;
-use homebrew::{BrewAction, Operation as BrewOperation};
+use homebrew::{BatchUpgrade, BrewAction, Operation as BrewOperation};
 use macports::{PortAction, PortOperation};
 
 impl UnifiedApp {
@@ -321,6 +321,22 @@ impl UnifiedApp {
         if !self.brew_loaded {
             self.refresh_brew();
         }
+        if ui
+            .add_enabled(
+                self.pending_brew.is_none()
+                    && self.pending_brew_operation.is_none()
+                    && self.pending_brew_batch.is_none()
+                    && self.pending_brew_search.is_none()
+                    && self.pending_brew_update.is_none(),
+                egui::Button::new("Update Homebrew metadata"),
+            )
+            .clicked()
+        {
+            self.confirm_brew_update = true;
+        }
+        if self.pending_brew_update.is_some() {
+            loading(ui, "Updating Homebrew and formula/cask metadata...");
+        }
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.brew_tab, PackageTab::Installed, "Installed");
             ui.selectable_value(&mut self.brew_tab, PackageTab::Search, "Search catalog");
@@ -335,6 +351,9 @@ impl UnifiedApp {
                     operation.name
                 ),
             );
+        }
+        if let Some(plan) = &self.running_brew_batch {
+            loading(ui, &format!("Upgrading {} Homebrew packages…", plan.len()));
         }
         if let Some(result) = &self.brew_notice {
             match result {
@@ -360,7 +379,10 @@ impl UnifiedApp {
             );
             if ui
                 .add_enabled(
-                    self.pending_brew.is_none() && self.pending_brew_operation.is_none(),
+                    self.pending_brew.is_none()
+                        && self.pending_brew_operation.is_none()
+                        && self.pending_brew_batch.is_none()
+                        && self.pending_brew_update.is_none(),
                     egui::Button::new("Refresh"),
                 )
                 .clicked()
@@ -378,7 +400,35 @@ impl UnifiedApp {
         if self.pending_brew.is_some() {
             loading(ui, "Refreshing Homebrew packages...");
         }
-        ui.label(format!("{} installed", self.brew_packages.len()));
+        let outdated_count = self
+            .brew_packages
+            .iter()
+            .filter(|package| package.outdated)
+            .count();
+        ui.horizontal(|ui| {
+            ui.label(format!(
+                "{} installed · {} outdated",
+                self.brew_packages.len(),
+                outdated_count
+            ));
+            if ui
+                .add_enabled(
+                    outdated_count > 0
+                        && self.pending_brew.is_none()
+                        && self.pending_brew_operation.is_none()
+                        && self.pending_brew_search.is_none()
+                        && self.pending_brew_batch.is_none()
+                        && self.pending_brew_update.is_none(),
+                    egui::Button::new("Upgrade all outdated"),
+                )
+                .clicked()
+            {
+                match BatchUpgrade::from_packages(&self.brew_packages) {
+                    Ok(plan) => self.confirm_brew_batch = Some(plan),
+                    Err(error) => self.brew_notice = Some(Err(error)),
+                }
+            }
+        });
         let query = self.brew_filter.trim().to_lowercase();
         let mut requested_operation = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
@@ -398,13 +448,19 @@ impl UnifiedApp {
                             &package.version
                         }
                     ));
+                    if package.outdated {
+                        ui.colored_label(app_material::warning(), "Update available");
+                    }
                     ui.horizontal(|ui| {
                         for action in [BrewAction::Upgrade, BrewAction::Uninstall] {
                             if ui
                                 .add_enabled(
                                     self.pending_brew.is_none()
                                         && self.pending_brew_operation.is_none()
-                                        && self.pending_brew_search.is_none(),
+                                        && self.pending_brew_search.is_none()
+                                        && self.pending_brew_batch.is_none()
+                                        && self.pending_brew_update.is_none()
+                                        && (action != BrewAction::Upgrade || package.outdated),
                                     egui::Button::new(action.label()),
                                 )
                                 .clicked()
@@ -431,7 +487,10 @@ impl UnifiedApp {
             );
             let submit = ui
                 .add_enabled(
-                    self.pending_brew_search.is_none() && self.pending_brew_operation.is_none(),
+                    self.pending_brew_search.is_none()
+                        && self.pending_brew_operation.is_none()
+                        && self.pending_brew_batch.is_none()
+                        && self.pending_brew_update.is_none(),
                     egui::Button::new("Search"),
                 )
                 .clicked()
@@ -474,6 +533,8 @@ impl UnifiedApp {
                             self.pending_brew.is_none()
                                 && self.pending_brew_operation.is_none()
                                 && self.pending_brew_search.is_none()
+                                && self.pending_brew_batch.is_none()
+                                && self.pending_brew_update.is_none()
                                 && !installed,
                             egui::Button::new("Install"),
                         )
@@ -516,7 +577,9 @@ impl UnifiedApp {
                         .add_enabled(
                             self.pending_brew.is_none()
                                 && self.pending_brew_operation.is_none()
-                                && self.pending_brew_search.is_none(),
+                                && self.pending_brew_search.is_none()
+                                && self.pending_brew_batch.is_none()
+                                && self.pending_brew_update.is_none(),
                             egui::Button::new(operation.action.label()),
                         )
                         .clicked()
@@ -528,6 +591,90 @@ impl UnifiedApp {
             });
         if !open {
             self.confirm_brew_operation = None;
+        }
+    }
+
+    pub(super) fn show_brew_batch_confirmation(&mut self, context: &egui::Context) {
+        let Some(plan) = self.confirm_brew_batch.clone() else {
+            return;
+        };
+        let mut open = true;
+        egui::Window::new("Confirm Homebrew batch upgrade")
+            .collapsible(false)
+            .resizable(true)
+            .open(&mut open)
+            .show(context, |ui| {
+                ui.label(format!("Upgrade {} outdated packages?", plan.len()));
+                ui.label("Homebrew may also change dependencies and managed application files.");
+                egui::ScrollArea::vertical()
+                    .max_height(240.0)
+                    .show(ui, |ui| {
+                        for name in &plan.formulae {
+                            ui.label(format!("Formula · {name}"));
+                        }
+                        for name in &plan.casks {
+                            ui.label(format!("Cask · {name}"));
+                        }
+                    });
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() {
+                        self.confirm_brew_batch = None;
+                    }
+                    if ui
+                        .add_enabled(
+                            self.pending_brew.is_none()
+                                && self.pending_brew_operation.is_none()
+                                && self.pending_brew_search.is_none()
+                                && self.pending_brew_batch.is_none()
+                                && self.pending_brew_update.is_none(),
+                            egui::Button::new("Upgrade listed packages"),
+                        )
+                        .clicked()
+                    {
+                        self.start_brew_batch(plan.clone());
+                        self.confirm_brew_batch = None;
+                    }
+                });
+            });
+        if !open {
+            self.confirm_brew_batch = None;
+        }
+    }
+
+    pub(super) fn show_brew_update_confirmation(&mut self, context: &egui::Context) {
+        if !self.confirm_brew_update {
+            return;
+        }
+        let mut open = true;
+        egui::Window::new("Confirm Homebrew metadata update")
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut open)
+            .show(context, |ui| {
+                ui.label("Fetch the latest Homebrew, formula, cask, and tap metadata?");
+                ui.label("This may use the network and update Homebrew's local repositories. Installed packages are not upgraded by this action.");
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() {
+                        self.confirm_brew_update = false;
+                    }
+                    if ui
+                        .add_enabled(
+                            self.pending_brew.is_none()
+                                && self.pending_brew_operation.is_none()
+                                && self.pending_brew_batch.is_none()
+                                && self.pending_brew_search.is_none()
+                                && self.pending_brew_update.is_none(),
+                            egui::Button::new("Update metadata"),
+                        )
+                        .clicked()
+                    {
+                        self.start_brew_update();
+                        self.confirm_brew_update = false;
+                    }
+                });
+            });
+        if !open {
+            self.confirm_brew_update = false;
         }
     }
 
