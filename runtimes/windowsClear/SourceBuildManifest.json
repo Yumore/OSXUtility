@@ -1,0 +1,30 @@
+﻿{
+  "SourceType": "SourceBuild",
+  "Module": "windowsClear",
+  "Version": "0.1.3",
+  "Repository": "https://github.com/tanaer/WindowsClear",
+  "Tag": "v0.1.3",
+  "Commit": "e8ccc7d6d8f08adbee6731729877d71e81a7af29",
+  "SourceArchiveSha256": "D14355EAB8A22838AB7BF66C939D3665FA40EC6C47FA6AD9FB0C7B2AE148967B",
+  "SourceTreeSha256": "BDA4C3A237EDCAABDBEDDA2860F66C3E5317AB79CD890A59D463B8A6764192EC",
+  "Executable": "WindowsClear.exe",
+  "ExecutableSha256": "376AF3CF61BC38C8FD8A83398CD3DB5B62EFFFE98FD9FB13FE15BD199D3B729C",
+  "PayloadFiles": [
+    {
+      "Path": "LICENSE",
+      "Sha256": "E7F930B1947E0F25785775E55B8ED9BFBF38AF3B78E1CCA81C4363FC8115BD34"
+    },
+    {
+      "Path": "WindowsClear.exe",
+      "Sha256": "376AF3CF61BC38C8FD8A83398CD3DB5B62EFFFE98FD9FB13FE15BD199D3B729C"
+    }
+  ],
+  "Toolchain": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+  "Patches": [
+    {
+      "Path": "ApplyTheme.ps1",
+      "Sha256": "90DA17E9461F923D15C51507FCE33384E1AA73BD1F8BA1063D1B36D351531448"
+    }
+  ],
+  "BuiltAtUtc": "2026-10-16T02:08:47.2182932Z"
+}

@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "target_root": "D:\\Yugongyipan",
+  "scan_sources": [
+    {
+      "enabled": true,
+      "label": "LocalAppData",
+      "path": "C:\\Users\\MaJun.Wisky900\\AppData\\Local",
+      "target_subdir": "Local"
+    },
+    {
+      "enabled": true,
+      "label": "RoamingAppData",
+      "path": "C:\\Users\\MaJun.Wisky900\\AppData\\Roaming",
+      "target_subdir": "Roaming"
+    },
+    {
+      "enabled": true,
+      "label": "Program Files",
+      "path": "C:\\Program Files",
+      "target_subdir": "Program Files"
+    },
+    {
+      "enabled": true,
+      "label": "Program Files (x86)",
+      "path": "C:\\Program Files (x86)",
+      "target_subdir": "Program Files (x86)"
+    },
+    {
+      "enabled": true,
+      "label": "ProgramData",
+      "path": "C:\\ProgramData",
+      "target_subdir": "ProgramData"
+    }
+  ]
+}

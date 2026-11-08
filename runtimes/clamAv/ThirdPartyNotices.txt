@@ -1,0 +1,7 @@
+ClamAV official Windows x64 LTS runtime
+Version: 1.5.4
+Binary source: https://github.com/Cisco-Talos/clamav/releases/download/clamav-1.5.4/clamav-1.5.4.win.x64.zip
+Binary SHA-256: 0d9e0228b2674137ea1a2853566c98a0278ad52ab2582c3d6dbd75373848c395
+Corresponding source: downloads\ClamAv154Source.tar.gz
+Source SHA-256: 1af1117a228f1b5bc7fa91a0dabc37848a99e7d25188e9be8043332ce721dfd3
+License: GNU General Public License v2.0; retain COPYING.txt and COPYING/. with the matching source archive.

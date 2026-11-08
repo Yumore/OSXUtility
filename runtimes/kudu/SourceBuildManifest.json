@@ -1,0 +1,30 @@
+﻿{
+  "SourceType": "SourceBuild",
+  "Module": "kudu",
+  "Version": "3.8.0",
+  "Repository": "https://github.com/AdventDevInc/kudu",
+  "Tag": "v3.8.0",
+  "Commit": "f7fbe86ff8b604349ff91cb0c47ebdafb67f01a9",
+  "SourceArchiveSha256": "3E6659064A3081547BECC91EB562296C0CAD7E1F518A2185AD1718788B3F4E65",
+  "SourceTreeSha256": "9DD183C0A0433AAEE86C603704A773485702B63B3DE9B96341818F427597DC4C",
+  "Executable": "Kudu-Portable-3.8.0.exe",
+  "ExecutableSha256": "346C5A48688C9526FDBE2CD26C4021CC5C8C26AEC858F99150BDA33D6F226B25",
+  "PayloadFiles": [
+    {
+      "Path": "Kudu-Portable-3.8.0.exe",
+      "Sha256": "346C5A48688C9526FDBE2CD26C4021CC5C8C26AEC858F99150BDA33D6F226B25"
+    },
+    {
+      "Path": "LICENSE",
+      "Sha256": "25FFD176698D9F5CDEBE9D8376A35B91A41AAEF4DBAC75C18D42730A71739A01"
+    }
+  ],
+  "Toolchain": "Node v24.15.0; npm 12.2.0",
+  "Patches": [
+    {
+      "Path": "ApplyTheme.ps1",
+      "Sha256": "5C9D27F1047F2A44C7CC3F8F85D2874F16C46903E751E7DE23EB88CA06271D2E"
+    }
+  ],
+  "BuiltAtUtc": "2026-10-16T02:39:45.7844379Z"
+}

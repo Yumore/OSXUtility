@@ -1,0 +1,6 @@
+YARA-X Rust library embedded in AntiDefender
+Version: 1.22.1
+Upstream: https://github.com/VirusTotal/yara-x
+Crate: https://crates.io/crates/yara-x/1.22.1
+License file: LICENSE (BSD 3-Clause)
+YARA-X is used as an in-process pattern matching and rule compilation engine; matches are reported without automatic remediation.

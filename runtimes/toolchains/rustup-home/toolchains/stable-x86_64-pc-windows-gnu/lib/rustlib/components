@@ -1,0 +1,6 @@
+clippy-preview-x86_64-pc-windows-gnu
+cargo-x86_64-pc-windows-gnu
+rust-mingw-x86_64-pc-windows-gnu
+rust-std-x86_64-pc-windows-gnu
+rustfmt-preview-x86_64-pc-windows-gnu
+rustc-x86_64-pc-windows-gnu

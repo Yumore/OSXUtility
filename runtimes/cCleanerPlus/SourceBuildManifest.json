@@ -1,0 +1,602 @@
+﻿{
+  "SourceType": "SourceBuild",
+  "Module": "cCleanerPlus",
+  "Version": "0.8.0",
+  "Repository": "https://github.com/Kiowx/c_cleaner_plus",
+  "Tag": "v0.8.0",
+  "Commit": "5c3e22139f42de4d816cfab3df68adddde7a4544",
+  "SourceArchiveSha256": "AADECA6E2AC3F3ED36A68951F167989B89BD7D17A4E863C86CE974790A7B7033",
+  "SourceTreeSha256": "F62D77DA5CC67C49E830E23C8805C98EAE6DBCF828ECD9B56D234D76E2E25799",
+  "Executable": "portable/c_cleaner_plus/c_cleaner_plus.exe",
+  "ExecutableSha256": "C72584DD028CD85B4A43E57781395D036B670AC5CD62A1C6A31FDEFA86C22FCF",
+  "PayloadFiles": [
+    {
+      "Path": "LICENSE",
+      "Sha256": "C71D239DF91726FC519C6EB72D318EC65820627232B2F796219E87DCF35D0AB4"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/c_cleaner_plus.exe",
+      "Sha256": "C72584DD028CD85B4A43E57781395D036B670AC5CD62A1C6A31FDEFA86C22FCF"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/_bz2.pyd",
+      "Sha256": "B938073C85CF6B9FE80556D7899ED1901E5E60B7ADEA2832442376239FB36B36"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/_ctypes.pyd",
+      "Sha256": "408CC4E7A22FFA418CA52F5E13FE9268A3C50A2BC9DE02B0530B555EF591BC5A"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/_decimal.pyd",
+      "Sha256": "BC3A61685825AE37A4CD2B2B87FA27AF12E01575C4F920788EA806E6781A2C79"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/_hashlib.pyd",
+      "Sha256": "5933EF5EDA7C0BCA0B3874A6E2C5F13B91B8F2CFC29BC46160DF3212A1DBEE79"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/_lzma.pyd",
+      "Sha256": "D2ABF8DB7FB0CF6285663B177991691A41B37E215C3D71FD087A98D8EC1BEE63"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/_queue.pyd",
+      "Sha256": "2FD8668F52B34D0E71AE48784BD2E7D35E5D99DF6F641EDB0FC279235A187C8E"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/_socket.pyd",
+      "Sha256": "02265DD0D0287F3FFD287EA5D8E3C918A5A056E8EF2C4529857F5E84EC9E2519"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/_ssl.pyd",
+      "Sha256": "4CFB154C7CC525D57020C0E64F2DD876A78B46CD38419446392478DE6B7B13B8"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/_uuid.pyd",
+      "Sha256": "FBFD7FE8583B346BA20B174B2510C0830237F5092BDF9FC26DA9D6B25B018385"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/_wmi.pyd",
+      "Sha256": "B6FD41F079DA0C0054829855360E88B8B762F5C42BB474C2FA02EAE367839AD2"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/_zstd.pyd",
+      "Sha256": "33C6ECA99470C3EB9D776B617C550AD41B002A668336F062A9AB7BE677A7409A"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-console-l1-1-0.dll",
+      "Sha256": "015BD08815C7B934A8952C3A7578E9CE59F21136E8A880D42BBD414BEC2C6058"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-datetime-l1-1-0.dll",
+      "Sha256": "5534812CDBDAE94BA45CB216E5EB9AF686B853948DF54365103555ABBBAF9D9A"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-debug-l1-1-0.dll",
+      "Sha256": "837D2B1B2CD03E03FC6CCB050698B6B5763AF17C201304872342A5EAE9E0A2D2"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-errorhandling-l1-1-0.dll",
+      "Sha256": "DE43B165F568C276C00E95ACD454E3092F352A18E95874595F4F4658C06D2EC7"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-fibers-l1-1-0.dll",
+      "Sha256": "3CEBC45BF479AD74CFABF2C6BFD4994D7AD639ED1221025981D19CEDF9CE0416"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-fibers-l1-1-1.dll",
+      "Sha256": "5EF70308BCCA628CE6B0E2856B15B1C7AE340C3F9BBBC4C1071D8C191A34A5C3"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-file-l1-1-0.dll",
+      "Sha256": "250AC829F2617BCAC1C6E5B8C4F630462E20765863BA573526A3E11BBFB94A9A"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-file-l1-2-0.dll",
+      "Sha256": "AE14079A114733F60CE87B92CBA42ACD8083C2CD67594E53BC37DC0B97A4B465"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-file-l2-1-0.dll",
+      "Sha256": "914BF26A298713119477EA0A8E7BD43171B91344EBE24FB47AD77C49686E3D87"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-handle-l1-1-0.dll",
+      "Sha256": "AB5489955E371B15F77906C08EC3C7AFFE2C7A46A08C514CA628768B4478974B"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-heap-l1-1-0.dll",
+      "Sha256": "C70F9644D8377FA39C5B71F2E9734C1400D7598904FDEB772E8502099982DCB7"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-interlocked-l1-1-0.dll",
+      "Sha256": "F8129710188E407BB0E6F46D30AEBA277D67B947ECE5FE09E883FDE2323F3AE6"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-kernel32-legacy-l1-1-1.dll",
+      "Sha256": "5200B16CB2DDC61CFC07373A9A84AA85A3AB50806CA96C879C883275832944C1"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-libraryloader-l1-1-0.dll",
+      "Sha256": "48786FB88B001DCD1F63ACEA903D3CA9CC0B3060D5A325E3F2F3CBC3BFD53166"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-localization-l1-2-0.dll",
+      "Sha256": "9EC3898F7EBA91FAA28B51616C211A2689E3A13AEEF8DE6E13CB674E49D689EB"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-memory-l1-1-0.dll",
+      "Sha256": "3A6CBC524C99E1CD80D5368F5601402A37AD602528B1AB628093573EF638EB3B"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-namedpipe-l1-1-0.dll",
+      "Sha256": "97145EF89C44949FCF0F04AC834A8BC7D687EF49EE73AE9FC32F3C11136B7201"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-processenvironment-l1-1-0.dll",
+      "Sha256": "8BC7C10B1851AEA644E9C9F381CDB935E091FEE6B0BE3D3AEDC6FFFAAC96ADB7"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-processthreads-l1-1-0.dll",
+      "Sha256": "D8030B777617C71F0F94564607699DBF7561487D779DB9756AED378C5675213F"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-processthreads-l1-1-1.dll",
+      "Sha256": "F5E676713340F73A03A3D41A6EC9883B431DA7D16C7F07BD0A920FB80E6C0753"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-profile-l1-1-0.dll",
+      "Sha256": "F023D47E44D3EEA6B0743580F57E8C6BA81E79D5EBFA7DA26250076C647B980E"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-rtlsupport-l1-1-0.dll",
+      "Sha256": "9746D8930704153578A628C010638A5F818FFE5A927E25591B108E256DC6AFCA"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-string-l1-1-0.dll",
+      "Sha256": "7C53AE24C982D16FFD1BF7F918D115B11B7F30E57BC7FEAA18CB9781E4ABB926"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-synch-l1-1-0.dll",
+      "Sha256": "56D9D62CA5DBA79A6581B8D574A7D8B2A64A5ECB71E47DCF06ED0285708B1859"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-synch-l1-2-0.dll",
+      "Sha256": "F6482BBEC5612C39ECB4822787A333F2B7570F7A5F922A4059BE41BA957BB372"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-sysinfo-l1-1-0.dll",
+      "Sha256": "272D02765FDD3582618236C2D309ABBA069642F9BC1062EDE069D0C144E17007"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-sysinfo-l1-2-0.dll",
+      "Sha256": "8A0900788859D0EB51C2F48F50CC6ED376A120B518100FA20E11D7702CCDE260"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-timezone-l1-1-0.dll",
+      "Sha256": "FF35DE6C03812B332E140F17DADE25C5DD4775156DA9EEB1EAAE3FDDD27236EC"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-core-util-l1-1-0.dll",
+      "Sha256": "191EF3E98641A57296F19D572D8EB62489470FF1EF6030D136AF170C2F835173"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-crt-conio-l1-1-0.dll",
+      "Sha256": "54EE5EC719A051496FF60AA00DBEAA94B9A7D2CDAC27FE9B7317F1A666B6A2AA"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-crt-convert-l1-1-0.dll",
+      "Sha256": "8B94662429171019FCD63C70BBF2095A075170599704A5E7DCDBE3DA13F3A429"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-crt-environment-l1-1-0.dll",
+      "Sha256": "39E5929593709E8AF3BC9E0A75EC1155778D6F4A247F4CDFC58928AD6DB88434"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-crt-filesystem-l1-1-0.dll",
+      "Sha256": "5A8ECEBAC32EDF4E1F3C5C6C1C8EA1A1ADD6CDA4F9C9CB26F752FB295BEA6865"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-crt-heap-l1-1-0.dll",
+      "Sha256": "C71080CBCB43BF1F8F3E391DEB12A582EB0ABEFC80946F340675A2C616E4FEB4"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-crt-locale-l1-1-0.dll",
+      "Sha256": "6C68648E524187E03C4AD9AAA4A99113C6EE9F29FB39CC0ED93F951975138E63"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-crt-math-l1-1-0.dll",
+      "Sha256": "D4FBCCCBE29371CBCE431E43B2EB4F7BA9A6F04A3D740A071F02457A505E9DC8"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-crt-multibyte-l1-1-0.dll",
+      "Sha256": "41B98A59BEA1C86AB3B2357ACB77DE4EAE7FF1132F130B1D9669AB9C2B456A2A"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-crt-process-l1-1-0.dll",
+      "Sha256": "47C1935942E3AC0812E4DCF18C0E265E565F0194A3349111C299712F5565F7AC"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-crt-runtime-l1-1-0.dll",
+      "Sha256": "72ADC1B3677E0814D9C4EBF0964000E84BB2ACF67336C8963061665E44F78029"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-crt-stdio-l1-1-0.dll",
+      "Sha256": "900AFC3989673C9BB1A687ED38C192F46DB9E6BA6D11A668898A539E7FC23798"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-crt-string-l1-1-0.dll",
+      "Sha256": "FCF12466CC12FD3B73611FC0763A5A1F9D44E90349513C34A0C83B0F36421793"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-crt-time-l1-1-0.dll",
+      "Sha256": "886E57C4A6ADB299B38F02945369F590A67DA4E79A798359FC60AAA067212D7C"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/api-ms-win-crt-utility-l1-1-0.dll",
+      "Sha256": "5F8F26B216ADE615B67A41F6FBBB910972FC6153315A65BB8F09912BE50215B1"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/app.ico",
+      "Sha256": "D3B26C8313006CCF63DDCDC7EBF6FE2D3D697096836A0DFE55D23536A68621A2"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/base_library.zip",
+      "Sha256": "F148B6EDCD0ADD0071D0F63C314FFC1527B10EAD4A976BCD722F99F76D7D597C"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/config_store.json",
+      "Sha256": "19E3107D7A8D8BB1A5E1FAFC488FBE77033C690B8F541B427E54BB3C647DFD86"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/fast_large_files.exe",
+      "Sha256": "FFFB56FB563FAAEC9543F2322CCD984800EFDA4F741DEEC4A5D08BEA15D4213D"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/icon.ico",
+      "Sha256": "D3B26C8313006CCF63DDCDC7EBF6FE2D3D697096836A0DFE55D23536A68621A2"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/icudt78.dll",
+      "Sha256": "61290E8011BA516926C42F83523D8BD4F416FBCFE5C897587B14C1654F15E2BC"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/icuuc.dll",
+      "Sha256": "AD9E80670BD57392F43EE06DA4546C950FCC37BCE0EAEA2EB81B0E8C6848D708"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/libcrypto-3-x64.dll",
+      "Sha256": "7B8EDF50781CCE4962724C9DC1FE6EB96CFFE48A310F859077AF3931A54FCB11"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/libcrypto-3.dll",
+      "Sha256": "53C529145339FB042A3DCD3A09C2D7753204F8B4FC79D99E0D31E69A33985958"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/libffi-8.dll",
+      "Sha256": "EFF52743773EB550FCC6CE3EFC37C85724502233B6B002A35496D828BD7B280A"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/libssl-3-x64.dll",
+      "Sha256": "610C25BAB55933229B3AF49704A0C91E6605EE2320597C607D5BBC4D5DF17F72"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/libssl-3.dll",
+      "Sha256": "B17A87979862D19241EDC4318F967E24C3EC356ED6C2368F561179FAB2311001"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/python3.dll",
+      "Sha256": "6C45910E7C82617CA6360820DE861699CC99F9EFEE434DF290AA4C6E38F39886"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/python314.dll",
+      "Sha256": "0F9857FFDFE010FE6B99328D58C2E3C7472CE75F336BF9C2AD9BD5BCA3BCE700"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/select.pyd",
+      "Sha256": "722328E7FAD8048057FC966474BA73966D2CEEBAA32E7344CCE09640AB4DC9BD"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/ucrtbase.dll",
+      "Sha256": "3239227D27667BA20D10A880751924E5719DE0078F9FCE232D149D383F7681F6"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/unicodedata.pyd",
+      "Sha256": "280B09BD97B598D18C0ED9542DC18ED35FA57A16E84F8E65FD9C6E96516C28D6"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/VCRUNTIME140_1.dll",
+      "Sha256": "A7146C08F89FE5B04541AB507CDB59FF7B44534D4BA3C668A426C6450A03434E"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/VCRUNTIME140.dll",
+      "Sha256": "D1F4225DF2CD877DBF130D5668A021DCE3F94118455FF5EC952061C30AFC9CE7"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/config/bleachbit.json",
+      "Sha256": "D46FBDA58337E4C4B8829EA6970D2236D573DA993CA514637207152B5149F17F"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/config/common_custom_rules.json",
+      "Sha256": "09CD45A257636E1BEF7B2829636AF7F67A2F91E4F12435ABAA6C966AAD4AAF2D"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/config/rules_ai_tools.json",
+      "Sha256": "9964C42D9AC311B9EE274328FAE38043C0893A2D56523BCA6D5BD0662B610C97"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/config/rules_cn_apps.json",
+      "Sha256": "B18DB42B380EC31C27CF02B7A59EA8ED35F8E65DFBF67C87C361AC3660050A5E"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/config/rules_design_3d_cad.json",
+      "Sha256": "849D04D42AB4FC2AF7B7D1FDD02FB5AB4BEEE93D5625D0E6A7DE846FA4B5AAF5"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/config/rules_dev_tools.json",
+      "Sha256": "6F8CB92C747A85CC3424CF3D88D65BA9E42F059E2F12E39083A87BD513A6B64A"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/config/rules_game_platforms.json",
+      "Sha256": "9821C46E05B09421CB0D45A31BFB7A716F1852A8E0C466C7638CF43B0E894CD2"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/config/rules_media_creation.json",
+      "Sha256": "93371CF0B41233239337761CA53041A9543130A81096B8BC79168533468F3F09"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/config/rules_mobile_dev_tools.json",
+      "Sha256": "2C621471E77335AF4D142E0EE12083B7C4C1FB56F66BF4B050B356D15888F370"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/config/winapp2.json",
+      "Sha256": "ADB10D82E407136C33E7A40D8483B51B07D2CF8C9159DCB463EA7B8BE400D054"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/i18n/en_us.json",
+      "Sha256": "1B33ED38A983335C006EF60DDD53A5ED3A795A3C12E4E5E94A2E9451A1CAC1F8"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/i18n/manifest.json",
+      "Sha256": "2FD977944F8EF9A578B925F64125A6A28820A74774CCF535C9AF6CCB3F15477D"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/MSVCP140_1.dll",
+      "Sha256": "8CE6980144FADFEA52B6F14F7799E05E3232C28414FB5E617968A814BE33FC1A"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/MSVCP140_2.dll",
+      "Sha256": "14301DC6A6021B6E70D102535D9B9A7AD1A40CFC61E88B601A9AF8B84E0096B2"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/MSVCP140.dll",
+      "Sha256": "9A6CF6095A24DFACA230409FC795D688619DC5663200AE59213EEAAA02D030B3"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/pyside6.abi3.dll",
+      "Sha256": "6F3FB0793F16E40576B71B6F88E14288EFC3AC55EB7BE9CB158D8EE764BF9C1D"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/Qt6Core.dll",
+      "Sha256": "D8C54AF3D84B16C17A086451EE8EF6E821E478603FFB9B91C000A7E50D6A7F6C"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/Qt6Gui.dll",
+      "Sha256": "34BC69BB2E21C11A6F318C60430852EDDAC856848842CF0C5A19D22F7733992B"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/Qt6Network.dll",
+      "Sha256": "E76DD832FA01D98BFE6129C47FF3D36EBA54F99FA5FBC7DBCA9EFFC2F8CEB449"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/Qt6Svg.dll",
+      "Sha256": "0CAC0F1399FF6F4614EBCAB05F00EC82D32FBA0D5782AC56B58F12432EE8502F"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/Qt6SvgWidgets.dll",
+      "Sha256": "724CE84812CFD859D2660EF824A811FDDC8F605D33D5741DAAA7095EC10DC33D"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/Qt6VirtualKeyboard.dll",
+      "Sha256": "04A9C1B238D1A3D94970E3422F0837FC142CBEEA02A10EE4C0DED9FF60043986"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/Qt6Widgets.dll",
+      "Sha256": "77DFF21C7F28072DA5D05288822F1E750D37E3827B2E051ACAD01AF18D8D4130"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/Qt6Xml.dll",
+      "Sha256": "8E2A95CD67D85C919AD27F6CB384727B8D125A2B3912B20A2B4F8B2BC981D878"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/QtCore.pyd",
+      "Sha256": "97612934C29D24C2F4C6A16A75171C061384261877038FE80F43048C800C92F8"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/QtGui.pyd",
+      "Sha256": "53D23667B0167C21064EEF83CA3DFDBDC5F95F8953929DE084146F4C5054A7F6"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/QtNetwork.pyd",
+      "Sha256": "BD2C6966390BE24C36BE6743D35B182C8D13769C4A6F6F1029D4D9D9335C21BA"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/QtSvg.pyd",
+      "Sha256": "25CE0A6D6C8179F22E117BBCA6D45D8FF5FB5295E90EF8FDD98DBF6BEBDBDF03"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/QtSvgWidgets.pyd",
+      "Sha256": "696E076FB6ED66FA37CCBF56A32C86EEE89CD3B1E8D734ED1EB03CDFCBBD4CA0"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/QtWidgets.pyd",
+      "Sha256": "CEF76CBE093A955D9BC8A18BE29E5F7ADCD3FDF97B145A39B4F7E41F9738F40C"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/QtXml.pyd",
+      "Sha256": "E0F6EADAD2515867E1C73F453C3EF1F7DB01359FEC3D691402FD5797DAC25DED"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/VCRUNTIME140_1.dll",
+      "Sha256": "E1C403E00DEBD7AB4481F142F22B01CAD03472B26A93C7E95CD3F66897156B34"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/VCRUNTIME140.dll",
+      "Sha256": "21A16FC13606D5D6091BCA7E110D051BC0B247852C468565AC2F11B26CDE9DB8"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/plugins/generic/qtuiotouchplugin.dll",
+      "Sha256": "13488DC9D7BF7A2174C07E4ABD12D1B6DDBB7B96D6E239A91E712D4038647C4F"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/plugins/iconengines/qsvgicon.dll",
+      "Sha256": "2D2AB84516935BF5DA160ADEB7E7231F616593FE56C76CE7B27B67DF0C8389B1"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/plugins/imageformats/qgif.dll",
+      "Sha256": "D86D2E5A17C3AF5569A930C5ED204860D0F583549E66DB60991DCE8B07298AC0"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/plugins/imageformats/qicns.dll",
+      "Sha256": "1147A72974065A975E6A1C772DD7763F4C9E61068E7CD87BD88CBDB5C0F18B1C"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/plugins/imageformats/qico.dll",
+      "Sha256": "7B09760871DDD7F21CECF0FDC5D6D7BBB0F5722A224ECBC7B55297A7E6D81CB0"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/plugins/imageformats/qjpeg.dll",
+      "Sha256": "464BFD542AD6DC017080E23F645CCCD4A0A78EBF719500EB9012A3FDD9437830"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/plugins/imageformats/qpdf.dll",
+      "Sha256": "5656DBF46920EABDBDAC758BBD84BBA5E1E8C5990A21F66A03505AD4224DA982"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/plugins/imageformats/qsvg.dll",
+      "Sha256": "16351B05E22A0FAA78B7CC0F5B9FC231E8C7961C41CF880A3F6DEC51A277DC65"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/plugins/imageformats/qtga.dll",
+      "Sha256": "70404F7F8D40966E4FAB7384902F3C3CB89CB1F838A4978A01E009DDDA8FD018"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/plugins/imageformats/qtiff.dll",
+      "Sha256": "FC55D0D0364582E5F4AF1B796CBE8C70E1148FA7394A8ED1DC04654DCFFF4687"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/plugins/imageformats/qwbmp.dll",
+      "Sha256": "939759B66FDC1852E0A41CBD4F9DD84F20F29DB8036839D9B1672DC779CFCFFE"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/plugins/imageformats/qwebp.dll",
+      "Sha256": "FEEE775A7FA75E9BA6A4FD8CC2EA4EF63E6C0D950F3C0B5C85C07B0414FF6C91"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/plugins/networkinformation/qnetworklistmanager.dll",
+      "Sha256": "FA70BA59B418B57A9413209FBC9CD660CD9CC9CFFB95483B448D22BEFF2884C5"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/plugins/platforminputcontexts/qtvirtualkeyboardplugin.dll",
+      "Sha256": "3A9560721508348F0CB32094C6446FE87BD67C9FB86561AD12CFE7FF0F358B80"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/plugins/platforms/qdirect2d.dll",
+      "Sha256": "EFF3BF95DF9D396D0A8AFDD623FECF53D4F1464B57D72491AE09B0D01730491D"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/plugins/platforms/qminimal.dll",
+      "Sha256": "D8489D4F351C77212369D4EED895AF6A5430F18F11E91E376656A1AA4213D31C"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/plugins/platforms/qoffscreen.dll",
+      "Sha256": "E6704E939ACE945F9C5451FD9F4785E4102ED13ADD4211122E70476C8788025B"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/plugins/platforms/qwindows.dll",
+      "Sha256": "ED2944E4F06239996E27BFF7783ABC828D76D9497D5A26C339FA916B00EA3F74"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/plugins/styles/qmodernwindowsstyle.dll",
+      "Sha256": "F59E6BCAC0624E042EE41BCA3C2A75F9ADAA2B4722A48E8EC9D242103B008551"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/plugins/tls/qcertonlybackend.dll",
+      "Sha256": "F7FB8E0CCB5C1F01345D92DA4A2954B0B30E3134E6B636D0F3B9BF04D46B40F1"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/plugins/tls/qopensslbackend.dll",
+      "Sha256": "9D33ECB156227F25F25396496F708404397F812270A69B7ABEE3F95B144B5AF6"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/PySide6/plugins/tls/qschannelbackend.dll",
+      "Sha256": "D5209F8EFCDCB9BF516BD0561F0CAE5CE593F96D47540C0842770E9A00597C5B"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/Pythonwin/mfc140u.dll",
+      "Sha256": "643CE7FE6A203C53A96A00F272A1A5B42D5B0C320C84364A6FE866307A19BB65"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/Pythonwin/win32ui.pyd",
+      "Sha256": "079493D3597E577E645C0A3A7AFDE8AA616639548D10ABEAC2A24C51C4C66A25"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/pywin32_system32/pythoncom314.dll",
+      "Sha256": "4F56F39E866D4E9C67C1BAE3CBBE92A1FE70391799C1CFCB13B0D94E56C14941"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/pywin32_system32/pywintypes314.dll",
+      "Sha256": "74F036548F3321D312205085662B2B92C0654354A718A41C44E02FD4E01FEDB9"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/shiboken6/MSVCP140.dll",
+      "Sha256": "D8FCD3B7619E7AA5623653AFECBEC42751358E56AC04AED7CC679CC494376EF1"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/shiboken6/Shiboken.pyd",
+      "Sha256": "E44152F30538477225002E6F8BEBF7AC2DE1534DA5CE5AD17402C9C8D6CE8045"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/shiboken6/shiboken6.abi3.dll",
+      "Sha256": "AD3DD18C1CBB1641DC9BCA5BED350E0A108D90D1799AE91F0E4A83997D2D5E09"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/shiboken6/VCRUNTIME140_1.dll",
+      "Sha256": "813C8808223F29B7D68589F62F2812D87E5E43B5D50CE7F351942A5C92CDE5A6"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/shiboken6/VCRUNTIME140.dll",
+      "Sha256": "BD2CCE9499558B77B919C6CC70DB52E7C697B76F2F53376EC9EAB79E0C292A4D"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/win32/_win32sysloader.pyd",
+      "Sha256": "2CE1DE2DEA3FEE1EC8F548860E7F070597D25A31A942212C118C79B16FE74B38"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/win32/win32api.pyd",
+      "Sha256": "903FEB110C86DFFA957259F3D2A33A1C0B3C8A635D9A44A642B9AB5852D59A61"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/win32/win32event.pyd",
+      "Sha256": "C9620CA49AFE8797C46B38F161381E601DAE08C391946C66B408D48CCE5BB398"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/win32/win32gui.pyd",
+      "Sha256": "7AA66FCCE2E873D5C48F3956D0398D27FB6420C8A68A2A8BC74F0622EDF93571"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/win32/win32print.pyd",
+      "Sha256": "A112EC81C2E3D564F1A2D6BA6E90565E4787B420D1F1A381FC99F8DE5AA0E97F"
+    },
+    {
+      "Path": "portable/c_cleaner_plus/_internal/win32/win32trace.pyd",
+      "Sha256": "0AFF4C522A09E46CD2A188522276C9F215D3620CE115E60624241C4867161406"
+    }
+  ],
+  "Toolchain": "Python Python 3.14.7; Rust rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+  "Patches": [
+    {
+      "Path": "ApplyTheme.ps1",
+      "Sha256": "6BB3FBC853F26B543FF7E3A45262A9F1A280EB7AA12B0E4F6C9C410B4FADB6C8"
+    }
+  ],
+  "BuiltAtUtc": "2026-10-16T02:43:28.7148592Z"
+}

@@ -1,0 +1,7 @@
+cCleanerPlus source-built Windows x64 runtime
+Version: 0.8.0
+Upstream: https://github.com/Kiowx/c_cleaner_plus tag v0.8.0
+Commit: 5c3e22139f42de4d816cfab3df68adddde7a4544
+Executable SHA-256: C72584DD028CD85B4A43E57781395D036B670AC5CD62A1C6A31FDEFA86C22FCF
+Source: ../../scripts/cCleanerPlus/upstream
+This locally built executable is not an official signed binary.

@@ -1,0 +1,12 @@
+﻿{
+  "OperationType": "MoSetupTpmBypass",
+  "RunId": "20261014184411330P647624F81B",
+  "RegistryPath": "HKLM\\SYSTEM\\Setup\\MoSetup",
+  "ValueName": "AllowUpgradesWithUnsupportedTPMOrCPU",
+  "OriginalKeyExists": true,
+  "OriginalValueExists": true,
+  "OriginalValueKind": "DWord",
+  "OriginalValue": 1,
+  "AppliedValue": 1,
+  "CreatedAt": "2026-10-14T18:44:11.4605240+08:00"
+}

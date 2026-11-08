@@ -1,0 +1,13 @@
+{
+  "packageId": "MaterialSkin.2",
+  "packageVersion": "2.3.1",
+  "assemblyVersion": "2.3.1.0",
+  "targetFramework": "net5.0-windows7.0",
+  "packageSource": "https://api.nuget.org/v3-flatcontainer/materialskin.2/2.3.1/materialskin.2.2.3.1.nupkg",
+  "packageSha256": "1431D7FC637F18402DE340E73AE483C36ECEF658F97C4AB853B8891189073347",
+  "assemblyPath": "runtimes/materialSkin/MaterialSkin.dll",
+  "assemblySha256": "C5F50AEE50CBD914E9D4385EA54907D400B00664482556B3EB94DEACDE405DDC",
+  "licensePath": "runtimes/materialSkin/LICENSE",
+  "licenseSha256": "FA06B04C495CB804323D18D4CBF5A269AB292873ED47637D7C0827D97107EC90",
+  "licenseSource": "https://github.com/leocb/MaterialSkin/blob/master/LICENSE"
+}

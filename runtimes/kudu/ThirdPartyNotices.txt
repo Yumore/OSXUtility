@@ -1,0 +1,7 @@
+kudu source-built Windows x64 runtime
+Version: 3.8.0
+Upstream: https://github.com/AdventDevInc/kudu tag v3.8.0
+Commit: f7fbe86ff8b604349ff91cb0c47ebdafb67f01a9
+Executable SHA-256: 346C5A48688C9526FDBE2CD26C4021CC5C8C26AEC858F99150BDA33D6F226B25
+Source: ../../scripts/kudu/upstream
+This locally built executable is not an official signed binary.
