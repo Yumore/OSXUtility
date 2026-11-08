@@ -14,7 +14,7 @@
 
 `runtimes/app-unified` 是跨平台 egui 入口。系统概览按编译目标识别 macOS/Windows/Linux，再通过运行环境探测 MacPorts、Homebrew、WinGet、PowerShell、APT、DNF、Pacman 和 ClamAV。应用列表在 macOS 枚举 `/Applications` 与用户应用目录，在 Linux 读取桌面入口，在 Windows 使用 AntiDefender 的注册表应用清单 provider。应用扫描在后台线程进行，界面显示加载状态；筛选和刷新共用同一 UI。安全页可对用户指定的单个文件调用已安装的 `clamscan`，以参数而非 shell 字符串传入路径，并展示原始退出码与输出。
 
-Hosts 页沿用原 macOS 程序的固定 [fetch-github-hosts 来源](https://github.com/Licoy/fetch-github-hosts) `https://hosts.gitcdn.top/hosts.txt`，使用已导入的 Rust `app-core::hosts_update` 解析、冲突检测及托管区块规划。macOS/Linux 下载经 HTTPS、大小/超时和区块标记校验；macOS 在确认后校验预览与当前文件哈希，保存私有备份，使用系统管理员授权原子替换文件并刷新 DNS。Windows 复用已导入的 `WindowsHostsUpdater`，写入仍要求以管理员身份运行。Linux 目前仅支持预览，写入入口明确显示不可用。调用 `curl` 是运行时工具依赖，概览和 Hosts 页会检测它是否可用。
+Hosts 页沿用原 macOS 程序的固定 [fetch-github-hosts 来源](https://github.com/Licoy/fetch-github-hosts) `https://hosts.gitcdn.top/hosts.txt`，使用已导入的 Rust `app-core::hosts_update` 解析、冲突检测及托管区块规划。macOS/Linux 下载经 HTTPS、大小/超时和区块标记校验；确认后校验预览与当前文件哈希，保存私有备份，使用管理员授权原子替换文件。macOS 使用系统授权对话框并刷新 DNS；Linux 检测 `pkexec`，使用其授权并尝试 `resolvectl` 或 `systemd-resolve` 刷新 DNS，未安装授权工具时禁用写入。Windows 复用已导入的 `WindowsHostsUpdater`，写入仍要求以管理员身份运行。调用 `curl` 是 macOS/Linux 运行时工具依赖，概览和 Hosts 页会检测它是否可用。
 
 统一入口的界面已经使用 Rust `app-material` 主题 crate：包含 Material 风格配色、圆角卡片、导航、控件间距，以及明暗模式切换。Windows 原 egui 入口仍使用其现有 Material 风格代码和 eframe 0.27；其页面 API 尚未升级到统一入口的 eframe 0.33，故暂未共用新主题适配层。`runtimes/materialSkin/MaterialSkin.dll` 是原 Windows 工程的 .NET 运行库，不能作为 Rust 主题依赖。macOS 的 MacPorts 页面已接入 Rust `port installed`、`port outdated` 和按名称的 `port search`，在后台读取、合并活动版本与更新状态，提供列表过滤、目录搜索和刷新。安装、卸载和单项升级也已接入：用户先在窗口确认，再由 macOS 系统管理员授权对话框授权；后台执行结束后刷新清单。尚未迁入批量队列、卸载后的缓存清理、全量升级和源管理。
 
@@ -38,7 +38,7 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 | 清理 | 未接入 | OSXClear、残留、缓存、重复文件、大文件与各平台规则 |
 | 压缩 | 未接入 | 归档识别、解压、压缩、进度和默认处理程序 |
 | 截图 | 未接入 | 捕获、编辑、OCR、置顶及平台权限 |
-| Hosts | macOS 下载验证、冲突预览、备份、授权写入与 DNS 刷新；Windows 复用现有 provider；Linux 可预览 | Linux 授权写入与 DNS 刷新、三平台完整运行验收 |
+| Hosts | macOS/Linux 下载验证、冲突预览、备份、授权写入与 DNS 刷新；Windows 复用现有 provider | 三平台写入和 DNS 实际运行验收 |
 | 下载 | 未接入 | aria2 会话、任务、RPC、恢复与通知 |
 | 监控 | 未接入 | CPU、内存、进程、菜单栏代理和历史 |
 | 自动化与启动项 | 未接入 | 规则、调度、执行记录及各平台启动项适配 |
@@ -56,3 +56,5 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 2026-11-08 MacPorts 操作迁移批次：将端口名校验、shell 与 AppleScript 两层转义、系统授权执行、用户确认、后台状态及完成后刷新接入 Rust。`cargo test --locked -p app-unified -j 6` 通过，包括非法选项和 shell 元字符拒绝用例。构建与测试不会触发安装、卸载或升级；管理员授权和实际系统改动尚未在设备上验证。
 
 2026-11-08 Hosts 迁移批次：`cargo test --locked -p app-unified -j 6` 的 6 个测试通过，`cargo build --locked -p app-unified -j 6` 通过。本机 Rust 窗口实际完成来源下载与只读预览，显示 37 条待应用映射、0 条冲突、37 条旧托管映射待替换；确认窗口已检查并取消。系统 Hosts 写入、DNS 刷新和 Windows/Linux 构建及运行尚未验证。
+
+2026-11-08 Linux Hosts 写入补充：复用 macOS 的备份和预览哈希复核，增加 `pkexec` 授权写入及系统 DNS 刷新命令选择。缺少 Linux 编译目标和设备，相关代码只经过 macOS 构建下的命令生成测试；不能证明 Linux 二进制可编译或实际授权正常。

@@ -698,8 +698,8 @@ impl UnifiedApp {
             }
         });
         ui.add_space(8.0);
-        if cfg!(target_os = "linux") {
-            ui.label("System Hosts writing is not yet available on Linux.");
+        if cfg!(target_os = "linux") && platform::pkexec_executable().is_none() {
+            ui.label("Install pkexec and a desktop authorization agent to enable Hosts writes.");
         } else if ui
             .add_enabled(
                 (applied > 0 || replaced > 0)

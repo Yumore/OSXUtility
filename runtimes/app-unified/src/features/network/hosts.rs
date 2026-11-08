@@ -36,14 +36,14 @@ pub fn apply(preview: &HostsUpdatePreview) -> Result<String, String> {
             .map(|outcome| outcome.message)
             .map_err(|error| error.to_string())
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
-        apply_macos(preview)
+        apply_unix(preview)
     }
-    #[cfg(all(not(windows), not(target_os = "macos")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         let _ = preview;
-        Err("Hosts writes on this platform are not available yet.".to_owned())
+        Err("Hosts writes are unavailable on this platform.".to_owned())
     }
 }
 
@@ -157,10 +157,14 @@ fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-#[cfg(target_os = "macos")]
-fn apply_macos(preview: &HostsUpdatePreview) -> Result<String, String> {
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn apply_unix(preview: &HostsUpdatePreview) -> Result<String, String> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
+
+    #[cfg(target_os = "linux")]
+    let helper = platform::pkexec_executable()
+        .ok_or_else(|| "pkexec is required for Linux Hosts writes.".to_owned())?;
 
     let hosts_path = Path::new("/etc/hosts");
     if preview.hosts_path != hosts_path.to_string_lossy() {
@@ -184,8 +188,14 @@ fn apply_macos(preview: &HostsUpdatePreview) -> Result<String, String> {
         return Err("Hosts preview no longer matches its source mappings.".to_owned());
     }
     let home = std::env::var_os("HOME").ok_or_else(|| "Home directory unavailable.".to_owned())?;
-    let backup_dir =
-        PathBuf::from(home).join("Library/Application Support/OSXUtility/backups/hosts");
+    let backup_dir = if cfg!(target_os = "macos") {
+        PathBuf::from(home).join("Library/Application Support/OSXUtility/backups/hosts")
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(home).join(".local/share"))
+            .join("osxutility/backups/hosts")
+    };
     fs::create_dir_all(&backup_dir)
         .map_err(|error| format!("Could not create Hosts backup directory: {error}"))?;
     let unique = format!(
@@ -211,14 +221,24 @@ fn apply_macos(preview: &HostsUpdatePreview) -> Result<String, String> {
     };
     create_private(&backup, &original)?;
     create_private(&stage, &preview.result_bytes)?;
-    let command = macos_write_command(&stage, &preview.original_hash, &preview.result_hash);
-    let script = format!(
-        "do shell script \"{}\" with administrator privileges",
-        applescript_escape(&command)
-    );
-    let execution = Command::new("/usr/bin/osascript")
-        .args(["-e", &script])
-        .output();
+    #[cfg(target_os = "macos")]
+    let execution = {
+        let command = macos_write_command(&stage, &preview.original_hash, &preview.result_hash);
+        let script = format!(
+            "do shell script \"{}\" with administrator privileges",
+            applescript_escape(&command)
+        );
+        Command::new("/usr/bin/osascript")
+            .args(["-e", &script])
+            .output()
+    };
+    #[cfg(target_os = "linux")]
+    let execution = {
+        let command = linux_write_command(&stage, &preview.original_hash, &preview.result_hash);
+        Command::new(helper)
+            .args(["/bin/sh", "-c", &command])
+            .output()
+    };
     let _ = fs::remove_file(&stage);
     let output =
         execution.map_err(|error| format!("Could not request administrator access: {error}"))?;
@@ -251,7 +271,16 @@ fn macos_write_command(stage: &Path, original_hash: &str, result_hash: &str) -> 
     )
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "linux", all(test, not(windows))))]
+fn linux_write_command(stage: &Path, original_hash: &str, result_hash: &str) -> String {
+    format!(
+        "set -eu; test \"$(/usr/bin/sha256sum /etc/hosts | /usr/bin/awk '{{print $1}}')\" = '{original_hash}'; test \"$(/usr/bin/sha256sum {} | /usr/bin/awk '{{print $1}}')\" = '{result_hash}'; tmp=$(/usr/bin/mktemp /etc/hosts.osxutility.XXXXXXXX); trap '/bin/rm -f \"$tmp\"' EXIT; /bin/cp -p /etc/hosts \"$tmp\"; /bin/cat {} > \"$tmp\"; /bin/mv -f \"$tmp\" /etc/hosts; trap - EXIT; if command -v resolvectl >/dev/null 2>&1; then if resolvectl flush-caches; then echo DNS_OK; else echo DNS_FAILED; fi; elif command -v systemd-resolve >/dev/null 2>&1; then if systemd-resolve --flush-caches; then echo DNS_OK; else echo DNS_FAILED; fi; else echo DNS_UNAVAILABLE; fi",
+        shell_quote(&stage.to_string_lossy()),
+        shell_quote(&stage.to_string_lossy())
+    )
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
@@ -291,5 +320,16 @@ mod tests {
         let command = macos_write_command(Path::new("/tmp/a'b"), &"0".repeat(64), &"1".repeat(64));
         assert!(command.contains("'/tmp/a'\\''b'"));
         assert!(command.contains("shasum -a 256 /etc/hosts"));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn linux_command_checks_source_before_replace() {
+        use super::linux_write_command;
+        use std::path::Path;
+        let command = linux_write_command(Path::new("/tmp/a'b"), &"0".repeat(64), &"1".repeat(64));
+        assert!(command.contains("'/tmp/a'\\''b'"));
+        assert!(command.contains("sha256sum /etc/hosts"));
+        assert!(command.contains("resolvectl flush-caches"));
     }
 }

@@ -121,6 +121,14 @@ pub fn curl_executable() -> Option<PathBuf> {
     }
 }
 
+pub fn pkexec_executable() -> Option<PathBuf> {
+    if cfg!(target_os = "linux") {
+        find_executable("pkexec", &["/usr/bin/pkexec", "/bin/pkexec"])
+    } else {
+        None
+    }
+}
+
 fn find_executable(name: &str, known_paths: &[&str]) -> Option<PathBuf> {
     known_paths
         .iter()
