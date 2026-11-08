@@ -40,7 +40,7 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 | 截图 | 未接入 | 捕获、编辑、OCR、置顶及平台权限 |
 | Hosts | macOS/Linux 下载验证、冲突预览、备份、授权写入与 DNS 刷新；Windows 复用现有 provider | 三平台写入和 DNS 实际运行验收 |
 | 下载 | 未接入 | aria2 会话、任务、RPC、恢复与通知 |
-| 监控 | 未接入 | CPU、内存、进程、菜单栏代理和历史 |
+| 监控 | 跨平台 CPU、内存、磁盘、网络接口累计收发量和前 30 个高 CPU 进程按需快照 | 周期采样、网络速率、进程操作、菜单栏代理和历史 |
 | 自动化与启动项 | 未接入 | 规则、调度、执行记录及各平台启动项适配 |
 | 系统集成 | 未接入统一入口 | Finder 扩展、菜单栏代理、通知、权限与系统事件处理 |
 | Android 与 Windows 专项 | 保留在原 Rust crate，未进入统一 UI | 共同导航、能力契约、目标平台适配与验收 |
@@ -74,3 +74,5 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 2026-11-08 重复文件扫描补充：Cleanup 页新增只读重复文件标签，复用目录遍历与阈值限制，先按大小和前 4 KiB 的 SHA-256 缩小候选，再以完整文件 SHA-256 分组，按额外副本大小排序。完整哈希失败时跳过对应文件并显示失败数；最多显示 500 组。单元测试覆盖前缀相同、末尾不同的文件，本机 Rust 窗口正确识别两个 1 MiB 相同测试文件。当前结果仅供查看，尚未迁入保护副本、移入废纸篓及变更后复核。
 
 2026-11-08 ClamAV 官方签名更新迁移：统一安全页检测 `freshclam`，在后台通过临时配置和 `--datadir` 将官方库写入用户目录；任务限制为十分钟，分别截断标准输出与错误输出到 2 MiB，结束后确认 `.cvd` 或 `.cld` 存在，并清理临时配置。更新时禁用扫描，扫描时禁用更新。macOS 用户目录继续使用 `~/Library/ClamAV`，Linux 与 Windows 使用各自用户数据目录。模拟 FreshClam 集成测试通过，Rust 窗口显示更新按钮；真实下载、三平台运行与签名有效性验证尚未完成。
+
+2026-11-08 系统监控快照迁移：新增 Rust Monitoring 页，在后台以 `sysinfo 0.40.1` 读取 CPU、内存、磁盘、网络接口累计收发量和进程，CPU 等待最小采样间隔后再次刷新；只读显示前 30 个高 CPU 进程和手动刷新。上游仓库为 https://github.com/GuillaumeGomez/sysinfo，MIT 许可证已归档到 `LICENSES/third-party/sysinfo-MIT.txt`，未修改上游源码。`cargo check --locked -p app-unified -j 6`、15 个单元测试及 `cargo build --locked -p app-unified -j 6` 通过；本机 macOS Rust 窗口实际显示 CPU、内存和进程快照。磁盘和网络改动已通过测试和构建，但界面检查时本机锁屏，尚未实测相应卡片；Windows/Linux 构建与运行、周期采样及菜单栏代理尚未验证或迁移。

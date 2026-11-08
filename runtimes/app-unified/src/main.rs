@@ -18,6 +18,10 @@ mod hosts;
 mod hosts_ui;
 #[path = "features/packages/macports.rs"]
 mod macports;
+#[path = "features/monitoring/monitoring.rs"]
+mod monitoring;
+#[path = "features/monitoring/monitoring_ui.rs"]
+mod monitoring_ui;
 #[path = "features/platform/overview_ui.rs"]
 mod overview_ui;
 #[path = "features/packages/packages_ui.rs"]
@@ -47,6 +51,7 @@ enum Page {
     Packages,
     Security,
     Cleanup,
+    Monitoring,
     Hosts,
     Archives,
 }
@@ -106,6 +111,10 @@ struct UnifiedApp {
     duplicate_report: Option<cleanup::DuplicateReport>,
     duplicate_error: Option<String>,
     pending_duplicate_scan: Option<Receiver<Result<cleanup::DuplicateReport, String>>>,
+    monitor_snapshot: Option<monitoring::Snapshot>,
+    monitor_error: Option<String>,
+    monitor_loaded: bool,
+    pending_monitoring: Option<Receiver<Result<monitoring::Snapshot, String>>>,
     scan_report: Option<security::ScanReport>,
     scan_error: Option<String>,
     pending_security_scan: Option<Receiver<Result<security::ScanReport, String>>>,
@@ -183,6 +192,10 @@ impl UnifiedApp {
             duplicate_report: None,
             duplicate_error: None,
             pending_duplicate_scan: None,
+            monitor_snapshot: None,
+            monitor_error: None,
+            monitor_loaded: false,
+            pending_monitoring: None,
             scan_report: None,
             scan_error: None,
             pending_security_scan: None,
@@ -236,6 +249,19 @@ impl UnifiedApp {
         self.cleanup_report = None;
         self.cleanup_error = None;
         self.pending_cleanup_scan = Some(receiver);
+    }
+
+    fn refresh_monitoring(&mut self) {
+        if self.pending_monitoring.is_some() {
+            return;
+        }
+        self.monitor_loaded = true;
+        self.monitor_error = None;
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(monitoring::sample());
+        });
+        self.pending_monitoring = Some(receiver);
     }
 
     fn start_signature_update(&mut self) {
@@ -422,6 +448,25 @@ impl UnifiedApp {
     }
 
     fn poll_tasks(&mut self, context: &egui::Context) {
+        if let Some(receiver) = &self.pending_monitoring {
+            match receiver.try_recv() {
+                Ok(Ok(snapshot)) => {
+                    self.monitor_snapshot = Some(snapshot);
+                    self.pending_monitoring = None;
+                }
+                Ok(Err(error)) => {
+                    self.monitor_error = Some(error);
+                    self.pending_monitoring = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.monitor_error = Some("System sampling stopped unexpectedly.".to_owned());
+                    self.pending_monitoring = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
         if let Some(receiver) = &self.pending_signature_update {
             match receiver.try_recv() {
                 Ok(Ok(report)) => {
@@ -808,6 +853,13 @@ impl eframe::App for UnifiedApp {
                     colors.primary,
                 );
                 navigation_item(ui, &mut self.page, Page::Cleanup, "Cleanup", colors.primary);
+                navigation_item(
+                    ui,
+                    &mut self.page,
+                    Page::Monitoring,
+                    "Monitoring",
+                    colors.primary,
+                );
                 navigation_item(ui, &mut self.page, Page::Hosts, "Hosts", colors.primary);
                 navigation_item(
                     ui,
@@ -829,6 +881,7 @@ impl eframe::App for UnifiedApp {
                 Page::Packages => self.show_packages(ui),
                 Page::Security => self.show_security(ui),
                 Page::Cleanup => self.show_cleanup(ui),
+                Page::Monitoring => self.show_monitoring(ui),
                 Page::Hosts => self.show_hosts(ui),
                 Page::Archives => self.show_archives(ui),
             });
