@@ -33,12 +33,8 @@ impl Platform {
             });
             capabilities.push(Capability {
                 name: "Homebrew",
-                available: find_executable(
-                    "brew",
-                    &["/opt/homebrew/bin/brew", "/usr/local/bin/brew"],
-                )
-                .is_some(),
-                detail: "Tool detected; integration pending",
+                available: homebrew_executable().is_some(),
+                detail: "Installed formulae and casks",
             });
         }
         if cfg!(target_os = "windows") {
@@ -131,6 +127,14 @@ pub fn clamav_database_directory() -> Option<PathBuf> {
 pub fn macports_executable() -> Option<PathBuf> {
     if cfg!(target_os = "macos") {
         find_executable("port", &["/opt/local/bin/port"])
+    } else {
+        None
+    }
+}
+
+pub fn homebrew_executable() -> Option<PathBuf> {
+    if cfg!(target_os = "macos") {
+        find_executable("brew", &["/opt/homebrew/bin/brew", "/usr/local/bin/brew"])
     } else {
         None
     }

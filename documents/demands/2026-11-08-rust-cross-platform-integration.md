@@ -16,7 +16,7 @@
 
 Hosts 页沿用原 macOS 程序的固定 [fetch-github-hosts 来源](https://github.com/Licoy/fetch-github-hosts) `https://hosts.gitcdn.top/hosts.txt`，使用已导入的 Rust `app-core::hosts_update` 解析、冲突检测及托管区块规划。macOS/Linux 下载经 HTTPS、大小/超时和区块标记校验；确认后校验预览与当前文件哈希，保存私有备份，使用管理员授权原子替换文件。macOS 使用系统授权对话框并刷新 DNS；Linux 检测 `pkexec`，使用其授权并尝试 `resolvectl` 或 `systemd-resolve` 刷新 DNS，未安装授权工具时禁用写入。Windows 复用已导入的 `WindowsHostsUpdater`，写入仍要求以管理员身份运行。调用 `curl` 是 macOS/Linux 运行时工具依赖，概览和 Hosts 页会检测它是否可用。
 
-统一入口的界面已经使用 Rust `app-material` 主题 crate：包含 Material 风格配色、圆角卡片、导航、控件间距，以及明暗模式切换。Windows 原 egui 入口仍使用其现有 Material 风格代码和 eframe 0.27；其页面 API 尚未升级到统一入口的 eframe 0.33，故暂未共用新主题适配层。`runtimes/materialSkin/MaterialSkin.dll` 是原 Windows 工程的 .NET 运行库，不能作为 Rust 主题依赖。macOS 的 MacPorts 页面已接入 Rust `port installed`、`port outdated` 和按名称的 `port search`，在后台读取、合并活动版本与更新状态，提供列表过滤、目录搜索和刷新。安装、卸载和单项升级也已接入：用户先在窗口确认，再由 macOS 系统管理员授权对话框授权；后台执行结束后刷新清单。尚未迁入批量队列、卸载后的缓存清理、全量升级和源管理。
+统一入口的界面已经使用 Rust `app-material` 主题 crate：包含 Material 风格配色、圆角卡片、导航、控件间距，以及明暗模式切换。Windows 原 egui 入口仍使用其现有 Material 风格代码和 eframe 0.27；其页面 API 尚未升级到统一入口的 eframe 0.33，故暂未共用新主题适配层。`runtimes/materialSkin/MaterialSkin.dll` 是原 Windows 工程的 .NET 运行库，不能作为 Rust 主题依赖。macOS 的 MacPorts 页面已接入 Rust `port installed`、`port outdated` 和按名称的 `port search`，在后台读取、合并活动版本与更新状态，提供列表过滤、目录搜索和刷新。安装、卸载和单项升级也已接入：用户先在窗口确认，再由 macOS 系统管理员授权对话框授权；后台执行结束后刷新清单。Homebrew 页从现有系统 `brew` 读取 Formula/Cask 已安装版本，提供筛选、后台刷新和逐项卸载确认；没有安装 Homebrew 时显示不可用状态。尚未迁入 MacPorts 批量队列、卸载后缓存清理、全量升级和源管理，以及 Homebrew 安装、搜索、更新、批量卸载和附属安装模式。
 
 在 macOS 构建当前入口：
 
@@ -33,7 +33,7 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 
 | 功能 | Rust 统一入口现状 | 仍需迁移 |
 | --- | --- | --- |
-| 应用与包管理 | 跨平台已安装应用列表；macOS MacPorts 已安装端口、更新列表、名称搜索及单项安装/卸载/升级 | MacPorts 批量队列与源管理、Homebrew/App Store、历史与恢复；Windows/Linux 包管理操作 |
+| 应用与包管理 | 跨平台已安装应用列表；macOS MacPorts 已安装端口、更新列表、名称搜索及单项安装/卸载/升级；Homebrew Formula/Cask 清单与逐项卸载 | MacPorts 批量队列与源管理、Homebrew 安装/搜索/更新/批量操作、App Store、历史与恢复；Windows/Linux 包管理操作 |
 | 安全 | 跨平台 ClamAV 文件/目录扫描、摘要及命中项；macOS 复用现有签名库 | 签名更新、隔离、计划扫描、BeagleX 及 Windows 安全页整合 |
 | 清理 | 未接入 | OSXClear、残留、缓存、重复文件、大文件与各平台规则 |
 | 压缩 | ZIP/JAR 内容预览与安全解压，新目录输出；文件或目录 ZIP 压缩；复用工作区 zip crate | 其他格式、进度、取消和默认处理程序 |
@@ -66,3 +66,5 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 2026-11-08 ZIP/JAR 解压迁移：Rust 页先预览条目与声明展开大小，拒绝路径穿越、重复名称、符号链接和超额归档，再向用户确认输出目录；解压仅新建目录及文件，运行时累计展开上限 100 GiB，失败会提示可能留下部分输出。使用原工作区的 [zip 2.4.2](https://github.com/zip-rs/zip2)，MIT 许可证已归档到 `LICENSES/third-party/zip-rs-MIT.txt`，没有修改上游源码。单元测试覆盖嵌套文件提取和父目录穿越拒绝；本机 Rust 窗口实际预览并解压一个测试 ZIP，输出文件内容与原始内容一致。其他归档格式、压缩、进度、取消及 Windows/Linux 运行仍未迁移或验证。
 
 2026-11-08 ZIP 创建补充：Rust 归档页增加文件/目录压缩入口，后台扫描并预览文件数、原始大小和输出路径；拒绝符号链接、不安全名称、超过 100,000 个条目或 100 GiB 输入，确认后在源目录旁新建 ZIP，保留空目录，失败尝试删除不完整文件。压缩前重新扫描输入并核对预览，避免覆盖现有文件。`cargo test --locked -p app-unified -j 6` 的 10 个测试通过，包括目录压缩、解压往返；`cargo build --locked -p app-unified -j 6` 通过。本机 Rust 窗口实际预览并压缩一个测试文件，显示新 ZIP 路径；`unzip -t` 验证产物完整。其他格式、进度、取消及 Windows/Linux 运行仍待迁移或验证。
+
+2026-11-08 Homebrew 已安装包迁移：统一包管理页面增加 Homebrew 入口，运行时定位系统 `brew`，后台调用 `list --cask --versions` 和 `list --formula --versions`，按名称筛选并确认逐项卸载。命令使用结构化参数和包名校验，不启用自动更新或分析。本机无可执行 `brew`，Rust 窗口显示不可用状态，因此清单和卸载的真实 Homebrew 运行结果未验证；模拟命令集成测试验证了两类清单与卸载参数。`cargo test --locked -p app-unified -j 6` 的 12 个测试和 `cargo build --locked -p app-unified -j 6` 通过。

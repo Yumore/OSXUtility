@@ -6,6 +6,8 @@ mod applications_ui;
 mod archives;
 #[path = "features/archives/archives_ui.rs"]
 mod archives_ui;
+#[path = "features/packages/homebrew.rs"]
+mod homebrew;
 #[path = "features/network/hosts.rs"]
 mod hosts;
 #[path = "features/network/hosts_ui.rs"]
@@ -27,6 +29,7 @@ use app_core::hosts_update::HostsUpdatePreview;
 use app_material::{palette, ThemeMode};
 use applications::InstalledApp;
 use eframe::egui::{self, Color32, RichText};
+use homebrew::{BrewPackage, Uninstall as BrewUninstall};
 use macports::{Inventory, Port, PortOperation, SearchResult};
 use platform::Platform;
 use std::sync::mpsc::{self, Receiver};
@@ -47,6 +50,12 @@ enum PackageTab {
     Search,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum PackageSource {
+    MacPorts,
+    Homebrew,
+}
+
 struct UnifiedApp {
     platform: Platform,
     theme: ThemeMode,
@@ -55,6 +64,7 @@ struct UnifiedApp {
     applications: Vec<InstalledApp>,
     pending_scan: Option<Receiver<Vec<InstalledApp>>>,
     package_search: String,
+    package_source: PackageSource,
     package_tab: PackageTab,
     catalog_query: String,
     catalog_results: Vec<SearchResult>,
@@ -69,6 +79,15 @@ struct UnifiedApp {
     running_operation: Option<PortOperation>,
     pending_operation: Option<Receiver<Result<String, String>>>,
     operation_notice: Option<Result<String, String>>,
+    brew_packages: Vec<BrewPackage>,
+    brew_loaded: bool,
+    brew_filter: String,
+    brew_error: Option<String>,
+    pending_brew: Option<Receiver<Result<Vec<BrewPackage>, String>>>,
+    confirm_brew_uninstall: Option<BrewUninstall>,
+    running_brew_uninstall: Option<BrewUninstall>,
+    pending_brew_uninstall: Option<Receiver<Result<String, String>>>,
+    brew_notice: Option<Result<String, String>>,
     scan_path: String,
     scan_report: Option<security::ScanReport>,
     scan_error: Option<String>,
@@ -105,6 +124,11 @@ impl UnifiedApp {
             applications: Vec::new(),
             pending_scan: None,
             package_search: String::new(),
+            package_source: if platform::macports_executable().is_some() {
+                PackageSource::MacPorts
+            } else {
+                PackageSource::Homebrew
+            },
             package_tab: PackageTab::Installed,
             catalog_query: String::new(),
             catalog_results: Vec::new(),
@@ -119,6 +143,15 @@ impl UnifiedApp {
             running_operation: None,
             pending_operation: None,
             operation_notice: None,
+            brew_packages: Vec::new(),
+            brew_loaded: false,
+            brew_filter: String::new(),
+            brew_error: None,
+            pending_brew: None,
+            confirm_brew_uninstall: None,
+            running_brew_uninstall: None,
+            pending_brew_uninstall: None,
+            brew_notice: None,
             scan_path: String::new(),
             scan_report: None,
             scan_error: None,
@@ -169,6 +202,33 @@ impl UnifiedApp {
             let _ = sender.send(macports::scan());
         });
         self.pending_ports = Some(receiver);
+    }
+
+    fn refresh_brew(&mut self) {
+        if self.pending_brew.is_some() || self.pending_brew_uninstall.is_some() {
+            return;
+        }
+        self.brew_loaded = true;
+        self.brew_error = None;
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(homebrew::scan());
+        });
+        self.pending_brew = Some(receiver);
+    }
+
+    fn start_brew_uninstall(&mut self, operation: BrewUninstall) {
+        if self.pending_brew.is_some() || self.pending_brew_uninstall.is_some() {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        let task = operation.clone();
+        std::thread::spawn(move || {
+            let _ = sender.send(homebrew::uninstall(&task));
+        });
+        self.running_brew_uninstall = Some(operation);
+        self.pending_brew_uninstall = Some(receiver);
+        self.brew_notice = None;
     }
 
     fn search_catalog(&mut self) {
@@ -312,6 +372,45 @@ impl UnifiedApp {
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.ports_error = Some("MacPorts inventory stopped unexpectedly.".to_owned());
                     self.pending_ports = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_brew {
+            match receiver.try_recv() {
+                Ok(Ok(packages)) => {
+                    self.brew_packages = packages;
+                    self.pending_brew = None;
+                }
+                Ok(Err(error)) => {
+                    self.brew_error = Some(error);
+                    self.pending_brew = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.brew_error = Some("Homebrew inventory stopped unexpectedly.".to_owned());
+                    self.pending_brew = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_brew_uninstall {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    self.brew_notice = Some(result);
+                    self.pending_brew_uninstall = None;
+                    self.running_brew_uninstall = None;
+                    self.refresh_brew();
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.brew_notice =
+                        Some(Err("Homebrew uninstall stopped unexpectedly.".to_owned()));
+                    self.pending_brew_uninstall = None;
+                    self.running_brew_uninstall = None;
+                    self.refresh_brew();
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))
@@ -598,6 +697,7 @@ impl eframe::App for UnifiedApp {
                 Page::Archives => self.show_archives(ui),
             });
         self.show_port_confirmation(context);
+        self.show_brew_confirmation(context);
         self.show_hosts_confirmation(context);
         self.show_archive_confirmation(context);
         self.show_compression_confirmation(context);
