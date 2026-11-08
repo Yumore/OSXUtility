@@ -22,6 +22,8 @@ mod hosts;
 mod hosts_ui;
 #[path = "features/packages/linux_packages.rs"]
 mod linux_packages;
+#[path = "features/packages/linux_search.rs"]
+mod linux_search;
 #[path = "features/packages/macports.rs"]
 mod macports;
 #[path = "features/packages/macports_source.rs"]
@@ -156,6 +158,12 @@ struct UnifiedApp {
     brew_notice: Option<Result<String, String>>,
     linux_inventory: Option<linux_packages::Inventory>,
     linux_filter: String,
+    linux_tab: PackageTab,
+    linux_query: String,
+    linux_results: Vec<linux_search::SearchResult>,
+    linux_search_error: Option<String>,
+    linux_searched: bool,
+    pending_linux_search: Option<Receiver<Result<Vec<linux_search::SearchResult>, String>>>,
     linux_loaded: bool,
     linux_error: Option<String>,
     pending_linux_packages: Option<Receiver<Result<linux_packages::Inventory, String>>>,
@@ -307,6 +315,12 @@ impl UnifiedApp {
             brew_notice: None,
             linux_inventory: None,
             linux_filter: String::new(),
+            linux_tab: PackageTab::Installed,
+            linux_query: String::new(),
+            linux_results: Vec::new(),
+            linux_search_error: None,
+            linux_searched: false,
+            pending_linux_search: None,
             linux_loaded: false,
             linux_error: None,
             pending_linux_packages: None,
@@ -521,6 +535,21 @@ impl UnifiedApp {
             let _ = sender.send(linux_packages::scan());
         });
         self.pending_linux_packages = Some(receiver);
+    }
+
+    fn search_linux_catalog(&mut self) {
+        if self.pending_linux_search.is_some() {
+            return;
+        }
+        let query = self.linux_query.clone();
+        self.linux_results.clear();
+        self.linux_search_error = None;
+        self.linux_searched = true;
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(linux_search::search(&query));
+        });
+        self.pending_linux_search = Some(receiver);
     }
 
     fn refresh_windows_updates(&mut self) {
@@ -1105,6 +1134,26 @@ impl UnifiedApp {
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.brew_error = Some("Homebrew inventory stopped unexpectedly.".to_owned());
                     self.pending_brew = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_linux_search {
+            match receiver.try_recv() {
+                Ok(Ok(results)) => {
+                    self.linux_results = results;
+                    self.pending_linux_search = None;
+                }
+                Ok(Err(error)) => {
+                    self.linux_search_error = Some(error);
+                    self.pending_linux_search = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.linux_search_error =
+                        Some("Linux package search stopped unexpectedly.".to_owned());
+                    self.pending_linux_search = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))

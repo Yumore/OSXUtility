@@ -268,6 +268,18 @@ impl UnifiedApp {
     }
 
     fn show_linux_packages(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.linux_tab, PackageTab::Installed, "Installed");
+            ui.selectable_value(&mut self.linux_tab, PackageTab::Search, "Search catalog");
+        });
+        ui.add_space(10.0);
+        match self.linux_tab {
+            PackageTab::Installed => self.show_linux_installed(ui),
+            PackageTab::Search => self.show_linux_search(ui),
+        }
+    }
+
+    fn show_linux_installed(&mut self, ui: &mut egui::Ui) {
         if !self.linux_loaded {
             self.refresh_linux_packages();
         }
@@ -314,6 +326,56 @@ impl UnifiedApp {
                 material_card(ui, self.theme, |ui| {
                     ui.strong(&package.name);
                     ui.small(&package.version);
+                });
+                ui.add_space(8.0);
+            }
+        });
+    }
+
+    fn show_linux_search(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Linux package catalog");
+        ui.horizontal(|ui| {
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut self.linux_query).hint_text("Search package names"),
+            );
+            let submit = ui
+                .add_enabled(
+                    self.pending_linux_search.is_none(),
+                    egui::Button::new("Search"),
+                )
+                .clicked()
+                || (response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)));
+            if submit {
+                self.search_linux_catalog();
+            }
+        });
+        if let Some(error) = &self.linux_search_error {
+            ui.colored_label(app_material::error(), error);
+        }
+        if self.pending_linux_search.is_some() {
+            loading(ui, "Searching Linux package catalog...");
+            return;
+        }
+        if self.linux_results.is_empty() {
+            ui.label(
+                if self.linux_searched && self.linux_search_error.is_none() {
+                    "No matching packages were found."
+                } else {
+                    "Search the local APT, DNF, or Pacman catalog."
+                },
+            );
+            return;
+        }
+        ui.label(format!("{} results", self.linux_results.len()));
+        ui.add_space(8.0);
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for result in &self.linux_results {
+                material_card(ui, self.theme, |ui| {
+                    ui.strong(&result.name);
+                    ui.small(&result.source);
+                    if !result.summary.is_empty() {
+                        ui.label(&result.summary);
+                    }
                 });
                 ui.add_space(8.0);
             }
