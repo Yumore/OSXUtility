@@ -46,7 +46,7 @@ use app_material::{palette, ThemeMode};
 use applications::InstalledApp;
 use eframe::egui::{self, Color32, RichText};
 use homebrew::{BatchUpgrade, BrewPackage, Operation as BrewOperation};
-use macports::{Inventory, Port, PortOperation, SearchResult};
+use macports::{Inventory, Port, PortBatchUpgrade, PortOperation, SearchResult};
 use platform::Platform;
 use std::sync::mpsc::{self, Receiver};
 
@@ -96,6 +96,11 @@ struct UnifiedApp {
     confirm_operation: Option<PortOperation>,
     running_operation: Option<PortOperation>,
     pending_operation: Option<Receiver<Result<String, String>>>,
+    confirm_port_batch: Option<PortBatchUpgrade>,
+    running_port_batch: Option<PortBatchUpgrade>,
+    pending_port_batch: Option<Receiver<Result<String, String>>>,
+    confirm_port_selfupdate: bool,
+    pending_port_selfupdate: Option<Receiver<Result<String, String>>>,
     operation_notice: Option<Result<String, String>>,
     brew_packages: Vec<BrewPackage>,
     brew_loaded: bool,
@@ -215,6 +220,11 @@ impl UnifiedApp {
             confirm_operation: None,
             running_operation: None,
             pending_operation: None,
+            confirm_port_batch: None,
+            running_port_batch: None,
+            pending_port_batch: None,
+            confirm_port_selfupdate: false,
+            pending_port_selfupdate: None,
             operation_notice: None,
             brew_packages: Vec::new(),
             brew_loaded: false,
@@ -406,7 +416,11 @@ impl UnifiedApp {
     }
 
     fn refresh_ports(&mut self) {
-        if self.pending_ports.is_some() {
+        if self.pending_ports.is_some()
+            || self.pending_operation.is_some()
+            || self.pending_port_batch.is_some()
+            || self.pending_port_selfupdate.is_some()
+        {
             return;
         }
         self.ports_loaded = true;
@@ -578,7 +592,11 @@ impl UnifiedApp {
     }
 
     fn start_port_operation(&mut self, operation: PortOperation) {
-        if self.pending_operation.is_some() || self.pending_ports.is_some() {
+        if self.pending_operation.is_some()
+            || self.pending_ports.is_some()
+            || self.pending_port_batch.is_some()
+            || self.pending_port_selfupdate.is_some()
+        {
             return;
         }
         let (sender, receiver) = mpsc::channel();
@@ -588,6 +606,40 @@ impl UnifiedApp {
         });
         self.running_operation = Some(operation);
         self.pending_operation = Some(receiver);
+        self.operation_notice = None;
+    }
+
+    fn start_port_batch(&mut self, plan: PortBatchUpgrade) {
+        if self.pending_operation.is_some()
+            || self.pending_ports.is_some()
+            || self.pending_port_batch.is_some()
+            || self.pending_port_selfupdate.is_some()
+        {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        let task = plan.clone();
+        std::thread::spawn(move || {
+            let _ = sender.send(macports::perform_batch_upgrade(&task));
+        });
+        self.running_port_batch = Some(plan);
+        self.pending_port_batch = Some(receiver);
+        self.operation_notice = None;
+    }
+
+    fn start_port_selfupdate(&mut self) {
+        if self.pending_ports.is_some()
+            || self.pending_operation.is_some()
+            || self.pending_port_batch.is_some()
+            || self.pending_port_selfupdate.is_some()
+        {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(macports::perform_selfupdate());
+        });
+        self.pending_port_selfupdate = Some(receiver);
         self.operation_notice = None;
     }
 
@@ -1055,6 +1107,45 @@ impl UnifiedApp {
                 }
             }
         }
+        if let Some(receiver) = &self.pending_port_batch {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    self.operation_notice = Some(result);
+                    self.pending_port_batch = None;
+                    self.running_port_batch = None;
+                    self.refresh_ports();
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.operation_notice = Some(Err(
+                        "MacPorts batch upgrade stopped unexpectedly.".to_owned(),
+                    ));
+                    self.pending_port_batch = None;
+                    self.running_port_batch = None;
+                    self.refresh_ports();
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_port_selfupdate {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    self.operation_notice = Some(result);
+                    self.pending_port_selfupdate = None;
+                    self.refresh_ports();
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.operation_notice =
+                        Some(Err("MacPorts self-update stopped unexpectedly.".to_owned()));
+                    self.pending_port_selfupdate = None;
+                    self.refresh_ports();
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
         if let Some(receiver) = &self.pending_hosts_preview {
             match receiver.try_recv() {
                 Ok(Ok(preview)) => {
@@ -1288,6 +1379,8 @@ impl eframe::App for UnifiedApp {
                 Page::Archives => self.show_archives(ui),
             });
         self.show_port_confirmation(context);
+        self.show_port_batch_confirmation(context);
+        self.show_port_selfupdate_confirmation(context);
         self.show_brew_confirmation(context);
         self.show_brew_batch_confirmation(context);
         self.show_brew_update_confirmation(context);

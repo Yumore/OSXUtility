@@ -4,7 +4,7 @@ use crate::{
 use app_core::kudu_software_updater::SoftwareUpdateRequestItem;
 use eframe::egui;
 use homebrew::{BatchUpgrade, BrewAction, Operation as BrewOperation};
-use macports::{PortAction, PortOperation};
+use macports::{PortAction, PortBatchUpgrade, PortOperation};
 
 impl UnifiedApp {
     pub(super) fn show_packages(&mut self, ui: &mut egui::Ui) {
@@ -285,6 +285,21 @@ impl UnifiedApp {
             ui.label("MacPorts is unavailable on this system.");
             return;
         }
+        if ui
+            .add_enabled(
+                self.pending_ports.is_none()
+                    && self.pending_operation.is_none()
+                    && self.pending_port_batch.is_none()
+                    && self.pending_port_selfupdate.is_none(),
+                egui::Button::new("Self-update MacPorts"),
+            )
+            .clicked()
+        {
+            self.confirm_port_selfupdate = true;
+        }
+        if self.pending_port_selfupdate.is_some() {
+            loading(ui, "Updating MacPorts and its ports tree...");
+        }
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.package_tab, PackageTab::Installed, "Installed");
             ui.selectable_value(&mut self.package_tab, PackageTab::Search, "Search catalog");
@@ -294,6 +309,12 @@ impl UnifiedApp {
             loading(
                 ui,
                 &format!("{} {}…", operation.action.label(), operation.name),
+            );
+        }
+        if let Some(plan) = &self.running_port_batch {
+            loading(
+                ui,
+                &format!("Upgrading {} outdated MacPorts ports…", plan.updates.len()),
             );
         }
         if let Some(result) = &self.operation_notice {
@@ -689,7 +710,10 @@ impl UnifiedApp {
             );
             if ui
                 .add_enabled(
-                    self.pending_ports.is_none() && self.pending_operation.is_none(),
+                    self.pending_ports.is_none()
+                        && self.pending_operation.is_none()
+                        && self.pending_port_batch.is_none()
+                        && self.pending_port_selfupdate.is_none(),
                     egui::Button::new("Refresh"),
                 )
                 .clicked()
@@ -720,6 +744,23 @@ impl UnifiedApp {
             self.ports.len(),
             update_count
         ));
+        if ui
+            .add_enabled(
+                update_count > 0
+                    && self.update_error.is_none()
+                    && self.pending_ports.is_none()
+                    && self.pending_operation.is_none()
+                    && self.pending_port_batch.is_none()
+                    && self.pending_port_selfupdate.is_none(),
+                egui::Button::new("Upgrade all outdated"),
+            )
+            .clicked()
+        {
+            match PortBatchUpgrade::from_ports(&self.ports) {
+                Ok(plan) => self.confirm_port_batch = Some(plan),
+                Err(error) => self.operation_notice = Some(Err(error)),
+            }
+        }
         let query = self.package_search.to_lowercase();
         ui.add_space(8.0);
         let mut requested_operation = None;
@@ -750,7 +791,9 @@ impl UnifiedApp {
                             && ui
                                 .add_enabled(
                                     self.pending_operation.is_none()
-                                        && self.pending_ports.is_none(),
+                                        && self.pending_ports.is_none()
+                                        && self.pending_port_batch.is_none()
+                                        && self.pending_port_selfupdate.is_none(),
                                     egui::Button::new("Upgrade"),
                                 )
                                 .clicked()
@@ -760,7 +803,10 @@ impl UnifiedApp {
                         }
                         if ui
                             .add_enabled(
-                                self.pending_operation.is_none() && self.pending_ports.is_none(),
+                                self.pending_operation.is_none()
+                                    && self.pending_ports.is_none()
+                                    && self.pending_port_batch.is_none()
+                                    && self.pending_port_selfupdate.is_none(),
                                 egui::Button::new("Uninstall"),
                             )
                             .clicked()
@@ -815,7 +861,10 @@ impl UnifiedApp {
                     }
                     if ui
                         .add_enabled(
-                            self.pending_operation.is_none() && self.pending_ports.is_none(),
+                            self.pending_operation.is_none()
+                                && self.pending_ports.is_none()
+                                && self.pending_port_batch.is_none()
+                                && self.pending_port_selfupdate.is_none(),
                             egui::Button::new("Install"),
                         )
                         .clicked()
@@ -829,6 +878,62 @@ impl UnifiedApp {
         });
         if let Some(operation) = requested_operation {
             self.confirm_operation = Some(operation);
+        }
+    }
+
+    pub(super) fn show_port_selfupdate_confirmation(&mut self, context: &egui::Context) {
+        if !self.confirm_port_selfupdate {
+            return;
+        }
+        let mut open = true;
+        egui::Window::new("Confirm MacPorts self-update")
+            .collapsible(false).resizable(false).open(&mut open)
+            .show(context, |ui| {
+                ui.label("Update MacPorts itself and the local ports tree?");
+                ui.label("This uses the network and will request macOS administrator authorization. Installed ports are not upgraded by this action.");
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() { self.confirm_port_selfupdate = false; }
+                    if ui.add_enabled(
+                        self.pending_ports.is_none() && self.pending_operation.is_none()
+                            && self.pending_port_batch.is_none() && self.pending_port_selfupdate.is_none(),
+                        egui::Button::new("Self-update MacPorts"),
+                    ).clicked() {
+                        self.start_port_selfupdate();
+                        self.confirm_port_selfupdate = false;
+                    }
+                });
+            });
+        if !open {
+            self.confirm_port_selfupdate = false;
+        }
+    }
+
+    pub(super) fn show_port_batch_confirmation(&mut self, context: &egui::Context) {
+        let Some(plan) = self.confirm_port_batch.clone() else {
+            return;
+        };
+        let mut open = true;
+        egui::Window::new("Confirm MacPorts batch upgrade")
+            .collapsible(false).resizable(true).open(&mut open)
+            .show(context, |ui| {
+                ui.label(format!("Upgrade {} outdated ports?", plan.updates.len()));
+                ui.label("MacPorts may also upgrade dependencies and will request macOS administrator authorization.");
+                egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
+                    for (name, version) in &plan.updates { ui.label(format!("{name} → {version}")); }
+                });
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() { self.confirm_port_batch = None; }
+                    if ui.add_enabled(
+                        self.pending_ports.is_none() && self.pending_operation.is_none() && self.pending_port_batch.is_none() && self.pending_port_selfupdate.is_none(),
+                        egui::Button::new("Upgrade outdated ports"),
+                    ).clicked() {
+                        self.start_port_batch(plan.clone());
+                        self.confirm_port_batch = None;
+                    }
+                });
+            });
+        if !open {
+            self.confirm_port_batch = None;
         }
     }
 
@@ -854,7 +959,10 @@ impl UnifiedApp {
                     }
                     if ui
                         .add_enabled(
-                            self.pending_operation.is_none() && self.pending_ports.is_none(),
+                            self.pending_operation.is_none()
+                                && self.pending_ports.is_none()
+                                && self.pending_port_batch.is_none()
+                                && self.pending_port_selfupdate.is_none(),
                             egui::Button::new(format!("{} port", operation.action.label())),
                         )
                         .clicked()

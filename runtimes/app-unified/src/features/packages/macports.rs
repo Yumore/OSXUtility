@@ -110,6 +110,112 @@ pub struct Port {
     pub update: Option<String>,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PortBatchUpgrade {
+    pub updates: Vec<(String, String)>,
+}
+
+impl PortBatchUpgrade {
+    pub fn from_ports(ports: &[Port]) -> Result<Self, String> {
+        let updates = ports
+            .iter()
+            .filter_map(|port| {
+                port.update
+                    .as_ref()
+                    .map(|version| (port.name.clone(), version.clone()))
+            })
+            .collect::<Vec<_>>();
+        if updates.is_empty()
+            || updates.len() > 500
+            || updates
+                .iter()
+                .any(|(name, _)| name.len() > 128 || !valid_port_name(name))
+        {
+            return Err("MacPorts batch upgrade must contain 1–500 valid ports.".to_owned());
+        }
+        Ok(Self { updates })
+    }
+}
+
+pub fn perform_batch_upgrade(plan: &PortBatchUpgrade) -> Result<String, String> {
+    if plan.updates.is_empty() || plan.updates.len() > 500 {
+        return Err("Invalid MacPorts batch upgrade plan.".to_owned());
+    }
+    let current = scan()?;
+    if let Some(error) = current.update_error {
+        return Err(format!("Could not verify MacPorts updates: {error}"));
+    }
+    if PortBatchUpgrade::from_ports(&current.ports)? != *plan {
+        return Err("MacPorts updates changed since preview; refresh before upgrading.".to_owned());
+    }
+    let executable = platform::macports_executable()
+        .ok_or_else(|| "MacPorts is unavailable on this system.".to_owned())?;
+    #[cfg(target_os = "macos")]
+    {
+        let command = format!(
+            "{} upgrade outdated > /dev/null",
+            shell_quote(&executable.to_string_lossy())
+        );
+        let script = format!(
+            "do shell script \"{}\" with administrator privileges",
+            applescript_escape(&command)
+        );
+        let output = Command::new("/usr/bin/osascript")
+            .args(["-e", &script])
+            .output()
+            .map_err(|error| format!("Could not request administrator access: {error}"))?;
+        if output.status.success() {
+            Ok(format!(
+                "MacPorts batch upgrade completed for {} outdated ports.",
+                plan.updates.len()
+            ))
+        } else {
+            Err(format!(
+                "MacPorts batch upgrade failed; some ports may already have changed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ))
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = executable;
+        Err("MacPorts batch upgrade requires macOS.".to_owned())
+    }
+}
+
+pub fn perform_selfupdate() -> Result<String, String> {
+    let executable = platform::macports_executable()
+        .ok_or_else(|| "MacPorts is unavailable on this system.".to_owned())?;
+    #[cfg(target_os = "macos")]
+    {
+        let command = format!(
+            "{} selfupdate > /dev/null",
+            shell_quote(&executable.to_string_lossy())
+        );
+        let script = format!(
+            "do shell script \"{}\" with administrator privileges",
+            applescript_escape(&command)
+        );
+        let output = Command::new("/usr/bin/osascript")
+            .args(["-e", &script])
+            .output()
+            .map_err(|error| format!("Could not request administrator access: {error}"))?;
+        if output.status.success() {
+            Ok("MacPorts self-update completed. Refreshing installed ports.".to_owned())
+        } else {
+            Err(format!(
+                "MacPorts self-update failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            ))
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = executable;
+        Err("MacPorts self-update requires macOS.".to_owned())
+    }
+}
+
 pub struct Inventory {
     pub ports: Vec<Port>,
     pub update_error: Option<String>,
@@ -309,5 +415,15 @@ mod tests {
         }
         assert_eq!(shell_quote("a'b"), "'a'\\''b'");
         assert_eq!(applescript_escape("a\\\"b"), "a\\\\\\\"b");
+    }
+
+    #[test]
+    fn batch_upgrade_requires_same_outdated_ports() {
+        let mut ports = parse_installed("aria2 @1.35_0 (active)\nrust @1.95_0 (active)\n");
+        ports[0].update = Some("1.37_7".to_owned());
+        let plan = PortBatchUpgrade::from_ports(&ports).unwrap();
+        assert_eq!(plan.updates, [("aria2".to_owned(), "1.37_7".to_owned())]);
+        ports[0].update = Some("1.38_0".to_owned());
+        assert_ne!(PortBatchUpgrade::from_ports(&ports).unwrap(), plan);
     }
 }
