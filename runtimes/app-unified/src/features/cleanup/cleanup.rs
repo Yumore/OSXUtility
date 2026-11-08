@@ -25,6 +25,7 @@ pub struct LargeFile {
 }
 
 pub struct DuplicateReport {
+    pub root: PathBuf,
     pub groups: Vec<DuplicateGroup>,
     pub total_groups: usize,
     pub scanned_files: usize,
@@ -35,6 +36,7 @@ pub struct DuplicateReport {
 pub struct DuplicateGroup {
     pub files: Vec<LargeFile>,
     pub reclaimable_bytes: u64,
+    pub sha256: [u8; 32],
 }
 
 pub struct EmptyFolderReport {
@@ -172,6 +174,47 @@ pub fn move_large_file_to_trash(root: &Path, file: &LargeFile) -> Result<String,
         file.path.display(),
         trash_name()
     ))
+}
+
+pub fn move_duplicate_to_trash(
+    root: &Path,
+    keeper: &Path,
+    candidate: &Path,
+    size: u64,
+    expected_hash: [u8; 32],
+) -> Result<String, String> {
+    verify_duplicate_pair(root, keeper, candidate, size, expected_hash)?;
+    trash::delete(candidate)
+        .map_err(|error| format!("Could not move duplicate to {}: {error}", trash_name()))?;
+    Ok(format!(
+        "Moved {} to {}.",
+        candidate.display(),
+        trash_name()
+    ))
+}
+
+fn verify_duplicate_pair(
+    root: &Path,
+    keeper: &Path,
+    candidate: &Path,
+    size: u64,
+    expected_hash: [u8; 32],
+) -> Result<(), String> {
+    if keeper == candidate {
+        return Err("Choose a different file to keep.".to_owned());
+    }
+    for path in [keeper, candidate] {
+        validate_child_path(root, path, true)?;
+        let metadata = fs::symlink_metadata(path)
+            .map_err(|error| format!("Could not inspect duplicate: {error}"))?;
+        if metadata.len() != size {
+            return Err("A duplicate changed size. Scan again.".to_owned());
+        }
+        if hash_file(path, None, Instant::now())? != expected_hash {
+            return Err("A duplicate changed content. Scan again.".to_owned());
+        }
+    }
+    Ok(())
 }
 
 fn validate_large_file(root: &Path, file: &LargeFile) -> Result<(), String> {
@@ -373,7 +416,8 @@ fn scan_duplicates_folder(root: &Path, minimum_bytes: u64) -> Result<DuplicateRe
                 Err(_) => hash_failures += 1,
             }
         }
-        for paths in by_hash.into_values().filter(|paths| paths.len() > 1) {
+        for (sha256, mut paths) in by_hash.into_iter().filter(|(_, paths)| paths.len() > 1) {
+            paths.sort();
             let reclaimable_bytes = size.saturating_mul((paths.len() - 1) as u64);
             groups.push(DuplicateGroup {
                 files: paths
@@ -385,6 +429,7 @@ fn scan_duplicates_folder(root: &Path, minimum_bytes: u64) -> Result<DuplicateRe
                     })
                     .collect(),
                 reclaimable_bytes,
+                sha256,
             });
         }
     }
@@ -392,6 +437,7 @@ fn scan_duplicates_folder(root: &Path, minimum_bytes: u64) -> Result<DuplicateRe
     let total_groups = groups.len();
     groups.truncate(MAX_RESULTS);
     Ok(DuplicateReport {
+        root: root.to_path_buf(),
         groups,
         total_groups,
         scanned_files,
@@ -424,7 +470,7 @@ fn hash_file(path: &Path, limit: Option<u64>, started: Instant) -> Result<[u8; 3
 mod tests {
     use super::{
         move_empty_folder_with, scan_duplicates_folder, scan_empty_folder_tree, scan_folder,
-        validate_large_file,
+        validate_large_file, verify_duplicate_pair,
     };
     use std::fs;
 
@@ -534,6 +580,7 @@ mod tests {
                 .as_nanos()
         ));
         fs::create_dir_all(&root).unwrap();
+        let root = root.canonicalize().unwrap();
         let first = vec![0_u8; 8192];
         let mut different = first.clone();
         different[8191] = 1;
@@ -544,6 +591,15 @@ mod tests {
         assert_eq!(report.groups.len(), 1);
         assert_eq!(report.groups[0].files.len(), 2);
         assert_eq!(report.groups[0].reclaimable_bytes, 8192);
+        let group = &report.groups[0];
+        let keeper = &group.files[0].path;
+        let candidate = &group.files[1].path;
+        assert!(verify_duplicate_pair(&report.root, keeper, candidate, 8192, group.sha256).is_ok());
+        assert!(verify_duplicate_pair(&report.root, keeper, keeper, 8192, group.sha256).is_err());
+        fs::write(candidate, &different).unwrap();
+        assert!(
+            verify_duplicate_pair(&report.root, keeper, candidate, 8192, group.sha256).is_err()
+        );
         fs::remove_dir_all(root).unwrap();
     }
 }

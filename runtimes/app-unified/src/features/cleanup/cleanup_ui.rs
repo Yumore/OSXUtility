@@ -306,8 +306,27 @@ impl UnifiedApp {
         if self.pending_duplicate_scan.is_some() {
             loading(ui, "Hashing duplicate candidates...");
         }
+        if self.pending_duplicate_trash.is_some() {
+            loading(
+                ui,
+                &format!(
+                    "Checking duplicate copies and moving one to {}...",
+                    crate::cleanup::trash_name()
+                ),
+            );
+        }
         if let Some(error) = &self.duplicate_error {
             ui.colored_label(app_material::error(), error);
+        }
+        if let Some(notice) = &self.duplicate_trash_notice {
+            match notice {
+                Ok(message) => {
+                    ui.colored_label(app_material::success(), message);
+                }
+                Err(error) => {
+                    ui.colored_label(app_material::error(), error);
+                }
+            }
         }
         let Some(report) = &self.duplicate_report else {
             return;
@@ -338,6 +357,8 @@ impl UnifiedApp {
                 ),
             );
         }
+        let mut selected = None;
+        let busy = self.cleanup_busy();
         egui::ScrollArea::vertical().show(ui, |ui| {
             for group in &report.groups {
                 material_card(ui, self.theme, |ui| {
@@ -346,12 +367,79 @@ impl UnifiedApp {
                         group.files.len(),
                         group.reclaimable_bytes as f64 / 1_048_576.0
                     ));
-                    for file in &group.files {
-                        ui.small(file.path.display().to_string());
+                    if let Some(keeper) = group.files.first() {
+                        ui.small(format!("Keep: {}", keeper.path.display()));
+                        for file in group.files.iter().skip(1) {
+                            ui.horizontal(|ui| {
+                                ui.small(file.path.display().to_string());
+                                if ui
+                                    .add_enabled(
+                                        !busy,
+                                        egui::Button::new(format!(
+                                            "Move to {}...",
+                                            crate::cleanup::trash_name()
+                                        )),
+                                    )
+                                    .clicked()
+                                {
+                                    selected = Some((
+                                        keeper.path.clone(),
+                                        file.path.clone(),
+                                        file.size,
+                                        group.sha256,
+                                    ));
+                                }
+                            });
+                        }
                     }
                 });
                 ui.add_space(8.0);
             }
         });
+        if let Some(selection) = selected {
+            self.confirm_duplicate_trash = Some(selection);
+        }
+    }
+
+    pub(super) fn show_duplicate_confirmation(&mut self, context: &egui::Context) {
+        let Some((keeper, candidate, size, hash)) = self.confirm_duplicate_trash.clone() else {
+            return;
+        };
+        let mut open = true;
+        let mut confirm = false;
+        egui::Window::new(format!(
+            "Move duplicate to {}",
+            crate::cleanup::trash_name()
+        ))
+        .collapsible(false)
+        .resizable(false)
+        .open(&mut open)
+        .show(context, |ui| {
+            ui.label(format!("Keep: {}", keeper.display()));
+            ui.label(format!(
+                "Move: {} ({:.1} MiB)",
+                candidate.display(),
+                size as f64 / 1_048_576.0
+            ));
+            ui.label("Both files must still match the scanned content before moving.");
+            ui.horizontal(|ui| {
+                if ui.button("Cancel").clicked() {
+                    self.confirm_duplicate_trash = None;
+                }
+                confirm = ui
+                    .add_enabled(
+                        !self.cleanup_busy(),
+                        egui::Button::new(format!("Move to {}", crate::cleanup::trash_name())),
+                    )
+                    .clicked();
+            });
+        });
+        if !open {
+            self.confirm_duplicate_trash = None;
+        }
+        if confirm {
+            self.confirm_duplicate_trash = None;
+            self.start_duplicate_trash(keeper, candidate, size, hash);
+        }
     }
 }

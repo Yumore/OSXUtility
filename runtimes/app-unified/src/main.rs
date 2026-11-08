@@ -204,6 +204,9 @@ struct UnifiedApp {
     duplicate_report: Option<cleanup::DuplicateReport>,
     duplicate_error: Option<String>,
     pending_duplicate_scan: Option<Receiver<Result<cleanup::DuplicateReport, String>>>,
+    confirm_duplicate_trash: Option<(std::path::PathBuf, std::path::PathBuf, u64, [u8; 32])>,
+    pending_duplicate_trash: Option<Receiver<Result<String, String>>>,
+    duplicate_trash_notice: Option<Result<String, String>>,
     empty_folder_report: Option<cleanup::EmptyFolderReport>,
     empty_folder_error: Option<String>,
     pending_empty_folder_scan: Option<Receiver<Result<cleanup::EmptyFolderReport, String>>>,
@@ -385,6 +388,9 @@ impl UnifiedApp {
             duplicate_report: None,
             duplicate_error: None,
             pending_duplicate_scan: None,
+            confirm_duplicate_trash: None,
+            pending_duplicate_trash: None,
+            duplicate_trash_notice: None,
             empty_folder_report: None,
             empty_folder_error: None,
             pending_empty_folder_scan: None,
@@ -546,7 +552,35 @@ impl UnifiedApp {
         });
         self.duplicate_report = None;
         self.duplicate_error = None;
+        self.confirm_duplicate_trash = None;
         self.pending_duplicate_scan = Some(receiver);
+    }
+
+    fn start_duplicate_trash(
+        &mut self,
+        keeper: std::path::PathBuf,
+        candidate: std::path::PathBuf,
+        size: u64,
+        hash: [u8; 32],
+    ) {
+        if self.cleanup_busy() {
+            return;
+        }
+        let Some(root) = self
+            .duplicate_report
+            .as_ref()
+            .map(|report| report.root.clone())
+        else {
+            return;
+        };
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(cleanup::move_duplicate_to_trash(
+                &root, &keeper, &candidate, size, hash,
+            ));
+        });
+        self.duplicate_trash_notice = None;
+        self.pending_duplicate_trash = Some(receiver);
     }
 
     fn start_empty_folder_scan(&mut self) {
@@ -589,6 +623,7 @@ impl UnifiedApp {
             || self.pending_empty_folder_scan.is_some()
             || self.pending_empty_folder_trash.is_some()
             || self.pending_large_file_trash.is_some()
+            || self.pending_duplicate_trash.is_some()
     }
 
     fn refresh_ports(&mut self) {
@@ -1107,6 +1142,28 @@ impl UnifiedApp {
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.duplicate_error = Some("Duplicate scan stopped unexpectedly.".to_owned());
                     self.pending_duplicate_scan = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_duplicate_trash {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    let succeeded = result.is_ok();
+                    self.duplicate_trash_notice = Some(result);
+                    self.pending_duplicate_trash = None;
+                    if succeeded {
+                        self.start_duplicate_scan();
+                    }
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.duplicate_trash_notice = Some(Err(format!(
+                        "Moving duplicate to {} stopped unexpectedly.",
+                        cleanup::trash_name()
+                    )));
+                    self.pending_duplicate_trash = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))
@@ -1930,6 +1987,7 @@ impl eframe::App for UnifiedApp {
         self.show_process_confirmation(context);
         self.show_empty_folder_confirmation(context);
         self.show_large_file_confirmation(context);
+        self.show_duplicate_confirmation(context);
         self.show_compression_confirmation(context);
     }
 }
