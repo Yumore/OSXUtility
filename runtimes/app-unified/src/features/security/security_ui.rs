@@ -12,6 +12,144 @@ impl UnifiedApp {
             ui.separator();
         }
         if cfg!(target_os = "macos") {
+            ui.heading("BeagleX comprehensive local security audit");
+            ui.label("Runs the migrated ClamAV file scan, launch-item and network signature checks, sensitive-permission review, malware path markers, process-visibility comparison, Hosts integrity check, and the read-only Machunt audit. Checks are read-only; this composite action never quarantines or changes system settings.");
+            let mut composite_schedule_changed = false;
+            egui::ComboBox::from_id_salt("beaglex_composite_scan_schedule")
+                .selected_text(self.automation.beaglex_scan_schedule.label())
+                .show_ui(ui, |ui| {
+                    for schedule in [
+                        memory_automation::SecurityScanSchedule::Off,
+                        memory_automation::SecurityScanSchedule::Daily,
+                        memory_automation::SecurityScanSchedule::Weekly,
+                    ] {
+                        composite_schedule_changed |= ui
+                            .selectable_value(
+                                &mut self.automation.beaglex_scan_schedule,
+                                schedule,
+                                schedule.label(),
+                            )
+                            .changed();
+                    }
+                });
+            if composite_schedule_changed {
+                self.persist_automation();
+            }
+            ui.small("The BeagleX schedule is separate from the ClamAV target schedule and runs only while this app is open.");
+            if let Some(last) = self.automation.last_beaglex_scan_at_millis {
+                ui.small(format!(
+                    "Last BeagleX composite scan: {}",
+                    memory_automation::format_timestamp(last)
+                ));
+            }
+            if ui
+                .add_enabled(
+                    self.pending_composite_security_scan.is_none()
+                        && self.pending_launch_item_audit.is_none()
+                        && self.pending_machunt_audit.is_none()
+                        && self.pending_permission_audit.is_none()
+                        && self.pending_network_process_scan.is_none()
+                        && self.pending_process_visibility_scan.is_none()
+                        && self.pending_malware_marker_scan.is_none()
+                        && self.pending_security_scan.is_none()
+                        && self.pending_signature_update.is_none()
+                        && self.pending_community_signature_update.is_none()
+                        && self.pending_quarantine.is_none()
+                        && self.confirm_quarantine.is_none(),
+                    egui::Button::new("Run BeagleX comprehensive audit"),
+                )
+                .clicked()
+            {
+                self.start_composite_security_scan(false);
+            }
+            if self.pending_composite_security_scan.is_some() {
+                loading(
+                    ui,
+                    if self.composite_security_scheduled {
+                        "Running the scheduled BeagleX comprehensive audit..."
+                    } else {
+                        "Running BeagleX local security checks..."
+                    },
+                );
+            }
+            if let Some(error) = &self.composite_security_error {
+                ui.colored_label(app_material::error(), error);
+            }
+            if let Some(report) = &self.composite_security_report {
+                material_card(ui, self.theme, |ui| {
+                    ui.label(format!(
+                        "{} check section(s) · {} review finding(s){}",
+                        report.sections.len(),
+                        report.findings.len(),
+                        if report.truncated {
+                            " · results limited"
+                        } else {
+                            ""
+                        }
+                    ));
+                    for section in &report.sections {
+                        let color = match section.status {
+                            "complete" => app_material::success(),
+                            "partial" | "unavailable" | "skipped" => app_material::warning(),
+                            _ => app_material::error(),
+                        };
+                        ui.colored_label(color, format!("{} · {}", section.name, section.status));
+                        ui.small(&section.detail);
+                    }
+                    if report.findings.is_empty()
+                        && !report.truncated
+                        && report
+                            .sections
+                            .iter()
+                            .all(|section| section.status == "complete")
+                    {
+                        ui.colored_label(
+                            app_material::success(),
+                            "All checks completed without review findings.",
+                        );
+                    }
+                    let displayed_findings = report.findings.iter().take(300);
+                    if report.findings.is_empty() {
+                        if report
+                            .sections
+                            .iter()
+                            .all(|section| section.status == "complete")
+                            && !report.truncated
+                        {
+                            ui.small("No mapped findings were returned by the completed checks.");
+                        } else {
+                            ui.small("No mapped findings were returned; incomplete checks may not have produced results.");
+                        }
+                    } else {
+                        egui::ScrollArea::vertical()
+                            .max_height(300.0)
+                            .show(ui, |ui| {
+                                for finding in displayed_findings {
+                                    let color = match finding.severity {
+                                        "critical" => app_material::error(),
+                                        "warning" => app_material::warning(),
+                                        _ => app_material::text_secondary(),
+                                    };
+                                    ui.colored_label(
+                                        color,
+                                        format!("{} · {}", finding.category, finding.title),
+                                    );
+                                    ui.small(&finding.detail);
+                                    if let Some(path) = &finding.path {
+                                        ui.small(path);
+                                    }
+                                }
+                            });
+                        if report.findings.len() > 300 {
+                            ui.small(format!(
+                                "Showing 300 of {} findings.",
+                                report.findings.len()
+                            ));
+                        }
+                    }
+                });
+            }
+            ui.add_space(16.0);
             ui.heading("BeagleX process visibility cross-check");
             ui.label("Compares macOS libproc with /bin/ps across three snapshots. Persistent differences are review signals, not proof of a hidden process.");
             if ui
@@ -21,6 +159,7 @@ impl UnifiedApp {
                         && self.pending_permission_audit.is_none()
                         && self.pending_machunt_audit.is_none()
                         && self.pending_launch_item_audit.is_none()
+                        && self.pending_composite_security_scan.is_none()
                         && self.pending_malware_marker_scan.is_none()
                         && self.pending_security_scan.is_none()
                         && self.pending_signature_update.is_none()
@@ -91,6 +230,7 @@ impl UnifiedApp {
                         && self.pending_permission_audit.is_none()
                         && self.pending_machunt_audit.is_none()
                         && self.pending_launch_item_audit.is_none()
+                        && self.pending_composite_security_scan.is_none()
                         && self.pending_process_visibility_scan.is_none()
                         && self.pending_malware_marker_scan.is_none()
                         && self.pending_security_scan.is_none()
@@ -166,6 +306,7 @@ impl UnifiedApp {
                     self.pending_permission_audit.is_none()
                         && self.pending_machunt_audit.is_none()
                         && self.pending_launch_item_audit.is_none()
+                        && self.pending_composite_security_scan.is_none()
                         && self.pending_network_process_scan.is_none()
                         && self.pending_process_visibility_scan.is_none()
                         && self.pending_malware_marker_scan.is_none()
@@ -246,6 +387,7 @@ impl UnifiedApp {
             if ui
                 .add_enabled(
                     self.pending_launch_item_audit.is_none()
+                        && self.pending_composite_security_scan.is_none()
                         && self.pending_machunt_audit.is_none()
                         && self.pending_permission_audit.is_none()
                         && self.pending_network_process_scan.is_none()
@@ -324,6 +466,7 @@ impl UnifiedApp {
                 .add_enabled(
                     self.pending_machunt_audit.is_none()
                         && self.pending_launch_item_audit.is_none()
+                        && self.pending_composite_security_scan.is_none()
                         && self.pending_permission_audit.is_none()
                         && self.pending_network_process_scan.is_none()
                         && self.pending_process_visibility_scan.is_none()
@@ -416,6 +559,7 @@ impl UnifiedApp {
                         && self.pending_permission_audit.is_none()
                         && self.pending_machunt_audit.is_none()
                         && self.pending_launch_item_audit.is_none()
+                        && self.pending_composite_security_scan.is_none()
                         && self.pending_security_scan.is_none()
                         && self.pending_signature_update.is_none()
                         && self.pending_community_signature_update.is_none()
@@ -482,6 +626,7 @@ impl UnifiedApp {
                         && self.pending_permission_audit.is_none()
                         && self.pending_machunt_audit.is_none()
                         && self.pending_launch_item_audit.is_none()
+                        && self.pending_composite_security_scan.is_none()
                         && self.pending_signature_update.is_none()
                         && self.pending_community_signature_update.is_none()
                         && self.pending_security_scan.is_none()
@@ -593,6 +738,7 @@ impl UnifiedApp {
                     && self.pending_permission_audit.is_none()
                     && self.pending_machunt_audit.is_none()
                     && self.pending_launch_item_audit.is_none()
+                    && self.pending_composite_security_scan.is_none()
                     && self.pending_signature_update.is_none()
                     && self.pending_community_signature_update.is_none()
                     && self.pending_security_scan.is_none()
@@ -643,6 +789,7 @@ impl UnifiedApp {
                 && self.pending_permission_audit.is_none()
                 && self.pending_machunt_audit.is_none()
                 && self.pending_launch_item_audit.is_none()
+                && self.pending_composite_security_scan.is_none()
                 && self.pending_signature_update.is_none()
                 && self.pending_community_signature_update.is_none()
                 && self.pending_quarantine.is_none()
@@ -822,7 +969,7 @@ impl UnifiedApp {
                                 && self.pending_network_process_scan.is_none()
                                 && self.pending_permission_audit.is_none()
                                 && self.pending_machunt_audit.is_none()
-                                && self.pending_launch_item_audit.is_none()
+                                && self.pending_launch_item_audit.is_none() && self.pending_composite_security_scan.is_none()
                                 && self.pending_security_scan.is_none()
                                 && self.pending_signature_update.is_none()
                                 && self.pending_community_signature_update.is_none(),

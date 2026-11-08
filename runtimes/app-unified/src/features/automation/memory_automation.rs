@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::PathBuf;
+#[cfg(target_os = "macos")]
+use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_STATE_BYTES: u64 = 32 * 1024 * 1024;
@@ -127,6 +129,9 @@ pub struct State {
     pub security_scan_schedule: SecurityScanSchedule,
     pub security_scan_target: String,
     pub last_security_scan_at_millis: Option<u64>,
+    pub beaglex_scan_schedule: SecurityScanSchedule,
+    pub last_beaglex_scan_at_millis: Option<u64>,
+    pub beaglex_legacy_schedule_migrated: bool,
     pub memory_history: Vec<MemoryPoint>,
     pub process_history: Vec<ProcessPoint>,
     pub alerts: Vec<AlertEvent>,
@@ -143,6 +148,9 @@ impl Default for State {
             security_scan_schedule: SecurityScanSchedule::Off,
             security_scan_target: String::new(),
             last_security_scan_at_millis: None,
+            beaglex_scan_schedule: SecurityScanSchedule::Off,
+            last_beaglex_scan_at_millis: None,
+            beaglex_legacy_schedule_migrated: false,
             memory_history: Vec::new(),
             process_history: Vec::new(),
             alerts: Vec::new(),
@@ -409,30 +417,85 @@ impl State {
 
 pub fn load() -> Result<State, String> {
     let path = state_path()?;
-    let metadata = match fs::symlink_metadata(&path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(State::default()),
+    let mut state = match fs::symlink_metadata(&path) {
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() || !metadata.is_file() {
+                return Err("Automation state must be a regular file.".to_owned());
+            }
+            if metadata.len() > MAX_STATE_BYTES {
+                return Err("Automation state exceeds the size limit.".to_owned());
+            }
+            let file = fs::File::open(path)
+                .map_err(|error| format!("Could not open automation state: {error}"))?;
+            let mut bytes = Vec::with_capacity(metadata.len() as usize);
+            file.take(MAX_STATE_BYTES + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|error| format!("Could not read automation state: {error}"))?;
+            if bytes.len() as u64 > MAX_STATE_BYTES {
+                return Err("Automation state exceeds the size limit.".to_owned());
+            }
+            serde_json::from_slice(&bytes)
+                .map_err(|error| format!("Could not parse automation state: {error}"))?
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => State::default(),
         Err(error) => return Err(format!("Could not inspect automation state: {error}")),
     };
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
-        return Err("Automation state must be a regular file.".to_owned());
+    #[cfg(target_os = "macos")]
+    if !state.beaglex_legacy_schedule_migrated {
+        let (schedule, last_run) = legacy_beaglex_schedule();
+        if let Some(schedule) = schedule {
+            state.beaglex_scan_schedule = schedule;
+        }
+        if let Some(last_run) = last_run {
+            state.last_beaglex_scan_at_millis = Some(last_run);
+        }
+        state.beaglex_legacy_schedule_migrated = true;
+        if schedule.is_some() || last_run.is_some() {
+            state.record_action(
+                now_millis(),
+                "Imported BeagleX scan schedule",
+                "macOS app preferences",
+                "Available legacy BeagleX schedule values were imported into Rust automation settings.",
+            );
+        }
+        state.normalise();
+        save(&state)?;
+        return Ok(state);
     }
-    if metadata.len() > MAX_STATE_BYTES {
-        return Err("Automation state exceeds the size limit.".to_owned());
-    }
-    let file = fs::File::open(path)
-        .map_err(|error| format!("Could not open automation state: {error}"))?;
-    let mut bytes = Vec::with_capacity(metadata.len() as usize);
-    file.take(MAX_STATE_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| format!("Could not read automation state: {error}"))?;
-    if bytes.len() as u64 > MAX_STATE_BYTES {
-        return Err("Automation state exceeds the size limit.".to_owned());
-    }
-    let mut state: State = serde_json::from_slice(&bytes)
-        .map_err(|error| format!("Could not parse automation state: {error}"))?;
     state.normalise();
     Ok(state)
+}
+
+#[cfg(target_os = "macos")]
+fn legacy_beaglex_schedule() -> (Option<SecurityScanSchedule>, Option<u64>) {
+    const DOMAIN: &str = "com.yumore.OSXUtility";
+    let schedule = Command::new("/usr/bin/defaults")
+        .args(["read", DOMAIN, "BeagleX.scanSchedule"])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(
+            |output| match String::from_utf8_lossy(&output.stdout).trim() {
+                "Daily" => Some(SecurityScanSchedule::Daily),
+                "Weekly" => Some(SecurityScanSchedule::Weekly),
+                "Off" => Some(SecurityScanSchedule::Off),
+                _ => None,
+            },
+        );
+    let last_run = Command::new("/usr/bin/defaults")
+        .args(["read", DOMAIN, "BeagleX.lastScheduledScan"])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| {
+            String::from_utf8_lossy(&output.stdout)
+                .trim()
+                .parse::<f64>()
+                .ok()
+        })
+        .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
+        .map(|seconds| (seconds * 1_000.0).min(u64::MAX as f64) as u64);
+    (schedule, last_run)
 }
 
 pub fn save(state: &State) -> Result<(), String> {

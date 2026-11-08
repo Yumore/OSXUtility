@@ -17,6 +17,8 @@ const MAX_LAUNCH_ITEMS: usize = 500;
 const MAX_SIGNATURE_CHECKS: usize = 100;
 #[cfg(target_os = "macos")]
 const MAX_FINDINGS: usize = 200;
+#[cfg(target_os = "macos")]
+const MAX_WARNINGS: usize = 100;
 
 #[derive(Clone, Debug)]
 pub struct Finding {
@@ -51,7 +53,7 @@ pub fn scan() -> Result<Report, String> {
 #[cfg(target_os = "macos")]
 fn scan_macos() -> Result<Report, String> {
     let started = Instant::now();
-    let startup = startup_macos::scan()?;
+    let startup = startup_macos::scan_for_security_audit()?;
     let mut report = Report {
         warnings: startup.warnings,
         truncated: startup.truncated,
@@ -155,6 +157,13 @@ fn scan_macos() -> Result<Report, String> {
                 ));
             }
         }
+    }
+    if report.warnings.len() > MAX_WARNINGS {
+        report.warnings.truncate(MAX_WARNINGS - 1);
+        report
+            .warnings
+            .push("Additional launch-item scan warnings were omitted.".to_owned());
+        report.truncated = true;
     }
     Ok(report)
 }

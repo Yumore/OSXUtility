@@ -2,12 +2,24 @@ use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+#[cfg(target_os = "macos")]
+use std::time::{Duration, Instant};
 
 const LOGIN_LABEL: &str = "com.yumore.osxutility.unified.login";
 const LOGIN_PLIST: &str = "com.yumore.osxutility.unified.login.plist";
 const MAX_ITEMS: usize = 20_000;
 const MAX_PLIST_BYTES: u64 = 1_000_000;
 const MAX_SCAN_BYTES: u64 = 64 * 1024 * 1024;
+#[cfg(target_os = "macos")]
+const MAX_AUDIT_ITEMS: usize = 500;
+#[cfg(target_os = "macos")]
+const MAX_AUDIT_BYTES: u64 = 16 * 1024 * 1024;
+#[cfg(target_os = "macos")]
+const MAX_AUDIT_SCAN_TIME: Duration = Duration::from_secs(30);
+#[cfg(target_os = "macos")]
+const PLIST_COMMAND_TIMEOUT: Duration = Duration::from_secs(3);
+#[cfg(target_os = "macos")]
+const MAX_PLIST_JSON_BYTES: usize = 8_000_000;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MacStartupKind {
@@ -59,6 +71,26 @@ pub struct MacStartupReport {
 
 #[cfg(target_os = "macos")]
 pub fn scan() -> Result<MacStartupReport, String> {
+    scan_with_limits(MAX_ITEMS, MAX_SCAN_BYTES, None, true)
+}
+
+#[cfg(target_os = "macos")]
+pub fn scan_for_security_audit() -> Result<MacStartupReport, String> {
+    scan_with_limits(
+        MAX_AUDIT_ITEMS,
+        MAX_AUDIT_BYTES,
+        Some(MAX_AUDIT_SCAN_TIME),
+        false,
+    )
+}
+
+#[cfg(target_os = "macos")]
+fn scan_with_limits(
+    max_items: usize,
+    max_bytes: u64,
+    time_limit: Option<Duration>,
+    include_app_login: bool,
+) -> Result<MacStartupReport, String> {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .ok_or("The current user's home directory is not available.")?;
@@ -76,8 +108,16 @@ pub fn scan() -> Result<MacStartupReport, String> {
     let mut report = MacStartupReport::default();
     let mut total_bytes = 0_u64;
     let mut candidate_files = 0_usize;
+    let started = Instant::now();
 
-    for (directory, kind) in directories {
+    'directories: for (directory, kind) in directories {
+        if time_limit.is_some_and(|limit| started.elapsed() >= limit) {
+            report.truncated = true;
+            report
+                .warnings
+                .push("Launch item scan reached its time limit.".to_owned());
+            break;
+        }
         let entries = match std::fs::read_dir(&directory) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
@@ -90,6 +130,13 @@ pub fn scan() -> Result<MacStartupReport, String> {
             }
         };
         for entry in entries {
+            if time_limit.is_some_and(|limit| started.elapsed() >= limit) {
+                report.truncated = true;
+                report
+                    .warnings
+                    .push("Launch item scan reached its time limit.".to_owned());
+                break 'directories;
+            }
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(error) => {
@@ -117,9 +164,9 @@ pub fn scan() -> Result<MacStartupReport, String> {
             if !disabled && !filename.ends_with(".plist") {
                 continue;
             }
-            if candidate_files >= MAX_ITEMS {
+            if candidate_files >= max_items {
                 report.truncated = true;
-                break;
+                break 'directories;
             }
             candidate_files += 1;
             if filename.chars().any(char::is_control) || !is_regular_file(&path) {
@@ -134,17 +181,17 @@ pub fn scan() -> Result<MacStartupReport, String> {
                 }
             };
             total_bytes = total_bytes.saturating_add(bytes.len() as u64);
-            if total_bytes > MAX_SCAN_BYTES {
+            if total_bytes > max_bytes {
                 report.truncated = true;
                 report
                     .warnings
                     .push("Launch item scan reached its total file-size limit.".to_owned());
-                break;
+                break 'directories;
             }
             let parsed_info = plist_dictionary(&bytes);
             if parsed_info.is_none() {
                 report.warnings.push(format!(
-                    "Could not parse launch item plist: {}",
+                    "Could not parse launch item plist, or plutil timed out: {}",
                     path.display()
                 ));
             }
@@ -203,16 +250,11 @@ pub fn scan() -> Result<MacStartupReport, String> {
                 can_enable: true,
             });
         }
-        if candidate_files >= MAX_ITEMS {
-            report.truncated = true;
-            break;
-        }
-        if total_bytes > MAX_SCAN_BYTES {
-            break;
-        }
     }
 
-    append_app_login_item(&home, &mut report);
+    if include_app_login {
+        append_app_login_item(&home, &mut report);
+    }
     report
         .items
         .sort_by(|left, right| left.label.to_lowercase().cmp(&right.label.to_lowercase()));
@@ -600,12 +642,54 @@ fn plist_dictionary(bytes: &[u8]) -> Option<serde_json::Map<String, serde_json::
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    child.stdin.take()?.write_all(bytes).ok()?;
-    let output = child.wait_with_output().ok()?;
-    if !output.status.success() || output.stdout.len() > 8_000_000 {
+    let Some(input) = child.stdin.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    };
+    let Some(stdout) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    };
+    let input_bytes = bytes.to_vec();
+    let input_writer = std::thread::spawn(move || {
+        let mut input = input;
+        input.write_all(&input_bytes)
+    });
+    let output_reader = std::thread::spawn(move || {
+        let mut output = Vec::new();
+        stdout
+            .take(MAX_PLIST_JSON_BYTES as u64 + 1)
+            .read_to_end(&mut output)
+            .map(|_| output)
+    });
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if started.elapsed() < PLIST_COMMAND_TIMEOUT => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = input_writer.join();
+                let _ = output_reader.join();
+                return None;
+            }
+        }
+    };
+    let input_result = input_writer.join().ok()?;
+    let output_result = output_reader.join().ok()?;
+    if !status.success() || input_result.is_err() {
         return None;
     }
-    serde_json::from_slice::<serde_json::Value>(&output.stdout)
+    let output = output_result.ok()?;
+    if output.len() > MAX_PLIST_JSON_BYTES {
+        return None;
+    }
+    serde_json::from_slice::<serde_json::Value>(&output)
         .ok()?
         .as_object()
         .cloned()

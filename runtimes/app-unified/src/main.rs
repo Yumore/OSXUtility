@@ -14,6 +14,8 @@ mod cleanup;
 mod cleanup_ui;
 #[path = "features/security/community_signatures.rs"]
 mod community_signatures;
+#[path = "features/security/composite_audit.rs"]
+mod composite_audit;
 #[path = "features/security/defender.rs"]
 mod defender;
 #[path = "features/downloads/downloads.rs"]
@@ -374,6 +376,10 @@ struct UnifiedApp {
     launch_item_report: Option<launch_items::Report>,
     launch_item_audit_error: Option<String>,
     pending_launch_item_audit: Option<Receiver<Result<launch_items::Report, String>>>,
+    composite_security_report: Option<composite_audit::Report>,
+    composite_security_error: Option<String>,
+    pending_composite_security_scan: Option<Receiver<Result<composite_audit::Report, String>>>,
+    composite_security_scheduled: bool,
     community_signature_update: Option<community_signatures::UpdateReport>,
     community_signature_update_error: Option<String>,
     pending_community_signature_update:
@@ -667,6 +673,10 @@ impl UnifiedApp {
             launch_item_report: None,
             launch_item_audit_error: None,
             pending_launch_item_audit: None,
+            composite_security_report: None,
+            composite_security_error: None,
+            pending_composite_security_scan: None,
+            composite_security_scheduled: false,
             community_signature_update: None,
             community_signature_update_error: None,
             pending_community_signature_update: None,
@@ -839,6 +849,7 @@ impl UnifiedApp {
             || self.pending_permission_audit.is_some()
             || self.pending_machunt_audit.is_some()
             || self.pending_launch_item_audit.is_some()
+            || self.pending_composite_security_scan.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_quarantine.is_some()
             || self.confirm_quarantine.is_some()
@@ -863,6 +874,7 @@ impl UnifiedApp {
             || self.pending_permission_audit.is_some()
             || self.pending_machunt_audit.is_some()
             || self.pending_launch_item_audit.is_some()
+            || self.pending_composite_security_scan.is_some()
             || self.pending_signature_update.is_some()
             || self.pending_community_signature_update.is_some()
             || self.pending_quarantine.is_some()
@@ -891,6 +903,7 @@ impl UnifiedApp {
             || self.pending_permission_audit.is_some()
             || self.pending_machunt_audit.is_some()
             || self.pending_launch_item_audit.is_some()
+            || self.pending_composite_security_scan.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_signature_update.is_some()
             || self.pending_community_signature_update.is_some()
@@ -915,6 +928,7 @@ impl UnifiedApp {
             || self.pending_permission_audit.is_some()
             || self.pending_machunt_audit.is_some()
             || self.pending_launch_item_audit.is_some()
+            || self.pending_composite_security_scan.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_signature_update.is_some()
             || self.pending_community_signature_update.is_some()
@@ -939,6 +953,7 @@ impl UnifiedApp {
             || self.pending_permission_audit.is_some()
             || self.pending_machunt_audit.is_some()
             || self.pending_launch_item_audit.is_some()
+            || self.pending_composite_security_scan.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_signature_update.is_some()
             || self.pending_community_signature_update.is_some()
@@ -963,6 +978,7 @@ impl UnifiedApp {
             || self.pending_malware_marker_scan.is_some()
             || self.pending_machunt_audit.is_some()
             || self.pending_launch_item_audit.is_some()
+            || self.pending_composite_security_scan.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_signature_update.is_some()
             || self.pending_community_signature_update.is_some()
@@ -982,6 +998,8 @@ impl UnifiedApp {
 
     fn start_machunt_audit(&mut self) {
         if self.pending_machunt_audit.is_some()
+            || self.pending_launch_item_audit.is_some()
+            || self.pending_composite_security_scan.is_some()
             || self.pending_permission_audit.is_some()
             || self.pending_network_process_scan.is_some()
             || self.pending_process_visibility_scan.is_some()
@@ -1005,6 +1023,7 @@ impl UnifiedApp {
 
     fn start_launch_item_audit(&mut self) {
         if self.pending_launch_item_audit.is_some()
+            || self.pending_composite_security_scan.is_some()
             || self.pending_machunt_audit.is_some()
             || self.pending_permission_audit.is_some()
             || self.pending_network_process_scan.is_some()
@@ -1027,6 +1046,33 @@ impl UnifiedApp {
         self.pending_launch_item_audit = Some(receiver);
     }
 
+    fn start_composite_security_scan(&mut self, scheduled: bool) -> bool {
+        if self.pending_composite_security_scan.is_some()
+            || self.pending_launch_item_audit.is_some()
+            || self.pending_machunt_audit.is_some()
+            || self.pending_permission_audit.is_some()
+            || self.pending_network_process_scan.is_some()
+            || self.pending_process_visibility_scan.is_some()
+            || self.pending_malware_marker_scan.is_some()
+            || self.pending_security_scan.is_some()
+            || self.pending_signature_update.is_some()
+            || self.pending_community_signature_update.is_some()
+            || self.pending_quarantine.is_some()
+            || self.confirm_quarantine.is_some()
+        {
+            return false;
+        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(composite_audit::scan());
+        });
+        self.composite_security_report = None;
+        self.composite_security_error = None;
+        self.composite_security_scheduled = scheduled;
+        self.pending_composite_security_scan = Some(receiver);
+        true
+    }
+
     fn maybe_start_scheduled_security_scan(&mut self) {
         let now = memory_automation::now_millis();
         let Some(interval) = self.automation.security_scan_schedule.interval_millis() else {
@@ -1046,6 +1092,23 @@ impl UnifiedApp {
         self.start_security_scan(target.to_owned(), true);
     }
 
+    fn maybe_start_scheduled_beaglex_scan(&mut self) {
+        if !cfg!(target_os = "macos") {
+            return;
+        }
+        let now = memory_automation::now_millis();
+        let Some(interval) = self.automation.beaglex_scan_schedule.interval_millis() else {
+            return;
+        };
+        let due = self
+            .automation
+            .last_beaglex_scan_at_millis
+            .is_none_or(|last| now.saturating_sub(last) >= interval);
+        if due {
+            self.start_composite_security_scan(true);
+        }
+    }
+
     fn start_community_signature_update(&mut self) {
         if self.pending_signature_update.is_some()
             || self.pending_malware_marker_scan.is_some()
@@ -1054,6 +1117,7 @@ impl UnifiedApp {
             || self.pending_permission_audit.is_some()
             || self.pending_machunt_audit.is_some()
             || self.pending_launch_item_audit.is_some()
+            || self.pending_composite_security_scan.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_quarantine.is_some()
             || self.confirm_quarantine.is_some()
@@ -2652,6 +2716,58 @@ impl UnifiedApp {
                 }
             }
         }
+        let mut composite_security_completion = None;
+        if let Some(receiver) = &self.pending_composite_security_scan {
+            match receiver.try_recv() {
+                Ok(result) => composite_security_completion = Some(result),
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    composite_security_completion = Some(Err(
+                        "BeagleX composite security audit stopped unexpectedly.".to_owned(),
+                    ));
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+            }
+        }
+        if let Some(result) = composite_security_completion {
+            self.pending_composite_security_scan = None;
+            let scheduled = self.composite_security_scheduled;
+            let action = if scheduled {
+                "Scheduled BeagleX Composite Audit"
+            } else {
+                "BeagleX Composite Audit"
+            };
+            self.automation.last_beaglex_scan_at_millis = Some(memory_automation::now_millis());
+            match result {
+                Ok(report) => {
+                    let incomplete = report
+                        .sections
+                        .iter()
+                        .filter(|section| section.status != "complete")
+                        .count();
+                    let detail = format!(
+                        "{} check section(s), {} review finding(s), {} incomplete section(s){}.",
+                        report.sections.len(),
+                        report.findings.len(),
+                        incomplete,
+                        if report.truncated {
+                            "; result limits reached"
+                        } else {
+                            ""
+                        }
+                    );
+                    self.record_automation_action(action, "macOS", &detail);
+                    self.composite_security_report = Some(report);
+                }
+                Err(error) => {
+                    self.record_automation_action(action, "macOS", &error);
+                    self.composite_security_error = Some(error);
+                }
+            }
+            self.composite_security_scheduled = false;
+            self.persist_automation();
+        }
         if let Some(receiver) = &self.pending_security_scan {
             match receiver.try_recv() {
                 Ok(result) => {
@@ -3037,6 +3153,7 @@ impl eframe::App for UnifiedApp {
         context.request_repaint_after(std::time::Duration::from_millis(500));
         self.poll_tasks(context);
         self.maybe_start_scheduled_security_scan();
+        self.maybe_start_scheduled_beaglex_scan();
         let colors = palette(self.theme);
         egui::TopBottomPanel::top("top_bar")
             .frame(

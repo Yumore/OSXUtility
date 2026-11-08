@@ -36,6 +36,16 @@ pub struct ScanReport {
     pub quarantine_unavailable_count: usize,
 }
 
+pub struct ReadOnlyBatchReport {
+    pub targets: Vec<String>,
+    pub exit_code: Option<i32>,
+    pub summary: ClamAvScanSummary,
+    pub output: String,
+    pub timed_out: bool,
+    pub truncated: bool,
+    pub signatures_outdated: bool,
+}
+
 pub fn scan_target(path: &str) -> Result<ScanReport, String> {
     let target = Path::new(path)
         .canonicalize()
@@ -117,6 +127,105 @@ pub fn scan_target(path: &str) -> Result<ScanReport, String> {
         signatures_outdated,
         quarantine_candidates,
         quarantine_unavailable_count,
+    })
+}
+
+pub fn scan_targets_read_only(paths: &[std::path::PathBuf]) -> Result<ReadOnlyBatchReport, String> {
+    let mut targets = paths
+        .iter()
+        .map(|path| {
+            path.canonicalize().map_err(|error| {
+                format!("Could not resolve scan target {}: {error}", path.display())
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    targets.sort();
+    targets.dedup();
+    if targets.is_empty() {
+        return Err("No existing ClamAV scan targets are available.".to_owned());
+    }
+    if targets.len() > 16 {
+        return Err("Composite ClamAV scan exceeds its 16-target limit.".to_owned());
+    }
+    if targets
+        .iter()
+        .any(|target| !target.is_file() && !target.is_dir())
+    {
+        return Err("Every ClamAV scan target must be an existing file or directory.".to_owned());
+    }
+    let executable = platform::clamav_executable().ok_or("ClamAV clamscan is unavailable.")?;
+    let mut command = Command::new(executable);
+    command
+        .arg("--infected")
+        .arg("--follow-dir-symlinks=0")
+        .arg("--follow-file-symlinks=0");
+    for database in scan_database_directories() {
+        command.arg("--database").arg(database);
+    }
+    if targets.iter().any(|target| target.is_dir()) {
+        command.arg("--recursive");
+    }
+    command.args(&targets);
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("Could not start composite ClamAV scan: {error}"))?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or("ClamAV stdout was unavailable.")?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or("ClamAV stderr was unavailable.")?;
+    let stdout_reader = std::thread::spawn(move || read_capped(stdout));
+    let stderr_reader = std::thread::spawn(move || read_capped(stderr));
+    let started = Instant::now();
+    let (status, timed_out) = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break (status, false),
+            Ok(None) if started.elapsed() < MAX_SCAN_TIME => {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            Ok(None) => {
+                let _ = child.kill();
+                break (child.wait().map_err(|error| error.to_string())?, true);
+            }
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("Could not wait for ClamAV: {error}"));
+            }
+        }
+    };
+    let (stdout, stdout_truncated) = stdout_reader
+        .join()
+        .map_err(|_| "ClamAV output reader stopped unexpectedly.".to_owned())?
+        .map_err(|error| format!("Could not read ClamAV output: {error}"))?;
+    let (stderr, stderr_truncated) = stderr_reader
+        .join()
+        .map_err(|_| "ClamAV error reader stopped unexpectedly.".to_owned())?
+        .map_err(|error| format!("Could not read ClamAV errors: {error}"))?;
+    let output = format!(
+        "{}{}{}",
+        String::from_utf8_lossy(&stdout),
+        if stderr.is_empty() { "" } else { "\n" },
+        String::from_utf8_lossy(&stderr)
+    );
+    let summary = ClamAvScanSummary::parse(&output);
+    let signatures_outdated = output.contains("The virus database is older than");
+    Ok(ReadOnlyBatchReport {
+        targets: targets
+            .into_iter()
+            .map(|target| target.display().to_string())
+            .collect(),
+        exit_code: status.code(),
+        summary,
+        output,
+        timed_out,
+        truncated: stdout_truncated || stderr_truncated,
+        signatures_outdated,
     })
 }
 
