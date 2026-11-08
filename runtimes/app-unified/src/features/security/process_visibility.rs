@@ -150,7 +150,7 @@ fn process_ids_from_ps() -> Result<BTreeSet<i32>, String> {
 }
 
 #[cfg(target_os = "macos")]
-fn process_path(pid: i32) -> Option<String> {
+pub(crate) fn process_path(pid: i32) -> Option<String> {
     let mut buffer = vec![0u8; 4096];
     let length = unsafe { proc_pidpath(pid, buffer.as_mut_ptr().cast(), buffer.len() as u32) };
     if length <= 0 || length as usize >= buffer.len() {

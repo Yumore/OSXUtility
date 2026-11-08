@@ -17,6 +17,7 @@ impl UnifiedApp {
             if ui
                 .add_enabled(
                     self.pending_process_visibility_scan.is_none()
+                        && self.pending_network_process_scan.is_none()
                         && self.pending_malware_marker_scan.is_none()
                         && self.pending_security_scan.is_none()
                         && self.pending_signature_update.is_none()
@@ -79,12 +80,83 @@ impl UnifiedApp {
                 });
             }
             ui.add_space(12.0);
+            ui.heading("BeagleX unsigned network-process review");
+            ui.label("Checks established TCP connections and verifies executable signatures. Findings are review signals; unsigned or unverifiable does not by itself prove malicious activity.");
+            if ui
+                .add_enabled(
+                    self.pending_network_process_scan.is_none()
+                        && self.pending_process_visibility_scan.is_none()
+                        && self.pending_malware_marker_scan.is_none()
+                        && self.pending_security_scan.is_none()
+                        && self.pending_signature_update.is_none()
+                        && self.pending_community_signature_update.is_none()
+                        && self.pending_quarantine.is_none()
+                        && self.confirm_quarantine.is_none(),
+                    egui::Button::new("Check unsigned network processes"),
+                )
+                .clicked()
+            {
+                self.start_network_process_scan();
+            }
+            if self.pending_network_process_scan.is_some() {
+                loading(ui, "Checking established TCP processes and signatures...");
+            }
+            if let Some(error) = &self.network_process_error {
+                ui.colored_label(app_material::error(), error);
+            }
+            if let Some(report) = &self.network_process_report {
+                material_card(ui, self.theme, |ui| {
+                    ui.label(format!(
+                        "{} established TCP process(es) · {} signatures checked · {} review finding(s)",
+                        report.active_tcp_processes,
+                        report.signatures_checked,
+                        report.findings.len()
+                    ));
+                    if report.skipped_processes > 0 {
+                        ui.small(format!(
+                            "{} process(es) could not be fully checked.",
+                            report.skipped_processes
+                        ));
+                    }
+                    if report.truncated {
+                        ui.colored_label(
+                            app_material::warning(),
+                            "A safety limit was reached; some processes may not be listed.",
+                        );
+                    }
+                    if report.findings.is_empty() && !report.truncated {
+                        ui.colored_label(
+                            app_material::success(),
+                            "No unsigned or unverifiable executable was reported among checked processes.",
+                        );
+                    } else if report.findings.is_empty() {
+                        ui.colored_label(
+                            app_material::warning(),
+                            "No review findings appeared before a safety limit stopped the scan.",
+                        );
+                    } else {
+                        egui::ScrollArea::vertical()
+                            .max_height(240.0)
+                            .show(ui, |ui| {
+                                for finding in &report.findings {
+                                    ui.colored_label(
+                                        app_material::warning(),
+                                        format!("PID {} · {}", finding.pid, finding.detail),
+                                    );
+                                    ui.small(&finding.path);
+                                }
+                            });
+                    }
+                });
+            }
+            ui.add_space(12.0);
             ui.heading("BeagleX known malware path markers");
             ui.label("Checks common launch, temporary, and Downloads locations for known family path markers. Matches are review signals, not proof of infection.");
             if ui
                 .add_enabled(
                     self.pending_malware_marker_scan.is_none()
                         && self.pending_process_visibility_scan.is_none()
+                        && self.pending_network_process_scan.is_none()
                         && self.pending_security_scan.is_none()
                         && self.pending_signature_update.is_none()
                         && self.pending_community_signature_update.is_none()
@@ -147,6 +219,7 @@ impl UnifiedApp {
                     platform::freshclam_executable().is_some()
                         && self.pending_malware_marker_scan.is_none()
                         && self.pending_process_visibility_scan.is_none()
+                        && self.pending_network_process_scan.is_none()
                         && self.pending_signature_update.is_none()
                         && self.pending_community_signature_update.is_none()
                         && self.pending_security_scan.is_none()
@@ -254,6 +327,7 @@ impl UnifiedApp {
                     && platform::curl_executable().is_some()
                     && self.pending_malware_marker_scan.is_none()
                     && self.pending_process_visibility_scan.is_none()
+                    && self.pending_network_process_scan.is_none()
                     && self.pending_signature_update.is_none()
                     && self.pending_community_signature_update.is_none()
                     && self.pending_security_scan.is_none()
@@ -300,6 +374,7 @@ impl UnifiedApp {
             let ready = self.pending_security_scan.is_none()
                 && self.pending_malware_marker_scan.is_none()
                 && self.pending_process_visibility_scan.is_none()
+                && self.pending_network_process_scan.is_none()
                 && self.pending_signature_update.is_none()
                 && self.pending_community_signature_update.is_none()
                 && self.pending_quarantine.is_none()
@@ -476,6 +551,7 @@ impl UnifiedApp {
                             self.pending_quarantine.is_none()
                                 && self.pending_malware_marker_scan.is_none()
                                 && self.pending_process_visibility_scan.is_none()
+                                && self.pending_network_process_scan.is_none()
                                 && self.pending_security_scan.is_none()
                                 && self.pending_signature_update.is_none()
                                 && self.pending_community_signature_update.is_none(),

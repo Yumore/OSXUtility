@@ -48,6 +48,8 @@ mod memory_automation_ui;
 mod monitoring;
 #[path = "features/monitoring/monitoring_ui.rs"]
 mod monitoring_ui;
+#[path = "features/security/network_processes.rs"]
+mod network_processes;
 #[path = "features/platform/overview_ui.rs"]
 mod overview_ui;
 #[path = "features/packages/packages_ui.rs"]
@@ -354,6 +356,9 @@ struct UnifiedApp {
     process_visibility_report: Option<process_visibility::Report>,
     process_visibility_error: Option<String>,
     pending_process_visibility_scan: Option<Receiver<Result<process_visibility::Report, String>>>,
+    network_process_report: Option<network_processes::Report>,
+    network_process_error: Option<String>,
+    pending_network_process_scan: Option<Receiver<Result<network_processes::Report, String>>>,
     community_signature_update: Option<community_signatures::UpdateReport>,
     community_signature_update_error: Option<String>,
     pending_community_signature_update:
@@ -635,6 +640,9 @@ impl UnifiedApp {
             process_visibility_report: None,
             process_visibility_error: None,
             pending_process_visibility_scan: None,
+            network_process_report: None,
+            network_process_error: None,
+            pending_network_process_scan: None,
             community_signature_update: None,
             community_signature_update_error: None,
             pending_community_signature_update: None,
@@ -803,6 +811,7 @@ impl UnifiedApp {
         if self.pending_signature_update.is_some()
             || self.pending_malware_marker_scan.is_some()
             || self.pending_process_visibility_scan.is_some()
+            || self.pending_network_process_scan.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_quarantine.is_some()
             || self.confirm_quarantine.is_some()
@@ -823,6 +832,7 @@ impl UnifiedApp {
         if self.pending_security_scan.is_some()
             || self.pending_malware_marker_scan.is_some()
             || self.pending_process_visibility_scan.is_some()
+            || self.pending_network_process_scan.is_some()
             || self.pending_signature_update.is_some()
             || self.pending_community_signature_update.is_some()
             || self.pending_quarantine.is_some()
@@ -847,6 +857,7 @@ impl UnifiedApp {
     fn start_malware_marker_scan(&mut self) {
         if self.pending_malware_marker_scan.is_some()
             || self.pending_process_visibility_scan.is_some()
+            || self.pending_network_process_scan.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_signature_update.is_some()
             || self.pending_community_signature_update.is_some()
@@ -867,6 +878,7 @@ impl UnifiedApp {
     fn start_process_visibility_scan(&mut self) {
         if self.pending_process_visibility_scan.is_some()
             || self.pending_malware_marker_scan.is_some()
+            || self.pending_network_process_scan.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_signature_update.is_some()
             || self.pending_community_signature_update.is_some()
@@ -882,6 +894,27 @@ impl UnifiedApp {
         self.process_visibility_report = None;
         self.process_visibility_error = None;
         self.pending_process_visibility_scan = Some(receiver);
+    }
+
+    fn start_network_process_scan(&mut self) {
+        if self.pending_network_process_scan.is_some()
+            || self.pending_process_visibility_scan.is_some()
+            || self.pending_malware_marker_scan.is_some()
+            || self.pending_security_scan.is_some()
+            || self.pending_signature_update.is_some()
+            || self.pending_community_signature_update.is_some()
+            || self.pending_quarantine.is_some()
+            || self.confirm_quarantine.is_some()
+        {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(network_processes::scan());
+        });
+        self.network_process_report = None;
+        self.network_process_error = None;
+        self.pending_network_process_scan = Some(receiver);
     }
 
     fn maybe_start_scheduled_security_scan(&mut self) {
@@ -907,6 +940,7 @@ impl UnifiedApp {
         if self.pending_signature_update.is_some()
             || self.pending_malware_marker_scan.is_some()
             || self.pending_process_visibility_scan.is_some()
+            || self.pending_network_process_scan.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_quarantine.is_some()
             || self.confirm_quarantine.is_some()
@@ -2330,6 +2364,49 @@ impl UnifiedApp {
                         &error,
                     );
                     self.process_visibility_error = Some(error);
+                }
+            }
+        }
+        let mut network_process_completion = None;
+        if let Some(receiver) = &self.pending_network_process_scan {
+            match receiver.try_recv() {
+                Ok(result) => network_process_completion = Some(result),
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    network_process_completion = Some(Err(
+                        "Unsigned network-process check stopped unexpectedly.".to_owned(),
+                    ));
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+            }
+        }
+        if let Some(result) = network_process_completion {
+            self.pending_network_process_scan = None;
+            match result {
+                Ok(report) => {
+                    let detail = format!(
+                        "Checked code signatures for {} of {} established TCP process(es); {} review finding(s), {} skipped{}.",
+                        report.signatures_checked,
+                        report.active_tcp_processes,
+                        report.findings.len(),
+                        report.skipped_processes,
+                        if report.truncated { "; scan limits reached" } else { "" }
+                    );
+                    self.record_automation_action(
+                        "Unsigned Network Process Check",
+                        "macOS established TCP processes",
+                        &detail,
+                    );
+                    self.network_process_report = Some(report);
+                }
+                Err(error) => {
+                    self.record_automation_action(
+                        "Unsigned Network Process Check",
+                        "macOS established TCP processes",
+                        &error,
+                    );
+                    self.network_process_error = Some(error);
                 }
             }
         }
