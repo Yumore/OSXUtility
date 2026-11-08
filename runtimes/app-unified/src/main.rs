@@ -274,6 +274,8 @@ struct UnifiedApp {
     archive_preview: Option<archives::ArchivePreview>,
     pending_archive_preview: Option<Receiver<Result<archives::ArchivePreview, String>>>,
     pending_archive_extract: Option<Receiver<Result<String, String>>>,
+    archive_extract_progress: Option<archives::SharedProgress>,
+    archive_extract_cancel: Option<archives::CancellationToken>,
     archive_notice: Option<Result<String, String>>,
     confirm_archive_extract: bool,
     archive_tab: archives_ui::ArchiveTab,
@@ -282,6 +284,8 @@ struct UnifiedApp {
     compression_preview: Option<archives::CompressionPreview>,
     pending_compression_preview: Option<Receiver<Result<archives::CompressionPreview, String>>>,
     pending_compression: Option<Receiver<Result<String, String>>>,
+    compression_progress: Option<archives::SharedProgress>,
+    compression_cancel: Option<archives::CancellationToken>,
     compression_notice: Option<Result<String, String>>,
     confirm_compression: bool,
     download_directory: String,
@@ -482,6 +486,8 @@ impl UnifiedApp {
             archive_preview: None,
             pending_archive_preview: None,
             pending_archive_extract: None,
+            archive_extract_progress: None,
+            archive_extract_cancel: None,
             archive_notice: None,
             confirm_archive_extract: false,
             archive_tab: archives_ui::ArchiveTab::Extract,
@@ -490,6 +496,8 @@ impl UnifiedApp {
             compression_preview: None,
             pending_compression_preview: None,
             pending_compression: None,
+            compression_progress: None,
+            compression_cancel: None,
             compression_notice: None,
             confirm_compression: false,
             download_directory: downloads::default_download_directory()
@@ -1094,11 +1102,22 @@ impl UnifiedApp {
         if self.pending_archive_preview.is_some() || self.pending_archive_extract.is_some() {
             return;
         }
+        let cancel = archives::CancellationToken::default();
+        let progress =
+            std::sync::Arc::new(std::sync::Mutex::new(archives::TaskProgress::default()));
+        let worker_cancel = cancel.clone();
+        let worker_progress = std::sync::Arc::clone(&progress);
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(archives::extract(&preview));
+            let _ = sender.send(archives::extract_with_progress(
+                &preview,
+                worker_cancel,
+                worker_progress,
+            ));
         });
         self.archive_notice = None;
+        self.archive_extract_progress = Some(progress);
+        self.archive_extract_cancel = Some(cancel);
         self.pending_archive_extract = Some(receiver);
     }
 
@@ -1124,11 +1143,22 @@ impl UnifiedApp {
         if self.pending_compression_preview.is_some() || self.pending_compression.is_some() {
             return;
         }
+        let cancel = archives::CancellationToken::default();
+        let progress =
+            std::sync::Arc::new(std::sync::Mutex::new(archives::TaskProgress::default()));
+        let worker_cancel = cancel.clone();
+        let worker_progress = std::sync::Arc::clone(&progress);
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(archives::compress(&preview));
+            let _ = sender.send(archives::compress_with_progress(
+                &preview,
+                worker_cancel,
+                worker_progress,
+            ));
         });
         self.compression_notice = None;
+        self.compression_progress = Some(progress);
+        self.compression_cancel = Some(cancel);
         self.pending_compression = Some(receiver);
     }
 
@@ -1852,11 +1882,15 @@ impl UnifiedApp {
                     }
                     self.archive_notice = Some(result);
                     self.pending_archive_extract = None;
+                    self.archive_extract_progress = None;
+                    self.archive_extract_cancel = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.archive_notice =
                         Some(Err("Archive extraction stopped unexpectedly.".to_owned()));
                     self.pending_archive_extract = None;
+                    self.archive_extract_progress = None;
+                    self.archive_extract_cancel = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))
@@ -1891,11 +1925,15 @@ impl UnifiedApp {
                     }
                     self.compression_notice = Some(result);
                     self.pending_compression = None;
+                    self.compression_progress = None;
+                    self.compression_cancel = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.compression_notice =
                         Some(Err("ZIP compression stopped unexpectedly.".to_owned()));
                     self.pending_compression = None;
+                    self.compression_progress = None;
+                    self.compression_cancel = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))

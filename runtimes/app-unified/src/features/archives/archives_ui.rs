@@ -1,4 +1,4 @@
-use crate::{archives::CompressionFormat, loading, material_card, UnifiedApp};
+use crate::{archives, archives::CompressionFormat, loading, material_card, UnifiedApp};
 use eframe::egui;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -53,7 +53,12 @@ impl UnifiedApp {
             loading(ui, "Inspecting archive entries...");
         }
         if self.pending_archive_extract.is_some() {
-            loading(ui, "Extracting archive...");
+            show_operation_progress(
+                ui,
+                self.archive_extract_progress.as_ref(),
+                self.archive_extract_cancel.as_ref(),
+                "Cancel extraction",
+            );
         }
         if let Some(result) = &self.archive_notice {
             match result {
@@ -150,7 +155,12 @@ impl UnifiedApp {
             loading(ui, "Inspecting compression input...");
         }
         if self.pending_compression.is_some() {
-            loading(ui, "Creating archive...");
+            show_operation_progress(
+                ui,
+                self.compression_progress.as_ref(),
+                self.compression_cancel.as_ref(),
+                "Cancel compression",
+            );
         }
         if let Some(result) = &self.compression_notice {
             match result {
@@ -251,6 +261,58 @@ impl UnifiedApp {
             });
         if !open {
             self.confirm_compression = false;
+        }
+    }
+}
+
+fn show_operation_progress(
+    ui: &mut egui::Ui,
+    progress: Option<&archives::SharedProgress>,
+    cancel: Option<&archives::CancellationToken>,
+    cancel_label: &str,
+) {
+    let current = progress
+        .map(|progress| {
+            progress
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone()
+        })
+        .unwrap_or_default();
+    if let Some(fraction) = current.fraction {
+        ui.add(egui::ProgressBar::new(fraction).show_percentage());
+    } else {
+        loading(ui, &current.message);
+    }
+    let mut cancel_clicked = false;
+    ui.horizontal(|ui| {
+        if !current.message.is_empty() && current.fraction.is_some() {
+            ui.label(&current.message);
+        }
+        if let Some(cancel) = cancel {
+            let cancelled = cancel.is_cancelled();
+            if ui
+                .add_enabled(
+                    !cancelled,
+                    egui::Button::new(if cancelled {
+                        "Cancelling..."
+                    } else {
+                        cancel_label
+                    }),
+                )
+                .clicked()
+            {
+                cancel_clicked = true;
+                cancel.cancel();
+            }
+        }
+    });
+    if cancel_clicked {
+        if let Some(progress) = progress {
+            progress
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .message = "Cancellation requested...".to_owned();
         }
     }
 }

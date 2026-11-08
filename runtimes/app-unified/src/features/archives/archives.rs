@@ -5,12 +5,136 @@ use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
+use std::time::Instant;
 use zip::write::SimpleFileOptions;
 use zip::ZipArchive;
 use zip::ZipWriter;
 
 const MAX_ENTRIES: usize = 100_000;
 const MAX_EXPANDED_BYTES: u64 = 100 * 1024 * 1024 * 1024;
+
+#[derive(Clone, Debug, Default)]
+pub struct TaskProgress {
+    pub fraction: Option<f32>,
+    pub message: String,
+}
+
+#[derive(Clone, Default)]
+pub struct CancellationToken(Arc<AtomicBool>);
+
+impl CancellationToken {
+    pub fn cancel(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+}
+
+pub type SharedProgress = Arc<Mutex<TaskProgress>>;
+
+fn check_cancelled(cancel: Option<&CancellationToken>) -> Result<(), String> {
+    if cancel.is_some_and(CancellationToken::is_cancelled) {
+        Err("Operation cancelled by user.".to_owned())
+    } else {
+        Ok(())
+    }
+}
+
+struct ProgressTracker {
+    total: u64,
+    completed: u64,
+    finished: bool,
+    message: String,
+    cancel: CancellationToken,
+    shared: SharedProgress,
+    last_publish: Instant,
+}
+
+impl ProgressTracker {
+    fn new(total: u64, message: &str, cancel: CancellationToken, shared: SharedProgress) -> Self {
+        let mut tracker = Self {
+            total,
+            completed: 0,
+            finished: false,
+            message: message.to_owned(),
+            cancel,
+            shared,
+            last_publish: Instant::now(),
+        };
+        tracker.publish(true);
+        tracker
+    }
+
+    fn set_message(&mut self, message: impl Into<String>) {
+        self.message = message.into();
+        self.publish(true);
+    }
+
+    fn advance(&mut self, bytes: u64) {
+        self.completed = self.completed.saturating_add(bytes).min(self.total);
+        if self.last_publish.elapsed().as_millis() >= 150 || self.completed == self.total {
+            self.publish(true);
+        }
+    }
+
+    fn check_cancelled(&self) -> io::Result<()> {
+        if self.cancel.is_cancelled() {
+            Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "cancelled by user",
+            ))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn finish(&mut self) {
+        self.completed = self.total;
+        self.finished = true;
+        self.message = "Finishing operation...".to_owned();
+        self.publish(true);
+    }
+
+    fn publish(&mut self, force: bool) {
+        if !force && self.last_publish.elapsed().as_millis() < 150 {
+            return;
+        }
+        let fraction = if self.total == 0 {
+            None
+        } else if self.finished {
+            Some(1.0)
+        } else {
+            Some((self.completed as f64 / self.total as f64).min(0.99) as f32)
+        };
+        let mut progress = self
+            .shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        progress.fraction = fraction;
+        progress.message.clone_from(&self.message);
+        self.last_publish = Instant::now();
+    }
+}
+
+struct ProgressReader<'a, R> {
+    reader: R,
+    progress: &'a mut ProgressTracker,
+}
+
+impl<R: Read> Read for ProgressReader<'_, R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.progress.check_cancelled()?;
+        let read = self.reader.read(buffer)?;
+        self.progress.advance(read as u64);
+        Ok(read)
+    }
+}
 
 #[derive(Clone)]
 pub struct ArchivePreview {
@@ -74,6 +198,14 @@ pub fn preview_compression(
     path: &str,
     format: CompressionFormat,
 ) -> Result<CompressionPreview, String> {
+    preview_compression_with_cancel(path, format, None)
+}
+
+fn preview_compression_with_cancel(
+    path: &str,
+    format: CompressionFormat,
+    cancel: Option<&CancellationToken>,
+) -> Result<CompressionPreview, String> {
     let source = Path::new(path)
         .canonicalize()
         .map_err(|error| format!("Could not read compression input: {error}"))?;
@@ -92,6 +224,7 @@ pub fn preview_compression(
     let mut total_bytes = 0_u64;
     let mut stack = vec![source.clone()];
     while let Some(current) = stack.pop() {
+        check_cancelled(cancel)?;
         if entries.len() >= MAX_ENTRIES {
             return Err("Compression input has too many entries.".to_owned());
         }
@@ -151,8 +284,32 @@ pub fn preview_compression(
     })
 }
 
+#[cfg(test)]
 pub fn compress(prepared: &CompressionPreview) -> Result<String, String> {
-    let current = preview_compression(&prepared.source.to_string_lossy(), prepared.format)?;
+    compress_with_progress(
+        prepared,
+        CancellationToken::default(),
+        Arc::new(Mutex::new(TaskProgress::default())),
+    )
+}
+
+pub fn compress_with_progress(
+    prepared: &CompressionPreview,
+    cancel: CancellationToken,
+    shared: SharedProgress,
+) -> Result<String, String> {
+    let mut progress = ProgressTracker::new(
+        prepared.total_bytes,
+        "Preparing archive compression...",
+        cancel.clone(),
+        shared,
+    );
+    let current = preview_compression_with_cancel(
+        &prepared.source.to_string_lossy(),
+        prepared.format,
+        Some(&cancel),
+    )?;
+    check_cancelled(Some(&cancel))?;
     if current.entries != prepared.entries
         || current.total_bytes != prepared.total_bytes
         || current.output != prepared.output
@@ -166,12 +323,23 @@ pub fn compress(prepared: &CompressionPreview) -> Result<String, String> {
         .create_new(true)
         .open(&prepared.output)
         .map_err(|error| format!("Could not create archive output: {error}"))?;
+    progress.set_message("Compressing archive...");
     let result = match prepared.format {
-        CompressionFormat::Zip => write_zip(output, &prepared.entries),
-        CompressionFormat::TarGz => write_tar_gz(output, &prepared.entries),
+        CompressionFormat::Zip => write_zip(output, &prepared.entries, &mut progress),
+        CompressionFormat::TarGz => write_tar_gz(output, &prepared.entries, &mut progress),
+    };
+    let result = if cancel.is_cancelled() {
+        Err("Archive creation cancelled by user.".to_owned())
+    } else {
+        result
     };
     if let Err(error) = result {
         let cleanup = fs::remove_file(&prepared.output);
+        let error = if cancel.is_cancelled() {
+            "Archive creation cancelled by user.".to_owned()
+        } else {
+            error
+        };
         return Err(match cleanup {
             Ok(()) => error,
             Err(cleanup_error) => format!(
@@ -180,6 +348,7 @@ pub fn compress(prepared: &CompressionPreview) -> Result<String, String> {
             ),
         });
     }
+    progress.finish();
     Ok(format!(
         "Compressed {} files to {}",
         prepared.file_count,
@@ -187,14 +356,22 @@ pub fn compress(prepared: &CompressionPreview) -> Result<String, String> {
     ))
 }
 
-fn write_tar_gz(output: File, entries: &[CompressionEntry]) -> Result<(), String> {
+fn write_tar_gz(
+    output: File,
+    entries: &[CompressionEntry],
+    progress: &mut ProgressTracker,
+) -> Result<(), String> {
     let encoder = GzEncoder::new(output, Compression::default());
     let mut archive = tar::Builder::new(encoder);
     for entry in entries {
+        progress
+            .check_cancelled()
+            .map_err(|error| format!("Could not continue compression: {error}"))?;
         let (name, size, mode) = match entry {
             CompressionEntry::Directory(name) => (name.as_str(), 0_u64, 0o755),
             CompressionEntry::File { name, size, .. } => (name.as_str(), *size, 0o644),
         };
+        progress.set_message(format!("Compressing {name}"));
         let mut header = tar::Header::new_gnu();
         header.set_entry_type(match entry {
             CompressionEntry::Directory(_) => tar::EntryType::Directory,
@@ -210,7 +387,7 @@ fn write_tar_gz(output: File, entries: &[CompressionEntry]) -> Result<(), String
                     .map_err(|error| format!("Could not add directory {name}: {error}"))?
             }
             CompressionEntry::File { path, .. } => {
-                let mut source = File::open(path)
+                let source = File::open(path)
                     .map_err(|error| format!("Could not open {}: {error}", path.display()))?;
                 let metadata = source
                     .metadata()
@@ -221,6 +398,10 @@ fn write_tar_gz(output: File, entries: &[CompressionEntry]) -> Result<(), String
                         path.display()
                     ));
                 }
+                let mut source = ProgressReader {
+                    reader: source,
+                    progress,
+                };
                 archive
                     .append_data(&mut header, name, &mut source)
                     .map_err(|error| format!("Could not add file {name}: {error}"))?;
@@ -230,6 +411,9 @@ fn write_tar_gz(output: File, entries: &[CompressionEntry]) -> Result<(), String
     archive
         .finish()
         .map_err(|error| format!("Could not finish TAR: {error}"))?;
+    progress
+        .check_cancelled()
+        .map_err(|error| format!("Could not finish compression: {error}"))?;
     archive
         .into_inner()
         .map_err(|error| format!("Could not close TAR: {error}"))?
@@ -239,20 +423,35 @@ fn write_tar_gz(output: File, entries: &[CompressionEntry]) -> Result<(), String
         .map_err(|error| format!("Could not sync TAR.GZ: {error}"))
 }
 
-fn write_zip(output: File, entries: &[CompressionEntry]) -> Result<(), String> {
+fn write_zip(
+    output: File,
+    entries: &[CompressionEntry],
+    progress: &mut ProgressTracker,
+) -> Result<(), String> {
     let mut archive = ZipWriter::new(output);
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     for entry in entries {
+        progress
+            .check_cancelled()
+            .map_err(|error| format!("Could not continue compression: {error}"))?;
         match entry {
-            CompressionEntry::Directory(name) => archive
-                .add_directory(name, options)
-                .map_err(|error| format!("Could not add directory {name}: {error}"))?,
+            CompressionEntry::Directory(name) => {
+                progress.set_message(format!("Adding directory {name}"));
+                archive
+                    .add_directory(name, options)
+                    .map_err(|error| format!("Could not add directory {name}: {error}"))?;
+            }
             CompressionEntry::File { path, name, size } => {
+                progress.set_message(format!("Compressing {name}"));
                 archive
                     .start_file(name, options)
                     .map_err(|error| format!("Could not add file {name}: {error}"))?;
-                let mut source = File::open(path)
+                let source = File::open(path)
                     .map_err(|error| format!("Could not open {}: {error}", path.display()))?;
+                let mut source = ProgressReader {
+                    reader: source,
+                    progress,
+                };
                 let copied = io::copy(&mut source, &mut archive)
                     .map_err(|error| format!("Could not compress {}: {error}", path.display()))?;
                 if copied != *size {
@@ -264,6 +463,9 @@ fn write_zip(output: File, entries: &[CompressionEntry]) -> Result<(), String> {
             }
         }
     }
+    progress
+        .check_cancelled()
+        .map_err(|error| format!("Could not finish compression: {error}"))?;
     archive
         .finish()
         .map_err(|error| format!("Could not finish ZIP: {error}"))?
@@ -292,6 +494,13 @@ fn compression_entry_name(parent: &Path, path: &Path) -> Result<String, String> 
 }
 
 pub fn preview(path: &str) -> Result<ArchivePreview, String> {
+    preview_with_cancel(path, None)
+}
+
+fn preview_with_cancel(
+    path: &str,
+    cancel: Option<&CancellationToken>,
+) -> Result<ArchivePreview, String> {
     let source = Path::new(path)
         .canonicalize()
         .map_err(|error| format!("Could not open archive: {error}"))?;
@@ -313,12 +522,15 @@ pub fn preview(path: &str) -> Result<ArchivePreview, String> {
         return Err("Only ZIP, JAR, TAR, and TAR.GZ archives are supported.".to_owned());
     };
     match format {
-        ArchiveFormat::Zip => preview_zip(source),
-        ArchiveFormat::Tar | ArchiveFormat::TarGz => preview_tar(source, format),
+        ArchiveFormat::Zip => preview_zip(source, cancel),
+        ArchiveFormat::Tar | ArchiveFormat::TarGz => preview_tar(source, format, cancel),
     }
 }
 
-fn preview_zip(source: PathBuf) -> Result<ArchivePreview, String> {
+fn preview_zip(
+    source: PathBuf,
+    cancel: Option<&CancellationToken>,
+) -> Result<ArchivePreview, String> {
     let file = File::open(&source).map_err(|error| format!("Could not read archive: {error}"))?;
     let mut archive =
         ZipArchive::new(file).map_err(|error| format!("Invalid ZIP archive: {error}"))?;
@@ -329,6 +541,7 @@ fn preview_zip(source: PathBuf) -> Result<ArchivePreview, String> {
     let mut names = BTreeSet::new();
     let mut declared_bytes = 0_u64;
     for index in 0..archive.len() {
+        check_cancelled(cancel)?;
         let entry = archive
             .by_index(index)
             .map_err(|error| format!("Could not read ZIP entry: {error}"))?;
@@ -358,7 +571,11 @@ fn preview_zip(source: PathBuf) -> Result<ArchivePreview, String> {
     })
 }
 
-fn preview_tar(source: PathBuf, format: ArchiveFormat) -> Result<ArchivePreview, String> {
+fn preview_tar(
+    source: PathBuf,
+    format: ArchiveFormat,
+    cancel: Option<&CancellationToken>,
+) -> Result<ArchivePreview, String> {
     let mut archive = open_tar(&source, format)?;
     let mut entries = Vec::new();
     let mut names = BTreeSet::new();
@@ -367,6 +584,7 @@ fn preview_tar(source: PathBuf, format: ArchiveFormat) -> Result<ArchivePreview,
         .entries()
         .map_err(|error| format!("Invalid TAR archive: {error}"))?
     {
+        check_cancelled(cancel)?;
         let entry = item.map_err(|error| format!("Could not read TAR entry: {error}"))?;
         if entries.len() >= MAX_ENTRIES {
             return Err("Archive has too many entries.".to_owned());
@@ -434,8 +652,28 @@ fn open_tar(source: &Path, format: ArchiveFormat) -> Result<tar::Archive<Box<dyn
     Ok(tar::Archive::new(reader))
 }
 
+#[cfg(test)]
 pub fn extract(prepared: &ArchivePreview) -> Result<String, String> {
-    let current = preview(&prepared.source.to_string_lossy())?;
+    extract_with_progress(
+        prepared,
+        CancellationToken::default(),
+        Arc::new(Mutex::new(TaskProgress::default())),
+    )
+}
+
+pub fn extract_with_progress(
+    prepared: &ArchivePreview,
+    cancel: CancellationToken,
+    shared: SharedProgress,
+) -> Result<String, String> {
+    let mut progress = ProgressTracker::new(
+        prepared.declared_bytes,
+        "Preparing archive extraction...",
+        cancel.clone(),
+        shared,
+    );
+    let current = preview_with_cancel(&prepared.source.to_string_lossy(), Some(&cancel))?;
+    check_cancelled(Some(&cancel))?;
     if current.entries != prepared.entries
         || current.declared_bytes != prepared.declared_bytes
         || current.output_dir != prepared.output_dir
@@ -444,12 +682,26 @@ pub fn extract(prepared: &ArchivePreview) -> Result<String, String> {
     }
     fs::create_dir(&prepared.output_dir)
         .map_err(|error| format!("Could not create extraction folder: {error}"))?;
-    extract_into(prepared).map_err(|error| {
-        format!(
+    progress.set_message("Extracting archive...");
+    if let Err(error) = extract_into(prepared, &mut progress) {
+        if cancel.is_cancelled() {
+            return Err(format!(
+                "Archive extraction cancelled. Partial output may remain in {}.",
+                prepared.output_dir.display()
+            ));
+        }
+        return Err(format!(
             "{error} Partial output may remain in {}",
             prepared.output_dir.display()
-        )
-    })?;
+        ));
+    }
+    if cancel.is_cancelled() {
+        return Err(format!(
+            "Archive extraction cancelled. Partial output may remain in {}.",
+            prepared.output_dir.display()
+        ));
+    }
+    progress.finish();
     Ok(format!(
         "Extracted {} entries to {}",
         prepared.entries.len(),
@@ -457,9 +709,9 @@ pub fn extract(prepared: &ArchivePreview) -> Result<String, String> {
     ))
 }
 
-fn extract_into(prepared: &ArchivePreview) -> Result<(), String> {
+fn extract_into(prepared: &ArchivePreview, progress: &mut ProgressTracker) -> Result<(), String> {
     if prepared.format != ArchiveFormat::Zip {
-        return extract_tar_into(prepared);
+        return extract_tar_into(prepared, progress);
     }
     let file = File::open(&prepared.source)
         .map_err(|error| format!("Could not reopen archive: {error}"))?;
@@ -467,15 +719,20 @@ fn extract_into(prepared: &ArchivePreview) -> Result<(), String> {
         ZipArchive::new(file).map_err(|error| format!("Could not reopen ZIP: {error}"))?;
     let mut written = 0_u64;
     for index in 0..archive.len() {
+        progress
+            .check_cancelled()
+            .map_err(|error| format!("Could not continue extraction: {error}"))?;
         let entry = archive
             .by_index(index)
             .map_err(|error| format!("Could not read ZIP entry {index}: {error}"))?;
         let relative = safe_entry_path(&entry)?;
         let output = prepared.output_dir.join(relative);
         if entry.is_dir() {
+            progress.set_message(format!("Creating {}", output.display()));
             fs::create_dir_all(&output)
                 .map_err(|error| format!("Could not create {}: {error}", output.display()))?;
         } else {
+            progress.set_message(format!("Extracting {}", output.display()));
             if let Some(parent) = output.parent() {
                 fs::create_dir_all(parent)
                     .map_err(|error| format!("Could not create {}: {error}", parent.display()))?;
@@ -486,7 +743,12 @@ fn extract_into(prepared: &ArchivePreview) -> Result<(), String> {
                 .open(&output)
                 .map_err(|error| format!("Could not create {}: {error}", output.display()))?;
             let available = MAX_EXPANDED_BYTES.saturating_sub(written);
-            let copied = io::copy(&mut entry.take(available + 1), &mut destination)
+            let source = entry.take(available + 1);
+            let mut source = ProgressReader {
+                reader: source,
+                progress,
+            };
+            let copied = io::copy(&mut source, &mut destination)
                 .map_err(|error| format!("Could not extract {}: {error}", output.display()))?;
             written = written
                 .checked_add(copied)
@@ -499,7 +761,10 @@ fn extract_into(prepared: &ArchivePreview) -> Result<(), String> {
     Ok(())
 }
 
-fn extract_tar_into(prepared: &ArchivePreview) -> Result<(), String> {
+fn extract_tar_into(
+    prepared: &ArchivePreview,
+    progress: &mut ProgressTracker,
+) -> Result<(), String> {
     let mut archive = open_tar(&prepared.source, prepared.format)?;
     let mut written = 0_u64;
     let mut count = 0_usize;
@@ -507,6 +772,9 @@ fn extract_tar_into(prepared: &ArchivePreview) -> Result<(), String> {
         .entries()
         .map_err(|error| format!("Invalid TAR archive: {error}"))?
     {
+        progress
+            .check_cancelled()
+            .map_err(|error| format!("Could not continue extraction: {error}"))?;
         let entry = item.map_err(|error| format!("Could not read TAR entry: {error}"))?;
         let relative = safe_tar_path(&entry)?;
         if prepared
@@ -519,9 +787,11 @@ fn extract_tar_into(prepared: &ArchivePreview) -> Result<(), String> {
         count += 1;
         let output = prepared.output_dir.join(relative);
         if entry.header().entry_type().is_dir() {
+            progress.set_message(format!("Creating {}", output.display()));
             fs::create_dir_all(&output)
                 .map_err(|error| format!("Could not create {}: {error}", output.display()))?;
         } else {
+            progress.set_message(format!("Extracting {}", output.display()));
             if let Some(parent) = output.parent() {
                 fs::create_dir_all(parent)
                     .map_err(|error| format!("Could not create {}: {error}", parent.display()))?;
@@ -532,7 +802,12 @@ fn extract_tar_into(prepared: &ArchivePreview) -> Result<(), String> {
                 .open(&output)
                 .map_err(|error| format!("Could not create {}: {error}", output.display()))?;
             let available = MAX_EXPANDED_BYTES.saturating_sub(written);
-            let copied = io::copy(&mut entry.take(available + 1), &mut destination)
+            let source = entry.take(available + 1);
+            let mut source = ProgressReader {
+                reader: source,
+                progress,
+            };
+            let copied = io::copy(&mut source, &mut destination)
                 .map_err(|error| format!("Could not extract {}: {error}", output.display()))?;
             written = written
                 .checked_add(copied)
