@@ -1,6 +1,6 @@
 use crate::{
     community_signatures, defender_ui, loading, material_card, memory_automation, platform,
-    security, UnifiedApp,
+    security, yara_ui, UnifiedApp,
 };
 use app_core::defender_status::DefenderStatus;
 use eframe::egui;
@@ -12,6 +12,8 @@ impl UnifiedApp {
             self.show_defender_status(ui);
             ui.separator();
             defender_ui::show_operations(self, ui);
+            ui.separator();
+            yara_ui::show(self, ui);
             ui.separator();
         }
         if cfg!(target_os = "macos") {
@@ -55,6 +57,8 @@ impl UnifiedApp {
                         && self.pending_process_visibility_scan.is_none()
                         && self.pending_malware_marker_scan.is_none()
                         && self.pending_security_scan.is_none()
+                        && !self.defender_operations.is_running()
+                        && !self.yara_operations.is_running()
                         && self.pending_signature_update.is_none()
                         && self.pending_community_signature_update.is_none()
                         && self.pending_quarantine.is_none()
@@ -974,6 +978,8 @@ impl UnifiedApp {
                                 && self.pending_machunt_audit.is_none()
                                 && self.pending_launch_item_audit.is_none() && self.pending_composite_security_scan.is_none()
                                 && self.pending_security_scan.is_none()
+                                && !self.defender_operations.is_running()
+                                && !self.yara_operations.is_running()
                                 && self.pending_signature_update.is_none()
                                 && self.pending_community_signature_update.is_none(),
                             // Do not launch a second ClamAV process if another operation
