@@ -32,6 +32,8 @@ mod linux_operations;
 mod linux_packages;
 #[path = "features/packages/linux_search.rs"]
 mod linux_search;
+#[path = "features/cleanup/macos_orphans.rs"]
+mod macos_orphans;
 #[path = "features/packages/macports.rs"]
 mod macports;
 #[path = "features/packages/macports_source.rs"]
@@ -238,6 +240,12 @@ struct UnifiedApp {
     confirm_empty_folder_trash: Option<std::path::PathBuf>,
     pending_empty_folder_trash: Option<Receiver<Result<String, String>>>,
     empty_folder_trash_notice: Option<Result<String, String>>,
+    orphan_report: Option<macos_orphans::ScanReport>,
+    orphan_error: Option<String>,
+    pending_orphan_scan: Option<Receiver<Result<macos_orphans::ScanReport, String>>>,
+    confirm_orphan_trash: Option<macos_orphans::OrphanCandidate>,
+    pending_orphan_trash: Option<Receiver<Result<String, String>>>,
+    orphan_trash_notice: Option<Result<String, String>>,
     screenshot_displays: Vec<screenshots::DisplayInfo>,
     screenshot_displays_loaded: bool,
     selected_screenshot_display: Option<u32>,
@@ -509,6 +517,12 @@ impl UnifiedApp {
             confirm_empty_folder_trash: None,
             pending_empty_folder_trash: None,
             empty_folder_trash_notice: None,
+            orphan_report: None,
+            orphan_error: None,
+            pending_orphan_scan: None,
+            confirm_orphan_trash: None,
+            pending_orphan_trash: None,
+            orphan_trash_notice: None,
             screenshot_displays: Vec::new(),
             screenshot_displays_loaded: false,
             selected_screenshot_display: None,
@@ -894,6 +908,36 @@ impl UnifiedApp {
         self.pending_empty_folder_trash = Some(receiver);
     }
 
+    fn start_orphan_scan(&mut self) {
+        if self.cleanup_busy() {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(macos_orphans::scan());
+        });
+        self.orphan_report = None;
+        self.orphan_error = None;
+        self.confirm_orphan_trash = None;
+        self.pending_orphan_scan = Some(receiver);
+    }
+
+    fn start_orphan_trash(&mut self, candidate: macos_orphans::OrphanCandidate) {
+        if self.cleanup_busy() {
+            return;
+        }
+        self.pending_cleanup_action_context = Some((
+            "Move macOS Leftover to Trash".to_owned(),
+            candidate.path.display().to_string(),
+        ));
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(macos_orphans::move_to_trash(&candidate));
+        });
+        self.orphan_trash_notice = None;
+        self.pending_orphan_trash = Some(receiver);
+    }
+
     fn cleanup_busy(&self) -> bool {
         self.pending_cleanup_scan.is_some()
             || self.pending_duplicate_scan.is_some()
@@ -901,6 +945,8 @@ impl UnifiedApp {
             || self.pending_empty_folder_trash.is_some()
             || self.pending_large_file_trash.is_some()
             || self.pending_duplicate_trash.is_some()
+            || self.pending_orphan_scan.is_some()
+            || self.pending_orphan_trash.is_some()
     }
 
     fn refresh_ports(&mut self) {
@@ -1627,6 +1673,49 @@ impl UnifiedApp {
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_orphan_scan {
+            match receiver.try_recv() {
+                Ok(Ok(report)) => {
+                    self.orphan_report = Some(report);
+                    self.pending_orphan_scan = None;
+                }
+                Ok(Err(error)) => {
+                    self.orphan_error = Some(error);
+                    self.pending_orphan_scan = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.orphan_error =
+                        Some("macOS leftover scan stopped unexpectedly.".to_owned());
+                    self.pending_orphan_scan = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_orphan_trash {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    let succeeded = result.is_ok();
+                    self.record_cleanup_action(&result);
+                    self.orphan_trash_notice = Some(result);
+                    self.pending_orphan_trash = None;
+                    if succeeded {
+                        self.start_orphan_scan();
+                    }
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    let error = "Moving macOS leftover to Trash stopped unexpectedly.".to_owned();
+                    let result = Err(error.clone());
+                    self.record_cleanup_action(&result);
+                    self.orphan_trash_notice = Some(result);
+                    self.pending_orphan_trash = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100));
                 }
             }
         }
@@ -2518,6 +2607,7 @@ impl eframe::App for UnifiedApp {
         self.show_linux_startup_confirmation(context);
         self.show_mac_startup_confirmation(context);
         self.show_empty_folder_confirmation(context);
+        self.show_orphan_trash_confirmation(context);
         self.show_large_file_confirmation(context);
         self.show_duplicate_confirmation(context);
         self.show_compression_confirmation(context);

@@ -6,6 +6,7 @@ pub(super) enum CleanupTab {
     LargeFiles,
     Duplicates,
     EmptyFolders,
+    OrphanedLeftovers,
 }
 
 impl UnifiedApp {
@@ -20,15 +21,24 @@ impl UnifiedApp {
                 CleanupTab::EmptyFolders,
                 "Empty folders",
             );
+            ui.add_enabled_ui(cfg!(target_os = "macos"), |ui| {
+                ui.selectable_value(
+                    &mut self.cleanup_tab,
+                    CleanupTab::OrphanedLeftovers,
+                    "macOS leftovers",
+                );
+            });
         });
         ui.add_space(10.0);
-        ui.horizontal(|ui| {
-            ui.label("Folder");
-            ui.add(
-                egui::TextEdit::singleline(&mut self.cleanup_path)
-                    .hint_text("Absolute folder path"),
-            );
-        });
+        if self.cleanup_tab != CleanupTab::OrphanedLeftovers {
+            ui.horizontal(|ui| {
+                ui.label("Folder");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.cleanup_path)
+                        .hint_text("Absolute folder path"),
+                );
+            });
+        }
         let cleanup_busy = self.cleanup_busy();
         ui.horizontal(|ui| match self.cleanup_tab {
             CleanupTab::LargeFiles => {
@@ -63,11 +73,134 @@ impl UnifiedApp {
                     self.start_empty_folder_scan();
                 }
             }
+            CleanupTab::OrphanedLeftovers => {
+                if ui
+                    .add_enabled(!cleanup_busy, egui::Button::new("Scan macOS leftovers"))
+                    .clicked()
+                {
+                    self.start_orphan_scan();
+                }
+            }
         });
         match self.cleanup_tab {
             CleanupTab::LargeFiles => self.show_large_files(ui),
             CleanupTab::Duplicates => self.show_duplicates(ui),
             CleanupTab::EmptyFolders => self.show_empty_folders(ui),
+            CleanupTab::OrphanedLeftovers => self.show_orphaned_leftovers(ui),
+        }
+    }
+
+    fn show_orphaned_leftovers(&mut self, ui: &mut egui::Ui) {
+        ui.label("Review bundle-identified Library items that do not match an installed app, plus Group Containers with no installed app from that signing team. Group Containers stay hidden when any installed app Team ID cannot be read. Personal data may be present; each removal requires confirmation.");
+        if self.pending_orphan_scan.is_some() {
+            loading(ui, "Checking installed applications and macOS leftovers...");
+        }
+        if self.pending_orphan_trash.is_some() {
+            loading(ui, "Rechecking leftover and moving it to Trash...");
+        }
+        if let Some(error) = &self.orphan_error {
+            ui.colored_label(app_material::error(), error);
+        }
+        if let Some(result) = &self.orphan_trash_notice {
+            match result {
+                Ok(message) => {
+                    ui.colored_label(app_material::success(), message);
+                }
+                Err(error) => {
+                    ui.colored_label(app_material::error(), error);
+                }
+            }
+        }
+        let Some((candidates, total, skipped, truncated)) = &self.orphan_report else {
+            return;
+        };
+        ui.add_space(10.0);
+        ui.label(format!(
+            "{total} possible leftovers · showing {}",
+            candidates.len()
+        ));
+        if *skipped > 0 {
+            ui.colored_label(
+                app_material::warning(),
+                format!("{skipped} entries could not be checked."),
+            );
+        }
+        if *truncated {
+            ui.colored_label(
+                app_material::warning(),
+                "The scan reached a safety limit; some items may not be listed.",
+            );
+        }
+        let mut selected = None;
+        let busy = self.cleanup_busy();
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for candidate in candidates {
+                material_card(ui, self.theme, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.strong(&candidate.name);
+                        ui.label(format!(
+                            "{} · {:.1} MiB",
+                            candidate.category,
+                            candidate.size_bytes as f64 / 1_048_576.0
+                        ));
+                    });
+                    ui.small(&candidate.bundle_identifier);
+                    ui.small(candidate.path.display().to_string());
+                    if ui
+                        .add_enabled(
+                            !busy,
+                            egui::Button::new(format!("Move to {}…", crate::cleanup::trash_name())),
+                        )
+                        .clicked()
+                    {
+                        selected = Some(candidate.clone());
+                    }
+                });
+                ui.add_space(8.0);
+            }
+        });
+        if let Some(candidate) = selected {
+            self.confirm_orphan_trash = Some(candidate);
+        }
+    }
+
+    pub(super) fn show_orphan_trash_confirmation(&mut self, context: &egui::Context) {
+        let Some(candidate) = self.confirm_orphan_trash.clone() else {
+            return;
+        };
+        let mut open = true;
+        let mut confirm = false;
+        egui::Window::new("Move macOS leftover to Trash")
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut open)
+            .show(context, |ui| {
+                ui.strong(&candidate.bundle_identifier);
+                ui.label(format!("{} · {:.1} MiB", candidate.category, candidate.size_bytes as f64 / 1_048_576.0));
+                ui.monospace(candidate.path.display().to_string());
+                if candidate.category == "Group Containers" {
+                    ui.label("The installed app Team IDs will be checked again; this container is only offered when its Team ID is absent.");
+                } else {
+                    ui.label("The path, size, modification time, and installed bundle IDs will be checked again before moving it to Trash.");
+                }
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() {
+                        self.confirm_orphan_trash = None;
+                    }
+                    confirm = ui
+                        .add_enabled(
+                            !self.cleanup_busy(),
+                            egui::Button::new(format!("Move to {}", crate::cleanup::trash_name())),
+                        )
+                        .clicked();
+                });
+            });
+        if !open {
+            self.confirm_orphan_trash = None;
+        }
+        if confirm {
+            self.confirm_orphan_trash = None;
+            self.start_orphan_trash(candidate);
         }
     }
 
