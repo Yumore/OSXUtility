@@ -58,3 +58,5 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 2026-11-08 Hosts 迁移批次：`cargo test --locked -p app-unified -j 6` 的 6 个测试通过，`cargo build --locked -p app-unified -j 6` 通过。本机 Rust 窗口实际完成来源下载与只读预览，显示 37 条待应用映射、0 条冲突、37 条旧托管映射待替换；确认窗口已检查并取消。系统 Hosts 写入、DNS 刷新和 Windows/Linux 构建及运行尚未验证。
 
 2026-11-08 Linux Hosts 写入补充：复用 macOS 的备份和预览哈希复核，增加 `pkexec` 授权写入及系统 DNS 刷新命令选择。缺少 Linux 编译目标和设备，相关代码只经过 macOS 构建下的命令生成测试；不能证明 Linux 二进制可编译或实际授权正常。
+
+2026-11-08 统一入口页面归并：概览、应用、MacPorts、安全和 Hosts 的 Rust 页面渲染分别移至对应 `features/<业务域>/*_ui.rs`；`main.rs` 保留窗口外壳、导航与任务状态接线。此批仅移动方法并调整可见性，不改变各页行为。`cargo check --locked -p app-unified -j 6` 通过，后续仍需在新增页面时维护各功能的后台状态边界。

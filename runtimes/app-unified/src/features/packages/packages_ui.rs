@@ -1,0 +1,229 @@
+use crate::{loading, macports, material_card, platform, PackageTab, UnifiedApp};
+use eframe::egui;
+use macports::{PortAction, PortOperation};
+
+impl UnifiedApp {
+    pub(super) fn show_packages(&mut self, ui: &mut egui::Ui) {
+        ui.heading("MacPorts packages");
+        if platform::macports_executable().is_none() {
+            ui.label("MacPorts is unavailable on this system.");
+            return;
+        }
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.package_tab, PackageTab::Installed, "Installed");
+            ui.selectable_value(&mut self.package_tab, PackageTab::Search, "Search catalog");
+        });
+        ui.add_space(10.0);
+        if let Some(operation) = &self.running_operation {
+            loading(
+                ui,
+                &format!("{} {}…", operation.action.label(), operation.name),
+            );
+        }
+        if let Some(result) = &self.operation_notice {
+            match result {
+                Ok(message) => {
+                    ui.colored_label(app_material::success(), message);
+                }
+                Err(message) => {
+                    ui.colored_label(app_material::error(), message);
+                }
+            }
+        }
+        match self.package_tab {
+            PackageTab::Installed => self.show_installed_ports(ui),
+            PackageTab::Search => self.show_port_search(ui),
+        }
+    }
+
+    fn show_installed_ports(&mut self, ui: &mut egui::Ui) {
+        if !self.ports_loaded {
+            self.refresh_ports();
+        }
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.package_search)
+                    .hint_text("Filter installed ports"),
+            );
+            if ui
+                .add_enabled(
+                    self.pending_ports.is_none() && self.pending_operation.is_none(),
+                    egui::Button::new("Refresh"),
+                )
+                .clicked()
+            {
+                self.refresh_ports();
+            }
+        });
+        if let Some(error) = &self.ports_error {
+            ui.colored_label(app_material::error(), error);
+        }
+        if let Some(error) = &self.update_error {
+            ui.colored_label(app_material::warning(), error);
+        }
+        if self.pending_ports.is_some() && self.ports.is_empty() {
+            loading(ui, "Loading installed ports and updates...");
+            return;
+        }
+        if self.pending_ports.is_some() {
+            loading(ui, "Refreshing ports...");
+        }
+        let update_count = self
+            .ports
+            .iter()
+            .filter(|port| port.update.is_some())
+            .count();
+        ui.label(format!(
+            "{} installed · {} updates",
+            self.ports.len(),
+            update_count
+        ));
+        let query = self.package_search.to_lowercase();
+        ui.add_space(8.0);
+        let mut requested_operation = None;
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for port in self
+                .ports
+                .iter()
+                .filter(|port| port.name.to_lowercase().contains(&query))
+            {
+                material_card(ui, self.theme, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.strong(&port.name);
+                        if let Some(update) = &port.update {
+                            ui.colored_label(app_material::warning(), format!("Update {update}"));
+                        }
+                    });
+                    ui.small(format!(
+                        "{}{}",
+                        port.version,
+                        if port.active {
+                            " · active"
+                        } else {
+                            " · inactive"
+                        }
+                    ));
+                    ui.horizontal(|ui| {
+                        if port.update.is_some()
+                            && ui
+                                .add_enabled(
+                                    self.pending_operation.is_none()
+                                        && self.pending_ports.is_none(),
+                                    egui::Button::new("Upgrade"),
+                                )
+                                .clicked()
+                        {
+                            requested_operation =
+                                PortOperation::new(PortAction::Upgrade, &port.name).ok();
+                        }
+                        if ui
+                            .add_enabled(
+                                self.pending_operation.is_none() && self.pending_ports.is_none(),
+                                egui::Button::new("Uninstall"),
+                            )
+                            .clicked()
+                        {
+                            requested_operation =
+                                PortOperation::new(PortAction::Uninstall, &port.name).ok();
+                        }
+                    });
+                });
+                ui.add_space(8.0);
+            }
+        });
+        if let Some(operation) = requested_operation {
+            self.confirm_operation = Some(operation);
+        }
+    }
+
+    fn show_port_search(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut self.catalog_query).hint_text("Search port names"),
+            );
+            let submit = ui
+                .add_enabled(self.pending_catalog.is_none(), egui::Button::new("Search"))
+                .clicked()
+                || (response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)));
+            if submit {
+                self.search_catalog();
+            }
+        });
+        if let Some(error) = &self.catalog_error {
+            ui.colored_label(app_material::error(), error);
+        }
+        if self.pending_catalog.is_some() {
+            loading(ui, "Searching MacPorts catalog...");
+            return;
+        }
+        if self.catalog_results.is_empty() {
+            ui.label("Search the local MacPorts catalog by port name.");
+            return;
+        }
+        ui.label(format!("{} results", self.catalog_results.len()));
+        ui.add_space(8.0);
+        let mut requested_operation = None;
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for result in &self.catalog_results {
+                material_card(ui, self.theme, |ui| {
+                    ui.strong(&result.name);
+                    ui.small(format!("{} · {}", result.version, result.category));
+                    if !result.summary.is_empty() {
+                        ui.label(&result.summary);
+                    }
+                    if ui
+                        .add_enabled(
+                            self.pending_operation.is_none() && self.pending_ports.is_none(),
+                            egui::Button::new("Install"),
+                        )
+                        .clicked()
+                    {
+                        requested_operation =
+                            PortOperation::new(PortAction::Install, &result.name).ok();
+                    }
+                });
+                ui.add_space(8.0);
+            }
+        });
+        if let Some(operation) = requested_operation {
+            self.confirm_operation = Some(operation);
+        }
+    }
+
+    pub(super) fn show_port_confirmation(&mut self, context: &egui::Context) {
+        let Some(operation) = self.confirm_operation.clone() else {
+            return;
+        };
+        let mut open = true;
+        egui::Window::new("Confirm MacPorts operation")
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut open)
+            .show(context, |ui| {
+                ui.label(format!(
+                    "{} port {}?",
+                    operation.action.label(),
+                    operation.name
+                ));
+                ui.label("macOS will request administrator authorization.");
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() {
+                        self.confirm_operation = None;
+                    }
+                    if ui
+                        .add_enabled(
+                            self.pending_operation.is_none() && self.pending_ports.is_none(),
+                            egui::Button::new(format!("{} port", operation.action.label())),
+                        )
+                        .clicked()
+                    {
+                        self.start_port_operation(operation.clone());
+                        self.confirm_operation = None;
+                    }
+                });
+            });
+        if !open {
+            self.confirm_operation = None;
+        }
+    }
+}
