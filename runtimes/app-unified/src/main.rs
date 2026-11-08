@@ -54,6 +54,8 @@ mod network_processes;
 mod overview_ui;
 #[path = "features/packages/packages_ui.rs"]
 mod packages_ui;
+#[path = "features/security/permission_audit.rs"]
+mod permission_audit;
 #[path = "features/platform/platform.rs"]
 mod platform;
 #[path = "features/security/process_visibility.rs"]
@@ -359,6 +361,9 @@ struct UnifiedApp {
     network_process_report: Option<network_processes::Report>,
     network_process_error: Option<String>,
     pending_network_process_scan: Option<Receiver<Result<network_processes::Report, String>>>,
+    permission_audit_report: Option<permission_audit::Report>,
+    permission_audit_error: Option<String>,
+    pending_permission_audit: Option<Receiver<Result<permission_audit::Report, String>>>,
     community_signature_update: Option<community_signatures::UpdateReport>,
     community_signature_update_error: Option<String>,
     pending_community_signature_update:
@@ -643,6 +648,9 @@ impl UnifiedApp {
             network_process_report: None,
             network_process_error: None,
             pending_network_process_scan: None,
+            permission_audit_report: None,
+            permission_audit_error: None,
+            pending_permission_audit: None,
             community_signature_update: None,
             community_signature_update_error: None,
             pending_community_signature_update: None,
@@ -812,6 +820,7 @@ impl UnifiedApp {
             || self.pending_malware_marker_scan.is_some()
             || self.pending_process_visibility_scan.is_some()
             || self.pending_network_process_scan.is_some()
+            || self.pending_permission_audit.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_quarantine.is_some()
             || self.confirm_quarantine.is_some()
@@ -833,6 +842,7 @@ impl UnifiedApp {
             || self.pending_malware_marker_scan.is_some()
             || self.pending_process_visibility_scan.is_some()
             || self.pending_network_process_scan.is_some()
+            || self.pending_permission_audit.is_some()
             || self.pending_signature_update.is_some()
             || self.pending_community_signature_update.is_some()
             || self.pending_quarantine.is_some()
@@ -858,6 +868,7 @@ impl UnifiedApp {
         if self.pending_malware_marker_scan.is_some()
             || self.pending_process_visibility_scan.is_some()
             || self.pending_network_process_scan.is_some()
+            || self.pending_permission_audit.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_signature_update.is_some()
             || self.pending_community_signature_update.is_some()
@@ -879,6 +890,7 @@ impl UnifiedApp {
         if self.pending_process_visibility_scan.is_some()
             || self.pending_malware_marker_scan.is_some()
             || self.pending_network_process_scan.is_some()
+            || self.pending_permission_audit.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_signature_update.is_some()
             || self.pending_community_signature_update.is_some()
@@ -900,6 +912,7 @@ impl UnifiedApp {
         if self.pending_network_process_scan.is_some()
             || self.pending_process_visibility_scan.is_some()
             || self.pending_malware_marker_scan.is_some()
+            || self.pending_permission_audit.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_signature_update.is_some()
             || self.pending_community_signature_update.is_some()
@@ -915,6 +928,28 @@ impl UnifiedApp {
         self.network_process_report = None;
         self.network_process_error = None;
         self.pending_network_process_scan = Some(receiver);
+    }
+
+    fn start_permission_audit(&mut self) {
+        if self.pending_permission_audit.is_some()
+            || self.pending_network_process_scan.is_some()
+            || self.pending_process_visibility_scan.is_some()
+            || self.pending_malware_marker_scan.is_some()
+            || self.pending_security_scan.is_some()
+            || self.pending_signature_update.is_some()
+            || self.pending_community_signature_update.is_some()
+            || self.pending_quarantine.is_some()
+            || self.confirm_quarantine.is_some()
+        {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(permission_audit::scan());
+        });
+        self.permission_audit_report = None;
+        self.permission_audit_error = None;
+        self.pending_permission_audit = Some(receiver);
     }
 
     fn maybe_start_scheduled_security_scan(&mut self) {
@@ -941,6 +976,7 @@ impl UnifiedApp {
             || self.pending_malware_marker_scan.is_some()
             || self.pending_process_visibility_scan.is_some()
             || self.pending_network_process_scan.is_some()
+            || self.pending_permission_audit.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_quarantine.is_some()
             || self.confirm_quarantine.is_some()
@@ -2407,6 +2443,48 @@ impl UnifiedApp {
                         &error,
                     );
                     self.network_process_error = Some(error);
+                }
+            }
+        }
+        let mut permission_audit_completion = None;
+        if let Some(receiver) = &self.pending_permission_audit {
+            match receiver.try_recv() {
+                Ok(result) => permission_audit_completion = Some(result),
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    permission_audit_completion = Some(Err(
+                        "Sensitive permission audit stopped unexpectedly.".to_owned(),
+                    ));
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+            }
+        }
+        if let Some(result) = permission_audit_completion {
+            self.pending_permission_audit = None;
+            match result {
+                Ok(report) => {
+                    let detail = format!(
+                        "Read {} sensitive permission grant(s) and reviewed {} app(s); {} item(s) need review{}.",
+                        report.permission_records,
+                        report.applications_reviewed,
+                        report.findings.len(),
+                        if report.truncated { "; scan limits reached" } else { "" }
+                    );
+                    self.record_automation_action(
+                        "Sensitive Permission Audit",
+                        "macOS TCC database",
+                        &detail,
+                    );
+                    self.permission_audit_report = Some(report);
+                }
+                Err(error) => {
+                    self.record_automation_action(
+                        "Sensitive Permission Audit",
+                        "macOS TCC database",
+                        &error,
+                    );
+                    self.permission_audit_error = Some(error);
                 }
             }
         }

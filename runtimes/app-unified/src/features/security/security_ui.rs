@@ -18,6 +18,7 @@ impl UnifiedApp {
                 .add_enabled(
                     self.pending_process_visibility_scan.is_none()
                         && self.pending_network_process_scan.is_none()
+                        && self.pending_permission_audit.is_none()
                         && self.pending_malware_marker_scan.is_none()
                         && self.pending_security_scan.is_none()
                         && self.pending_signature_update.is_none()
@@ -85,6 +86,7 @@ impl UnifiedApp {
             if ui
                 .add_enabled(
                     self.pending_network_process_scan.is_none()
+                        && self.pending_permission_audit.is_none()
                         && self.pending_process_visibility_scan.is_none()
                         && self.pending_malware_marker_scan.is_none()
                         && self.pending_security_scan.is_none()
@@ -150,6 +152,89 @@ impl UnifiedApp {
                 });
             }
             ui.add_space(12.0);
+            ui.heading("BeagleX sensitive permission audit");
+            ui.label("Reads the current user's TCC database and checks apps holding at least two sensitive permissions. It flags unsigned, unverifiable, or unlocated apps for review; permission access alone does not prove malicious activity.");
+            ui.small(
+                "Missing Full Disk Access or an unsupported TCC schema is reported as an error.",
+            );
+            if ui
+                .add_enabled(
+                    self.pending_permission_audit.is_none()
+                        && self.pending_network_process_scan.is_none()
+                        && self.pending_process_visibility_scan.is_none()
+                        && self.pending_malware_marker_scan.is_none()
+                        && self.pending_security_scan.is_none()
+                        && self.pending_signature_update.is_none()
+                        && self.pending_community_signature_update.is_none()
+                        && self.pending_quarantine.is_none()
+                        && self.confirm_quarantine.is_none(),
+                    egui::Button::new("Review sensitive app permissions"),
+                )
+                .clicked()
+            {
+                self.start_permission_audit();
+            }
+            if self.pending_permission_audit.is_some() {
+                loading(
+                    ui,
+                    "Reading sensitive permissions and checking app signatures...",
+                );
+            }
+            if let Some(error) = &self.permission_audit_error {
+                ui.colored_label(app_material::error(), error);
+            }
+            if let Some(report) = &self.permission_audit_report {
+                material_card(ui, self.theme, |ui| {
+                    ui.label(format!(
+                        "{} sensitive permission grant(s) · {} app(s) reviewed · {} item(s) need review",
+                        report.permission_records,
+                        report.applications_reviewed,
+                        report.findings.len()
+                    ));
+                    if report.truncated {
+                        ui.colored_label(
+                            app_material::warning(),
+                            "A safety limit was reached; some apps may not be listed.",
+                        );
+                    }
+                    if report.findings.is_empty() && !report.truncated {
+                        ui.colored_label(
+                            app_material::success(),
+                            "No unsigned or unidentified app with multiple sensitive permissions was found.",
+                        );
+                    } else if report.findings.is_empty() {
+                        ui.colored_label(
+                            app_material::warning(),
+                            "No review findings appeared before a safety limit stopped the audit.",
+                        );
+                    } else {
+                        egui::ScrollArea::vertical()
+                            .max_height(260.0)
+                            .show(ui, |ui| {
+                                for finding in &report.findings {
+                                    let color = if finding.application_path.is_some() {
+                                        app_material::error()
+                                    } else {
+                                        app_material::warning()
+                                    };
+                                    ui.colored_label(
+                                        color,
+                                        format!(
+                                            "{} · {}",
+                                            finding.bundle_identifier,
+                                            finding.services.join(", ")
+                                        ),
+                                    );
+                                    ui.small(&finding.detail);
+                                    if let Some(path) = &finding.application_path {
+                                        ui.small(path);
+                                    }
+                                }
+                            });
+                    }
+                });
+            }
+            ui.add_space(12.0);
             ui.heading("BeagleX known malware path markers");
             ui.label("Checks common launch, temporary, and Downloads locations for known family path markers. Matches are review signals, not proof of infection.");
             if ui
@@ -157,6 +242,7 @@ impl UnifiedApp {
                     self.pending_malware_marker_scan.is_none()
                         && self.pending_process_visibility_scan.is_none()
                         && self.pending_network_process_scan.is_none()
+                        && self.pending_permission_audit.is_none()
                         && self.pending_security_scan.is_none()
                         && self.pending_signature_update.is_none()
                         && self.pending_community_signature_update.is_none()
@@ -220,6 +306,7 @@ impl UnifiedApp {
                         && self.pending_malware_marker_scan.is_none()
                         && self.pending_process_visibility_scan.is_none()
                         && self.pending_network_process_scan.is_none()
+                        && self.pending_permission_audit.is_none()
                         && self.pending_signature_update.is_none()
                         && self.pending_community_signature_update.is_none()
                         && self.pending_security_scan.is_none()
@@ -328,6 +415,7 @@ impl UnifiedApp {
                     && self.pending_malware_marker_scan.is_none()
                     && self.pending_process_visibility_scan.is_none()
                     && self.pending_network_process_scan.is_none()
+                    && self.pending_permission_audit.is_none()
                     && self.pending_signature_update.is_none()
                     && self.pending_community_signature_update.is_none()
                     && self.pending_security_scan.is_none()
@@ -375,6 +463,7 @@ impl UnifiedApp {
                 && self.pending_malware_marker_scan.is_none()
                 && self.pending_process_visibility_scan.is_none()
                 && self.pending_network_process_scan.is_none()
+                && self.pending_permission_audit.is_none()
                 && self.pending_signature_update.is_none()
                 && self.pending_community_signature_update.is_none()
                 && self.pending_quarantine.is_none()
@@ -552,6 +641,7 @@ impl UnifiedApp {
                                 && self.pending_malware_marker_scan.is_none()
                                 && self.pending_process_visibility_scan.is_none()
                                 && self.pending_network_process_scan.is_none()
+                                && self.pending_permission_audit.is_none()
                                 && self.pending_security_scan.is_none()
                                 && self.pending_signature_update.is_none()
                                 && self.pending_community_signature_update.is_none(),
