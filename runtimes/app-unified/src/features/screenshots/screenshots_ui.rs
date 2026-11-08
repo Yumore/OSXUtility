@@ -8,11 +8,13 @@ impl UnifiedApp {
             self.refresh_screenshot_displays();
         }
         ui.heading("Screenshots");
-        ui.label("Capture a display and save it as PNG. Your operating system may request screen recording permission.");
+        ui.label("Capture a display or load an image from the clipboard, then copy or save the full image or a selected region. Your operating system may request screen recording permission.");
         ui.add_space(10.0);
         let busy = self.pending_screenshot_displays.is_some()
             || self.pending_screenshot_capture.is_some()
+            || self.pending_screenshot_clipboard_load.is_some()
             || self.pending_screenshot_save.is_some()
+            || self.pending_screenshot_clipboard_copy.is_some()
             || self.screenshot_drag_start.is_some();
         ui.horizontal(|ui| {
             let selected_name = self
@@ -52,12 +54,21 @@ impl UnifiedApp {
             {
                 self.start_screenshot_capture();
             }
+            if ui
+                .add_enabled(!busy, egui::Button::new("Load clipboard image"))
+                .clicked()
+            {
+                self.start_screenshot_clipboard_load();
+            }
         });
         if self.pending_screenshot_displays.is_some() {
             loading(ui, "Finding displays...");
         }
         if self.pending_screenshot_capture.is_some() {
             loading(ui, "Capturing display...");
+        }
+        if self.pending_screenshot_clipboard_load.is_some() {
+            loading(ui, "Loading clipboard image...");
         }
         if let Some(notice) = &self.screenshot_notice {
             match notice {
@@ -74,10 +85,7 @@ impl UnifiedApp {
             self.screenshot_texture.clone(),
         ) {
             ui.add_space(12.0);
-            ui.label(format!(
-                "Captured {} × {} pixels",
-                frame.width, frame.height
-            ));
+            ui.label(format!("Image {} × {} pixels", frame.width, frame.height));
             ui.horizontal(|ui| {
                 ui.label(if self.screenshot_crop.is_some() {
                     "Selected region"
@@ -89,14 +97,22 @@ impl UnifiedApp {
                 }
                 ui.small("Drag on the preview to select a region.");
             });
-            if ui
-                .add_enabled(
-                    self.pending_screenshot_save.is_none() && self.screenshot_drag_start.is_none(),
-                    egui::Button::new("Save PNG..."),
-                )
-                .clicked()
-            {
-                self.choose_screenshot_save_path();
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(!busy, egui::Button::new("Copy image"))
+                    .clicked()
+                {
+                    self.start_screenshot_clipboard_copy();
+                }
+                if ui
+                    .add_enabled(!busy, egui::Button::new("Save PNG..."))
+                    .clicked()
+                {
+                    self.choose_screenshot_save_path();
+                }
+            });
+            if self.pending_screenshot_clipboard_copy.is_some() {
+                loading(ui, "Copying image...");
             }
             if self.pending_screenshot_save.is_some() {
                 loading(ui, "Saving PNG...");
@@ -167,7 +183,9 @@ impl UnifiedApp {
     fn refresh_screenshot_displays(&mut self) {
         if self.pending_screenshot_displays.is_some()
             || self.pending_screenshot_capture.is_some()
+            || self.pending_screenshot_clipboard_load.is_some()
             || self.pending_screenshot_save.is_some()
+            || self.pending_screenshot_clipboard_copy.is_some()
         {
             return;
         }
@@ -186,7 +204,9 @@ impl UnifiedApp {
         };
         if self.pending_screenshot_displays.is_some()
             || self.pending_screenshot_capture.is_some()
+            || self.pending_screenshot_clipboard_load.is_some()
             || self.pending_screenshot_save.is_some()
+            || self.pending_screenshot_clipboard_copy.is_some()
         {
             return;
         }
@@ -202,11 +222,51 @@ impl UnifiedApp {
         self.pending_screenshot_capture = Some(receiver);
     }
 
+    fn start_screenshot_clipboard_load(&mut self) {
+        if self.pending_screenshot_displays.is_some()
+            || self.pending_screenshot_capture.is_some()
+            || self.pending_screenshot_clipboard_load.is_some()
+            || self.pending_screenshot_save.is_some()
+            || self.pending_screenshot_clipboard_copy.is_some()
+        {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(screenshots::load_clipboard_image());
+        });
+        self.screenshot_notice = None;
+        self.pending_screenshot_clipboard_load = Some(receiver);
+    }
+
+    fn start_screenshot_clipboard_copy(&mut self) {
+        let Some(frame) = self.screenshot_frame.as_ref().map(Arc::clone) else {
+            return;
+        };
+        if self.pending_screenshot_clipboard_copy.is_some()
+            || self.pending_screenshot_clipboard_load.is_some()
+            || self.pending_screenshot_capture.is_some()
+            || self.pending_screenshot_save.is_some()
+        {
+            return;
+        }
+        let selection = self.screenshot_crop;
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(screenshots::copy_to_clipboard(&frame, selection));
+        });
+        self.screenshot_notice = None;
+        self.pending_screenshot_clipboard_copy = Some(receiver);
+    }
+
     fn choose_screenshot_save_path(&mut self) {
         let Some(frame) = self.screenshot_frame.as_ref().map(Arc::clone) else {
             return;
         };
-        if self.pending_screenshot_save.is_some() {
+        if self.pending_screenshot_save.is_some()
+            || self.pending_screenshot_clipboard_load.is_some()
+            || self.pending_screenshot_clipboard_copy.is_some()
+        {
             return;
         }
         let Some(path) = rfd::FileDialog::new()
@@ -264,16 +324,7 @@ impl UnifiedApp {
         if let Some(receiver) = &self.pending_screenshot_capture {
             match receiver.try_recv() {
                 Ok(Ok(frame)) => {
-                    let image = egui::ColorImage::from_rgba_unmultiplied(
-                        [frame.preview_width as usize, frame.preview_height as usize],
-                        &frame.preview_rgba,
-                    );
-                    self.screenshot_texture = Some(context.load_texture(
-                        "screenshot-preview",
-                        image,
-                        egui::TextureOptions::LINEAR,
-                    ));
-                    self.screenshot_frame = Some(Arc::new(frame));
+                    self.install_screenshot_frame(context, frame);
                     self.pending_screenshot_capture = None;
                 }
                 Ok(Err(error)) => {
@@ -283,6 +334,27 @@ impl UnifiedApp {
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.screenshot_notice = Some(Err("Capture stopped unexpectedly.".to_owned()));
                     self.pending_screenshot_capture = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_screenshot_clipboard_load {
+            match receiver.try_recv() {
+                Ok(Ok(frame)) => {
+                    self.install_screenshot_frame(context, frame);
+                    self.screenshot_notice = Some(Ok("Loaded clipboard image.".to_owned()));
+                    self.pending_screenshot_clipboard_load = None;
+                }
+                Ok(Err(error)) => {
+                    self.screenshot_notice = Some(Err(error));
+                    self.pending_screenshot_clipboard_load = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.screenshot_notice =
+                        Some(Err("Clipboard loading stopped unexpectedly.".to_owned()));
+                    self.pending_screenshot_clipboard_load = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))
@@ -305,6 +377,38 @@ impl UnifiedApp {
                 }
             }
         }
+        if let Some(receiver) = &self.pending_screenshot_clipboard_copy {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    self.screenshot_notice = Some(result);
+                    self.pending_screenshot_clipboard_copy = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.screenshot_notice =
+                        Some(Err("Clipboard copy stopped unexpectedly.".to_owned()));
+                    self.pending_screenshot_clipboard_copy = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+    }
+
+    fn install_screenshot_frame(
+        &mut self,
+        context: &egui::Context,
+        frame: screenshots::CaptureFrame,
+    ) {
+        let image = egui::ColorImage::from_rgba_unmultiplied(
+            [frame.preview_width as usize, frame.preview_height as usize],
+            &frame.preview_rgba,
+        );
+        self.screenshot_texture =
+            Some(context.load_texture("screenshot-preview", image, egui::TextureOptions::LINEAR));
+        self.screenshot_frame = Some(Arc::new(frame));
+        self.screenshot_crop = None;
+        self.screenshot_drag_start = None;
     }
 }
 

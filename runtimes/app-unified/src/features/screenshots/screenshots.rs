@@ -71,6 +71,42 @@ pub fn capture_display(id: u32) -> Result<CaptureFrame, String> {
     CaptureFrame::from_image(image)
 }
 
+pub fn load_clipboard_image() -> Result<CaptureFrame, String> {
+    let mut clipboard = arboard::Clipboard::new()
+        .map_err(|error| format!("Could not open the system clipboard: {error}"))?;
+    let image = clipboard
+        .get_image()
+        .map_err(|error| format!("The clipboard does not contain a readable image: {error}"))?;
+    let width = u32::try_from(image.width)
+        .map_err(|_| "The clipboard image is too large to display safely.".to_owned())?;
+    let height = u32::try_from(image.height)
+        .map_err(|_| "The clipboard image is too large to display safely.".to_owned())?;
+    let pixels = u64::from(width).saturating_mul(u64::from(height));
+    if pixels == 0 || pixels > MAX_CAPTURE_PIXELS {
+        return Err("The clipboard image is too large to display safely.".to_owned());
+    }
+    let rgba = RgbaImage::from_raw(width, height, image.bytes.into_owned())
+        .ok_or_else(|| "The clipboard image has incomplete pixel data.".to_owned())?;
+    CaptureFrame::from_image(rgba)
+}
+
+pub fn copy_to_clipboard(
+    frame: &CaptureFrame,
+    selection: Option<[f32; 4]>,
+) -> Result<String, String> {
+    let (width, height, pixels) = selected_pixels(frame, selection)?;
+    let mut clipboard = arboard::Clipboard::new()
+        .map_err(|error| format!("Could not open the system clipboard: {error}"))?;
+    clipboard
+        .set_image(arboard::ImageData {
+            width: width as usize,
+            height: height as usize,
+            bytes: Cow::Owned(pixels.into_owned()),
+        })
+        .map_err(|error| format!("Could not copy the image: {error}"))?;
+    Ok(format!("Copied {width} × {height} image to the clipboard."))
+}
+
 impl CaptureFrame {
     fn from_image(image: RgbaImage) -> Result<Self, String> {
         let (width, height) = image.dimensions();
@@ -106,26 +142,7 @@ pub fn save_png_region(
     {
         return Err("Choose a .png output filename.".to_owned());
     }
-    if u64::try_from(frame.rgba.len()).ok()
-        != u64::from(frame.width)
-            .checked_mul(u64::from(frame.height))
-            .and_then(|pixels| pixels.checked_mul(4))
-    {
-        return Err("Captured image data is incomplete.".to_owned());
-    }
-    let (width, height, pixels): (u32, u32, Cow<'_, [u8]>) = if let Some(selection) = selection {
-        let (left, top, right, bottom) = selection_pixels(selection, frame.width, frame.height)?;
-        let width = right - left;
-        let height = bottom - top;
-        let mut cropped = Vec::with_capacity(width as usize * height as usize * 4);
-        for row in top..bottom {
-            let start = (row as usize * frame.width as usize + left as usize) * 4;
-            cropped.extend_from_slice(&frame.rgba[start..start + width as usize * 4]);
-        }
-        (width, height, Cow::Owned(cropped))
-    } else {
-        (frame.width, frame.height, Cow::Borrowed(&frame.rgba))
-    };
+    let (width, height, pixels) = selected_pixels(frame, selection)?;
     let file = File::create_new(path)
         .map_err(|error| format!("Could not create new PNG file: {error}"))?;
     let mut writer = BufWriter::new(file);
@@ -144,6 +161,32 @@ pub fn save_png_region(
         return Err(format!("Could not save PNG: {error}"));
     }
     Ok(format!("Saved screenshot to {}.", path.display()))
+}
+
+fn selected_pixels(
+    frame: &CaptureFrame,
+    selection: Option<[f32; 4]>,
+) -> Result<(u32, u32, Cow<'_, [u8]>), String> {
+    if u64::try_from(frame.rgba.len()).ok()
+        != u64::from(frame.width)
+            .checked_mul(u64::from(frame.height))
+            .and_then(|pixels| pixels.checked_mul(4))
+    {
+        return Err("Captured image data is incomplete.".to_owned());
+    }
+    if let Some(selection) = selection {
+        let (left, top, right, bottom) = selection_pixels(selection, frame.width, frame.height)?;
+        let width = right - left;
+        let height = bottom - top;
+        let mut cropped = Vec::with_capacity(width as usize * height as usize * 4);
+        for row in top..bottom {
+            let start = (row as usize * frame.width as usize + left as usize) * 4;
+            cropped.extend_from_slice(&frame.rgba[start..start + width as usize * 4]);
+        }
+        Ok((width, height, Cow::Owned(cropped)))
+    } else {
+        Ok((frame.width, frame.height, Cow::Borrowed(&frame.rgba)))
+    }
 }
 
 fn selection_pixels(

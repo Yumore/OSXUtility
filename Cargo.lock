@@ -237,6 +237,7 @@ dependencies = [
  "app-core",
  "app-material",
  "app-platform-windows",
+ "arboard",
  "base64",
  "eframe 0.33.3",
  "flate2",
