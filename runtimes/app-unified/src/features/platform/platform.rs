@@ -50,6 +50,11 @@ impl Platform {
             });
         }
         if cfg!(target_os = "linux") {
+            capabilities.push(Capability {
+                name: "Package inventory",
+                available: crate::linux_packages::available_manager().is_some(),
+                detail: "Installed packages via dpkg, RPM, or Pacman",
+            });
             for (name, executable_name) in [("APT", "apt"), ("DNF", "dnf"), ("Pacman", "pacman")] {
                 capabilities.push(Capability {
                     name,
@@ -201,7 +206,7 @@ pub fn pkexec_executable() -> Option<PathBuf> {
     }
 }
 
-fn find_executable(name: &str, known_paths: &[&str]) -> Option<PathBuf> {
+pub(crate) fn find_executable(name: &str, known_paths: &[&str]) -> Option<PathBuf> {
     known_paths
         .iter()
         .map(Path::new)

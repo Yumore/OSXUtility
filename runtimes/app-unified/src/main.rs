@@ -16,6 +16,8 @@ mod homebrew;
 mod hosts;
 #[path = "features/network/hosts_ui.rs"]
 mod hosts_ui;
+#[path = "features/packages/linux_packages.rs"]
+mod linux_packages;
 #[path = "features/packages/macports.rs"]
 mod macports;
 #[path = "features/monitoring/monitoring.rs"]
@@ -106,6 +108,11 @@ struct UnifiedApp {
     running_brew_operation: Option<BrewOperation>,
     pending_brew_operation: Option<Receiver<Result<String, String>>>,
     brew_notice: Option<Result<String, String>>,
+    linux_inventory: Option<linux_packages::Inventory>,
+    linux_filter: String,
+    linux_loaded: bool,
+    linux_error: Option<String>,
+    pending_linux_packages: Option<Receiver<Result<linux_packages::Inventory, String>>>,
     scan_path: String,
     cleanup_path: String,
     cleanup_tab: cleanup_ui::CleanupTab,
@@ -195,6 +202,11 @@ impl UnifiedApp {
             running_brew_operation: None,
             pending_brew_operation: None,
             brew_notice: None,
+            linux_inventory: None,
+            linux_filter: String::new(),
+            linux_loaded: false,
+            linux_error: None,
+            pending_linux_packages: None,
             scan_path: String::new(),
             cleanup_path: cleanup::default_scan_path(),
             cleanup_tab: cleanup_ui::CleanupTab::LargeFiles,
@@ -334,6 +346,19 @@ impl UnifiedApp {
             let _ = sender.send(homebrew::scan());
         });
         self.pending_brew = Some(receiver);
+    }
+
+    fn refresh_linux_packages(&mut self) {
+        if self.pending_linux_packages.is_some() {
+            return;
+        }
+        self.linux_loaded = true;
+        self.linux_error = None;
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(linux_packages::scan());
+        });
+        self.pending_linux_packages = Some(receiver);
     }
 
     fn search_brew(&mut self) {
@@ -605,6 +630,25 @@ impl UnifiedApp {
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.brew_error = Some("Homebrew inventory stopped unexpectedly.".to_owned());
                     self.pending_brew = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_linux_packages {
+            match receiver.try_recv() {
+                Ok(Ok(inventory)) => {
+                    self.linux_inventory = Some(inventory);
+                    self.pending_linux_packages = None;
+                }
+                Ok(Err(error)) => {
+                    self.linux_error = Some(error);
+                    self.pending_linux_packages = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.linux_error = Some("Linux package query stopped unexpectedly.".to_owned());
+                    self.pending_linux_packages = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))

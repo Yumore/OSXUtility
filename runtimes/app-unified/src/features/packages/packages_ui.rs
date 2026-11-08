@@ -8,6 +8,14 @@ use macports::{PortAction, PortOperation};
 impl UnifiedApp {
     pub(super) fn show_packages(&mut self, ui: &mut egui::Ui) {
         ui.heading("Packages");
+        if cfg!(target_os = "linux") {
+            self.show_linux_packages(ui);
+            return;
+        }
+        if cfg!(target_os = "windows") {
+            ui.label("Windows package management is being migrated into this window.");
+            return;
+        }
         ui.horizontal(|ui| {
             ui.selectable_value(
                 &mut self.package_source,
@@ -25,6 +33,59 @@ impl UnifiedApp {
             PackageSource::MacPorts => self.show_macports(ui),
             PackageSource::Homebrew => self.show_homebrew(ui),
         }
+    }
+
+    fn show_linux_packages(&mut self, ui: &mut egui::Ui) {
+        if !self.linux_loaded {
+            self.refresh_linux_packages();
+        }
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.linux_filter)
+                    .hint_text("Filter installed packages"),
+            );
+            if ui
+                .add_enabled(
+                    self.pending_linux_packages.is_none(),
+                    egui::Button::new("Refresh"),
+                )
+                .clicked()
+            {
+                self.refresh_linux_packages();
+            }
+        });
+        if let Some(error) = &self.linux_error {
+            ui.colored_label(app_material::error(), error);
+        }
+        if self.pending_linux_packages.is_some() && self.linux_inventory.is_none() {
+            loading(ui, "Loading installed Linux packages...");
+            return;
+        }
+        if self.pending_linux_packages.is_some() {
+            loading(ui, "Refreshing Linux packages...");
+        }
+        let Some(inventory) = &self.linux_inventory else {
+            return;
+        };
+        ui.label(format!(
+            "{} installed · {} database",
+            inventory.packages.len(),
+            inventory.manager.label()
+        ));
+        let query = self.linux_filter.trim().to_lowercase();
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for package in inventory
+                .packages
+                .iter()
+                .filter(|package| package.name.to_lowercase().contains(&query))
+            {
+                material_card(ui, self.theme, |ui| {
+                    ui.strong(&package.name);
+                    ui.small(&package.version);
+                });
+                ui.add_space(8.0);
+            }
+        });
     }
 
     fn show_macports(&mut self, ui: &mut egui::Ui) {
