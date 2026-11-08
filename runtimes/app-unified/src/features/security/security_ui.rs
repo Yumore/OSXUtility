@@ -1,6 +1,6 @@
 use crate::{
-    community_signatures, defender_ui, definition_update_ui, loading, material_card,
-    memory_automation, platform, security, yara_ui, UnifiedApp,
+    combined_scan_ui, community_signatures, defender_ui, definition_update_ui, loading,
+    material_card, memory_automation, platform, security, yara_ui, UnifiedApp,
 };
 use app_core::defender_status::DefenderStatus;
 use eframe::egui;
@@ -9,6 +9,8 @@ use std::sync::mpsc;
 impl UnifiedApp {
     pub(super) fn show_security(&mut self, ui: &mut egui::Ui) {
         if cfg!(windows) {
+            combined_scan_ui::show(self, ui);
+            ui.separator();
             self.show_defender_status(ui);
             ui.separator();
             defender_ui::show_operations(self, ui);

@@ -12,6 +12,8 @@ mod archives_ui;
 mod cleanup;
 #[path = "features/cleanup/cleanup_ui.rs"]
 mod cleanup_ui;
+#[path = "features/security/combined_scan_ui.rs"]
+mod combined_scan_ui;
 #[path = "features/security/community_signatures.rs"]
 mod community_signatures;
 #[path = "features/security/composite_audit.rs"]
@@ -354,6 +356,7 @@ struct UnifiedApp {
     defender_operations: defender_ui::Operations,
     yara_operations: yara_ui::Operations,
     definition_update_operations: definition_update_ui::Operations,
+    combined_scan_operations: combined_scan_ui::Operations,
     scan_error: Option<String>,
     pending_security_scan: Option<Receiver<Result<security::ScanReport, String>>>,
     security_scan_target: Option<String>,
@@ -657,6 +660,7 @@ impl UnifiedApp {
             defender_operations: defender_ui::Operations::default(),
             yara_operations: yara_ui::Operations::default(),
             definition_update_operations: definition_update_ui::Operations::default(),
+            combined_scan_operations: combined_scan_ui::Operations::default(),
             scan_error: None,
             pending_security_scan: None,
             security_scan_target: None,
@@ -857,6 +861,7 @@ impl UnifiedApp {
         if self.defender_operations.is_running()
             || self.yara_operations.is_running()
             || self.definition_update_operations.is_running()
+            || self.combined_scan_operations.is_running()
             || self.pending_signature_update.is_some()
             || self.pending_malware_marker_scan.is_some()
             || self.pending_process_visibility_scan.is_some()
@@ -1192,6 +1197,7 @@ impl UnifiedApp {
         self.defender_operations.is_running()
             || self.yara_operations.is_running()
             || self.definition_update_operations.is_running()
+            || self.combined_scan_operations.is_running()
             || self.pending_security_scan.is_some()
             || self.pending_malware_marker_scan.is_some()
             || self.pending_process_visibility_scan.is_some()
@@ -1825,6 +1831,7 @@ impl UnifiedApp {
         defender_ui::poll(self, context);
         yara_ui::poll(self, context);
         definition_update_ui::poll(self, context);
+        combined_scan_ui::poll(self, context);
         self.poll_screenshot_tasks(context);
         self.poll_startup_tasks(context);
         self.poll_linux_startup_tasks(context);
