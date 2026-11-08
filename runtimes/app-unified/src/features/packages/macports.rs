@@ -2,6 +2,106 @@ use crate::platform;
 use std::collections::BTreeMap;
 use std::process::Command;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PortAction {
+    Install,
+    Uninstall,
+    Upgrade,
+}
+
+impl PortAction {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Install => "Install",
+            Self::Uninstall => "Uninstall",
+            Self::Upgrade => "Upgrade",
+        }
+    }
+
+    fn argument(self) -> &'static str {
+        match self {
+            Self::Install => "install",
+            Self::Uninstall => "uninstall",
+            Self::Upgrade => "upgrade",
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PortOperation {
+    pub action: PortAction,
+    pub name: String,
+}
+
+impl PortOperation {
+    pub fn new(action: PortAction, name: &str) -> Result<Self, String> {
+        if !valid_port_name(name) || name.len() > 128 || name.starts_with('-') {
+            return Err("Invalid MacPorts port name.".to_owned());
+        }
+        Ok(Self {
+            action,
+            name: name.to_owned(),
+        })
+    }
+}
+
+pub fn perform(operation: &PortOperation) -> Result<String, String> {
+    let operation = PortOperation::new(operation.action, &operation.name)?;
+    let executable = platform::macports_executable()
+        .ok_or_else(|| "MacPorts is unavailable on this system.".to_owned())?;
+    #[cfg(target_os = "macos")]
+    {
+        let command = format!(
+            "{} {} {}",
+            shell_quote(&executable.to_string_lossy()),
+            operation.action.argument(),
+            shell_quote(&operation.name)
+        );
+        let script = format!(
+            "do shell script \"{}\" with administrator privileges",
+            applescript_escape(&command)
+        );
+        let output = Command::new("/usr/bin/osascript")
+            .args(["-e", &script])
+            .output()
+            .map_err(|error| format!("Could not request administrator access: {error}"))?;
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        if output.status.success() {
+            Ok(if stdout.is_empty() {
+                format!("{} {} completed.", operation.action.label(), operation.name)
+            } else {
+                stdout
+            })
+        } else {
+            Err(format!(
+                "{} {} failed: {}",
+                operation.action.label(),
+                operation.name,
+                String::from_utf8_lossy(&output.stderr).trim()
+            ))
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = executable;
+        Err("MacPorts operations require macOS.".to_owned())
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn shell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn applescript_escape(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
+        .replace('\r', "\\r")
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Port {
     pub name: String,
@@ -199,5 +299,15 @@ mod tests {
         assert_eq!(results[0].version, "1.37.0_7");
         assert_eq!(results[0].category, "net");
         assert!(results[0].summary.contains("segmented"));
+    }
+
+    #[test]
+    fn operation_rejects_options_and_shell_metacharacters() {
+        assert!(PortOperation::new(PortAction::Install, "aria2").is_ok());
+        for name in ["-f", "aria2;id", "aria2 name", "'aria2'", ""] {
+            assert!(PortOperation::new(PortAction::Install, name).is_err());
+        }
+        assert_eq!(shell_quote("a'b"), "'a'\\''b'");
+        assert_eq!(applescript_escape("a\\\"b"), "a\\\\\\\"b");
     }
 }

@@ -10,7 +10,7 @@ mod security;
 use app_material::{palette, ThemeMode};
 use applications::InstalledApp;
 use eframe::egui::{self, Color32, RichText};
-use macports::{Inventory, Port, SearchResult};
+use macports::{Inventory, Port, PortAction, PortOperation, SearchResult};
 use platform::Platform;
 use std::sync::mpsc::{self, Receiver};
 
@@ -46,6 +46,10 @@ struct UnifiedApp {
     ports_error: Option<String>,
     update_error: Option<String>,
     pending_ports: Option<Receiver<Result<Inventory, String>>>,
+    confirm_operation: Option<PortOperation>,
+    running_operation: Option<PortOperation>,
+    pending_operation: Option<Receiver<Result<String, String>>>,
+    operation_notice: Option<Result<String, String>>,
     scan_path: String,
     scan_result: String,
     pending_security_scan: Option<Receiver<Result<String, String>>>,
@@ -73,6 +77,10 @@ impl UnifiedApp {
             ports_error: None,
             update_error: None,
             pending_ports: None,
+            confirm_operation: None,
+            running_operation: None,
+            pending_operation: None,
+            operation_notice: None,
             scan_path: String::new(),
             scan_result: String::new(),
             pending_security_scan: None,
@@ -118,6 +126,20 @@ impl UnifiedApp {
             let _ = sender.send(macports::search(&query));
         });
         self.pending_catalog = Some(receiver);
+    }
+
+    fn start_port_operation(&mut self, operation: PortOperation) {
+        if self.pending_operation.is_some() || self.pending_ports.is_some() {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        let task = operation.clone();
+        std::thread::spawn(move || {
+            let _ = sender.send(macports::perform(&task));
+        });
+        self.running_operation = Some(operation);
+        self.pending_operation = Some(receiver);
+        self.operation_notice = None;
     }
 
     fn poll_tasks(&mut self, context: &egui::Context) {
@@ -180,6 +202,26 @@ impl UnifiedApp {
                     self.pending_security_scan = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => self.pending_security_scan = None,
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_operation {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    self.operation_notice = Some(result);
+                    self.pending_operation = None;
+                    self.running_operation = None;
+                    self.refresh_ports();
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.operation_notice =
+                        Some(Err("MacPorts operation stopped unexpectedly.".to_owned()));
+                    self.pending_operation = None;
+                    self.running_operation = None;
+                    self.refresh_ports();
+                }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))
                 }
@@ -265,6 +307,22 @@ impl UnifiedApp {
             ui.selectable_value(&mut self.package_tab, PackageTab::Search, "Search catalog");
         });
         ui.add_space(10.0);
+        if let Some(operation) = &self.running_operation {
+            loading(
+                ui,
+                &format!("{} {}…", operation.action.label(), operation.name),
+            );
+        }
+        if let Some(result) = &self.operation_notice {
+            match result {
+                Ok(message) => {
+                    ui.colored_label(app_material::success(), message);
+                }
+                Err(message) => {
+                    ui.colored_label(app_material::error(), message);
+                }
+            }
+        }
         match self.package_tab {
             PackageTab::Installed => self.show_installed_ports(ui),
             PackageTab::Search => self.show_port_search(ui),
@@ -281,7 +339,10 @@ impl UnifiedApp {
                     .hint_text("Filter installed ports"),
             );
             if ui
-                .add_enabled(self.pending_ports.is_none(), egui::Button::new("Refresh"))
+                .add_enabled(
+                    self.pending_ports.is_none() && self.pending_operation.is_none(),
+                    egui::Button::new("Refresh"),
+                )
                 .clicked()
             {
                 self.refresh_ports();
@@ -312,6 +373,7 @@ impl UnifiedApp {
         ));
         let query = self.package_search.to_lowercase();
         ui.add_space(8.0);
+        let mut requested_operation = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
             for port in self
                 .ports
@@ -334,10 +396,37 @@ impl UnifiedApp {
                             " · inactive"
                         }
                     ));
+                    ui.horizontal(|ui| {
+                        if port.update.is_some()
+                            && ui
+                                .add_enabled(
+                                    self.pending_operation.is_none()
+                                        && self.pending_ports.is_none(),
+                                    egui::Button::new("Upgrade"),
+                                )
+                                .clicked()
+                        {
+                            requested_operation =
+                                PortOperation::new(PortAction::Upgrade, &port.name).ok();
+                        }
+                        if ui
+                            .add_enabled(
+                                self.pending_operation.is_none() && self.pending_ports.is_none(),
+                                egui::Button::new("Uninstall"),
+                            )
+                            .clicked()
+                        {
+                            requested_operation =
+                                PortOperation::new(PortAction::Uninstall, &port.name).ok();
+                        }
+                    });
                 });
                 ui.add_space(8.0);
             }
         });
+        if let Some(operation) = requested_operation {
+            self.confirm_operation = Some(operation);
+        }
     }
 
     fn show_port_search(&mut self, ui: &mut egui::Ui) {
@@ -366,6 +455,7 @@ impl UnifiedApp {
         }
         ui.label(format!("{} results", self.catalog_results.len()));
         ui.add_space(8.0);
+        let mut requested_operation = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
             for result in &self.catalog_results {
                 material_card(ui, self.theme, |ui| {
@@ -374,10 +464,60 @@ impl UnifiedApp {
                     if !result.summary.is_empty() {
                         ui.label(&result.summary);
                     }
+                    if ui
+                        .add_enabled(
+                            self.pending_operation.is_none() && self.pending_ports.is_none(),
+                            egui::Button::new("Install"),
+                        )
+                        .clicked()
+                    {
+                        requested_operation =
+                            PortOperation::new(PortAction::Install, &result.name).ok();
+                    }
                 });
                 ui.add_space(8.0);
             }
         });
+        if let Some(operation) = requested_operation {
+            self.confirm_operation = Some(operation);
+        }
+    }
+
+    fn show_port_confirmation(&mut self, context: &egui::Context) {
+        let Some(operation) = self.confirm_operation.clone() else {
+            return;
+        };
+        let mut open = true;
+        egui::Window::new("Confirm MacPorts operation")
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut open)
+            .show(context, |ui| {
+                ui.label(format!(
+                    "{} port {}?",
+                    operation.action.label(),
+                    operation.name
+                ));
+                ui.label("macOS will request administrator authorization.");
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() {
+                        self.confirm_operation = None;
+                    }
+                    if ui
+                        .add_enabled(
+                            self.pending_operation.is_none() && self.pending_ports.is_none(),
+                            egui::Button::new(format!("{} port", operation.action.label())),
+                        )
+                        .clicked()
+                    {
+                        self.start_port_operation(operation.clone());
+                        self.confirm_operation = None;
+                    }
+                });
+            });
+        if !open {
+            self.confirm_operation = None;
+        }
     }
 
     fn show_security(&mut self, ui: &mut egui::Ui) {
@@ -510,6 +650,7 @@ impl eframe::App for UnifiedApp {
                 Page::Packages => self.show_packages(ui),
                 Page::Security => self.show_security(ui),
             });
+        self.show_port_confirmation(context);
     }
 }
 
