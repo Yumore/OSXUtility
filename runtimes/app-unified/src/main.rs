@@ -36,6 +36,8 @@ mod security;
 mod security_ui;
 #[path = "features/security/signature_update.rs"]
 mod signature_update;
+#[path = "features/packages/windows_updates.rs"]
+mod windows_updates;
 
 use app_core::hosts_update::HostsUpdatePreview;
 use app_material::{palette, ThemeMode};
@@ -113,6 +115,14 @@ struct UnifiedApp {
     linux_loaded: bool,
     linux_error: Option<String>,
     pending_linux_packages: Option<Receiver<Result<linux_packages::Inventory, String>>>,
+    windows_updates: Option<app_core::kudu_software_updater::SoftwareUpdateCheckResult>,
+    windows_updates_loaded: bool,
+    confirm_windows_scan: bool,
+    windows_filter: String,
+    windows_updates_error: Option<String>,
+    pending_windows_updates: Option<
+        Receiver<Result<app_core::kudu_software_updater::SoftwareUpdateCheckResult, String>>,
+    >,
     scan_path: String,
     cleanup_path: String,
     cleanup_tab: cleanup_ui::CleanupTab,
@@ -207,6 +217,12 @@ impl UnifiedApp {
             linux_loaded: false,
             linux_error: None,
             pending_linux_packages: None,
+            windows_updates: None,
+            windows_updates_loaded: false,
+            confirm_windows_scan: false,
+            windows_filter: String::new(),
+            windows_updates_error: None,
+            pending_windows_updates: None,
             scan_path: String::new(),
             cleanup_path: cleanup::default_scan_path(),
             cleanup_tab: cleanup_ui::CleanupTab::LargeFiles,
@@ -359,6 +375,19 @@ impl UnifiedApp {
             let _ = sender.send(linux_packages::scan());
         });
         self.pending_linux_packages = Some(receiver);
+    }
+
+    fn refresh_windows_updates(&mut self) {
+        if self.pending_windows_updates.is_some() {
+            return;
+        }
+        self.windows_updates_loaded = true;
+        self.windows_updates_error = None;
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(windows_updates::scan());
+        });
+        self.pending_windows_updates = Some(receiver);
     }
 
     fn search_brew(&mut self) {
@@ -649,6 +678,26 @@ impl UnifiedApp {
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.linux_error = Some("Linux package query stopped unexpectedly.".to_owned());
                     self.pending_linux_packages = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_windows_updates {
+            match receiver.try_recv() {
+                Ok(Ok(report)) => {
+                    self.windows_updates = Some(report);
+                    self.pending_windows_updates = None;
+                }
+                Ok(Err(error)) => {
+                    self.windows_updates_error = Some(error);
+                    self.pending_windows_updates = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.windows_updates_error =
+                        Some("WinGet scan stopped unexpectedly.".to_owned());
+                    self.pending_windows_updates = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))
@@ -986,6 +1035,7 @@ impl eframe::App for UnifiedApp {
             });
         self.show_port_confirmation(context);
         self.show_brew_confirmation(context);
+        self.show_windows_scan_confirmation(context);
         self.show_hosts_confirmation(context);
         self.show_archive_confirmation(context);
         self.show_compression_confirmation(context);

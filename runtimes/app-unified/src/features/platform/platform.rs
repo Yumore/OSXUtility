@@ -40,8 +40,8 @@ impl Platform {
         if cfg!(target_os = "windows") {
             capabilities.push(Capability {
                 name: "WinGet",
-                available: find_executable("winget.exe", &[]).is_some(),
-                detail: "Tool detected; integration pending",
+                available: winget_executable().is_some(),
+                detail: "Installed packages and available updates",
             });
             capabilities.push(Capability {
                 name: "PowerShell",
@@ -181,6 +181,17 @@ pub fn homebrew_executable() -> Option<PathBuf> {
     } else {
         None
     }
+}
+
+pub fn winget_executable() -> Option<PathBuf> {
+    if !cfg!(windows) {
+        return None;
+    }
+    find_executable("winget.exe", &[]).or_else(|| {
+        env::var_os("LOCALAPPDATA")
+            .map(|root| PathBuf::from(root).join("Microsoft/WindowsApps/winget.exe"))
+            .filter(|path| path.is_file())
+    })
 }
 
 pub fn curl_executable() -> Option<PathBuf> {

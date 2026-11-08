@@ -33,7 +33,7 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 
 | 功能 | Rust 统一入口现状 | 仍需迁移 |
 | --- | --- | --- |
-| 应用与包管理 | 跨平台已安装应用列表；macOS MacPorts 已安装端口、更新列表、名称搜索及单项安装/卸载/升级；Homebrew Formula/Cask 清单、名称搜索和单项安装/升级/卸载；Linux dpkg/RPM/Pacman 已安装包只读清单 | MacPorts 批量队列与源管理、Homebrew 全量更新与批量操作、App Store、历史与恢复；Windows/Linux 包管理操作 |
+| 应用与包管理 | 跨平台已安装应用列表；macOS MacPorts 已安装端口、更新列表、名称搜索及单项安装/卸载/升级；Homebrew Formula/Cask 清单、名称搜索和单项安装/升级/卸载；Linux dpkg/RPM/Pacman 已安装包只读清单；Windows WinGet 只读更新扫描 | MacPorts 批量队列与源管理、Homebrew 全量更新与批量操作、App Store、历史与恢复；Windows/Linux 包管理操作 |
 | 安全 | 跨平台 ClamAV 文件/目录扫描、摘要及命中项；macOS 复用现有签名库；FreshClam 官方签名更新入口 | 社区签名、隔离、计划扫描、BeagleX 及 Windows 安全页整合 |
 | 清理 | 跨平台指定目录大文件和重复文件只读扫描，后台加载、大小阈值与结果上限 | OSXClear、残留、缓存、移入废纸篓与各平台规则 |
 | 压缩 | ZIP/JAR 内容预览与安全解压，新目录输出；文件或目录 ZIP 压缩；复用工作区 zip crate | 其他格式、进度、取消和默认处理程序 |
@@ -82,3 +82,5 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 2026-11-08 监控自动刷新补充：监控页默认在可见时每 5 秒启动一次后台快照，可在页内关闭；手动刷新仍可用，刷新任务未结束前不重复启动。页面仅在可见时安排下一次重绘。该改动已通过 Rust 测试和 macOS 构建，锁屏导致自动刷新界面行为尚未实测。
 
 2026-11-08 Linux 包清单迁移：统一包管理页在 Linux 运行时选择 dpkg-query、RPM 或 Pacman 的本地包数据库，后台读取已安装名称和版本，支持筛选与刷新；没有工具时显示错误。dpkg 会过滤未处于 installed 状态的记录。命令格式依据 [Debian dpkg-query 手册](https://manpages.debian.org/trixie/dpkg/dpkg-query.1.en.html)、[RPM Query Format](https://rpm.org/docs/latest/man/rpm-queryformat.7) 和 [Arch Pacman 手册](https://man.archlinux.org/man/pacman.8.en)。本机缺少 Linux 目标和设备，仅 macOS 编译及模拟命令测试通过，Linux 实际查询及界面尚未验证。
+
+2026-11-08 Windows WinGet 入口补充：统一包管理页复用已导入的 `WindowsKuduSoftwareUpdater` provider，在后台只读扫描 WinGet 已安装软件和可用更新，显示已有解析结果及管理器错误；首次及后续扫描均由窗口确认。provider 会传入 WinGet 的 source agreement 接受参数，确认窗口明确提示并由用户点击“Accept and scan”后才执行。本机只有 macOS 编译，缺少 Windows 目标和设备；Windows 分支编译、实际扫描及窗口尚未验证。

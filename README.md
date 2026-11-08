@@ -12,7 +12,7 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 
 ## Rust 跨平台迁移（进行中）
 
-工程现已纳入 AntiDefender 的 Rust crate，并在 `runtimes/app-unified` 建立 macOS、Windows、Linux 共用的 egui 入口。入口使用 `app-material` 主题，提供系统能力检测、已安装应用清单、macOS MacPorts 包清单/搜索/单项操作、Homebrew 已安装包清单、目录搜索及单项安装/升级/卸载、Linux 已安装包清单、Hosts 预览与平台适配、ClamAV 文件/目录扫描与官方签名更新、跨平台大文件与重复文件只读扫描、CPU/内存/磁盘/网络/进程快照，以及 ZIP/JAR 预览、解压和 ZIP 创建；其余原工程功能仍在迁移。macOS 上可运行 `cargo build -p app-unified` 构建 Rust 可执行文件。完整迁移状态及平台限制见 [Rust 跨平台整合文档](documents/demands/2026-11-08-rust-cross-platform-integration.md)。
+工程现已纳入 AntiDefender 的 Rust crate，并在 `runtimes/app-unified` 建立 macOS、Windows、Linux 共用的 egui 入口。入口使用 `app-material` 主题，提供系统能力检测、已安装应用清单、macOS MacPorts 包清单/搜索/单项操作、Homebrew 已安装包清单、目录搜索及单项安装/升级/卸载、Linux 已安装包清单、Windows WinGet 只读更新扫描、Hosts 预览与平台适配、ClamAV 文件/目录扫描与官方签名更新、跨平台大文件与重复文件只读扫描、CPU/内存/磁盘/网络/进程快照，以及 ZIP/JAR 预览、解压和 ZIP 创建；其余原工程功能仍在迁移。macOS 上可运行 `cargo build -p app-unified` 构建 Rust 可执行文件。完整迁移状态及平台限制见 [Rust 跨平台整合文档](documents/demands/2026-11-08-rust-cross-platform-integration.md)。
 
 ## Features
 

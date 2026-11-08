@@ -13,7 +13,7 @@ impl UnifiedApp {
             return;
         }
         if cfg!(target_os = "windows") {
-            ui.label("Windows package management is being migrated into this window.");
+            self.show_windows_packages(ui);
             return;
         }
         ui.horizontal(|ui| {
@@ -86,6 +86,122 @@ impl UnifiedApp {
                 ui.add_space(8.0);
             }
         });
+    }
+
+    fn show_windows_packages(&mut self, ui: &mut egui::Ui) {
+        ui.heading("WinGet updates");
+        ui.small("Scanning uses WinGet's source agreement acceptance flag.");
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.windows_filter)
+                    .hint_text("Filter scanned packages"),
+            );
+            if ui
+                .add_enabled(
+                    self.pending_windows_updates.is_none(),
+                    egui::Button::new("Scan WinGet"),
+                )
+                .clicked()
+            {
+                self.confirm_windows_scan = true;
+            }
+        });
+        if !self.windows_updates_loaded {
+            ui.label("Start a scan to view installed packages and available updates.");
+        }
+        if let Some(error) = &self.windows_updates_error {
+            ui.colored_label(app_material::error(), error);
+        }
+        if self.pending_windows_updates.is_some() && self.windows_updates.is_none() {
+            loading(ui, "Scanning WinGet packages and available updates...");
+            return;
+        }
+        if self.pending_windows_updates.is_some() {
+            loading(ui, "Refreshing WinGet packages...");
+        }
+        let Some(report) = &self.windows_updates else {
+            return;
+        };
+        for manager in &report.managers {
+            if let Some(error) = &manager.error {
+                ui.colored_label(app_material::warning(), error);
+            } else if !manager.available {
+                ui.label("WinGet is unavailable on this Windows installation.");
+            }
+        }
+        ui.label(format!(
+            "{} updates · {} current packages",
+            report.apps.len(),
+            report.up_to_date.len()
+        ));
+        let query = self.windows_filter.trim().to_lowercase();
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            if !report.apps.is_empty() {
+                ui.heading("Updates available");
+                for package in report
+                    .apps
+                    .iter()
+                    .filter(|package| {
+                        package.name.to_lowercase().contains(&query)
+                            || package.id.to_lowercase().contains(&query)
+                    })
+                    .take(500)
+                {
+                    material_card(ui, self.theme, |ui| {
+                        ui.strong(&package.name);
+                        ui.small(format!(
+                            "{} · {} → {}",
+                            package.id, package.current_version, package.available_version
+                        ));
+                    });
+                    ui.add_space(8.0);
+                }
+            }
+            if !report.up_to_date.is_empty() {
+                ui.heading("Installed packages");
+                for package in report
+                    .up_to_date
+                    .iter()
+                    .filter(|package| {
+                        package.name.to_lowercase().contains(&query)
+                            || package.id.to_lowercase().contains(&query)
+                    })
+                    .take(500)
+                {
+                    material_card(ui, self.theme, |ui| {
+                        ui.strong(&package.name);
+                        ui.small(format!("{} · {}", package.id, package.version));
+                    });
+                    ui.add_space(8.0);
+                }
+            }
+        });
+    }
+
+    pub(super) fn show_windows_scan_confirmation(&mut self, context: &egui::Context) {
+        if !self.confirm_windows_scan {
+            return;
+        }
+        let mut open = true;
+        egui::Window::new("Confirm WinGet scan")
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut open)
+            .show(context, |ui| {
+                ui.label("WinGet may accept its configured source agreements during this scan.");
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() {
+                        self.confirm_windows_scan = false;
+                    }
+                    if ui.button("Accept and scan").clicked() {
+                        self.refresh_windows_updates();
+                        self.confirm_windows_scan = false;
+                    }
+                });
+            });
+        if !open {
+            self.confirm_windows_scan = false;
+        }
     }
 
     fn show_macports(&mut self, ui: &mut egui::Ui) {
