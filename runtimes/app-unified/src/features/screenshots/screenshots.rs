@@ -180,7 +180,7 @@ pub fn save_png_annotated(
     Ok(format!("Saved screenshot to {}.", path.display()))
 }
 
-fn rendered_pixels<'a>(
+pub(crate) fn rendered_pixels<'a>(
     frame: &'a CaptureFrame,
     selection: Option<[f32; 4]>,
     annotations: &[Annotation],

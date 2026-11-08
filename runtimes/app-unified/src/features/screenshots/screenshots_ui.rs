@@ -1,7 +1,7 @@
 use crate::{
     loading, screenshots,
     screenshots_annotations::{Annotation, Tool},
-    UnifiedApp,
+    screenshots_ocr, UnifiedApp,
 };
 use eframe::egui;
 use std::sync::{mpsc, Arc};
@@ -30,7 +30,8 @@ impl UnifiedApp {
             || self.pending_screenshot_clipboard_load.is_some()
             || self.pending_screenshot_save.is_some()
             || self.pending_screenshot_clipboard_copy.is_some()
-            || self.pending_screenshot_pin.is_some();
+            || self.pending_screenshot_pin.is_some()
+            || self.pending_screenshot_ocr.is_some();
         let busy = operations_busy || self.screenshot_drag_start.is_some();
         ui.horizontal(|ui| {
             let selected_name = self
@@ -224,6 +225,30 @@ impl UnifiedApp {
             if self.pending_screenshot_pin.is_some() {
                 loading(ui, "Preparing pinned image...");
             }
+            if ui
+                .add_enabled(!busy, egui::Button::new("Recognize text (OCR)"))
+                .clicked()
+            {
+                self.start_screenshot_ocr();
+            }
+            ui.label("Requires Tesseract and at least one installed language pack.");
+            if self.pending_screenshot_ocr.is_some() {
+                loading(ui, "Recognizing text...");
+            }
+            if let Some(text) = self.screenshot_ocr_text.as_mut() {
+                ui.horizontal(|ui| {
+                    ui.label("Recognized text");
+                    if ui.button("Copy text").clicked() {
+                        ui.ctx().copy_text(text.clone());
+                        self.screenshot_notice = Some(Ok("Copied recognized text.".to_owned()));
+                    }
+                });
+                ui.add(
+                    egui::TextEdit::multiline(text)
+                        .desired_rows(5)
+                        .interactive(false),
+                );
+            }
             let scale = (ui.available_width().max(1.0) / frame.preview_width as f32).min(1.0);
             let size = egui::vec2(
                 frame.preview_width as f32 * scale,
@@ -346,6 +371,7 @@ impl UnifiedApp {
             || self.pending_screenshot_save.is_some()
             || self.pending_screenshot_clipboard_copy.is_some()
             || self.pending_screenshot_pin.is_some()
+            || self.pending_screenshot_ocr.is_some()
         {
             return;
         }
@@ -368,6 +394,7 @@ impl UnifiedApp {
             || self.pending_screenshot_save.is_some()
             || self.pending_screenshot_clipboard_copy.is_some()
             || self.pending_screenshot_pin.is_some()
+            || self.pending_screenshot_ocr.is_some()
         {
             return;
         }
@@ -383,6 +410,7 @@ impl UnifiedApp {
         self.screenshot_draft = None;
         self.screenshot_undo.clear();
         self.screenshot_redo.clear();
+        self.screenshot_ocr_text = None;
         self.screenshot_notice = None;
         self.pending_screenshot_capture = Some(receiver);
     }
@@ -394,6 +422,7 @@ impl UnifiedApp {
             || self.pending_screenshot_save.is_some()
             || self.pending_screenshot_clipboard_copy.is_some()
             || self.pending_screenshot_pin.is_some()
+            || self.pending_screenshot_ocr.is_some()
         {
             return;
         }
@@ -413,6 +442,8 @@ impl UnifiedApp {
             || self.pending_screenshot_clipboard_load.is_some()
             || self.pending_screenshot_capture.is_some()
             || self.pending_screenshot_save.is_some()
+            || self.pending_screenshot_pin.is_some()
+            || self.pending_screenshot_ocr.is_some()
         {
             return;
         }
@@ -434,7 +465,14 @@ impl UnifiedApp {
         let Some(frame) = self.screenshot_frame.as_ref().map(Arc::clone) else {
             return;
         };
-        if self.pending_screenshot_pin.is_some() {
+        if self.pending_screenshot_displays.is_some()
+            || self.pending_screenshot_capture.is_some()
+            || self.pending_screenshot_clipboard_load.is_some()
+            || self.pending_screenshot_clipboard_copy.is_some()
+            || self.pending_screenshot_save.is_some()
+            || self.pending_screenshot_pin.is_some()
+            || self.pending_screenshot_ocr.is_some()
+        {
             return;
         }
         let selection = self.screenshot_crop;
@@ -447,6 +485,31 @@ impl UnifiedApp {
         self.pending_screenshot_pin = Some(receiver);
     }
 
+    fn start_screenshot_ocr(&mut self) {
+        let Some(frame) = self.screenshot_frame.as_ref().map(Arc::clone) else {
+            return;
+        };
+        if self.pending_screenshot_displays.is_some()
+            || self.pending_screenshot_capture.is_some()
+            || self.pending_screenshot_clipboard_load.is_some()
+            || self.pending_screenshot_clipboard_copy.is_some()
+            || self.pending_screenshot_save.is_some()
+            || self.pending_screenshot_pin.is_some()
+            || self.pending_screenshot_ocr.is_some()
+        {
+            return;
+        }
+        let selection = self.screenshot_crop;
+        let annotations = self.screenshot_annotations.clone();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(screenshots_ocr::recognize(&frame, selection, &annotations));
+        });
+        self.screenshot_ocr_text = None;
+        self.screenshot_notice = None;
+        self.pending_screenshot_ocr = Some(receiver);
+    }
+
     fn choose_screenshot_save_path(&mut self) {
         let Some(frame) = self.screenshot_frame.as_ref().map(Arc::clone) else {
             return;
@@ -455,6 +518,7 @@ impl UnifiedApp {
             || self.pending_screenshot_clipboard_load.is_some()
             || self.pending_screenshot_clipboard_copy.is_some()
             || self.pending_screenshot_pin.is_some()
+            || self.pending_screenshot_ocr.is_some()
         {
             return;
         }
@@ -615,6 +679,33 @@ impl UnifiedApp {
                 }
             }
         }
+        if let Some(receiver) = &self.pending_screenshot_ocr {
+            match receiver.try_recv() {
+                Ok(Ok(text)) => {
+                    if text.is_empty() {
+                        self.screenshot_notice =
+                            Some(Ok("OCR finished. No text was recognized.".to_owned()));
+                    } else {
+                        context.copy_text(text.clone());
+                        self.screenshot_notice =
+                            Some(Ok("Recognized text copied to the clipboard.".to_owned()));
+                        self.screenshot_ocr_text = Some(text);
+                    }
+                    self.pending_screenshot_ocr = None;
+                }
+                Ok(Err(error)) => {
+                    self.screenshot_notice = Some(Err(error));
+                    self.pending_screenshot_ocr = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.screenshot_notice = Some(Err("OCR stopped unexpectedly.".to_owned()));
+                    self.pending_screenshot_ocr = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
     }
 
     fn install_screenshot_frame(
@@ -635,6 +726,7 @@ impl UnifiedApp {
         self.screenshot_draft = None;
         self.screenshot_undo.clear();
         self.screenshot_redo.clear();
+        self.screenshot_ocr_text = None;
     }
 
     fn record_screenshot_undo(&mut self) {

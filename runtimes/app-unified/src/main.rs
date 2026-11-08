@@ -48,6 +48,8 @@ mod platform;
 mod screenshots;
 #[path = "features/screenshots/annotations.rs"]
 mod screenshots_annotations;
+#[path = "features/screenshots/ocr.rs"]
+mod screenshots_ocr;
 #[path = "features/screenshots/screenshots_ui.rs"]
 mod screenshots_ui;
 #[path = "features/security/security.rs"]
@@ -241,6 +243,8 @@ struct UnifiedApp {
     pending_screenshot_clipboard_copy: Option<Receiver<Result<String, String>>>,
     pending_screenshot_pin: Option<Receiver<Result<screenshots::CapturePreview, String>>>,
     screenshot_pinned_texture: Option<egui::TextureHandle>,
+    pending_screenshot_ocr: Option<Receiver<Result<String, String>>>,
+    screenshot_ocr_text: Option<String>,
     screenshot_notice: Option<Result<String, String>>,
     monitor_snapshot: Option<monitoring::Snapshot>,
     monitor_snapshot_at: Option<std::time::Instant>,
@@ -447,6 +451,8 @@ impl UnifiedApp {
             pending_screenshot_clipboard_copy: None,
             pending_screenshot_pin: None,
             screenshot_pinned_texture: None,
+            pending_screenshot_ocr: None,
+            screenshot_ocr_text: None,
             screenshot_notice: None,
             monitor_snapshot: None,
             monitor_snapshot_at: None,

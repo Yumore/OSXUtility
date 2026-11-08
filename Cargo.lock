@@ -248,6 +248,7 @@ dependencies = [
  "sha2 0.10.9",
  "sysinfo",
  "tar",
+ "tempfile",
  "trash",
  "url",
  "xcap",
