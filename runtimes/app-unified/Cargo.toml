@@ -8,6 +8,7 @@ rust-version.workspace = true
 app-core.workspace = true
 app-material.workspace = true
 eframe.workspace = true
+serde.workspace = true
 sha2.workspace = true
 sysinfo.workspace = true
 zip.workspace = true

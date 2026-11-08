@@ -244,6 +244,7 @@ dependencies = [
  "getrandom 0.3.4",
  "image 0.25.10",
  "rfd",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "sysinfo",

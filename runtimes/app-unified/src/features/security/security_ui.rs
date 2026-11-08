@@ -67,6 +67,7 @@ impl UnifiedApp {
                 .clicked()
             {
                 let path = self.scan_path.clone();
+                self.security_scan_target = Some(path.clone());
                 let (sender, receiver) = mpsc::channel();
                 std::thread::spawn(move || {
                     let _ = sender.send(security::scan_target(&path));

@@ -627,6 +627,15 @@ impl UnifiedApp {
         if self.pending_mac_startup_action.is_some() {
             return;
         }
+        self.mac_startup_action_context = Some((
+            match action {
+                MacStartupAction::SetEnabled(true) => "Enable startup item",
+                MacStartupAction::SetEnabled(false) => "Disable startup item",
+                MacStartupAction::Delete => "Remove startup item",
+            }
+            .to_owned(),
+            item.label.clone(),
+        ));
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let result = match action {
@@ -676,16 +685,31 @@ impl UnifiedApp {
                     self.pending_mac_startup_action = None;
                     self.mac_startup_message =
                         Some("macOS launch item change completed.".to_owned());
+                    let (action, target) =
+                        self.mac_startup_action_context.take().unwrap_or_else(|| {
+                            ("Change startup item".to_owned(), "Unknown".to_owned())
+                        });
+                    self.record_automation_action(&action, &target, "Completed successfully.");
                     self.refresh_mac_startup();
                 }
                 Ok(Err(error)) => {
                     self.pending_mac_startup_action = None;
+                    let (action, target) =
+                        self.mac_startup_action_context.take().unwrap_or_else(|| {
+                            ("Change startup item".to_owned(), "Unknown".to_owned())
+                        });
+                    self.record_automation_action(&action, &target, &error);
                     self.mac_startup_error = Some(error);
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.pending_mac_startup_action = None;
-                    self.mac_startup_error =
-                        Some("Launch item change stopped unexpectedly.".to_owned());
+                    let error = "Launch item change stopped unexpectedly.".to_owned();
+                    let (action, target) =
+                        self.mac_startup_action_context.take().unwrap_or_else(|| {
+                            ("Change startup item".to_owned(), "Unknown".to_owned())
+                        });
+                    self.record_automation_action(&action, &target, &error);
+                    self.mac_startup_error = Some(error);
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100));
@@ -777,6 +801,15 @@ impl UnifiedApp {
         if self.pending_linux_startup_action.is_some() {
             return;
         }
+        self.linux_startup_action_context = Some((
+            match action {
+                LinuxStartupAction::SetEnabled(true) => "Enable startup item",
+                LinuxStartupAction::SetEnabled(false) => "Disable startup item",
+                LinuxStartupAction::Delete => "Move startup item to Trash",
+            }
+            .to_owned(),
+            item.name.clone(),
+        ));
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let result = match action {
@@ -817,16 +850,31 @@ impl UnifiedApp {
                     self.pending_linux_startup_action = None;
                     self.linux_startup_message =
                         Some("Linux startup item change completed.".to_owned());
+                    let (action, target) =
+                        self.linux_startup_action_context.take().unwrap_or_else(|| {
+                            ("Change startup item".to_owned(), "Unknown".to_owned())
+                        });
+                    self.record_automation_action(&action, &target, "Completed successfully.");
                     self.refresh_linux_startup();
                 }
                 Ok(Err(error)) => {
                     self.pending_linux_startup_action = None;
+                    let (action, target) =
+                        self.linux_startup_action_context.take().unwrap_or_else(|| {
+                            ("Change startup item".to_owned(), "Unknown".to_owned())
+                        });
+                    self.record_automation_action(&action, &target, &error);
                     self.linux_startup_error = Some(error);
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.pending_linux_startup_action = None;
-                    self.linux_startup_error =
-                        Some("Linux startup item change stopped unexpectedly.".to_owned());
+                    let error = "Linux startup item change stopped unexpectedly.".to_owned();
+                    let (action, target) =
+                        self.linux_startup_action_context.take().unwrap_or_else(|| {
+                            ("Change startup item".to_owned(), "Unknown".to_owned())
+                        });
+                    self.record_automation_action(&action, &target, &error);
+                    self.linux_startup_error = Some(error);
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100));
@@ -966,6 +1014,7 @@ impl UnifiedApp {
         if self.pending_startup_action.is_some() {
             return;
         }
+        self.startup_action_context = Some((action.title().to_owned(), item.display_name.clone()));
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let result = match action {
@@ -1023,16 +1072,31 @@ impl UnifiedApp {
                 Ok(Ok(())) => {
                     self.pending_startup_action = None;
                     self.startup_message = Some("Startup item change completed.".to_owned());
+                    let (action, target) =
+                        self.startup_action_context.take().unwrap_or_else(|| {
+                            ("Change startup item".to_owned(), "Unknown".to_owned())
+                        });
+                    self.record_automation_action(&action, &target, "Completed successfully.");
                     self.refresh_startup();
                 }
                 Ok(Err(error)) => {
                     self.pending_startup_action = None;
+                    let (action, target) =
+                        self.startup_action_context.take().unwrap_or_else(|| {
+                            ("Change startup item".to_owned(), "Unknown".to_owned())
+                        });
+                    self.record_automation_action(&action, &target, &error);
                     self.startup_error = Some(error);
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.pending_startup_action = None;
-                    self.startup_error =
-                        Some("Startup item change stopped unexpectedly.".to_owned());
+                    let error = "Startup item change stopped unexpectedly.".to_owned();
+                    let (action, target) =
+                        self.startup_action_context.take().unwrap_or_else(|| {
+                            ("Change startup item".to_owned(), "Unknown".to_owned())
+                        });
+                    self.record_automation_action(&action, &target, &error);
+                    self.startup_error = Some(error);
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100));

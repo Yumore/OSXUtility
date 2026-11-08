@@ -164,6 +164,7 @@ impl UnifiedApp {
         if confirm {
             self.confirm_process_termination = None;
             self.process_notice = None;
+            self.process_termination_target = Some(process.clone());
             let (sender, receiver) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
                 let _ = sender.send(crate::monitoring::terminate(&process));
@@ -178,6 +179,14 @@ impl UnifiedApp {
         };
         match receiver.try_recv() {
             Ok(result) => {
+                let process = self.process_termination_target.take();
+                if let Some(process) = process {
+                    let detail = result
+                        .as_ref()
+                        .map(String::as_str)
+                        .unwrap_or_else(|error| error.as_str());
+                    self.record_automation_action("Terminate Process", &process.name, detail);
+                }
                 self.process_notice = Some(result);
                 self.pending_process_termination = None;
                 if self.pending_monitoring.is_none() {
@@ -185,6 +194,13 @@ impl UnifiedApp {
                 }
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                if let Some(process) = self.process_termination_target.take() {
+                    self.record_automation_action(
+                        "Terminate Process",
+                        &process.name,
+                        "Process action stopped unexpectedly.",
+                    );
+                }
                 self.process_notice = Some(Err("Process action stopped unexpectedly.".into()));
                 self.pending_process_termination = None;
             }

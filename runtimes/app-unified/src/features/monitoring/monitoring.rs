@@ -4,6 +4,7 @@ pub struct Snapshot {
     pub cpu_percent: f32,
     pub used_memory: u64,
     pub total_memory: u64,
+    pub used_swap: u64,
     pub process_count: usize,
     pub processes: Vec<ProcessRow>,
     pub disks: Vec<DiskRow>,
@@ -105,6 +106,7 @@ pub fn sample() -> Result<Snapshot, String> {
         cpu_percent: system.global_cpu_usage(),
         used_memory: system.used_memory(),
         total_memory: system.total_memory(),
+        used_swap: system.used_swap(),
         process_count,
         processes,
         disks,
@@ -154,6 +156,30 @@ pub fn terminate(row: &ProcessRow) -> Result<String, String> {
     {
         Err("Process termination is unavailable on this platform.".into())
     }
+}
+
+pub fn purge_memory() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let output = std::process::Command::new("/usr/bin/osascript")
+            .args([
+                "-e",
+                "do shell script \"/usr/sbin/purge\" with administrator privileges",
+            ])
+            .output()
+            .map_err(|error| format!("Could not request macOS memory purge: {error}"))?;
+        if output.status.success() {
+            return Ok(());
+        }
+        let detail = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        return Err(if detail.is_empty() {
+            "macOS memory purge was cancelled or failed.".to_owned()
+        } else {
+            format!("macOS memory purge failed: {detail}")
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    Err("Memory cache purge is only supported on macOS.".to_owned())
 }
 
 pub fn apply_network_rates(current: &mut Snapshot, previous: &Snapshot, elapsed_seconds: f64) {

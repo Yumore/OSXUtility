@@ -1,0 +1,522 @@
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io::{Read, Write};
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const MAX_STATE_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_MEMORY_POINTS: usize = 21_600;
+const MAX_PROCESS_POINTS: usize = 20_000;
+const MAX_ALERTS: usize = 100;
+const MAX_ACTIONS: usize = 200;
+const HISTORY_WINDOW_MILLIS: u64 = 24 * 60 * 60 * 1_000;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ThresholdSettings {
+    pub warning_percent: f32,
+    pub critical_percent: f32,
+    pub emergency_percent: f32,
+    pub warning_hold_seconds: u16,
+    pub critical_hold_seconds: u16,
+    pub emergency_hold_seconds: u16,
+    pub auto_purge_enabled: bool,
+}
+
+impl Default for ThresholdSettings {
+    fn default() -> Self {
+        Self {
+            warning_percent: 80.0,
+            critical_percent: 92.0,
+            emergency_percent: 97.0,
+            warning_hold_seconds: 60,
+            critical_hold_seconds: 30,
+            emergency_hold_seconds: 10,
+            auto_purge_enabled: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MemoryPoint {
+    pub captured_at_millis: u64,
+    pub used_percent: f32,
+    pub free_bytes: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ProcessPoint {
+    pub captured_at_millis: u64,
+    pub name: String,
+    pub memory_bytes: u64,
+    pub cpu_percent: f32,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AlertLevel {
+    Warning,
+    Critical,
+    Emergency,
+}
+
+impl AlertLevel {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Warning => "Warning",
+            Self::Critical => "Critical",
+            Self::Emergency => "Emergency",
+        }
+    }
+
+    fn rank(self) -> u8 {
+        match self {
+            Self::Warning => 0,
+            Self::Critical => 1,
+            Self::Emergency => 2,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AlertEvent {
+    pub captured_at_millis: u64,
+    pub level: AlertLevel,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ActionEvent {
+    pub captured_at_millis: u64,
+    pub action: String,
+    pub target: String,
+    pub detail: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct State {
+    pub settings: ThresholdSettings,
+    pub memory_history: Vec<MemoryPoint>,
+    pub process_history: Vec<ProcessPoint>,
+    pub alerts: Vec<AlertEvent>,
+    pub actions: Vec<ActionEvent>,
+    pub last_purge_at_millis: Option<u64>,
+    #[serde(skip)]
+    runtime: RuntimeState,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            settings: ThresholdSettings::default(),
+            memory_history: Vec::new(),
+            process_history: Vec::new(),
+            alerts: Vec::new(),
+            actions: Vec::new(),
+            last_purge_at_millis: None,
+            runtime: RuntimeState::default(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+struct RuntimeState {
+    warning_since_millis: Option<u64>,
+    critical_since_millis: Option<u64>,
+    emergency_since_millis: Option<u64>,
+    last_alert_at_millis: Option<u64>,
+    last_alert_level: Option<AlertLevel>,
+    last_memory_record_at_millis: Option<u64>,
+    last_process_record_at_millis: Option<u64>,
+    previous_swap: Option<(u64, u64)>,
+}
+
+#[derive(Default)]
+pub struct Observation {
+    pub alert: Option<AlertEvent>,
+    pub should_auto_purge: bool,
+}
+
+impl State {
+    pub fn observe(&mut self, snapshot: &crate::monitoring::Snapshot, now: u64) -> Observation {
+        self.normalise();
+        if snapshot.total_memory == 0 {
+            return Observation::default();
+        }
+
+        let used_percent = (snapshot.used_memory as f64 / snapshot.total_memory as f64 * 100.0)
+            .clamp(0.0, 100.0) as f32;
+        if self
+            .runtime
+            .last_memory_record_at_millis
+            .is_none_or(|last| now.saturating_sub(last) >= 4_000)
+        {
+            self.memory_history.push(MemoryPoint {
+                captured_at_millis: now,
+                used_percent,
+                free_bytes: snapshot.total_memory.saturating_sub(snapshot.used_memory),
+            });
+            self.runtime.last_memory_record_at_millis = Some(now);
+        }
+
+        if self
+            .runtime
+            .last_process_record_at_millis
+            .is_none_or(|last| now.saturating_sub(last) >= 60_000)
+        {
+            self.process_history
+                .extend(
+                    snapshot
+                        .processes
+                        .iter()
+                        .take(10)
+                        .map(|process| ProcessPoint {
+                            captured_at_millis: now,
+                            name: bounded_text(&process.name, 256),
+                            memory_bytes: process.memory,
+                            cpu_percent: process.cpu_percent.clamp(0.0, 100.0),
+                        }),
+                );
+            self.runtime.last_process_record_at_millis = Some(now);
+        }
+        self.trim_history(now);
+
+        let swap_pressure =
+            self.swap_growth_bytes_per_second(snapshot.used_swap, now) > 32.0 * 1_024.0 * 1_024.0;
+        update_hold(
+            &mut self.runtime.warning_since_millis,
+            used_percent >= self.settings.warning_percent,
+            now,
+        );
+        update_hold(
+            &mut self.runtime.critical_since_millis,
+            used_percent >= self.settings.critical_percent,
+            now,
+        );
+        update_hold(
+            &mut self.runtime.emergency_since_millis,
+            used_percent >= self.settings.emergency_percent || swap_pressure,
+            now,
+        );
+
+        let level = if held(
+            self.runtime.emergency_since_millis,
+            self.settings.emergency_hold_seconds,
+            now,
+        ) {
+            Some(AlertLevel::Emergency)
+        } else if held(
+            self.runtime.critical_since_millis,
+            self.settings.critical_hold_seconds,
+            now,
+        ) {
+            Some(AlertLevel::Critical)
+        } else if held(
+            self.runtime.warning_since_millis,
+            self.settings.warning_hold_seconds,
+            now,
+        ) {
+            Some(AlertLevel::Warning)
+        } else {
+            None
+        };
+        let Some(level) = level else {
+            return Observation::default();
+        };
+
+        let cooldown_elapsed = self
+            .runtime
+            .last_alert_at_millis
+            .is_none_or(|last| now.saturating_sub(last) > 300_000);
+        let escalated = self
+            .runtime
+            .last_alert_level
+            .is_none_or(|last| level.rank() > last.rank());
+        if !cooldown_elapsed && !escalated {
+            return Observation::default();
+        }
+
+        let event = AlertEvent {
+            captured_at_millis: now,
+            level,
+            message: format!("Memory use is {:.0}%.", used_percent),
+        };
+        self.alerts.insert(0, event.clone());
+        self.alerts.truncate(MAX_ALERTS);
+        self.runtime.last_alert_at_millis = Some(now);
+        self.runtime.last_alert_level = Some(level);
+        let should_auto_purge = self.settings.auto_purge_enabled
+            && level != AlertLevel::Warning
+            && !self.purge_cooling_down(now);
+        Observation {
+            alert: Some(event),
+            should_auto_purge,
+        }
+    }
+
+    pub fn record_action(
+        &mut self,
+        captured_at_millis: u64,
+        action: &str,
+        target: &str,
+        detail: &str,
+    ) {
+        self.actions.insert(
+            0,
+            ActionEvent {
+                captured_at_millis,
+                action: bounded_text(action, 128),
+                target: bounded_text(target, 512),
+                detail: bounded_text(detail, 2_048),
+            },
+        );
+        self.actions.truncate(MAX_ACTIONS);
+    }
+
+    pub fn clear_alerts(&mut self) {
+        self.alerts.clear();
+    }
+
+    pub fn reserve_purge(&mut self, now: u64) {
+        self.last_purge_at_millis = Some(now);
+    }
+
+    pub fn purge_cooling_down(&self, now: u64) -> bool {
+        self.last_purge_at_millis
+            .is_some_and(|last| now.saturating_sub(last) <= 300_000)
+    }
+
+    pub fn process_names(&self) -> Vec<String> {
+        let mut names = self
+            .process_history
+            .iter()
+            .map(|point| point.name.clone())
+            .collect::<Vec<_>>();
+        names.sort();
+        names.dedup();
+        names
+    }
+
+    pub fn process_history_for(&self, name: &str) -> Vec<&ProcessPoint> {
+        self.process_history
+            .iter()
+            .filter(|point| point.name == name)
+            .collect()
+    }
+
+    pub fn normalise(&mut self) {
+        let settings = &mut self.settings;
+        settings.warning_percent = finite_clamp(settings.warning_percent, 80.0, 50.0, 95.0);
+        settings.critical_percent = finite_clamp(
+            settings.critical_percent,
+            92.0,
+            (settings.warning_percent + 1.0).max(60.0),
+            99.0,
+        );
+        settings.emergency_percent = finite_clamp(
+            settings.emergency_percent,
+            97.0,
+            (settings.critical_percent + 1.0).max(70.0),
+            100.0,
+        );
+        settings.warning_hold_seconds = settings.warning_hold_seconds.clamp(5, 300);
+        settings.critical_hold_seconds = settings.critical_hold_seconds.clamp(5, 180);
+        settings.emergency_hold_seconds = settings.emergency_hold_seconds.clamp(5, 60);
+        #[cfg(not(target_os = "macos"))]
+        {
+            settings.auto_purge_enabled = false;
+        }
+        if self.memory_history.len() > MAX_MEMORY_POINTS {
+            self.memory_history
+                .drain(..self.memory_history.len() - MAX_MEMORY_POINTS);
+        }
+        if self.process_history.len() > MAX_PROCESS_POINTS {
+            self.process_history
+                .drain(..self.process_history.len() - MAX_PROCESS_POINTS);
+        }
+        self.alerts.truncate(MAX_ALERTS);
+        self.actions.truncate(MAX_ACTIONS);
+    }
+
+    fn swap_growth_bytes_per_second(&mut self, current: u64, now: u64) -> f64 {
+        let previous = self.runtime.previous_swap.replace((current, now));
+        let Some((previous_bytes, previous_at)) = previous else {
+            return 0.0;
+        };
+        let elapsed = now.saturating_sub(previous_at);
+        if !(1_000..=15_000).contains(&elapsed) {
+            return 0.0;
+        }
+        current
+            .checked_sub(previous_bytes)
+            .map(|delta| delta as f64 * 1_000.0 / elapsed as f64)
+            .unwrap_or(0.0)
+    }
+
+    fn trim_history(&mut self, now: u64) {
+        let cutoff = now.saturating_sub(HISTORY_WINDOW_MILLIS);
+        self.memory_history
+            .retain(|point| point.captured_at_millis >= cutoff);
+        self.process_history
+            .retain(|point| point.captured_at_millis >= cutoff);
+        if self.memory_history.len() > MAX_MEMORY_POINTS {
+            self.memory_history
+                .drain(..self.memory_history.len() - MAX_MEMORY_POINTS);
+        }
+        if self.process_history.len() > MAX_PROCESS_POINTS {
+            self.process_history
+                .drain(..self.process_history.len() - MAX_PROCESS_POINTS);
+        }
+    }
+}
+
+pub fn load() -> Result<State, String> {
+    let path = state_path()?;
+    let metadata = match fs::symlink_metadata(&path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(State::default()),
+        Err(error) => return Err(format!("Could not inspect automation state: {error}")),
+    };
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err("Automation state must be a regular file.".to_owned());
+    }
+    if metadata.len() > MAX_STATE_BYTES {
+        return Err("Automation state exceeds the size limit.".to_owned());
+    }
+    let file = fs::File::open(path)
+        .map_err(|error| format!("Could not open automation state: {error}"))?;
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    file.take(MAX_STATE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("Could not read automation state: {error}"))?;
+    if bytes.len() as u64 > MAX_STATE_BYTES {
+        return Err("Automation state exceeds the size limit.".to_owned());
+    }
+    let mut state: State = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("Could not parse automation state: {error}"))?;
+    state.normalise();
+    Ok(state)
+}
+
+pub fn save(state: &State) -> Result<(), String> {
+    let path = state_path()?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| "Automation state directory is unavailable.".to_owned())?;
+    fs::create_dir_all(parent)
+        .map_err(|error| format!("Could not create automation state directory: {error}"))?;
+    let bytes = serde_json::to_vec(state)
+        .map_err(|error| format!("Could not encode automation state: {error}"))?;
+    if bytes.len() as u64 > MAX_STATE_BYTES {
+        return Err("Automation state exceeds the size limit.".to_owned());
+    }
+    let mut temporary = tempfile::Builder::new()
+        .prefix(".automation-state-")
+        .tempfile_in(parent)
+        .map_err(|error| format!("Could not create automation state file: {error}"))?;
+    temporary
+        .write_all(&bytes)
+        .and_then(|()| temporary.as_file().sync_all())
+        .map_err(|error| format!("Could not write automation state: {error}"))?;
+    temporary
+        .persist(&path)
+        .map_err(|error| format!("Could not replace automation state: {}", error.error))?;
+    Ok(())
+}
+
+pub fn now_millis() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+        .min(u64::MAX as u128) as u64
+}
+
+pub fn format_timestamp(millis: u64) -> String {
+    let seconds = (millis / 1_000) as i64;
+    let days = seconds.div_euclid(86_400);
+    let day_seconds = seconds.rem_euclid(86_400);
+    let (year, month, day) = civil_from_days(days);
+    format!(
+        "{year:04}-{month:02}-{day:02} {:02}:{:02} UTC",
+        day_seconds / 3_600,
+        (day_seconds % 3_600) / 60
+    )
+}
+
+fn state_path() -> Result<PathBuf, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let home = std::env::var_os("HOME").ok_or("The user home directory is unavailable.")?;
+        return Ok(PathBuf::from(home)
+            .join("Library")
+            .join("Application Support")
+            .join("OSXUtility")
+            .join("automation-state.json"));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let root =
+            std::env::var_os("APPDATA").ok_or("The user config directory is unavailable.")?;
+        return Ok(PathBuf::from(root)
+            .join("OSXUtility")
+            .join("automation-state.json"));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(path) = std::env::var_os("XDG_CONFIG_HOME") {
+            if PathBuf::from(&path).is_absolute() {
+                return Ok(PathBuf::from(path)
+                    .join("osxutility")
+                    .join("automation-state.json"));
+            }
+        }
+        let home = std::env::var_os("HOME").ok_or("The user home directory is unavailable.")?;
+        return Ok(PathBuf::from(home)
+            .join(".config")
+            .join("osxutility")
+            .join("automation-state.json"));
+    }
+    #[allow(unreachable_code)]
+    Err("Automation state storage is not supported on this platform.".to_owned())
+}
+
+fn update_hold(started_at: &mut Option<u64>, active: bool, now: u64) {
+    if active {
+        started_at.get_or_insert(now);
+    } else {
+        *started_at = None;
+    }
+}
+
+fn held(started_at: Option<u64>, seconds: u16, now: u64) -> bool {
+    started_at.is_some_and(|started| now.saturating_sub(started) >= u64::from(seconds) * 1_000)
+}
+
+fn finite_clamp(value: f32, fallback: f32, minimum: f32, maximum: f32) -> f32 {
+    if value.is_finite() {
+        value.clamp(minimum, maximum)
+    } else {
+        fallback
+    }
+}
+
+fn bounded_text(value: &str, maximum: usize) -> String {
+    value.chars().take(maximum).collect()
+}
+
+fn civil_from_days(days_since_epoch: i64) -> (i64, i64, i64) {
+    let z = days_since_epoch + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let day_of_era = z - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let mut year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+    let month = month_prime + if month_prime < 10 { 3 } else { -9 };
+    year += i64::from(month <= 2);
+    (year, month, day)
+}

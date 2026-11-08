@@ -34,6 +34,10 @@ mod linux_search;
 mod macports;
 #[path = "features/packages/macports_source.rs"]
 mod macports_source;
+#[path = "features/automation/memory_automation.rs"]
+mod memory_automation;
+#[path = "features/automation/memory_automation_ui.rs"]
+mod memory_automation_ui;
 #[path = "features/monitoring/monitoring.rs"]
 mod monitoring;
 #[path = "features/monitoring/monitoring_ui.rs"]
@@ -85,6 +89,7 @@ enum Page {
     Security,
     Cleanup,
     Monitoring,
+    Automation,
     Startup,
     Hosts,
     Archives,
@@ -216,6 +221,7 @@ struct UnifiedApp {
     pending_cleanup_scan: Option<Receiver<Result<cleanup::LargeFileReport, String>>>,
     confirm_large_file_trash: Option<cleanup::LargeFile>,
     pending_large_file_trash: Option<Receiver<Result<String, String>>>,
+    pending_cleanup_action_context: Option<(String, String)>,
     large_file_trash_notice: Option<Result<String, String>>,
     duplicate_minimum_mb: String,
     duplicate_report: Option<cleanup::DuplicateReport>,
@@ -262,8 +268,20 @@ struct UnifiedApp {
     monitor_last_refresh: Option<std::time::Instant>,
     pending_monitoring: Option<Receiver<Result<monitoring::Snapshot, String>>>,
     confirm_process_termination: Option<monitoring::ProcessRow>,
+    process_termination_target: Option<monitoring::ProcessRow>,
     pending_process_termination: Option<Receiver<Result<String, String>>>,
     process_notice: Option<Result<String, String>>,
+    automation: memory_automation::State,
+    automation_last_saved: std::time::Instant,
+    automation_notice: Option<String>,
+    automation_process_name: String,
+    confirm_auto_purge: bool,
+    confirm_manual_purge: bool,
+    pending_memory_purge: Option<(
+        memory_automation_ui::PurgeOrigin,
+        Receiver<Result<(), String>>,
+    )>,
+    memory_purge_notice: Option<Result<(), String>>,
     startup_report: Option<StartupScanReport>,
     pending_startup_scan: Option<Receiver<Result<StartupScanReport, String>>>,
     startup_scan_attempted: bool,
@@ -271,6 +289,7 @@ struct UnifiedApp {
     pending_startup_boot_trace: Option<Receiver<Result<StartupBootTrace, String>>>,
     startup_boot_trace_attempted: bool,
     pending_startup_action: Option<Receiver<Result<(), String>>>,
+    startup_action_context: Option<(String, String)>,
     startup_confirmation: Option<(StartupItem, startup_ui::StartupAction)>,
     startup_error: Option<String>,
     startup_boot_trace_error: Option<String>,
@@ -282,6 +301,7 @@ struct UnifiedApp {
     pending_linux_startup_scan: Option<Receiver<Result<startup::LinuxStartupReport, String>>>,
     linux_startup_scan_attempted: bool,
     pending_linux_startup_action: Option<Receiver<Result<(), String>>>,
+    linux_startup_action_context: Option<(String, String)>,
     linux_startup_confirmation: Option<(startup::LinuxStartupItem, startup_ui::LinuxStartupAction)>,
     linux_startup_error: Option<String>,
     linux_startup_message: Option<String>,
@@ -291,6 +311,7 @@ struct UnifiedApp {
     pending_mac_startup_scan: Option<Receiver<Result<startup_macos::MacStartupReport, String>>>,
     mac_startup_scan_attempted: bool,
     pending_mac_startup_action: Option<Receiver<Result<(), String>>>,
+    mac_startup_action_context: Option<(String, String)>,
     mac_startup_confirmation: Option<(startup_macos::MacStartupItem, startup_ui::MacStartupAction)>,
     mac_startup_error: Option<String>,
     mac_startup_message: Option<String>,
@@ -302,6 +323,7 @@ struct UnifiedApp {
     pending_defender_status: Option<Receiver<app_core::defender_status::DefenderStatus>>,
     scan_error: Option<String>,
     pending_security_scan: Option<Receiver<Result<security::ScanReport, String>>>,
+    security_scan_target: Option<String>,
     signature_update: Option<signature_update::UpdateReport>,
     signature_update_error: Option<String>,
     pending_signature_update: Option<Receiver<Result<signature_update::UpdateReport, String>>>,
@@ -460,6 +482,7 @@ impl UnifiedApp {
             pending_cleanup_scan: None,
             confirm_large_file_trash: None,
             pending_large_file_trash: None,
+            pending_cleanup_action_context: None,
             large_file_trash_notice: None,
             duplicate_minimum_mb: "1".to_owned(),
             duplicate_report: None,
@@ -506,8 +529,17 @@ impl UnifiedApp {
             monitor_last_refresh: None,
             pending_monitoring: None,
             confirm_process_termination: None,
+            process_termination_target: None,
             pending_process_termination: None,
             process_notice: None,
+            automation: memory_automation::State::default(),
+            automation_last_saved: std::time::Instant::now(),
+            automation_notice: None,
+            automation_process_name: String::new(),
+            confirm_auto_purge: false,
+            confirm_manual_purge: false,
+            pending_memory_purge: None,
+            memory_purge_notice: None,
             startup_report: None,
             pending_startup_scan: None,
             startup_scan_attempted: false,
@@ -515,6 +547,7 @@ impl UnifiedApp {
             pending_startup_boot_trace: None,
             startup_boot_trace_attempted: false,
             pending_startup_action: None,
+            startup_action_context: None,
             startup_confirmation: None,
             startup_error: None,
             startup_boot_trace_error: None,
@@ -526,6 +559,7 @@ impl UnifiedApp {
             pending_linux_startup_scan: None,
             linux_startup_scan_attempted: false,
             pending_linux_startup_action: None,
+            linux_startup_action_context: None,
             linux_startup_confirmation: None,
             linux_startup_error: None,
             linux_startup_message: None,
@@ -535,6 +569,7 @@ impl UnifiedApp {
             pending_mac_startup_scan: None,
             mac_startup_scan_attempted: false,
             pending_mac_startup_action: None,
+            mac_startup_action_context: None,
             mac_startup_confirmation: None,
             mac_startup_error: None,
             mac_startup_message: None,
@@ -546,6 +581,7 @@ impl UnifiedApp {
             pending_defender_status: None,
             scan_error: None,
             pending_security_scan: None,
+            security_scan_target: None,
             signature_update: None,
             signature_update_error: None,
             pending_signature_update: None,
@@ -588,6 +624,10 @@ impl UnifiedApp {
             pending_download_operation: None,
             confirm_download_remove: None,
         };
+        match memory_automation::load() {
+            Ok(state) => app.automation = state,
+            Err(error) => app.automation_notice = Some(error),
+        }
         app.refresh_applications();
         app
     }
@@ -630,6 +670,10 @@ impl UnifiedApp {
         else {
             return;
         };
+        self.pending_cleanup_action_context = Some((
+            "Move Large File to Trash".to_owned(),
+            file.path.display().to_string(),
+        ));
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = sender.send(cleanup::move_large_file_to_trash(&root, &file));
@@ -650,6 +694,53 @@ impl UnifiedApp {
             let _ = sender.send(monitoring::sample());
         });
         self.pending_monitoring = Some(receiver);
+    }
+
+    fn persist_automation(&mut self) {
+        match memory_automation::save(&self.automation) {
+            Ok(()) => {
+                self.automation_notice = None;
+                self.automation_last_saved = std::time::Instant::now();
+            }
+            Err(error) => self.automation_notice = Some(error),
+        }
+    }
+
+    fn record_automation_action(&mut self, action: &str, target: &str, detail: &str) {
+        self.automation
+            .record_action(memory_automation::now_millis(), action, target, detail);
+        self.persist_automation();
+    }
+
+    fn record_cleanup_action(&mut self, result: &Result<String, String>) {
+        if let Some((action, target)) = self.pending_cleanup_action_context.take() {
+            let detail = result
+                .as_ref()
+                .map(String::as_str)
+                .unwrap_or_else(|error| error.as_str());
+            self.record_automation_action(&action, &target, detail);
+        }
+    }
+
+    fn start_memory_purge(&mut self, origin: memory_automation_ui::PurgeOrigin) {
+        if self.pending_memory_purge.is_some() {
+            return;
+        }
+        let now = memory_automation::now_millis();
+        if origin == memory_automation_ui::PurgeOrigin::Manual {
+            if self.automation.purge_cooling_down(now) {
+                self.memory_purge_notice = Some(Err(
+                    "Memory purge is cooling down; try again in five minutes.".to_owned(),
+                ));
+                return;
+            }
+        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(monitoring::purge_memory());
+        });
+        self.pending_memory_purge = Some((origin, receiver));
+        self.memory_purge_notice = None;
     }
 
     fn start_signature_update(&mut self) {
@@ -710,6 +801,10 @@ impl UnifiedApp {
         else {
             return;
         };
+        self.pending_cleanup_action_context = Some((
+            "Move Duplicate to Trash".to_owned(),
+            candidate.display().to_string(),
+        ));
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = sender.send(cleanup::move_duplicate_to_trash(
@@ -746,6 +841,10 @@ impl UnifiedApp {
         else {
             return;
         };
+        self.pending_cleanup_action_context = Some((
+            "Move Empty Folder to Trash".to_owned(),
+            folder.display().to_string(),
+        ));
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = sender.send(cleanup::move_empty_folder_to_trash(&root, &folder));
@@ -1255,9 +1354,21 @@ impl UnifiedApp {
                             now.duration_since(at).as_secs_f64(),
                         );
                     }
+                    let observation = self
+                        .automation
+                        .observe(&snapshot, memory_automation::now_millis());
+                    if observation.alert.is_some() {
+                        context.request_repaint();
+                    }
                     self.monitor_snapshot = Some(snapshot);
                     self.monitor_snapshot_at = Some(now);
                     self.pending_monitoring = None;
+                    if self.automation_last_saved.elapsed() >= std::time::Duration::from_secs(30) {
+                        self.persist_automation();
+                    }
+                    if observation.should_auto_purge {
+                        self.start_memory_purge(memory_automation_ui::PurgeOrigin::Automatic);
+                    }
                 }
                 Ok(Err(error)) => {
                     self.monitor_error = Some(error);
@@ -1272,19 +1383,80 @@ impl UnifiedApp {
                 }
             }
         }
+        let mut purge_completion = None;
+        if let Some((origin, receiver)) = &self.pending_memory_purge {
+            match receiver.try_recv() {
+                Ok(result) => purge_completion = Some((*origin, result)),
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    purge_completion = Some((
+                        *origin,
+                        Err("Memory purge stopped unexpectedly.".to_owned()),
+                    ));
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+            }
+        }
+        if let Some((origin, result)) = purge_completion {
+            self.pending_memory_purge = None;
+            let action = match origin {
+                memory_automation_ui::PurgeOrigin::Automatic => "Automatic Memory Purge",
+                memory_automation_ui::PurgeOrigin::Manual => "Purge Memory",
+            };
+            let detail = result
+                .as_ref()
+                .map(|()| "Completed successfully.")
+                .unwrap_or_else(|error| error.as_str())
+                .to_owned();
+            self.automation.record_action(
+                memory_automation::now_millis(),
+                action,
+                "System memory",
+                &detail,
+            );
+            if result.is_ok() {
+                self.automation
+                    .reserve_purge(memory_automation::now_millis());
+            }
+            self.persist_automation();
+            self.memory_purge_notice = Some(result);
+        }
         if let Some(receiver) = &self.pending_signature_update {
             match receiver.try_recv() {
                 Ok(Ok(report)) => {
+                    let detail = report
+                        .output
+                        .lines()
+                        .next()
+                        .filter(|line| !line.trim().is_empty())
+                        .unwrap_or("Official signatures updated.")
+                        .to_owned();
+                    self.record_automation_action(
+                        "Update Security Signatures",
+                        &report.database.display().to_string(),
+                        &detail,
+                    );
                     self.signature_update = Some(report);
                     self.pending_signature_update = None;
                 }
                 Ok(Err(error)) => {
+                    self.record_automation_action(
+                        "Update Security Signatures",
+                        "ClamAV official signatures",
+                        &error,
+                    );
                     self.signature_update_error = Some(error);
                     self.pending_signature_update = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    self.signature_update_error =
-                        Some("Signature update stopped unexpectedly.".to_owned());
+                    let error = "Signature update stopped unexpectedly.".to_owned();
+                    self.record_automation_action(
+                        "Update Security Signatures",
+                        "ClamAV official signatures",
+                        &error,
+                    );
+                    self.signature_update_error = Some(error);
                     self.pending_signature_update = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
@@ -1315,6 +1487,7 @@ impl UnifiedApp {
             match receiver.try_recv() {
                 Ok(result) => {
                     let succeeded = result.is_ok();
+                    self.record_cleanup_action(&result);
                     self.duplicate_trash_notice = Some(result);
                     self.pending_duplicate_trash = None;
                     if succeeded {
@@ -1322,10 +1495,12 @@ impl UnifiedApp {
                     }
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    self.duplicate_trash_notice = Some(Err(format!(
+                    let error = format!(
                         "Moving duplicate to {} stopped unexpectedly.",
                         cleanup::trash_name()
-                    )));
+                    );
+                    self.record_cleanup_action(&Err(error.clone()));
+                    self.duplicate_trash_notice = Some(Err(error));
                     self.pending_duplicate_trash = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
@@ -1357,6 +1532,7 @@ impl UnifiedApp {
             match receiver.try_recv() {
                 Ok(result) => {
                     let succeeded = result.is_ok();
+                    self.record_cleanup_action(&result);
                     self.empty_folder_trash_notice = Some(result);
                     self.pending_empty_folder_trash = None;
                     if succeeded {
@@ -1364,9 +1540,9 @@ impl UnifiedApp {
                     }
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    self.empty_folder_trash_notice = Some(Err(
-                        "Moving folder to Trash stopped unexpectedly.".to_owned(),
-                    ));
+                    let error = "Moving folder to Trash stopped unexpectedly.".to_owned();
+                    self.record_cleanup_action(&Err(error.clone()));
+                    self.empty_folder_trash_notice = Some(Err(error));
                     self.pending_empty_folder_trash = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
@@ -1378,6 +1554,7 @@ impl UnifiedApp {
             match receiver.try_recv() {
                 Ok(result) => {
                     let succeeded = result.is_ok();
+                    self.record_cleanup_action(&result);
                     self.large_file_trash_notice = Some(result);
                     self.pending_large_file_trash = None;
                     if succeeded {
@@ -1385,10 +1562,12 @@ impl UnifiedApp {
                     }
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    self.large_file_trash_notice = Some(Err(format!(
+                    let error = format!(
                         "Moving file to {} stopped unexpectedly.",
                         cleanup::trash_name()
-                    )));
+                    );
+                    self.record_cleanup_action(&Err(error.clone()));
+                    self.large_file_trash_notice = Some(Err(error));
                     self.pending_large_file_trash = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
@@ -1772,13 +1951,40 @@ impl UnifiedApp {
             match receiver.try_recv() {
                 Ok(result) => {
                     match result {
-                        Ok(report) => self.scan_report = Some(report),
-                        Err(error) => self.scan_error = Some(error),
+                        Ok(report) => {
+                            let detail = format!(
+                                "Scanned {} files; {} infected{}.",
+                                report.summary.scanned_files,
+                                report.summary.infected_files,
+                                if report.signatures_outdated {
+                                    "; signatures are outdated"
+                                } else {
+                                    ""
+                                }
+                            );
+                            self.record_automation_action("Security Scan", &report.target, &detail);
+                            self.scan_report = Some(report);
+                        }
+                        Err(error) => {
+                            let target = self
+                                .security_scan_target
+                                .take()
+                                .unwrap_or_else(|| "Selected target".to_owned());
+                            self.record_automation_action("Security Scan", &target, &error);
+                            self.scan_error = Some(error);
+                        }
                     }
+                    self.security_scan_target = None;
                     self.pending_security_scan = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    self.scan_error = Some("ClamAV scan stopped unexpectedly.".to_owned());
+                    let error = "ClamAV scan stopped unexpectedly.".to_owned();
+                    let target = self
+                        .security_scan_target
+                        .take()
+                        .unwrap_or_else(|| "Selected target".to_owned());
+                    self.record_automation_action("Security Scan", &target, &error);
+                    self.scan_error = Some(error);
                     self.pending_security_scan = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
@@ -2020,6 +2226,15 @@ impl UnifiedApp {
 
 impl eframe::App for UnifiedApp {
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.monitor_auto_refresh
+            && self.pending_monitoring.is_none()
+            && self
+                .monitor_last_refresh
+                .is_none_or(|last| last.elapsed() >= std::time::Duration::from_secs(5))
+        {
+            self.refresh_monitoring();
+        }
+        context.request_repaint_after(std::time::Duration::from_millis(500));
         self.poll_tasks(context);
         let colors = palette(self.theme);
         egui::TopBottomPanel::top("top_bar")
@@ -2111,6 +2326,13 @@ impl eframe::App for UnifiedApp {
                     navigation_item(
                         ui,
                         &mut self.page,
+                        Page::Automation,
+                        "Automation",
+                        colors.primary,
+                    );
+                    navigation_item(
+                        ui,
+                        &mut self.page,
                         Page::Startup,
                         "Startup items",
                         colors.primary,
@@ -2152,6 +2374,7 @@ impl eframe::App for UnifiedApp {
                 Page::Security => self.show_security(ui),
                 Page::Cleanup => self.show_cleanup(ui),
                 Page::Monitoring => self.show_monitoring(ui),
+                Page::Automation => self.show_automation(ui),
                 Page::Startup => self.show_startup(ui),
                 Page::Hosts => self.show_hosts(ui),
                 Page::Archives => self.show_archives(ui),
@@ -2182,6 +2405,11 @@ impl eframe::App for UnifiedApp {
         self.show_duplicate_confirmation(context);
         self.show_compression_confirmation(context);
         self.show_screenshot_pinned_viewport(context);
+        self.show_automation_confirmation(context);
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.persist_automation();
     }
 }
 
