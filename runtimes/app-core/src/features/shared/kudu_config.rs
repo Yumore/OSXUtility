@@ -186,7 +186,32 @@ pub fn validate_kudu_backup_path(value: &str) -> Result<String, String> {
         return Err("Kudu 备份目录长度无效或包含控制字符。".to_owned());
     }
     let path = Path::new(value);
-    if !path.is_absolute()
+    let bytes = value.as_bytes();
+    let windows_drive_path = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/');
+    let unc_path = value
+        .strip_prefix("\\\\")
+        .and_then(|tail| tail.split_once('\\'))
+        .is_some_and(|(server, share)| {
+            server
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_alphanumeric)
+                && share
+                    .as_bytes()
+                    .first()
+                    .is_some_and(u8::is_ascii_alphanumeric)
+        });
+    let absolute = if value.starts_with(r"\\?\") {
+        path.is_absolute()
+    } else if value.starts_with("\\\\") {
+        unc_path
+    } else {
+        path.is_absolute() || windows_drive_path
+    };
+    if !absolute
         || value.contains("..")
         || path
             .components()
@@ -605,7 +630,12 @@ mod tests {
             validate_kudu_backup_path(r"D:\Kudu Backups\Registry").unwrap(),
             r"D:\Kudu Backups\Registry"
         );
+        assert_eq!(
+            validate_kudu_backup_path(r"\\server\share\Kudu").unwrap(),
+            r"\\server\share\Kudu"
+        );
         assert!(validate_kudu_backup_path(r"relative\Kudu Backups").is_err());
+        assert!(validate_kudu_backup_path(r"\\server").is_err());
         assert!(validate_kudu_backup_path(r"D:\Kudu\..\Windows").is_err());
         assert!(validate_kudu_backup_path(&"x".repeat(1001)).is_err());
         assert!(validate_kudu_backup_path(r"D:\folder..backup").is_err());

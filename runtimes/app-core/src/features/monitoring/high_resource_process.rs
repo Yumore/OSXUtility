@@ -76,9 +76,17 @@ pub fn group_high_resource_candidates(
 ) -> Vec<HighResourceCandidateGroup> {
     let mut groups = BTreeMap::<String, HighResourceCandidateGroup>::new();
     for candidate in candidates {
-        let parent_directory = Path::new(&candidate.image_path)
-            .parent()
-            .map(|parent| parent.to_string_lossy().into_owned())
+        let parent_directory = candidate
+            .image_path
+            .rfind(['\\', '/'])
+            .map(|index| {
+                let parent = &candidate.image_path[..index];
+                if parent.is_empty() || parent.ends_with(':') {
+                    candidate.image_path[..=index].to_owned()
+                } else {
+                    parent.to_owned()
+                }
+            })
             .filter(|parent| !parent.trim().is_empty());
         let Some(parent_directory) = parent_directory else {
             continue;
@@ -477,6 +485,8 @@ mod tests {
             .expect("same parent directory is grouped");
         assert_eq!(shared.candidates[0].process_id, 1);
         assert_eq!(shared.candidates[1].process_id, 2);
+        let roots = group_high_resource_candidates(&[candidate(4, r"C:\root.exe")]);
+        assert!(roots.iter().any(|group| group.parent_directory == r"C:\"));
     }
 
     #[test]

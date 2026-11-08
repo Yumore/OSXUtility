@@ -152,7 +152,8 @@ pub fn derive_display_name(name: &str, command: &str) -> String {
     }
     let target = startup_command_target(command);
     let executable_name = target
-        .and_then(|path| std::path::Path::new(path).file_stem())
+        .and_then(|path| path.rsplit(['\\', '/']).next())
+        .and_then(|name| std::path::Path::new(name).file_stem())
         .and_then(|part| part.to_str())
         .unwrap_or("");
     if let Some((prefix, suffix)) = name.rsplit_once(['_', '-']) {
