@@ -1,3 +1,4 @@
+use crate::screenshots_annotations::{paint_annotations, Annotation};
 use image_capture::{codecs::png::PngEncoder, ImageEncoder, RgbaImage};
 use std::borrow::Cow;
 use std::fs::{self, File};
@@ -93,8 +94,9 @@ pub fn load_clipboard_image() -> Result<CaptureFrame, String> {
 pub fn copy_to_clipboard(
     frame: &CaptureFrame,
     selection: Option<[f32; 4]>,
+    annotations: &[Annotation],
 ) -> Result<String, String> {
-    let (width, height, pixels) = selected_pixels(frame, selection)?;
+    let (width, height, pixels) = rendered_pixels(frame, selection, annotations)?;
     let mut clipboard = arboard::Clipboard::new()
         .map_err(|error| format!("Could not open the system clipboard: {error}"))?;
     clipboard
@@ -136,13 +138,22 @@ pub fn save_png_region(
     path: &Path,
     selection: Option<[f32; 4]>,
 ) -> Result<String, String> {
+    save_png_annotated(frame, path, selection, &[])
+}
+
+pub fn save_png_annotated(
+    frame: &CaptureFrame,
+    path: &Path,
+    selection: Option<[f32; 4]>,
+    annotations: &[Annotation],
+) -> Result<String, String> {
     if !path
         .extension()
         .is_some_and(|extension| extension.to_string_lossy().eq_ignore_ascii_case("png"))
     {
         return Err("Choose a .png output filename.".to_owned());
     }
-    let (width, height, pixels) = selected_pixels(frame, selection)?;
+    let (width, height, pixels) = rendered_pixels(frame, selection, annotations)?;
     let file = File::create_new(path)
         .map_err(|error| format!("Could not create new PNG file: {error}"))?;
     let mut writer = BufWriter::new(file);
@@ -161,6 +172,34 @@ pub fn save_png_region(
         return Err(format!("Could not save PNG: {error}"));
     }
     Ok(format!("Saved screenshot to {}.", path.display()))
+}
+
+fn rendered_pixels<'a>(
+    frame: &'a CaptureFrame,
+    selection: Option<[f32; 4]>,
+    annotations: &[Annotation],
+) -> Result<(u32, u32, Cow<'a, [u8]>), String> {
+    let (width, height, pixels) = selected_pixels(frame, selection)?;
+    if annotations.is_empty() {
+        return Ok((width, height, pixels));
+    }
+    let offset = if let Some(region) = selection {
+        let (left, top, _, _) = selection_pixels(region, frame.width, frame.height)?;
+        [left, top]
+    } else {
+        [0, 0]
+    };
+    let mut output = pixels.into_owned();
+    paint_annotations(
+        &mut output,
+        width,
+        height,
+        frame.width,
+        frame.height,
+        offset,
+        annotations,
+    );
+    Ok((width, height, Cow::Owned(output)))
 }
 
 fn selected_pixels(

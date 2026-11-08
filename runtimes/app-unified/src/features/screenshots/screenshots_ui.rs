@@ -1,6 +1,21 @@
-use crate::{loading, screenshots, UnifiedApp};
+use crate::{
+    loading, screenshots,
+    screenshots_annotations::{Annotation, Tool},
+    UnifiedApp,
+};
 use eframe::egui;
 use std::sync::{mpsc, Arc};
+
+const INKS: [[u8; 4]; 8] = [
+    [255, 56, 51, 255],
+    [255, 158, 13, 255],
+    [255, 219, 26, 255],
+    [51, 199, 89, 255],
+    [31, 140, 255, 255],
+    [168, 82, 237, 255],
+    [255, 89, 179, 255],
+    [255, 255, 255, 255],
+];
 
 impl UnifiedApp {
     pub(super) fn show_screenshots(&mut self, ui: &mut egui::Ui) {
@@ -10,12 +25,12 @@ impl UnifiedApp {
         ui.heading("Screenshots");
         ui.label("Capture a display or load an image from the clipboard, then copy or save the full image or a selected region. Your operating system may request screen recording permission.");
         ui.add_space(10.0);
-        let busy = self.pending_screenshot_displays.is_some()
+        let operations_busy = self.pending_screenshot_displays.is_some()
             || self.pending_screenshot_capture.is_some()
             || self.pending_screenshot_clipboard_load.is_some()
             || self.pending_screenshot_save.is_some()
-            || self.pending_screenshot_clipboard_copy.is_some()
-            || self.screenshot_drag_start.is_some();
+            || self.pending_screenshot_clipboard_copy.is_some();
+        let busy = operations_busy || self.screenshot_drag_start.is_some();
         ui.horizontal(|ui| {
             let selected_name = self
                 .screenshot_displays
@@ -86,6 +101,88 @@ impl UnifiedApp {
         ) {
             ui.add_space(12.0);
             ui.label(format!("Image {} × {} pixels", frame.width, frame.height));
+            ui.horizontal_wrapped(|ui| {
+                ui.add_enabled_ui(!busy, |ui| {
+                    egui::ComboBox::from_id_salt("screenshot_tool")
+                        .selected_text(self.screenshot_tool.label())
+                        .show_ui(ui, |ui| {
+                            for tool in Tool::ALL {
+                                ui.selectable_value(&mut self.screenshot_tool, tool, tool.label());
+                            }
+                        });
+                    if self.screenshot_tool != Tool::Select {
+                        for (index, ink) in INKS.iter().enumerate() {
+                            let color = egui::Color32::from_rgba_unmultiplied(
+                                ink[0], ink[1], ink[2], ink[3],
+                            );
+                            if ui
+                                .add(
+                                    egui::Button::new(if self.screenshot_ink_index == index {
+                                        "✓"
+                                    } else {
+                                        " "
+                                    })
+                                    .fill(color),
+                                )
+                                .clicked()
+                            {
+                                self.screenshot_ink_index = index;
+                            }
+                        }
+                        egui::ComboBox::from_id_salt("screenshot_stroke")
+                            .selected_text(match self.screenshot_stroke_width {
+                                2.0 => "Thin",
+                                4.0 => "Medium",
+                                _ => "Thick",
+                            })
+                            .show_ui(ui, |ui| {
+                                for (width, label) in
+                                    [(2.0, "Thin"), (4.0, "Medium"), (7.0, "Thick")]
+                                {
+                                    ui.selectable_value(
+                                        &mut self.screenshot_stroke_width,
+                                        width,
+                                        label,
+                                    );
+                                }
+                            });
+                    }
+                });
+            });
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(
+                        !busy && !self.screenshot_undo.is_empty(),
+                        egui::Button::new("Undo"),
+                    )
+                    .clicked()
+                {
+                    self.screenshot_redo
+                        .push(self.screenshot_annotations.clone());
+                    self.screenshot_annotations = self.screenshot_undo.pop().unwrap();
+                }
+                if ui
+                    .add_enabled(
+                        !busy && !self.screenshot_redo.is_empty(),
+                        egui::Button::new("Redo"),
+                    )
+                    .clicked()
+                {
+                    self.screenshot_undo
+                        .push(self.screenshot_annotations.clone());
+                    self.screenshot_annotations = self.screenshot_redo.pop().unwrap();
+                }
+                if ui
+                    .add_enabled(
+                        !busy && !self.screenshot_annotations.is_empty(),
+                        egui::Button::new("Clear marks"),
+                    )
+                    .clicked()
+                {
+                    self.record_screenshot_undo();
+                    self.screenshot_annotations.clear();
+                }
+            });
             ui.horizontal(|ui| {
                 ui.label(if self.screenshot_crop.is_some() {
                     "Selected region"
@@ -95,7 +192,7 @@ impl UnifiedApp {
                 if self.screenshot_crop.is_some() && ui.button("Use whole image").clicked() {
                     self.screenshot_crop = None;
                 }
-                ui.small("Drag on the preview to select a region.");
+                ui.small("Drag on the preview to select or mark the image.");
             });
             ui.horizontal(|ui| {
                 if ui
@@ -123,8 +220,14 @@ impl UnifiedApp {
                 frame.preview_height as f32 * scale,
             );
             egui::ScrollArea::vertical().show(ui, |ui| {
-                let (rect, response) = ui.allocate_exact_size(size, egui::Sense::drag());
-                ui.painter().image(
+                let sense = if operations_busy {
+                    egui::Sense::hover()
+                } else {
+                    egui::Sense::drag()
+                };
+                let (rect, response) = ui.allocate_exact_size(size, sense);
+                let image_painter = ui.painter().with_clip_rect(rect);
+                image_painter.image(
                     texture.id(),
                     rect,
                     egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
@@ -138,43 +241,89 @@ impl UnifiedApp {
                 });
                 if response.drag_started() {
                     self.screenshot_drag_start = pointer;
-                    self.screenshot_crop = None;
+                    if self.screenshot_tool == Tool::Select {
+                        self.screenshot_crop = None;
+                    } else if let Some(start) = pointer {
+                        let point = normalized_point(start, rect);
+                        self.screenshot_draft = Some(Annotation {
+                            tool: self.screenshot_tool,
+                            points: vec![point, point],
+                            color: INKS[self.screenshot_ink_index],
+                            width: (self.screenshot_stroke_width * frame.width as f32
+                                / rect.width())
+                            .clamp(1.0, 100.0),
+                        });
+                    }
+                }
+                if response.dragged() && self.screenshot_tool != Tool::Select {
+                    if let (Some(draft), Some(position)) = (&mut self.screenshot_draft, pointer) {
+                        let point = normalized_point(position, rect);
+                        if draft.tool == Tool::Pen {
+                            if draft.points.last().is_some_and(|last| {
+                                (last[0] - point[0]).abs() + (last[1] - point[1]).abs() > 0.001
+                            }) {
+                                draft.points.push(point);
+                            }
+                        } else if let Some(last) = draft.points.last_mut() {
+                            *last = point;
+                        }
+                    }
                 }
                 let dragged = self
                     .screenshot_drag_start
                     .zip(pointer)
                     .map(|(start, end)| egui::Rect::from_two_pos(start, end).intersect(rect));
                 if response.drag_stopped() {
-                    self.screenshot_crop = dragged
-                        .filter(|region| region.width() >= 4.0 && region.height() >= 4.0)
-                        .map(|region| normalized_crop(region, rect));
+                    if self.screenshot_tool == Tool::Select {
+                        self.screenshot_crop = dragged
+                            .filter(|region| region.width() >= 4.0 && region.height() >= 4.0)
+                            .map(|region| normalized_crop(region, rect));
+                    } else if dragged
+                        .is_some_and(|region| region.width().max(region.height()) >= 4.0)
+                    {
+                        if let Some(draft) = self.screenshot_draft.take() {
+                            self.record_screenshot_undo();
+                            self.screenshot_annotations.push(draft);
+                        }
+                    }
+                    self.screenshot_draft = None;
                     self.screenshot_drag_start = None;
                 } else if self.screenshot_drag_start.is_some()
                     && !ui.input(|input| input.pointer.primary_down())
                 {
                     self.screenshot_drag_start = None;
+                    self.screenshot_draft = None;
                 }
-                let selection = dragged.or_else(|| {
-                    self.screenshot_crop.map(|[x0, y0, x1, y1]| {
-                        egui::Rect::from_min_max(
-                            egui::pos2(
-                                rect.min.x + x0 * rect.width(),
-                                rect.min.y + y0 * rect.height(),
-                            ),
-                            egui::pos2(
-                                rect.min.x + x1 * rect.width(),
-                                rect.min.y + y1 * rect.height(),
-                            ),
-                        )
-                    })
-                });
+                let selection = (self.screenshot_tool == Tool::Select)
+                    .then_some(dragged)
+                    .flatten()
+                    .or_else(|| {
+                        self.screenshot_crop.map(|[x0, y0, x1, y1]| {
+                            egui::Rect::from_min_max(
+                                egui::pos2(
+                                    rect.min.x + x0 * rect.width(),
+                                    rect.min.y + y0 * rect.height(),
+                                ),
+                                egui::pos2(
+                                    rect.min.x + x1 * rect.width(),
+                                    rect.min.y + y1 * rect.height(),
+                                ),
+                            )
+                        })
+                    });
                 if let Some(selection) = selection {
-                    ui.painter().rect_stroke(
+                    image_painter.rect_stroke(
                         selection,
                         egui::CornerRadius::ZERO,
                         egui::Stroke::new(2.0_f32, app_material::success()),
                         egui::StrokeKind::Inside,
                     );
+                }
+                for annotation in &self.screenshot_annotations {
+                    draw_annotation(&image_painter, rect, frame.width, annotation);
+                }
+                if let Some(annotation) = &self.screenshot_draft {
+                    draw_annotation(&image_painter, rect, frame.width, annotation);
                 }
             });
         }
@@ -218,6 +367,10 @@ impl UnifiedApp {
         self.screenshot_texture = None;
         self.screenshot_crop = None;
         self.screenshot_drag_start = None;
+        self.screenshot_annotations.clear();
+        self.screenshot_draft = None;
+        self.screenshot_undo.clear();
+        self.screenshot_redo.clear();
         self.screenshot_notice = None;
         self.pending_screenshot_capture = Some(receiver);
     }
@@ -251,9 +404,14 @@ impl UnifiedApp {
             return;
         }
         let selection = self.screenshot_crop;
+        let annotations = self.screenshot_annotations.clone();
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(screenshots::copy_to_clipboard(&frame, selection));
+            let _ = sender.send(screenshots::copy_to_clipboard(
+                &frame,
+                selection,
+                &annotations,
+            ));
         });
         self.screenshot_notice = None;
         self.pending_screenshot_clipboard_copy = Some(receiver);
@@ -278,8 +436,11 @@ impl UnifiedApp {
         };
         let (sender, receiver) = mpsc::channel();
         let selection = self.screenshot_crop;
+        let annotations = self.screenshot_annotations.clone();
         std::thread::spawn(move || {
-            let result = if let Some(selection) = selection {
+            let result = if !annotations.is_empty() {
+                screenshots::save_png_annotated(&frame, &path, selection, &annotations)
+            } else if let Some(selection) = selection {
                 screenshots::save_png_region(&frame, &path, Some(selection))
             } else {
                 screenshots::save_png(&frame, &path)
@@ -409,6 +570,19 @@ impl UnifiedApp {
         self.screenshot_frame = Some(Arc::new(frame));
         self.screenshot_crop = None;
         self.screenshot_drag_start = None;
+        self.screenshot_annotations.clear();
+        self.screenshot_draft = None;
+        self.screenshot_undo.clear();
+        self.screenshot_redo.clear();
+    }
+
+    fn record_screenshot_undo(&mut self) {
+        if self.screenshot_undo.len() >= 50 {
+            self.screenshot_undo.remove(0);
+        }
+        self.screenshot_undo
+            .push(self.screenshot_annotations.clone());
+        self.screenshot_redo.clear();
     }
 }
 
@@ -419,4 +593,96 @@ fn normalized_crop(selection: egui::Rect, image: egui::Rect) -> [f32; 4] {
         ((selection.max.x - image.min.x) / image.width()).clamp(0.0, 1.0),
         ((selection.max.y - image.min.y) / image.height()).clamp(0.0, 1.0),
     ]
+}
+
+fn normalized_point(point: egui::Pos2, image: egui::Rect) -> [f32; 2] {
+    [
+        ((point.x - image.min.x) / image.width()).clamp(0.0, 1.0),
+        ((point.y - image.min.y) / image.height()).clamp(0.0, 1.0),
+    ]
+}
+
+fn draw_annotation(
+    painter: &egui::Painter,
+    image: egui::Rect,
+    image_width: u32,
+    annotation: &Annotation,
+) {
+    if annotation.points.len() < 2 {
+        return;
+    }
+    let points: Vec<egui::Pos2> = annotation
+        .points
+        .iter()
+        .map(|point| {
+            egui::pos2(
+                image.min.x + point[0] * image.width(),
+                image.min.y + point[1] * image.height(),
+            )
+        })
+        .collect();
+    let color = egui::Color32::from_rgba_unmultiplied(
+        annotation.color[0],
+        annotation.color[1],
+        annotation.color[2],
+        annotation.color[3],
+    );
+    let stroke = egui::Stroke::new(
+        (annotation.width * image.width() / image_width as f32).max(1.0),
+        color,
+    );
+    let first = points[0];
+    let last = *points.last().unwrap();
+    match annotation.tool {
+        Tool::Select => {}
+        Tool::Pen => {
+            painter.add(egui::Shape::line(points, stroke));
+        }
+        Tool::Line => {
+            painter.line_segment([first, last], stroke);
+        }
+        Tool::Arrow => {
+            painter.line_segment([first, last], stroke);
+            let angle = (last.y - first.y).atan2(last.x - first.x);
+            let length = (14.0 * image.width() / image_width as f32).max(stroke.width * 4.0);
+            for direction in [-1.0_f32, 1.0] {
+                let branch = angle + direction * std::f32::consts::PI / 6.0;
+                painter.line_segment(
+                    [
+                        egui::pos2(
+                            last.x - length * branch.cos(),
+                            last.y - length * branch.sin(),
+                        ),
+                        last,
+                    ],
+                    stroke,
+                );
+            }
+        }
+        Tool::Rectangle => {
+            painter.rect_stroke(
+                egui::Rect::from_two_pos(first, last),
+                egui::CornerRadius::ZERO,
+                stroke,
+                egui::StrokeKind::Middle,
+            );
+        }
+        Tool::Ellipse => {
+            let center = egui::pos2((first.x + last.x) / 2.0, (first.y + last.y) / 2.0);
+            let radii = [
+                (last.x - first.x).abs() / 2.0,
+                (last.y - first.y).abs() / 2.0,
+            ];
+            let points = (0..=96)
+                .map(|step| {
+                    let angle = std::f32::consts::TAU * step as f32 / 96.0;
+                    egui::pos2(
+                        center.x + radii[0] * angle.cos(),
+                        center.y + radii[1] * angle.sin(),
+                    )
+                })
+                .collect();
+            painter.add(egui::Shape::line(points, stroke));
+        }
+    }
 }

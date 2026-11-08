@@ -46,6 +46,8 @@ mod packages_ui;
 mod platform;
 #[path = "features/screenshots/screenshots.rs"]
 mod screenshots;
+#[path = "features/screenshots/annotations.rs"]
+mod screenshots_annotations;
 #[path = "features/screenshots/screenshots_ui.rs"]
 mod screenshots_ui;
 #[path = "features/security/security.rs"]
@@ -228,6 +230,13 @@ struct UnifiedApp {
     screenshot_texture: Option<egui::TextureHandle>,
     screenshot_crop: Option<[f32; 4]>,
     screenshot_drag_start: Option<egui::Pos2>,
+    screenshot_tool: screenshots_annotations::Tool,
+    screenshot_ink_index: usize,
+    screenshot_stroke_width: f32,
+    screenshot_annotations: Vec<screenshots_annotations::Annotation>,
+    screenshot_draft: Option<screenshots_annotations::Annotation>,
+    screenshot_undo: Vec<Vec<screenshots_annotations::Annotation>>,
+    screenshot_redo: Vec<Vec<screenshots_annotations::Annotation>>,
     pending_screenshot_save: Option<Receiver<Result<String, String>>>,
     pending_screenshot_clipboard_copy: Option<Receiver<Result<String, String>>>,
     screenshot_notice: Option<Result<String, String>>,
@@ -425,6 +434,13 @@ impl UnifiedApp {
             screenshot_texture: None,
             screenshot_crop: None,
             screenshot_drag_start: None,
+            screenshot_tool: screenshots_annotations::Tool::Select,
+            screenshot_ink_index: 0,
+            screenshot_stroke_width: 4.0,
+            screenshot_annotations: Vec::new(),
+            screenshot_draft: None,
+            screenshot_undo: Vec::new(),
+            screenshot_redo: Vec::new(),
             pending_screenshot_save: None,
             pending_screenshot_clipboard_copy: None,
             screenshot_notice: None,
