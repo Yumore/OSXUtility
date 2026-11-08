@@ -1,0 +1,279 @@
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+const MAX_VISITED: usize = 200_000;
+const MAX_RESULTS: usize = 500;
+const MAX_DURATION: Duration = Duration::from_secs(30);
+
+pub struct LargeFileReport {
+    pub files: Vec<LargeFile>,
+    pub matching_count: usize,
+    pub matching_bytes: u64,
+    pub skipped_directories: usize,
+}
+
+pub struct LargeFile {
+    pub path: PathBuf,
+    pub size: u64,
+}
+
+pub struct DuplicateReport {
+    pub groups: Vec<DuplicateGroup>,
+    pub total_groups: usize,
+    pub scanned_files: usize,
+    pub hash_failures: usize,
+    pub skipped_directories: usize,
+}
+
+pub struct DuplicateGroup {
+    pub files: Vec<LargeFile>,
+    pub reclaimable_bytes: u64,
+}
+
+pub fn default_scan_path() -> String {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .map(|value| PathBuf::from(value).to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+pub fn scan(path: &str, minimum_mb: &str) -> Result<LargeFileReport, String> {
+    let minimum_bytes = parse_minimum(minimum_mb)?;
+    let root = prepare_root(path)?;
+    scan_folder(&root, minimum_bytes)
+}
+
+pub fn scan_duplicates(path: &str, minimum_mb: &str) -> Result<DuplicateReport, String> {
+    let minimum_bytes = parse_minimum(minimum_mb)?;
+    let root = prepare_root(path)?;
+    scan_duplicates_folder(&root, minimum_bytes)
+}
+
+fn parse_minimum(input: &str) -> Result<u64, String> {
+    let minimum_mb = input
+        .trim()
+        .parse::<u64>()
+        .map_err(|_| "Enter a whole-number size from 1 to 102400 MiB.".to_owned())?;
+    if !(1..=102_400).contains(&minimum_mb) {
+        return Err("Enter a whole-number size from 1 to 102400 MiB.".to_owned());
+    }
+    Ok(minimum_mb * 1_048_576)
+}
+
+fn prepare_root(path: &str) -> Result<PathBuf, String> {
+    let root = Path::new(path.trim());
+    if fs::symlink_metadata(root)
+        .map_err(|error| format!("Could not inspect scan folder: {error}"))?
+        .file_type()
+        .is_symlink()
+    {
+        return Err("Choose a folder that is not a symbolic link.".to_owned());
+    }
+    let root = root
+        .canonicalize()
+        .map_err(|error| format!("Could not open scan folder: {error}"))?;
+    if !root.is_dir() {
+        return Err("Choose an existing folder to scan.".to_owned());
+    }
+    Ok(root)
+}
+
+fn scan_folder(root: &Path, minimum_bytes: u64) -> Result<LargeFileReport, String> {
+    let mut top = BTreeSet::new();
+    let mut matching_count = 0;
+    let mut matching_bytes = 0_u64;
+    let skipped_directories = walk_files(root, minimum_bytes, |path, size| {
+        matching_count += 1;
+        matching_bytes = matching_bytes.saturating_add(size);
+        top.insert((size, path));
+        if top.len() > MAX_RESULTS {
+            top.pop_first();
+        }
+    })?;
+    Ok(LargeFileReport {
+        files: top
+            .into_iter()
+            .rev()
+            .map(|(size, path)| LargeFile { path, size })
+            .collect(),
+        matching_count,
+        matching_bytes,
+        skipped_directories,
+    })
+}
+
+fn walk_files(
+    root: &Path,
+    minimum_bytes: u64,
+    mut visit: impl FnMut(PathBuf, u64),
+) -> Result<usize, String> {
+    let started = Instant::now();
+    let mut stack = vec![root.to_path_buf()];
+    let mut visited = 0;
+    let mut skipped_directories = 0;
+    while let Some(directory) = stack.pop() {
+        if started.elapsed() > MAX_DURATION {
+            return Err("Scan exceeded 30 seconds. Choose a smaller folder.".to_owned());
+        }
+        let entries = match fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            Err(_) => {
+                skipped_directories += 1;
+                continue;
+            }
+        };
+        for entry in entries {
+            visited += 1;
+            if visited > MAX_VISITED {
+                return Err("Scan exceeded 200,000 entries. Choose a smaller folder.".to_owned());
+            }
+            let Ok(entry) = entry else { continue };
+            let name = entry.file_name();
+            if name.to_string_lossy().starts_with('.') {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(metadata) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if metadata.file_type().is_symlink() {
+                continue;
+            }
+            if metadata.is_dir() {
+                if cfg!(target_os = "macos") && path.extension().is_some_and(|value| value == "app")
+                {
+                    continue;
+                }
+                stack.push(path);
+            } else if metadata.is_file() && metadata.len() >= minimum_bytes {
+                visit(path, metadata.len());
+            }
+        }
+    }
+    Ok(skipped_directories)
+}
+
+fn scan_duplicates_folder(root: &Path, minimum_bytes: u64) -> Result<DuplicateReport, String> {
+    let started = Instant::now();
+    let mut by_size = BTreeMap::<u64, Vec<PathBuf>>::new();
+    let mut scanned_files = 0;
+    let skipped_directories = walk_files(root, minimum_bytes, |path, size| {
+        scanned_files += 1;
+        by_size.entry(size).or_default().push(path);
+    })?;
+    let mut hash_failures = 0;
+    let mut by_prefix = BTreeMap::<(u64, [u8; 32]), Vec<PathBuf>>::new();
+    for (size, paths) in by_size.into_iter().filter(|(_, paths)| paths.len() > 1) {
+        for path in paths {
+            match hash_file(&path, Some(4096), started) {
+                Ok(hash) => by_prefix.entry((size, hash)).or_default().push(path),
+                Err(error) if error == "Scan exceeded 30 seconds." => return Err(error),
+                Err(_) => hash_failures += 1,
+            }
+        }
+    }
+    let mut groups = Vec::new();
+    for ((size, _), paths) in by_prefix.into_iter().filter(|(_, paths)| paths.len() > 1) {
+        let mut by_hash = BTreeMap::<[u8; 32], Vec<PathBuf>>::new();
+        for path in paths {
+            match hash_file(&path, None, started) {
+                Ok(hash) => by_hash.entry(hash).or_default().push(path),
+                Err(error) if error == "Scan exceeded 30 seconds." => return Err(error),
+                Err(_) => hash_failures += 1,
+            }
+        }
+        for paths in by_hash.into_values().filter(|paths| paths.len() > 1) {
+            let reclaimable_bytes = size.saturating_mul((paths.len() - 1) as u64);
+            groups.push(DuplicateGroup {
+                files: paths
+                    .into_iter()
+                    .map(|path| LargeFile { path, size })
+                    .collect(),
+                reclaimable_bytes,
+            });
+        }
+    }
+    groups.sort_by(|left, right| right.reclaimable_bytes.cmp(&left.reclaimable_bytes));
+    let total_groups = groups.len();
+    groups.truncate(MAX_RESULTS);
+    Ok(DuplicateReport {
+        groups,
+        total_groups,
+        scanned_files,
+        hash_failures,
+        skipped_directories,
+    })
+}
+
+fn hash_file(path: &Path, limit: Option<u64>, started: Instant) -> Result<[u8; 32], String> {
+    let file = File::open(path).map_err(|error| error.to_string())?;
+    let mut reader = file.take(limit.unwrap_or(u64::MAX));
+    let mut hasher = Sha256::new();
+    let mut buffer = [0_u8; 65_536];
+    loop {
+        if started.elapsed() > MAX_DURATION {
+            return Err("Scan exceeded 30 seconds.".to_owned());
+        }
+        let count = reader
+            .read(&mut buffer)
+            .map_err(|error| error.to_string())?;
+        if count == 0 {
+            break;
+        }
+        hasher.update(&buffer[..count]);
+    }
+    Ok(hasher.finalize().into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{scan_duplicates_folder, scan_folder};
+    use std::fs;
+
+    #[test]
+    fn finds_large_files_but_skips_hidden_entries() {
+        let root = std::env::temp_dir().join(format!(
+            "osxutility-largefiles-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(root.join("nested")).unwrap();
+        fs::write(root.join("nested/big"), [1_u8; 32]).unwrap();
+        fs::write(root.join("small"), [1_u8; 2]).unwrap();
+        fs::write(root.join(".hidden"), [1_u8; 40]).unwrap();
+        let report = scan_folder(&root, 8).unwrap();
+        assert_eq!(report.matching_count, 1);
+        assert_eq!(report.files[0].path, root.join("nested/big"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn confirms_duplicates_with_full_content_hash() {
+        let root = std::env::temp_dir().join(format!(
+            "osxutility-duplicates-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let first = vec![0_u8; 8192];
+        let mut different = first.clone();
+        different[8191] = 1;
+        fs::write(root.join("first"), &first).unwrap();
+        fs::write(root.join("second"), &first).unwrap();
+        fs::write(root.join("different"), &different).unwrap();
+        let report = scan_duplicates_folder(&root, 1).unwrap();
+        assert_eq!(report.groups.len(), 1);
+        assert_eq!(report.groups[0].files.len(), 2);
+        assert_eq!(report.groups[0].reclaimable_bytes, 8192);
+        fs::remove_dir_all(root).unwrap();
+    }
+}

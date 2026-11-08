@@ -6,6 +6,10 @@ mod applications_ui;
 mod archives;
 #[path = "features/archives/archives_ui.rs"]
 mod archives_ui;
+#[path = "features/cleanup/cleanup.rs"]
+mod cleanup;
+#[path = "features/cleanup/cleanup_ui.rs"]
+mod cleanup_ui;
 #[path = "features/packages/homebrew.rs"]
 mod homebrew;
 #[path = "features/network/hosts.rs"]
@@ -40,6 +44,7 @@ enum Page {
     Applications,
     Packages,
     Security,
+    Cleanup,
     Hosts,
     Archives,
 }
@@ -89,6 +94,16 @@ struct UnifiedApp {
     pending_brew_uninstall: Option<Receiver<Result<String, String>>>,
     brew_notice: Option<Result<String, String>>,
     scan_path: String,
+    cleanup_path: String,
+    cleanup_tab: cleanup_ui::CleanupTab,
+    cleanup_minimum_mb: String,
+    cleanup_report: Option<cleanup::LargeFileReport>,
+    cleanup_error: Option<String>,
+    pending_cleanup_scan: Option<Receiver<Result<cleanup::LargeFileReport, String>>>,
+    duplicate_minimum_mb: String,
+    duplicate_report: Option<cleanup::DuplicateReport>,
+    duplicate_error: Option<String>,
+    pending_duplicate_scan: Option<Receiver<Result<cleanup::DuplicateReport, String>>>,
     scan_report: Option<security::ScanReport>,
     scan_error: Option<String>,
     pending_security_scan: Option<Receiver<Result<security::ScanReport, String>>>,
@@ -153,6 +168,16 @@ impl UnifiedApp {
             pending_brew_uninstall: None,
             brew_notice: None,
             scan_path: String::new(),
+            cleanup_path: cleanup::default_scan_path(),
+            cleanup_tab: cleanup_ui::CleanupTab::LargeFiles,
+            cleanup_minimum_mb: "100".to_owned(),
+            cleanup_report: None,
+            cleanup_error: None,
+            pending_cleanup_scan: None,
+            duplicate_minimum_mb: "1".to_owned(),
+            duplicate_report: None,
+            duplicate_error: None,
+            pending_duplicate_scan: None,
             scan_report: None,
             scan_error: None,
             pending_security_scan: None,
@@ -188,6 +213,36 @@ impl UnifiedApp {
             let _ = sender.send(applications::scan());
         });
         self.pending_scan = Some(receiver);
+    }
+
+    fn start_large_file_scan(&mut self) {
+        if self.pending_cleanup_scan.is_some() {
+            return;
+        }
+        let path = self.cleanup_path.clone();
+        let minimum_mb = self.cleanup_minimum_mb.clone();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(cleanup::scan(&path, &minimum_mb));
+        });
+        self.cleanup_report = None;
+        self.cleanup_error = None;
+        self.pending_cleanup_scan = Some(receiver);
+    }
+
+    fn start_duplicate_scan(&mut self) {
+        if self.pending_duplicate_scan.is_some() {
+            return;
+        }
+        let path = self.cleanup_path.clone();
+        let minimum_mb = self.duplicate_minimum_mb.clone();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(cleanup::scan_duplicates(&path, &minimum_mb));
+        });
+        self.duplicate_report = None;
+        self.duplicate_error = None;
+        self.pending_duplicate_scan = Some(receiver);
     }
 
     fn refresh_ports(&mut self) {
@@ -346,6 +401,44 @@ impl UnifiedApp {
     }
 
     fn poll_tasks(&mut self, context: &egui::Context) {
+        if let Some(receiver) = &self.pending_duplicate_scan {
+            match receiver.try_recv() {
+                Ok(Ok(report)) => {
+                    self.duplicate_report = Some(report);
+                    self.pending_duplicate_scan = None;
+                }
+                Ok(Err(error)) => {
+                    self.duplicate_error = Some(error);
+                    self.pending_duplicate_scan = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.duplicate_error = Some("Duplicate scan stopped unexpectedly.".to_owned());
+                    self.pending_duplicate_scan = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_cleanup_scan {
+            match receiver.try_recv() {
+                Ok(Ok(report)) => {
+                    self.cleanup_report = Some(report);
+                    self.pending_cleanup_scan = None;
+                }
+                Ok(Err(error)) => {
+                    self.cleanup_error = Some(error);
+                    self.pending_cleanup_scan = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.cleanup_error = Some("Large-file scan stopped unexpectedly.".to_owned());
+                    self.pending_cleanup_scan = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
         if let Some(receiver) = &self.pending_scan {
             match receiver.try_recv() {
                 Ok(applications) => {
@@ -673,6 +766,7 @@ impl eframe::App for UnifiedApp {
                     "Security",
                     colors.primary,
                 );
+                navigation_item(ui, &mut self.page, Page::Cleanup, "Cleanup", colors.primary);
                 navigation_item(ui, &mut self.page, Page::Hosts, "Hosts", colors.primary);
                 navigation_item(
                     ui,
@@ -693,6 +787,7 @@ impl eframe::App for UnifiedApp {
                 Page::Applications => self.show_applications(ui),
                 Page::Packages => self.show_packages(ui),
                 Page::Security => self.show_security(ui),
+                Page::Cleanup => self.show_cleanup(ui),
                 Page::Hosts => self.show_hosts(ui),
                 Page::Archives => self.show_archives(ui),
             });
