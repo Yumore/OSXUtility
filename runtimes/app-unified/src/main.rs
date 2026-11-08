@@ -324,6 +324,12 @@ struct UnifiedApp {
     scan_error: Option<String>,
     pending_security_scan: Option<Receiver<Result<security::ScanReport, String>>>,
     security_scan_target: Option<String>,
+    pending_quarantine: Option<(
+        security::QuarantineCandidate,
+        Receiver<Result<String, String>>,
+    )>,
+    confirm_quarantine: Option<security::QuarantineCandidate>,
+    quarantine_notice: Option<Result<String, String>>,
     signature_update: Option<signature_update::UpdateReport>,
     signature_update_error: Option<String>,
     pending_signature_update: Option<Receiver<Result<signature_update::UpdateReport, String>>>,
@@ -582,6 +588,9 @@ impl UnifiedApp {
             scan_error: None,
             pending_security_scan: None,
             security_scan_target: None,
+            pending_quarantine: None,
+            confirm_quarantine: None,
+            quarantine_notice: None,
             signature_update: None,
             signature_update_error: None,
             pending_signature_update: None,
@@ -744,7 +753,11 @@ impl UnifiedApp {
     }
 
     fn start_signature_update(&mut self) {
-        if self.pending_signature_update.is_some() || self.pending_security_scan.is_some() {
+        if self.pending_signature_update.is_some()
+            || self.pending_security_scan.is_some()
+            || self.pending_quarantine.is_some()
+            || self.confirm_quarantine.is_some()
+        {
             return;
         }
         let (sender, receiver) = mpsc::channel();
@@ -1992,6 +2005,43 @@ impl UnifiedApp {
                 }
             }
         }
+        let mut quarantine_completion = None;
+        if let Some((candidate, receiver)) = &self.pending_quarantine {
+            match receiver.try_recv() {
+                Ok(result) => quarantine_completion = Some((candidate.clone(), result)),
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    quarantine_completion = Some((
+                        candidate.clone(),
+                        Err("Quarantine operation stopped unexpectedly.".to_owned()),
+                    ));
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+            }
+        }
+        if let Some((candidate, result)) = quarantine_completion {
+            self.pending_quarantine = None;
+            let detail = result
+                .as_ref()
+                .map(String::as_str)
+                .unwrap_or_else(|error| error.as_str())
+                .to_owned();
+            self.record_automation_action("Quarantine Finding", &candidate.virus, &detail);
+            if result.is_ok() {
+                if let Some(report) = self.scan_report.as_mut() {
+                    report
+                        .summary
+                        .threats
+                        .retain(|threat| threat.path != candidate.reported_path);
+                    report
+                        .quarantine_candidates
+                        .retain(|item| item.reported_path != candidate.reported_path);
+                    report.summary.infected_files = report.summary.infected_files.saturating_sub(1);
+                }
+            }
+            self.quarantine_notice = Some(result);
+        }
         if let Some(receiver) = &self.pending_operation {
             match receiver.try_recv() {
                 Ok(result) => {
@@ -2406,6 +2456,7 @@ impl eframe::App for UnifiedApp {
         self.show_compression_confirmation(context);
         self.show_screenshot_pinned_viewport(context);
         self.show_automation_confirmation(context);
+        self.show_quarantine_confirmation(context);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

@@ -15,7 +15,9 @@ impl UnifiedApp {
                 .add_enabled(
                     platform::freshclam_executable().is_some()
                         && self.pending_signature_update.is_none()
-                        && self.pending_security_scan.is_none(),
+                        && self.pending_security_scan.is_none()
+                        && self.pending_quarantine.is_none()
+                        && self.confirm_quarantine.is_none(),
                     egui::Button::new("Update official signatures"),
                 )
                 .clicked()
@@ -60,6 +62,8 @@ impl UnifiedApp {
             );
             let ready = self.pending_security_scan.is_none()
                 && self.pending_signature_update.is_none()
+                && self.pending_quarantine.is_none()
+                && self.confirm_quarantine.is_none()
                 && platform::clamav_executable().is_some()
                 && !self.scan_path.trim().is_empty();
             if ui
@@ -85,10 +89,24 @@ impl UnifiedApp {
         if self.pending_security_scan.is_some() {
             loading(ui, "Scanning...");
         }
+        if self.pending_quarantine.is_some() {
+            loading(ui, "Verifying detection and moving it to Trash...");
+        }
         if let Some(error) = &self.scan_error {
             ui.colored_label(app_material::error(), error);
         }
+        if let Some(result) = &self.quarantine_notice {
+            match result {
+                Ok(message) => {
+                    ui.colored_label(app_material::success(), message);
+                }
+                Err(error) => {
+                    ui.colored_label(app_material::error(), error);
+                }
+            }
+        }
         if let Some(report) = &self.scan_report {
+            let mut selected_candidate = None;
             ui.add_space(12.0);
             material_card(ui, self.theme, |ui| {
                 let color = if report.exit_code == Some(0)
@@ -132,10 +150,30 @@ impl UnifiedApp {
                     ui.separator();
                     ui.strong("Detected threats");
                     for threat in report.summary.threats.iter().take(50) {
-                        ui.colored_label(
-                            app_material::error(),
-                            format!("{}: {}", threat.path, threat.virus),
-                        );
+                        ui.horizontal_wrapped(|ui| {
+                            ui.colored_label(
+                                app_material::error(),
+                                format!("{}: {}", threat.path, threat.virus),
+                            );
+                            if let Some(candidate) =
+                                report.quarantine_candidates.iter().find(|candidate| {
+                                    candidate.reported_path == threat.path
+                                        && candidate.virus == threat.virus
+                                })
+                            {
+                                if ui
+                                    .add_enabled(
+                                        self.pending_quarantine.is_none(),
+                                        egui::Button::new("Move to Trash…"),
+                                    )
+                                    .clicked()
+                                {
+                                    selected_candidate = Some(candidate.clone());
+                                }
+                            } else {
+                                ui.small("Cannot be quarantined safely from this scan.");
+                            }
+                        });
                     }
                     if report.summary.threats.len() > 50 {
                         ui.small(format!(
@@ -150,7 +188,60 @@ impl UnifiedApp {
                     .show(ui, |ui| {
                         ui.monospace(&report.output);
                     });
+                if report.quarantine_unavailable_count > 0 {
+                    ui.small(format!(
+                        "{} detections are unavailable for quarantine because they exceed safety limits or could not be verified.",
+                        report.quarantine_unavailable_count
+                    ));
+                }
             });
+            if let Some(candidate) = selected_candidate {
+                self.confirm_quarantine = Some(candidate);
+                self.quarantine_notice = None;
+            }
+        }
+    }
+
+    pub(super) fn show_quarantine_confirmation(&mut self, context: &egui::Context) {
+        let Some(candidate) = self.confirm_quarantine.clone() else {
+            return;
+        };
+        let mut open = true;
+        let mut confirm = false;
+        let mut cancel = false;
+        egui::Window::new("Quarantine detection")
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut open)
+            .show(context, |ui| {
+                ui.strong(&candidate.virus);
+                ui.monospace(&candidate.path);
+                ui.label("The file will be moved to the system Trash. ClamAV will scan it again, then the file fingerprint and path will be rechecked.");
+                ui.horizontal(|ui| {
+                    cancel = ui.button("Cancel").clicked();
+                    confirm = ui
+                        .add_enabled(
+                            self.pending_quarantine.is_none()
+                                && self.pending_security_scan.is_none()
+                                && self.pending_signature_update.is_none(),
+                            // Do not launch a second ClamAV process if another operation
+                            // became active while the confirmation window was open.
+                            // The window is modal in normal use, but keep the action guarded.
+                            egui::Button::new("Move to Trash"),
+                        )
+                        .clicked();
+                });
+            });
+        if confirm {
+            self.confirm_quarantine = None;
+            let task_candidate = candidate.clone();
+            let (sender, receiver) = mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = sender.send(security::quarantine_to_trash(&task_candidate));
+            });
+            self.pending_quarantine = Some((candidate, receiver));
+        } else if cancel || !open {
+            self.confirm_quarantine = None;
         }
     }
 

@@ -34,7 +34,7 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 | 功能 | Rust 统一入口现状 | 仍需迁移 |
 | --- | --- | --- |
 | 应用与包管理 | 跨平台已安装应用列表；macOS MacPorts 已安装端口、更新列表、名称搜索、单项安装/卸载/升级、搜索结果安装队列、卸载后缓存清理、过期端口全量升级、自更新及默认源管理；Homebrew Formula/Cask 清单、过期清单、名称搜索、单项操作、过期包批量升级和确认后的元数据更新；App Store Mac 软件目录搜索、`mas` 已安装/更新清单及单项获取/安装/更新/卸载；Linux dpkg/RPM/Pacman 已安装包清单、APT/DNF/Pacman 目录搜索及授权安装/升级/卸载；Windows WinGet 更新扫描和确认后的单项更新 | Homebrew 附属模式、App Store 实际运行验收、历史与恢复；Windows 其余包管理操作及 Linux 真机验收 |
-| 安全 | 跨平台 ClamAV 文件/目录扫描、摘要及命中项；macOS 复用现有签名库；FreshClam 官方签名更新入口；Windows Defender 状态只读卡片 | 社区签名、隔离、计划扫描、BeagleX 及 Windows 安全操作整合 |
+| 安全 | 跨平台 ClamAV 文件/目录扫描、摘要及命中项；确认后将验证过指纹的命中文件移入系统废纸篓；macOS 复用现有签名库；FreshClam 官方签名更新入口；Windows Defender 状态只读卡片 | 社区签名、计划扫描、BeagleX 及 Windows 安全操作整合 |
 | 清理 | 跨平台指定目录大文件、重复文件和空目录扫描，后台加载、大小阈值与结果上限；空目录、大文件及重复组的额外副本确认并重新校验后移入系统废纸篓 | OSXClear、残留、缓存及各平台规则 |
 | 压缩 | ZIP/JAR/TAR/TAR.GZ/TGZ 内容预览与安全解压，新目录输出；文件或目录 ZIP/TAR.GZ 压缩；按处理字节显示进度并可取消 | 其他格式、默认处理程序 |
 | 截图 | 统一 Rust 页面显示器枚举、整屏捕获、缩略预览、拖拽区域选择、系统剪贴板图片读取/复制、画笔/矩形/椭圆/直线/箭头标注与撤销/重做、新 PNG 文件保存、可缩放置顶预览窗、通过运行时探测的 Tesseract OCR（优先简体中文和英文） | 三平台权限、Tesseract 识别及窗口行为验收 |
@@ -62,6 +62,8 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 2026-11-08 统一入口页面归并：概览、应用、MacPorts、安全和 Hosts 的 Rust 页面渲染分别移至对应 `features/<业务域>/*_ui.rs`；`main.rs` 保留窗口外壳、导航与任务状态接线。此批仅移动方法并调整可见性，不改变各页行为。`cargo check --locked -p app-unified -j 6` 通过，后续仍需在新增页面时维护各功能的后台状态边界。
 
 2026-11-08 ClamAV 扫描扩展：本机 `clamscan` 1.5.4 未在默认 `/opt/local/share/clamav` 找到数据库；改为优先使用现有 `~/Library/ClamAV` 后，Rust 窗口实际完成一个本地无害文件扫描，显示 1 个已扫描文件、0 个命中和解析后的摘要。签名库在运行时被 ClamAV 提示超过 7 天，界面会把清洁结果标为“签名过期”。`cargo test --locked -p app-unified -j 6` 的 8 个测试和 `cargo build --locked -p app-unified -j 6` 通过。目录扫描、感染样本、超时及 Windows/Linux 运行未实测。
+
+2026-11-08 ClamAV 隔离迁移：每个命中项仅在其位于本次扫描目标内、且为普通非符号链接文件时生成隔离候选；单文件最大 256 MiB、总指纹数据最大 512 MiB、最多 50 个候选并限制额外指纹采集时间。用户逐项确认后，重新验证规范路径、文件大小和 SHA-256，再用 ClamAV 对单个文件复扫并核对相同病毒名，复扫后再次验证 SHA-256 才调用系统废纸篓；成功后从当前结果中移除该命中并持久记录操作。`cargo fmt -p app-unified`、`git diff --check`、macOS `cargo build --locked --offline -p app-unified -j 6` 通过；未运行感染样本、移入废纸篓、测试或实际 UI。Windows/Linux 目标与行为仍未验证。
 
 2026-11-08 ZIP/JAR 解压迁移：Rust 页先预览条目与声明展开大小，拒绝路径穿越、重复名称、符号链接和超额归档，再向用户确认输出目录；解压仅新建目录及文件，运行时累计展开上限 100 GiB，失败会提示可能留下部分输出。使用原工作区的 [zip 2.4.2](https://github.com/zip-rs/zip2)，MIT 许可证已归档到 `LICENSES/third-party/zip-rs-MIT.txt`，没有修改上游源码。单元测试覆盖嵌套文件提取和父目录穿越拒绝；本机 Rust 窗口实际预览并解压一个测试 ZIP，输出文件内容与原始内容一致。其他归档格式、压缩、进度、取消及 Windows/Linux 运行仍未迁移或验证。
 
