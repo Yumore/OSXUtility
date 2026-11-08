@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "$(uname -s)" != "Darwin" ]]; then
+    echo "This package script runs on macOS." >&2
+    exit 1
+fi
+
+root_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+source_binary="${1:-$root_dir/target/release/osxutility-unified}"
+output_bundle="${2:-$root_dir/dist/OSXUtility-Unified.app}"
+
+if [[ ! -f "$source_binary" || ! -x "$source_binary" ]]; then
+    echo "Release binary is missing: $source_binary" >&2
+    exit 1
+fi
+if [[ -e "$output_bundle" || -L "$output_bundle" ]]; then
+    echo "Output already exists: $output_bundle" >&2
+    exit 1
+fi
+
+mkdir -p -- "$(dirname -- "$output_bundle")"
+output_parent="$(cd -- "$(dirname -- "$output_bundle")" && pwd -P)"
+output_name="$(basename -- "$output_bundle")"
+if [[ "$output_name" != *.app ]]; then
+    echo "Output must end in .app" >&2
+    exit 1
+fi
+staging="$(mktemp -d "$output_parent/.osxutility-unified.XXXXXXXX")"
+cleanup() { rm -rf -- "$staging"; }
+trap cleanup EXIT
+bundle="$staging/$output_name"
+mkdir -p -- "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
+install -m 755 -- "$source_binary" "$bundle/Contents/MacOS/osxutility-unified"
+
+cat > "$bundle/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleDisplayName</key><string>OSXUtility Unified Preview</string>
+    <key>CFBundleExecutable</key><string>osxutility-unified</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundleIdentifier</key><string>com.yumore.osxutility.unified</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleName</key><string>OSXUtility Unified Preview</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>12.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSAppleEventsUsageDescription</key><string>OSXUtility requests administrator authorization for selected system changes.</string>
+</dict>
+</plist>
+PLIST
+
+icon_source="$root_dir/OSXUtility/Assets.xcassets/AppIcon.appiconset"
+icon_staging="$staging/AppIcon.iconset"
+mkdir -p -- "$icon_staging"
+cp -- "$icon_source"/*.png "$icon_staging/"
+iconutil -c icns "$icon_staging" -o "$bundle/Contents/Resources/AppIcon.icns"
+cp -R -- "$root_dir/LICENSES" "$bundle/Contents/Resources/Licenses"
+python3 "$root_dir/scripts/collect_unified_cargo_licenses.py" "$root_dir" "$bundle/Contents/Resources/Licenses/crates"
+if [[ -f "$bundle/Contents/Resources/Licenses/crates/missing-license-files.txt" ]]; then
+    echo "LOCAL PREVIEW ONLY: dependency license files are incomplete; do not redistribute this bundle." >&2
+fi
+plutil -lint "$bundle/Contents/Info.plist"
+codesign --force --sign - --timestamp=none "$bundle"
+codesign --verify --strict --verbose=2 "$bundle"
+mv -- "$bundle" "$output_bundle"
+echo "$output_bundle"

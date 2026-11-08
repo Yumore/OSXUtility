@@ -12,6 +12,7 @@ build/
 /AntiDefender.exe
 /Sha256Sums.txt
 /releases/
+/dist/
 /runtimes/*
 !/runtimes/app-core/
 !/runtimes/app-core/**
