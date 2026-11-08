@@ -1,5 +1,6 @@
 use crate::{
-    community_signatures, loading, material_card, memory_automation, platform, security, UnifiedApp,
+    community_signatures, defender_ui, loading, material_card, memory_automation, platform,
+    security, UnifiedApp,
 };
 use app_core::defender_status::DefenderStatus;
 use eframe::egui;
@@ -9,6 +10,8 @@ impl UnifiedApp {
     pub(super) fn show_security(&mut self, ui: &mut egui::Ui) {
         if cfg!(windows) {
             self.show_defender_status(ui);
+            ui.separator();
+            defender_ui::show_operations(self, ui);
             ui.separator();
         }
         if cfg!(target_os = "macos") {

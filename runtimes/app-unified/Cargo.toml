@@ -27,6 +27,7 @@ arboard.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 app-platform-windows.workspace = true
+app-integration.workspace = true
 
 [[bin]]
 name = "osxutility-unified"
