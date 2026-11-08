@@ -125,6 +125,10 @@ struct UnifiedApp {
     pending_windows_updates: Option<
         Receiver<Result<app_core::kudu_software_updater::SoftwareUpdateCheckResult, String>>,
     >,
+    confirm_windows_update: Option<app_core::kudu_software_updater::SoftwareUpdateRequestItem>,
+    running_windows_update: Option<app_core::kudu_software_updater::SoftwareUpdateRequestItem>,
+    pending_windows_update: Option<Receiver<Result<String, String>>>,
+    windows_update_notice: Option<Result<String, String>>,
     scan_path: String,
     cleanup_path: String,
     cleanup_tab: cleanup_ui::CleanupTab,
@@ -228,6 +232,10 @@ impl UnifiedApp {
             windows_filter: String::new(),
             windows_updates_error: None,
             pending_windows_updates: None,
+            confirm_windows_update: None,
+            running_windows_update: None,
+            pending_windows_update: None,
+            windows_update_notice: None,
             scan_path: String::new(),
             cleanup_path: cleanup::default_scan_path(),
             cleanup_tab: cleanup_ui::CleanupTab::LargeFiles,
@@ -398,7 +406,7 @@ impl UnifiedApp {
     }
 
     fn refresh_windows_updates(&mut self) {
-        if self.pending_windows_updates.is_some() {
+        if self.pending_windows_updates.is_some() || self.pending_windows_update.is_some() {
             return;
         }
         self.windows_updates_loaded = true;
@@ -408,6 +416,33 @@ impl UnifiedApp {
             let _ = sender.send(windows_updates::scan());
         });
         self.pending_windows_updates = Some(receiver);
+    }
+
+    fn start_windows_update(
+        &mut self,
+        item: app_core::kudu_software_updater::SoftwareUpdateRequestItem,
+    ) {
+        if self.pending_windows_updates.is_some() || self.pending_windows_update.is_some() {
+            return;
+        }
+        if !self.windows_updates.as_ref().is_some_and(|report| {
+            report
+                .apps
+                .iter()
+                .any(|package| package.id == item.id && package.source == item.source)
+        }) {
+            self.windows_update_notice =
+                Some(Err("Rescan WinGet before updating this package.".to_owned()));
+            return;
+        }
+        let task = item.clone();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(windows_updates::update(&task));
+        });
+        self.running_windows_update = Some(item);
+        self.pending_windows_update = Some(receiver);
+        self.windows_update_notice = None;
     }
 
     fn search_brew(&mut self) {
@@ -718,6 +753,28 @@ impl UnifiedApp {
                     self.windows_updates_error =
                         Some("WinGet scan stopped unexpectedly.".to_owned());
                     self.pending_windows_updates = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_windows_update {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    let succeeded = result.is_ok();
+                    self.windows_update_notice = Some(result);
+                    self.pending_windows_update = None;
+                    self.running_windows_update = None;
+                    if succeeded {
+                        self.refresh_windows_updates();
+                    }
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.windows_update_notice =
+                        Some(Err("WinGet update stopped unexpectedly.".to_owned()));
+                    self.pending_windows_update = None;
+                    self.running_windows_update = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))
@@ -1075,6 +1132,7 @@ impl eframe::App for UnifiedApp {
         self.show_port_confirmation(context);
         self.show_brew_confirmation(context);
         self.show_windows_scan_confirmation(context);
+        self.show_windows_update_confirmation(context);
         self.show_hosts_confirmation(context);
         self.show_archive_confirmation(context);
         self.show_compression_confirmation(context);

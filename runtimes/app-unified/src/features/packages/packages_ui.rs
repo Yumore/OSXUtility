@@ -1,6 +1,7 @@
 use crate::{
     homebrew, loading, macports, material_card, platform, PackageSource, PackageTab, UnifiedApp,
 };
+use app_core::kudu_software_updater::SoftwareUpdateRequestItem;
 use eframe::egui;
 use homebrew::{BrewAction, Operation as BrewOperation};
 use macports::{PortAction, PortOperation};
@@ -98,7 +99,7 @@ impl UnifiedApp {
             );
             if ui
                 .add_enabled(
-                    self.pending_windows_updates.is_none(),
+                    self.pending_windows_updates.is_none() && self.pending_windows_update.is_none(),
                     egui::Button::new("Scan WinGet"),
                 )
                 .clicked()
@@ -111,6 +112,19 @@ impl UnifiedApp {
         }
         if let Some(error) = &self.windows_updates_error {
             ui.colored_label(app_material::error(), error);
+        }
+        if let Some(item) = &self.running_windows_update {
+            loading(ui, &format!("Updating {}...", item.id));
+        }
+        if let Some(result) = &self.windows_update_notice {
+            match result {
+                Ok(message) => {
+                    ui.colored_label(app_material::success(), message);
+                }
+                Err(message) => {
+                    ui.colored_label(app_material::error(), message);
+                }
+            }
         }
         if self.pending_windows_updates.is_some() && self.windows_updates.is_none() {
             loading(ui, "Scanning WinGet packages and available updates...");
@@ -135,6 +149,7 @@ impl UnifiedApp {
             report.up_to_date.len()
         ));
         let query = self.windows_filter.trim().to_lowercase();
+        let mut requested_update = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
             if !report.apps.is_empty() {
                 ui.heading("Updates available");
@@ -153,6 +168,22 @@ impl UnifiedApp {
                             "{} · {} → {}",
                             package.id, package.current_version, package.available_version
                         ));
+                        let supported_source =
+                            matches!(package.source.as_str(), "winget" | "msstore");
+                        if ui
+                            .add_enabled(
+                                self.pending_windows_updates.is_none()
+                                    && self.pending_windows_update.is_none()
+                                    && supported_source,
+                                egui::Button::new("Update"),
+                            )
+                            .clicked()
+                        {
+                            requested_update = Some(SoftwareUpdateRequestItem {
+                                id: package.id.clone(),
+                                source: package.source.clone(),
+                            });
+                        }
                     });
                     ui.add_space(8.0);
                 }
@@ -176,6 +207,9 @@ impl UnifiedApp {
                 }
             }
         });
+        if let Some(item) = requested_update {
+            self.confirm_windows_update = Some(item);
+        }
     }
 
     pub(super) fn show_windows_scan_confirmation(&mut self, context: &egui::Context) {
@@ -193,7 +227,14 @@ impl UnifiedApp {
                     if ui.button("Cancel").clicked() {
                         self.confirm_windows_scan = false;
                     }
-                    if ui.button("Accept and scan").clicked() {
+                    if ui
+                        .add_enabled(
+                            self.pending_windows_updates.is_none()
+                                && self.pending_windows_update.is_none(),
+                            egui::Button::new("Accept and scan"),
+                        )
+                        .clicked()
+                    {
                         self.refresh_windows_updates();
                         self.confirm_windows_scan = false;
                     }
@@ -201,6 +242,40 @@ impl UnifiedApp {
             });
         if !open {
             self.confirm_windows_scan = false;
+        }
+    }
+
+    pub(super) fn show_windows_update_confirmation(&mut self, context: &egui::Context) {
+        let Some(item) = self.confirm_windows_update.clone() else {
+            return;
+        };
+        let mut open = true;
+        egui::Window::new("Confirm WinGet update")
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut open)
+            .show(context, |ui| {
+                ui.label(format!("Update {}?", item.id));
+                ui.label("WinGet may accept source and package agreements, download software, and change installed files.");
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() {
+                        self.confirm_windows_update = None;
+                    }
+                    if ui
+                        .add_enabled(
+                            self.pending_windows_updates.is_none()
+                                && self.pending_windows_update.is_none(),
+                            egui::Button::new("Accept and update"),
+                        )
+                        .clicked()
+                    {
+                        self.start_windows_update(item.clone());
+                        self.confirm_windows_update = None;
+                    }
+                });
+            });
+        if !open {
+            self.confirm_windows_update = None;
         }
     }
 
