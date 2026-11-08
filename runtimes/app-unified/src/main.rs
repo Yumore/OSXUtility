@@ -28,6 +28,8 @@ mod platform;
 mod security;
 #[path = "features/security/security_ui.rs"]
 mod security_ui;
+#[path = "features/security/signature_update.rs"]
+mod signature_update;
 
 use app_core::hosts_update::HostsUpdatePreview;
 use app_material::{palette, ThemeMode};
@@ -107,6 +109,9 @@ struct UnifiedApp {
     scan_report: Option<security::ScanReport>,
     scan_error: Option<String>,
     pending_security_scan: Option<Receiver<Result<security::ScanReport, String>>>,
+    signature_update: Option<signature_update::UpdateReport>,
+    signature_update_error: Option<String>,
+    pending_signature_update: Option<Receiver<Result<signature_update::UpdateReport, String>>>,
     hosts_preview: Option<HostsUpdatePreview>,
     pending_hosts_preview: Option<Receiver<Result<HostsUpdatePreview, String>>>,
     pending_hosts_apply: Option<Receiver<Result<String, String>>>,
@@ -181,6 +186,9 @@ impl UnifiedApp {
             scan_report: None,
             scan_error: None,
             pending_security_scan: None,
+            signature_update: None,
+            signature_update_error: None,
+            pending_signature_update: None,
             hosts_preview: None,
             pending_hosts_preview: None,
             pending_hosts_apply: None,
@@ -228,6 +236,19 @@ impl UnifiedApp {
         self.cleanup_report = None;
         self.cleanup_error = None;
         self.pending_cleanup_scan = Some(receiver);
+    }
+
+    fn start_signature_update(&mut self) {
+        if self.pending_signature_update.is_some() || self.pending_security_scan.is_some() {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(signature_update::update_official());
+        });
+        self.signature_update = None;
+        self.signature_update_error = None;
+        self.pending_signature_update = Some(receiver);
     }
 
     fn start_duplicate_scan(&mut self) {
@@ -401,6 +422,26 @@ impl UnifiedApp {
     }
 
     fn poll_tasks(&mut self, context: &egui::Context) {
+        if let Some(receiver) = &self.pending_signature_update {
+            match receiver.try_recv() {
+                Ok(Ok(report)) => {
+                    self.signature_update = Some(report);
+                    self.pending_signature_update = None;
+                }
+                Ok(Err(error)) => {
+                    self.signature_update_error = Some(error);
+                    self.pending_signature_update = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.signature_update_error =
+                        Some("Signature update stopped unexpectedly.".to_owned());
+                    self.pending_signature_update = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
         if let Some(receiver) = &self.pending_duplicate_scan {
             match receiver.try_recv() {
                 Ok(Ok(report)) => {

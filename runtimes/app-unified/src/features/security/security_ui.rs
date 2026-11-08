@@ -4,7 +4,49 @@ use std::sync::mpsc;
 
 impl UnifiedApp {
     pub(super) fn show_security(&mut self, ui: &mut egui::Ui) {
-        ui.heading("ClamAV scan");
+        ui.heading("ClamAV security");
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(
+                    platform::freshclam_executable().is_some()
+                        && self.pending_signature_update.is_none()
+                        && self.pending_security_scan.is_none(),
+                    egui::Button::new("Update official signatures"),
+                )
+                .clicked()
+            {
+                self.start_signature_update();
+            }
+            if platform::freshclam_executable().is_none() {
+                ui.small("Install freshclam to update official signatures.");
+            }
+        });
+        if self.pending_signature_update.is_some() {
+            loading(ui, "Updating ClamAV signatures...");
+        }
+        if let Some(error) = &self.signature_update_error {
+            ui.colored_label(app_material::error(), error);
+        }
+        if let Some(report) = &self.signature_update {
+            ui.colored_label(
+                app_material::success(),
+                format!(
+                    "Official signatures available at {}",
+                    report.database.display()
+                ),
+            );
+            if report.truncated {
+                ui.colored_label(
+                    app_material::warning(),
+                    "FreshClam output was truncated at 2 MiB per stream.",
+                );
+            }
+            egui::ScrollArea::vertical()
+                .max_height(120.0)
+                .show(ui, |ui| ui.monospace(&report.output));
+        }
+        ui.add_space(12.0);
+        ui.heading("Scan target");
         ui.label("Scan a file or a directory with an installed ClamAV engine.");
         material_card(ui, self.theme, |ui| {
             ui.add(
@@ -12,6 +54,7 @@ impl UnifiedApp {
                     .hint_text("Absolute file or directory path"),
             );
             let ready = self.pending_security_scan.is_none()
+                && self.pending_signature_update.is_none()
                 && platform::clamav_executable().is_some()
                 && !self.scan_path.trim().is_empty();
             if ui

@@ -98,7 +98,7 @@ pub fn scan_target(path: &str) -> Result<ScanReport, String> {
     })
 }
 
-fn read_capped(mut reader: impl Read) -> std::io::Result<(Vec<u8>, bool)> {
+pub(crate) fn read_capped(mut reader: impl Read) -> std::io::Result<(Vec<u8>, bool)> {
     let mut output = Vec::new();
     let mut truncated = false;
     let mut buffer = [0_u8; 16 * 1024];

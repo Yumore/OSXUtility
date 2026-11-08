@@ -97,8 +97,8 @@ pub fn clamav_executable() -> Option<PathBuf> {
 pub fn clamav_database_directory() -> Option<PathBuf> {
     let candidates = if cfg!(target_os = "macos") {
         let mut directories = Vec::new();
-        if let Some(home) = env::var_os("HOME") {
-            directories.push(PathBuf::from(home).join("Library/ClamAV"));
+        if let Some(managed) = managed_clamav_database_directory() {
+            directories.push(managed);
         }
         directories.extend([
             PathBuf::from("/opt/local/share/clamav"),
@@ -106,9 +106,13 @@ pub fn clamav_database_directory() -> Option<PathBuf> {
         ]);
         directories
     } else if cfg!(target_os = "linux") {
-        vec![PathBuf::from("/var/lib/clamav")]
+        let mut directories = managed_clamav_database_directory()
+            .into_iter()
+            .collect::<Vec<_>>();
+        directories.push(PathBuf::from("/var/lib/clamav"));
+        directories
     } else {
-        Vec::new()
+        managed_clamav_database_directory().into_iter().collect()
     };
     candidates.into_iter().find(|directory| {
         directory.is_dir()
@@ -122,6 +126,40 @@ pub fn clamav_database_directory() -> Option<PathBuf> {
                 })
             })
     })
+}
+
+pub fn managed_clamav_database_directory() -> Option<PathBuf> {
+    if cfg!(target_os = "macos") {
+        env::var_os("HOME").map(|home| PathBuf::from(home).join("Library/ClamAV"))
+    } else if cfg!(target_os = "linux") {
+        env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))
+            .map(|root| root.join("osxutility/clamav"))
+    } else if cfg!(windows) {
+        env::var_os("LOCALAPPDATA").map(|root| PathBuf::from(root).join("OSXUtility/ClamAV"))
+    } else {
+        None
+    }
+}
+
+pub fn freshclam_executable() -> Option<PathBuf> {
+    find_executable(
+        if cfg!(windows) {
+            "freshclam.exe"
+        } else {
+            "freshclam"
+        },
+        if cfg!(target_os = "macos") {
+            &[
+                "/opt/local/bin/freshclam",
+                "/opt/homebrew/bin/freshclam",
+                "/usr/local/bin/freshclam",
+            ]
+        } else {
+            &[]
+        },
+    )
 }
 
 pub fn macports_executable() -> Option<PathBuf> {
