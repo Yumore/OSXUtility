@@ -22,6 +22,8 @@ mod hosts_ui;
 mod linux_packages;
 #[path = "features/packages/macports.rs"]
 mod macports;
+#[path = "features/packages/macports_source.rs"]
+mod macports_source;
 #[path = "features/monitoring/monitoring.rs"]
 mod monitoring;
 #[path = "features/monitoring/monitoring_ui.rs"]
@@ -101,6 +103,16 @@ struct UnifiedApp {
     pending_port_batch: Option<Receiver<Result<String, String>>>,
     confirm_port_selfupdate: bool,
     pending_port_selfupdate: Option<Receiver<Result<String, String>>>,
+    show_port_source: bool,
+    port_source_loaded: bool,
+    port_source: Option<macports_source::SourceState>,
+    port_source_input: String,
+    port_source_preview: Option<macports_source::SourcePreview>,
+    port_source_error: Option<String>,
+    port_source_notice: Option<Result<String, String>>,
+    pending_port_source: Option<Receiver<Result<macports_source::SourceState, String>>>,
+    pending_port_source_apply: Option<Receiver<Result<String, String>>>,
+    confirm_port_source_apply: bool,
     operation_notice: Option<Result<String, String>>,
     brew_packages: Vec<BrewPackage>,
     brew_loaded: bool,
@@ -225,6 +237,16 @@ impl UnifiedApp {
             pending_port_batch: None,
             confirm_port_selfupdate: false,
             pending_port_selfupdate: None,
+            show_port_source: false,
+            port_source_loaded: false,
+            port_source: None,
+            port_source_input: String::new(),
+            port_source_preview: None,
+            port_source_error: None,
+            port_source_notice: None,
+            pending_port_source: None,
+            pending_port_source_apply: None,
+            confirm_port_source_apply: false,
             operation_notice: None,
             brew_packages: Vec::new(),
             brew_loaded: false,
@@ -420,6 +442,7 @@ impl UnifiedApp {
             || self.pending_operation.is_some()
             || self.pending_port_batch.is_some()
             || self.pending_port_selfupdate.is_some()
+            || self.pending_port_source_apply.is_some()
         {
             return;
         }
@@ -596,6 +619,7 @@ impl UnifiedApp {
             || self.pending_ports.is_some()
             || self.pending_port_batch.is_some()
             || self.pending_port_selfupdate.is_some()
+            || self.pending_port_source_apply.is_some()
         {
             return;
         }
@@ -614,6 +638,7 @@ impl UnifiedApp {
             || self.pending_ports.is_some()
             || self.pending_port_batch.is_some()
             || self.pending_port_selfupdate.is_some()
+            || self.pending_port_source_apply.is_some()
         {
             return;
         }
@@ -632,6 +657,7 @@ impl UnifiedApp {
             || self.pending_operation.is_some()
             || self.pending_port_batch.is_some()
             || self.pending_port_selfupdate.is_some()
+            || self.pending_port_source_apply.is_some()
         {
             return;
         }
@@ -641,6 +667,58 @@ impl UnifiedApp {
         });
         self.pending_port_selfupdate = Some(receiver);
         self.operation_notice = None;
+    }
+
+    fn load_port_source(&mut self) {
+        if self.pending_port_source.is_some() || self.pending_port_source_apply.is_some() {
+            return;
+        }
+        self.port_source_loaded = true;
+        self.port_source_error = None;
+        self.port_source = None;
+        self.port_source_preview = None;
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(macports_source::load());
+        });
+        self.pending_port_source = Some(receiver);
+    }
+
+    fn preview_port_source(&mut self) {
+        let Some(source) = &self.port_source else {
+            return;
+        };
+        match macports_source::preview_change(source, &self.port_source_input) {
+            Ok(preview) => {
+                self.port_source_preview = Some(preview);
+                self.port_source_error = None;
+            }
+            Err(error) => {
+                self.port_source_preview = None;
+                self.port_source_error = Some(error);
+            }
+        }
+    }
+
+    fn apply_port_source(&mut self) {
+        let Some(preview) = self.port_source_preview.clone() else {
+            return;
+        };
+        if self.pending_port_source.is_some()
+            || self.pending_port_source_apply.is_some()
+            || self.pending_ports.is_some()
+            || self.pending_operation.is_some()
+            || self.pending_port_batch.is_some()
+            || self.pending_port_selfupdate.is_some()
+        {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(macports_source::apply(&preview));
+        });
+        self.pending_port_source_apply = Some(receiver);
+        self.port_source_notice = None;
     }
 
     fn fetch_hosts_preview(&mut self) {
@@ -1146,6 +1224,52 @@ impl UnifiedApp {
                 }
             }
         }
+        if let Some(receiver) = &self.pending_port_source {
+            match receiver.try_recv() {
+                Ok(Ok(source)) => {
+                    self.port_source_input = source.current.clone();
+                    self.port_source = Some(source);
+                    self.port_source_preview = None;
+                    self.pending_port_source = None;
+                }
+                Ok(Err(error)) => {
+                    self.port_source_error = Some(error);
+                    self.port_source = None;
+                    self.pending_port_source = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.port_source_error =
+                        Some("MacPorts source loading stopped unexpectedly.".to_owned());
+                    self.pending_port_source = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_port_source_apply {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    self.port_source_notice = Some(result);
+                    self.pending_port_source_apply = None;
+                    self.port_source_preview = None;
+                    self.load_port_source();
+                    self.refresh_ports();
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.port_source_notice = Some(Err(
+                        "MacPorts source change stopped unexpectedly.".to_owned(),
+                    ));
+                    self.pending_port_source_apply = None;
+                    self.port_source_preview = None;
+                    self.load_port_source();
+                    self.refresh_ports();
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
         if let Some(receiver) = &self.pending_hosts_preview {
             match receiver.try_recv() {
                 Ok(Ok(preview)) => {
@@ -1381,6 +1505,7 @@ impl eframe::App for UnifiedApp {
         self.show_port_confirmation(context);
         self.show_port_batch_confirmation(context);
         self.show_port_selfupdate_confirmation(context);
+        self.show_port_source_confirmation(context);
         self.show_brew_confirmation(context);
         self.show_brew_batch_confirmation(context);
         self.show_brew_update_confirmation(context);

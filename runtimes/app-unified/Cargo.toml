@@ -13,6 +13,7 @@ sysinfo.workspace = true
 zip.workspace = true
 tar.workspace = true
 flate2.workspace = true
+url.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 app-platform-windows.workspace = true

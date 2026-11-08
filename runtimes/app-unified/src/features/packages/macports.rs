@@ -113,12 +113,12 @@ fn privileged_port_command(executable: &std::path::Path, operation: &PortOperati
 }
 
 #[cfg(any(target_os = "macos", test))]
-fn shell_quote(value: &str) -> String {
+pub(crate) fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\\''"))
 }
 
 #[cfg(any(target_os = "macos", test))]
-fn applescript_escape(value: &str) -> String {
+pub(crate) fn applescript_escape(value: &str) -> String {
     value
         .replace('\\', "\\\\")
         .replace('"', "\\\"")

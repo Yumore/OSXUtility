@@ -290,7 +290,8 @@ impl UnifiedApp {
                 self.pending_ports.is_none()
                     && self.pending_operation.is_none()
                     && self.pending_port_batch.is_none()
-                    && self.pending_port_selfupdate.is_none(),
+                    && self.pending_port_selfupdate.is_none()
+                    && self.pending_port_source_apply.is_none(),
                 egui::Button::new("Self-update MacPorts"),
             )
             .clicked()
@@ -301,8 +302,32 @@ impl UnifiedApp {
             loading(ui, "Updating MacPorts and its ports tree...");
         }
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.package_tab, PackageTab::Installed, "Installed");
-            ui.selectable_value(&mut self.package_tab, PackageTab::Search, "Search catalog");
+            if ui
+                .selectable_label(
+                    !self.show_port_source && self.package_tab == PackageTab::Installed,
+                    "Installed",
+                )
+                .clicked()
+            {
+                self.package_tab = PackageTab::Installed;
+                self.show_port_source = false;
+            }
+            if ui
+                .selectable_label(
+                    !self.show_port_source && self.package_tab == PackageTab::Search,
+                    "Search catalog",
+                )
+                .clicked()
+            {
+                self.package_tab = PackageTab::Search;
+                self.show_port_source = false;
+            }
+            if ui
+                .selectable_label(self.show_port_source, "Source")
+                .clicked()
+            {
+                self.show_port_source = true;
+            }
         });
         ui.add_space(10.0);
         if let Some(operation) = &self.running_operation {
@@ -327,9 +352,101 @@ impl UnifiedApp {
                 }
             }
         }
-        match self.package_tab {
-            PackageTab::Installed => self.show_installed_ports(ui),
-            PackageTab::Search => self.show_port_search(ui),
+        if self.show_port_source {
+            self.show_port_source_settings(ui);
+        } else {
+            match self.package_tab {
+                PackageTab::Installed => self.show_installed_ports(ui),
+                PackageTab::Search => self.show_port_search(ui),
+            }
+        }
+    }
+
+    fn show_port_source_settings(&mut self, ui: &mut egui::Ui) {
+        if !self.port_source_loaded {
+            self.load_port_source();
+        }
+        ui.horizontal(|ui| {
+            ui.heading("MacPorts default source");
+            if ui
+                .add_enabled(
+                    self.pending_port_source.is_none() && self.pending_port_source_apply.is_none(),
+                    egui::Button::new("Reload"),
+                )
+                .clicked()
+            {
+                self.load_port_source();
+            }
+        });
+        if self.pending_port_source.is_some() {
+            loading(ui, "Reading MacPorts source configuration...");
+            return;
+        }
+        if self.pending_port_source_apply.is_some() {
+            loading(ui, "Changing MacPorts source and syncing ports tree...");
+            return;
+        }
+        if let Some(error) = &self.port_source_error {
+            ui.colored_label(app_material::error(), error);
+        }
+        if let Some(result) = &self.port_source_notice {
+            match result {
+                Ok(message) => {
+                    ui.colored_label(app_material::success(), message);
+                }
+                Err(message) => {
+                    ui.colored_label(app_material::error(), message);
+                }
+            }
+        }
+        let Some(source) = &self.port_source else {
+            return;
+        };
+        material_card(ui, self.theme, |ui| {
+            ui.strong("Current default source");
+            ui.monospace(&source.current);
+        });
+        ui.add_space(8.0);
+        if ui
+            .add(
+                egui::TextEdit::singleline(&mut self.port_source_input)
+                    .hint_text("rsync, HTTPS, HTTP, or file URL"),
+            )
+            .changed()
+        {
+            self.port_source_preview = None;
+        }
+        if ui
+            .add_enabled(
+                self.pending_port_source.is_none()
+                    && self.pending_port_source_apply.is_none()
+                    && !self.port_source_input.is_empty(),
+                egui::Button::new("Preview source change"),
+            )
+            .clicked()
+        {
+            self.preview_port_source();
+        }
+        if let Some(preview) = &self.port_source_preview {
+            material_card(ui, self.theme, |ui| {
+                ui.strong("Proposed source change");
+                ui.small(format!("{} → {}", preview.previous, preview.proposed));
+                ui.small("Other source entries and line endings are preserved.");
+            });
+            if ui
+                .add_enabled(
+                    self.pending_port_source.is_none()
+                        && self.pending_port_source_apply.is_none()
+                        && self.pending_ports.is_none()
+                        && self.pending_operation.is_none()
+                        && self.pending_port_batch.is_none()
+                        && self.pending_port_selfupdate.is_none(),
+                    egui::Button::new("Apply source change"),
+                )
+                .clicked()
+            {
+                self.confirm_port_source_apply = true;
+            }
         }
     }
 
@@ -713,7 +830,8 @@ impl UnifiedApp {
                     self.pending_ports.is_none()
                         && self.pending_operation.is_none()
                         && self.pending_port_batch.is_none()
-                        && self.pending_port_selfupdate.is_none(),
+                        && self.pending_port_selfupdate.is_none()
+                        && self.pending_port_source_apply.is_none(),
                     egui::Button::new("Refresh"),
                 )
                 .clicked()
@@ -751,7 +869,8 @@ impl UnifiedApp {
                     && self.pending_ports.is_none()
                     && self.pending_operation.is_none()
                     && self.pending_port_batch.is_none()
-                    && self.pending_port_selfupdate.is_none(),
+                    && self.pending_port_selfupdate.is_none()
+                    && self.pending_port_source_apply.is_none(),
                 egui::Button::new("Upgrade all outdated"),
             )
             .clicked()
@@ -793,7 +912,8 @@ impl UnifiedApp {
                                     self.pending_operation.is_none()
                                         && self.pending_ports.is_none()
                                         && self.pending_port_batch.is_none()
-                                        && self.pending_port_selfupdate.is_none(),
+                                        && self.pending_port_selfupdate.is_none()
+                                        && self.pending_port_source_apply.is_none(),
                                     egui::Button::new("Upgrade"),
                                 )
                                 .clicked()
@@ -806,7 +926,8 @@ impl UnifiedApp {
                                 self.pending_operation.is_none()
                                     && self.pending_ports.is_none()
                                     && self.pending_port_batch.is_none()
-                                    && self.pending_port_selfupdate.is_none(),
+                                    && self.pending_port_selfupdate.is_none()
+                                    && self.pending_port_source_apply.is_none(),
                                 egui::Button::new("Uninstall"),
                             )
                             .clicked()
@@ -864,7 +985,8 @@ impl UnifiedApp {
                             self.pending_operation.is_none()
                                 && self.pending_ports.is_none()
                                 && self.pending_port_batch.is_none()
-                                && self.pending_port_selfupdate.is_none(),
+                                && self.pending_port_selfupdate.is_none()
+                                && self.pending_port_source_apply.is_none(),
                             egui::Button::new("Install"),
                         )
                         .clicked()
@@ -878,6 +1000,38 @@ impl UnifiedApp {
         });
         if let Some(operation) = requested_operation {
             self.confirm_operation = Some(operation);
+        }
+    }
+
+    pub(super) fn show_port_source_confirmation(&mut self, context: &egui::Context) {
+        if !self.confirm_port_source_apply {
+            return;
+        }
+        let Some(preview) = self.port_source_preview.clone() else {
+            self.confirm_port_source_apply = false;
+            return;
+        };
+        let mut open = true;
+        egui::Window::new("Confirm MacPorts source change")
+            .collapsible(false).resizable(false).open(&mut open)
+            .show(context, |ui| {
+                ui.label(format!("Change default source from {} to {}?", preview.previous, preview.proposed));
+                ui.label("The current configuration will be backed up. macOS will request administrator authorization, then MacPorts will sync its ports tree from the new source.");
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() { self.confirm_port_source_apply = false; }
+                    if ui.add_enabled(
+                        self.pending_port_source.is_none() && self.pending_port_source_apply.is_none()
+                            && self.pending_ports.is_none() && self.pending_operation.is_none()
+                            && self.pending_port_batch.is_none() && self.pending_port_selfupdate.is_none(),
+                        egui::Button::new("Apply and sync source"),
+                    ).clicked() {
+                        self.apply_port_source();
+                        self.confirm_port_source_apply = false;
+                    }
+                });
+            });
+        if !open {
+            self.confirm_port_source_apply = false;
         }
     }
 
@@ -895,7 +1049,8 @@ impl UnifiedApp {
                     if ui.button("Cancel").clicked() { self.confirm_port_selfupdate = false; }
                     if ui.add_enabled(
                         self.pending_ports.is_none() && self.pending_operation.is_none()
-                            && self.pending_port_batch.is_none() && self.pending_port_selfupdate.is_none(),
+                            && self.pending_port_batch.is_none() && self.pending_port_selfupdate.is_none()
+                            && self.pending_port_source_apply.is_none(),
                         egui::Button::new("Self-update MacPorts"),
                     ).clicked() {
                         self.start_port_selfupdate();
@@ -924,7 +1079,7 @@ impl UnifiedApp {
                 ui.horizontal(|ui| {
                     if ui.button("Cancel").clicked() { self.confirm_port_batch = None; }
                     if ui.add_enabled(
-                        self.pending_ports.is_none() && self.pending_operation.is_none() && self.pending_port_batch.is_none() && self.pending_port_selfupdate.is_none(),
+                        self.pending_ports.is_none() && self.pending_operation.is_none() && self.pending_port_batch.is_none() && self.pending_port_selfupdate.is_none() && self.pending_port_source_apply.is_none(),
                         egui::Button::new("Upgrade outdated ports"),
                     ).clicked() {
                         self.start_port_batch(plan.clone());
@@ -965,7 +1120,8 @@ impl UnifiedApp {
                             self.pending_operation.is_none()
                                 && self.pending_ports.is_none()
                                 && self.pending_port_batch.is_none()
-                                && self.pending_port_selfupdate.is_none(),
+                                && self.pending_port_selfupdate.is_none()
+                                && self.pending_port_source_apply.is_none(),
                             egui::Button::new(format!("{} port", operation.action.label())),
                         )
                         .clicked()
