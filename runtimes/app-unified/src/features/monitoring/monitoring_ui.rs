@@ -8,13 +8,28 @@ impl UnifiedApp {
         if !self.monitor_loaded {
             self.refresh_monitoring();
         }
-        if ui
-            .add_enabled(
-                self.pending_monitoring.is_none(),
-                egui::Button::new("Refresh snapshot"),
-            )
-            .clicked()
-        {
+        if self.monitor_auto_refresh {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs(1));
+            if self.pending_monitoring.is_none()
+                && self
+                    .monitor_last_refresh
+                    .is_some_and(|last| last.elapsed() >= std::time::Duration::from_secs(5))
+            {
+                self.refresh_monitoring();
+            }
+        }
+        let mut manual_refresh = false;
+        ui.horizontal(|ui| {
+            manual_refresh = ui
+                .add_enabled(
+                    self.pending_monitoring.is_none(),
+                    egui::Button::new("Refresh snapshot"),
+                )
+                .clicked();
+            ui.checkbox(&mut self.monitor_auto_refresh, "Refresh every 5 seconds");
+        });
+        if manual_refresh {
             self.refresh_monitoring();
         }
         if self.pending_monitoring.is_some() {

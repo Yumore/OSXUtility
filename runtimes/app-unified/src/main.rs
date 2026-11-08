@@ -120,6 +120,8 @@ struct UnifiedApp {
     monitor_snapshot: Option<monitoring::Snapshot>,
     monitor_error: Option<String>,
     monitor_loaded: bool,
+    monitor_auto_refresh: bool,
+    monitor_last_refresh: Option<std::time::Instant>,
     pending_monitoring: Option<Receiver<Result<monitoring::Snapshot, String>>>,
     scan_report: Option<security::ScanReport>,
     scan_error: Option<String>,
@@ -207,6 +209,8 @@ impl UnifiedApp {
             monitor_snapshot: None,
             monitor_error: None,
             monitor_loaded: false,
+            monitor_auto_refresh: true,
+            monitor_last_refresh: None,
             pending_monitoring: None,
             scan_report: None,
             scan_error: None,
@@ -269,6 +273,7 @@ impl UnifiedApp {
         }
         self.monitor_loaded = true;
         self.monitor_error = None;
+        self.monitor_last_refresh = Some(std::time::Instant::now());
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = sender.send(monitoring::sample());

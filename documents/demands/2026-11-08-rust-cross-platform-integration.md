@@ -40,7 +40,7 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 | 截图 | 未接入 | 捕获、编辑、OCR、置顶及平台权限 |
 | Hosts | macOS/Linux 下载验证、冲突预览、备份、授权写入与 DNS 刷新；Windows 复用现有 provider | 三平台写入和 DNS 实际运行验收 |
 | 下载 | 未接入 | aria2 会话、任务、RPC、恢复与通知 |
-| 监控 | 跨平台 CPU、内存、磁盘、网络接口累计收发量和前 30 个高 CPU 进程按需快照 | 周期采样、网络速率、进程操作、菜单栏代理和历史 |
+| 监控 | 跨平台 CPU、内存、磁盘、网络接口累计收发量和前 30 个高 CPU 进程快照；监控页每 5 秒自动刷新，可关闭 | 网络速率、进程操作、菜单栏代理和历史 |
 | 自动化与启动项 | 未接入 | 规则、调度、执行记录及各平台启动项适配 |
 | 系统集成 | 未接入统一入口 | Finder 扩展、菜单栏代理、通知、权限与系统事件处理 |
 | Android 与 Windows 专项 | 保留在原 Rust crate，未进入统一 UI | 共同导航、能力契约、目标平台适配与验收 |
@@ -75,6 +75,8 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 
 2026-11-08 ClamAV 官方签名更新迁移：统一安全页检测 `freshclam`，在后台通过临时配置和 `--datadir` 将官方库写入用户目录；任务限制为十分钟，分别截断标准输出与错误输出到 2 MiB，结束后确认 `.cvd` 或 `.cld` 存在，并清理临时配置。更新时禁用扫描，扫描时禁用更新。macOS 用户目录继续使用 `~/Library/ClamAV`，Linux 与 Windows 使用各自用户数据目录。模拟 FreshClam 集成测试通过，Rust 窗口显示更新按钮；真实下载、三平台运行与签名有效性验证尚未完成。
 
-2026-11-08 系统监控快照迁移：新增 Rust Monitoring 页，在后台以 `sysinfo 0.40.1` 读取 CPU、内存、磁盘、网络接口累计收发量和进程，CPU 等待最小采样间隔后再次刷新；只读显示前 30 个高 CPU 进程和手动刷新。上游仓库为 https://github.com/GuillaumeGomez/sysinfo，MIT 许可证已归档到 `LICENSES/third-party/sysinfo-MIT.txt`，未修改上游源码。`cargo check --locked -p app-unified -j 6`、15 个单元测试及 `cargo build --locked -p app-unified -j 6` 通过；本机 macOS Rust 窗口实际显示 CPU、内存和进程快照。磁盘和网络改动已通过测试和构建，但界面检查时本机锁屏，尚未实测相应卡片；Windows/Linux 构建与运行、周期采样及菜单栏代理尚未验证或迁移。
+2026-11-08 系统监控快照迁移：新增 Rust Monitoring 页，在后台以 `sysinfo 0.40.1` 读取 CPU、内存、磁盘、网络接口累计收发量和进程，CPU 等待最小采样间隔后再次刷新；只读显示前 30 个高 CPU 进程和手动刷新。上游仓库为 https://github.com/GuillaumeGomez/sysinfo，MIT 许可证已归档到 `LICENSES/third-party/sysinfo-MIT.txt`，未修改上游源码。`cargo check --locked -p app-unified -j 6`、15 个单元测试及 `cargo build --locked -p app-unified -j 6` 通过；本机 macOS Rust 窗口实际显示 CPU、内存和进程快照。磁盘和网络改动已通过测试和构建，但界面检查时本机锁屏，尚未实测相应卡片；Windows/Linux 构建与运行未验证，菜单栏代理尚未迁移。
 
 2026-11-08 Homebrew 目录与操作补充：统一包管理页增加 Formula/Cask 名称搜索，搜索结果可确认单项安装，已安装项可确认单项升级或卸载；后台执行完成后刷新清单。查询与包名限制为名称字符，命令参数独立传入，不拼接 shell。命令语义依据 [Homebrew 官方手册](https://docs.brew.sh/Manpage) 的 search、install、upgrade、uninstall 章节。本机未安装 Homebrew，只有模拟命令测试和 macOS Rust 构建；真实目录查询、安装/升级及窗口操作尚未验收。
+
+2026-11-08 监控自动刷新补充：监控页默认在可见时每 5 秒启动一次后台快照，可在页内关闭；手动刷新仍可用，刷新任务未结束前不重复启动。页面仅在可见时安排下一次重绘。该改动已通过 Rust 测试和 macOS 构建，锁屏导致自动刷新界面行为尚未实测。
