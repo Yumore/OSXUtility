@@ -1,3 +1,4 @@
+use crate::app_store::{MasAction, MasOperation};
 use crate::{
     homebrew, loading, macports, material_card, platform, PackageSource, PackageTab, UnifiedApp,
 };
@@ -43,6 +44,22 @@ impl UnifiedApp {
     }
 
     fn show_app_store(&mut self, ui: &mut egui::Ui) {
+        if let Some(operation) = &self.running_mas_operation {
+            loading(
+                ui,
+                &format!("{} {}…", operation.action.label(), operation.name),
+            );
+        }
+        if let Some(result) = &self.mas_notice {
+            match result {
+                Ok(message) => {
+                    ui.colored_label(app_material::success(), message);
+                }
+                Err(message) => {
+                    ui.colored_label(app_material::error(), message);
+                }
+            }
+        }
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.app_store_tab, PackageTab::Installed, "Installed");
             ui.selectable_value(
@@ -117,7 +134,10 @@ impl UnifiedApp {
         ui.horizontal(|ui| {
             ui.heading("Installed App Store apps");
             if ui
-                .add_enabled(self.pending_mas.is_none(), egui::Button::new("Refresh"))
+                .add_enabled(
+                    self.pending_mas.is_none() && self.pending_mas_operation.is_none(),
+                    egui::Button::new("Refresh"),
+                )
                 .clicked()
             {
                 self.refresh_mas();
@@ -125,6 +145,10 @@ impl UnifiedApp {
         });
         if let Some(error) = &self.mas_error {
             ui.colored_label(app_material::error(), error);
+        }
+        if self.pending_mas_operation.is_some() {
+            loading(ui, "Changing App Store installation...");
+            return;
         }
         if self.pending_mas.is_some() {
             loading(ui, "Loading installed App Store apps...");
@@ -142,6 +166,7 @@ impl UnifiedApp {
             inventory.apps.iter().filter(|app| app.outdated).count()
         ));
         ui.add_space(8.0);
+        let mut requested_operation = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
             for app in &inventory.apps {
                 material_card(ui, self.theme, |ui| {
@@ -150,10 +175,68 @@ impl UnifiedApp {
                     if app.outdated {
                         ui.colored_label(app_material::warning(), "Update available");
                     }
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(
+                                app.outdated
+                                    && inventory.update_error.is_none()
+                                    && self.pending_mas.is_none()
+                                    && self.pending_mas_operation.is_none(),
+                                egui::Button::new("Update"),
+                            )
+                            .clicked()
+                        {
+                            requested_operation =
+                                MasOperation::new(app.id, &app.name, MasAction::Update).ok();
+                        }
+                        if ui
+                            .add_enabled(
+                                self.pending_mas.is_none() && self.pending_mas_operation.is_none(),
+                                egui::Button::new("Uninstall"),
+                            )
+                            .clicked()
+                        {
+                            requested_operation =
+                                MasOperation::new(app.id, &app.name, MasAction::Uninstall).ok();
+                        }
+                    });
                 });
                 ui.add_space(8.0);
             }
         });
+        if let Some(operation) = requested_operation {
+            self.confirm_mas_operation = Some(operation);
+        }
+    }
+
+    pub(super) fn show_mas_confirmation(&mut self, context: &egui::Context) {
+        let Some(operation) = self.confirm_mas_operation.clone() else {
+            return;
+        };
+        let mut open = true;
+        egui::Window::new("Confirm App Store operation")
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut open)
+            .show(context, |ui| {
+                ui.label(format!("{} {} (App Store ID {})?", operation.action.label(), operation.name, operation.id));
+                ui.label("macOS will request administrator authorization. The App Store account may require additional authentication.");
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() {
+                        self.confirm_mas_operation = None;
+                    }
+                    if ui.add_enabled(
+                        self.pending_mas.is_none() && self.pending_mas_operation.is_none(),
+                        egui::Button::new(format!("{} app", operation.action.label())),
+                    ).clicked() {
+                        self.start_mas_operation(operation.clone());
+                        self.confirm_mas_operation = None;
+                    }
+                });
+            });
+        if !open {
+            self.confirm_mas_operation = None;
+        }
     }
 
     fn show_linux_packages(&mut self, ui: &mut egui::Ui) {

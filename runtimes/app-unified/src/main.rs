@@ -94,6 +94,10 @@ struct UnifiedApp {
     mas_loaded: bool,
     mas_error: Option<String>,
     pending_mas: Option<Receiver<Result<app_store::StoreInventory, String>>>,
+    confirm_mas_operation: Option<app_store::MasOperation>,
+    running_mas_operation: Option<app_store::MasOperation>,
+    pending_mas_operation: Option<Receiver<Result<String, String>>>,
+    mas_notice: Option<Result<String, String>>,
     app_store_results: Vec<app_store::StoreResult>,
     app_store_error: Option<String>,
     app_store_searched: bool,
@@ -241,6 +245,10 @@ impl UnifiedApp {
             mas_loaded: false,
             mas_error: None,
             pending_mas: None,
+            confirm_mas_operation: None,
+            running_mas_operation: None,
+            pending_mas_operation: None,
+            mas_notice: None,
             app_store_results: Vec::new(),
             app_store_error: None,
             app_store_searched: false,
@@ -644,7 +652,7 @@ impl UnifiedApp {
     }
 
     fn refresh_mas(&mut self) {
-        if self.pending_mas.is_some() {
+        if self.pending_mas.is_some() || self.pending_mas_operation.is_some() {
             return;
         }
         self.mas_loaded = true;
@@ -655,6 +663,20 @@ impl UnifiedApp {
             let _ = sender.send(app_store::scan_installed());
         });
         self.pending_mas = Some(receiver);
+    }
+
+    fn start_mas_operation(&mut self, operation: app_store::MasOperation) {
+        if self.pending_mas.is_some() || self.pending_mas_operation.is_some() {
+            return;
+        }
+        let task = operation.clone();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(app_store::perform(&task));
+        });
+        self.running_mas_operation = Some(operation);
+        self.pending_mas_operation = Some(receiver);
+        self.mas_notice = None;
     }
 
     fn search_app_store(&mut self) {
@@ -1249,6 +1271,27 @@ impl UnifiedApp {
                 }
             }
         }
+        if let Some(receiver) = &self.pending_mas_operation {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    self.mas_notice = Some(result);
+                    self.pending_mas_operation = None;
+                    self.running_mas_operation = None;
+                    self.refresh_mas();
+                    self.refresh_applications();
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.mas_notice =
+                        Some(Err("App Store operation stopped unexpectedly.".to_owned()));
+                    self.pending_mas_operation = None;
+                    self.running_mas_operation = None;
+                    self.refresh_mas();
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
         if let Some(receiver) = &self.pending_mas {
             match receiver.try_recv() {
                 Ok(Ok(inventory)) => {
@@ -1664,6 +1707,7 @@ impl eframe::App for UnifiedApp {
                 Page::Archives => self.show_archives(ui),
             });
         self.show_port_confirmation(context);
+        self.show_mas_confirmation(context);
         self.show_port_install_queue_confirmation(context);
         self.show_port_batch_confirmation(context);
         self.show_port_selfupdate_confirmation(context);

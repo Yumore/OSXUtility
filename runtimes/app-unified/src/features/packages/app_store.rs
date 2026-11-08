@@ -26,6 +26,114 @@ pub struct StoreInventory {
     pub update_error: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MasAction {
+    Update,
+    Uninstall,
+}
+
+impl MasAction {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Update => "Update",
+            Self::Uninstall => "Uninstall",
+        }
+    }
+
+    fn argument(self) -> &'static str {
+        match self {
+            Self::Update => "update",
+            Self::Uninstall => "uninstall",
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct MasOperation {
+    pub id: u64,
+    pub name: String,
+    pub action: MasAction,
+}
+
+impl MasOperation {
+    pub fn new(id: u64, name: &str, action: MasAction) -> Result<Self, String> {
+        if id == 0 || name.is_empty() || name.len() > 256 || name.chars().any(char::is_control) {
+            return Err("Invalid App Store operation target.".to_owned());
+        }
+        Ok(Self {
+            id,
+            name: name.to_owned(),
+            action,
+        })
+    }
+}
+
+pub fn perform(operation: &MasOperation) -> Result<String, String> {
+    let operation = MasOperation::new(operation.id, &operation.name, operation.action)?;
+    let inventory = scan_installed()?;
+    let app = inventory
+        .apps
+        .iter()
+        .find(|app| app.id == operation.id)
+        .ok_or_else(|| "App Store app is no longer installed; refresh the list.".to_owned())?;
+    if operation.action == MasAction::Update {
+        if let Some(error) = inventory.update_error {
+            return Err(format!("Could not verify available update: {error}"));
+        }
+        if !app.outdated {
+            return Err(
+                "App Store app is no longer marked for update; refresh the list.".to_owned(),
+            );
+        }
+    }
+    let mas = platform::mas_executable()
+        .ok_or_else(|| "mas is unavailable on this system.".to_owned())?;
+    #[cfg(target_os = "macos")]
+    {
+        use crate::macports::applescript_escape;
+        let command = privileged_mas_command(&mas, &operation);
+        let script = format!(
+            "do shell script \"{}\" with administrator privileges",
+            applescript_escape(&command)
+        );
+        let output = Command::new("/usr/bin/osascript")
+            .args(["-e", &script])
+            .output()
+            .map_err(|error| format!("Could not request administrator access: {error}"))?;
+        if output.status.success() {
+            Ok(format!(
+                "{} {} (App Store ID {}) completed.",
+                operation.action.label(),
+                operation.name,
+                operation.id
+            ))
+        } else {
+            Err(format!(
+                "{} {} failed: {}",
+                operation.action.label(),
+                operation.name,
+                String::from_utf8_lossy(&output.stderr).trim()
+            ))
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = mas;
+        Err("App Store operations require macOS.".to_owned())
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn privileged_mas_command(executable: &Path, operation: &MasOperation) -> String {
+    use crate::macports::shell_quote;
+    format!(
+        "{} {} {} > /dev/null",
+        shell_quote(&executable.to_string_lossy()),
+        operation.action.argument(),
+        operation.id
+    )
+}
+
 pub fn scan_installed() -> Result<StoreInventory, String> {
     let mas = platform::mas_executable()
         .ok_or_else(|| "mas is unavailable. Install it with MacPorts or Homebrew to read App Store installations.".to_owned())?;
@@ -280,5 +388,16 @@ mod tests {
         assert_eq!(apps[0].id, 497799835);
         assert_eq!(apps[0].name, "Xcode");
         assert_eq!(apps[1].version, "14.2");
+    }
+
+    #[test]
+    fn mas_operation_command_uses_numeric_id_only() {
+        let operation = MasOperation::new(497799835, "Xcode", MasAction::Update).unwrap();
+        assert_eq!(
+            privileged_mas_command(Path::new("/opt/local/bin/mas"), &operation),
+            "'/opt/local/bin/mas' update 497799835 > /dev/null"
+        );
+        assert!(MasOperation::new(0, "Xcode", MasAction::Uninstall).is_err());
+        assert!(MasOperation::new(1, "Xcode\n", MasAction::Uninstall).is_err());
     }
 }

@@ -33,7 +33,7 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 
 | 功能 | Rust 统一入口现状 | 仍需迁移 |
 | --- | --- | --- |
-| 应用与包管理 | 跨平台已安装应用列表；macOS MacPorts 已安装端口、更新列表、名称搜索、单项安装/卸载/升级、搜索结果安装队列、卸载后缓存清理、过期端口全量升级、自更新及默认源管理；Homebrew Formula/Cask 清单、过期清单、名称搜索、单项操作、过期包批量升级和确认后的元数据更新；App Store 公开目录搜索及 `mas` 已安装/更新只读清单；Linux dpkg/RPM/Pacman 已安装包只读清单；Windows WinGet 更新扫描和确认后的单项更新 | Homebrew 附属模式、App Store 安装/更新/卸载操作、历史与恢复；Windows/Linux 其余包管理操作 |
+| 应用与包管理 | 跨平台已安装应用列表；macOS MacPorts 已安装端口、更新列表、名称搜索、单项安装/卸载/升级、搜索结果安装队列、卸载后缓存清理、过期端口全量升级、自更新及默认源管理；Homebrew Formula/Cask 清单、过期清单、名称搜索、单项操作、过期包批量升级和确认后的元数据更新；App Store 公开目录搜索、`mas` 已安装/更新清单及单项更新/卸载；Linux dpkg/RPM/Pacman 已安装包只读清单；Windows WinGet 更新扫描和确认后的单项更新 | Homebrew 附属模式、App Store 安装、历史与恢复；Windows/Linux 其余包管理操作 |
 | 安全 | 跨平台 ClamAV 文件/目录扫描、摘要及命中项；macOS 复用现有签名库；FreshClam 官方签名更新入口；Windows Defender 状态只读卡片 | 社区签名、隔离、计划扫描、BeagleX 及 Windows 安全操作整合 |
 | 清理 | 跨平台指定目录大文件、重复文件和空目录只读扫描，后台加载、大小阈值与结果上限 | OSXClear、残留、缓存、移入废纸篓与各平台规则 |
 | 压缩 | ZIP/JAR/TAR/TAR.GZ/TGZ 内容预览与安全解压，新目录输出；文件或目录 ZIP/TAR.GZ 压缩 | 其他格式、进度、取消和默认处理程序 |
@@ -114,3 +114,5 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 2026-11-08 App Store 公开目录搜索补充：统一包管理页新增 macOS App Store 搜索标签，复用原 Swift 入口的 `https://itunes.apple.com/search`、`entity=macSoftware`、`media=software` 和美国区目录参数，在后台通过 HTTPS 请求最多 40 条结果，解析应用 ID、名称、版本及开发者。查询限制 1–100 字符，网络请求限制连接与总时间、响应大小和重定向协议。依据 [Apple iTunes Search API 文档](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/)；本机只读请求返回结果，25 个 Rust 测试与 macOS 构建通过。此批仅迁移只读搜索，未验证窗口操作。
 
 2026-11-08 App Store 已安装清单补充：统一包管理页可在安装了 `mas` 的 macOS 系统上后台运行 `mas list` 和 `mas outdated`，按应用 ID 关联并展示已安装版本与可更新标记；更新查询失败时仍显示已安装清单与独立错误。`mas` 的运行时检测覆盖 Homebrew、MacPorts 与 PATH 位置，读取输出限制为 4 MB，单条命令最多等待 60 秒。命令行为依据 [mas 官方说明](https://github.com/mas-cli/mas/blob/main/README.md)。本机未安装 `mas`，因此仅能以解析测试和 macOS 编译验证，真实清单及窗口操作尚未验收。
+
+2026-11-08 App Store 单项操作补充：已安装清单中的更新和卸载按钮会显示应用名称及数字 ID 的确认窗口。后台执行前重新读取 `mas` 清单并复核 ID 存在；更新还要求该应用仍标记为待更新。macOS 管理员授权只接收已校验的数字 ID，操作完成后刷新 App Store 清单与应用列表。依据 [mas 官方命令说明](https://github.com/mas-cli/mas/blob/main/README.md) 的 `update`、`uninstall` 和 root 权限要求；本机未安装 `mas`，27 个 Rust 测试和 macOS 构建通过，尚未实际更新、卸载或验证授权窗口。
