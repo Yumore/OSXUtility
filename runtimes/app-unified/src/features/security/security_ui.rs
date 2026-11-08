@@ -635,6 +635,7 @@ impl UnifiedApp {
             if ui
                 .add_enabled(
                     platform::freshclam_executable().is_some()
+                        && !self.windows_software_operations_busy()
                         && self.pending_malware_marker_scan.is_none()
                         && self.pending_process_visibility_scan.is_none()
                         && self.pending_network_process_scan.is_none()
@@ -747,6 +748,7 @@ impl UnifiedApp {
             .add_enabled(
                 platform::clamav_executable().is_some()
                     && platform::curl_executable().is_some()
+                    && !self.windows_software_operations_busy()
                     && self.pending_malware_marker_scan.is_none()
                     && self.pending_process_visibility_scan.is_none()
                     && self.pending_network_process_scan.is_none()
@@ -798,6 +800,7 @@ impl UnifiedApp {
                     .hint_text("Absolute file or directory path"),
             );
             let ready = self.pending_security_scan.is_none()
+                && !self.windows_software_operations_busy()
                 && self.pending_malware_marker_scan.is_none()
                 && self.pending_process_visibility_scan.is_none()
                 && self.pending_network_process_scan.is_none()
@@ -979,6 +982,7 @@ impl UnifiedApp {
                     confirm = ui
                         .add_enabled(
                             self.pending_quarantine.is_none()
+                                && !self.windows_software_operations_busy()
                                 && self.pending_malware_marker_scan.is_none()
                                 && self.pending_process_visibility_scan.is_none()
                                 && self.pending_network_process_scan.is_none()

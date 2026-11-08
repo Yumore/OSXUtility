@@ -28,6 +28,9 @@ mod definition_update_ui;
 mod downloads;
 #[path = "features/downloads/downloads_ui.rs"]
 mod downloads_ui;
+#[cfg(windows)]
+#[path = "features/applications/windows_uninstaller.rs"]
+mod windows_uninstaller;
 #[rustfmt::skip]
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "../../app-ui/src/features/shared/engine_preferences.rs"]
@@ -129,6 +132,8 @@ enum Page {
     Archives,
     Downloads,
     Screenshots,
+    #[cfg(windows)]
+    WindowsUninstaller,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -246,6 +251,8 @@ struct UnifiedApp {
     running_windows_update: Option<app_core::kudu_software_updater::SoftwareUpdateRequestItem>,
     pending_windows_update: Option<Receiver<Result<String, String>>>,
     windows_update_notice: Option<Result<String, String>>,
+    #[cfg(windows)]
+    windows_uninstaller_panel: windows_uninstaller::KuduUninstallerPanel,
     scan_path: String,
     cleanup_path: String,
     cleanup_tab: cleanup_ui::CleanupTab,
@@ -448,10 +455,25 @@ struct UnifiedApp {
 }
 
 impl UnifiedApp {
+    pub(crate) fn windows_uninstaller_operations_busy(&self) -> bool {
+        #[cfg(windows)]
+        {
+            self.windows_uninstaller_panel.is_busy()
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
+    }
+
     pub(crate) fn windows_package_operations_busy(&self) -> bool {
         self.pending_windows_updates.is_some()
             || self.pending_windows_update.is_some()
             || self.running_windows_update.is_some()
+    }
+
+    pub(crate) fn windows_software_operations_busy(&self) -> bool {
+        self.windows_package_operations_busy() || self.windows_uninstaller_operations_busy()
     }
 
     fn new(context: &egui::Context) -> Self {
@@ -561,6 +583,8 @@ impl UnifiedApp {
             running_windows_update: None,
             pending_windows_update: None,
             windows_update_notice: None,
+            #[cfg(windows)]
+            windows_uninstaller_panel: windows_uninstaller::KuduUninstallerPanel::default(),
             scan_path: String::new(),
             cleanup_path: cleanup::default_scan_path(),
             cleanup_tab: cleanup_ui::CleanupTab::LargeFiles,
@@ -879,7 +903,8 @@ impl UnifiedApp {
     }
 
     fn start_signature_update(&mut self) {
-        if self.defender_operations.is_running()
+        if self.windows_software_operations_busy()
+            || self.defender_operations.is_running()
             || self.yara_operations.is_running()
             || self.definition_update_operations.is_running()
             || self.combined_scan_operations.is_running()
@@ -910,7 +935,8 @@ impl UnifiedApp {
     }
 
     fn start_security_scan(&mut self, target: String, scheduled: bool) -> bool {
-        if self.defender_operations.is_running()
+        if self.windows_software_operations_busy()
+            || self.defender_operations.is_running()
             || self.yara_operations.is_running()
             || self.definition_update_operations.is_running()
             || self.pending_security_scan.is_some()
@@ -1141,6 +1167,9 @@ impl UnifiedApp {
     }
 
     fn maybe_start_scheduled_security_scan(&mut self) {
+        if self.security_operation_running() {
+            return;
+        }
         let now = memory_automation::now_millis();
         let Some(interval) = self.automation.security_scan_schedule.interval_millis() else {
             return;
@@ -1163,6 +1192,9 @@ impl UnifiedApp {
         if !cfg!(target_os = "macos") {
             return;
         }
+        if self.security_operation_running() {
+            return;
+        }
         let now = memory_automation::now_millis();
         let Some(interval) = self.automation.beaglex_scan_schedule.interval_millis() else {
             return;
@@ -1177,7 +1209,8 @@ impl UnifiedApp {
     }
 
     fn start_community_signature_update(&mut self) {
-        if self.defender_operations.is_running()
+        if self.windows_software_operations_busy()
+            || self.defender_operations.is_running()
             || self.yara_operations.is_running()
             || self.definition_update_operations.is_running()
             || self.pending_signature_update.is_some()
@@ -1235,6 +1268,7 @@ impl UnifiedApp {
             || self.pending_community_signature_update.is_some()
             || self.pending_quarantine.is_some()
             || self.confirm_quarantine.is_some()
+            || self.windows_software_operations_busy()
     }
 
     fn start_duplicate_scan(&mut self) {
@@ -1428,10 +1462,7 @@ impl UnifiedApp {
     }
 
     fn refresh_windows_updates(&mut self) {
-        if self.pending_windows_updates.is_some()
-            || self.pending_windows_update.is_some()
-            || self.engine_settings_operations.is_busy()
-        {
+        if self.security_operation_running() {
             return;
         }
         self.windows_updates_loaded = true;
@@ -1448,10 +1479,7 @@ impl UnifiedApp {
         &mut self,
         item: app_core::kudu_software_updater::SoftwareUpdateRequestItem,
     ) {
-        if self.pending_windows_updates.is_some()
-            || self.pending_windows_update.is_some()
-            || self.engine_settings_operations.is_busy()
-        {
+        if self.security_operation_running() {
             return;
         }
         if !self.windows_updates.as_ref().is_some_and(|report| {
@@ -3258,6 +3286,15 @@ impl eframe::App for UnifiedApp {
         }
         context.request_repaint_after(std::time::Duration::from_millis(500));
         self.poll_tasks(context);
+        #[cfg(windows)]
+        {
+            self.windows_uninstaller_panel.poll();
+            if let Some((action, target, detail)) =
+                self.windows_uninstaller_panel.take_completion_history()
+            {
+                self.record_automation_action(&action, &target, &detail);
+            }
+        }
         self.maybe_start_scheduled_security_scan();
         self.maybe_start_scheduled_beaglex_scan();
         let colors = palette(self.theme);
@@ -3325,6 +3362,18 @@ impl eframe::App for UnifiedApp {
                         "Applications",
                         colors.primary,
                     );
+                    #[cfg(windows)]
+                    if navigation_item(
+                        ui,
+                        &mut self.page,
+                        Page::WindowsUninstaller,
+                        "Software uninstaller",
+                        colors.primary,
+                    ) {
+                        let external_busy = self.security_operation_running();
+                        self.windows_uninstaller_panel
+                            .refresh_on_entry(external_busy);
+                    }
                     navigation_item(
                         ui,
                         &mut self.page,
@@ -3404,6 +3453,8 @@ impl eframe::App for UnifiedApp {
                 Page::Archives => self.show_archives(ui),
                 Page::Downloads => self.show_downloads(ui),
                 Page::Screenshots => self.show_screenshots(ui),
+                #[cfg(windows)]
+                Page::WindowsUninstaller => self.show_windows_uninstaller_page(ui),
             });
         self.show_port_confirmation(context);
         self.show_mas_confirmation(context);
@@ -3445,7 +3496,7 @@ fn navigation_item(
     page: Page,
     label: &str,
     primary: Color32,
-) {
+) -> bool {
     let active = *selected == page;
     let text = if active {
         RichText::new(label).strong().color(primary)
@@ -3459,8 +3510,11 @@ fn navigation_item(
         )
         .clicked()
     {
+        let changed = *selected != page;
         *selected = page;
+        return changed;
     }
+    false
 }
 
 fn material_card(ui: &mut egui::Ui, mode: ThemeMode, content: impl FnOnce(&mut egui::Ui)) {

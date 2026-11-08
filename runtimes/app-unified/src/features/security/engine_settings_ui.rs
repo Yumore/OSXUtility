@@ -149,8 +149,9 @@ impl Operations {
 }
 
 pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
-    let package_operations_busy = app.windows_package_operations_busy();
-    let can_edit = !app.security_operation_running() && !package_operations_busy;
+    let windows_software_operation_busy =
+        app.windows_package_operations_busy() || app.windows_uninstaller_operations_busy();
+    let can_edit = !app.security_operation_running() && !windows_software_operation_busy;
     let operations = &mut app.engine_settings_operations;
     ui.heading("Windows engine preferences");
     ui.label("Choose default Windows scan and package update engines. Automatic mode selects all available engines; the combined scan page starts with the saved scan preference, which you can adjust for each run.");
@@ -225,14 +226,14 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
                 )
                 .clicked()
             {
-                operations.refresh_readiness(package_operations_busy);
+                operations.refresh_readiness(windows_software_operation_busy);
             }
             if operations.pending_readiness.is_some() {
                 ui.spinner();
             }
         });
-        if package_operations_busy {
-            ui.small("Windows package scan or update is running; engine settings are paused until it finishes.");
+        if windows_software_operation_busy {
+            ui.small("A Windows package or uninstall operation is running; engine settings are paused until it finishes.");
         }
         if let Some(error) = &operations.readiness_error {
             ui.colored_label(app_material::error(), error);

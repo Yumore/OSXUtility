@@ -520,13 +520,14 @@ impl UnifiedApp {
     }
 
     fn show_windows_packages(&mut self, ui: &mut egui::Ui) {
-        let engine_settings_busy = self.engine_settings_operations.is_busy();
+        let other_windows_operation_busy =
+            self.security_operation_running() && !self.windows_package_operations_busy();
         ui.heading("Windows package manager updates");
         ui.small("Scans the selected manager from Security engine preferences, or all managers in automatic mode. WinGet may accept its configured source agreements during the read-only scan.");
-        if engine_settings_busy {
+        if other_windows_operation_busy {
             loading(
                 ui,
-                "Waiting for Windows engine preferences or readiness check...",
+                "Waiting for a Windows software or security operation...",
             );
         }
         ui.horizontal(|ui| {
@@ -536,7 +537,7 @@ impl UnifiedApp {
             );
             if ui
                 .add_enabled(
-                    !engine_settings_busy
+                    !other_windows_operation_busy
                         && self.pending_windows_updates.is_none()
                         && self.pending_windows_update.is_none(),
                     egui::Button::new("Scan package managers"),
@@ -639,7 +640,7 @@ impl UnifiedApp {
                             .add_enabled(
                                 self.pending_windows_updates.is_none()
                                     && self.pending_windows_update.is_none()
-                                    && !engine_settings_busy
+                                    && !other_windows_operation_busy
                                     && supported_source,
                                 egui::Button::new("Update"),
                             )
@@ -682,7 +683,8 @@ impl UnifiedApp {
         if !self.confirm_windows_scan {
             return;
         }
-        let engine_settings_busy = self.engine_settings_operations.is_busy();
+        let other_windows_operation_busy =
+            self.security_operation_running() && !self.windows_package_operations_busy();
         let mut open = true;
         egui::Window::new("Confirm package manager scan")
             .collapsible(false)
@@ -698,7 +700,7 @@ impl UnifiedApp {
                         .add_enabled(
                             self.pending_windows_updates.is_none()
                                 && self.pending_windows_update.is_none()
-                                && !engine_settings_busy,
+                                && !other_windows_operation_busy,
                             egui::Button::new("Scan"),
                         )
                         .clicked()
@@ -717,7 +719,8 @@ impl UnifiedApp {
         let Some(item) = self.confirm_windows_update.clone() else {
             return;
         };
-        let engine_settings_busy = self.engine_settings_operations.is_busy();
+        let other_windows_operation_busy =
+            self.security_operation_running() && !self.windows_package_operations_busy();
         let mut open = true;
         egui::Window::new("Confirm package update")
             .collapsible(false)
@@ -734,7 +737,7 @@ impl UnifiedApp {
                         .add_enabled(
                             self.pending_windows_updates.is_none()
                                 && self.pending_windows_update.is_none()
-                                && !engine_settings_busy,
+                                && !other_windows_operation_busy,
                             egui::Button::new("Accept and update"),
                         )
                         .clicked()
