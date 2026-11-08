@@ -12,6 +12,8 @@ mod archives_ui;
 mod cleanup;
 #[path = "features/cleanup/cleanup_ui.rs"]
 mod cleanup_ui;
+#[path = "features/security/community_signatures.rs"]
+mod community_signatures;
 #[path = "features/security/defender.rs"]
 mod defender;
 #[path = "features/downloads/downloads.rs"]
@@ -333,6 +335,10 @@ struct UnifiedApp {
     signature_update: Option<signature_update::UpdateReport>,
     signature_update_error: Option<String>,
     pending_signature_update: Option<Receiver<Result<signature_update::UpdateReport, String>>>,
+    community_signature_update: Option<community_signatures::UpdateReport>,
+    community_signature_update_error: Option<String>,
+    pending_community_signature_update:
+        Option<Receiver<Result<community_signatures::UpdateReport, String>>>,
     hosts_preview: Option<HostsUpdatePreview>,
     pending_hosts_preview: Option<Receiver<Result<HostsUpdatePreview, String>>>,
     pending_hosts_apply: Option<Receiver<Result<String, String>>>,
@@ -594,6 +600,9 @@ impl UnifiedApp {
             signature_update: None,
             signature_update_error: None,
             pending_signature_update: None,
+            community_signature_update: None,
+            community_signature_update_error: None,
+            pending_community_signature_update: None,
             hosts_preview: None,
             pending_hosts_preview: None,
             pending_hosts_apply: None,
@@ -757,6 +766,7 @@ impl UnifiedApp {
             || self.pending_security_scan.is_some()
             || self.pending_quarantine.is_some()
             || self.confirm_quarantine.is_some()
+            || self.pending_community_signature_update.is_some()
         {
             return;
         }
@@ -767,6 +777,24 @@ impl UnifiedApp {
         self.signature_update = None;
         self.signature_update_error = None;
         self.pending_signature_update = Some(receiver);
+    }
+
+    fn start_community_signature_update(&mut self) {
+        if self.pending_signature_update.is_some()
+            || self.pending_security_scan.is_some()
+            || self.pending_quarantine.is_some()
+            || self.confirm_quarantine.is_some()
+            || self.pending_community_signature_update.is_some()
+        {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(community_signatures::update());
+        });
+        self.community_signature_update = None;
+        self.community_signature_update_error = None;
+        self.pending_community_signature_update = Some(receiver);
     }
 
     fn refresh_defender_status(&mut self) {
@@ -1474,6 +1502,45 @@ impl UnifiedApp {
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_community_signature_update {
+            match receiver.try_recv() {
+                Ok(Ok(report)) => {
+                    let detail = format!(
+                        "Validated {} TwinClams files ({} bytes).",
+                        report.files, report.total_bytes
+                    );
+                    self.record_automation_action(
+                        "Update Community Security Signatures",
+                        &report.database.display().to_string(),
+                        &detail,
+                    );
+                    self.community_signature_update = Some(report);
+                    self.pending_community_signature_update = None;
+                }
+                Ok(Err(error)) => {
+                    self.record_automation_action(
+                        "Update Community Security Signatures",
+                        "TwinClams",
+                        &error,
+                    );
+                    self.community_signature_update_error = Some(error);
+                    self.pending_community_signature_update = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    let error = "Community signature update stopped unexpectedly.".to_owned();
+                    self.record_automation_action(
+                        "Update Community Security Signatures",
+                        "TwinClams",
+                        &error,
+                    );
+                    self.community_signature_update_error = Some(error);
+                    self.pending_community_signature_update = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100));
                 }
             }
         }

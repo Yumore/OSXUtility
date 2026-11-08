@@ -26,7 +26,7 @@ OSXUtility modifications add an app-integration mode that skips Apple Events log
 
 ## TwinClams ClamAV community signatures
 
-OSXClam downloads the `twinclams.ldb`, `twinclams.hdb`, and `twinwave.ign2` signature files from [splunk/twinclams](https://github.com/splunk/twinclams) at runtime. Copyright © 2019 TwinWave Security. The repository is licensed under BSD 2-Clause; the full license text is in [LICENSES/TwinClams-BSD-2-Clause.txt](LICENSES/TwinClams-BSD-2-Clause.txt). The rules are stored per-user, validated by the installed ClamAV scanner before activation, and loaded alongside the official ClamAV database when scanning.
+OSXClam downloads the `twinclams.ldb`, `twinclams.hdb`, and `twinwave.ign2` signature files from the rolling `master` branch of [splunk/twinclams](https://github.com/splunk/twinclams) at runtime; no rule data is bundled in the application. Copyright © 2019 TwinWave Security. The repository is licensed under BSD 2-Clause; the full license text is in [LICENSES/TwinClams-BSD-2-Clause.txt](LICENSES/TwinClams-BSD-2-Clause.txt). The downloaded rules are stored per-user, validated by the installed ClamAV scanner before activation, and loaded alongside every detected official ClamAV database directory when scanning. The Rust migration does not modify upstream files.
 
 The ClamAV engine is detected as a separately installed MacPorts or Homebrew tool; OSXUtility does not bundle the scanner executable.
 

@@ -107,6 +107,10 @@ pub fn clamav_executable() -> Option<PathBuf> {
 }
 
 pub fn clamav_database_directory() -> Option<PathBuf> {
+    clamav_database_directories().into_iter().next()
+}
+
+pub fn clamav_database_directories() -> Vec<PathBuf> {
     let candidates = if cfg!(target_os = "macos") {
         let mut directories = Vec::new();
         if let Some(managed) = managed_clamav_database_directory() {
@@ -114,7 +118,11 @@ pub fn clamav_database_directory() -> Option<PathBuf> {
         }
         directories.extend([
             PathBuf::from("/opt/local/share/clamav"),
+            PathBuf::from("/opt/local/var/lib/clamav"),
+            PathBuf::from("/opt/homebrew/share/clamav"),
+            PathBuf::from("/opt/homebrew/var/lib/clamav"),
             PathBuf::from("/usr/local/share/clamav"),
+            PathBuf::from("/usr/local/var/lib/clamav"),
         ]);
         directories
     } else if cfg!(target_os = "linux") {
@@ -123,21 +131,45 @@ pub fn clamav_database_directory() -> Option<PathBuf> {
             .collect::<Vec<_>>();
         directories.push(PathBuf::from("/var/lib/clamav"));
         directories
+    } else if cfg!(windows) {
+        let mut directories = managed_clamav_database_directory()
+            .into_iter()
+            .collect::<Vec<_>>();
+        if let Some(program_data) = env::var_os("ProgramData") {
+            directories.push(PathBuf::from(program_data).join("ClamAV/database"));
+        }
+        if let Some(program_files) = env::var_os("ProgramFiles") {
+            directories.push(PathBuf::from(program_files).join("ClamAV/database"));
+        }
+        if let Some(program_files_x86) = env::var_os("ProgramFiles(x86)") {
+            directories.push(PathBuf::from(program_files_x86).join("ClamAV/database"));
+        }
+        directories
     } else {
         managed_clamav_database_directory().into_iter().collect()
     };
-    candidates.into_iter().find(|directory| {
-        directory.is_dir()
-            && std::fs::read_dir(directory).ok().is_some_and(|entries| {
+    let mut databases = Vec::new();
+    for directory in candidates {
+        let has_database = directory.is_dir()
+            && std::fs::read_dir(&directory).ok().is_some_and(|entries| {
                 entries.filter_map(Result::ok).any(|entry| {
                     entry
                         .path()
                         .extension()
                         .and_then(|value| value.to_str())
-                        .is_some_and(|extension| matches!(extension, "cvd" | "cld" | "hdb"))
+                        .is_some_and(|extension| {
+                            matches!(
+                                extension.to_ascii_lowercase().as_str(),
+                                "cvd" | "cld" | "hdb" | "ldb"
+                            )
+                        })
                 })
-            })
-    })
+            });
+        if has_database && !databases.contains(&directory) {
+            databases.push(directory);
+        }
+    }
+    databases
 }
 
 pub fn managed_clamav_database_directory() -> Option<PathBuf> {
@@ -203,7 +235,7 @@ pub fn winget_executable() -> Option<PathBuf> {
 
 pub fn curl_executable() -> Option<PathBuf> {
     if cfg!(windows) {
-        None
+        find_executable("curl.exe", &[r"C:\Windows\System32\curl.exe"])
     } else {
         find_executable(
             "curl",

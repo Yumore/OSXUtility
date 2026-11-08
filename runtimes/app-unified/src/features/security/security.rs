@@ -1,4 +1,4 @@
-use crate::platform;
+use crate::{community_signatures, platform};
 use app_core::clamav_scan::ClamAvScanSummary;
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
@@ -49,7 +49,7 @@ pub fn scan_target(path: &str) -> Result<ScanReport, String> {
         .arg("--infected")
         .arg("--follow-dir-symlinks=0")
         .arg("--follow-file-symlinks=0");
-    if let Some(database) = platform::clamav_database_directory() {
+    for database in scan_database_directories() {
         command.arg("--database").arg(database);
     }
     if target.is_dir() {
@@ -155,7 +155,7 @@ fn verify_detection(candidate: &QuarantineCandidate) -> Result<(), String> {
         .arg("--infected")
         .arg("--follow-dir-symlinks=0")
         .arg("--follow-file-symlinks=0");
-    if let Some(database) = platform::clamav_database_directory() {
+    for database in scan_database_directories() {
         command.arg("--database").arg(database);
     }
     let mut child = command
@@ -224,6 +224,16 @@ fn verify_detection(candidate: &QuarantineCandidate) -> Result<(), String> {
         return Err("ClamAV no longer reports this exact detection; it was not moved.".to_owned());
     }
     Ok(())
+}
+
+fn scan_database_directories() -> Vec<std::path::PathBuf> {
+    let mut databases = platform::clamav_database_directories();
+    if let Some(community) = community_signatures::active_database_directory() {
+        if !databases.contains(&community) {
+            databases.insert(0, community);
+        }
+    }
+    databases
 }
 
 fn capture_quarantine_candidates(

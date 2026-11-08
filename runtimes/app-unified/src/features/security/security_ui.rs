@@ -1,4 +1,4 @@
-use crate::{loading, material_card, platform, security, UnifiedApp};
+use crate::{community_signatures, loading, material_card, platform, security, UnifiedApp};
 use app_core::defender_status::DefenderStatus;
 use eframe::egui;
 use std::sync::mpsc;
@@ -15,6 +15,7 @@ impl UnifiedApp {
                 .add_enabled(
                     platform::freshclam_executable().is_some()
                         && self.pending_signature_update.is_none()
+                        && self.pending_community_signature_update.is_none()
                         && self.pending_security_scan.is_none()
                         && self.pending_quarantine.is_none()
                         && self.confirm_quarantine.is_none(),
@@ -53,6 +54,57 @@ impl UnifiedApp {
                 .show(ui, |ui| ui.monospace(&report.output));
         }
         ui.add_space(12.0);
+        ui.heading("TwinClams community signatures");
+        ui.label("Download the BSD-licensed TwinClams rules and validate them with ClamAV before activation.");
+        ui.hyperlink_to(
+            "TwinClams source · BSD 2-Clause",
+            "https://github.com/splunk/twinclams",
+        );
+        if let Some(database) = community_signatures::active_database_directory() {
+            ui.small(format!("Active community database: {}", database.display()));
+        } else {
+            ui.small("No validated TwinClams database is installed.");
+        }
+        if ui
+            .add_enabled(
+                platform::clamav_executable().is_some()
+                    && platform::curl_executable().is_some()
+                    && self.pending_signature_update.is_none()
+                    && self.pending_community_signature_update.is_none()
+                    && self.pending_security_scan.is_none()
+                    && self.pending_quarantine.is_none()
+                    && self.confirm_quarantine.is_none(),
+                egui::Button::new("Update TwinClams signatures"),
+            )
+            .clicked()
+        {
+            self.start_community_signature_update();
+        }
+        if platform::curl_executable().is_none() {
+            ui.small(
+                "curl is unavailable; community signatures cannot be downloaded on this system.",
+            );
+        } else if platform::clamav_executable().is_none() {
+            ui.small("Install clamscan to validate community signatures before activation.");
+        }
+        if self.pending_community_signature_update.is_some() {
+            loading(ui, "Downloading and validating TwinClams signatures...");
+        }
+        if let Some(report) = &self.community_signature_update {
+            ui.colored_label(
+                app_material::success(),
+                format!(
+                    "Activated {} validated files ({} bytes) at {}.",
+                    report.files,
+                    report.total_bytes,
+                    report.database.display()
+                ),
+            );
+        }
+        if let Some(error) = &self.community_signature_update_error {
+            ui.colored_label(app_material::error(), error);
+        }
+        ui.add_space(12.0);
         ui.heading("Scan target");
         ui.label("Scan a file or a directory with an installed ClamAV engine.");
         material_card(ui, self.theme, |ui| {
@@ -62,6 +114,7 @@ impl UnifiedApp {
             );
             let ready = self.pending_security_scan.is_none()
                 && self.pending_signature_update.is_none()
+                && self.pending_community_signature_update.is_none()
                 && self.pending_quarantine.is_none()
                 && self.confirm_quarantine.is_none()
                 && platform::clamav_executable().is_some()
@@ -83,8 +136,21 @@ impl UnifiedApp {
         });
         if platform::clamav_executable().is_none() {
             ui.label("Install clamscan to enable this feature.");
-        } else if let Some(database) = platform::clamav_database_directory() {
-            ui.small(format!("Signatures: {}", database.display()));
+        } else {
+            if let Some(database) = platform::clamav_database_directory() {
+                ui.small(format!("Official signatures: {}", database.display()));
+            }
+            if let Some(database) = community_signatures::active_database_directory() {
+                ui.small(format!("TwinClams signatures: {}", database.display()));
+            }
+            if platform::clamav_database_directory().is_none()
+                && community_signatures::active_database_directory().is_none()
+            {
+                ui.colored_label(
+                    app_material::warning(),
+                    "No ClamAV signature databases are installed yet.",
+                );
+            }
         }
         if self.pending_security_scan.is_some() {
             loading(ui, "Scanning...");
@@ -223,7 +289,8 @@ impl UnifiedApp {
                         .add_enabled(
                             self.pending_quarantine.is_none()
                                 && self.pending_security_scan.is_none()
-                                && self.pending_signature_update.is_none(),
+                                && self.pending_signature_update.is_none()
+                                && self.pending_community_signature_update.is_none(),
                             // Do not launch a second ClamAV process if another operation
                             // became active while the confirmation window was open.
                             // The window is modal in normal use, but keep the action guarded.
