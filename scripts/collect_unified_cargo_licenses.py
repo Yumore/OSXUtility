@@ -8,6 +8,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+EGUI_CRATES = {
+    "ecolor", "eframe", "egui", "egui-winit", "egui_glow", "emath",
+    "epaint", "epaint_default_fonts",
+}
+
 
 def main() -> int:
     root = Path(sys.argv[1]).resolve()
@@ -48,26 +53,44 @@ def main() -> int:
         destination = output / f'{package["name"]}-{package["version"]}'
         license_paths = []
         for path in source.iterdir():
-            if path.is_file() and path.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE")):
+            if path.is_file() and not path.is_symlink() and path.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE")):
                 if path.stat().st_size <= 1024 * 1024:
                     license_paths.append(path)
         license_file = package.get("license_file")
         if license_file:
             path = source / license_file
-            if path.is_file() and path not in license_paths:
+            if path.is_file() and path.resolve().is_relative_to(source.resolve()) and path not in license_paths:
                 license_paths.append(path)
+        fallback_license = None
+        if package["name"] in EGUI_CRATES and package["version"] == "0.33.3" and not license_paths:
+            fallback_license = root / "LICENSES" / "third-party" / "egui-0.33.3-MIT.txt"
+            if not fallback_license.is_file():
+                raise FileNotFoundError(fallback_license)
+        has_crate_license = bool(license_paths) or fallback_license is not None
+        if package["name"] == "epaint_default_fonts":
+            for path in sorted((source / "fonts").glob("*.txt")):
+                if path.is_file() and not path.is_symlink() and path.stat().st_size <= 1024 * 1024:
+                    license_paths.append(path)
         if license_paths:
             destination.mkdir()
             for path in license_paths:
-                shutil.copy2(path, destination / path.name)
-        else:
+                target = destination / path.resolve().relative_to(source.resolve())
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, target)
+        if fallback_license:
+            destination.mkdir(exist_ok=True)
+            shutil.copy2(fallback_license, destination / "LICENSE-MIT")
+        if not has_crate_license:
             missing.append(f'{package["name"]} {package["version"]} ({package.get("license")})')
         lines.append(
             "\t".join(
                 [
                     package["name"], package["version"], package.get("license") or "UNKNOWN",
                     package.get("repository") or "", ", ".join(package.get("authors") or []),
-                    ",".join(path.name for path in license_paths),
+                    ",".join(
+                        [str(path.resolve().relative_to(source.resolve())) for path in license_paths]
+                        + (["LICENSE-MIT@egui-0.33.3"] if fallback_license else [])
+                    ),
                 ]
             )
         )
