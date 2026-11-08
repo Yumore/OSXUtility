@@ -952,6 +952,9 @@ impl UnifiedApp {
                     operation.action.label(),
                     operation.name
                 ));
+                if operation.action == PortAction::Uninstall {
+                    ui.label("After uninstalling, MacPorts will also clear this port's cached downloads, build files, and logs.");
+                }
                 ui.label("macOS will request administrator authorization.");
                 ui.horizontal(|ui| {
                     if ui.button("Cancel").clicked() {

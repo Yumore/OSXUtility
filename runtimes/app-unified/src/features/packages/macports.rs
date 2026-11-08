@@ -51,12 +51,7 @@ pub fn perform(operation: &PortOperation) -> Result<String, String> {
         .ok_or_else(|| "MacPorts is unavailable on this system.".to_owned())?;
     #[cfg(target_os = "macos")]
     {
-        let command = format!(
-            "{} {} {}",
-            shell_quote(&executable.to_string_lossy()),
-            operation.action.argument(),
-            shell_quote(&operation.name)
-        );
+        let command = privileged_port_command(&executable, &operation);
         let script = format!(
             "do shell script \"{}\" with administrator privileges",
             applescript_escape(&command)
@@ -67,6 +62,22 @@ pub fn perform(operation: &PortOperation) -> Result<String, String> {
             .map_err(|error| format!("Could not request administrator access: {error}"))?;
         let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
         if output.status.success() {
+            if operation.action == PortAction::Uninstall {
+                return match stdout.as_str() {
+                    "OSXUTILITY_CACHE_CLEAN_OK" => Ok(format!(
+                        "Uninstalled {} and cleared its MacPorts cache.",
+                        operation.name
+                    )),
+                    "OSXUTILITY_CACHE_CLEAN_FAILED" => Err(format!(
+                        "Uninstalled {}, but MacPorts cache cleanup failed.",
+                        operation.name
+                    )),
+                    _ => Err(format!(
+                        "Uninstalled {}, but cache cleanup status could not be verified.",
+                        operation.name
+                    )),
+                };
+            }
             Ok(if stdout.is_empty() {
                 format!("{} {} completed.", operation.action.label(), operation.name)
             } else {
@@ -85,6 +96,19 @@ pub fn perform(operation: &PortOperation) -> Result<String, String> {
     {
         let _ = executable;
         Err("MacPorts operations require macOS.".to_owned())
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn privileged_port_command(executable: &std::path::Path, operation: &PortOperation) -> String {
+    let port = shell_quote(&executable.to_string_lossy());
+    let name = shell_quote(&operation.name);
+    if operation.action == PortAction::Uninstall {
+        format!(
+            "{port} uninstall {name} > /dev/null && if {port} clean --all {name} > /dev/null; then printf OSXUTILITY_CACHE_CLEAN_OK; else printf OSXUTILITY_CACHE_CLEAN_FAILED; fi"
+        )
+    } else {
+        format!("{port} {} {name}", operation.action.argument())
     }
 }
 
@@ -415,6 +439,17 @@ mod tests {
         }
         assert_eq!(shell_quote("a'b"), "'a'\\''b'");
         assert_eq!(applescript_escape("a\\\"b"), "a\\\\\\\"b");
+        let command = privileged_port_command(
+            std::path::Path::new("/opt/local/bin/port"),
+            &PortOperation::new(PortAction::Uninstall, "aria2").unwrap(),
+        );
+        assert!(command.contains("uninstall 'aria2' > /dev/null && if"));
+        assert!(command.contains("clean --all 'aria2' > /dev/null"));
+        assert!(!privileged_port_command(
+            std::path::Path::new("/opt/local/bin/port"),
+            &PortOperation::new(PortAction::Install, "aria2").unwrap()
+        )
+        .contains("clean --all"));
     }
 
     #[test]

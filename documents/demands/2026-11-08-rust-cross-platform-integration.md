@@ -16,7 +16,7 @@
 
 Hosts 页沿用原 macOS 程序的固定 [fetch-github-hosts 来源](https://github.com/Licoy/fetch-github-hosts) `https://hosts.gitcdn.top/hosts.txt`，使用已导入的 Rust `app-core::hosts_update` 解析、冲突检测及托管区块规划。macOS/Linux 下载经 HTTPS、大小/超时和区块标记校验；确认后校验预览与当前文件哈希，保存私有备份，使用管理员授权原子替换文件。macOS 使用系统授权对话框并刷新 DNS；Linux 检测 `pkexec`，使用其授权并尝试 `resolvectl` 或 `systemd-resolve` 刷新 DNS，未安装授权工具时禁用写入。Windows 复用已导入的 `WindowsHostsUpdater`，写入仍要求以管理员身份运行。调用 `curl` 是 macOS/Linux 运行时工具依赖，概览和 Hosts 页会检测它是否可用。
 
-统一入口的界面已经使用 Rust `app-material` 主题 crate：包含 Material 风格配色、圆角卡片、导航、控件间距，以及明暗模式切换。Windows 原 egui 入口仍使用其现有 Material 风格代码和 eframe 0.27；其页面 API 尚未升级到统一入口的 eframe 0.33，故暂未共用新主题适配层。`runtimes/materialSkin/MaterialSkin.dll` 是原 Windows 工程的 .NET 运行库，不能作为 Rust 主题依赖。macOS 的 MacPorts 页面已接入 Rust `port installed`、`port outdated` 和按名称的 `port search`，在后台读取、合并活动版本与更新状态，提供列表过滤、目录搜索和刷新。安装、卸载、单项升级、过期端口全量升级及确认后的 `port selfupdate` 也已接入：用户先在窗口确认，再由 macOS 系统管理员授权对话框授权；后台执行结束后刷新清单。Homebrew 页从现有系统 `brew` 读取 Formula/Cask 已安装版本与过期清单，提供筛选、后台刷新、目录名称搜索、单项安装/升级/卸载确认、过期包批量升级及确认后的元数据更新；没有安装 Homebrew 时显示不可用状态。尚未迁入 MacPorts 自定义批量队列、卸载后缓存清理和源管理，以及 Homebrew 附属安装模式。
+统一入口的界面已经使用 Rust `app-material` 主题 crate：包含 Material 风格配色、圆角卡片、导航、控件间距，以及明暗模式切换。Windows 原 egui 入口仍使用其现有 Material 风格代码和 eframe 0.27；其页面 API 尚未升级到统一入口的 eframe 0.33，故暂未共用新主题适配层。`runtimes/materialSkin/MaterialSkin.dll` 是原 Windows 工程的 .NET 运行库，不能作为 Rust 主题依赖。macOS 的 MacPorts 页面已接入 Rust `port installed`、`port outdated` 和按名称的 `port search`，在后台读取、合并活动版本与更新状态，提供列表过滤、目录搜索和刷新。安装、卸载及随后的端口缓存清理、单项升级、过期端口全量升级及确认后的 `port selfupdate` 也已接入：用户先在窗口确认，再由 macOS 系统管理员授权对话框授权；后台执行结束后刷新清单。Homebrew 页从现有系统 `brew` 读取 Formula/Cask 已安装版本与过期清单，提供筛选、后台刷新、目录名称搜索、单项安装/升级/卸载确认、过期包批量升级及确认后的元数据更新；没有安装 Homebrew 时显示不可用状态。尚未迁入 MacPorts 自定义批量队列和源管理，以及 Homebrew 附属安装模式。
 
 在 macOS 构建当前入口：
 
@@ -33,7 +33,7 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 
 | 功能 | Rust 统一入口现状 | 仍需迁移 |
 | --- | --- | --- |
-| 应用与包管理 | 跨平台已安装应用列表；macOS MacPorts 已安装端口、更新列表、名称搜索、单项安装/卸载/升级、过期端口全量升级及自更新；Homebrew Formula/Cask 清单、过期清单、名称搜索、单项操作、过期包批量升级和确认后的元数据更新；Linux dpkg/RPM/Pacman 已安装包只读清单；Windows WinGet 更新扫描和确认后的单项更新 | MacPorts 自定义批量队列、卸载缓存清理与源管理、Homebrew 附属模式、App Store、历史与恢复；Windows/Linux 其余包管理操作 |
+| 应用与包管理 | 跨平台已安装应用列表；macOS MacPorts 已安装端口、更新列表、名称搜索、单项安装/卸载/升级、卸载后缓存清理、过期端口全量升级及自更新；Homebrew Formula/Cask 清单、过期清单、名称搜索、单项操作、过期包批量升级和确认后的元数据更新；Linux dpkg/RPM/Pacman 已安装包只读清单；Windows WinGet 更新扫描和确认后的单项更新 | MacPorts 自定义批量队列与源管理、Homebrew 附属模式、App Store、历史与恢复；Windows/Linux 其余包管理操作 |
 | 安全 | 跨平台 ClamAV 文件/目录扫描、摘要及命中项；macOS 复用现有签名库；FreshClam 官方签名更新入口；Windows Defender 状态只读卡片 | 社区签名、隔离、计划扫描、BeagleX 及 Windows 安全操作整合 |
 | 清理 | 跨平台指定目录大文件、重复文件和空目录只读扫描，后台加载、大小阈值与结果上限 | OSXClear、残留、缓存、移入废纸篓与各平台规则 |
 | 压缩 | ZIP/JAR/TAR/TAR.GZ/TGZ 内容预览与安全解压，新目录输出；文件或目录 ZIP/TAR.GZ 压缩 | 其他格式、进度、取消和默认处理程序 |
@@ -104,3 +104,5 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 2026-11-08 MacPorts 过期端口全量升级补充：统一页面展示待升级端口和目标版本，用户确认后再次运行 `port installed` 与 `port outdated`，若清单变化则拒绝操作；一致时通过 macOS 系统管理员授权运行 `port upgrade outdated`，完成或失败后刷新清单。一次预览最多 500 项；MacPorts 本机 `port help upgrade` 建议以 `outdated` 伪端口表达式升级全部过期端口。单元测试覆盖预览版本变化识别；macOS Rust 构建通过，管理员授权、真实升级及窗口操作尚未验收。
 
 2026-11-08 MacPorts 自更新补充：统一页面增加显式确认后的 `port selfupdate`，使用 macOS 管理员授权在后台更新 MacPorts 基础程序和本地 ports tree，结束后刷新已安装清单。依据本机 `port help selfupdate`，该命令可能联网并修改 MacPorts 自身，但不会主动升级已安装端口。21 个统一入口测试与 macOS 构建通过；未在本机执行真实自更新或测试授权窗口。
+
+2026-11-08 MacPorts 卸载缓存清理补充：参照原 Swift 流程和 `documents/bugfixes/2026-10-15-uninstall-cache-cleanup.md`，统一 Rust 入口在 `port uninstall <name>` 成功后执行 `port clean --all <name>`，两步共用同一次管理员授权；清理失败明确报告“已卸载但清理失败”，不掩盖卸载结果。确认窗口提前提示缓存下载、构建文件和日志将被删除。21 个单元测试与 macOS 构建通过，真实授权、卸载及清理未执行。
