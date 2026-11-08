@@ -2,6 +2,10 @@
 mod applications;
 #[path = "features/applications/applications_ui.rs"]
 mod applications_ui;
+#[path = "features/archives/archives.rs"]
+mod archives;
+#[path = "features/archives/archives_ui.rs"]
+mod archives_ui;
 #[path = "features/network/hosts.rs"]
 mod hosts;
 #[path = "features/network/hosts_ui.rs"]
@@ -34,6 +38,7 @@ enum Page {
     Packages,
     Security,
     Hosts,
+    Archives,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -73,6 +78,19 @@ struct UnifiedApp {
     pending_hosts_apply: Option<Receiver<Result<String, String>>>,
     hosts_notice: Option<Result<String, String>>,
     confirm_hosts_apply: bool,
+    archive_path: String,
+    archive_preview: Option<archives::ArchivePreview>,
+    pending_archive_preview: Option<Receiver<Result<archives::ArchivePreview, String>>>,
+    pending_archive_extract: Option<Receiver<Result<String, String>>>,
+    archive_notice: Option<Result<String, String>>,
+    confirm_archive_extract: bool,
+    archive_tab: archives_ui::ArchiveTab,
+    compression_path: String,
+    compression_preview: Option<archives::CompressionPreview>,
+    pending_compression_preview: Option<Receiver<Result<archives::CompressionPreview, String>>>,
+    pending_compression: Option<Receiver<Result<String, String>>>,
+    compression_notice: Option<Result<String, String>>,
+    confirm_compression: bool,
 }
 
 impl UnifiedApp {
@@ -110,6 +128,19 @@ impl UnifiedApp {
             pending_hosts_apply: None,
             hosts_notice: None,
             confirm_hosts_apply: false,
+            archive_path: String::new(),
+            archive_preview: None,
+            pending_archive_preview: None,
+            pending_archive_extract: None,
+            archive_notice: None,
+            confirm_archive_extract: false,
+            archive_tab: archives_ui::ArchiveTab::Extract,
+            compression_path: String::new(),
+            compression_preview: None,
+            pending_compression_preview: None,
+            pending_compression: None,
+            compression_notice: None,
+            confirm_compression: false,
         };
         app.refresh_applications();
         app
@@ -194,6 +225,64 @@ impl UnifiedApp {
             let _ = sender.send(hosts::apply(&preview));
         });
         self.pending_hosts_apply = Some(receiver);
+    }
+
+    fn inspect_archive(&mut self) {
+        if self.pending_archive_preview.is_some() || self.pending_archive_extract.is_some() {
+            return;
+        }
+        let path = self.archive_path.clone();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(archives::preview(&path));
+        });
+        self.archive_preview = None;
+        self.archive_notice = None;
+        self.pending_archive_preview = Some(receiver);
+    }
+
+    fn extract_archive(&mut self) {
+        let Some(preview) = self.archive_preview.clone() else {
+            return;
+        };
+        if self.pending_archive_preview.is_some() || self.pending_archive_extract.is_some() {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(archives::extract(&preview));
+        });
+        self.archive_notice = None;
+        self.pending_archive_extract = Some(receiver);
+    }
+
+    fn inspect_compression_input(&mut self) {
+        if self.pending_compression_preview.is_some() || self.pending_compression.is_some() {
+            return;
+        }
+        let path = self.compression_path.clone();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(archives::preview_compression(&path));
+        });
+        self.compression_preview = None;
+        self.compression_notice = None;
+        self.pending_compression_preview = Some(receiver);
+    }
+
+    fn compress_input(&mut self) {
+        let Some(preview) = self.compression_preview.clone() else {
+            return;
+        };
+        if self.pending_compression_preview.is_some() || self.pending_compression.is_some() {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(archives::compress(&preview));
+        });
+        self.compression_notice = None;
+        self.pending_compression = Some(receiver);
     }
 
     fn poll_tasks(&mut self, context: &egui::Context) {
@@ -323,6 +412,84 @@ impl UnifiedApp {
                 }
             }
         }
+        if let Some(receiver) = &self.pending_archive_preview {
+            match receiver.try_recv() {
+                Ok(Ok(preview)) => {
+                    self.archive_preview = Some(preview);
+                    self.pending_archive_preview = None;
+                }
+                Ok(Err(error)) => {
+                    self.archive_notice = Some(Err(error));
+                    self.pending_archive_preview = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.archive_notice =
+                        Some(Err("Archive preview stopped unexpectedly.".to_owned()));
+                    self.pending_archive_preview = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_archive_extract {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    if result.is_ok() {
+                        self.archive_preview = None;
+                    }
+                    self.archive_notice = Some(result);
+                    self.pending_archive_extract = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.archive_notice =
+                        Some(Err("Archive extraction stopped unexpectedly.".to_owned()));
+                    self.pending_archive_extract = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_compression_preview {
+            match receiver.try_recv() {
+                Ok(Ok(preview)) => {
+                    self.compression_preview = Some(preview);
+                    self.pending_compression_preview = None;
+                }
+                Ok(Err(error)) => {
+                    self.compression_notice = Some(Err(error));
+                    self.pending_compression_preview = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.compression_notice =
+                        Some(Err("Compression preview stopped unexpectedly.".to_owned()));
+                    self.pending_compression_preview = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_compression {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    if result.is_ok() {
+                        self.compression_preview = None;
+                    }
+                    self.compression_notice = Some(result);
+                    self.pending_compression = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.compression_notice =
+                        Some(Err("ZIP compression stopped unexpectedly.".to_owned()));
+                    self.pending_compression = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
     }
 }
 
@@ -408,6 +575,13 @@ impl eframe::App for UnifiedApp {
                     colors.primary,
                 );
                 navigation_item(ui, &mut self.page, Page::Hosts, "Hosts", colors.primary);
+                navigation_item(
+                    ui,
+                    &mut self.page,
+                    Page::Archives,
+                    "Archives",
+                    colors.primary,
+                );
             });
         egui::CentralPanel::default()
             .frame(
@@ -421,9 +595,12 @@ impl eframe::App for UnifiedApp {
                 Page::Packages => self.show_packages(ui),
                 Page::Security => self.show_security(ui),
                 Page::Hosts => self.show_hosts(ui),
+                Page::Archives => self.show_archives(ui),
             });
         self.show_port_confirmation(context);
         self.show_hosts_confirmation(context);
+        self.show_archive_confirmation(context);
+        self.show_compression_confirmation(context);
     }
 }
 

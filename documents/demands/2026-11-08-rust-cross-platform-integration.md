@@ -36,7 +36,7 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 | 应用与包管理 | 跨平台已安装应用列表；macOS MacPorts 已安装端口、更新列表、名称搜索及单项安装/卸载/升级 | MacPorts 批量队列与源管理、Homebrew/App Store、历史与恢复；Windows/Linux 包管理操作 |
 | 安全 | 跨平台 ClamAV 文件/目录扫描、摘要及命中项；macOS 复用现有签名库 | 签名更新、隔离、计划扫描、BeagleX 及 Windows 安全页整合 |
 | 清理 | 未接入 | OSXClear、残留、缓存、重复文件、大文件与各平台规则 |
-| 压缩 | 未接入 | 归档识别、解压、压缩、进度和默认处理程序 |
+| 压缩 | ZIP/JAR 内容预览与安全解压，新目录输出；文件或目录 ZIP 压缩；复用工作区 zip crate | 其他格式、进度、取消和默认处理程序 |
 | 截图 | 未接入 | 捕获、编辑、OCR、置顶及平台权限 |
 | Hosts | macOS/Linux 下载验证、冲突预览、备份、授权写入与 DNS 刷新；Windows 复用现有 provider | 三平台写入和 DNS 实际运行验收 |
 | 下载 | 未接入 | aria2 会话、任务、RPC、恢复与通知 |
@@ -62,3 +62,7 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 2026-11-08 统一入口页面归并：概览、应用、MacPorts、安全和 Hosts 的 Rust 页面渲染分别移至对应 `features/<业务域>/*_ui.rs`；`main.rs` 保留窗口外壳、导航与任务状态接线。此批仅移动方法并调整可见性，不改变各页行为。`cargo check --locked -p app-unified -j 6` 通过，后续仍需在新增页面时维护各功能的后台状态边界。
 
 2026-11-08 ClamAV 扫描扩展：本机 `clamscan` 1.5.4 未在默认 `/opt/local/share/clamav` 找到数据库；改为优先使用现有 `~/Library/ClamAV` 后，Rust 窗口实际完成一个本地无害文件扫描，显示 1 个已扫描文件、0 个命中和解析后的摘要。签名库在运行时被 ClamAV 提示超过 7 天，界面会把清洁结果标为“签名过期”。`cargo test --locked -p app-unified -j 6` 的 8 个测试和 `cargo build --locked -p app-unified -j 6` 通过。目录扫描、感染样本、超时及 Windows/Linux 运行未实测。
+
+2026-11-08 ZIP/JAR 解压迁移：Rust 页先预览条目与声明展开大小，拒绝路径穿越、重复名称、符号链接和超额归档，再向用户确认输出目录；解压仅新建目录及文件，运行时累计展开上限 100 GiB，失败会提示可能留下部分输出。使用原工作区的 [zip 2.4.2](https://github.com/zip-rs/zip2)，MIT 许可证已归档到 `LICENSES/third-party/zip-rs-MIT.txt`，没有修改上游源码。单元测试覆盖嵌套文件提取和父目录穿越拒绝；本机 Rust 窗口实际预览并解压一个测试 ZIP，输出文件内容与原始内容一致。其他归档格式、压缩、进度、取消及 Windows/Linux 运行仍未迁移或验证。
+
+2026-11-08 ZIP 创建补充：Rust 归档页增加文件/目录压缩入口，后台扫描并预览文件数、原始大小和输出路径；拒绝符号链接、不安全名称、超过 100,000 个条目或 100 GiB 输入，确认后在源目录旁新建 ZIP，保留空目录，失败尝试删除不完整文件。压缩前重新扫描输入并核对预览，避免覆盖现有文件。`cargo test --locked -p app-unified -j 6` 的 10 个测试通过，包括目录压缩、解压往返；`cargo build --locked -p app-unified -j 6` 通过。本机 Rust 窗口实际预览并压缩一个测试文件，显示新 ZIP 路径；`unzip -t` 验证产物完整。其他格式、进度、取消及 Windows/Linux 运行仍待迁移或验证。
