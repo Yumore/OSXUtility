@@ -10,6 +10,8 @@ mod archives_ui;
 mod cleanup;
 #[path = "features/cleanup/cleanup_ui.rs"]
 mod cleanup_ui;
+#[path = "features/security/defender.rs"]
+mod defender;
 #[path = "features/packages/homebrew.rs"]
 mod homebrew;
 #[path = "features/network/hosts.rs"]
@@ -141,6 +143,9 @@ struct UnifiedApp {
     monitor_last_refresh: Option<std::time::Instant>,
     pending_monitoring: Option<Receiver<Result<monitoring::Snapshot, String>>>,
     scan_report: Option<security::ScanReport>,
+    defender_status: Option<app_core::defender_status::DefenderStatus>,
+    defender_loaded: bool,
+    pending_defender_status: Option<Receiver<app_core::defender_status::DefenderStatus>>,
     scan_error: Option<String>,
     pending_security_scan: Option<Receiver<Result<security::ScanReport, String>>>,
     signature_update: Option<signature_update::UpdateReport>,
@@ -241,6 +246,9 @@ impl UnifiedApp {
             monitor_last_refresh: None,
             pending_monitoring: None,
             scan_report: None,
+            defender_status: None,
+            defender_loaded: false,
+            pending_defender_status: None,
             scan_error: None,
             pending_security_scan: None,
             signature_update: None,
@@ -320,6 +328,18 @@ impl UnifiedApp {
         self.signature_update = None;
         self.signature_update_error = None;
         self.pending_signature_update = Some(receiver);
+    }
+
+    fn refresh_defender_status(&mut self) {
+        if self.pending_defender_status.is_some() {
+            return;
+        }
+        self.defender_loaded = true;
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(defender::collect());
+        });
+        self.pending_defender_status = Some(receiver);
     }
 
     fn start_duplicate_scan(&mut self) {
@@ -698,6 +718,25 @@ impl UnifiedApp {
                     self.windows_updates_error =
                         Some("WinGet scan stopped unexpectedly.".to_owned());
                     self.pending_windows_updates = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_defender_status {
+            match receiver.try_recv() {
+                Ok(status) => {
+                    self.defender_status = Some(status);
+                    self.pending_defender_status = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.defender_status =
+                        Some(app_core::defender_status::DefenderStatus::Unavailable {
+                            reason: "Microsoft Defender status query stopped unexpectedly."
+                                .to_owned(),
+                        });
+                    self.pending_defender_status = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))

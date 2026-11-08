@@ -1,9 +1,14 @@
 use crate::{loading, material_card, platform, security, UnifiedApp};
+use app_core::defender_status::DefenderStatus;
 use eframe::egui;
 use std::sync::mpsc;
 
 impl UnifiedApp {
     pub(super) fn show_security(&mut self, ui: &mut egui::Ui) {
+        if cfg!(windows) {
+            self.show_defender_status(ui);
+            ui.separator();
+        }
         ui.heading("ClamAV security");
         ui.horizontal(|ui| {
             if ui
@@ -146,5 +151,58 @@ impl UnifiedApp {
                     });
             });
         }
+    }
+
+    fn show_defender_status(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Microsoft Defender");
+        if !self.defender_loaded {
+            self.refresh_defender_status();
+        }
+        if ui
+            .add_enabled(
+                self.pending_defender_status.is_none(),
+                egui::Button::new("Refresh status"),
+            )
+            .clicked()
+        {
+            self.refresh_defender_status();
+        }
+        if self.pending_defender_status.is_some() {
+            loading(ui, "Reading Defender status...");
+        }
+        match &self.defender_status {
+            Some(DefenderStatus::Available(status)) => {
+                material_card(ui, self.theme, |ui| {
+                    ui.label(format!("Service: {}", enabled(status.service_enabled)));
+                    ui.label(format!("Antivirus: {}", enabled(status.antivirus_enabled)));
+                    ui.label(format!(
+                        "Real-time protection: {}",
+                        enabled(status.real_time_protection_enabled)
+                    ));
+                    ui.small(format!(
+                        "Signature version: {}",
+                        status.signature_version.as_deref().unwrap_or("Unknown")
+                    ));
+                    if let Some(days) = status.quick_scan_age_days {
+                        ui.small(format!("Last quick scan: {days} days ago"));
+                    }
+                    if let Some(days) = status.full_scan_age_days {
+                        ui.small(format!("Last full scan: {days} days ago"));
+                    }
+                });
+            }
+            Some(DefenderStatus::Unavailable { reason }) => {
+                ui.colored_label(app_material::warning(), reason);
+            }
+            None => {}
+        }
+    }
+}
+
+fn enabled(value: bool) -> &'static str {
+    if value {
+        "Enabled"
+    } else {
+        "Disabled"
     }
 }
