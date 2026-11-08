@@ -19,6 +19,7 @@ impl UnifiedApp {
                     self.pending_process_visibility_scan.is_none()
                         && self.pending_network_process_scan.is_none()
                         && self.pending_permission_audit.is_none()
+                        && self.pending_machunt_audit.is_none()
                         && self.pending_malware_marker_scan.is_none()
                         && self.pending_security_scan.is_none()
                         && self.pending_signature_update.is_none()
@@ -87,6 +88,7 @@ impl UnifiedApp {
                 .add_enabled(
                     self.pending_network_process_scan.is_none()
                         && self.pending_permission_audit.is_none()
+                        && self.pending_machunt_audit.is_none()
                         && self.pending_process_visibility_scan.is_none()
                         && self.pending_malware_marker_scan.is_none()
                         && self.pending_security_scan.is_none()
@@ -160,6 +162,7 @@ impl UnifiedApp {
             if ui
                 .add_enabled(
                     self.pending_permission_audit.is_none()
+                        && self.pending_machunt_audit.is_none()
                         && self.pending_network_process_scan.is_none()
                         && self.pending_process_visibility_scan.is_none()
                         && self.pending_malware_marker_scan.is_none()
@@ -235,6 +238,93 @@ impl UnifiedApp {
                 });
             }
             ui.add_space(12.0);
+            ui.heading("Machunt open-source system audit");
+            ui.label("Runs the bundled MIT-licensed Machunt v2.0.0 read-only scanner in an isolated temporary directory. This integration does not request administrator privileges.");
+            if ui
+                .add_enabled(
+                    self.pending_machunt_audit.is_none()
+                        && self.pending_permission_audit.is_none()
+                        && self.pending_network_process_scan.is_none()
+                        && self.pending_process_visibility_scan.is_none()
+                        && self.pending_malware_marker_scan.is_none()
+                        && self.pending_security_scan.is_none()
+                        && self.pending_signature_update.is_none()
+                        && self.pending_community_signature_update.is_none()
+                        && self.pending_quarantine.is_none()
+                        && self.confirm_quarantine.is_none(),
+                    egui::Button::new("Run Machunt audit"),
+                )
+                .clicked()
+            {
+                self.start_machunt_audit();
+            }
+            if self.pending_machunt_audit.is_some() {
+                loading(ui, "Running the read-only Machunt system audit...");
+            }
+            if let Some(error) = &self.machunt_audit_error {
+                ui.colored_label(app_material::error(), error);
+            }
+            if let Some(report) = &self.machunt_audit_report {
+                material_card(ui, self.theme, |ui| {
+                    ui.label(format!(
+                        "Machunt score: {} · grade {} · {} mapped finding(s)",
+                        report
+                            .score
+                            .map(|score| score.to_string())
+                            .unwrap_or_else(|| "unknown".to_owned()),
+                        report.grade.as_deref().unwrap_or("unknown"),
+                        report.findings.len()
+                    ));
+                    for note in &report.notes {
+                        ui.small(note);
+                    }
+                    if report.other_findings > 0 {
+                        ui.small(format!(
+                            "{} findings from other Machunt modules are not shown in this section.",
+                            report.other_findings
+                        ));
+                    }
+                    if report.truncated {
+                        ui.colored_label(
+                            app_material::warning(),
+                            "Only the first 300 mapped findings are shown.",
+                        );
+                    }
+                    if report.findings.is_empty() && !report.truncated {
+                        ui.colored_label(
+                            app_material::success(),
+                            "No findings were reported in the integrated Machunt categories.",
+                        );
+                    } else if report.findings.is_empty() {
+                        ui.colored_label(
+                            app_material::warning(),
+                            "No integrated-category findings appeared before the safety limit.",
+                        );
+                    } else {
+                        egui::ScrollArea::vertical()
+                            .max_height(300.0)
+                            .show(ui, |ui| {
+                                for finding in &report.findings {
+                                    let color = match finding.severity {
+                                        "critical" => app_material::error(),
+                                        "warning" => app_material::warning(),
+                                        _ => app_material::text_secondary(),
+                                    };
+                                    ui.colored_label(
+                                        color,
+                                        format!("{} · {}", finding.category, finding.title),
+                                    );
+                                    ui.small(&finding.detail);
+                                    if let Some(path) = &finding.path {
+                                        ui.small(path);
+                                    }
+                                }
+                            });
+                    }
+                    ui.small("Machunt findings are review signals, not proof of compromise.");
+                });
+            }
+            ui.add_space(12.0);
             ui.heading("BeagleX known malware path markers");
             ui.label("Checks common launch, temporary, and Downloads locations for known family path markers. Matches are review signals, not proof of infection.");
             if ui
@@ -243,6 +333,7 @@ impl UnifiedApp {
                         && self.pending_process_visibility_scan.is_none()
                         && self.pending_network_process_scan.is_none()
                         && self.pending_permission_audit.is_none()
+                        && self.pending_machunt_audit.is_none()
                         && self.pending_security_scan.is_none()
                         && self.pending_signature_update.is_none()
                         && self.pending_community_signature_update.is_none()
@@ -307,6 +398,7 @@ impl UnifiedApp {
                         && self.pending_process_visibility_scan.is_none()
                         && self.pending_network_process_scan.is_none()
                         && self.pending_permission_audit.is_none()
+                        && self.pending_machunt_audit.is_none()
                         && self.pending_signature_update.is_none()
                         && self.pending_community_signature_update.is_none()
                         && self.pending_security_scan.is_none()
@@ -416,6 +508,7 @@ impl UnifiedApp {
                     && self.pending_process_visibility_scan.is_none()
                     && self.pending_network_process_scan.is_none()
                     && self.pending_permission_audit.is_none()
+                    && self.pending_machunt_audit.is_none()
                     && self.pending_signature_update.is_none()
                     && self.pending_community_signature_update.is_none()
                     && self.pending_security_scan.is_none()
@@ -464,6 +557,7 @@ impl UnifiedApp {
                 && self.pending_process_visibility_scan.is_none()
                 && self.pending_network_process_scan.is_none()
                 && self.pending_permission_audit.is_none()
+                && self.pending_machunt_audit.is_none()
                 && self.pending_signature_update.is_none()
                 && self.pending_community_signature_update.is_none()
                 && self.pending_quarantine.is_none()
@@ -642,6 +736,7 @@ impl UnifiedApp {
                                 && self.pending_process_visibility_scan.is_none()
                                 && self.pending_network_process_scan.is_none()
                                 && self.pending_permission_audit.is_none()
+                                && self.pending_machunt_audit.is_none()
                                 && self.pending_security_scan.is_none()
                                 && self.pending_signature_update.is_none()
                                 && self.pending_community_signature_update.is_none(),

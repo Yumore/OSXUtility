@@ -32,6 +32,7 @@ trap cleanup EXIT
 bundle="$staging/$output_name"
 mkdir -p -- "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
 install -m 755 -- "$source_binary" "$bundle/Contents/MacOS/osxutility-unified"
+install -m 644 -- "$root_dir/OSXUtility/Resources/machunt.sh" "$bundle/Contents/Resources/machunt.sh"
 
 cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -61,6 +62,7 @@ mkdir -p -- "$icon_staging"
 cp -- "$icon_source"/*.png "$icon_staging/"
 iconutil -c icns "$icon_staging" -o "$bundle/Contents/Resources/AppIcon.icns"
 cp -R -- "$root_dir/LICENSES" "$bundle/Contents/Resources/Licenses"
+install -m 644 -- "$root_dir/OSXUtility/Resources/Machunt-LICENSE.txt" "$bundle/Contents/Resources/Licenses/Machunt-LICENSE.txt"
 python3 "$root_dir/scripts/collect_unified_cargo_licenses.py" "$root_dir" "$bundle/Contents/Resources/Licenses/crates"
 if [[ -f "$bundle/Contents/Resources/Licenses/crates/missing-license-files.txt" ]]; then
     echo "LOCAL PREVIEW ONLY: dependency license files are incomplete; do not redistribute this bundle." >&2
