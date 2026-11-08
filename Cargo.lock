@@ -229,6 +229,7 @@ dependencies = [
  "app-platform-windows",
  "eframe 0.33.3",
  "flate2",
+ "serde_json",
  "sha2 0.10.9",
  "sysinfo",
  "tar",

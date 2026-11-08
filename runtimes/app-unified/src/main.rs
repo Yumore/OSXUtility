@@ -1,3 +1,5 @@
+#[path = "features/packages/app_store.rs"]
+mod app_store;
 #[path = "features/applications/applications.rs"]
 mod applications;
 #[path = "features/applications/applications_ui.rs"]
@@ -74,6 +76,7 @@ enum PackageTab {
 enum PackageSource {
     MacPorts,
     Homebrew,
+    AppStore,
 }
 
 struct UnifiedApp {
@@ -85,6 +88,11 @@ struct UnifiedApp {
     pending_scan: Option<Receiver<Vec<InstalledApp>>>,
     package_search: String,
     package_source: PackageSource,
+    app_store_query: String,
+    app_store_results: Vec<app_store::StoreResult>,
+    app_store_error: Option<String>,
+    app_store_searched: bool,
+    pending_app_store: Option<Receiver<Result<Vec<app_store::StoreResult>, String>>>,
     package_tab: PackageTab,
     catalog_query: String,
     catalog_results: Vec<SearchResult>,
@@ -222,6 +230,11 @@ impl UnifiedApp {
             } else {
                 PackageSource::Homebrew
             },
+            app_store_query: String::new(),
+            app_store_results: Vec::new(),
+            app_store_error: None,
+            app_store_searched: false,
+            pending_app_store: None,
             package_tab: PackageTab::Installed,
             catalog_query: String::new(),
             catalog_results: Vec::new(),
@@ -618,6 +631,21 @@ impl UnifiedApp {
             let _ = sender.send(macports::search(&query));
         });
         self.pending_catalog = Some(receiver);
+    }
+
+    fn search_app_store(&mut self) {
+        if self.pending_app_store.is_some() {
+            return;
+        }
+        let query = self.app_store_query.clone();
+        self.app_store_error = None;
+        self.app_store_results.clear();
+        self.app_store_searched = true;
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(app_store::search(&query));
+        });
+        self.pending_app_store = Some(receiver);
     }
 
     fn start_port_operation(&mut self, operation: PortOperation) {
@@ -1191,6 +1219,26 @@ impl UnifiedApp {
                     ));
                     self.pending_brew_update = None;
                     self.refresh_brew();
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_app_store {
+            match receiver.try_recv() {
+                Ok(Ok(results)) => {
+                    self.app_store_results = results;
+                    self.pending_app_store = None;
+                }
+                Ok(Err(error)) => {
+                    self.app_store_error = Some(error);
+                    self.pending_app_store = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.app_store_error =
+                        Some("App Store search stopped unexpectedly.".to_owned());
+                    self.pending_app_store = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))

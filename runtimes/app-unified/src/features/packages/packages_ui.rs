@@ -28,12 +28,73 @@ impl UnifiedApp {
                 PackageSource::Homebrew,
                 "Homebrew",
             );
+            ui.selectable_value(
+                &mut self.package_source,
+                PackageSource::AppStore,
+                "App Store",
+            );
         });
         ui.add_space(10.0);
         match self.package_source {
             PackageSource::MacPorts => self.show_macports(ui),
             PackageSource::Homebrew => self.show_homebrew(ui),
+            PackageSource::AppStore => self.show_app_store(ui),
         }
+    }
+
+    fn show_app_store(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Mac App Store catalog");
+        ui.small("Search results are from Apple's public catalog for the US storefront.");
+        ui.horizontal(|ui| {
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut self.app_store_query)
+                    .hint_text("Search Mac applications"),
+            );
+            let submit = ui
+                .add_enabled(
+                    self.pending_app_store.is_none(),
+                    egui::Button::new("Search"),
+                )
+                .clicked()
+                || (response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)));
+            if submit {
+                self.search_app_store();
+            }
+        });
+        if let Some(error) = &self.app_store_error {
+            ui.colored_label(app_material::error(), error);
+        }
+        if self.pending_app_store.is_some() {
+            loading(ui, "Searching the Mac App Store...");
+            return;
+        }
+        if self.app_store_results.is_empty() {
+            ui.label(
+                if self.app_store_searched && self.app_store_error.is_none() {
+                    "No matching Mac applications were found."
+                } else {
+                    "Search the Mac App Store catalog by application name."
+                },
+            );
+            return;
+        }
+        ui.label(format!("{} results", self.app_store_results.len()));
+        ui.add_space(8.0);
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for result in &self.app_store_results {
+                material_card(ui, self.theme, |ui| {
+                    ui.strong(&result.name);
+                    ui.small(format!("App Store ID {}", result.id));
+                    if !result.version.is_empty() {
+                        ui.label(format!("Version {}", result.version));
+                    }
+                    if !result.developer.is_empty() {
+                        ui.small(&result.developer);
+                    }
+                });
+                ui.add_space(8.0);
+            }
+        });
     }
 
     fn show_linux_packages(&mut self, ui: &mut egui::Ui) {
