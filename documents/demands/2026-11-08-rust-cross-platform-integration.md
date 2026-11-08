@@ -35,7 +35,7 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 | --- | --- | --- |
 | 应用与包管理 | 跨平台已安装应用列表；macOS MacPorts 已安装端口、更新列表、名称搜索、单项安装/卸载/升级、搜索结果安装队列、卸载后缓存清理、过期端口全量升级、自更新及默认源管理；Homebrew Formula/Cask 清单、过期清单、名称搜索、单项操作、过期包批量升级和确认后的元数据更新；App Store Mac 软件目录搜索、`mas` 已安装/更新清单及单项获取/安装/更新/卸载；Linux dpkg/RPM/Pacman 已安装包清单、APT/DNF/Pacman 目录搜索及授权安装/升级/卸载；Windows WinGet 更新扫描和确认后的单项更新 | Homebrew 附属模式、App Store 实际运行验收、历史与恢复；Windows 其余包管理操作及 Linux 真机验收 |
 | 安全 | 跨平台 ClamAV 文件/目录扫描、摘要及命中项；macOS 复用现有签名库；FreshClam 官方签名更新入口；Windows Defender 状态只读卡片 | 社区签名、隔离、计划扫描、BeagleX 及 Windows 安全操作整合 |
-| 清理 | 跨平台指定目录大文件、重复文件和空目录只读扫描，后台加载、大小阈值与结果上限 | OSXClear、残留、缓存、移入废纸篓与各平台规则 |
+| 清理 | 跨平台指定目录大文件、重复文件和空目录扫描，后台加载、大小阈值与结果上限；空目录确认后重新校验并移入系统废纸篓 | OSXClear、残留、缓存、大文件与重复文件的安全清理及各平台规则 |
 | 压缩 | ZIP/JAR/TAR/TAR.GZ/TGZ 内容预览与安全解压，新目录输出；文件或目录 ZIP/TAR.GZ 压缩 | 其他格式、进度、取消和默认处理程序 |
 | 截图 | 未接入 | 捕获、编辑、OCR、置顶及平台权限 |
 | Hosts | macOS/Linux 下载验证、冲突预览、备份、授权写入与 DNS 刷新；Windows 复用现有 provider | 三平台写入和 DNS 实际运行验收 |
@@ -128,3 +128,5 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 2026-11-08 进程操作迁移：监控页的前 30 个高 CPU 进程增加确认后的终止按钮，仅当前用户的进程可点击。快照保存 PID、名称及启动时间，后台执行前重新读取进程表，拒绝 PID 0/1、本程序及非当前用户进程，并检查名称和启动时间未变化。macOS/Linux 发送 TERM，Windows 使用系统终止调用，因此确认文案提示“强制停止”。成功后刷新快照；不会等待进程退出或自动升级为强制停止。实现依据 [sysinfo 0.40.1 Process API](https://docs.rs/sysinfo/0.40.1/sysinfo/struct.Process.html)。本机单元测试启动并终止了临时 `sleep` 子进程；37 个 Rust 测试通过，Windows/Linux 行为和窗口交互仍待验收。
 
 2026-11-08 macOS 统一入口本机发行预览：`cargo build --release --locked -p app-unified -j 6` 在本机成功，二进制为 x86_64 Mach-O，`otool -L` 仅列出系统框架与 `/usr/lib` 库。运行 `scripts/package_unified_macos.sh` 将二进制、原工程图标、`LICENSES/` 与实际 Cargo 依赖许可证清单装入 `dist/OSXUtility-Unified.app`，使用独立包标识 `com.yumore.osxutility.unified`、预览版显示名和本机临时签名；plist、图标、签名验证通过。该包尚未做窗口启动与功能验收，也未公证。162 个活跃第三方 crate 中，28 个 crate 发布包未附带独立许可证文件，清单记录于包内 `Contents/Resources/Licenses/crates/missing-license-files.txt`；在补齐上游许可证文本并审查声明前，仅供本机预览，不对外分发。产物目录 `dist/` 为生成文件，不纳入 Git；脚本及本文档纳入 Git。Windows/Linux 编译与打包仍待目标系统验证。
+
+2026-11-08 空目录废纸篓操作迁移：Cleanup 页对每个扫描出的空目录提供独立操作与确认窗口，在后台执行前再次检查原扫描根目录、子目录层级、符号链接、解析后的目标与当前目录内容；已变成非空或路径发生变化时拒绝。操作调用 [trash 5.3.0](https://github.com/ArturKovacs/trash) 的平台废纸篓接口，成功后重新扫描；上游 MIT 许可证来自发布包 `LICENSE.txt`，原文保存在 `LICENSES/third-party/trash-rs-MIT.txt`，未修改上游源码。38 个 Rust 测试与 macOS 开发版二进制构建通过，包含重检失败路径；锁屏状态下未验收实际窗口操作及系统废纸篓行为。该库文档提示 Linux 默认实现的挂载点查询存在并发风险，后续 Linux 实机验收需单独检查。大文件和重复文件仍保持只读，扫描结果上限外的目录未提供操作。依赖加入后需重新构建本机发行预览包，前一版预览包不含本次功能。

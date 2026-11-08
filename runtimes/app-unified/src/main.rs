@@ -204,6 +204,9 @@ struct UnifiedApp {
     empty_folder_report: Option<cleanup::EmptyFolderReport>,
     empty_folder_error: Option<String>,
     pending_empty_folder_scan: Option<Receiver<Result<cleanup::EmptyFolderReport, String>>>,
+    confirm_empty_folder_trash: Option<std::path::PathBuf>,
+    pending_empty_folder_trash: Option<Receiver<Result<String, String>>>,
+    empty_folder_trash_notice: Option<Result<String, String>>,
     monitor_snapshot: Option<monitoring::Snapshot>,
     monitor_snapshot_at: Option<std::time::Instant>,
     monitor_error: Option<String>,
@@ -379,6 +382,9 @@ impl UnifiedApp {
             empty_folder_report: None,
             empty_folder_error: None,
             pending_empty_folder_scan: None,
+            confirm_empty_folder_trash: None,
+            pending_empty_folder_trash: None,
+            empty_folder_trash_notice: None,
             monitor_snapshot: None,
             monitor_snapshot_at: None,
             monitor_error: None,
@@ -528,13 +534,34 @@ impl UnifiedApp {
         });
         self.empty_folder_report = None;
         self.empty_folder_error = None;
+        self.confirm_empty_folder_trash = None;
         self.pending_empty_folder_scan = Some(receiver);
+    }
+
+    fn start_empty_folder_trash(&mut self, folder: std::path::PathBuf) {
+        if self.cleanup_busy() {
+            return;
+        }
+        let Some(root) = self
+            .empty_folder_report
+            .as_ref()
+            .map(|report| report.root.clone())
+        else {
+            return;
+        };
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(cleanup::move_empty_folder_to_trash(&root, &folder));
+        });
+        self.empty_folder_trash_notice = None;
+        self.pending_empty_folder_trash = Some(receiver);
     }
 
     fn cleanup_busy(&self) -> bool {
         self.pending_cleanup_scan.is_some()
             || self.pending_duplicate_scan.is_some()
             || self.pending_empty_folder_scan.is_some()
+            || self.pending_empty_folder_trash.is_some()
     }
 
     fn refresh_ports(&mut self) {
@@ -1073,6 +1100,27 @@ impl UnifiedApp {
                     self.empty_folder_error =
                         Some("Empty folder scan stopped unexpectedly.".to_owned());
                     self.pending_empty_folder_scan = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_empty_folder_trash {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    let succeeded = result.is_ok();
+                    self.empty_folder_trash_notice = Some(result);
+                    self.pending_empty_folder_trash = None;
+                    if succeeded {
+                        self.start_empty_folder_scan();
+                    }
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.empty_folder_trash_notice = Some(Err(
+                        "Moving folder to Trash stopped unexpectedly.".to_owned(),
+                    ));
+                    self.pending_empty_folder_trash = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))
@@ -1831,6 +1879,7 @@ impl eframe::App for UnifiedApp {
         self.show_archive_confirmation(context);
         self.show_download_confirmation(context);
         self.show_process_confirmation(context);
+        self.show_empty_folder_confirmation(context);
         self.show_compression_confirmation(context);
     }
 }

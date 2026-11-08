@@ -35,6 +35,7 @@ pub struct DuplicateGroup {
 }
 
 pub struct EmptyFolderReport {
+    pub root: PathBuf,
     pub folders: Vec<PathBuf>,
     pub total_count: usize,
     pub skipped_directories: usize,
@@ -121,10 +122,73 @@ fn scan_empty_folder_tree(root: &Path) -> Result<EmptyFolderReport, String> {
     }
     folders.sort();
     Ok(EmptyFolderReport {
+        root: root.to_path_buf(),
         folders,
         total_count,
         skipped_directories,
     })
+}
+
+pub fn move_empty_folder_to_trash(root: &Path, folder: &Path) -> Result<String, String> {
+    move_empty_folder_with(root, folder, |path| {
+        trash::delete(path)
+            .map_err(|error| format!("Could not move folder to {}: {error}", trash_name()))
+    })?;
+    Ok(format!("Moved {} to {}.", folder.display(), trash_name()))
+}
+
+pub fn trash_name() -> &'static str {
+    if cfg!(windows) {
+        "Recycle Bin"
+    } else {
+        "Trash"
+    }
+}
+
+fn move_empty_folder_with(
+    root: &Path,
+    folder: &Path,
+    move_to_trash: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<(), String> {
+    let relative = folder
+        .strip_prefix(root)
+        .map_err(|_| "The folder is outside the scanned root.".to_owned())?;
+    if relative.as_os_str().is_empty()
+        || !relative
+            .components()
+            .all(|component| matches!(component, std::path::Component::Normal(_)))
+    {
+        return Err("Only a child folder from the scan can be moved to Trash.".to_owned());
+    }
+    let canonical_root = prepare_root_path(root)?;
+    if canonical_root != root {
+        return Err("The scanned root has changed. Scan again.".to_owned());
+    }
+    let mut current = root.to_path_buf();
+    for component in relative.components() {
+        current.push(component);
+        let metadata = fs::symlink_metadata(&current)
+            .map_err(|error| format!("Could not inspect folder: {error}"))?;
+        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            return Err(
+                "The folder path changed or contains a symbolic link. Scan again.".to_owned(),
+            );
+        }
+    }
+    if folder
+        .canonicalize()
+        .map_err(|error| format!("Could not resolve folder: {error}"))?
+        != folder
+    {
+        return Err("The folder path resolves elsewhere. Scan again.".to_owned());
+    }
+    let mut entries = fs::read_dir(folder)
+        .map_err(|error| format!("Could not read folder before moving it: {error}"))?;
+    match entries.next() {
+        None => move_to_trash(folder),
+        Some(Ok(_)) => Err("The folder is no longer empty. Scan again.".to_owned()),
+        Some(Err(error)) => Err(format!("Could not verify that folder is empty: {error}")),
+    }
 }
 
 fn parse_minimum(input: &str) -> Result<u64, String> {
@@ -140,6 +204,10 @@ fn parse_minimum(input: &str) -> Result<u64, String> {
 
 fn prepare_root(path: &str) -> Result<PathBuf, String> {
     let root = Path::new(path.trim());
+    prepare_root_path(root)
+}
+
+fn prepare_root_path(root: &Path) -> Result<PathBuf, String> {
     if fs::symlink_metadata(root)
         .map_err(|error| format!("Could not inspect scan folder: {error}"))?
         .file_type()
@@ -305,7 +373,9 @@ fn hash_file(path: &Path, limit: Option<u64>, started: Instant) -> Result<[u8; 3
 
 #[cfg(test)]
 mod tests {
-    use super::{scan_duplicates_folder, scan_empty_folder_tree, scan_folder};
+    use super::{
+        move_empty_folder_with, scan_duplicates_folder, scan_empty_folder_tree, scan_folder,
+    };
     use std::fs;
 
     #[test]
@@ -322,6 +392,41 @@ mod tests {
         assert!(report.folders.contains(&root.join("parent/child")));
         assert!(!report.folders.contains(&root.join("hidden-entry")));
         assert!(!report.folders.contains(&root));
+        assert_eq!(report.root, root);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn trash_plan_rechecks_empty_child_and_rejects_changed_paths() {
+        let root = std::env::temp_dir().join(format!(
+            "osxutility-trash-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let empty = root.join("empty");
+        fs::create_dir_all(&empty).unwrap();
+        let mut selected = None;
+        move_empty_folder_with(&root, &empty, |path| {
+            selected = Some(path.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(selected.as_deref(), Some(empty.as_path()));
+        assert!(move_empty_folder_with(&root, &root, |_| Ok(())).is_err());
+        fs::write(empty.join("new-file"), b"content").unwrap();
+        assert!(move_empty_folder_with(&root, &empty, |_| Ok(())).is_err());
+        fs::remove_file(empty.join("new-file")).unwrap();
+        #[cfg(unix)]
+        {
+            let shortcut = root.join("shortcut");
+            std::os::unix::fs::symlink(&empty, &shortcut).unwrap();
+            assert!(move_empty_folder_with(&root, &shortcut, |_| Ok(())).is_err());
+        }
         fs::remove_dir_all(root).unwrap();
     }
 

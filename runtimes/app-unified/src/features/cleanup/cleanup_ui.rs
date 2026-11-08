@@ -11,7 +11,7 @@ pub(super) enum CleanupTab {
 impl UnifiedApp {
     pub(super) fn show_cleanup(&mut self, ui: &mut egui::Ui) {
         ui.heading("Cleanup");
-        ui.label("Inspect files in a chosen folder. Scanning does not remove files.");
+        ui.label(format!("Inspect files in a chosen folder. Empty folders can be moved to {} after confirmation.", crate::cleanup::trash_name()));
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.cleanup_tab, CleanupTab::LargeFiles, "Large files");
             ui.selectable_value(&mut self.cleanup_tab, CleanupTab::Duplicates, "Duplicates");
@@ -75,8 +75,24 @@ impl UnifiedApp {
         if self.pending_empty_folder_scan.is_some() {
             loading(ui, "Scanning empty folders...");
         }
+        if self.pending_empty_folder_trash.is_some() {
+            loading(
+                ui,
+                &format!("Moving empty folder to {}...", crate::cleanup::trash_name()),
+            );
+        }
         if let Some(error) = &self.empty_folder_error {
             ui.colored_label(app_material::error(), error);
+        }
+        if let Some(notice) = &self.empty_folder_trash_notice {
+            match notice {
+                Ok(message) => {
+                    ui.colored_label(app_material::success(), message);
+                }
+                Err(error) => {
+                    ui.colored_label(app_material::error(), error);
+                }
+            }
         }
         let Some(report) = &self.empty_folder_report else {
             return;
@@ -95,15 +111,72 @@ impl UnifiedApp {
         if report.folders.len() < report.total_count {
             ui.small(format!("Showing first {} folders", report.folders.len()));
         }
+        let mut selected = None;
+        let busy = self.cleanup_busy();
         egui::ScrollArea::vertical().show(ui, |ui| {
             for folder in &report.folders {
                 material_card(ui, self.theme, |ui| {
                     ui.strong(folder.file_name().unwrap_or_default().to_string_lossy());
                     ui.small(folder.display().to_string());
+                    if ui
+                        .add_enabled(
+                            !busy,
+                            egui::Button::new(format!(
+                                "Move to {}...",
+                                crate::cleanup::trash_name()
+                            )),
+                        )
+                        .clicked()
+                    {
+                        selected = Some(folder.clone());
+                    }
                 });
                 ui.add_space(8.0);
             }
         });
+        if let Some(folder) = selected {
+            self.confirm_empty_folder_trash = Some(folder);
+        }
+    }
+
+    pub(super) fn show_empty_folder_confirmation(&mut self, context: &egui::Context) {
+        let Some(folder) = self.confirm_empty_folder_trash.clone() else {
+            return;
+        };
+        let mut open = true;
+        let mut confirm = false;
+        egui::Window::new(format!(
+            "Move empty folder to {}",
+            crate::cleanup::trash_name()
+        ))
+        .collapsible(false)
+        .resizable(false)
+        .open(&mut open)
+        .show(context, |ui| {
+            ui.label(folder.display().to_string());
+            ui.label(format!(
+                "The folder will be checked again before it is moved to {}.",
+                crate::cleanup::trash_name()
+            ));
+            ui.horizontal(|ui| {
+                if ui.button("Cancel").clicked() {
+                    self.confirm_empty_folder_trash = None;
+                }
+                confirm = ui
+                    .add_enabled(
+                        !self.cleanup_busy(),
+                        egui::Button::new(format!("Move to {}", crate::cleanup::trash_name())),
+                    )
+                    .clicked();
+            });
+        });
+        if !open {
+            self.confirm_empty_folder_trash = None;
+        }
+        if confirm {
+            self.confirm_empty_folder_trash = None;
+            self.start_empty_folder_trash(folder);
+        }
     }
 
     fn show_large_files(&mut self, ui: &mut egui::Ui) {
