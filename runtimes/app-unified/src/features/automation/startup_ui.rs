@@ -9,6 +9,12 @@ pub(super) enum StartupAction {
     Delete,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum LinuxStartupAction {
+    SetEnabled(bool),
+    Delete,
+}
+
 impl StartupAction {
     fn title(self) -> &'static str {
         match self {
@@ -30,6 +36,10 @@ impl StartupAction {
 impl UnifiedApp {
     pub(super) fn show_startup(&mut self, ui: &mut egui::Ui) {
         ui.heading("Startup items");
+        if cfg!(target_os = "linux") {
+            self.show_linux_startup(ui);
+            return;
+        }
         ui.label("Review Windows login commands, scheduled tasks, and startup folders. Changes require confirmation.");
         ui.add_space(8.0);
         if !startup::supported() {
@@ -224,6 +234,283 @@ impl UnifiedApp {
             self.startup_confirmation = Some(action);
             self.startup_message = None;
             self.startup_error = None;
+        }
+    }
+
+    fn show_linux_startup(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Linux XDG autostart");
+        ui.label("Review .desktop startup entries from your user configuration and XDG system directories.");
+        if !self.linux_startup_scan_attempted {
+            self.refresh_linux_startup();
+        }
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(
+                    self.pending_linux_startup_scan.is_none()
+                        && self.pending_linux_startup_action.is_none(),
+                    egui::Button::new("Rescan"),
+                )
+                .clicked()
+            {
+                self.refresh_linux_startup();
+            }
+        });
+        if self.pending_linux_startup_scan.is_some() {
+            loading(ui, "Scanning XDG autostart entries...");
+        }
+        if let Some(message) = &self.linux_startup_message {
+            ui.colored_label(app_material::success(), message);
+        }
+        if let Some(error) = &self.linux_startup_error {
+            ui.colored_label(app_material::error(), error);
+        }
+        let Some(report) = self.linux_startup_report.clone() else {
+            return;
+        };
+        ui.label(format!(
+            "{} entries · {} enabled · {} disabled · {} missing commands",
+            report.items.len(),
+            report.items.iter().filter(|item| item.enabled).count(),
+            report.items.iter().filter(|item| !item.enabled).count(),
+            report.items.iter().filter(|item| item.stale).count(),
+        ));
+        if report.truncated {
+            ui.colored_label(
+                app_material::warning(),
+                "Some startup directories could not be read fully. The total may be incomplete.",
+            );
+        }
+        for warning in &report.warnings {
+            ui.colored_label(app_material::warning(), warning);
+        }
+        ui.add(
+            egui::TextEdit::singleline(&mut self.linux_startup_search)
+                .hint_text("Filter by name, command, or path"),
+        );
+        let query = self.linux_startup_search.trim().to_lowercase();
+        let visible = report
+            .items
+            .iter()
+            .filter(|item| {
+                query.is_empty()
+                    || item.name.to_lowercase().contains(&query)
+                    || item.command.to_lowercase().contains(&query)
+                    || item.location.to_lowercase().contains(&query)
+            })
+            .collect::<Vec<_>>();
+        ui.label(format!("{} matching entries", visible.len()));
+        let mut requested_action = None;
+        egui::ScrollArea::vertical()
+            .max_height(600.0)
+            .show(ui, |ui| {
+                for item in visible.iter().take(self.linux_startup_shown) {
+                    material_card(ui, self.theme, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.strong(&item.name);
+                            ui.label(&item.source);
+                            if item.enabled {
+                                ui.colored_label(app_material::success(), "Enabled");
+                            } else {
+                                ui.colored_label(app_material::warning(), "Disabled");
+                            }
+                            if item.stale {
+                                ui.colored_label(
+                                    app_material::warning(),
+                                    "TryExec target is missing",
+                                );
+                            }
+                        });
+                        ui.monospace(&item.command);
+                        ui.small(&item.location);
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add_enabled(
+                                    self.pending_linux_startup_action.is_none(),
+                                    egui::Button::new(if item.enabled {
+                                        "Disable"
+                                    } else {
+                                        "Enable"
+                                    }),
+                                )
+                                .clicked()
+                            {
+                                requested_action = Some((
+                                    (*item).clone(),
+                                    LinuxStartupAction::SetEnabled(!item.enabled),
+                                ));
+                            }
+                            if item.user_owned {
+                                if ui
+                                    .add_enabled(
+                                        self.pending_linux_startup_action.is_none(),
+                                        egui::Button::new("Move to Trash"),
+                                    )
+                                    .clicked()
+                                {
+                                    requested_action =
+                                        Some(((*item).clone(), LinuxStartupAction::Delete));
+                                }
+                            } else {
+                                ui.small(
+                                    "System files are read-only; changes use a user override.",
+                                );
+                            }
+                        });
+                    });
+                    ui.add_space(8.0);
+                }
+            });
+        if visible.len() > self.linux_startup_shown && ui.button("Load more").clicked() {
+            self.linux_startup_shown = self.linux_startup_shown.saturating_add(100);
+        }
+        if self.pending_linux_startup_action.is_some() {
+            ui.label("Applying the confirmed change...");
+        }
+        if let Some(action) = requested_action {
+            self.linux_startup_confirmation = Some(action);
+            self.linux_startup_error = None;
+            self.linux_startup_message = None;
+        }
+    }
+
+    pub(super) fn show_linux_startup_confirmation(&mut self, context: &egui::Context) {
+        let Some((item, action)) = self.linux_startup_confirmation.clone() else {
+            return;
+        };
+        let mut open = true;
+        egui::Window::new(match action {
+            LinuxStartupAction::SetEnabled(true) => "Enable Linux startup item",
+            LinuxStartupAction::SetEnabled(false) => "Disable Linux startup item",
+            LinuxStartupAction::Delete => "Move user startup item to Trash",
+        })
+        .collapsible(false)
+        .resizable(false)
+        .open(&mut open)
+        .show(context, |ui| {
+            ui.strong(&item.name);
+            ui.monospace(&item.command);
+            ui.label(&item.location);
+            ui.label(match action {
+                LinuxStartupAction::SetEnabled(false) if item.user_owned => {
+                    "This changes the user .desktop entry to Hidden=true."
+                }
+                LinuxStartupAction::SetEnabled(false) => {
+                    "This writes a Hidden=true override in your XDG autostart folder; the system file stays unchanged."
+                }
+                LinuxStartupAction::SetEnabled(true) if item.user_owned => {
+                    "This marks the user .desktop entry enabled."
+                }
+                LinuxStartupAction::SetEnabled(true) => {
+                    "This removes a temporary override when the system item is enabled by default; otherwise it writes an explicit enabled user override."
+                }
+                LinuxStartupAction::Delete => {
+                    "This moves the user-owned .desktop entry to the system Trash."
+                }
+            });
+            ui.horizontal(|ui| {
+                if ui.button("Cancel").clicked() {
+                    self.linux_startup_confirmation = None;
+                }
+                if ui
+                    .add_enabled(
+                        self.pending_linux_startup_action.is_none(),
+                        egui::Button::new(match action {
+                            LinuxStartupAction::SetEnabled(true) => "Enable",
+                            LinuxStartupAction::SetEnabled(false) => "Disable",
+                            LinuxStartupAction::Delete => "Move to Trash",
+                        }),
+                    )
+                    .clicked()
+                {
+                    self.start_linux_startup_action(item.clone(), action);
+                    self.linux_startup_confirmation = None;
+                }
+            });
+        });
+        if !open {
+            self.linux_startup_confirmation = None;
+        }
+    }
+
+    fn refresh_linux_startup(&mut self) {
+        if self.pending_linux_startup_scan.is_some() || self.pending_linux_startup_action.is_some()
+        {
+            return;
+        }
+        self.linux_startup_scan_attempted = true;
+        self.linux_startup_error = None;
+        self.linux_startup_report = None;
+        self.linux_startup_shown = 100;
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(startup::scan_linux());
+        });
+        self.pending_linux_startup_scan = Some(receiver);
+    }
+
+    fn start_linux_startup_action(
+        &mut self,
+        item: startup::LinuxStartupItem,
+        action: LinuxStartupAction,
+    ) {
+        if self.pending_linux_startup_action.is_some() {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let result = match action {
+                LinuxStartupAction::SetEnabled(enabled) => {
+                    startup::set_linux_enabled(&item, enabled)
+                }
+                LinuxStartupAction::Delete => startup::delete_linux_user_entry(&item),
+            };
+            let _ = sender.send(result);
+        });
+        self.pending_linux_startup_action = Some(receiver);
+    }
+
+    pub(super) fn poll_linux_startup_tasks(&mut self, context: &egui::Context) {
+        if let Some(receiver) = &self.pending_linux_startup_scan {
+            match receiver.try_recv() {
+                Ok(Ok(report)) => {
+                    self.linux_startup_report = Some(report);
+                    self.pending_linux_startup_scan = None;
+                }
+                Ok(Err(error)) => {
+                    self.linux_startup_error = Some(error);
+                    self.pending_linux_startup_scan = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.linux_startup_error =
+                        Some("XDG autostart scan stopped unexpectedly.".to_owned());
+                    self.pending_linux_startup_scan = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_linux_startup_action {
+            match receiver.try_recv() {
+                Ok(Ok(())) => {
+                    self.pending_linux_startup_action = None;
+                    self.linux_startup_message =
+                        Some("Linux startup item change completed.".to_owned());
+                    self.refresh_linux_startup();
+                }
+                Ok(Err(error)) => {
+                    self.pending_linux_startup_action = None;
+                    self.linux_startup_error = Some(error);
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.pending_linux_startup_action = None;
+                    self.linux_startup_error =
+                        Some("Linux startup item change stopped unexpectedly.".to_owned());
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+            }
         }
     }
 

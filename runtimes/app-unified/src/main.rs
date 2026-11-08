@@ -276,6 +276,15 @@ struct UnifiedApp {
     startup_search: String,
     startup_source: Option<StartupSource>,
     startup_shown: usize,
+    linux_startup_report: Option<startup::LinuxStartupReport>,
+    pending_linux_startup_scan: Option<Receiver<Result<startup::LinuxStartupReport, String>>>,
+    linux_startup_scan_attempted: bool,
+    pending_linux_startup_action: Option<Receiver<Result<(), String>>>,
+    linux_startup_confirmation: Option<(startup::LinuxStartupItem, startup_ui::LinuxStartupAction)>,
+    linux_startup_error: Option<String>,
+    linux_startup_message: Option<String>,
+    linux_startup_search: String,
+    linux_startup_shown: usize,
     scan_report: Option<security::ScanReport>,
     defender_status: Option<app_core::defender_status::DefenderStatus>,
     defender_loaded: bool,
@@ -502,6 +511,15 @@ impl UnifiedApp {
             startup_search: String::new(),
             startup_source: None,
             startup_shown: 100,
+            linux_startup_report: None,
+            pending_linux_startup_scan: None,
+            linux_startup_scan_attempted: false,
+            pending_linux_startup_action: None,
+            linux_startup_confirmation: None,
+            linux_startup_error: None,
+            linux_startup_message: None,
+            linux_startup_search: String::new(),
+            linux_startup_shown: 100,
             scan_report: None,
             defender_status: None,
             defender_loaded: false,
@@ -1199,6 +1217,7 @@ impl UnifiedApp {
     fn poll_tasks(&mut self, context: &egui::Context) {
         self.poll_screenshot_tasks(context);
         self.poll_startup_tasks(context);
+        self.poll_linux_startup_tasks(context);
         self.poll_downloads(context);
         self.poll_linux_operation(context);
         self.poll_process_termination(context);
@@ -2135,6 +2154,7 @@ impl eframe::App for UnifiedApp {
         self.show_download_confirmation(context);
         self.show_process_confirmation(context);
         self.show_startup_confirmation(context);
+        self.show_linux_startup_confirmation(context);
         self.show_empty_folder_confirmation(context);
         self.show_large_file_confirmation(context);
         self.show_duplicate_confirmation(context);
