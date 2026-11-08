@@ -34,7 +34,7 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 | 功能 | Rust 统一入口现状 | 仍需迁移 |
 | --- | --- | --- |
 | 应用与包管理 | 跨平台已安装应用列表；macOS MacPorts 已安装端口、更新列表、名称搜索、单项安装/卸载/升级、搜索结果安装队列、卸载后缓存清理、过期端口全量升级、自更新及默认源管理；Homebrew Formula/Cask 清单、过期清单、名称搜索、单项操作、过期包批量升级和确认后的元数据更新；App Store Mac 软件目录搜索、`mas` 已安装/更新清单及单项获取/安装/更新/卸载；Linux dpkg/RPM/Pacman 已安装包清单、APT/DNF/Pacman 目录搜索及授权安装/升级/卸载；Windows WinGet 更新扫描和确认后的单项更新 | Homebrew 附属模式、App Store 实际运行验收、历史与恢复；Windows 其余包管理操作及 Linux 真机验收 |
-| 安全 | 跨平台 ClamAV 文件/目录扫描、摘要及命中项；确认后将验证过指纹的命中文件移入系统废纸篓；macOS 复用现有签名库；FreshClam 官方签名更新入口；TwinClams 社区规则的受限 HTTPS 下载、格式检查、ClamAV 验证和版本化启用；ClamAV 文件/目录每日或每周计划扫描（app 运行时）；Windows Defender 状态只读卡片 | BeagleX 综合扫描、Windows Defender 操作及其余 Windows 安全能力 |
+| 安全 | 跨平台 ClamAV 文件/目录扫描、摘要及命中项；确认后将验证过指纹的命中文件移入系统废纸篓；macOS 复用现有签名库；FreshClam 官方签名更新入口；TwinClams 社区规则的受限 HTTPS 下载、格式检查、ClamAV 验证和版本化启用；ClamAV 文件/目录每日或每周计划扫描（app 运行时）；macOS BeagleX 已知恶意软件路径标记检查（只读）；Windows Defender 状态只读卡片 | BeagleX 综合扫描、进程可见性/网络/权限/Hosts 完整性与 Machunt 审计接线、Windows Defender 操作及其余 Windows 安全能力 |
 | 清理 | 跨平台指定目录大文件、重复文件和空目录扫描，后台加载、大小阈值与结果上限；空目录、大文件及重复组的额外副本确认并重新校验后移入系统废纸篓；macOS 当前用户 Library 下按 bundle ID 排除已安装应用后的残留扫描、按已安装 Team ID 过滤 Group Containers，并提供逐项复核废纸篓操作 | 已安装应用卸载后精确 App Group entitlement 所有权判断及联动、Mole/缓存清理规则及 Windows/Linux 专项规则 |
 | 压缩 | ZIP/JAR/TAR/TAR.GZ/TGZ 内容预览与安全解压，新目录输出；文件或目录 ZIP/TAR.GZ 压缩；按处理字节显示进度并可取消 | 其他格式、默认处理程序 |
 | 截图 | 统一 Rust 页面显示器枚举、整屏捕获、缩略预览、拖拽区域选择、系统剪贴板图片读取/复制、画笔/矩形/椭圆/直线/箭头标注与撤销/重做、新 PNG 文件保存、可缩放置顶预览窗、通过运行时探测的 Tesseract OCR（优先简体中文和英文） | 三平台权限、Tesseract 识别及窗口行为验收 |
@@ -172,3 +172,5 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 2026-11-08 自动化规则与操作历史迁移：统一入口新增 Material Automation 页，迁移 warning/critical/emergency 内存使用阈值、持续时间、压力告警历史、24 小时内存与高占用进程历史。采样跟随 Monitoring 的 5 秒刷新设置，在应用运行期间生效；状态按平台写入用户配置目录，以临时文件原子替换，保留最近 100 条告警与 200 条操作。Windows/Linux 自动 purge 被禁用；macOS purge 默认关闭，用户需先确认启用，触发时再请求系统管理员授权，并在成功后沿用 5 分钟冷却。ClamAV 扫描、进程结束、三平台启动项变更及大文件/重复项/空目录移入废纸篓会写入执行记录。`cargo fmt -p app-unified`、`git diff --check` 和 macOS `cargo build --locked --offline -p app-unified -j 6` 通过；未运行 purge、启动项或废纸篓操作、测试、其他平台构建或 UI 实机验收。自动化历史采用 sysinfo 的 swap 使用量增长估算紧急压力，区别于原 Swift 侧系统采集到的精确 swap-out 速率。
 
 2026-11-08 ClamAV 计划扫描迁移：安全页可配置关闭、每日或每周计划和文件/目录目标，设置保存在现有自动化状态中。仅当 OSXUtility 正在运行、扫描已到期、目标已填写且检测到 `clamscan` 时启动；与官方/社区签名更新、其他扫描和隔离操作互斥。完成、失败或任务异常退出都会记录计划运行时间及自动化历史，避免失败后每帧重试。该实现只计划运行 ClamAV，不等同于原 BeagleX 的综合安全调度；应用关闭期间不运行，尚无系统计划任务/后台守护。`cargo fmt -p app-unified`、`git diff --check` 和 macOS `cargo build --locked --offline -p app-unified -j 6` 通过；未实际启动计划扫描、测试、Windows/Linux 构建或 UI 实机验收。
+
+2026-11-08 BeagleX 路径标记扫描迁移：macOS Security 页接入原 21 个恶意软件家族路径标记，只遍历当前用户 LaunchAgents、系统 LaunchAgents/LaunchDaemons、`/tmp` 和 Downloads；只读匹配路径，不读取文件内容、不自动隔离。为限制资源使用，扫描循环设置 10 秒限时、50,000 个条目上限，最多深入 5 层并展示 500 个匹配；隐藏项、符号链接和应用包不深入，达到上限会提示结果不完整。匹配按“可能特征”显示，不能证明文件感染。`cargo fmt -p app-unified`、`git diff --check` 和 macOS 离线开发版构建通过；未实际运行扫描、测试或 UI，BeagleX 其余扫描器与统一综合流程仍未完成。

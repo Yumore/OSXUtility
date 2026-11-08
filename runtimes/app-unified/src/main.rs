@@ -38,6 +38,8 @@ mod macos_orphans;
 mod macports;
 #[path = "features/packages/macports_source.rs"]
 mod macports_source;
+#[path = "features/security/malware_markers.rs"]
+mod malware_markers;
 #[path = "features/automation/memory_automation.rs"]
 mod memory_automation;
 #[path = "features/automation/memory_automation_ui.rs"]
@@ -344,6 +346,9 @@ struct UnifiedApp {
     signature_update: Option<signature_update::UpdateReport>,
     signature_update_error: Option<String>,
     pending_signature_update: Option<Receiver<Result<signature_update::UpdateReport, String>>>,
+    malware_marker_report: Option<malware_markers::Report>,
+    malware_marker_error: Option<String>,
+    pending_malware_marker_scan: Option<Receiver<Result<malware_markers::Report, String>>>,
     community_signature_update: Option<community_signatures::UpdateReport>,
     community_signature_update_error: Option<String>,
     pending_community_signature_update:
@@ -616,6 +621,9 @@ impl UnifiedApp {
             signature_update: None,
             signature_update_error: None,
             pending_signature_update: None,
+            malware_marker_report: None,
+            malware_marker_error: None,
+            pending_malware_marker_scan: None,
             community_signature_update: None,
             community_signature_update_error: None,
             pending_community_signature_update: None,
@@ -779,6 +787,7 @@ impl UnifiedApp {
 
     fn start_signature_update(&mut self) {
         if self.pending_signature_update.is_some()
+            || self.pending_malware_marker_scan.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_quarantine.is_some()
             || self.confirm_quarantine.is_some()
@@ -797,6 +806,7 @@ impl UnifiedApp {
 
     fn start_security_scan(&mut self, target: String, scheduled: bool) -> bool {
         if self.pending_security_scan.is_some()
+            || self.pending_malware_marker_scan.is_some()
             || self.pending_signature_update.is_some()
             || self.pending_community_signature_update.is_some()
             || self.pending_quarantine.is_some()
@@ -816,6 +826,25 @@ impl UnifiedApp {
         self.scan_error = None;
         self.pending_security_scan = Some(receiver);
         true
+    }
+
+    fn start_malware_marker_scan(&mut self) {
+        if self.pending_malware_marker_scan.is_some()
+            || self.pending_security_scan.is_some()
+            || self.pending_signature_update.is_some()
+            || self.pending_community_signature_update.is_some()
+            || self.pending_quarantine.is_some()
+            || self.confirm_quarantine.is_some()
+        {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(malware_markers::scan());
+        });
+        self.malware_marker_report = None;
+        self.malware_marker_error = None;
+        self.pending_malware_marker_scan = Some(receiver);
     }
 
     fn maybe_start_scheduled_security_scan(&mut self) {
@@ -839,6 +868,7 @@ impl UnifiedApp {
 
     fn start_community_signature_update(&mut self) {
         if self.pending_signature_update.is_some()
+            || self.pending_malware_marker_scan.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_quarantine.is_some()
             || self.confirm_quarantine.is_some()
@@ -2157,6 +2187,51 @@ impl UnifiedApp {
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        let mut malware_marker_completion = None;
+        if let Some(receiver) = &self.pending_malware_marker_scan {
+            match receiver.try_recv() {
+                Ok(result) => malware_marker_completion = Some(result),
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    malware_marker_completion = Some(Err(
+                        "Known malware path-marker scan stopped unexpectedly.".to_owned(),
+                    ));
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+            }
+        }
+        if let Some(result) = malware_marker_completion {
+            self.pending_malware_marker_scan = None;
+            match result {
+                Ok(report) => {
+                    let detail = format!(
+                        "Visited {} entries; {} possible marker matches{}.",
+                        report.scanned_entries,
+                        report.findings.len(),
+                        if report.truncated {
+                            "; safety limit reached"
+                        } else {
+                            ""
+                        }
+                    );
+                    self.record_automation_action(
+                        "Known Malware Marker Scan",
+                        "macOS paths",
+                        &detail,
+                    );
+                    self.malware_marker_report = Some(report);
+                }
+                Err(error) => {
+                    self.record_automation_action(
+                        "Known Malware Marker Scan",
+                        "macOS paths",
+                        &error,
+                    );
+                    self.malware_marker_error = Some(error);
                 }
             }
         }

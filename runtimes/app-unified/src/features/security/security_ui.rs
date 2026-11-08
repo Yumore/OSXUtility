@@ -11,11 +11,73 @@ impl UnifiedApp {
             self.show_defender_status(ui);
             ui.separator();
         }
+        if cfg!(target_os = "macos") {
+            ui.heading("BeagleX known malware path markers");
+            ui.label("Checks common launch, temporary, and Downloads locations for known family path markers. Matches are review signals, not proof of infection.");
+            if ui
+                .add_enabled(
+                    self.pending_malware_marker_scan.is_none()
+                        && self.pending_security_scan.is_none()
+                        && self.pending_signature_update.is_none()
+                        && self.pending_community_signature_update.is_none()
+                        && self.pending_quarantine.is_none()
+                        && self.confirm_quarantine.is_none(),
+                    egui::Button::new("Scan known malware markers"),
+                )
+                .clicked()
+            {
+                self.start_malware_marker_scan();
+            }
+            if self.pending_malware_marker_scan.is_some() {
+                loading(ui, "Checking known malware path markers...");
+            }
+            if let Some(error) = &self.malware_marker_error {
+                ui.colored_label(app_material::error(), error);
+            }
+            if let Some(report) = &self.malware_marker_report {
+                material_card(ui, self.theme, |ui| {
+                    ui.label(format!(
+                        "Visited {} entries · {} possible matches",
+                        report.scanned_entries,
+                        report.findings.len()
+                    ));
+                    if report.skipped_entries > 0 {
+                        ui.small(format!(
+                            "{} entries could not be checked.",
+                            report.skipped_entries
+                        ));
+                    }
+                    if report.truncated {
+                        ui.colored_label(
+                            app_material::warning(),
+                            "The scan reached a safety limit; some entries may not be listed.",
+                        );
+                    }
+                    if report.findings.is_empty() {
+                        ui.colored_label(app_material::success(), "No known path markers matched.");
+                    } else {
+                        egui::ScrollArea::vertical()
+                            .max_height(260.0)
+                            .show(ui, |ui| {
+                                for finding in &report.findings {
+                                    ui.colored_label(
+                                        app_material::warning(),
+                                        format!("Possible {} artifact", finding.family),
+                                    );
+                                    ui.small(finding.path.display().to_string());
+                                }
+                            });
+                    }
+                });
+            }
+            ui.add_space(12.0);
+        }
         ui.heading("ClamAV security");
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(
                     platform::freshclam_executable().is_some()
+                        && self.pending_malware_marker_scan.is_none()
                         && self.pending_signature_update.is_none()
                         && self.pending_community_signature_update.is_none()
                         && self.pending_security_scan.is_none()
@@ -121,6 +183,7 @@ impl UnifiedApp {
             .add_enabled(
                 platform::clamav_executable().is_some()
                     && platform::curl_executable().is_some()
+                    && self.pending_malware_marker_scan.is_none()
                     && self.pending_signature_update.is_none()
                     && self.pending_community_signature_update.is_none()
                     && self.pending_security_scan.is_none()
@@ -165,6 +228,7 @@ impl UnifiedApp {
                     .hint_text("Absolute file or directory path"),
             );
             let ready = self.pending_security_scan.is_none()
+                && self.pending_malware_marker_scan.is_none()
                 && self.pending_signature_update.is_none()
                 && self.pending_community_signature_update.is_none()
                 && self.pending_quarantine.is_none()
@@ -339,6 +403,7 @@ impl UnifiedApp {
                     confirm = ui
                         .add_enabled(
                             self.pending_quarantine.is_none()
+                                && self.pending_malware_marker_scan.is_none()
                                 && self.pending_security_scan.is_none()
                                 && self.pending_signature_update.is_none()
                                 && self.pending_community_signature_update.is_none(),
