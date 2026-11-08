@@ -183,8 +183,24 @@ impl UnifiedApp {
         if self.pending_cleanup_scan.is_some() {
             loading(ui, "Scanning large files...");
         }
+        if self.pending_large_file_trash.is_some() {
+            loading(
+                ui,
+                &format!("Moving file to {}...", crate::cleanup::trash_name()),
+            );
+        }
         if let Some(error) = &self.cleanup_error {
             ui.colored_label(app_material::error(), error);
+        }
+        if let Some(notice) = &self.large_file_trash_notice {
+            match notice {
+                Ok(message) => {
+                    ui.colored_label(app_material::success(), message);
+                }
+                Err(error) => {
+                    ui.colored_label(app_material::error(), error);
+                }
+            }
         }
         let Some(report) = &self.cleanup_report else {
             return;
@@ -208,6 +224,8 @@ impl UnifiedApp {
         if report.files.len() < report.matching_count {
             ui.label(format!("Showing the {} largest files", report.files.len()));
         }
+        let mut selected = None;
+        let busy = self.cleanup_busy();
         egui::ScrollArea::vertical().show(ui, |ui| {
             for file in &report.files {
                 material_card(ui, self.theme, |ui| {
@@ -217,10 +235,71 @@ impl UnifiedApp {
                         file.size as f64 / 1_048_576.0,
                         file.path.display()
                     ));
+                    if ui
+                        .add_enabled(
+                            !busy && file.modified.is_some(),
+                            egui::Button::new(format!(
+                                "Move to {}...",
+                                crate::cleanup::trash_name()
+                            )),
+                        )
+                        .clicked()
+                    {
+                        selected = Some(file.clone());
+                    }
+                    if file.modified.is_none() {
+                        ui.small(
+                            "Modification time unavailable; this file cannot be moved safely.",
+                        );
+                    }
                 });
                 ui.add_space(8.0);
             }
         });
+        if let Some(file) = selected {
+            self.confirm_large_file_trash = Some(file);
+        }
+    }
+
+    pub(super) fn show_large_file_confirmation(&mut self, context: &egui::Context) {
+        let Some(file) = self.confirm_large_file_trash.clone() else {
+            return;
+        };
+        let mut open = true;
+        let mut confirm = false;
+        egui::Window::new(format!(
+            "Move large file to {}",
+            crate::cleanup::trash_name()
+        ))
+        .collapsible(false)
+        .resizable(false)
+        .open(&mut open)
+        .show(context, |ui| {
+            ui.label(format!(
+                "{:.1} MiB · {}",
+                file.size as f64 / 1_048_576.0,
+                file.path.display()
+            ));
+            ui.label("The file path, size and modification time will be checked again.");
+            ui.horizontal(|ui| {
+                if ui.button("Cancel").clicked() {
+                    self.confirm_large_file_trash = None;
+                }
+                confirm = ui
+                    .add_enabled(
+                        !self.cleanup_busy(),
+                        egui::Button::new(format!("Move to {}", crate::cleanup::trash_name())),
+                    )
+                    .clicked();
+            });
+        });
+        if !open {
+            self.confirm_large_file_trash = None;
+        }
+        if confirm {
+            self.confirm_large_file_trash = None;
+            self.start_large_file_trash(file);
+        }
     }
 
     fn show_duplicates(&mut self, ui: &mut egui::Ui) {

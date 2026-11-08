@@ -3,22 +3,25 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 const MAX_VISITED: usize = 200_000;
 const MAX_RESULTS: usize = 500;
 const MAX_DURATION: Duration = Duration::from_secs(30);
 
 pub struct LargeFileReport {
+    pub root: PathBuf,
     pub files: Vec<LargeFile>,
     pub matching_count: usize,
     pub matching_bytes: u64,
     pub skipped_directories: usize,
 }
 
+#[derive(Clone)]
 pub struct LargeFile {
     pub path: PathBuf,
     pub size: u64,
+    pub modified: Option<SystemTime>,
 }
 
 pub struct DuplicateReport {
@@ -150,38 +153,7 @@ fn move_empty_folder_with(
     folder: &Path,
     move_to_trash: impl FnOnce(&Path) -> Result<(), String>,
 ) -> Result<(), String> {
-    let relative = folder
-        .strip_prefix(root)
-        .map_err(|_| "The folder is outside the scanned root.".to_owned())?;
-    if relative.as_os_str().is_empty()
-        || !relative
-            .components()
-            .all(|component| matches!(component, std::path::Component::Normal(_)))
-    {
-        return Err("Only a child folder from the scan can be moved to Trash.".to_owned());
-    }
-    let canonical_root = prepare_root_path(root)?;
-    if canonical_root != root {
-        return Err("The scanned root has changed. Scan again.".to_owned());
-    }
-    let mut current = root.to_path_buf();
-    for component in relative.components() {
-        current.push(component);
-        let metadata = fs::symlink_metadata(&current)
-            .map_err(|error| format!("Could not inspect folder: {error}"))?;
-        if metadata.file_type().is_symlink() || !metadata.is_dir() {
-            return Err(
-                "The folder path changed or contains a symbolic link. Scan again.".to_owned(),
-            );
-        }
-    }
-    if folder
-        .canonicalize()
-        .map_err(|error| format!("Could not resolve folder: {error}"))?
-        != folder
-    {
-        return Err("The folder path resolves elsewhere. Scan again.".to_owned());
-    }
+    validate_child_path(root, folder, false)?;
     let mut entries = fs::read_dir(folder)
         .map_err(|error| format!("Could not read folder before moving it: {error}"))?;
     match entries.next() {
@@ -189,6 +161,74 @@ fn move_empty_folder_with(
         Some(Ok(_)) => Err("The folder is no longer empty. Scan again.".to_owned()),
         Some(Err(error)) => Err(format!("Could not verify that folder is empty: {error}")),
     }
+}
+
+pub fn move_large_file_to_trash(root: &Path, file: &LargeFile) -> Result<String, String> {
+    validate_large_file(root, file)?;
+    trash::delete(&file.path)
+        .map_err(|error| format!("Could not move file to {}: {error}", trash_name()))?;
+    Ok(format!(
+        "Moved {} to {}.",
+        file.path.display(),
+        trash_name()
+    ))
+}
+
+fn validate_large_file(root: &Path, file: &LargeFile) -> Result<(), String> {
+    validate_child_path(root, &file.path, true)?;
+    let metadata = fs::symlink_metadata(&file.path)
+        .map_err(|error| format!("Could not inspect file: {error}"))?;
+    if metadata.len() != file.size || file.modified != metadata.modified().ok() {
+        return Err("The file has changed since scanning. Scan again.".to_owned());
+    }
+    if file.modified.is_none() {
+        return Err(
+            "The file modification time is unavailable. It cannot be safely moved.".to_owned(),
+        );
+    }
+    Ok(())
+}
+
+fn validate_child_path(root: &Path, path: &Path, expect_file: bool) -> Result<(), String> {
+    let relative = path
+        .strip_prefix(root)
+        .map_err(|_| "The item is outside the scanned root.".to_owned())?;
+    if relative.as_os_str().is_empty()
+        || !relative
+            .components()
+            .all(|component| matches!(component, std::path::Component::Normal(_)))
+    {
+        return Err("Only an item inside the scanned root can be moved.".to_owned());
+    }
+    let canonical_root = prepare_root_path(root)?;
+    if canonical_root != root {
+        return Err("The scanned root has changed. Scan again.".to_owned());
+    }
+    let mut current = root.to_path_buf();
+    let last_index = relative.components().count() - 1;
+    for (index, component) in relative.components().enumerate() {
+        current.push(component);
+        let metadata = fs::symlink_metadata(&current)
+            .map_err(|error| format!("Could not inspect item: {error}"))?;
+        let valid_type = if expect_file && index == last_index {
+            metadata.is_file()
+        } else {
+            metadata.is_dir()
+        };
+        if metadata.file_type().is_symlink() || !valid_type {
+            return Err(
+                "The item path changed or contains a symbolic link. Scan again.".to_owned(),
+            );
+        }
+    }
+    if path
+        .canonicalize()
+        .map_err(|error| format!("Could not resolve item: {error}"))?
+        != path
+    {
+        return Err("The item path resolves elsewhere. Scan again.".to_owned());
+    }
+    Ok(())
 }
 
 fn parse_minimum(input: &str) -> Result<u64, String> {
@@ -228,19 +268,24 @@ fn scan_folder(root: &Path, minimum_bytes: u64) -> Result<LargeFileReport, Strin
     let mut top = BTreeSet::new();
     let mut matching_count = 0;
     let mut matching_bytes = 0_u64;
-    let skipped_directories = walk_files(root, minimum_bytes, |path, size| {
+    let skipped_directories = walk_files(root, minimum_bytes, |path, size, modified| {
         matching_count += 1;
         matching_bytes = matching_bytes.saturating_add(size);
-        top.insert((size, path));
+        top.insert((size, path, modified));
         if top.len() > MAX_RESULTS {
             top.pop_first();
         }
     })?;
     Ok(LargeFileReport {
+        root: root.to_path_buf(),
         files: top
             .into_iter()
             .rev()
-            .map(|(size, path)| LargeFile { path, size })
+            .map(|(size, path, modified)| LargeFile {
+                path,
+                size,
+                modified,
+            })
             .collect(),
         matching_count,
         matching_bytes,
@@ -251,7 +296,7 @@ fn scan_folder(root: &Path, minimum_bytes: u64) -> Result<LargeFileReport, Strin
 fn walk_files(
     root: &Path,
     minimum_bytes: u64,
-    mut visit: impl FnMut(PathBuf, u64),
+    mut visit: impl FnMut(PathBuf, u64, Option<SystemTime>),
 ) -> Result<usize, String> {
     let started = Instant::now();
     let mut stack = vec![root.to_path_buf()];
@@ -292,7 +337,7 @@ fn walk_files(
                 }
                 stack.push(path);
             } else if metadata.is_file() && metadata.len() >= minimum_bytes {
-                visit(path, metadata.len());
+                visit(path, metadata.len(), metadata.modified().ok());
             }
         }
     }
@@ -303,7 +348,7 @@ fn scan_duplicates_folder(root: &Path, minimum_bytes: u64) -> Result<DuplicateRe
     let started = Instant::now();
     let mut by_size = BTreeMap::<u64, Vec<PathBuf>>::new();
     let mut scanned_files = 0;
-    let skipped_directories = walk_files(root, minimum_bytes, |path, size| {
+    let skipped_directories = walk_files(root, minimum_bytes, |path, size, _| {
         scanned_files += 1;
         by_size.entry(size).or_default().push(path);
     })?;
@@ -333,7 +378,11 @@ fn scan_duplicates_folder(root: &Path, minimum_bytes: u64) -> Result<DuplicateRe
             groups.push(DuplicateGroup {
                 files: paths
                     .into_iter()
-                    .map(|path| LargeFile { path, size })
+                    .map(|path| LargeFile {
+                        path,
+                        size,
+                        modified: None,
+                    })
                     .collect(),
                 reclaimable_bytes,
             });
@@ -375,6 +424,7 @@ fn hash_file(path: &Path, limit: Option<u64>, started: Instant) -> Result<[u8; 3
 mod tests {
     use super::{
         move_empty_folder_with, scan_duplicates_folder, scan_empty_folder_tree, scan_folder,
+        validate_large_file,
     };
     use std::fs;
 
@@ -447,6 +497,29 @@ mod tests {
         let report = scan_folder(&root, 8).unwrap();
         assert_eq!(report.matching_count, 1);
         assert_eq!(report.files[0].path, root.join("nested/big"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn large_file_action_rejects_stale_size_and_outside_path() {
+        let root = std::env::temp_dir().join(format!(
+            "osxutility-largefile-action-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let path = root.join("large");
+        fs::write(&path, [3_u8; 32]).unwrap();
+        let report = scan_folder(&root, 8).unwrap();
+        let file = &report.files[0];
+        assert!(validate_large_file(&report.root, file).is_ok());
+        assert!(validate_large_file(&root.join("elsewhere"), file).is_err());
+        fs::write(&path, [5_u8; 64]).unwrap();
+        assert!(validate_large_file(&report.root, file).is_err());
         fs::remove_dir_all(root).unwrap();
     }
 

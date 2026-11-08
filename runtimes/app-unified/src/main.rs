@@ -197,6 +197,9 @@ struct UnifiedApp {
     cleanup_report: Option<cleanup::LargeFileReport>,
     cleanup_error: Option<String>,
     pending_cleanup_scan: Option<Receiver<Result<cleanup::LargeFileReport, String>>>,
+    confirm_large_file_trash: Option<cleanup::LargeFile>,
+    pending_large_file_trash: Option<Receiver<Result<String, String>>>,
+    large_file_trash_notice: Option<Result<String, String>>,
     duplicate_minimum_mb: String,
     duplicate_report: Option<cleanup::DuplicateReport>,
     duplicate_error: Option<String>,
@@ -375,6 +378,9 @@ impl UnifiedApp {
             cleanup_report: None,
             cleanup_error: None,
             pending_cleanup_scan: None,
+            confirm_large_file_trash: None,
+            pending_large_file_trash: None,
+            large_file_trash_notice: None,
             duplicate_minimum_mb: "1".to_owned(),
             duplicate_report: None,
             duplicate_error: None,
@@ -466,7 +472,27 @@ impl UnifiedApp {
         });
         self.cleanup_report = None;
         self.cleanup_error = None;
+        self.confirm_large_file_trash = None;
         self.pending_cleanup_scan = Some(receiver);
+    }
+
+    fn start_large_file_trash(&mut self, file: cleanup::LargeFile) {
+        if self.cleanup_busy() {
+            return;
+        }
+        let Some(root) = self
+            .cleanup_report
+            .as_ref()
+            .map(|report| report.root.clone())
+        else {
+            return;
+        };
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(cleanup::move_large_file_to_trash(&root, &file));
+        });
+        self.large_file_trash_notice = None;
+        self.pending_large_file_trash = Some(receiver);
     }
 
     fn refresh_monitoring(&mut self) {
@@ -562,6 +588,7 @@ impl UnifiedApp {
             || self.pending_duplicate_scan.is_some()
             || self.pending_empty_folder_scan.is_some()
             || self.pending_empty_folder_trash.is_some()
+            || self.pending_large_file_trash.is_some()
     }
 
     fn refresh_ports(&mut self) {
@@ -1121,6 +1148,28 @@ impl UnifiedApp {
                         "Moving folder to Trash stopped unexpectedly.".to_owned(),
                     ));
                     self.pending_empty_folder_trash = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_large_file_trash {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    let succeeded = result.is_ok();
+                    self.large_file_trash_notice = Some(result);
+                    self.pending_large_file_trash = None;
+                    if succeeded {
+                        self.start_large_file_scan();
+                    }
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.large_file_trash_notice = Some(Err(format!(
+                        "Moving file to {} stopped unexpectedly.",
+                        cleanup::trash_name()
+                    )));
+                    self.pending_large_file_trash = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))
@@ -1880,6 +1929,7 @@ impl eframe::App for UnifiedApp {
         self.show_download_confirmation(context);
         self.show_process_confirmation(context);
         self.show_empty_folder_confirmation(context);
+        self.show_large_file_confirmation(context);
         self.show_compression_confirmation(context);
     }
 }
