@@ -11,6 +11,7 @@ pub struct StoreResult {
     pub name: String,
     pub version: String,
     pub developer: String,
+    pub is_free: bool,
 }
 
 #[derive(Clone)]
@@ -28,6 +29,8 @@ pub struct StoreInventory {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MasAction {
+    Get,
+    Install,
     Update,
     Uninstall,
 }
@@ -35,6 +38,8 @@ pub enum MasAction {
 impl MasAction {
     pub fn label(self) -> &'static str {
         match self {
+            Self::Get => "Get",
+            Self::Install => "Install",
             Self::Update => "Update",
             Self::Uninstall => "Uninstall",
         }
@@ -42,6 +47,8 @@ impl MasAction {
 
     fn argument(self) -> &'static str {
         match self {
+            Self::Get => "get",
+            Self::Install => "install",
             Self::Update => "update",
             Self::Uninstall => "uninstall",
         }
@@ -71,20 +78,25 @@ impl MasOperation {
 pub fn perform(operation: &MasOperation) -> Result<String, String> {
     let operation = MasOperation::new(operation.id, &operation.name, operation.action)?;
     let inventory = scan_installed()?;
-    let app = inventory
-        .apps
-        .iter()
-        .find(|app| app.id == operation.id)
-        .ok_or_else(|| "App Store app is no longer installed; refresh the list.".to_owned())?;
-    if operation.action == MasAction::Update {
-        if let Some(error) = inventory.update_error {
-            return Err(format!("Could not verify available update: {error}"));
+    let installed = inventory.apps.iter().find(|app| app.id == operation.id);
+    match operation.action {
+        MasAction::Get | MasAction::Install if installed.is_some() => {
+            return Err("App Store app is already installed; refresh the list.".to_owned());
         }
-        if !app.outdated {
-            return Err(
-                "App Store app is no longer marked for update; refresh the list.".to_owned(),
-            );
+        MasAction::Update | MasAction::Uninstall if installed.is_none() => {
+            return Err("App Store app is no longer installed; refresh the list.".to_owned());
         }
+        MasAction::Update => {
+            if let Some(error) = inventory.update_error {
+                return Err(format!("Could not verify available update: {error}"));
+            }
+            if !installed.is_some_and(|app| app.outdated) {
+                return Err(
+                    "App Store app is no longer marked for update; refresh the list.".to_owned(),
+                );
+            }
+        }
+        _ => {}
     }
     let mas = platform::mas_executable()
         .ok_or_else(|| "mas is unavailable on this system.".to_owned())?;
@@ -340,6 +352,9 @@ fn parse_results(bytes: &[u8]) -> Result<Vec<StoreResult>, String> {
         .ok_or_else(|| "App Store response has no results list.".to_owned())?;
     let mut parsed = Vec::new();
     for item in results.iter().take(40) {
+        if item.get("kind").and_then(Value::as_str) != Some("mac-software") {
+            continue;
+        }
         let (Some(id), Some(name)) = (
             item.get("trackId").and_then(Value::as_u64),
             item.get("trackName").and_then(Value::as_str),
@@ -362,6 +377,14 @@ fn parse_results(bytes: &[u8]) -> Result<Vec<StoreResult>, String> {
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_owned(),
+            is_free: item
+                .get("formattedPrice")
+                .and_then(Value::as_str)
+                .is_some_and(|price| price.eq_ignore_ascii_case("free"))
+                || item
+                    .get("trackPrice")
+                    .and_then(Value::as_f64)
+                    .is_some_and(|price| price == 0.0),
         });
     }
     Ok(parsed)
@@ -373,10 +396,11 @@ mod tests {
 
     #[test]
     fn parses_mac_app_store_response_and_rejects_missing_results() {
-        let result = parse_results(br#"{"resultCount":2,"results":[{"trackId":497799835,"trackName":"Xcode","version":"26.0","artistName":"Apple"},{"trackName":"incomplete"}]}"#).unwrap();
+        let result = parse_results(br#"{"resultCount":3,"results":[{"trackId":497799835,"trackName":"Xcode","version":"26.0","artistName":"Apple","kind":"mac-software","formattedPrice":"Free"},{"trackId":12,"trackName":"iPad app","kind":"software"},{"trackName":"incomplete"}]}"#).unwrap();
         assert_eq!(result.len(), 1);
         assert_eq!(result[0].id, 497799835);
         assert_eq!(result[0].name, "Xcode");
+        assert!(result[0].is_free);
         assert!(parse_results(br#"{"resultCount":0}"#).is_err());
     }
 
@@ -396,6 +420,11 @@ mod tests {
         assert_eq!(
             privileged_mas_command(Path::new("/opt/local/bin/mas"), &operation),
             "'/opt/local/bin/mas' update 497799835 > /dev/null"
+        );
+        let get = MasOperation::new(497799835, "Xcode", MasAction::Get).unwrap();
+        assert_eq!(
+            privileged_mas_command(Path::new("/opt/local/bin/mas"), &get),
+            "'/opt/local/bin/mas' get 497799835 > /dev/null"
         );
         assert!(MasOperation::new(0, "Xcode", MasAction::Uninstall).is_err());
         assert!(MasOperation::new(1, "Xcode\n", MasAction::Uninstall).is_err());

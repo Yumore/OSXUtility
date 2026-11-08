@@ -75,6 +75,10 @@ impl UnifiedApp {
         }
         ui.heading("Mac App Store catalog");
         ui.small("Search results are from Apple's public catalog for the US storefront.");
+        let mas_available = platform::mas_executable().is_some();
+        if !mas_available {
+            ui.small("Install actions require mas from Homebrew or MacPorts.");
+        }
         ui.horizontal(|ui| {
             let response = ui.add(
                 egui::TextEdit::singleline(&mut self.app_store_query)
@@ -110,6 +114,7 @@ impl UnifiedApp {
         }
         ui.label(format!("{} results", self.app_store_results.len()));
         ui.add_space(8.0);
+        let mut requested_operation = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
             for result in &self.app_store_results {
                 material_card(ui, self.theme, |ui| {
@@ -121,10 +126,30 @@ impl UnifiedApp {
                     if !result.developer.is_empty() {
                         ui.small(&result.developer);
                     }
+                    let (action, label) = if result.is_free {
+                        (MasAction::Get, "Get free app")
+                    } else {
+                        (MasAction::Install, "Install previously obtained app")
+                    };
+                    if ui
+                        .add_enabled(
+                            mas_available
+                                && self.pending_mas.is_none()
+                                && self.pending_mas_operation.is_none(),
+                            egui::Button::new(label),
+                        )
+                        .clicked()
+                    {
+                        requested_operation =
+                            MasOperation::new(result.id, &result.name, action).ok();
+                    }
                 });
                 ui.add_space(8.0);
             }
         });
+        if let Some(operation) = requested_operation {
+            self.confirm_mas_operation = Some(operation);
+        }
     }
 
     fn show_mas_installed(&mut self, ui: &mut egui::Ui) {
@@ -221,6 +246,9 @@ impl UnifiedApp {
             .show(context, |ui| {
                 ui.label(format!("{} {} (App Store ID {})?", operation.action.label(), operation.name, operation.id));
                 ui.label("macOS will request administrator authorization. The App Store account may require additional authentication.");
+                if operation.action == MasAction::Install {
+                    ui.label("Install only downloads an app already obtained with your Apple account; it does not purchase an app.");
+                }
                 ui.horizontal(|ui| {
                     if ui.button("Cancel").clicked() {
                         self.confirm_mas_operation = None;
