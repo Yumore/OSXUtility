@@ -27,6 +27,12 @@ pub struct CaptureFrame {
     pub preview_rgba: Vec<u8>,
 }
 
+pub struct CapturePreview {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
 pub fn displays() -> Result<Vec<DisplayInfo>, String> {
     let monitors = Monitor::all().map_err(|error| format!("Could not list displays: {error}"))?;
     let mut result = Vec::new();
@@ -200,6 +206,23 @@ fn rendered_pixels<'a>(
         annotations,
     );
     Ok((width, height, Cow::Owned(output)))
+}
+
+pub fn preview_output(
+    frame: &CaptureFrame,
+    selection: Option<[f32; 4]>,
+    annotations: &[Annotation],
+) -> Result<CapturePreview, String> {
+    let (width, height, pixels) = rendered_pixels(frame, selection, annotations)?;
+    let image = RgbaImage::from_raw(width, height, pixels.into_owned())
+        .ok_or_else(|| "The selected image region is incomplete.".to_owned())?;
+    let preview = image_capture::imageops::thumbnail(&image, PREVIEW_WIDTH, PREVIEW_HEIGHT);
+    let (width, height) = preview.dimensions();
+    Ok(CapturePreview {
+        width,
+        height,
+        rgba: preview.into_raw(),
+    })
 }
 
 fn selected_pixels(

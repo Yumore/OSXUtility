@@ -29,7 +29,8 @@ impl UnifiedApp {
             || self.pending_screenshot_capture.is_some()
             || self.pending_screenshot_clipboard_load.is_some()
             || self.pending_screenshot_save.is_some()
-            || self.pending_screenshot_clipboard_copy.is_some();
+            || self.pending_screenshot_clipboard_copy.is_some()
+            || self.pending_screenshot_pin.is_some();
         let busy = operations_busy || self.screenshot_drag_start.is_some();
         ui.horizontal(|ui| {
             let selected_name = self
@@ -207,12 +208,21 @@ impl UnifiedApp {
                 {
                     self.choose_screenshot_save_path();
                 }
+                if ui
+                    .add_enabled(!busy, egui::Button::new("Pin image"))
+                    .clicked()
+                {
+                    self.start_screenshot_pin();
+                }
             });
             if self.pending_screenshot_clipboard_copy.is_some() {
                 loading(ui, "Copying image...");
             }
             if self.pending_screenshot_save.is_some() {
                 loading(ui, "Saving PNG...");
+            }
+            if self.pending_screenshot_pin.is_some() {
+                loading(ui, "Preparing pinned image...");
             }
             let scale = (ui.available_width().max(1.0) / frame.preview_width as f32).min(1.0);
             let size = egui::vec2(
@@ -335,6 +345,7 @@ impl UnifiedApp {
             || self.pending_screenshot_clipboard_load.is_some()
             || self.pending_screenshot_save.is_some()
             || self.pending_screenshot_clipboard_copy.is_some()
+            || self.pending_screenshot_pin.is_some()
         {
             return;
         }
@@ -356,6 +367,7 @@ impl UnifiedApp {
             || self.pending_screenshot_clipboard_load.is_some()
             || self.pending_screenshot_save.is_some()
             || self.pending_screenshot_clipboard_copy.is_some()
+            || self.pending_screenshot_pin.is_some()
         {
             return;
         }
@@ -381,6 +393,7 @@ impl UnifiedApp {
             || self.pending_screenshot_clipboard_load.is_some()
             || self.pending_screenshot_save.is_some()
             || self.pending_screenshot_clipboard_copy.is_some()
+            || self.pending_screenshot_pin.is_some()
         {
             return;
         }
@@ -417,6 +430,23 @@ impl UnifiedApp {
         self.pending_screenshot_clipboard_copy = Some(receiver);
     }
 
+    fn start_screenshot_pin(&mut self) {
+        let Some(frame) = self.screenshot_frame.as_ref().map(Arc::clone) else {
+            return;
+        };
+        if self.pending_screenshot_pin.is_some() {
+            return;
+        }
+        let selection = self.screenshot_crop;
+        let annotations = self.screenshot_annotations.clone();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(screenshots::preview_output(&frame, selection, &annotations));
+        });
+        self.screenshot_notice = None;
+        self.pending_screenshot_pin = Some(receiver);
+    }
+
     fn choose_screenshot_save_path(&mut self) {
         let Some(frame) = self.screenshot_frame.as_ref().map(Arc::clone) else {
             return;
@@ -424,6 +454,7 @@ impl UnifiedApp {
         if self.pending_screenshot_save.is_some()
             || self.pending_screenshot_clipboard_load.is_some()
             || self.pending_screenshot_clipboard_copy.is_some()
+            || self.pending_screenshot_pin.is_some()
         {
             return;
         }
@@ -554,6 +585,36 @@ impl UnifiedApp {
                 }
             }
         }
+        if let Some(receiver) = &self.pending_screenshot_pin {
+            match receiver.try_recv() {
+                Ok(Ok(preview)) => {
+                    let image = egui::ColorImage::from_rgba_unmultiplied(
+                        [preview.width as usize, preview.height as usize],
+                        &preview.rgba,
+                    );
+                    self.screenshot_pinned_texture = Some(context.load_texture(
+                        "screenshot-pinned-preview",
+                        image,
+                        egui::TextureOptions::LINEAR,
+                    ));
+                    self.screenshot_notice =
+                        Some(Ok("Pinned screenshot preview opened.".to_owned()));
+                    self.pending_screenshot_pin = None;
+                }
+                Ok(Err(error)) => {
+                    self.screenshot_notice = Some(Err(error));
+                    self.pending_screenshot_pin = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.screenshot_notice =
+                        Some(Err("Pinned preview stopped unexpectedly.".to_owned()));
+                    self.pending_screenshot_pin = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
     }
 
     fn install_screenshot_frame(
@@ -584,6 +645,62 @@ impl UnifiedApp {
             .push(self.screenshot_annotations.clone());
         self.screenshot_redo.clear();
     }
+
+    pub(super) fn show_screenshot_pinned_viewport(&mut self, context: &egui::Context) {
+        let Some(texture) = self.screenshot_pinned_texture.clone() else {
+            return;
+        };
+        let source_size = texture.size_vec2();
+        let scale = (520.0 / source_size.x.max(source_size.y)).min(1.0);
+        let window_size = [
+            (source_size.x * scale).max(240.0),
+            (source_size.y * scale).max(160.0),
+        ];
+        let mut close_requested = false;
+        context.show_viewport_immediate(
+            egui::ViewportId::from_hash_of("screenshot-pinned-preview"),
+            egui::ViewportBuilder::default()
+                .with_title("OSXUtility · Pinned screenshot")
+                .with_inner_size(window_size)
+                .with_min_inner_size([200.0, 120.0])
+                .with_always_on_top(),
+            |viewport_context, class| {
+                close_requested =
+                    viewport_context.input(|input| input.viewport().close_requested());
+                if close_requested {
+                    return;
+                }
+                if class == egui::ViewportClass::Embedded {
+                    egui::Window::new("Pinned screenshot").show(viewport_context, |ui| {
+                        show_pinned_image(ui, &texture);
+                    });
+                } else {
+                    egui::CentralPanel::default().show(viewport_context, |ui| {
+                        show_pinned_image(ui, &texture);
+                    });
+                }
+            },
+        );
+        if close_requested {
+            self.screenshot_pinned_texture = None;
+        }
+    }
+}
+
+fn show_pinned_image(ui: &mut egui::Ui, texture: &egui::TextureHandle) {
+    let available = ui.available_size();
+    let image_size = texture.size_vec2();
+    let scale = (available.x / image_size.x)
+        .min(available.y / image_size.y)
+        .max(0.0);
+    let size = image_size * scale;
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    ui.painter().image(
+        texture.id(),
+        rect,
+        egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+        egui::Color32::WHITE,
+    );
 }
 
 fn normalized_crop(selection: egui::Rect, image: egui::Rect) -> [f32; 4] {

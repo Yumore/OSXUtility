@@ -239,6 +239,8 @@ struct UnifiedApp {
     screenshot_redo: Vec<Vec<screenshots_annotations::Annotation>>,
     pending_screenshot_save: Option<Receiver<Result<String, String>>>,
     pending_screenshot_clipboard_copy: Option<Receiver<Result<String, String>>>,
+    pending_screenshot_pin: Option<Receiver<Result<screenshots::CapturePreview, String>>>,
+    screenshot_pinned_texture: Option<egui::TextureHandle>,
     screenshot_notice: Option<Result<String, String>>,
     monitor_snapshot: Option<monitoring::Snapshot>,
     monitor_snapshot_at: Option<std::time::Instant>,
@@ -443,6 +445,8 @@ impl UnifiedApp {
             screenshot_redo: Vec::new(),
             pending_screenshot_save: None,
             pending_screenshot_clipboard_copy: None,
+            pending_screenshot_pin: None,
+            screenshot_pinned_texture: None,
             screenshot_notice: None,
             monitor_snapshot: None,
             monitor_snapshot_at: None,
@@ -2047,6 +2051,7 @@ impl eframe::App for UnifiedApp {
         self.show_large_file_confirmation(context);
         self.show_duplicate_confirmation(context);
         self.show_compression_confirmation(context);
+        self.show_screenshot_pinned_viewport(context);
     }
 }
 
