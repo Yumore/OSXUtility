@@ -355,6 +355,9 @@ struct UnifiedApp {
         Option<Receiver<Result<community_signatures::UpdateReport, String>>>,
     hosts_preview: Option<HostsUpdatePreview>,
     pending_hosts_preview: Option<Receiver<Result<HostsUpdatePreview, String>>>,
+    hosts_integrity_report: Option<hosts::IntegrityReport>,
+    hosts_integrity_error: Option<String>,
+    pending_hosts_integrity: Option<Receiver<Result<hosts::IntegrityReport, String>>>,
     pending_hosts_apply: Option<Receiver<Result<String, String>>>,
     hosts_notice: Option<Result<String, String>>,
     confirm_hosts_apply: bool,
@@ -629,6 +632,9 @@ impl UnifiedApp {
             pending_community_signature_update: None,
             hosts_preview: None,
             pending_hosts_preview: None,
+            hosts_integrity_report: None,
+            hosts_integrity_error: None,
+            pending_hosts_integrity: None,
             pending_hosts_apply: None,
             hosts_notice: None,
             confirm_hosts_apply: false,
@@ -1402,15 +1408,33 @@ impl UnifiedApp {
         let Some(preview) = self.hosts_preview.clone() else {
             return;
         };
-        if self.pending_hosts_apply.is_some() || self.pending_hosts_preview.is_some() {
+        if self.pending_hosts_apply.is_some()
+            || self.pending_hosts_preview.is_some()
+            || self.pending_hosts_integrity.is_some()
+        {
             return;
         }
         self.hosts_notice = None;
+        self.hosts_integrity_report = None;
+        self.hosts_integrity_error = None;
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = sender.send(hosts::apply(&preview));
         });
         self.pending_hosts_apply = Some(receiver);
+    }
+
+    fn start_hosts_integrity_check(&mut self) {
+        if self.pending_hosts_integrity.is_some() || self.pending_hosts_apply.is_some() {
+            return;
+        }
+        self.hosts_integrity_report = None;
+        self.hosts_integrity_error = None;
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(hosts::inspect_integrity());
+        });
+        self.pending_hosts_integrity = Some(receiver);
     }
 
     fn inspect_archive(&mut self) {
@@ -2467,14 +2491,47 @@ impl UnifiedApp {
                 }
             }
         }
+        let mut hosts_integrity_completion = None;
+        if let Some(receiver) = &self.pending_hosts_integrity {
+            match receiver.try_recv() {
+                Ok(result) => hosts_integrity_completion = Some(result),
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    hosts_integrity_completion =
+                        Some(Err("Hosts integrity check stopped unexpectedly.".to_owned()));
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+            }
+        }
+        if let Some(result) = hosts_integrity_completion {
+            self.pending_hosts_integrity = None;
+            match result {
+                Ok(report) => {
+                    let detail = format!(
+                        "{} ({} saved fingerprint reference(s)).",
+                        report.status.label(),
+                        report.saved_references
+                    );
+                    self.record_automation_action("Hosts Integrity Check", "/etc/hosts", &detail);
+                    self.hosts_integrity_report = Some(report);
+                }
+                Err(error) => {
+                    self.record_automation_action("Hosts Integrity Check", "/etc/hosts", &error);
+                    self.hosts_integrity_error = Some(error);
+                }
+            }
+        }
         if let Some(receiver) = &self.pending_hosts_apply {
             match receiver.try_recv() {
                 Ok(result) => {
-                    if result.is_ok() {
+                    let applied = result.is_ok();
+                    self.pending_hosts_apply = None;
+                    if applied {
                         self.hosts_preview = None;
+                        self.start_hosts_integrity_check();
                     }
                     self.hosts_notice = Some(result);
-                    self.pending_hosts_apply = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.hosts_notice = Some(Err("Hosts update stopped unexpectedly.".to_owned()));

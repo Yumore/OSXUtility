@@ -38,7 +38,7 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 | 清理 | 跨平台指定目录大文件、重复文件和空目录扫描，后台加载、大小阈值与结果上限；空目录、大文件及重复组的额外副本确认并重新校验后移入系统废纸篓；macOS 当前用户 Library 下按 bundle ID 排除已安装应用后的残留扫描、按已安装 Team ID 过滤 Group Containers，并提供逐项复核废纸篓操作 | 已安装应用卸载后精确 App Group entitlement 所有权判断及联动、Mole/缓存清理规则及 Windows/Linux 专项规则 |
 | 压缩 | ZIP/JAR/TAR/TAR.GZ/TGZ 内容预览与安全解压，新目录输出；文件或目录 ZIP/TAR.GZ 压缩；按处理字节显示进度并可取消 | 其他格式、默认处理程序 |
 | 截图 | 统一 Rust 页面显示器枚举、整屏捕获、缩略预览、拖拽区域选择、系统剪贴板图片读取/复制、画笔/矩形/椭圆/直线/箭头标注与撤销/重做、新 PNG 文件保存、可缩放置顶预览窗、通过运行时探测的 Tesseract OCR（优先简体中文和英文） | 三平台权限、Tesseract 识别及窗口行为验收 |
-| Hosts | macOS/Linux 下载验证、冲突预览、备份、授权写入与 DNS 刷新；Windows 复用现有 provider | 三平台写入和 DNS 实际运行验收 |
+| Hosts | macOS/Linux 下载验证、冲突预览、备份、授权写入与 DNS 刷新；macOS/Linux 托管区块完整性检查及指纹保存；Windows 复用现有 provider | 三平台写入和 DNS 实际运行验收；Windows 完整性检查 |
 | 下载 | Rust Material 页启动本机 aria2c；私有配置与会话文件、本机随机令牌 RPC、链接及 `.torrent` 添加、任务自动刷新、暂停/恢复/移除、下载目录偏好、完成/失败界面提示与退出时保存会话 | 系统通知、Windows/Linux 实际运行验收 |
 | 监控 | 跨平台 CPU、内存、磁盘、网络接口累计收发量与相邻快照速率、前 30 个高 CPU 进程；监控页每 5 秒自动刷新，可关闭；确认后按 PID、启动时间、名称和同用户校验终止进程 | 菜单栏代理、监控历史和进程运行时验收 |
 | 自动化与启动项 | 统一 Material 页接入 Windows 启动项扫描、来源/名称筛选、启动耗时只读数据及确认后的启用、禁用和移除；Linux XDG autostart 用户/系统 `.desktop` 扫描、过滤、确认启停，系统项用用户级覆盖、用户项移入废纸篓；macOS LaunchAgent/LaunchDaemon 和自有应用登录启动项扫描、确认启停及移入用户废纸篓；跨平台内存告警阈值、持续时间、24 小时内存/进程历史及告警/操作记录；ClamAV 扫描、内存 purge、进程结束、启动项变更和大文件/重复项/空目录移入废纸篓会写入操作历史；macOS 手动和可选自动 purge | AntiDefender 计划清理调度与统一执行中心尚未接入 app-unified；其它功能页的历史操作记录仍需逐项接入；其他应用通过 ServiceManagement 注册的 Login Items 仍由系统设置管理 |
@@ -174,3 +174,5 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 2026-11-08 ClamAV 计划扫描迁移：安全页可配置关闭、每日或每周计划和文件/目录目标，设置保存在现有自动化状态中。仅当 OSXUtility 正在运行、扫描已到期、目标已填写且检测到 `clamscan` 时启动；与官方/社区签名更新、其他扫描和隔离操作互斥。完成、失败或任务异常退出都会记录计划运行时间及自动化历史，避免失败后每帧重试。该实现只计划运行 ClamAV，不等同于原 BeagleX 的综合安全调度；应用关闭期间不运行，尚无系统计划任务/后台守护。`cargo fmt -p app-unified`、`git diff --check` 和 macOS `cargo build --locked --offline -p app-unified -j 6` 通过；未实际启动计划扫描、测试、Windows/Linux 构建或 UI 实机验收。
 
 2026-11-08 BeagleX 路径标记扫描迁移：macOS Security 页接入原 21 个恶意软件家族路径标记，只遍历当前用户 LaunchAgents、系统 LaunchAgents/LaunchDaemons、`/tmp` 和 Downloads；只读匹配路径，不读取文件内容、不自动隔离。为限制资源使用，扫描循环设置 10 秒限时、50,000 个条目上限，最多深入 5 层并展示 500 个匹配；隐藏项、符号链接和应用包不深入，达到上限会提示结果不完整。匹配按“可能特征”显示，不能证明文件感染。`cargo fmt -p app-unified`、`git diff --check` 和 macOS 离线开发版构建通过；未实际运行扫描、测试或 UI，BeagleX 其余扫描器与统一综合流程仍未完成。
+
+2026-11-08 Hosts 完整性检查迁移：Hosts 页新增手动完整性扫描，检查托管区块标记是否唯一且顺序有效，并以 SHA-256 比较从起始标记到结束标记的完整文本。macOS Rust 指纹尚不存在时读取旧 Swift app preference 以保留迁移前基线；Rust 更新成功后在当前用户配置目录原子保存新基线，Linux 使用 XDG 配置目录。无托管区块、标记无效、缺少指纹、匹配及内容变化分开显示；应用成功更新后自动复查并记入自动化历史。`cargo fmt -p app-unified`、`git diff --check` 和 macOS 离线开发版构建通过；未读取或修改真实 Hosts 文件、测试、Windows/Linux 构建或 UI 实机验收。

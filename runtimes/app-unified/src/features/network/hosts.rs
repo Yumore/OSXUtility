@@ -10,6 +10,82 @@ use std::process::Command;
 pub const SOURCE_URL: &str = "https://hosts.gitcdn.top/hosts.txt";
 const BLOCK_START: &str = "# fetch-github-hosts begin";
 const BLOCK_END: &str = "# fetch-github-hosts end";
+#[cfg(target_os = "macos")]
+const LEGACY_MACOS_PREFERENCES_DOMAIN: &str = "com.yumore.OSXUtility";
+#[cfg(target_os = "macos")]
+const LEGACY_MACOS_FINGERPRINT_KEY: &str = "OSXHosts.managedBlockSHA256";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum IntegrityStatus {
+    NotManaged,
+    InvalidMarkers,
+    MissingFingerprint,
+    Intact,
+    Changed,
+}
+
+impl IntegrityStatus {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::NotManaged => "No OSXUtility-managed block",
+            Self::InvalidMarkers => "Managed block markers are invalid",
+            Self::MissingFingerprint => "No saved block fingerprint",
+            Self::Intact => "Managed block matches a saved fingerprint",
+            Self::Changed => "Managed block differs from the saved fingerprint",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct IntegrityReport {
+    pub status: IntegrityStatus,
+    pub saved_references: usize,
+}
+
+#[cfg(not(windows))]
+enum ManagedBlockFingerprint {
+    Missing,
+    Invalid,
+    Present(String),
+}
+
+pub fn inspect_integrity() -> Result<IntegrityReport, String> {
+    #[cfg(windows)]
+    {
+        Err("Managed Hosts integrity checks are not available on Windows.".to_owned())
+    }
+    #[cfg(not(windows))]
+    {
+        let original = read_hosts(Path::new("/etc/hosts"))?;
+        let block_fingerprint = match managed_block_fingerprint(&original)? {
+            ManagedBlockFingerprint::Missing => {
+                return Ok(IntegrityReport {
+                    status: IntegrityStatus::NotManaged,
+                    saved_references: 0,
+                });
+            }
+            ManagedBlockFingerprint::Invalid => {
+                return Ok(IntegrityReport {
+                    status: IntegrityStatus::InvalidMarkers,
+                    saved_references: 0,
+                });
+            }
+            ManagedBlockFingerprint::Present(fingerprint) => fingerprint,
+        };
+        let saved = saved_fingerprints()?;
+        let status = if saved.is_empty() {
+            IntegrityStatus::MissingFingerprint
+        } else if saved.iter().any(|saved| saved == &block_fingerprint) {
+            IntegrityStatus::Intact
+        } else {
+            IntegrityStatus::Changed
+        };
+        Ok(IntegrityReport {
+            status,
+            saved_references: saved.len(),
+        })
+    }
+}
 
 pub fn preview() -> Result<HostsUpdatePreview, String> {
     #[cfg(windows)]
@@ -157,6 +233,159 @@ fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
+#[cfg(not(windows))]
+fn managed_block_fingerprint(bytes: &[u8]) -> Result<ManagedBlockFingerprint, String> {
+    let content =
+        std::str::from_utf8(bytes).map_err(|_| "Hosts file is not valid UTF-8.".to_owned())?;
+    let normalized = content.replace("\r\n", "\n").replace('\r', "\n");
+    let lines = normalized.split('\n').collect::<Vec<_>>();
+    let starts = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(index, line)| (*line == BLOCK_START).then_some(index))
+        .collect::<Vec<_>>();
+    let ends = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(index, line)| (*line == BLOCK_END).then_some(index))
+        .collect::<Vec<_>>();
+    if starts.is_empty() && ends.is_empty() {
+        return Ok(ManagedBlockFingerprint::Missing);
+    }
+    if starts.len() != 1 || ends.len() != 1 || starts[0] >= ends[0] {
+        return Ok(ManagedBlockFingerprint::Invalid);
+    }
+    let block = lines[starts[0]..=ends[0]].join("\n");
+    Ok(ManagedBlockFingerprint::Present(hash(block.as_bytes())))
+}
+
+#[cfg(not(windows))]
+fn saved_fingerprints() -> Result<Vec<String>, String> {
+    let path = fingerprint_state_path()?;
+    let mut fingerprints = Vec::new();
+    let has_rust_fingerprint = match fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.is_file() && metadata.len() <= 128 => {
+            let value = fs::read_to_string(&path)
+                .map_err(|error| format!("Could not read Hosts integrity state: {error}"))?;
+            if !valid_fingerprint(value.trim()) {
+                return Err("Saved Hosts integrity fingerprint is invalid.".to_owned());
+            }
+            fingerprints.push(value.trim().to_ascii_lowercase());
+            true
+        }
+        Ok(_) => return Err("Hosts integrity state is not a small regular file.".to_owned()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => return Err(format!("Could not inspect Hosts integrity state: {error}")),
+    };
+    #[cfg(target_os = "macos")]
+    if !has_rust_fingerprint {
+        if let Some(legacy) = legacy_macos_fingerprint() {
+            fingerprints.push(legacy);
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = has_rust_fingerprint;
+    Ok(fingerprints)
+}
+
+#[cfg(not(windows))]
+fn persist_managed_block_fingerprint(bytes: &[u8]) -> Result<(), String> {
+    match managed_block_fingerprint(bytes)? {
+        ManagedBlockFingerprint::Present(fingerprint) => {
+            let path = fingerprint_state_path()?;
+            let parent = path
+                .parent()
+                .ok_or_else(|| "Hosts integrity state directory is unavailable.".to_owned())?;
+            fs::create_dir_all(parent).map_err(|error| {
+                format!("Could not create Hosts integrity state directory: {error}")
+            })?;
+            let nonce = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|error| error.to_string())?
+                .as_nanos();
+            let staging = parent.join(format!(
+                ".hosts-fingerprint-{}-{nonce}.tmp",
+                std::process::id()
+            ));
+            let result = (|| {
+                use std::io::Write;
+                use std::os::unix::fs::OpenOptionsExt;
+                let mut file = fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .open(&staging)
+                    .map_err(|error| format!("Could not create Hosts integrity state: {error}"))?;
+                file.write_all(fingerprint.as_bytes())
+                    .and_then(|_| file.sync_all())
+                    .map_err(|error| format!("Could not write Hosts integrity state: {error}"))?;
+                fs::rename(&staging, &path)
+                    .map_err(|error| format!("Could not activate Hosts integrity state: {error}"))
+            })();
+            if result.is_err() {
+                let _ = fs::remove_file(staging);
+            }
+            result
+        }
+        ManagedBlockFingerprint::Missing => {
+            let path = fingerprint_state_path()?;
+            match fs::remove_file(path) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(format!("Could not clear Hosts integrity state: {error}")),
+            }
+        }
+        ManagedBlockFingerprint::Invalid => {
+            Err("Updated Hosts file has invalid managed block markers.".to_owned())
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn fingerprint_state_path() -> Result<PathBuf, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let home = std::env::var_os("HOME").ok_or("Home directory unavailable.")?;
+        return Ok(PathBuf::from(home)
+            .join("Library/Application Support/OSXUtility/hosts-managed-block.sha256"));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(config) = std::env::var_os("XDG_CONFIG_HOME") {
+            if PathBuf::from(&config).is_absolute() {
+                return Ok(PathBuf::from(config).join("osxutility/hosts-managed-block.sha256"));
+            }
+        }
+        let home = std::env::var_os("HOME").ok_or("Home directory unavailable.")?;
+        return Ok(PathBuf::from(home).join(".config/osxutility/hosts-managed-block.sha256"));
+    }
+    #[allow(unreachable_code)]
+    Err("Hosts integrity state is unavailable on this platform.".to_owned())
+}
+
+#[cfg(not(windows))]
+fn valid_fingerprint(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+#[cfg(target_os = "macos")]
+fn legacy_macos_fingerprint() -> Option<String> {
+    let output = Command::new("/usr/bin/defaults")
+        .args([
+            "read",
+            LEGACY_MACOS_PREFERENCES_DOMAIN,
+            LEGACY_MACOS_FINGERPRINT_KEY,
+        ])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let value = String::from_utf8(output.stdout).ok()?;
+    let value = value.trim();
+    valid_fingerprint(value).then(|| value.to_ascii_lowercase())
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn apply_unix(preview: &HostsUpdatePreview) -> Result<String, String> {
     use std::io::Write;
@@ -250,14 +479,18 @@ fn apply_unix(preview: &HostsUpdatePreview) -> Result<String, String> {
             backup.display()
         ));
     }
+    let fingerprint_notice = persist_managed_block_fingerprint(&actual)
+        .err()
+        .map(|error| format!("Could not save the managed block fingerprint: {error}. "))
+        .unwrap_or_default();
     if !output.status.success() || !String::from_utf8_lossy(&output.stdout).contains("DNS_OK") {
         return Ok(format!(
-            "Hosts updated, but DNS refresh may have failed. Backup: {}",
+            "Hosts updated, but DNS refresh may have failed. {fingerprint_notice}Backup: {}",
             backup.display()
         ));
     }
     Ok(format!(
-        "Hosts updated and DNS refreshed. Backup: {}",
+        "Hosts updated and DNS refreshed. {fingerprint_notice}Backup: {}",
         backup.display()
     ))
 }

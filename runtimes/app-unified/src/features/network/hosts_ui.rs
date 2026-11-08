@@ -40,6 +40,41 @@ impl UnifiedApp {
                 }
             }
         }
+        if !cfg!(windows) {
+            material_card(ui, self.theme, |ui| {
+                ui.strong("Managed block integrity");
+                ui.label("Check whether the OSXUtility GitHub mapping block still matches a saved fingerprint.");
+                if ui
+                    .add_enabled(
+                        self.pending_hosts_integrity.is_none()
+                            && self.pending_hosts_apply.is_none()
+                            && self.pending_hosts_preview.is_none()
+                            && !self.confirm_hosts_apply,
+                        egui::Button::new("Check integrity"),
+                    )
+                    .clicked()
+                {
+                    self.start_hosts_integrity_check();
+                }
+                if self.pending_hosts_integrity.is_some() {
+                    loading(ui, "Checking /etc/hosts integrity...");
+                }
+                if let Some(error) = &self.hosts_integrity_error {
+                    ui.colored_label(app_material::error(), error);
+                }
+                if let Some(report) = &self.hosts_integrity_report {
+                    let color = match report.status {
+                        hosts::IntegrityStatus::Intact => app_material::success(),
+                        hosts::IntegrityStatus::NotManaged => app_material::primary(),
+                        hosts::IntegrityStatus::Changed
+                        | hosts::IntegrityStatus::InvalidMarkers
+                        | hosts::IntegrityStatus::MissingFingerprint => app_material::warning(),
+                    };
+                    ui.colored_label(color, report.status.label());
+                }
+            });
+            ui.add_space(8.0);
+        }
         let Some(preview) = &self.hosts_preview else {
             return;
         };
@@ -72,6 +107,7 @@ impl UnifiedApp {
             .add_enabled(
                 (applied > 0 || replaced > 0)
                     && self.pending_hosts_apply.is_none()
+                    && self.pending_hosts_integrity.is_none()
                     && self.pending_hosts_preview.is_none(),
                 egui::Button::new("Apply mappings"),
             )
@@ -112,7 +148,13 @@ impl UnifiedApp {
                     if ui.button("Cancel").clicked() {
                         self.confirm_hosts_apply = false;
                     }
-                    if ui.button("Apply").clicked() {
+                    if ui
+                        .add_enabled(
+                            self.pending_hosts_integrity.is_none(),
+                            egui::Button::new("Apply"),
+                        )
+                        .clicked()
+                    {
                         self.apply_hosts_preview();
                         self.confirm_hosts_apply = false;
                     }
