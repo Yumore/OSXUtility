@@ -67,6 +67,15 @@ impl Platform {
             available: clamav_executable().is_some(),
             detail: "Optional antivirus engine",
         });
+        capabilities.push(Capability {
+            name: "Hosts",
+            available: cfg!(windows) || curl_executable().is_some(),
+            detail: if cfg!(windows) {
+                "Built-in Windows provider"
+            } else {
+                "HTTPS source via curl"
+            },
+        });
         Self {
             snapshot: PlatformSnapshot {
                 name: name.to_owned(),
@@ -94,6 +103,21 @@ pub fn macports_executable() -> Option<PathBuf> {
         find_executable("port", &["/opt/local/bin/port"])
     } else {
         None
+    }
+}
+
+pub fn curl_executable() -> Option<PathBuf> {
+    if cfg!(windows) {
+        None
+    } else {
+        find_executable(
+            "curl",
+            &[
+                "/usr/bin/curl",
+                "/usr/local/bin/curl",
+                "/opt/local/bin/curl",
+            ],
+        )
     }
 }
 

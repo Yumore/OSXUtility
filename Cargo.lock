@@ -228,6 +228,7 @@ dependencies = [
  "app-material",
  "app-platform-windows",
  "eframe 0.33.3",
+ "sha2 0.10.9",
 ]
 
 [[package]]

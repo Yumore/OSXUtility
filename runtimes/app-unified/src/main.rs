@@ -1,5 +1,7 @@
 #[path = "features/applications/applications.rs"]
 mod applications;
+#[path = "features/network/hosts.rs"]
+mod hosts;
 #[path = "features/packages/macports.rs"]
 mod macports;
 #[path = "features/platform/platform.rs"]
@@ -7,6 +9,7 @@ mod platform;
 #[path = "features/security/security.rs"]
 mod security;
 
+use app_core::hosts_update::HostsUpdatePreview;
 use app_material::{palette, ThemeMode};
 use applications::InstalledApp;
 use eframe::egui::{self, Color32, RichText};
@@ -20,6 +23,7 @@ enum Page {
     Applications,
     Packages,
     Security,
+    Hosts,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -53,6 +57,11 @@ struct UnifiedApp {
     scan_path: String,
     scan_result: String,
     pending_security_scan: Option<Receiver<Result<String, String>>>,
+    hosts_preview: Option<HostsUpdatePreview>,
+    pending_hosts_preview: Option<Receiver<Result<HostsUpdatePreview, String>>>,
+    pending_hosts_apply: Option<Receiver<Result<String, String>>>,
+    hosts_notice: Option<Result<String, String>>,
+    confirm_hosts_apply: bool,
 }
 
 impl UnifiedApp {
@@ -84,6 +93,11 @@ impl UnifiedApp {
             scan_path: String::new(),
             scan_result: String::new(),
             pending_security_scan: None,
+            hosts_preview: None,
+            pending_hosts_preview: None,
+            pending_hosts_apply: None,
+            hosts_notice: None,
+            confirm_hosts_apply: false,
         };
         app.refresh_applications();
         app
@@ -140,6 +154,34 @@ impl UnifiedApp {
         self.running_operation = Some(operation);
         self.pending_operation = Some(receiver);
         self.operation_notice = None;
+    }
+
+    fn fetch_hosts_preview(&mut self) {
+        if self.pending_hosts_preview.is_some() || self.pending_hosts_apply.is_some() {
+            return;
+        }
+        self.hosts_preview = None;
+        self.hosts_notice = None;
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(hosts::preview());
+        });
+        self.pending_hosts_preview = Some(receiver);
+    }
+
+    fn apply_hosts_preview(&mut self) {
+        let Some(preview) = self.hosts_preview.clone() else {
+            return;
+        };
+        if self.pending_hosts_apply.is_some() || self.pending_hosts_preview.is_some() {
+            return;
+        }
+        self.hosts_notice = None;
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(hosts::apply(&preview));
+        });
+        self.pending_hosts_apply = Some(receiver);
     }
 
     fn poll_tasks(&mut self, context: &egui::Context) {
@@ -221,6 +263,43 @@ impl UnifiedApp {
                     self.pending_operation = None;
                     self.running_operation = None;
                     self.refresh_ports();
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_hosts_preview {
+            match receiver.try_recv() {
+                Ok(Ok(preview)) => {
+                    self.hosts_preview = Some(preview);
+                    self.pending_hosts_preview = None;
+                }
+                Ok(Err(error)) => {
+                    self.hosts_notice = Some(Err(error));
+                    self.pending_hosts_preview = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.hosts_notice = Some(Err("Hosts preview stopped unexpectedly.".to_owned()));
+                    self.pending_hosts_preview = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_hosts_apply {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    if result.is_ok() {
+                        self.hosts_preview = None;
+                    }
+                    self.hosts_notice = Some(result);
+                    self.pending_hosts_apply = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.hosts_notice = Some(Err("Hosts update stopped unexpectedly.".to_owned()));
+                    self.pending_hosts_apply = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))
@@ -554,6 +633,127 @@ impl UnifiedApp {
             });
         }
     }
+
+    fn show_hosts(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Hosts mappings");
+        ui.label("Review GitHub host mappings before changing the system Hosts file.");
+        ui.hyperlink(hosts::SOURCE_URL);
+        ui.add_space(10.0);
+        if !cfg!(windows) && platform::curl_executable().is_none() {
+            ui.colored_label(
+                app_material::warning(),
+                "Install curl to download the Hosts source.",
+            );
+        }
+        if ui
+            .add_enabled(
+                self.pending_hosts_preview.is_none()
+                    && self.pending_hosts_apply.is_none()
+                    && (cfg!(windows) || platform::curl_executable().is_some()),
+                egui::Button::new("Download and preview"),
+            )
+            .clicked()
+        {
+            self.fetch_hosts_preview();
+        }
+        if self.pending_hosts_preview.is_some() {
+            loading(ui, "Downloading and validating Hosts mappings...");
+        }
+        if self.pending_hosts_apply.is_some() {
+            loading(ui, "Updating Hosts and refreshing DNS...");
+        }
+        if let Some(result) = &self.hosts_notice {
+            match result {
+                Ok(message) => {
+                    ui.colored_label(app_material::success(), message);
+                }
+                Err(message) => {
+                    ui.colored_label(app_material::error(), message);
+                }
+            }
+        }
+        let Some(preview) = &self.hosts_preview else {
+            return;
+        };
+        let applied = preview.applied.len();
+        let conflicts = preview.conflicts.len();
+        let replaced = preview.replaced.len();
+        ui.add_space(12.0);
+        material_card(ui, self.theme, |ui| {
+            ui.strong("Proposed change");
+            ui.label(format!("{applied} mappings to apply · {conflicts} conflicts skipped · {replaced} old managed mappings replaced"));
+            ui.small(format!("Target: {}", preview.hosts_path));
+            ui.small(format!("Source SHA-256: {}", preview.source_hash));
+            if !preview.conflicts.is_empty() {
+                ui.colored_label(
+                    app_material::warning(),
+                    "Existing unmanaged mappings take precedence:",
+                );
+                for conflict in preview.conflicts.iter().take(10) {
+                    ui.small(format!(
+                        "{}: {} → {} (skipped)",
+                        conflict.hostname, conflict.existing_address, conflict.proposed_address
+                    ));
+                }
+            }
+        });
+        ui.add_space(8.0);
+        if cfg!(target_os = "linux") {
+            ui.label("System Hosts writing is not yet available on Linux.");
+        } else if ui
+            .add_enabled(
+                (applied > 0 || replaced > 0)
+                    && self.pending_hosts_apply.is_none()
+                    && self.pending_hosts_preview.is_none(),
+                egui::Button::new("Apply mappings"),
+            )
+            .clicked()
+        {
+            self.confirm_hosts_apply = true;
+        }
+        ui.add_space(8.0);
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for entry in preview.applied.iter().take(500) {
+                ui.monospace(format!("{} {}", entry.address, entry.hostname));
+            }
+            if applied > 500 {
+                ui.label(format!("Showing first 500 of {applied} mappings."));
+            }
+        });
+    }
+
+    fn show_hosts_confirmation(&mut self, context: &egui::Context) {
+        if !self.confirm_hosts_apply {
+            return;
+        }
+        let mut open = true;
+        egui::Window::new("Confirm Hosts update")
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut open)
+            .show(context, |ui| {
+                if let Some(preview) = &self.hosts_preview {
+                    ui.label(format!(
+                        "Write {} mappings to {}?",
+                        preview.applied.len(),
+                        preview.hosts_path
+                    ));
+                }
+                ui.label("A backup is created before writing. Administrator access is required.");
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() {
+                        self.confirm_hosts_apply = false;
+                    }
+                    if ui.button("Apply").clicked() {
+                        self.apply_hosts_preview();
+                        self.confirm_hosts_apply = false;
+                    }
+                });
+            });
+        if !open {
+            self.confirm_hosts_apply = false;
+        }
+    }
 }
 
 impl eframe::App for UnifiedApp {
@@ -637,6 +837,7 @@ impl eframe::App for UnifiedApp {
                     "Security",
                     colors.primary,
                 );
+                navigation_item(ui, &mut self.page, Page::Hosts, "Hosts", colors.primary);
             });
         egui::CentralPanel::default()
             .frame(
@@ -649,8 +850,10 @@ impl eframe::App for UnifiedApp {
                 Page::Applications => self.show_applications(ui),
                 Page::Packages => self.show_packages(ui),
                 Page::Security => self.show_security(ui),
+                Page::Hosts => self.show_hosts(ui),
             });
         self.show_port_confirmation(context);
+        self.show_hosts_confirmation(context);
     }
 }
 
