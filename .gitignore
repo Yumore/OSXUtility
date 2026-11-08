@@ -25,4 +25,6 @@ build/
 !/runtimes/app-cli/**
 !/runtimes/app-unified/
 !/runtimes/app-unified/**
+!/runtimes/app-material/
+!/runtimes/app-material/**
 **/.DS_Store

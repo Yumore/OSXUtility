@@ -10,7 +10,8 @@ app-integration.workspace = true
 app-platform-windows.workspace = true
 ab_glyph.workspace = true
 arboard.workspace = true
-eframe.workspace = true
+# The Windows panels still use the 0.27 API; migrate them before sharing the newer UI adapter.
+eframe = { version = "=0.27.2", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
 image.workspace = true
 rfd.workspace = true
 serde_json.workspace = true

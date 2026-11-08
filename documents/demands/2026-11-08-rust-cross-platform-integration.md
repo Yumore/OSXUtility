@@ -12,7 +12,9 @@
 
 ## 当前可运行切片
 
-`runtimes/app-unified` 是跨平台 egui 入口。系统概览按编译目标识别 macOS/Windows/Linux，再通过运行环境探测 MacPorts、Homebrew、WinGet、PowerShell、APT、DNF、Pacman 和 ClamAV；除 ClamAV 外，检测结果目前仅展示工具存在，未接入执行。应用列表在 macOS 枚举 `/Applications` 与用户应用目录，在 Linux 读取桌面入口，在 Windows 使用 AntiDefender 的注册表应用清单 provider。应用扫描在后台线程进行，界面显示加载状态；筛选和刷新共用同一 UI。安全页可对用户指定的单个文件调用已安装的 `clamscan`，以参数而非 shell 字符串传入路径，并展示原始退出码与输出。
+`runtimes/app-unified` 是跨平台 egui 入口。系统概览按编译目标识别 macOS/Windows/Linux，再通过运行环境探测 MacPorts、Homebrew、WinGet、PowerShell、APT、DNF、Pacman 和 ClamAV。应用列表在 macOS 枚举 `/Applications` 与用户应用目录，在 Linux 读取桌面入口，在 Windows 使用 AntiDefender 的注册表应用清单 provider。应用扫描在后台线程进行，界面显示加载状态；筛选和刷新共用同一 UI。安全页可对用户指定的单个文件调用已安装的 `clamscan`，以参数而非 shell 字符串传入路径，并展示原始退出码与输出。
+
+统一入口的界面已经使用 Rust `app-material` 主题 crate：包含 Material 风格配色、圆角卡片、导航、控件间距，以及明暗模式切换。Windows 原 egui 入口仍使用其现有 Material 风格代码和 eframe 0.27；其页面 API 尚未升级到统一入口的 eframe 0.33，故暂未共用新主题适配层。`runtimes/materialSkin/MaterialSkin.dll` 是原 Windows 工程的 .NET 运行库，不能作为 Rust 主题依赖。macOS 的 MacPorts 页面已接入 Rust `port installed`、`port outdated` 和按名称的 `port search`，在后台读取、合并活动版本与更新状态，提供列表过滤、目录搜索和刷新。它尚未迁入安装、卸载和升级操作。
 
 在 macOS 构建当前入口：
 
@@ -25,8 +27,26 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 
 ## 迁移边界与后续工作
 
-当前统一入口只承接了应用清单和能力检测，尚未达到两个原程序的功能对等。下一阶段需要把安全扫描、清理、软件更新、下载、Hosts、压缩、系统监控及 Android 管理等功能抽成共同契约，并逐项接入 macOS、Windows 和 Linux adapter；没有对应能力的页面应明确显示不可用原因。窗口、安装包及依赖清单须针对每个目标系统分别打包；运行时还需检查系统版本、可执行工具与权限。macOS SwiftUI 程序和原 Windows 程序在功能对等前仍是各自完整功能入口。
+当前统一入口尚未达到两个原程序的功能对等。按 Swift 主导航逐项核对：
+
+| 功能 | Rust 统一入口现状 | 仍需迁移 |
+| --- | --- | --- |
+| 应用与包管理 | 跨平台已安装应用列表；macOS MacPorts 已安装端口、更新列表及名称搜索 | 安装、卸载、升级、Homebrew/App Store、历史与恢复；Windows/Linux 包管理操作 |
+| 安全 | 单文件 ClamAV 扫描 | 完整 ClamAV、BeagleX、隔离、规则更新、计划扫描及 Windows 安全页整合 |
+| 清理 | 未接入 | OSXClear、残留、缓存、重复文件、大文件与各平台规则 |
+| 压缩 | 未接入 | 归档识别、解压、压缩、进度和默认处理程序 |
+| 截图 | 未接入 | 捕获、编辑、OCR、置顶及平台权限 |
+| Hosts | 未接入 | 下载验证、区块替换、授权写入、DNS 刷新 |
+| 下载 | 未接入 | aria2 会话、任务、RPC、恢复与通知 |
+| 监控 | 未接入 | CPU、内存、进程、菜单栏代理和历史 |
+| 自动化与启动项 | 未接入 | 规则、调度、执行记录及各平台启动项适配 |
+| 系统集成 | 未接入统一入口 | Finder 扩展、菜单栏代理、通知、权限与系统事件处理 |
+| Android 与 Windows 专项 | 保留在原 Rust crate，未进入统一 UI | 共同导航、能力契约、目标平台适配与验收 |
+
+每项迁移应完成可工作的 Rust 服务、平台差异检测、统一 UI 接线、验证及平台打包，再替换旧入口。完成全量迁移还需让 macOS 十个主导航功能、Windows 原有功能页和系统扩展均在 Rust 入口达到功能对等，才能移除 SwiftUI 主程序及旧 Windows UI。窗口、安装包及依赖清单须针对每个目标系统分别打包；运行时还需检查系统版本、可执行工具与权限。macOS SwiftUI 程序和原 Windows 程序在功能对等前仍是各自完整功能入口。
 
 ## 本机验证
 
 2026-11-08：macOS `cargo check -p app-unified --locked` 和 `cargo build -p app-unified --locked` 通过，同时编译了导入的 `app-core`；此结果不证明 Windows/Linux 编译、安装包、ClamAV 调用或实际 GUI 行为。尚未运行任何会修改系统状态的功能。完整功能迁移及三平台验收仍待进行。
+
+2026-11-08 Material 与 MacPorts 迁移批次：macOS `cargo check --locked -p app-material -p app-unified -j 6` 通过；`cargo test --locked -p app-unified -p app-material -j 6` 通过，包含三个 MacPorts 解析测试。旧 eframe 0.27 在本机 macOS 26 启动时因 Objective-C 类型编码校验崩溃；统一入口升级为 [eframe 0.33.3](https://github.com/emilk/egui/tree/v0.33.3/crates/eframe)，间接使用包含 [macOS 26 启动修复的 winit 0.30.13](https://github.com/rust-windowing/winit/releases/tag/v0.30.12)。eframe 0.33.3 的 crate 许可证为 MIT OR Apache-2.0，本工程未修改上游源码。升级后在本机实际打开了 Rust 窗口，检查了明暗模式与列表卡片宽度，并读取到 508 个 MacPorts 端口和 30 项更新；界面搜索 `aria2` 显示一个结果，其版本、分类和描述与本机 `port search --name --glob '*aria2*'` 输出一致。此数值是本机当次运行快照，不代表其他设备。Windows/Linux 编译、安装包及其他页面功能尚未验收。

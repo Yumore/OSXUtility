@@ -28,8 +28,8 @@ impl Platform {
         if cfg!(target_os = "macos") {
             capabilities.push(Capability {
                 name: "MacPorts",
-                available: find_executable("port", &["/opt/local/bin/port"]).is_some(),
-                detail: "Tool detected; integration pending",
+                available: macports_executable().is_some(),
+                detail: "Installed ports, updates, and search",
             });
             capabilities.push(Capability {
                 name: "Homebrew",
@@ -87,6 +87,14 @@ pub fn clamav_executable() -> Option<PathBuf> {
         },
         &[],
     )
+}
+
+pub fn macports_executable() -> Option<PathBuf> {
+    if cfg!(target_os = "macos") {
+        find_executable("port", &["/opt/local/bin/port"])
+    } else {
+        None
+    }
 }
 
 fn find_executable(name: &str, known_paths: &[&str]) -> Option<PathBuf> {
