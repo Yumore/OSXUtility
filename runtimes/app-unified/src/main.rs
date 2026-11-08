@@ -140,6 +140,9 @@ struct UnifiedApp {
     duplicate_report: Option<cleanup::DuplicateReport>,
     duplicate_error: Option<String>,
     pending_duplicate_scan: Option<Receiver<Result<cleanup::DuplicateReport, String>>>,
+    empty_folder_report: Option<cleanup::EmptyFolderReport>,
+    empty_folder_error: Option<String>,
+    pending_empty_folder_scan: Option<Receiver<Result<cleanup::EmptyFolderReport, String>>>,
     monitor_snapshot: Option<monitoring::Snapshot>,
     monitor_error: Option<String>,
     monitor_loaded: bool,
@@ -247,6 +250,9 @@ impl UnifiedApp {
             duplicate_report: None,
             duplicate_error: None,
             pending_duplicate_scan: None,
+            empty_folder_report: None,
+            empty_folder_error: None,
+            pending_empty_folder_scan: None,
             monitor_snapshot: None,
             monitor_error: None,
             monitor_loaded: false,
@@ -297,7 +303,7 @@ impl UnifiedApp {
     }
 
     fn start_large_file_scan(&mut self) {
-        if self.pending_cleanup_scan.is_some() {
+        if self.cleanup_busy() {
             return;
         }
         let path = self.cleanup_path.clone();
@@ -351,7 +357,7 @@ impl UnifiedApp {
     }
 
     fn start_duplicate_scan(&mut self) {
-        if self.pending_duplicate_scan.is_some() {
+        if self.cleanup_busy() {
             return;
         }
         let path = self.cleanup_path.clone();
@@ -363,6 +369,26 @@ impl UnifiedApp {
         self.duplicate_report = None;
         self.duplicate_error = None;
         self.pending_duplicate_scan = Some(receiver);
+    }
+
+    fn start_empty_folder_scan(&mut self) {
+        if self.cleanup_busy() {
+            return;
+        }
+        let path = self.cleanup_path.clone();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(cleanup::scan_empty_folders(&path));
+        });
+        self.empty_folder_report = None;
+        self.empty_folder_error = None;
+        self.pending_empty_folder_scan = Some(receiver);
+    }
+
+    fn cleanup_busy(&self) -> bool {
+        self.pending_cleanup_scan.is_some()
+            || self.pending_duplicate_scan.is_some()
+            || self.pending_empty_folder_scan.is_some()
     }
 
     fn refresh_ports(&mut self) {
@@ -644,6 +670,26 @@ impl UnifiedApp {
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.duplicate_error = Some("Duplicate scan stopped unexpectedly.".to_owned());
                     self.pending_duplicate_scan = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_empty_folder_scan {
+            match receiver.try_recv() {
+                Ok(Ok(report)) => {
+                    self.empty_folder_report = Some(report);
+                    self.pending_empty_folder_scan = None;
+                }
+                Ok(Err(error)) => {
+                    self.empty_folder_error = Some(error);
+                    self.pending_empty_folder_scan = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.empty_folder_error =
+                        Some("Empty folder scan stopped unexpectedly.".to_owned());
+                    self.pending_empty_folder_scan = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))

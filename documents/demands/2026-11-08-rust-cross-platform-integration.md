@@ -35,7 +35,7 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 | --- | --- | --- |
 | 应用与包管理 | 跨平台已安装应用列表；macOS MacPorts 已安装端口、更新列表、名称搜索及单项安装/卸载/升级；Homebrew Formula/Cask 清单、名称搜索和单项安装/升级/卸载；Linux dpkg/RPM/Pacman 已安装包只读清单；Windows WinGet 更新扫描和确认后的单项更新 | MacPorts 批量队列与源管理、Homebrew 全量更新与批量操作、App Store、历史与恢复；Windows/Linux 其余包管理操作 |
 | 安全 | 跨平台 ClamAV 文件/目录扫描、摘要及命中项；macOS 复用现有签名库；FreshClam 官方签名更新入口；Windows Defender 状态只读卡片 | 社区签名、隔离、计划扫描、BeagleX 及 Windows 安全操作整合 |
-| 清理 | 跨平台指定目录大文件和重复文件只读扫描，后台加载、大小阈值与结果上限 | OSXClear、残留、缓存、移入废纸篓与各平台规则 |
+| 清理 | 跨平台指定目录大文件、重复文件和空目录只读扫描，后台加载、大小阈值与结果上限 | OSXClear、残留、缓存、移入废纸篓与各平台规则 |
 | 压缩 | ZIP/JAR 内容预览与安全解压，新目录输出；文件或目录 ZIP 压缩；复用工作区 zip crate | 其他格式、进度、取消和默认处理程序 |
 | 截图 | 未接入 | 捕获、编辑、OCR、置顶及平台权限 |
 | Hosts | macOS/Linux 下载验证、冲突预览、备份、授权写入与 DNS 刷新；Windows 复用现有 provider | 三平台写入和 DNS 实际运行验收 |
@@ -88,3 +88,5 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 2026-11-08 Windows Defender 状态补充：统一安全页在 Windows 上后台调用已导入的 `WindowsDefenderStatus` WMI provider，显示服务、反病毒和实时保护开关、签名版本、快速/完整扫描天数及不可用原因；可手动刷新。只读采集不会更改 Defender 配置。本机只有 macOS 编译，缺少 Windows 目标和设备；Windows 分支编译、WMI 采集和界面尚未验证。
 
 2026-11-08 Windows WinGet 单项更新补充：统一包管理页的可更新条目增加逐项确认，明确提示 source/package agreement 接受、下载和已安装文件变更，然后在后台调用原 Windows Rust provider 的 `update_selected`；操作结束显示结果，成功后刷新清单。限制来源为 WinGet/MS Store 并复用包 ID 校验。原 provider 在超时及错误分类中处理运行结果；当前 macOS 编译通过，但 Windows 目标编译和实际更新尚未验证。
+
+2026-11-08 空目录扫描迁移：Cleanup 页增加只读空目录标签，沿用 30 秒、200,000 项和 500 条显示上限；不跟随符号链接、不深入隐藏目录及 macOS 应用包。只有实际没有任何目录项的目录才列为结果，包含隐藏文件或符号链接的目录不误报；不把用户选择的根目录列为待清理项。三类清理扫描同一时间只运行一个。18 个 Rust 测试及 macOS 构建通过；锁屏导致新标签界面尚未实测，删除与废纸篓流程尚未迁入。

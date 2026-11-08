@@ -5,6 +5,7 @@ use eframe::egui;
 pub(super) enum CleanupTab {
     LargeFiles,
     Duplicates,
+    EmptyFolders,
 }
 
 impl UnifiedApp {
@@ -14,6 +15,11 @@ impl UnifiedApp {
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.cleanup_tab, CleanupTab::LargeFiles, "Large files");
             ui.selectable_value(&mut self.cleanup_tab, CleanupTab::Duplicates, "Duplicates");
+            ui.selectable_value(
+                &mut self.cleanup_tab,
+                CleanupTab::EmptyFolders,
+                "Empty folders",
+            );
         });
         ui.add_space(10.0);
         ui.horizontal(|ui| {
@@ -23,45 +29,81 @@ impl UnifiedApp {
                     .hint_text("Absolute folder path"),
             );
         });
-        ui.horizontal(|ui| {
-            ui.label("Minimum size (MiB)");
-            match self.cleanup_tab {
-                CleanupTab::LargeFiles => {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.cleanup_minimum_mb)
-                            .desired_width(100.0),
-                    );
-                    if ui
-                        .add_enabled(
-                            self.pending_cleanup_scan.is_none(),
-                            egui::Button::new("Scan large files"),
-                        )
-                        .clicked()
-                    {
-                        self.start_large_file_scan();
-                    }
+        let cleanup_busy = self.cleanup_busy();
+        ui.horizontal(|ui| match self.cleanup_tab {
+            CleanupTab::LargeFiles => {
+                ui.label("Minimum size (MiB)");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.cleanup_minimum_mb).desired_width(100.0),
+                );
+                if ui
+                    .add_enabled(!cleanup_busy, egui::Button::new("Scan large files"))
+                    .clicked()
+                {
+                    self.start_large_file_scan();
                 }
-                CleanupTab::Duplicates => {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.duplicate_minimum_mb)
-                            .desired_width(100.0),
-                    );
-                    if ui
-                        .add_enabled(
-                            self.pending_duplicate_scan.is_none(),
-                            egui::Button::new("Find duplicates"),
-                        )
-                        .clicked()
-                    {
-                        self.start_duplicate_scan();
-                    }
+            }
+            CleanupTab::Duplicates => {
+                ui.label("Minimum size (MiB)");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.duplicate_minimum_mb).desired_width(100.0),
+                );
+                if ui
+                    .add_enabled(!cleanup_busy, egui::Button::new("Find duplicates"))
+                    .clicked()
+                {
+                    self.start_duplicate_scan();
+                }
+            }
+            CleanupTab::EmptyFolders => {
+                if ui
+                    .add_enabled(!cleanup_busy, egui::Button::new("Find empty folders"))
+                    .clicked()
+                {
+                    self.start_empty_folder_scan();
                 }
             }
         });
         match self.cleanup_tab {
             CleanupTab::LargeFiles => self.show_large_files(ui),
             CleanupTab::Duplicates => self.show_duplicates(ui),
+            CleanupTab::EmptyFolders => self.show_empty_folders(ui),
         }
+    }
+
+    fn show_empty_folders(&mut self, ui: &mut egui::Ui) {
+        if self.pending_empty_folder_scan.is_some() {
+            loading(ui, "Scanning empty folders...");
+        }
+        if let Some(error) = &self.empty_folder_error {
+            ui.colored_label(app_material::error(), error);
+        }
+        let Some(report) = &self.empty_folder_report else {
+            return;
+        };
+        ui.add_space(12.0);
+        ui.label(format!("{} empty folders", report.total_count));
+        if report.skipped_directories > 0 {
+            ui.colored_label(
+                app_material::warning(),
+                format!(
+                    "{} unreadable entries or folders skipped",
+                    report.skipped_directories
+                ),
+            );
+        }
+        if report.folders.len() < report.total_count {
+            ui.small(format!("Showing first {} folders", report.folders.len()));
+        }
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for folder in &report.folders {
+                material_card(ui, self.theme, |ui| {
+                    ui.strong(folder.file_name().unwrap_or_default().to_string_lossy());
+                    ui.small(folder.display().to_string());
+                });
+                ui.add_space(8.0);
+            }
+        });
     }
 
     fn show_large_files(&mut self, ui: &mut egui::Ui) {

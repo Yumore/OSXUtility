@@ -34,6 +34,12 @@ pub struct DuplicateGroup {
     pub reclaimable_bytes: u64,
 }
 
+pub struct EmptyFolderReport {
+    pub folders: Vec<PathBuf>,
+    pub total_count: usize,
+    pub skipped_directories: usize,
+}
+
 pub fn default_scan_path() -> String {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .map(|value| PathBuf::from(value).to_string_lossy().into_owned())
@@ -50,6 +56,75 @@ pub fn scan_duplicates(path: &str, minimum_mb: &str) -> Result<DuplicateReport, 
     let minimum_bytes = parse_minimum(minimum_mb)?;
     let root = prepare_root(path)?;
     scan_duplicates_folder(&root, minimum_bytes)
+}
+
+pub fn scan_empty_folders(path: &str) -> Result<EmptyFolderReport, String> {
+    let root = prepare_root(path)?;
+    scan_empty_folder_tree(&root)
+}
+
+fn scan_empty_folder_tree(root: &Path) -> Result<EmptyFolderReport, String> {
+    let started = Instant::now();
+    let mut stack = vec![root.to_path_buf()];
+    let mut visited = 0;
+    let mut skipped_directories = 0;
+    let mut folders = Vec::new();
+    let mut total_count = 0;
+    while let Some(directory) = stack.pop() {
+        if started.elapsed() > MAX_DURATION {
+            return Err("Scan exceeded 30 seconds. Choose a smaller folder.".to_owned());
+        }
+        let entries = match fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            Err(_) => {
+                skipped_directories += 1;
+                continue;
+            }
+        };
+        let mut has_entries = false;
+        for entry in entries {
+            has_entries = true;
+            visited += 1;
+            if visited > MAX_VISITED {
+                return Err("Scan exceeded 200,000 entries. Choose a smaller folder.".to_owned());
+            }
+            let Ok(entry) = entry else {
+                skipped_directories += 1;
+                continue;
+            };
+            let name = entry.file_name();
+            if name.to_string_lossy().starts_with('.') {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(metadata) = fs::symlink_metadata(&path) else {
+                skipped_directories += 1;
+                continue;
+            };
+            if metadata.file_type().is_symlink() {
+                continue;
+            }
+            if metadata.is_dir() {
+                if cfg!(target_os = "macos") && path.extension().is_some_and(|value| value == "app")
+                {
+                    continue;
+                }
+                stack.push(path);
+            }
+        }
+        if !has_entries && directory != root {
+            total_count += 1;
+            if folders.len() < MAX_RESULTS {
+                folders.push(directory);
+            }
+        }
+    }
+    folders.sort();
+    Ok(EmptyFolderReport {
+        folders,
+        total_count,
+        skipped_directories,
+    })
 }
 
 fn parse_minimum(input: &str) -> Result<u64, String> {
@@ -230,8 +305,25 @@ fn hash_file(path: &Path, limit: Option<u64>, started: Instant) -> Result<[u8; 3
 
 #[cfg(test)]
 mod tests {
-    use super::{scan_duplicates_folder, scan_folder};
+    use super::{scan_duplicates_folder, scan_empty_folder_tree, scan_folder};
     use std::fs;
+
+    #[test]
+    fn reports_only_truly_empty_folders() {
+        let root =
+            std::env::temp_dir().join(format!("osxutility-empty-test-{}", std::process::id()));
+        fs::create_dir_all(root.join("empty")).unwrap();
+        fs::create_dir_all(root.join("hidden-entry")).unwrap();
+        fs::write(root.join("hidden-entry/.keep"), b"").unwrap();
+        fs::create_dir_all(root.join("parent/child")).unwrap();
+        let report = scan_empty_folder_tree(&root).unwrap();
+        assert_eq!(report.total_count, 2);
+        assert!(report.folders.contains(&root.join("empty")));
+        assert!(report.folders.contains(&root.join("parent/child")));
+        assert!(!report.folders.contains(&root.join("hidden-entry")));
+        assert!(!report.folders.contains(&root));
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn finds_large_files_but_skips_hidden_entries() {
