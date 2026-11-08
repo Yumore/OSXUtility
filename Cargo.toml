@@ -23,6 +23,7 @@ app-integration = { path = "runtimes/app-integration" }
 app-material = { path = "runtimes/app-material" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+base64 = "=0.23.1"
 ab_glyph = "=0.2.32"
 arboard = { version = "=3.7.0", default-features = false, features = ["image-data"] }
 image = { version = "=0.24.9", default-features = false, features = ["png"] }

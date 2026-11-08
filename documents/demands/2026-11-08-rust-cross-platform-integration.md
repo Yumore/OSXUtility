@@ -39,7 +39,7 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 | 压缩 | ZIP/JAR/TAR/TAR.GZ/TGZ 内容预览与安全解压，新目录输出；文件或目录 ZIP/TAR.GZ 压缩 | 其他格式、进度、取消和默认处理程序 |
 | 截图 | 未接入 | 捕获、编辑、OCR、置顶及平台权限 |
 | Hosts | macOS/Linux 下载验证、冲突预览、备份、授权写入与 DNS 刷新；Windows 复用现有 provider | 三平台写入和 DNS 实际运行验收 |
-| 下载 | 未接入 | aria2 会话、任务、RPC、恢复与通知 |
+| 下载 | Rust Material 页启动本机 aria2c；私有配置与会话文件、本机随机令牌 RPC、链接及 `.torrent` 添加、任务自动刷新、暂停/恢复/移除与退出时保存会话 | 完成/失败通知、下载目录偏好持久化、Windows/Linux 实际运行验收 |
 | 监控 | 跨平台 CPU、内存、磁盘、网络接口累计收发量与相邻快照速率、前 30 个高 CPU 进程；监控页每 5 秒自动刷新，可关闭 | 进程操作、菜单栏代理和历史 |
 | 自动化与启动项 | 未接入 | 规则、调度、执行记录及各平台启动项适配 |
 | 系统集成 | 未接入统一入口 | Finder 扩展、菜单栏代理、通知、权限与系统事件处理 |
@@ -106,6 +106,8 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 2026-11-08 MacPorts 自更新补充：统一页面增加显式确认后的 `port selfupdate`，使用 macOS 管理员授权在后台更新 MacPorts 基础程序和本地 ports tree，结束后刷新已安装清单。依据本机 `port help selfupdate`，该命令可能联网并修改 MacPorts 自身，但不会主动升级已安装端口。21 个统一入口测试与 macOS 构建通过；未在本机执行真实自更新或测试授权窗口。
 
 2026-11-08 MacPorts 卸载缓存清理补充：参照原 Swift 流程和 `documents/bugfixes/2026-10-15-uninstall-cache-cleanup.md`，统一 Rust 入口在 `port uninstall <name>` 成功后执行 `port clean --all <name>`，两步共用同一次管理员授权；清理失败明确报告“已卸载但清理失败”，不掩盖卸载结果。确认窗口提前提示缓存下载、构建文件和日志将被删除。21 个单元测试与 macOS 构建通过，真实授权、卸载及清理未执行。
+
+2026-11-08 aria2 下载迁移：统一 Rust 入口增加 Downloads 页。后台启动 aria2c，绑定本机 RPC，使用 32 字节随机令牌和私有配置文件；会话与下载目录分别保存于用户数据目录和所选目标目录。页面支持 HTTP/HTTPS/FTP/magnet 链接、最多 8 MiB 的 `.torrent` 文件、任务进度与速度、暂停、恢复和确认后移除任务（不删磁盘文件）。退出时通过 RPC 保存会话并关闭本次启动的引擎。RPC 响应限制 4 MiB，读写超时 5 秒。Rust 测试包含临时目录内真实 aria2c 启动、版本/任务查询、添加本机 URL 与退出，不访问外网。macOS 窗口交互、真正文件传输和 Windows/Linux 运行尚未验收；通知和下载目录偏好仍待迁移。
 
 2026-11-08 MacPorts 默认源管理补充：统一页面后台读取固定路径 `/opt/local/etc/macports/sources.conf`，仅接受一条明确的 `[default]`，保留其他源和原有换行格式。输入限制为不含凭据、查询和片段的 rsync、HTTP、HTTPS 或绝对 file URL；预览后由用户确认，再复核配置哈希，通过 macOS 管理员授权创建同目录备份和临时文件、原子替换并执行 `port selfupdate`。同步失败会明确报告源已修改及备份路径。配置读取和写入均有 1 MiB 上限；不支持 MacPorts 自定义安装前缀。实现参照 [MacPorts sources.conf 示例](https://github.com/macports/macports-base/blob/master/src/macports1.0/tests/sources.conf)。单元测试和 macOS 构建通过；未实际修改系统源，也未验证管理员授权、同步或窗口操作。
 

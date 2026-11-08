@@ -14,6 +14,10 @@ mod cleanup;
 mod cleanup_ui;
 #[path = "features/security/defender.rs"]
 mod defender;
+#[path = "features/downloads/downloads.rs"]
+mod downloads;
+#[path = "features/downloads/downloads_ui.rs"]
+mod downloads_ui;
 #[path = "features/packages/homebrew.rs"]
 mod homebrew;
 #[path = "features/network/hosts.rs"]
@@ -66,6 +70,7 @@ enum Page {
     Monitoring,
     Hosts,
     Archives,
+    Downloads,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -228,6 +233,18 @@ struct UnifiedApp {
     pending_compression: Option<Receiver<Result<String, String>>>,
     compression_notice: Option<Result<String, String>>,
     confirm_compression: bool,
+    download_directory: String,
+    download_link: String,
+    download_torrent_path: String,
+    download_engine: Option<downloads::Engine>,
+    download_tasks: Vec<downloads::Task>,
+    download_error: Option<String>,
+    download_notice: Option<Result<String, String>>,
+    download_last_refresh: Option<std::time::Instant>,
+    pending_download_start: Option<Receiver<Result<downloads::Engine, String>>>,
+    pending_download_refresh: Option<Receiver<Result<Vec<downloads::Task>, String>>>,
+    pending_download_operation: Option<Receiver<Result<String, String>>>,
+    confirm_download_remove: Option<downloads::Task>,
 }
 
 impl UnifiedApp {
@@ -383,6 +400,20 @@ impl UnifiedApp {
             pending_compression: None,
             compression_notice: None,
             confirm_compression: false,
+            download_directory: downloads::default_download_directory()
+                .to_string_lossy()
+                .into_owned(),
+            download_link: String::new(),
+            download_torrent_path: String::new(),
+            download_engine: None,
+            download_tasks: Vec::new(),
+            download_error: None,
+            download_notice: None,
+            download_last_refresh: None,
+            pending_download_start: None,
+            pending_download_refresh: None,
+            pending_download_operation: None,
+            confirm_download_remove: None,
         };
         app.refresh_applications();
         app
@@ -938,6 +969,7 @@ impl UnifiedApp {
     }
 
     fn poll_tasks(&mut self, context: &egui::Context) {
+        self.poll_downloads(context);
         if let Some(receiver) = &self.pending_monitoring {
             match receiver.try_recv() {
                 Ok(Ok(mut snapshot)) => {
@@ -1738,6 +1770,13 @@ impl eframe::App for UnifiedApp {
                     "Archives",
                     colors.primary,
                 );
+                navigation_item(
+                    ui,
+                    &mut self.page,
+                    Page::Downloads,
+                    "Downloads",
+                    colors.primary,
+                );
             });
         egui::CentralPanel::default()
             .frame(
@@ -1754,6 +1793,7 @@ impl eframe::App for UnifiedApp {
                 Page::Monitoring => self.show_monitoring(ui),
                 Page::Hosts => self.show_hosts(ui),
                 Page::Archives => self.show_archives(ui),
+                Page::Downloads => self.show_downloads(ui),
             });
         self.show_port_confirmation(context);
         self.show_mas_confirmation(context);
@@ -1768,6 +1808,7 @@ impl eframe::App for UnifiedApp {
         self.show_windows_update_confirmation(context);
         self.show_hosts_confirmation(context);
         self.show_archive_confirmation(context);
+        self.show_download_confirmation(context);
         self.show_compression_confirmation(context);
     }
 }
