@@ -20,6 +20,7 @@ impl UnifiedApp {
                         && self.pending_network_process_scan.is_none()
                         && self.pending_permission_audit.is_none()
                         && self.pending_machunt_audit.is_none()
+                        && self.pending_launch_item_audit.is_none()
                         && self.pending_malware_marker_scan.is_none()
                         && self.pending_security_scan.is_none()
                         && self.pending_signature_update.is_none()
@@ -89,6 +90,7 @@ impl UnifiedApp {
                     self.pending_network_process_scan.is_none()
                         && self.pending_permission_audit.is_none()
                         && self.pending_machunt_audit.is_none()
+                        && self.pending_launch_item_audit.is_none()
                         && self.pending_process_visibility_scan.is_none()
                         && self.pending_malware_marker_scan.is_none()
                         && self.pending_security_scan.is_none()
@@ -163,6 +165,7 @@ impl UnifiedApp {
                 .add_enabled(
                     self.pending_permission_audit.is_none()
                         && self.pending_machunt_audit.is_none()
+                        && self.pending_launch_item_audit.is_none()
                         && self.pending_network_process_scan.is_none()
                         && self.pending_process_visibility_scan.is_none()
                         && self.pending_malware_marker_scan.is_none()
@@ -238,11 +241,89 @@ impl UnifiedApp {
                 });
             }
             ui.add_space(12.0);
+            ui.heading("BeagleX launch-item signature audit");
+            ui.label("Reviews macOS LaunchAgents and LaunchDaemons for missing executable entries, missing binaries, and unsigned or unverifiable signatures. Results are review signals; no startup item is changed.");
+            if ui
+                .add_enabled(
+                    self.pending_launch_item_audit.is_none()
+                        && self.pending_machunt_audit.is_none()
+                        && self.pending_permission_audit.is_none()
+                        && self.pending_network_process_scan.is_none()
+                        && self.pending_process_visibility_scan.is_none()
+                        && self.pending_malware_marker_scan.is_none()
+                        && self.pending_security_scan.is_none()
+                        && self.pending_signature_update.is_none()
+                        && self.pending_community_signature_update.is_none()
+                        && self.pending_quarantine.is_none()
+                        && self.confirm_quarantine.is_none(),
+                    egui::Button::new("Review launch-item signatures"),
+                )
+                .clicked()
+            {
+                self.start_launch_item_audit();
+            }
+            if self.pending_launch_item_audit.is_some() {
+                loading(ui, "Reviewing launch items and executable signatures...");
+            }
+            if let Some(error) = &self.launch_item_audit_error {
+                ui.colored_label(app_material::error(), error);
+            }
+            if let Some(report) = &self.launch_item_report {
+                material_card(ui, self.theme, |ui| {
+                    ui.label(format!(
+                        "{} launch item(s) reviewed · {} signature(s) checked · {} finding(s) · {} skipped",
+                        report.launch_items_reviewed,
+                        report.signatures_checked,
+                        report.findings.len(),
+                        report.skipped_items
+                    ));
+                    if report.truncated {
+                        ui.colored_label(
+                            app_material::warning(),
+                            "A safety limit was reached; some launch items may not be listed.",
+                        );
+                    }
+                    for warning in &report.warnings {
+                        ui.small(warning);
+                    }
+                    if report.findings.is_empty()
+                        && !report.truncated
+                        && report.skipped_items == 0
+                        && report.warnings.is_empty()
+                    {
+                        ui.colored_label(
+                            app_material::success(),
+                            "No missing executable entries, missing binaries, or unsigned/unverifiable signatures were reported.",
+                        );
+                    } else if report.findings.is_empty() {
+                        ui.colored_label(
+                            app_material::warning(),
+                            "No findings appeared among items completed before a safety limit or skipped check.",
+                        );
+                    }
+                    if !report.findings.is_empty() {
+                        egui::ScrollArea::vertical()
+                            .max_height(240.0)
+                            .show(ui, |ui| {
+                                for finding in &report.findings {
+                                    ui.colored_label(
+                                        app_material::warning(),
+                                        format!("{} · {}", finding.category, finding.title),
+                                    );
+                                    ui.small(&finding.detail);
+                                    ui.small(&finding.launch_item_path);
+                                }
+                            });
+                    }
+                });
+            }
+            ui.add_space(12.0);
             ui.heading("Machunt open-source system audit");
             ui.label("Runs the bundled MIT-licensed Machunt v2.0.0 read-only scanner in an isolated temporary directory. This integration does not request administrator privileges.");
             if ui
                 .add_enabled(
                     self.pending_machunt_audit.is_none()
+                        && self.pending_launch_item_audit.is_none()
                         && self.pending_permission_audit.is_none()
                         && self.pending_network_process_scan.is_none()
                         && self.pending_process_visibility_scan.is_none()
@@ -334,6 +415,7 @@ impl UnifiedApp {
                         && self.pending_network_process_scan.is_none()
                         && self.pending_permission_audit.is_none()
                         && self.pending_machunt_audit.is_none()
+                        && self.pending_launch_item_audit.is_none()
                         && self.pending_security_scan.is_none()
                         && self.pending_signature_update.is_none()
                         && self.pending_community_signature_update.is_none()
@@ -399,6 +481,7 @@ impl UnifiedApp {
                         && self.pending_network_process_scan.is_none()
                         && self.pending_permission_audit.is_none()
                         && self.pending_machunt_audit.is_none()
+                        && self.pending_launch_item_audit.is_none()
                         && self.pending_signature_update.is_none()
                         && self.pending_community_signature_update.is_none()
                         && self.pending_security_scan.is_none()
@@ -509,6 +592,7 @@ impl UnifiedApp {
                     && self.pending_network_process_scan.is_none()
                     && self.pending_permission_audit.is_none()
                     && self.pending_machunt_audit.is_none()
+                    && self.pending_launch_item_audit.is_none()
                     && self.pending_signature_update.is_none()
                     && self.pending_community_signature_update.is_none()
                     && self.pending_security_scan.is_none()
@@ -558,6 +642,7 @@ impl UnifiedApp {
                 && self.pending_network_process_scan.is_none()
                 && self.pending_permission_audit.is_none()
                 && self.pending_machunt_audit.is_none()
+                && self.pending_launch_item_audit.is_none()
                 && self.pending_signature_update.is_none()
                 && self.pending_community_signature_update.is_none()
                 && self.pending_quarantine.is_none()
@@ -737,6 +822,7 @@ impl UnifiedApp {
                                 && self.pending_network_process_scan.is_none()
                                 && self.pending_permission_audit.is_none()
                                 && self.pending_machunt_audit.is_none()
+                                && self.pending_launch_item_audit.is_none()
                                 && self.pending_security_scan.is_none()
                                 && self.pending_signature_update.is_none()
                                 && self.pending_community_signature_update.is_none(),

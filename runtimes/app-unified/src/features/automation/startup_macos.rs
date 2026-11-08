@@ -36,6 +36,8 @@ impl MacStartupKind {
 pub struct MacStartupItem {
     pub label: String,
     pub command: String,
+    pub executable: Option<String>,
+    pub parse_failed: bool,
     pub location: String,
     pub kind: MacStartupKind,
     pub enabled: bool,
@@ -171,6 +173,9 @@ pub fn scan() -> Result<MacStartupReport, String> {
                 });
             let command_parts = plist_command(&info);
             let command = command_parts.join(" ");
+            let executable = command_parts
+                .first()
+                .map(|program| mac_executable_candidate(program));
             let stale = parse_failed
                 || command_parts
                     .first()
@@ -184,6 +189,8 @@ pub fn scan() -> Result<MacStartupReport, String> {
             report.items.push(MacStartupItem {
                 label,
                 command,
+                executable,
+                parse_failed,
                 location: path.display().to_string(),
                 kind,
                 enabled: !disabled,
@@ -271,6 +278,7 @@ fn append_app_login_item(home: &Path, report: &mut MacStartupReport) {
                 .map(|path| path.display().to_string())
         })
         .unwrap_or_default();
+    let executable = (!command.is_empty()).then(|| command.clone());
     let expected_executable = bundle_executable
         .as_ref()
         .map(|path| path.display().to_string());
@@ -280,6 +288,8 @@ fn append_app_login_item(home: &Path, report: &mut MacStartupReport) {
     report.items.push(MacStartupItem {
         label: "OSXUtility Unified".to_owned(),
         command,
+        executable,
+        parse_failed: false,
         location: if enabled {
             active_path.display().to_string()
         } else if observed_path.is_some() {
@@ -631,6 +641,41 @@ fn mac_executable_exists(program: &str) -> bool {
     }
     std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
         .any(|directory| is_executable_file(&directory.join(program)))
+}
+
+#[cfg(target_os = "macos")]
+fn mac_executable_candidate(program: &str) -> String {
+    let expanded = if program == "~" || program.starts_with("~/") {
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .map(|home| {
+                if program == "~" {
+                    home
+                } else {
+                    home.join(program.trim_start_matches("~/"))
+                }
+            })
+            .unwrap_or_else(|| PathBuf::from(program))
+    } else {
+        PathBuf::from(program)
+    };
+    if expanded.is_absolute() {
+        return expanded.display().to_string();
+    }
+    let fixed_directories = [
+        "/usr/bin",
+        "/bin",
+        "/usr/sbin",
+        "/sbin",
+        "/opt/local/bin",
+        "/opt/homebrew/bin",
+    ];
+    let fixed_candidate = fixed_directories
+        .iter()
+        .map(|directory| PathBuf::from(directory).join(&expanded))
+        .find(|candidate| is_executable_file(candidate))
+        .unwrap_or(expanded);
+    fixed_candidate.display().to_string()
 }
 
 #[cfg(all(target_os = "macos", unix))]

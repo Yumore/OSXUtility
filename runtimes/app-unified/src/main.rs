@@ -26,6 +26,8 @@ mod homebrew;
 mod hosts;
 #[path = "features/network/hosts_ui.rs"]
 mod hosts_ui;
+#[path = "features/security/launch_items.rs"]
+mod launch_items;
 #[path = "features/packages/linux_operations.rs"]
 mod linux_operations;
 #[path = "features/packages/linux_packages.rs"]
@@ -369,6 +371,9 @@ struct UnifiedApp {
     machunt_audit_report: Option<machunt_audit::Report>,
     machunt_audit_error: Option<String>,
     pending_machunt_audit: Option<Receiver<Result<machunt_audit::Report, String>>>,
+    launch_item_report: Option<launch_items::Report>,
+    launch_item_audit_error: Option<String>,
+    pending_launch_item_audit: Option<Receiver<Result<launch_items::Report, String>>>,
     community_signature_update: Option<community_signatures::UpdateReport>,
     community_signature_update_error: Option<String>,
     pending_community_signature_update:
@@ -659,6 +664,9 @@ impl UnifiedApp {
             machunt_audit_report: None,
             machunt_audit_error: None,
             pending_machunt_audit: None,
+            launch_item_report: None,
+            launch_item_audit_error: None,
+            pending_launch_item_audit: None,
             community_signature_update: None,
             community_signature_update_error: None,
             pending_community_signature_update: None,
@@ -830,6 +838,7 @@ impl UnifiedApp {
             || self.pending_network_process_scan.is_some()
             || self.pending_permission_audit.is_some()
             || self.pending_machunt_audit.is_some()
+            || self.pending_launch_item_audit.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_quarantine.is_some()
             || self.confirm_quarantine.is_some()
@@ -853,6 +862,7 @@ impl UnifiedApp {
             || self.pending_network_process_scan.is_some()
             || self.pending_permission_audit.is_some()
             || self.pending_machunt_audit.is_some()
+            || self.pending_launch_item_audit.is_some()
             || self.pending_signature_update.is_some()
             || self.pending_community_signature_update.is_some()
             || self.pending_quarantine.is_some()
@@ -880,6 +890,7 @@ impl UnifiedApp {
             || self.pending_network_process_scan.is_some()
             || self.pending_permission_audit.is_some()
             || self.pending_machunt_audit.is_some()
+            || self.pending_launch_item_audit.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_signature_update.is_some()
             || self.pending_community_signature_update.is_some()
@@ -903,6 +914,7 @@ impl UnifiedApp {
             || self.pending_network_process_scan.is_some()
             || self.pending_permission_audit.is_some()
             || self.pending_machunt_audit.is_some()
+            || self.pending_launch_item_audit.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_signature_update.is_some()
             || self.pending_community_signature_update.is_some()
@@ -926,6 +938,7 @@ impl UnifiedApp {
             || self.pending_malware_marker_scan.is_some()
             || self.pending_permission_audit.is_some()
             || self.pending_machunt_audit.is_some()
+            || self.pending_launch_item_audit.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_signature_update.is_some()
             || self.pending_community_signature_update.is_some()
@@ -949,6 +962,7 @@ impl UnifiedApp {
             || self.pending_process_visibility_scan.is_some()
             || self.pending_malware_marker_scan.is_some()
             || self.pending_machunt_audit.is_some()
+            || self.pending_launch_item_audit.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_signature_update.is_some()
             || self.pending_community_signature_update.is_some()
@@ -989,6 +1003,30 @@ impl UnifiedApp {
         self.pending_machunt_audit = Some(receiver);
     }
 
+    fn start_launch_item_audit(&mut self) {
+        if self.pending_launch_item_audit.is_some()
+            || self.pending_machunt_audit.is_some()
+            || self.pending_permission_audit.is_some()
+            || self.pending_network_process_scan.is_some()
+            || self.pending_process_visibility_scan.is_some()
+            || self.pending_malware_marker_scan.is_some()
+            || self.pending_security_scan.is_some()
+            || self.pending_signature_update.is_some()
+            || self.pending_community_signature_update.is_some()
+            || self.pending_quarantine.is_some()
+            || self.confirm_quarantine.is_some()
+        {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(launch_items::scan());
+        });
+        self.launch_item_report = None;
+        self.launch_item_audit_error = None;
+        self.pending_launch_item_audit = Some(receiver);
+    }
+
     fn maybe_start_scheduled_security_scan(&mut self) {
         let now = memory_automation::now_millis();
         let Some(interval) = self.automation.security_scan_schedule.interval_millis() else {
@@ -1015,6 +1053,7 @@ impl UnifiedApp {
             || self.pending_network_process_scan.is_some()
             || self.pending_permission_audit.is_some()
             || self.pending_machunt_audit.is_some()
+            || self.pending_launch_item_audit.is_some()
             || self.pending_security_scan.is_some()
             || self.pending_quarantine.is_some()
             || self.confirm_quarantine.is_some()
@@ -2563,6 +2602,53 @@ impl UnifiedApp {
                 Err(error) => {
                     self.record_automation_action("Machunt System Audit", "macOS", &error);
                     self.machunt_audit_error = Some(error);
+                }
+            }
+        }
+        let mut launch_item_audit_completion = None;
+        if let Some(receiver) = &self.pending_launch_item_audit {
+            match receiver.try_recv() {
+                Ok(result) => launch_item_audit_completion = Some(result),
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    launch_item_audit_completion = Some(Err(
+                        "Launch-item signature audit stopped unexpectedly.".to_owned(),
+                    ));
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+            }
+        }
+        if let Some(result) = launch_item_audit_completion {
+            self.pending_launch_item_audit = None;
+            match result {
+                Ok(report) => {
+                    let detail = format!(
+                        "Reviewed {} launch items and checked {} executable signatures; {} finding(s), {} skipped item(s){}.",
+                        report.launch_items_reviewed,
+                        report.signatures_checked,
+                        report.findings.len(),
+                        report.skipped_items,
+                        if report.truncated {
+                            "; scan limits reached"
+                        } else {
+                            ""
+                        }
+                    );
+                    self.record_automation_action(
+                        "Launch Item Signature Audit",
+                        "macOS LaunchAgents and LaunchDaemons",
+                        &detail,
+                    );
+                    self.launch_item_report = Some(report);
+                }
+                Err(error) => {
+                    self.record_automation_action(
+                        "Launch Item Signature Audit",
+                        "macOS LaunchAgents and LaunchDaemons",
+                        &error,
+                    );
+                    self.launch_item_audit_error = Some(error);
                 }
             }
         }
