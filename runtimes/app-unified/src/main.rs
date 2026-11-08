@@ -65,8 +65,9 @@ struct UnifiedApp {
     pending_operation: Option<Receiver<Result<String, String>>>,
     operation_notice: Option<Result<String, String>>,
     scan_path: String,
-    scan_result: String,
-    pending_security_scan: Option<Receiver<Result<String, String>>>,
+    scan_report: Option<security::ScanReport>,
+    scan_error: Option<String>,
+    pending_security_scan: Option<Receiver<Result<security::ScanReport, String>>>,
     hosts_preview: Option<HostsUpdatePreview>,
     pending_hosts_preview: Option<Receiver<Result<HostsUpdatePreview, String>>>,
     pending_hosts_apply: Option<Receiver<Result<String, String>>>,
@@ -101,7 +102,8 @@ impl UnifiedApp {
             pending_operation: None,
             operation_notice: None,
             scan_path: String::new(),
-            scan_result: String::new(),
+            scan_report: None,
+            scan_error: None,
             pending_security_scan: None,
             hosts_preview: None,
             pending_hosts_preview: None,
@@ -249,11 +251,16 @@ impl UnifiedApp {
         if let Some(receiver) = &self.pending_security_scan {
             match receiver.try_recv() {
                 Ok(result) => {
-                    self.scan_result =
-                        result.unwrap_or_else(|error| format!("Scan failed: {error}"));
+                    match result {
+                        Ok(report) => self.scan_report = Some(report),
+                        Err(error) => self.scan_error = Some(error),
+                    }
                     self.pending_security_scan = None;
                 }
-                Err(mpsc::TryRecvError::Disconnected) => self.pending_security_scan = None,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.scan_error = Some("ClamAV scan stopped unexpectedly.".to_owned());
+                    self.pending_security_scan = None;
+                }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))
                 }

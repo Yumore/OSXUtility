@@ -98,6 +98,36 @@ pub fn clamav_executable() -> Option<PathBuf> {
     )
 }
 
+pub fn clamav_database_directory() -> Option<PathBuf> {
+    let candidates = if cfg!(target_os = "macos") {
+        let mut directories = Vec::new();
+        if let Some(home) = env::var_os("HOME") {
+            directories.push(PathBuf::from(home).join("Library/ClamAV"));
+        }
+        directories.extend([
+            PathBuf::from("/opt/local/share/clamav"),
+            PathBuf::from("/usr/local/share/clamav"),
+        ]);
+        directories
+    } else if cfg!(target_os = "linux") {
+        vec![PathBuf::from("/var/lib/clamav")]
+    } else {
+        Vec::new()
+    };
+    candidates.into_iter().find(|directory| {
+        directory.is_dir()
+            && std::fs::read_dir(directory).ok().is_some_and(|entries| {
+                entries.filter_map(Result::ok).any(|entry| {
+                    entry
+                        .path()
+                        .extension()
+                        .and_then(|value| value.to_str())
+                        .is_some_and(|extension| matches!(extension, "cvd" | "cld" | "hdb"))
+                })
+            })
+    })
+}
+
 pub fn macports_executable() -> Option<PathBuf> {
     if cfg!(target_os = "macos") {
         find_executable("port", &["/opt/local/bin/port"])

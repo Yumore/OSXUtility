@@ -12,7 +12,7 @@
 
 ## 当前可运行切片
 
-`runtimes/app-unified` 是跨平台 egui 入口。系统概览按编译目标识别 macOS/Windows/Linux，再通过运行环境探测 MacPorts、Homebrew、WinGet、PowerShell、APT、DNF、Pacman 和 ClamAV。应用列表在 macOS 枚举 `/Applications` 与用户应用目录，在 Linux 读取桌面入口，在 Windows 使用 AntiDefender 的注册表应用清单 provider。应用扫描在后台线程进行，界面显示加载状态；筛选和刷新共用同一 UI。安全页可对用户指定的单个文件调用已安装的 `clamscan`，以参数而非 shell 字符串传入路径，并展示原始退出码与输出。
+`runtimes/app-unified` 是跨平台 egui 入口。系统概览按编译目标识别 macOS/Windows/Linux，再通过运行环境探测 MacPorts、Homebrew、WinGet、PowerShell、APT、DNF、Pacman 和 ClamAV。应用列表在 macOS 枚举 `/Applications` 与用户应用目录，在 Linux 读取桌面入口，在 Windows 使用 AntiDefender 的注册表应用清单 provider。应用扫描在后台线程进行，界面显示加载状态；筛选和刷新共用同一 UI。安全页可对用户指定的文件或目录调用已安装的 `clamscan`，以参数而非 shell 字符串传入路径；目录递归扫描不跟随符号链接，单次扫描最多十分钟，输出每条流最多保留 2 MiB。界面使用已导入的 `app-core::clamav_scan` 解析扫描摘要与命中项，并显示超时、截断及签名库过期状态。macOS 优先使用原 Swift 程序在 `~/Library/ClamAV` 中维护的签名库，Linux 可探测 `/var/lib/clamav`。
 
 Hosts 页沿用原 macOS 程序的固定 [fetch-github-hosts 来源](https://github.com/Licoy/fetch-github-hosts) `https://hosts.gitcdn.top/hosts.txt`，使用已导入的 Rust `app-core::hosts_update` 解析、冲突检测及托管区块规划。macOS/Linux 下载经 HTTPS、大小/超时和区块标记校验；确认后校验预览与当前文件哈希，保存私有备份，使用管理员授权原子替换文件。macOS 使用系统授权对话框并刷新 DNS；Linux 检测 `pkexec`，使用其授权并尝试 `resolvectl` 或 `systemd-resolve` 刷新 DNS，未安装授权工具时禁用写入。Windows 复用已导入的 `WindowsHostsUpdater`，写入仍要求以管理员身份运行。调用 `curl` 是 macOS/Linux 运行时工具依赖，概览和 Hosts 页会检测它是否可用。
 
@@ -34,7 +34,7 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 | 功能 | Rust 统一入口现状 | 仍需迁移 |
 | --- | --- | --- |
 | 应用与包管理 | 跨平台已安装应用列表；macOS MacPorts 已安装端口、更新列表、名称搜索及单项安装/卸载/升级 | MacPorts 批量队列与源管理、Homebrew/App Store、历史与恢复；Windows/Linux 包管理操作 |
-| 安全 | 单文件 ClamAV 扫描 | 完整 ClamAV、BeagleX、隔离、规则更新、计划扫描及 Windows 安全页整合 |
+| 安全 | 跨平台 ClamAV 文件/目录扫描、摘要及命中项；macOS 复用现有签名库 | 签名更新、隔离、计划扫描、BeagleX 及 Windows 安全页整合 |
 | 清理 | 未接入 | OSXClear、残留、缓存、重复文件、大文件与各平台规则 |
 | 压缩 | 未接入 | 归档识别、解压、压缩、进度和默认处理程序 |
 | 截图 | 未接入 | 捕获、编辑、OCR、置顶及平台权限 |
@@ -60,3 +60,5 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 2026-11-08 Linux Hosts 写入补充：复用 macOS 的备份和预览哈希复核，增加 `pkexec` 授权写入及系统 DNS 刷新命令选择。缺少 Linux 编译目标和设备，相关代码只经过 macOS 构建下的命令生成测试；不能证明 Linux 二进制可编译或实际授权正常。
 
 2026-11-08 统一入口页面归并：概览、应用、MacPorts、安全和 Hosts 的 Rust 页面渲染分别移至对应 `features/<业务域>/*_ui.rs`；`main.rs` 保留窗口外壳、导航与任务状态接线。此批仅移动方法并调整可见性，不改变各页行为。`cargo check --locked -p app-unified -j 6` 通过，后续仍需在新增页面时维护各功能的后台状态边界。
+
+2026-11-08 ClamAV 扫描扩展：本机 `clamscan` 1.5.4 未在默认 `/opt/local/share/clamav` 找到数据库；改为优先使用现有 `~/Library/ClamAV` 后，Rust 窗口实际完成一个本地无害文件扫描，显示 1 个已扫描文件、0 个命中和解析后的摘要。签名库在运行时被 ClamAV 提示超过 7 天，界面会把清洁结果标为“签名过期”。`cargo test --locked -p app-unified -j 6` 的 8 个测试和 `cargo build --locked -p app-unified -j 6` 通过。目录扫描、感染样本、超时及 Windows/Linux 运行未实测。

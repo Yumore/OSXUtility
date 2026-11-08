@@ -4,36 +4,103 @@ use std::sync::mpsc;
 
 impl UnifiedApp {
     pub(super) fn show_security(&mut self, ui: &mut egui::Ui) {
-        ui.heading("File scan");
-        ui.label("Scan one file with an installed ClamAV engine.");
+        ui.heading("ClamAV scan");
+        ui.label("Scan a file or a directory with an installed ClamAV engine.");
         material_card(ui, self.theme, |ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.scan_path).hint_text("Absolute file path"));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.scan_path)
+                    .hint_text("Absolute file or directory path"),
+            );
             let ready = self.pending_security_scan.is_none()
                 && platform::clamav_executable().is_some()
                 && !self.scan_path.trim().is_empty();
             if ui
-                .add_enabled(ready, egui::Button::new("Scan file"))
+                .add_enabled(ready, egui::Button::new("Scan target"))
                 .clicked()
             {
                 let path = self.scan_path.clone();
                 let (sender, receiver) = mpsc::channel();
                 std::thread::spawn(move || {
-                    let _ = sender.send(security::scan_file(&path));
+                    let _ = sender.send(security::scan_target(&path));
                 });
                 self.pending_security_scan = Some(receiver);
-                self.scan_result.clear();
+                self.scan_report = None;
+                self.scan_error = None;
             }
         });
         if platform::clamav_executable().is_none() {
             ui.label("Install clamscan to enable this feature.");
+        } else if let Some(database) = platform::clamav_database_directory() {
+            ui.small(format!("Signatures: {}", database.display()));
         }
         if self.pending_security_scan.is_some() {
             loading(ui, "Scanning...");
         }
-        if !self.scan_result.is_empty() {
+        if let Some(error) = &self.scan_error {
+            ui.colored_label(app_material::error(), error);
+        }
+        if let Some(report) = &self.scan_report {
             ui.add_space(12.0);
             material_card(ui, self.theme, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| ui.monospace(&self.scan_result));
+                let color = if report.exit_code == Some(0)
+                    && !report.timed_out
+                    && !report.signatures_outdated
+                {
+                    app_material::success()
+                } else if report.exit_code == Some(1) {
+                    app_material::warning()
+                } else {
+                    app_material::error()
+                };
+                let status = if report.timed_out {
+                    "Time limit reached"
+                } else if report.exit_code == Some(0) {
+                    if report.signatures_outdated {
+                        "No detections (signatures outdated)"
+                    } else {
+                        "No detections"
+                    }
+                } else if report.exit_code == Some(1) {
+                    "Detections found"
+                } else {
+                    "Scan incomplete"
+                };
+                ui.colored_label(color, status);
+                ui.small(&report.target);
+                ui.label(format!(
+                    "{} files scanned · {} infected · {} directories",
+                    report.summary.scanned_files,
+                    report.summary.infected_files,
+                    report.summary.scanned_directories
+                ));
+                if report.truncated {
+                    ui.colored_label(
+                        app_material::warning(),
+                        "ClamAV output was truncated at 2 MiB per stream.",
+                    );
+                }
+                if !report.summary.threats.is_empty() {
+                    ui.separator();
+                    ui.strong("Detected threats");
+                    for threat in report.summary.threats.iter().take(50) {
+                        ui.colored_label(
+                            app_material::error(),
+                            format!("{}: {}", threat.path, threat.virus),
+                        );
+                    }
+                    if report.summary.threats.len() > 50 {
+                        ui.small(format!(
+                            "Showing first 50 of {} threats.",
+                            report.summary.threats.len()
+                        ));
+                    }
+                }
+                ui.separator();
+                egui::ScrollArea::vertical()
+                    .max_height(240.0)
+                    .show(ui, |ui| {
+                        ui.monospace(&report.output);
+                    });
             });
         }
     }
