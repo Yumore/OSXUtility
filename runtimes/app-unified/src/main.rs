@@ -58,10 +58,15 @@ mod security;
 mod security_ui;
 #[path = "features/security/signature_update.rs"]
 mod signature_update;
+#[path = "features/automation/startup.rs"]
+mod startup;
+#[path = "features/automation/startup_ui.rs"]
+mod startup_ui;
 #[path = "features/packages/windows_updates.rs"]
 mod windows_updates;
 
 use app_core::hosts_update::HostsUpdatePreview;
+use app_core::kudu_startup::{StartupBootTrace, StartupItem, StartupScanReport, StartupSource};
 use app_material::{palette, ThemeMode};
 use applications::InstalledApp;
 use eframe::egui::{self, Color32, RichText};
@@ -78,6 +83,7 @@ enum Page {
     Security,
     Cleanup,
     Monitoring,
+    Startup,
     Hosts,
     Archives,
     Downloads,
@@ -256,6 +262,20 @@ struct UnifiedApp {
     confirm_process_termination: Option<monitoring::ProcessRow>,
     pending_process_termination: Option<Receiver<Result<String, String>>>,
     process_notice: Option<Result<String, String>>,
+    startup_report: Option<StartupScanReport>,
+    pending_startup_scan: Option<Receiver<Result<StartupScanReport, String>>>,
+    startup_scan_attempted: bool,
+    startup_boot_trace: Option<StartupBootTrace>,
+    pending_startup_boot_trace: Option<Receiver<Result<StartupBootTrace, String>>>,
+    startup_boot_trace_attempted: bool,
+    pending_startup_action: Option<Receiver<Result<(), String>>>,
+    startup_confirmation: Option<(StartupItem, startup_ui::StartupAction)>,
+    startup_error: Option<String>,
+    startup_boot_trace_error: Option<String>,
+    startup_message: Option<String>,
+    startup_search: String,
+    startup_source: Option<StartupSource>,
+    startup_shown: usize,
     scan_report: Option<security::ScanReport>,
     defender_status: Option<app_core::defender_status::DefenderStatus>,
     defender_loaded: bool,
@@ -468,6 +488,20 @@ impl UnifiedApp {
             confirm_process_termination: None,
             pending_process_termination: None,
             process_notice: None,
+            startup_report: None,
+            pending_startup_scan: None,
+            startup_scan_attempted: false,
+            startup_boot_trace: None,
+            pending_startup_boot_trace: None,
+            startup_boot_trace_attempted: false,
+            pending_startup_action: None,
+            startup_confirmation: None,
+            startup_error: None,
+            startup_boot_trace_error: None,
+            startup_message: None,
+            startup_search: String::new(),
+            startup_source: None,
+            startup_shown: 100,
             scan_report: None,
             defender_status: None,
             defender_loaded: false,
@@ -1164,6 +1198,7 @@ impl UnifiedApp {
 
     fn poll_tasks(&mut self, context: &egui::Context) {
         self.poll_screenshot_tasks(context);
+        self.poll_startup_tasks(context);
         self.poll_downloads(context);
         self.poll_linux_operation(context);
         self.poll_process_termination(context);
@@ -2033,6 +2068,13 @@ impl eframe::App for UnifiedApp {
                         "Monitoring",
                         colors.primary,
                     );
+                    navigation_item(
+                        ui,
+                        &mut self.page,
+                        Page::Startup,
+                        "Startup items",
+                        colors.primary,
+                    );
                     navigation_item(ui, &mut self.page, Page::Hosts, "Hosts", colors.primary);
                     navigation_item(
                         ui,
@@ -2070,6 +2112,7 @@ impl eframe::App for UnifiedApp {
                 Page::Security => self.show_security(ui),
                 Page::Cleanup => self.show_cleanup(ui),
                 Page::Monitoring => self.show_monitoring(ui),
+                Page::Startup => self.show_startup(ui),
                 Page::Hosts => self.show_hosts(ui),
                 Page::Archives => self.show_archives(ui),
                 Page::Downloads => self.show_downloads(ui),
@@ -2091,6 +2134,7 @@ impl eframe::App for UnifiedApp {
         self.show_archive_confirmation(context);
         self.show_download_confirmation(context);
         self.show_process_confirmation(context);
+        self.show_startup_confirmation(context);
         self.show_empty_folder_confirmation(context);
         self.show_large_file_confirmation(context);
         self.show_duplicate_confirmation(context);
