@@ -2,16 +2,16 @@
 
 extern crate self as app_core;
 
-#[path = "../../app-core/src/cancellation.rs"]
+#[path = "../../app-core/src/features/shared/cancellation.rs"]
 pub mod cancellation;
-#[path = "../../app-core/src/ccleaner_download_organizer.rs"]
+#[path = "../../app-core/src/features/cleanup/ccleaner_download_organizer.rs"]
 pub mod ccleaner_download_organizer;
 
-#[path = "../src/local_path_safety.rs"]
+#[path = "../src/features/shared/local_path_safety.rs"]
 mod local_path_safety;
-#[path = "../src/material.rs"]
+#[path = "../src/features/shared/material.rs"]
 mod material;
-#[path = "../src/responsive_layout.rs"]
+#[path = "../src/features/shared/responsive_layout.rs"]
 mod responsive_layout;
 
 mod background_task_center {
@@ -39,7 +39,7 @@ mod background_task_center {
     }
 }
 
-#[path = "../src/ccleaner_download_organizer_panel.rs"]
+#[path = "../src/features/cleanup/ccleaner_download_organizer_panel.rs"]
 mod download_organizer_panel;
 
 #[test]

@@ -1,5 +1,8 @@
+#[path = "features/applications/applications.rs"]
 mod applications;
+#[path = "features/platform/platform.rs"]
 mod platform;
+#[path = "features/security/security.rs"]
 mod security;
 
 use applications::InstalledApp;

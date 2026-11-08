@@ -158,64 +158,37 @@ Applications remain searchable across the installed app list, and update checks 
 
 ## Architecture
 
+The macOS app and Rust runtimes group implementation files by feature. Entry points remain at the source root; shared components are kept in each app's `Shared` or `shared` folder.
+
 ```
 OSXUtility/
-├── MacPortsUtilityApp.swift    # App entry point, AppearanceMode enum, menu commands
-├── ContentView.swift           # Three-column NavigationSplitView, console, status bar
-├── AppIconView.swift           # Custom app-icon view
-├── Models/
-│   ├── Port.swift              # Port model, PortCategory, PortOperationState enums
-│   ├── ApplicationUpdate.swift # Application update source and result model
-│   ├── ApplicationCollection.swift # Local application collection model
-│   ├── ApplicationUninstallRecord.swift # Trash-backed uninstall history model
-│   ├── OSXUnzipArchiveType.swift # Supported archive extensions and Launch Services UTIs
-│   ├── BeagleXOrphanFile.swift  # Reviewed orphan candidate model
-│   └── HomebrewPackage.swift    # Installed Cask and Formula model
-├── Services/
-│   ├── PortsManager.swift      # Core service — search, install, update, cache, shell execution
-│   ├── SearchState.swift       # Per-window search state with client-side category filtering
-│   ├── ApplicationCatalog.swift # System and user app discovery and MacPorts ownership
-│   ├── ApplicationUpdateChecker.swift # Sparkle, Homebrew Cask, and App Store checks
-│   ├── OSXUnzipArchiveService.swift # Routes archive creation, extraction, and progress reporting
-│   ├── OSXUnzipArchiveProgressReporter.swift # Bridges MacZip progress into the workspace status
-│   ├── OSXUnzipDefaultHandler.swift # Requests macOS archive associations
-│   ├── HomebrewCaskCatalog.swift # Cached Homebrew Cask metadata and search results
-│   ├── HomebrewCaskSearchIndex.swift # Local SQLite FTS5 search index
-│   ├── HomebrewCommandRunner.swift # Streaming Homebrew pseudo-terminal runner
-│   ├── AnnexHomebrewManager.swift # On-demand private Homebrew setup
-│   ├── MasCommandService.swift # App Store app actions through the mas CLI
-│   ├── BeagleXApplicationService.swift # App discovery, reviewed uninstall, Trash restore
-│   ├── BeagleXOrphanFileService.swift # User Library orphan scan and revalidation
-│   ├── HomebrewPackageService.swift # Installed Cask and Formula inventory
-│   ├── ApplicationUninstallHistoryStore.swift # Local Trash-backed history
-│   ├── ApplicationCollectionStore.swift # Local app collections
-│   ├── FinderUninstallCoordinator.swift # Finder URL request to app review flow
-│   ├── OSXUtilityUpdateManager.swift # Sparkle self-update channels and settings
-│   ├── OSXMotrixEngineService.swift # Local aria2 JSON-RPC client and engine process
-│   ├── OSXMotrixManager.swift # Download task state and refresh loop
-│   ├── OSXSnapCaptureService.swift # ScreenCaptureKit display capture
-│   ├── OSXSnapImageProcessor.swift # Background crop, markup, PNG, and Vision OCR processing
-│   ├── OSXSnapPinWindowManager.swift # Floating image pins across Spaces
-│   └── SparkleAppcastParser.swift # Sparkle appcast version parser
-├── OSXUtilityFinderExtension/  # Finder Sync context-menu extension
-├── Views/
-│   ├── SearchView.swift        # Search interface with category dropdown & install queue
-│   ├── InstalledView.swift     # Installed ports list with filter, sort, multi-select
-│   ├── UpdatesView.swift       # Outdated ports list with batch & individual updates
-│   ├── PortDetailView.swift    # Port info panel with auto-loaded details
-│   ├── PortRowView.swift       # Reusable port list-row component
-│   ├── OSXMotrixView.swift     # aria2 download queue and controls
-│   ├── OSXUnzipView.swift    # Archive selection, destination, and extraction flow
-│   ├── ApplicationUninstallReviewSheet.swift # Review app leftovers from the Applications flow
-│   ├── HomebrewPackagesView.swift # Cask and Formula inventory and uninstall
-│   ├── OrphanedLeftoversView.swift # Reviewed orphan cleanup
-│   ├── RecentlyUninstalledView.swift # Restore and history review
-│   ├── SoftwareUpdatePreferencesView.swift # Sparkle channel preferences
-│   └── AboutView.swift         # About dialog with version & author info
+├── MacPortsUtilityApp.swift
+├── ContentView.swift
+├── Features/
+│   ├── Applications/       # Discovery, installation, removal, updates
+│   ├── Archives/           # Archive formats and extraction
+│   ├── Automation/         # Launch items and scheduled work
+│   ├── Cleanup/            # Cache, leftovers, and disk cleanup
+│   ├── Downloads/          # Download engine and queue
+│   ├── Hosts/              # Hosts file management
+│   ├── MacPorts/           # Port search, install, and updates
+│   ├── Monitoring/         # System, process, and menu bar metrics
+│   ├── Screenshots/        # Capture, annotation, and pinned images
+│   ├── Security/           # Scanning, quarantine, and audit
+│   └── Shared/             # Reusable UI and app-wide services
 ├── Theme/
-│   └── AppTheme.swift          # Design system — colours, gradients, button styles, card modifier
-└── Assets.xcassets/            # App icons & accent colour
+└── Assets.xcassets/
+
+runtimes/
+├── app-core/src/features/              # Feature contracts and policy
+├── app-platform-windows/src/features/  # Windows implementations
+├── app-integration/src/features/       # External tools and integrations
+├── app-ui/src/features/                # Windows egui panels
+├── app-cli/src/features/               # Windows CLI commands
+└── app-unified/src/features/           # Cross-platform egui features
 ```
+
+Each Swift feature contains the `Models`, `Services`, and `Views` folders it needs. Rust features retain their original module names through path declarations in each crate's entry point, so existing imports keep working. See the [feature organization record](documents/demands/2026-11-08-functional-module-structure.md) for scope and validation.
 
 ## Keyboard Shortcuts
 

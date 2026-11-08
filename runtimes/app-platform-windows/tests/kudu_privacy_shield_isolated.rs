@@ -3,7 +3,7 @@
 extern crate app_core as app_core_real;
 extern crate self as app_core;
 
-#[path = "../../app-core/src/kudu_privacy_shield.rs"]
+#[path = "../../app-core/src/features/security/kudu_privacy_shield.rs"]
 pub mod isolated_privacy_contract;
 
 pub use crate::isolated_privacy_contract as kudu_privacy_shield;
@@ -27,5 +27,5 @@ mod kudu_task_scheduler {
     }
 }
 
-#[path = "../src/kudu_privacy_shield.rs"]
+#[path = "../src/features/security/kudu_privacy_shield.rs"]
 mod kudu_privacy_shield_platform;

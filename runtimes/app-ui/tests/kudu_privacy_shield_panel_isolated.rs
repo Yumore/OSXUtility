@@ -5,9 +5,9 @@ extern crate self as app_core;
 
 pub use app_core_real::{kudu_app_privacy, kudu_history};
 
-#[path = "../src/material.rs"]
+#[path = "../src/features/shared/material.rs"]
 mod material;
-#[path = "../src/responsive_layout.rs"]
+#[path = "../src/features/shared/responsive_layout.rs"]
 mod responsive_layout;
 
 mod background_task_center {
@@ -35,9 +35,9 @@ mod background_task_center {
     }
 }
 
-#[path = "../../app-core/src/kudu_privacy_shield.rs"]
+#[path = "../../app-core/src/features/security/kudu_privacy_shield.rs"]
 pub mod isolated_privacy_contract;
 pub use crate::isolated_privacy_contract as kudu_privacy_shield;
 
-#[path = "../src/kudu_privacy_shield_panel.rs"]
+#[path = "../src/features/security/kudu_privacy_shield_panel.rs"]
 mod kudu_privacy_shield_panel;

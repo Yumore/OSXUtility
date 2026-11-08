@@ -45,35 +45,65 @@ use app_platform_windows::{
     WindowsScheduledStandardUninstaller, WindowsSoftwareDirectoryScanner, WindowsSystemMetrics,
     WindowsUserDataMigration, WindowsVersion, WindowsWin11UpgradeCompatibility,
 };
+#[path = "features/android/android_cleaner_cli.rs"]
 mod android_cleaner_cli;
+#[path = "features/android/android_usb_cli.rs"]
 mod android_usb_cli;
+#[path = "features/updates/auto_update_task_cli.rs"]
 mod auto_update_task_cli;
+#[path = "features/security/defender_engine_cli.rs"]
 mod defender_engine_cli;
+#[path = "features/network/hosts_update_cli.rs"]
 mod hosts_update_cli;
+#[path = "features/cleanup/just_clean_c_drive_cli.rs"]
 mod just_clean_c_drive_cli;
+#[path = "features/shared/kudu_config_cli.rs"]
 mod kudu_config_cli;
+#[path = "features/security/kudu_cve_cli.rs"]
 mod kudu_cve_cli;
+#[path = "features/debloat/kudu_debloat_cli.rs"]
 mod kudu_debloat_cli;
+#[path = "features/storage/kudu_disk_cli.rs"]
 mod kudu_disk_cli;
+#[path = "features/system/kudu_drivers_cli.rs"]
 mod kudu_drivers_cli;
+#[path = "features/shared/kudu_global_cli.rs"]
 mod kudu_global_cli;
+#[path = "features/monitoring/kudu_gpu_restart_cli.rs"]
 mod kudu_gpu_restart_cli;
+#[path = "features/monitoring/kudu_history_cli.rs"]
 mod kudu_history_cli;
+#[path = "features/cleanup/kudu_leftovers_cli.rs"]
 mod kudu_leftovers_cli;
+#[path = "features/security/kudu_malware_cli.rs"]
 mod kudu_malware_cli;
+#[path = "features/monitoring/kudu_metrics_cli.rs"]
 mod kudu_metrics_cli;
+#[path = "features/monitoring/kudu_metrics_server_cli.rs"]
 mod kudu_metrics_server_cli;
+#[path = "features/network/kudu_network_cli.rs"]
 mod kudu_network_cli;
+#[path = "features/monitoring/kudu_perf_cli.rs"]
 mod kudu_perf_cli;
+#[path = "features/security/kudu_privacy_cli.rs"]
 mod kudu_privacy_cli;
+#[path = "features/applications/kudu_programs_cli.rs"]
 mod kudu_programs_cli;
+#[path = "features/system/kudu_registry_cli.rs"]
 mod kudu_registry_cli;
+#[path = "features/system/kudu_restore_point_cli.rs"]
 mod kudu_restore_point_cli;
+#[path = "features/system/kudu_services_cli.rs"]
 mod kudu_services_cli;
+#[path = "features/automation/kudu_startup_cli.rs"]
 mod kudu_startup_cli;
+#[path = "features/updates/kudu_updates_cli.rs"]
 mod kudu_updates_cli;
+#[path = "features/system/kudu_winre_status_cli.rs"]
 mod kudu_winre_status_cli;
+#[path = "features/updates/software_update_cancel.rs"]
 mod software_update_cancel;
+#[path = "features/system/windows_activation_cli.rs"]
 mod windows_activation_cli;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

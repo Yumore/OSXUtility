@@ -1,3 +1,4 @@
+#[path = "features/release/release_orchestration.rs"]
 mod release_orchestration;
 
 use std::process::ExitCode;

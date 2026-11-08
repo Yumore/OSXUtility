@@ -1,16 +1,16 @@
-#[path = "category_entry_queue.rs"]
+#[path = "features/shared/category_entry_queue.rs"]
 mod category_entry_queue;
-#[path = "kudu_breach_monitor_panel.rs"]
+#[path = "features/security/kudu_breach_monitor_panel.rs"]
 mod kudu_breach_monitor_panel;
-#[path = "kudu_cloud_panel.rs"]
+#[path = "features/network/kudu_cloud_panel.rs"]
 mod kudu_cloud_panel;
-#[path = "kudu_cve_scanner_provider.rs"]
+#[path = "features/security/kudu_cve_scanner_provider.rs"]
 mod kudu_cve_scanner_provider;
-#[path = "kudu_leftovers_panel.rs"]
+#[path = "features/cleanup/kudu_leftovers_panel.rs"]
 mod kudu_leftovers_panel;
-#[path = "kudu_threat_monitor_panel.rs"]
+#[path = "features/security/kudu_threat_monitor_panel.rs"]
 mod kudu_threat_monitor_panel;
-#[path = "win11_debloat_config_panel.rs"]
+#[path = "features/debloat/win11_debloat_config_panel.rs"]
 mod win11_debloat_config_panel;
 
 use app_core::audit_report::AuditReportWriter;
