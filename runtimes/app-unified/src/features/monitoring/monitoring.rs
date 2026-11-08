@@ -20,6 +20,8 @@ pub struct NetworkRow {
     pub name: String,
     pub received: u64,
     pub transmitted: u64,
+    pub receive_rate: Option<f64>,
+    pub transmit_rate: Option<f64>,
 }
 
 pub struct ProcessRow {
@@ -76,6 +78,8 @@ pub fn sample() -> Result<Snapshot, String> {
                     name: name.to_string_lossy().into_owned(),
                     received: network.total_received(),
                     transmitted: network.total_transmitted(),
+                    receive_rate: None,
+                    transmit_rate: None,
                 })
                 .filter(|row| row.received > 0 || row.transmitted > 0)
                 .collect::<Vec<_>>()
@@ -98,4 +102,60 @@ pub fn sample() -> Result<Snapshot, String> {
         disks,
         networks,
     })
+}
+
+pub fn apply_network_rates(current: &mut Snapshot, previous: &Snapshot, elapsed_seconds: f64) {
+    if !elapsed_seconds.is_finite() || !(1.0..=15.0).contains(&elapsed_seconds) {
+        return;
+    }
+    for row in &mut current.networks {
+        let Some(before) = previous.networks.iter().find(|old| old.name == row.name) else {
+            continue;
+        };
+        row.receive_rate = row
+            .received
+            .checked_sub(before.received)
+            .map(|bytes| bytes as f64 / elapsed_seconds);
+        row.transmit_rate = row
+            .transmitted
+            .checked_sub(before.transmitted)
+            .map(|bytes| bytes as f64 / elapsed_seconds);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{apply_network_rates, NetworkRow, Snapshot};
+
+    fn snapshot(received: u64, transmitted: u64) -> Snapshot {
+        Snapshot {
+            cpu_percent: 0.0,
+            used_memory: 0,
+            total_memory: 0,
+            process_count: 0,
+            processes: Vec::new(),
+            disks: Vec::new(),
+            networks: vec![NetworkRow {
+                name: "eth0".to_owned(),
+                received,
+                transmitted,
+                receive_rate: None,
+                transmit_rate: None,
+            }],
+        }
+    }
+
+    #[test]
+    fn calculates_network_rates_and_skips_reset_counters() {
+        let previous = snapshot(1000, 3000);
+        let mut current = snapshot(3000, 1000);
+        apply_network_rates(&mut current, &previous, 2.0);
+        assert_eq!(current.networks[0].receive_rate, Some(1000.0));
+        assert_eq!(current.networks[0].transmit_rate, None);
+        let mut too_soon = snapshot(4000, 4000);
+        apply_network_rates(&mut too_soon, &current, 0.5);
+        assert_eq!(too_soon.networks[0].receive_rate, None);
+        apply_network_rates(&mut too_soon, &current, 60.0);
+        assert_eq!(too_soon.networks[0].receive_rate, None);
+    }
 }

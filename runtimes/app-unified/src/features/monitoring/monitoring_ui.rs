@@ -78,6 +78,15 @@ impl UnifiedApp {
                             network.received as f64 / 1_048_576.0,
                             network.transmitted as f64 / 1_048_576.0
                         ));
+                        if let (Some(receive), Some(transmit)) =
+                            (network.receive_rate, network.transmit_rate)
+                        {
+                            ui.small(format!(
+                                "Rate: ↓ {:.2} MiB/s · ↑ {:.2} MiB/s",
+                                receive / 1_048_576.0,
+                                transmit / 1_048_576.0
+                            ));
+                        }
                     });
                     ui.add_space(8.0);
                 }

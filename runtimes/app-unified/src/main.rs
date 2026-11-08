@@ -144,6 +144,7 @@ struct UnifiedApp {
     empty_folder_error: Option<String>,
     pending_empty_folder_scan: Option<Receiver<Result<cleanup::EmptyFolderReport, String>>>,
     monitor_snapshot: Option<monitoring::Snapshot>,
+    monitor_snapshot_at: Option<std::time::Instant>,
     monitor_error: Option<String>,
     monitor_loaded: bool,
     monitor_auto_refresh: bool,
@@ -254,6 +255,7 @@ impl UnifiedApp {
             empty_folder_error: None,
             pending_empty_folder_scan: None,
             monitor_snapshot: None,
+            monitor_snapshot_at: None,
             monitor_error: None,
             monitor_loaded: false,
             monitor_auto_refresh: true,
@@ -620,8 +622,19 @@ impl UnifiedApp {
     fn poll_tasks(&mut self, context: &egui::Context) {
         if let Some(receiver) = &self.pending_monitoring {
             match receiver.try_recv() {
-                Ok(Ok(snapshot)) => {
+                Ok(Ok(mut snapshot)) => {
+                    let now = std::time::Instant::now();
+                    if let (Some(previous), Some(at)) =
+                        (&self.monitor_snapshot, self.monitor_snapshot_at)
+                    {
+                        monitoring::apply_network_rates(
+                            &mut snapshot,
+                            previous,
+                            now.duration_since(at).as_secs_f64(),
+                        );
+                    }
                     self.monitor_snapshot = Some(snapshot);
+                    self.monitor_snapshot_at = Some(now);
                     self.pending_monitoring = None;
                 }
                 Ok(Err(error)) => {
