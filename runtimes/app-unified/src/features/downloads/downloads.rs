@@ -48,7 +48,25 @@ pub(super) fn executable() -> Option<PathBuf> {
 }
 
 pub(super) fn default_download_directory() -> PathBuf {
-    home_dir().join("Downloads")
+    load_download_directory(&data_dir()).unwrap_or_else(|| home_dir().join("Downloads"))
+}
+
+fn load_download_directory(state: &Path) -> Option<PathBuf> {
+    let path = state.join("download-directory.json");
+    if fs::metadata(&path).ok()?.len() > 4096 {
+        return None;
+    }
+    let value: Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+    let directory = PathBuf::from(value.get("directory")?.as_str()?);
+    directory.is_absolute().then_some(directory)
+}
+
+fn save_download_directory(state: &Path, directory: &Path) -> Result<(), String> {
+    let value = json!({"directory":directory.to_string_lossy()}).to_string();
+    if value.len() > 4096 {
+        return Err("Download folder path is too long to save.".into());
+    }
+    private_file(&state.join("download-directory.json"), value.as_bytes())
 }
 
 fn home_dir() -> PathBuf {
@@ -111,6 +129,9 @@ pub(super) fn start(directory: &Path) -> Result<Engine, String> {
 }
 
 fn start_in(directory: &Path, state: &Path) -> Result<Engine, String> {
+    if !directory.is_absolute() {
+        return Err("Download folder must be an absolute path.".into());
+    }
     let program = executable().ok_or("aria2c is not installed.")?;
     fs::create_dir_all(directory).map_err(|e| format!("Download folder: {e}"))?;
     if !directory.is_dir() {
@@ -152,6 +173,11 @@ fn start_in(directory: &Path, state: &Path) -> Result<Engine, String> {
             }
             std::thread::sleep(Duration::from_millis(250));
             if endpoint.call("aria2.getVersion", vec![]).is_ok() {
+                if let Err(error) = save_download_directory(state, directory) {
+                    let engine = Engine { endpoint, child };
+                    drop(engine);
+                    return Err(error);
+                }
                 return Ok(Engine { endpoint, child });
             }
         }
@@ -390,6 +416,33 @@ fn status_order(status: &str) -> u8 {
     }
 }
 
+pub(super) fn terminal_transitions(
+    previous: &[Task],
+    current: &[Task],
+) -> Vec<Result<String, String>> {
+    current
+        .iter()
+        .filter_map(|task| {
+            let old = previous.iter().find(|old| old.gid == task.gid)?;
+            if old.status == task.status {
+                return None;
+            }
+            match task.status.as_str() {
+                "complete" => Some(Ok(format!("Download completed: {}", task.name))),
+                "error" => Some(Err(format!(
+                    "Download failed: {}{}",
+                    task.name,
+                    task.error
+                        .as_ref()
+                        .map(|error| format!(": {error}"))
+                        .unwrap_or_default()
+                ))),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
 fn validate_uri(input: &str) -> Result<String, String> {
     let input = input.trim();
     if input.chars().any(char::is_whitespace) {
@@ -434,6 +487,34 @@ mod tests {
         let response =
             b"HTTP/1.1 200 OK\r\nContent-Length: 30\r\n\r\n{\"jsonrpc\":\"2.0\",\"result\":42}";
         assert_eq!(parse_response(response).unwrap(), json!(42));
+    }
+
+    #[test]
+    fn stores_folder_and_reports_only_new_terminal_tasks() {
+        let mut random = [0u8; 8];
+        getrandom::fill(&mut random).unwrap();
+        let state = std::env::temp_dir().join(format!(
+            "osxutility-directory-test-{}",
+            u64::from_le_bytes(random)
+        ));
+        private_directory(&state).unwrap();
+        let destination = state.join("downloads");
+        save_download_directory(&state, &destination).unwrap();
+        assert_eq!(load_download_directory(&state), Some(destination));
+        let mut task = Task {
+            gid: "one".into(),
+            name: "file.zip".into(),
+            status: "active".into(),
+            total: 100,
+            completed: 20,
+            download_speed: 10,
+            error: None,
+        };
+        let previous = vec![task.clone()];
+        task.status = "complete".into();
+        assert_eq!(terminal_transitions(&previous, &[task.clone()]).len(), 1);
+        assert!(terminal_transitions(&[task.clone()], &[task]).is_empty());
+        fs::remove_dir_all(state).unwrap();
     }
 
     #[test]

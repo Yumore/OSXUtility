@@ -121,6 +121,16 @@ impl UnifiedApp {
                 }
             }
         }
+        for event in self.download_events.iter().rev().take(5) {
+            match event {
+                Ok(message) => {
+                    ui.colored_label(app_material::success(), message);
+                }
+                Err(message) => {
+                    ui.colored_label(app_material::error(), message);
+                }
+            }
+        }
         ui.add_space(12.0);
         if self.download_tasks.is_empty() && self.pending_download_refresh.is_none() {
             ui.label("No download tasks yet.");
@@ -312,6 +322,14 @@ impl UnifiedApp {
         if let Some(receiver) = &self.pending_download_refresh {
             match receiver.try_recv() {
                 Ok(Ok(tasks)) => {
+                    self.download_events.extend(downloads::terminal_transitions(
+                        &self.download_tasks,
+                        &tasks,
+                    ));
+                    if self.download_events.len() > 20 {
+                        let excess = self.download_events.len() - 20;
+                        self.download_events.drain(..excess);
+                    }
                     self.download_tasks = tasks;
                     self.download_error = None;
                     self.pending_download_refresh = None;
