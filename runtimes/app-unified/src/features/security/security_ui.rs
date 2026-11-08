@@ -1,4 +1,6 @@
-use crate::{community_signatures, loading, material_card, platform, security, UnifiedApp};
+use crate::{
+    community_signatures, loading, material_card, memory_automation, platform, security, UnifiedApp,
+};
 use app_core::defender_status::DefenderStatus;
 use eframe::egui;
 use std::sync::mpsc;
@@ -52,6 +54,56 @@ impl UnifiedApp {
             egui::ScrollArea::vertical()
                 .max_height(120.0)
                 .show(ui, |ui| ui.monospace(&report.output));
+        }
+        ui.add_space(12.0);
+        ui.heading("Scheduled ClamAV scan");
+        ui.label("Runs the chosen file or folder while OSXUtility is open. This schedule runs ClamAV only.");
+        let mut schedule_changed = false;
+        egui::ComboBox::from_id_salt("security_scan_schedule")
+            .selected_text(self.automation.security_scan_schedule.label())
+            .show_ui(ui, |ui| {
+                for schedule in [
+                    memory_automation::SecurityScanSchedule::Off,
+                    memory_automation::SecurityScanSchedule::Daily,
+                    memory_automation::SecurityScanSchedule::Weekly,
+                ] {
+                    schedule_changed |= ui
+                        .selectable_value(
+                            &mut self.automation.security_scan_schedule,
+                            schedule,
+                            schedule.label(),
+                        )
+                        .changed();
+                }
+            });
+        if schedule_changed {
+            self.persist_automation();
+        }
+        ui.horizontal(|ui| {
+            ui.label("Scheduled target");
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut self.automation.security_scan_target)
+                    .hint_text("Absolute file or directory path")
+                    .desired_width(360.0),
+            );
+            if response.changed() && response.lost_focus() {
+                self.automation.normalise();
+                self.persist_automation();
+            }
+        });
+        if self.automation.security_scan_schedule != memory_automation::SecurityScanSchedule::Off
+            && self.automation.security_scan_target.trim().is_empty()
+        {
+            ui.colored_label(
+                app_material::warning(),
+                "Set a scheduled target before automatic scans can run.",
+            );
+        }
+        if let Some(last) = self.automation.last_security_scan_at_millis {
+            ui.small(format!(
+                "Last scheduled scan: {}",
+                memory_automation::format_timestamp(last)
+            ));
         }
         ui.add_space(12.0);
         ui.heading("TwinClams community signatures");
@@ -123,15 +175,7 @@ impl UnifiedApp {
                 .add_enabled(ready, egui::Button::new("Scan target"))
                 .clicked()
             {
-                let path = self.scan_path.clone();
-                self.security_scan_target = Some(path.clone());
-                let (sender, receiver) = mpsc::channel();
-                std::thread::spawn(move || {
-                    let _ = sender.send(security::scan_target(&path));
-                });
-                self.pending_security_scan = Some(receiver);
-                self.scan_report = None;
-                self.scan_error = None;
+                self.start_security_scan(self.scan_path.clone(), false);
             }
         });
         if platform::clamav_executable().is_none() {
@@ -153,7 +197,14 @@ impl UnifiedApp {
             }
         }
         if self.pending_security_scan.is_some() {
-            loading(ui, "Scanning...");
+            loading(
+                ui,
+                if self.security_scan_scheduled {
+                    "Running scheduled ClamAV scan..."
+                } else {
+                    "Scanning..."
+                },
+            );
         }
         if self.pending_quarantine.is_some() {
             loading(ui, "Verifying detection and moving it to Trash...");

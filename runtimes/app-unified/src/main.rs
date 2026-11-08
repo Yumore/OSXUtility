@@ -334,6 +334,7 @@ struct UnifiedApp {
     scan_error: Option<String>,
     pending_security_scan: Option<Receiver<Result<security::ScanReport, String>>>,
     security_scan_target: Option<String>,
+    security_scan_scheduled: bool,
     pending_quarantine: Option<(
         security::QuarantineCandidate,
         Receiver<Result<String, String>>,
@@ -608,6 +609,7 @@ impl UnifiedApp {
             scan_error: None,
             pending_security_scan: None,
             security_scan_target: None,
+            security_scan_scheduled: false,
             pending_quarantine: None,
             confirm_quarantine: None,
             quarantine_notice: None,
@@ -791,6 +793,48 @@ impl UnifiedApp {
         self.signature_update = None;
         self.signature_update_error = None;
         self.pending_signature_update = Some(receiver);
+    }
+
+    fn start_security_scan(&mut self, target: String, scheduled: bool) -> bool {
+        if self.pending_security_scan.is_some()
+            || self.pending_signature_update.is_some()
+            || self.pending_community_signature_update.is_some()
+            || self.pending_quarantine.is_some()
+            || self.confirm_quarantine.is_some()
+            || platform::clamav_executable().is_none()
+        {
+            return false;
+        }
+        let (sender, receiver) = mpsc::channel();
+        let scan_target = target.clone();
+        std::thread::spawn(move || {
+            let _ = sender.send(security::scan_target(&scan_target));
+        });
+        self.security_scan_target = Some(target);
+        self.security_scan_scheduled = scheduled;
+        self.scan_report = None;
+        self.scan_error = None;
+        self.pending_security_scan = Some(receiver);
+        true
+    }
+
+    fn maybe_start_scheduled_security_scan(&mut self) {
+        let now = memory_automation::now_millis();
+        let Some(interval) = self.automation.security_scan_schedule.interval_millis() else {
+            return;
+        };
+        let due = self
+            .automation
+            .last_security_scan_at_millis
+            .is_none_or(|last| now.saturating_sub(last) >= interval);
+        if !due {
+            return;
+        }
+        let target = self.automation.security_scan_target.trim();
+        if target.is_empty() || platform::clamav_executable().is_none() {
+            return;
+        }
+        self.start_security_scan(target.to_owned(), true);
     }
 
     fn start_community_signature_update(&mut self) {
@@ -2119,6 +2163,16 @@ impl UnifiedApp {
         if let Some(receiver) = &self.pending_security_scan {
             match receiver.try_recv() {
                 Ok(result) => {
+                    let scheduled = self.security_scan_scheduled;
+                    let action = if scheduled {
+                        "Scheduled ClamAV Scan"
+                    } else {
+                        "Security Scan"
+                    };
+                    if scheduled {
+                        self.automation.last_security_scan_at_millis =
+                            Some(memory_automation::now_millis());
+                    }
                     match result {
                         Ok(report) => {
                             let detail = format!(
@@ -2131,7 +2185,7 @@ impl UnifiedApp {
                                     ""
                                 }
                             );
-                            self.record_automation_action("Security Scan", &report.target, &detail);
+                            self.record_automation_action(action, &report.target, &detail);
                             self.scan_report = Some(report);
                         }
                         Err(error) => {
@@ -2139,21 +2193,36 @@ impl UnifiedApp {
                                 .security_scan_target
                                 .take()
                                 .unwrap_or_else(|| "Selected target".to_owned());
-                            self.record_automation_action("Security Scan", &target, &error);
+                            self.record_automation_action(action, &target, &error);
                             self.scan_error = Some(error);
                         }
                     }
                     self.security_scan_target = None;
+                    self.security_scan_scheduled = false;
                     self.pending_security_scan = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
+                    let scheduled = self.security_scan_scheduled;
+                    if scheduled {
+                        self.automation.last_security_scan_at_millis =
+                            Some(memory_automation::now_millis());
+                    }
                     let error = "ClamAV scan stopped unexpectedly.".to_owned();
                     let target = self
                         .security_scan_target
                         .take()
                         .unwrap_or_else(|| "Selected target".to_owned());
-                    self.record_automation_action("Security Scan", &target, &error);
+                    self.record_automation_action(
+                        if scheduled {
+                            "Scheduled ClamAV Scan"
+                        } else {
+                            "Security Scan"
+                        },
+                        &target,
+                        &error,
+                    );
                     self.scan_error = Some(error);
+                    self.security_scan_scheduled = false;
                     self.pending_security_scan = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
@@ -2442,6 +2511,7 @@ impl eframe::App for UnifiedApp {
         }
         context.request_repaint_after(std::time::Duration::from_millis(500));
         self.poll_tasks(context);
+        self.maybe_start_scheduled_security_scan();
         let colors = palette(self.theme);
         egui::TopBottomPanel::top("top_bar")
             .frame(

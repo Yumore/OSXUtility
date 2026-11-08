@@ -23,6 +23,33 @@ pub struct ThresholdSettings {
     pub auto_purge_enabled: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SecurityScanSchedule {
+    #[default]
+    Off,
+    Daily,
+    Weekly,
+}
+
+impl SecurityScanSchedule {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Daily => "Daily",
+            Self::Weekly => "Weekly",
+        }
+    }
+
+    pub fn interval_millis(self) -> Option<u64> {
+        match self {
+            Self::Off => None,
+            Self::Daily => Some(24 * 60 * 60 * 1_000),
+            Self::Weekly => Some(7 * 24 * 60 * 60 * 1_000),
+        }
+    }
+}
+
 impl Default for ThresholdSettings {
     fn default() -> Self {
         Self {
@@ -97,6 +124,9 @@ pub struct ActionEvent {
 #[serde(default)]
 pub struct State {
     pub settings: ThresholdSettings,
+    pub security_scan_schedule: SecurityScanSchedule,
+    pub security_scan_target: String,
+    pub last_security_scan_at_millis: Option<u64>,
     pub memory_history: Vec<MemoryPoint>,
     pub process_history: Vec<ProcessPoint>,
     pub alerts: Vec<AlertEvent>,
@@ -110,6 +140,9 @@ impl Default for State {
     fn default() -> Self {
         Self {
             settings: ThresholdSettings::default(),
+            security_scan_schedule: SecurityScanSchedule::Off,
+            security_scan_target: String::new(),
+            last_security_scan_at_millis: None,
             memory_history: Vec::new(),
             process_history: Vec::new(),
             alerts: Vec::new(),
@@ -306,6 +339,9 @@ impl State {
     }
 
     pub fn normalise(&mut self) {
+        if self.security_scan_target.len() > 32_768 {
+            self.security_scan_target.clear();
+        }
         let settings = &mut self.settings;
         settings.warning_percent = finite_clamp(settings.warning_percent, 80.0, 50.0, 95.0);
         settings.critical_percent = finite_clamp(
