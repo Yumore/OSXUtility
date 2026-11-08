@@ -54,6 +54,18 @@ impl Operations {
         self.pending_scan.is_some() || self.pending_cancel.is_some()
     }
 
+    pub(super) fn apply_scan_default(
+        &mut self,
+        scan_default: Option<crate::engine_preferences::ScanEngine>,
+    ) {
+        self.engines = match scan_default {
+            Some(crate::engine_preferences::ScanEngine::Defender) => [true, false, false],
+            Some(crate::engine_preferences::ScanEngine::ClamAv) => [false, true, false],
+            Some(crate::engine_preferences::ScanEngine::YaraX) => [false, false, true],
+            None => [true, true, true],
+        };
+    }
+
     fn request(&self) -> Result<CombinedScanRequest, String> {
         let engines = [ScanEngine::Defender, ScanEngine::ClamAv, ScanEngine::YaraX]
             .into_iter()

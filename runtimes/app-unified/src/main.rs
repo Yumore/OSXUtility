@@ -28,6 +28,12 @@ mod definition_update_ui;
 mod downloads;
 #[path = "features/downloads/downloads_ui.rs"]
 mod downloads_ui;
+#[rustfmt::skip]
+#[cfg_attr(not(windows), allow(dead_code))]
+#[path = "../../app-ui/src/features/shared/engine_preferences.rs"]
+mod engine_preferences;
+#[path = "features/security/engine_settings_ui.rs"]
+mod engine_settings_ui;
 #[path = "features/packages/homebrew.rs"]
 mod homebrew;
 #[path = "features/network/hosts.rs"]
@@ -360,6 +366,7 @@ struct UnifiedApp {
     definition_update_operations: definition_update_ui::Operations,
     combined_scan_operations: combined_scan_ui::Operations,
     rootkit_operations: rootkit_ui::Operations,
+    engine_settings_operations: engine_settings_ui::Operations,
     scan_error: Option<String>,
     pending_security_scan: Option<Receiver<Result<security::ScanReport, String>>>,
     security_scan_target: Option<String>,
@@ -665,6 +672,7 @@ impl UnifiedApp {
             definition_update_operations: definition_update_ui::Operations::default(),
             combined_scan_operations: combined_scan_ui::Operations::default(),
             rootkit_operations: rootkit_ui::Operations::default(),
+            engine_settings_operations: engine_settings_ui::Operations::default(),
             scan_error: None,
             pending_security_scan: None,
             security_scan_target: None,
@@ -742,6 +750,9 @@ impl UnifiedApp {
             pending_download_operation: None,
             confirm_download_remove: None,
         };
+        let scan_default = app.engine_settings_operations.scan_default();
+        app.combined_scan_operations
+            .apply_scan_default(scan_default);
         match memory_automation::load() {
             Ok(state) => app.automation = state,
             Err(error) => app.automation_notice = Some(error),
@@ -867,6 +878,7 @@ impl UnifiedApp {
             || self.definition_update_operations.is_running()
             || self.combined_scan_operations.is_running()
             || self.rootkit_operations.is_running()
+            || self.engine_settings_operations.is_busy()
             || self.pending_signature_update.is_some()
             || self.pending_malware_marker_scan.is_some()
             || self.pending_process_visibility_scan.is_some()
@@ -1204,6 +1216,7 @@ impl UnifiedApp {
             || self.definition_update_operations.is_running()
             || self.combined_scan_operations.is_running()
             || self.rootkit_operations.is_running()
+            || self.engine_settings_operations.is_busy()
             || self.pending_security_scan.is_some()
             || self.pending_malware_marker_scan.is_some()
             || self.pending_process_visibility_scan.is_some()
@@ -1839,6 +1852,7 @@ impl UnifiedApp {
         definition_update_ui::poll(self, context);
         combined_scan_ui::poll(self, context);
         rootkit_ui::poll(self, context);
+        engine_settings_ui::poll(self, context);
         self.poll_screenshot_tasks(context);
         self.poll_startup_tasks(context);
         self.poll_linux_startup_tasks(context);

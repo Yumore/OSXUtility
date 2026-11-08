@@ -1,6 +1,6 @@
 use crate::{
-    combined_scan_ui, community_signatures, defender_ui, definition_update_ui, loading,
-    material_card, memory_automation, platform, rootkit_ui, security, yara_ui, UnifiedApp,
+    combined_scan_ui, community_signatures, defender_ui, definition_update_ui, engine_settings_ui,
+    loading, material_card, memory_automation, platform, rootkit_ui, security, yara_ui, UnifiedApp,
 };
 use app_core::defender_status::DefenderStatus;
 use eframe::egui;
@@ -12,6 +12,8 @@ impl UnifiedApp {
             combined_scan_ui::show(self, ui);
             ui.separator();
             rootkit_ui::show(self, ui);
+            ui.separator();
+            engine_settings_ui::show(self, ui);
             ui.separator();
             self.show_defender_status(ui);
             ui.separator();
