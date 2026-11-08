@@ -34,7 +34,7 @@ impl Platform {
             capabilities.push(Capability {
                 name: "Homebrew",
                 available: homebrew_executable().is_some(),
-                detail: "Installed formulae and casks",
+                detail: "Formulae and casks: list, search, install, upgrade, uninstall",
             });
         }
         if cfg!(target_os = "windows") {

@@ -16,7 +16,7 @@
 
 Hosts 页沿用原 macOS 程序的固定 [fetch-github-hosts 来源](https://github.com/Licoy/fetch-github-hosts) `https://hosts.gitcdn.top/hosts.txt`，使用已导入的 Rust `app-core::hosts_update` 解析、冲突检测及托管区块规划。macOS/Linux 下载经 HTTPS、大小/超时和区块标记校验；确认后校验预览与当前文件哈希，保存私有备份，使用管理员授权原子替换文件。macOS 使用系统授权对话框并刷新 DNS；Linux 检测 `pkexec`，使用其授权并尝试 `resolvectl` 或 `systemd-resolve` 刷新 DNS，未安装授权工具时禁用写入。Windows 复用已导入的 `WindowsHostsUpdater`，写入仍要求以管理员身份运行。调用 `curl` 是 macOS/Linux 运行时工具依赖，概览和 Hosts 页会检测它是否可用。
 
-统一入口的界面已经使用 Rust `app-material` 主题 crate：包含 Material 风格配色、圆角卡片、导航、控件间距，以及明暗模式切换。Windows 原 egui 入口仍使用其现有 Material 风格代码和 eframe 0.27；其页面 API 尚未升级到统一入口的 eframe 0.33，故暂未共用新主题适配层。`runtimes/materialSkin/MaterialSkin.dll` 是原 Windows 工程的 .NET 运行库，不能作为 Rust 主题依赖。macOS 的 MacPorts 页面已接入 Rust `port installed`、`port outdated` 和按名称的 `port search`，在后台读取、合并活动版本与更新状态，提供列表过滤、目录搜索和刷新。安装、卸载和单项升级也已接入：用户先在窗口确认，再由 macOS 系统管理员授权对话框授权；后台执行结束后刷新清单。Homebrew 页从现有系统 `brew` 读取 Formula/Cask 已安装版本，提供筛选、后台刷新和逐项卸载确认；没有安装 Homebrew 时显示不可用状态。尚未迁入 MacPorts 批量队列、卸载后缓存清理、全量升级和源管理，以及 Homebrew 安装、搜索、更新、批量卸载和附属安装模式。
+统一入口的界面已经使用 Rust `app-material` 主题 crate：包含 Material 风格配色、圆角卡片、导航、控件间距，以及明暗模式切换。Windows 原 egui 入口仍使用其现有 Material 风格代码和 eframe 0.27；其页面 API 尚未升级到统一入口的 eframe 0.33，故暂未共用新主题适配层。`runtimes/materialSkin/MaterialSkin.dll` 是原 Windows 工程的 .NET 运行库，不能作为 Rust 主题依赖。macOS 的 MacPorts 页面已接入 Rust `port installed`、`port outdated` 和按名称的 `port search`，在后台读取、合并活动版本与更新状态，提供列表过滤、目录搜索和刷新。安装、卸载和单项升级也已接入：用户先在窗口确认，再由 macOS 系统管理员授权对话框授权；后台执行结束后刷新清单。Homebrew 页从现有系统 `brew` 读取 Formula/Cask 已安装版本，提供筛选、后台刷新、目录名称搜索和单项安装/升级/卸载确认；没有安装 Homebrew 时显示不可用状态。尚未迁入 MacPorts 批量队列、卸载后缓存清理、全量升级和源管理，以及 Homebrew 全量更新、批量操作和附属安装模式。
 
 在 macOS 构建当前入口：
 
@@ -33,7 +33,7 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 
 | 功能 | Rust 统一入口现状 | 仍需迁移 |
 | --- | --- | --- |
-| 应用与包管理 | 跨平台已安装应用列表；macOS MacPorts 已安装端口、更新列表、名称搜索及单项安装/卸载/升级；Homebrew Formula/Cask 清单与逐项卸载 | MacPorts 批量队列与源管理、Homebrew 安装/搜索/更新/批量操作、App Store、历史与恢复；Windows/Linux 包管理操作 |
+| 应用与包管理 | 跨平台已安装应用列表；macOS MacPorts 已安装端口、更新列表、名称搜索及单项安装/卸载/升级；Homebrew Formula/Cask 清单、名称搜索和单项安装/升级/卸载 | MacPorts 批量队列与源管理、Homebrew 全量更新与批量操作、App Store、历史与恢复；Windows/Linux 包管理操作 |
 | 安全 | 跨平台 ClamAV 文件/目录扫描、摘要及命中项；macOS 复用现有签名库；FreshClam 官方签名更新入口 | 社区签名、隔离、计划扫描、BeagleX 及 Windows 安全页整合 |
 | 清理 | 跨平台指定目录大文件和重复文件只读扫描，后台加载、大小阈值与结果上限 | OSXClear、残留、缓存、移入废纸篓与各平台规则 |
 | 压缩 | ZIP/JAR 内容预览与安全解压，新目录输出；文件或目录 ZIP 压缩；复用工作区 zip crate | 其他格式、进度、取消和默认处理程序 |
@@ -76,3 +76,5 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 2026-11-08 ClamAV 官方签名更新迁移：统一安全页检测 `freshclam`，在后台通过临时配置和 `--datadir` 将官方库写入用户目录；任务限制为十分钟，分别截断标准输出与错误输出到 2 MiB，结束后确认 `.cvd` 或 `.cld` 存在，并清理临时配置。更新时禁用扫描，扫描时禁用更新。macOS 用户目录继续使用 `~/Library/ClamAV`，Linux 与 Windows 使用各自用户数据目录。模拟 FreshClam 集成测试通过，Rust 窗口显示更新按钮；真实下载、三平台运行与签名有效性验证尚未完成。
 
 2026-11-08 系统监控快照迁移：新增 Rust Monitoring 页，在后台以 `sysinfo 0.40.1` 读取 CPU、内存、磁盘、网络接口累计收发量和进程，CPU 等待最小采样间隔后再次刷新；只读显示前 30 个高 CPU 进程和手动刷新。上游仓库为 https://github.com/GuillaumeGomez/sysinfo，MIT 许可证已归档到 `LICENSES/third-party/sysinfo-MIT.txt`，未修改上游源码。`cargo check --locked -p app-unified -j 6`、15 个单元测试及 `cargo build --locked -p app-unified -j 6` 通过；本机 macOS Rust 窗口实际显示 CPU、内存和进程快照。磁盘和网络改动已通过测试和构建，但界面检查时本机锁屏，尚未实测相应卡片；Windows/Linux 构建与运行、周期采样及菜单栏代理尚未验证或迁移。
+
+2026-11-08 Homebrew 目录与操作补充：统一包管理页增加 Formula/Cask 名称搜索，搜索结果可确认单项安装，已安装项可确认单项升级或卸载；后台执行完成后刷新清单。查询与包名限制为名称字符，命令参数独立传入，不拼接 shell。命令语义依据 [Homebrew 官方手册](https://docs.brew.sh/Manpage) 的 search、install、upgrade、uninstall 章节。本机未安装 Homebrew，只有模拟命令测试和 macOS Rust 构建；真实目录查询、安装/升级及窗口操作尚未验收。

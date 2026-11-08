@@ -39,7 +39,7 @@ use app_core::hosts_update::HostsUpdatePreview;
 use app_material::{palette, ThemeMode};
 use applications::InstalledApp;
 use eframe::egui::{self, Color32, RichText};
-use homebrew::{BrewPackage, Uninstall as BrewUninstall};
+use homebrew::{BrewPackage, Operation as BrewOperation};
 use macports::{Inventory, Port, PortOperation, SearchResult};
 use platform::Platform;
 use std::sync::mpsc::{self, Receiver};
@@ -94,11 +94,17 @@ struct UnifiedApp {
     brew_packages: Vec<BrewPackage>,
     brew_loaded: bool,
     brew_filter: String,
+    brew_tab: PackageTab,
+    brew_query: String,
+    brew_searched: bool,
+    brew_results: Vec<homebrew::SearchResult>,
+    brew_search_error: Option<String>,
+    pending_brew_search: Option<Receiver<Result<Vec<homebrew::SearchResult>, String>>>,
     brew_error: Option<String>,
     pending_brew: Option<Receiver<Result<Vec<BrewPackage>, String>>>,
-    confirm_brew_uninstall: Option<BrewUninstall>,
-    running_brew_uninstall: Option<BrewUninstall>,
-    pending_brew_uninstall: Option<Receiver<Result<String, String>>>,
+    confirm_brew_operation: Option<BrewOperation>,
+    running_brew_operation: Option<BrewOperation>,
+    pending_brew_operation: Option<Receiver<Result<String, String>>>,
     brew_notice: Option<Result<String, String>>,
     scan_path: String,
     cleanup_path: String,
@@ -175,11 +181,17 @@ impl UnifiedApp {
             brew_packages: Vec::new(),
             brew_loaded: false,
             brew_filter: String::new(),
+            brew_tab: PackageTab::Installed,
+            brew_query: String::new(),
+            brew_searched: false,
+            brew_results: Vec::new(),
+            brew_search_error: None,
+            pending_brew_search: None,
             brew_error: None,
             pending_brew: None,
-            confirm_brew_uninstall: None,
-            running_brew_uninstall: None,
-            pending_brew_uninstall: None,
+            confirm_brew_operation: None,
+            running_brew_operation: None,
+            pending_brew_operation: None,
             brew_notice: None,
             scan_path: String::new(),
             cleanup_path: cleanup::default_scan_path(),
@@ -307,7 +319,7 @@ impl UnifiedApp {
     }
 
     fn refresh_brew(&mut self) {
-        if self.pending_brew.is_some() || self.pending_brew_uninstall.is_some() {
+        if self.pending_brew.is_some() || self.pending_brew_operation.is_some() {
             return;
         }
         self.brew_loaded = true;
@@ -319,17 +331,35 @@ impl UnifiedApp {
         self.pending_brew = Some(receiver);
     }
 
-    fn start_brew_uninstall(&mut self, operation: BrewUninstall) {
-        if self.pending_brew.is_some() || self.pending_brew_uninstall.is_some() {
+    fn search_brew(&mut self) {
+        if self.pending_brew_search.is_some() || self.pending_brew_operation.is_some() {
+            return;
+        }
+        let query = self.brew_query.clone();
+        self.brew_searched = true;
+        self.brew_results.clear();
+        self.brew_search_error = None;
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(homebrew::search(&query));
+        });
+        self.pending_brew_search = Some(receiver);
+    }
+
+    fn start_brew_operation(&mut self, operation: BrewOperation) {
+        if self.pending_brew.is_some()
+            || self.pending_brew_operation.is_some()
+            || self.pending_brew_search.is_some()
+        {
             return;
         }
         let (sender, receiver) = mpsc::channel();
         let task = operation.clone();
         std::thread::spawn(move || {
-            let _ = sender.send(homebrew::uninstall(&task));
+            let _ = sender.send(homebrew::run_operation(&task));
         });
-        self.running_brew_uninstall = Some(operation);
-        self.pending_brew_uninstall = Some(receiver);
+        self.running_brew_operation = Some(operation);
+        self.pending_brew_operation = Some(receiver);
         self.brew_notice = None;
     }
 
@@ -576,19 +606,39 @@ impl UnifiedApp {
                 }
             }
         }
-        if let Some(receiver) = &self.pending_brew_uninstall {
+        if let Some(receiver) = &self.pending_brew_search {
+            match receiver.try_recv() {
+                Ok(Ok(results)) => {
+                    self.brew_results = results;
+                    self.pending_brew_search = None;
+                }
+                Ok(Err(error)) => {
+                    self.brew_search_error = Some(error);
+                    self.pending_brew_search = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.brew_search_error =
+                        Some("Homebrew search stopped unexpectedly.".to_owned());
+                    self.pending_brew_search = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_brew_operation {
             match receiver.try_recv() {
                 Ok(result) => {
                     self.brew_notice = Some(result);
-                    self.pending_brew_uninstall = None;
-                    self.running_brew_uninstall = None;
+                    self.pending_brew_operation = None;
+                    self.running_brew_operation = None;
                     self.refresh_brew();
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.brew_notice =
-                        Some(Err("Homebrew uninstall stopped unexpectedly.".to_owned()));
-                    self.pending_brew_uninstall = None;
-                    self.running_brew_uninstall = None;
+                        Some(Err("Homebrew operation stopped unexpectedly.".to_owned()));
+                    self.pending_brew_operation = None;
+                    self.running_brew_operation = None;
                     self.refresh_brew();
                 }
                 Err(mpsc::TryRecvError::Empty) => {

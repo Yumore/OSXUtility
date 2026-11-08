@@ -2,6 +2,7 @@ use crate::{
     homebrew, loading, macports, material_card, platform, PackageSource, PackageTab, UnifiedApp,
 };
 use eframe::egui;
+use homebrew::{BrewAction, Operation as BrewOperation};
 use macports::{PortAction, PortOperation};
 
 impl UnifiedApp {
@@ -69,25 +70,15 @@ impl UnifiedApp {
             self.refresh_brew();
         }
         ui.horizontal(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.brew_filter)
-                    .hint_text("Filter installed packages"),
-            );
-            if ui
-                .add_enabled(
-                    self.pending_brew.is_none() && self.pending_brew_uninstall.is_none(),
-                    egui::Button::new("Refresh"),
-                )
-                .clicked()
-            {
-                self.refresh_brew();
-            }
+            ui.selectable_value(&mut self.brew_tab, PackageTab::Installed, "Installed");
+            ui.selectable_value(&mut self.brew_tab, PackageTab::Search, "Search catalog");
         });
-        if let Some(operation) = &self.running_brew_uninstall {
+        if let Some(operation) = &self.running_brew_operation {
             loading(
                 ui,
                 &format!(
-                    "Uninstalling {} {}…",
+                    "{} {} {}…",
+                    operation.action.label(),
                     operation.kind.label(),
                     operation.name
                 ),
@@ -103,6 +94,28 @@ impl UnifiedApp {
                 }
             }
         }
+        match self.brew_tab {
+            PackageTab::Installed => self.show_installed_brew(ui),
+            PackageTab::Search => self.show_brew_search(ui),
+        }
+    }
+
+    fn show_installed_brew(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.brew_filter)
+                    .hint_text("Filter installed packages"),
+            );
+            if ui
+                .add_enabled(
+                    self.pending_brew.is_none() && self.pending_brew_operation.is_none(),
+                    egui::Button::new("Refresh"),
+                )
+                .clicked()
+            {
+                self.refresh_brew();
+            }
+        });
         if let Some(error) = &self.brew_error {
             ui.colored_label(app_material::error(), error);
         }
@@ -133,58 +146,136 @@ impl UnifiedApp {
                             &package.version
                         }
                     ));
+                    ui.horizontal(|ui| {
+                        for action in [BrewAction::Upgrade, BrewAction::Uninstall] {
+                            if ui
+                                .add_enabled(
+                                    self.pending_brew.is_none()
+                                        && self.pending_brew_operation.is_none()
+                                        && self.pending_brew_search.is_none(),
+                                    egui::Button::new(action.label()),
+                                )
+                                .clicked()
+                            {
+                                requested_operation =
+                                    BrewOperation::new(action, package.kind, &package.name).ok();
+                            }
+                        }
+                    });
+                });
+                ui.add_space(8.0);
+            }
+        });
+        if let Some(operation) = requested_operation {
+            self.confirm_brew_operation = Some(operation);
+        }
+    }
+
+    fn show_brew_search(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut self.brew_query)
+                    .hint_text("Search Homebrew formulae and casks"),
+            );
+            let submit = ui
+                .add_enabled(
+                    self.pending_brew_search.is_none() && self.pending_brew_operation.is_none(),
+                    egui::Button::new("Search"),
+                )
+                .clicked()
+                || (response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)));
+            if submit {
+                self.search_brew();
+            }
+        });
+        if let Some(error) = &self.brew_search_error {
+            ui.colored_label(app_material::error(), error);
+        }
+        if self.pending_brew_search.is_some() {
+            loading(ui, "Searching Homebrew catalog...");
+            return;
+        }
+        if self.brew_results.is_empty() {
+            ui.label(if self.brew_searched && self.brew_search_error.is_none() {
+                "No matching formulae or casks."
+            } else {
+                "Search Homebrew formulae and casks by name."
+            });
+            return;
+        }
+        ui.label(format!("{} results", self.brew_results.len()));
+        let mut requested_operation = None;
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for result in &self.brew_results {
+                material_card(ui, self.theme, |ui| {
+                    ui.strong(&result.name);
+                    ui.small(result.kind.label());
+                    let installed = self
+                        .brew_packages
+                        .iter()
+                        .any(|package| package.name == result.name && package.kind == result.kind);
+                    if installed {
+                        ui.small("Installed");
+                    }
                     if ui
                         .add_enabled(
-                            self.pending_brew.is_none() && self.pending_brew_uninstall.is_none(),
-                            egui::Button::new("Uninstall"),
+                            self.pending_brew.is_none()
+                                && self.pending_brew_operation.is_none()
+                                && self.pending_brew_search.is_none()
+                                && !installed,
+                            egui::Button::new("Install"),
                         )
                         .clicked()
                     {
-                        requested_operation = homebrew::Uninstall::new(package).ok();
+                        requested_operation =
+                            BrewOperation::new(BrewAction::Install, result.kind, &result.name).ok();
                     }
                 });
                 ui.add_space(8.0);
             }
         });
         if let Some(operation) = requested_operation {
-            self.confirm_brew_uninstall = Some(operation);
+            self.confirm_brew_operation = Some(operation);
         }
     }
 
     pub(super) fn show_brew_confirmation(&mut self, context: &egui::Context) {
-        let Some(operation) = self.confirm_brew_uninstall.clone() else {
+        let Some(operation) = self.confirm_brew_operation.clone() else {
             return;
         };
         let mut open = true;
-        egui::Window::new("Confirm Homebrew uninstall")
+        egui::Window::new("Confirm Homebrew operation")
             .collapsible(false)
             .resizable(false)
             .open(&mut open)
             .show(context, |ui| {
                 ui.label(format!(
-                    "Uninstall {} {}?",
+                    "{} {} {}?",
+                    operation.action.label(),
                     operation.kind.label(),
                     operation.name
                 ));
-                ui.label("Homebrew may remove files and dependencies managed by this package.");
+                ui.label("Homebrew may change managed files and dependencies.");
                 ui.horizontal(|ui| {
                     if ui.button("Cancel").clicked() {
-                        self.confirm_brew_uninstall = None;
+                        self.confirm_brew_operation = None;
                     }
                     if ui
                         .add_enabled(
-                            self.pending_brew.is_none() && self.pending_brew_uninstall.is_none(),
-                            egui::Button::new("Uninstall"),
+                            self.pending_brew.is_none()
+                                && self.pending_brew_operation.is_none()
+                                && self.pending_brew_search.is_none(),
+                            egui::Button::new(operation.action.label()),
                         )
                         .clicked()
                     {
-                        self.start_brew_uninstall(operation.clone());
-                        self.confirm_brew_uninstall = None;
+                        self.start_brew_operation(operation.clone());
+                        self.confirm_brew_operation = None;
                     }
                 });
             });
         if !open {
-            self.confirm_brew_uninstall = None;
+            self.confirm_brew_operation = None;
         }
     }
 
