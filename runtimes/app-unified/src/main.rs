@@ -172,6 +172,7 @@ struct UnifiedApp {
     confirm_archive_extract: bool,
     archive_tab: archives_ui::ArchiveTab,
     compression_path: String,
+    compression_format: archives::CompressionFormat,
     compression_preview: Option<archives::CompressionPreview>,
     pending_compression_preview: Option<Receiver<Result<archives::CompressionPreview, String>>>,
     pending_compression: Option<Receiver<Result<String, String>>>,
@@ -283,6 +284,7 @@ impl UnifiedApp {
             confirm_archive_extract: false,
             archive_tab: archives_ui::ArchiveTab::Extract,
             compression_path: String::new(),
+            compression_format: archives::CompressionFormat::Zip,
             compression_preview: None,
             pending_compression_preview: None,
             pending_compression: None,
@@ -595,9 +597,10 @@ impl UnifiedApp {
             return;
         }
         let path = self.compression_path.clone();
+        let format = self.compression_format;
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(archives::preview_compression(&path));
+            let _ = sender.send(archives::preview_compression(&path, format));
         });
         self.compression_preview = None;
         self.compression_notice = None;

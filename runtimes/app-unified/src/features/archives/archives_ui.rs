@@ -1,4 +1,4 @@
-use crate::{loading, material_card, UnifiedApp};
+use crate::{archives::CompressionFormat, loading, material_card, UnifiedApp};
 use eframe::egui;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -14,9 +14,13 @@ impl UnifiedApp {
             ui.selectable_value(
                 &mut self.archive_tab,
                 ArchiveTab::Extract,
-                "Extract ZIP/JAR",
+                "Extract archive",
             );
-            ui.selectable_value(&mut self.archive_tab, ArchiveTab::Compress, "Create ZIP");
+            ui.selectable_value(
+                &mut self.archive_tab,
+                ArchiveTab::Compress,
+                "Create archive",
+            );
         });
         ui.add_space(8.0);
         match self.archive_tab {
@@ -28,11 +32,11 @@ impl UnifiedApp {
     fn show_archive_extraction(&mut self, ui: &mut egui::Ui) {
         ui.heading("Archive extraction");
         ui.label(
-            "Inspect ZIP or JAR contents before extracting into a new folder beside the archive.",
+            "Inspect ZIP, JAR, TAR, TAR.GZ, or TGZ contents before extracting into a new folder beside the archive.",
         );
         ui.add(
             egui::TextEdit::singleline(&mut self.archive_path)
-                .hint_text("Absolute ZIP or JAR path"),
+                .hint_text("Absolute ZIP, JAR, TAR, TAR.GZ, or TGZ path"),
         );
         if ui
             .add_enabled(
@@ -97,8 +101,36 @@ impl UnifiedApp {
     }
 
     fn show_archive_compression(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Create ZIP archive");
+        ui.heading("Create archive");
         ui.label("Choose a file or directory. Symbolic links are rejected.");
+        let mut changed = false;
+        ui.add_enabled_ui(
+            self.pending_compression_preview.is_none() && self.pending_compression.is_none(),
+            |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("Format:");
+                    changed |= ui
+                        .selectable_value(
+                            &mut self.compression_format,
+                            CompressionFormat::Zip,
+                            "ZIP",
+                        )
+                        .changed();
+                    changed |= ui
+                        .selectable_value(
+                            &mut self.compression_format,
+                            CompressionFormat::TarGz,
+                            "TAR.GZ",
+                        )
+                        .changed();
+                });
+            },
+        );
+        if changed {
+            self.compression_preview = None;
+            self.compression_notice = None;
+            self.confirm_compression = false;
+        }
         ui.add(
             egui::TextEdit::singleline(&mut self.compression_path)
                 .hint_text("Absolute file or directory path"),
@@ -118,7 +150,7 @@ impl UnifiedApp {
             loading(ui, "Inspecting compression input...");
         }
         if self.pending_compression.is_some() {
-            loading(ui, "Creating ZIP archive...");
+            loading(ui, "Creating archive...");
         }
         if let Some(result) = &self.compression_notice {
             match result {
@@ -146,7 +178,7 @@ impl UnifiedApp {
         if ui
             .add_enabled(
                 self.pending_compression.is_none(),
-                egui::Button::new("Create ZIP"),
+                egui::Button::new(format!("Create {}", preview.format.label())),
             )
             .clicked()
         {
@@ -194,7 +226,7 @@ impl UnifiedApp {
             return;
         }
         let mut open = true;
-        egui::Window::new("Confirm ZIP compression")
+        egui::Window::new("Confirm archive compression")
             .collapsible(false)
             .resizable(false)
             .open(&mut open)
@@ -206,12 +238,12 @@ impl UnifiedApp {
                         preview.output.display()
                     ));
                 }
-                ui.label("A new ZIP file will be created. Existing files are not overwritten.");
+                ui.label("A new archive file will be created. Existing files are not overwritten.");
                 ui.horizontal(|ui| {
                     if ui.button("Cancel").clicked() {
                         self.confirm_compression = false;
                     }
-                    if ui.button("Create ZIP").clicked() {
+                    if ui.button("Create archive").clicked() {
                         self.compress_input();
                         self.confirm_compression = false;
                     }

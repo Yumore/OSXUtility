@@ -1,3 +1,6 @@
+use flate2::read::MultiGzDecoder;
+use flate2::write::GzEncoder;
+use flate2::Compression;
 use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
@@ -15,6 +18,14 @@ pub struct ArchivePreview {
     pub output_dir: PathBuf,
     pub entries: Vec<String>,
     pub declared_bytes: u64,
+    format: ArchiveFormat,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum ArchiveFormat {
+    Zip,
+    Tar,
+    TarGz,
 }
 
 #[derive(Clone)]
@@ -23,7 +34,30 @@ pub struct CompressionPreview {
     pub output: PathBuf,
     pub file_count: usize,
     pub total_bytes: u64,
+    pub format: CompressionFormat,
     entries: Vec<CompressionEntry>,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub enum CompressionFormat {
+    Zip,
+    TarGz,
+}
+
+impl CompressionFormat {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Zip => "ZIP",
+            Self::TarGz => "TAR.GZ",
+        }
+    }
+
+    fn extension(self) -> &'static str {
+        match self {
+            Self::Zip => "zip",
+            Self::TarGz => "tar.gz",
+        }
+    }
 }
 
 #[derive(Clone, Eq, PartialEq)]
@@ -36,7 +70,10 @@ enum CompressionEntry {
     },
 }
 
-pub fn preview_compression(path: &str) -> Result<CompressionPreview, String> {
+pub fn preview_compression(
+    path: &str,
+    format: CompressionFormat,
+) -> Result<CompressionPreview, String> {
     let source = Path::new(path)
         .canonicalize()
         .map_err(|error| format!("Could not read compression input: {error}"))?;
@@ -97,24 +134,25 @@ pub fn preview_compression(path: &str) -> Result<CompressionPreview, String> {
     let output = (0..1000)
         .map(|index| {
             if index == 0 {
-                parent.join(format!("{name}.zip"))
+                parent.join(format!("{name}.{}", format.extension()))
             } else {
-                parent.join(format!("{name} ({index}).zip"))
+                parent.join(format!("{name} ({index}).{}", format.extension()))
             }
         })
         .find(|candidate| !candidate.exists())
-        .ok_or("Could not find an unused ZIP output name.")?;
+        .ok_or("Could not find an unused archive output name.")?;
     Ok(CompressionPreview {
         source,
         output,
         file_count,
         total_bytes,
+        format,
         entries,
     })
 }
 
 pub fn compress(prepared: &CompressionPreview) -> Result<String, String> {
-    let current = preview_compression(&prepared.source.to_string_lossy())?;
+    let current = preview_compression(&prepared.source.to_string_lossy(), prepared.format)?;
     if current.entries != prepared.entries
         || current.total_bytes != prepared.total_bytes
         || current.output != prepared.output
@@ -127,13 +165,17 @@ pub fn compress(prepared: &CompressionPreview) -> Result<String, String> {
         .write(true)
         .create_new(true)
         .open(&prepared.output)
-        .map_err(|error| format!("Could not create ZIP output: {error}"))?;
-    if let Err(error) = write_zip(output, &prepared.entries) {
+        .map_err(|error| format!("Could not create archive output: {error}"))?;
+    let result = match prepared.format {
+        CompressionFormat::Zip => write_zip(output, &prepared.entries),
+        CompressionFormat::TarGz => write_tar_gz(output, &prepared.entries),
+    };
+    if let Err(error) = result {
         let cleanup = fs::remove_file(&prepared.output);
         return Err(match cleanup {
             Ok(()) => error,
             Err(cleanup_error) => format!(
-                "{error} Could not remove incomplete ZIP at {}: {cleanup_error}",
+                "{error} Could not remove incomplete archive at {}: {cleanup_error}",
                 prepared.output.display()
             ),
         });
@@ -143,6 +185,58 @@ pub fn compress(prepared: &CompressionPreview) -> Result<String, String> {
         prepared.file_count,
         prepared.output.display()
     ))
+}
+
+fn write_tar_gz(output: File, entries: &[CompressionEntry]) -> Result<(), String> {
+    let encoder = GzEncoder::new(output, Compression::default());
+    let mut archive = tar::Builder::new(encoder);
+    for entry in entries {
+        let (name, size, mode) = match entry {
+            CompressionEntry::Directory(name) => (name.as_str(), 0_u64, 0o755),
+            CompressionEntry::File { name, size, .. } => (name.as_str(), *size, 0o644),
+        };
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(match entry {
+            CompressionEntry::Directory(_) => tar::EntryType::Directory,
+            CompressionEntry::File { .. } => tar::EntryType::Regular,
+        });
+        header.set_size(size);
+        header.set_mode(mode);
+        header.set_cksum();
+        match entry {
+            CompressionEntry::Directory(_) => {
+                archive
+                    .append_data(&mut header, name, io::empty())
+                    .map_err(|error| format!("Could not add directory {name}: {error}"))?
+            }
+            CompressionEntry::File { path, .. } => {
+                let mut source = File::open(path)
+                    .map_err(|error| format!("Could not open {}: {error}", path.display()))?;
+                let metadata = source
+                    .metadata()
+                    .map_err(|error| format!("Could not inspect {}: {error}", path.display()))?;
+                if !metadata.is_file() || metadata.len() != size {
+                    return Err(format!(
+                        "Input changed during compression: {}",
+                        path.display()
+                    ));
+                }
+                archive
+                    .append_data(&mut header, name, &mut source)
+                    .map_err(|error| format!("Could not add file {name}: {error}"))?;
+            }
+        }
+    }
+    archive
+        .finish()
+        .map_err(|error| format!("Could not finish TAR: {error}"))?;
+    archive
+        .into_inner()
+        .map_err(|error| format!("Could not close TAR: {error}"))?
+        .finish()
+        .map_err(|error| format!("Could not finish GZIP: {error}"))?
+        .sync_all()
+        .map_err(|error| format!("Could not sync TAR.GZ: {error}"))
 }
 
 fn write_zip(output: File, entries: &[CompressionEntry]) -> Result<(), String> {
@@ -202,15 +296,29 @@ pub fn preview(path: &str) -> Result<ArchivePreview, String> {
         .canonicalize()
         .map_err(|error| format!("Could not open archive: {error}"))?;
     if !source.is_file() {
-        return Err("Choose an existing ZIP or JAR file.".to_owned());
+        return Err("Choose an existing ZIP, JAR, TAR, or TAR.GZ file.".to_owned());
     }
-    let extension = source
-        .extension()
+    let filename = source
+        .file_name()
         .and_then(|value| value.to_str())
         .unwrap_or_default();
-    if !extension.eq_ignore_ascii_case("zip") && !extension.eq_ignore_ascii_case("jar") {
-        return Err("Only ZIP and JAR archives are supported by this Rust extractor.".to_owned());
+    let lowercase = filename.to_ascii_lowercase();
+    let format = if lowercase.ends_with(".tar.gz") || lowercase.ends_with(".tgz") {
+        ArchiveFormat::TarGz
+    } else if lowercase.ends_with(".tar") {
+        ArchiveFormat::Tar
+    } else if lowercase.ends_with(".zip") || lowercase.ends_with(".jar") {
+        ArchiveFormat::Zip
+    } else {
+        return Err("Only ZIP, JAR, TAR, and TAR.GZ archives are supported.".to_owned());
+    };
+    match format {
+        ArchiveFormat::Zip => preview_zip(source),
+        ArchiveFormat::Tar | ArchiveFormat::TarGz => preview_tar(source, format),
     }
+}
+
+fn preview_zip(source: PathBuf) -> Result<ArchivePreview, String> {
     let file = File::open(&source).map_err(|error| format!("Could not read archive: {error}"))?;
     let mut archive =
         ZipArchive::new(file).map_err(|error| format!("Invalid ZIP archive: {error}"))?;
@@ -240,13 +348,71 @@ pub fn preview(path: &str) -> Result<ArchivePreview, String> {
         }
         entries.push(relative.display().to_string());
     }
+    let output_dir = extraction_folder(&source, ArchiveFormat::Zip)?;
+    Ok(ArchivePreview {
+        source,
+        output_dir,
+        entries,
+        declared_bytes,
+        format: ArchiveFormat::Zip,
+    })
+}
+
+fn preview_tar(source: PathBuf, format: ArchiveFormat) -> Result<ArchivePreview, String> {
+    let mut archive = open_tar(&source, format)?;
+    let mut entries = Vec::new();
+    let mut names = BTreeSet::new();
+    let mut declared_bytes = 0_u64;
+    for item in archive
+        .entries()
+        .map_err(|error| format!("Invalid TAR archive: {error}"))?
+    {
+        let entry = item.map_err(|error| format!("Could not read TAR entry: {error}"))?;
+        if entries.len() >= MAX_ENTRIES {
+            return Err("Archive has too many entries.".to_owned());
+        }
+        let relative = safe_tar_path(&entry)?;
+        let key = relative.to_string_lossy().to_lowercase();
+        if !names.insert(key) {
+            return Err(format!(
+                "Archive contains a duplicate path: {}",
+                relative.display()
+            ));
+        }
+        if entry.header().entry_type().is_file() {
+            declared_bytes = declared_bytes
+                .checked_add(entry.size())
+                .filter(|total| *total <= MAX_EXPANDED_BYTES)
+                .ok_or("Archive expands beyond the 100 GiB limit.")?;
+        }
+        entries.push(relative.display().to_string());
+    }
+    Ok(ArchivePreview {
+        output_dir: extraction_folder(&source, format)?,
+        source,
+        entries,
+        declared_bytes,
+        format,
+    })
+}
+
+fn extraction_folder(source: &Path, format: ArchiveFormat) -> Result<PathBuf, String> {
     let parent = source.parent().ok_or("Archive has no parent directory.")?;
-    let stem = source
-        .file_stem()
+    let filename = source
+        .file_name()
         .and_then(|value| value.to_str())
+        .unwrap_or("Archive");
+    let suffix_len = match format {
+        ArchiveFormat::Zip => 4,
+        ArchiveFormat::Tar => 4,
+        ArchiveFormat::TarGz if filename.to_ascii_lowercase().ends_with(".tgz") => 4,
+        ArchiveFormat::TarGz => 7,
+    };
+    let stem = filename
+        .get(..filename.len().saturating_sub(suffix_len))
         .filter(|value| !value.is_empty())
         .unwrap_or("Archive");
-    let output_dir = (0..1000)
+    (0..1000)
         .map(|index| {
             if index == 0 {
                 parent.join(stem)
@@ -255,13 +421,17 @@ pub fn preview(path: &str) -> Result<ArchivePreview, String> {
             }
         })
         .find(|candidate| !candidate.exists())
-        .ok_or("Could not find an unused extraction folder name.")?;
-    Ok(ArchivePreview {
-        source,
-        output_dir,
-        entries,
-        declared_bytes,
-    })
+        .ok_or("Could not find an unused extraction folder name.".to_owned())
+}
+
+fn open_tar(source: &Path, format: ArchiveFormat) -> Result<tar::Archive<Box<dyn Read>>, String> {
+    let file = File::open(source).map_err(|error| format!("Could not read archive: {error}"))?;
+    let reader: Box<dyn Read> = if format == ArchiveFormat::TarGz {
+        Box::new(MultiGzDecoder::new(file))
+    } else {
+        Box::new(file)
+    };
+    Ok(tar::Archive::new(reader))
 }
 
 pub fn extract(prepared: &ArchivePreview) -> Result<String, String> {
@@ -288,6 +458,9 @@ pub fn extract(prepared: &ArchivePreview) -> Result<String, String> {
 }
 
 fn extract_into(prepared: &ArchivePreview) -> Result<(), String> {
+    if prepared.format != ArchiveFormat::Zip {
+        return extract_tar_into(prepared);
+    }
     let file = File::open(&prepared.source)
         .map_err(|error| format!("Could not reopen archive: {error}"))?;
     let mut archive =
@@ -324,6 +497,87 @@ fn extract_into(prepared: &ArchivePreview) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn extract_tar_into(prepared: &ArchivePreview) -> Result<(), String> {
+    let mut archive = open_tar(&prepared.source, prepared.format)?;
+    let mut written = 0_u64;
+    let mut count = 0_usize;
+    for item in archive
+        .entries()
+        .map_err(|error| format!("Invalid TAR archive: {error}"))?
+    {
+        let entry = item.map_err(|error| format!("Could not read TAR entry: {error}"))?;
+        let relative = safe_tar_path(&entry)?;
+        if prepared
+            .entries
+            .get(count)
+            .is_none_or(|name| name != &relative.to_string_lossy())
+        {
+            return Err("Archive entries changed since preview.".to_owned());
+        }
+        count += 1;
+        let output = prepared.output_dir.join(relative);
+        if entry.header().entry_type().is_dir() {
+            fs::create_dir_all(&output)
+                .map_err(|error| format!("Could not create {}: {error}", output.display()))?;
+        } else {
+            if let Some(parent) = output.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|error| format!("Could not create {}: {error}", parent.display()))?;
+            }
+            let mut destination = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&output)
+                .map_err(|error| format!("Could not create {}: {error}", output.display()))?;
+            let available = MAX_EXPANDED_BYTES.saturating_sub(written);
+            let copied = io::copy(&mut entry.take(available + 1), &mut destination)
+                .map_err(|error| format!("Could not extract {}: {error}", output.display()))?;
+            written = written
+                .checked_add(copied)
+                .ok_or("Archive expansion counter overflowed.")?;
+            if written > MAX_EXPANDED_BYTES {
+                return Err("Archive exceeded 100 GiB.".to_owned());
+            }
+        }
+    }
+    if count != prepared.entries.len() || written != prepared.declared_bytes {
+        return Err("Archive contents changed since preview.".to_owned());
+    }
+    Ok(())
+}
+
+fn safe_tar_path(entry: &tar::Entry<'_, Box<dyn Read>>) -> Result<PathBuf, String> {
+    let raw = entry.path_bytes();
+    let name = std::str::from_utf8(raw.as_ref())
+        .map_err(|_| "TAR entry path is not valid UTF-8.".to_owned())?;
+    let entry_type = entry.header().entry_type();
+    if !entry_type.is_file() && !entry_type.is_dir() {
+        return Err(format!(
+            "Archive contains a link or unsupported item: {name}"
+        ));
+    }
+    if name.is_empty() || name.contains(['\\', ':', '\0']) || name.starts_with('/') {
+        return Err(format!("Archive entry has an unsafe path: {name}"));
+    }
+    let trimmed = if entry_type.is_dir() {
+        name.trim_end_matches('/')
+    } else {
+        name
+    };
+    let mut relative = PathBuf::new();
+    for component in trimmed.split('/') {
+        if component.is_empty()
+            || component == "."
+            || component == ".."
+            || component.ends_with([' ', '.'])
+        {
+            return Err(format!("Archive entry has an unsafe path: {name}"));
+        }
+        relative.push(component);
+    }
+    Ok(relative)
 }
 
 fn safe_entry_path(entry: &zip::read::ZipFile<'_>) -> Result<PathBuf, String> {
@@ -367,9 +621,12 @@ fn safe_entry_path(entry: &zip::read::ZipFile<'_>) -> Result<PathBuf, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{compress, extract, preview, preview_compression};
+    use super::{compress, extract, preview, preview_compression, CompressionFormat};
+    use flate2::write::GzEncoder;
+    use flate2::Compression;
     use std::fs;
     use std::io::Write;
+    use tar::{Builder, EntryType, Header};
     use zip::write::SimpleFileOptions;
 
     #[test]
@@ -434,7 +691,8 @@ mod tests {
         let input = root.join("input");
         fs::create_dir_all(input.join("empty")).unwrap();
         fs::write(input.join("hello.txt"), b"compressed").unwrap();
-        let prepared = preview_compression(&input.to_string_lossy()).unwrap();
+        let prepared =
+            preview_compression(&input.to_string_lossy(), CompressionFormat::Zip).unwrap();
         assert_eq!(prepared.file_count, 1);
         compress(&prepared).unwrap();
         let extracted = preview(&prepared.output.to_string_lossy()).unwrap();
@@ -444,6 +702,96 @@ mod tests {
             fs::read(extracted.output_dir.join("input/hello.txt")).unwrap(),
             b"compressed"
         );
+
+        let tar_prepared =
+            preview_compression(&input.to_string_lossy(), CompressionFormat::TarGz).unwrap();
+        assert_eq!(tar_prepared.output.extension().unwrap(), "gz");
+        compress(&tar_prepared).unwrap();
+        let tar_extracted = preview(&tar_prepared.output.to_string_lossy()).unwrap();
+        assert!(tar_extracted.entries.contains(&"input/empty".to_owned()));
+        extract(&tar_extracted).unwrap();
+        assert_eq!(
+            fs::read(tar_extracted.output_dir.join("input/hello.txt")).unwrap(),
+            b"compressed"
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn extracts_tar_and_tar_gz_and_rejects_links_and_traversal() {
+        let root = std::env::temp_dir().join(format!(
+            "osxutility-tar-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&root).unwrap();
+        let tar_path = root.join("sample.tar");
+        let mut builder = Builder::new(fs::File::create(&tar_path).unwrap());
+        let mut header = Header::new_gnu();
+        header.set_size(5);
+        header.set_mode(0o644);
+        header.set_cksum();
+        builder
+            .append_data(&mut header, "nested/hello.txt", &b"hello"[..])
+            .unwrap();
+        builder.finish().unwrap();
+        let planned = preview(&tar_path.to_string_lossy()).unwrap();
+        assert_eq!(planned.entries, ["nested/hello.txt"]);
+        extract(&planned).unwrap();
+        assert_eq!(
+            fs::read(planned.output_dir.join("nested/hello.txt")).unwrap(),
+            b"hello"
+        );
+
+        let gz_path = root.join("sample.tar.gz");
+        let encoder = GzEncoder::new(fs::File::create(&gz_path).unwrap(), Compression::default());
+        let mut gz_builder = Builder::new(encoder);
+        let mut header = Header::new_gnu();
+        header.set_size(5);
+        header.set_mode(0o644);
+        header.set_cksum();
+        gz_builder
+            .append_data(&mut header, "nested/hello.txt", &b"hello"[..])
+            .unwrap();
+        gz_builder.finish().unwrap();
+        gz_builder.into_inner().unwrap().finish().unwrap();
+        let compressed = preview(&gz_path.to_string_lossy()).unwrap();
+        assert_eq!(compressed.output_dir.file_name().unwrap(), "sample (1)");
+        extract(&compressed).unwrap();
+        assert_eq!(
+            fs::read(compressed.output_dir.join("nested/hello.txt")).unwrap(),
+            b"hello"
+        );
+
+        let link_path = root.join("link.tar");
+        let mut link_builder = Builder::new(fs::File::create(&link_path).unwrap());
+        let mut link_header = Header::new_gnu();
+        link_header.set_entry_type(EntryType::Symlink);
+        link_header.set_size(0);
+        link_header.set_mode(0o777);
+        link_header.set_link_name("/tmp/outside").unwrap();
+        link_header.set_cksum();
+        link_builder
+            .append_data(&mut link_header, "link", &b""[..])
+            .unwrap();
+        link_builder.finish().unwrap();
+        assert!(preview(&link_path.to_string_lossy()).is_err());
+
+        let traversal_path = root.join("traversal.tar");
+        let mut traversal_builder = Builder::new(fs::File::create(&traversal_path).unwrap());
+        let mut traversal_header = Header::new_gnu();
+        traversal_header.set_size(3);
+        traversal_header.set_mode(0o644);
+        traversal_header.as_mut_bytes()[..14].copy_from_slice(b"../outside.txt");
+        traversal_header.set_cksum();
+        traversal_builder
+            .append(&traversal_header, &b"bad"[..])
+            .unwrap();
+        traversal_builder.finish().unwrap();
+        assert!(preview(&traversal_path.to_string_lossy()).is_err());
         fs::remove_dir_all(root).unwrap();
     }
 }
