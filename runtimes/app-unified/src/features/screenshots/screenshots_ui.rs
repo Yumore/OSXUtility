@@ -12,7 +12,8 @@ impl UnifiedApp {
         ui.add_space(10.0);
         let busy = self.pending_screenshot_displays.is_some()
             || self.pending_screenshot_capture.is_some()
-            || self.pending_screenshot_save.is_some();
+            || self.pending_screenshot_save.is_some()
+            || self.screenshot_drag_start.is_some();
         ui.horizontal(|ui| {
             let selected_name = self
                 .screenshot_displays
@@ -77,9 +78,20 @@ impl UnifiedApp {
                 "Captured {} × {} pixels",
                 frame.width, frame.height
             ));
+            ui.horizontal(|ui| {
+                ui.label(if self.screenshot_crop.is_some() {
+                    "Selected region"
+                } else {
+                    "Whole image selected"
+                });
+                if self.screenshot_crop.is_some() && ui.button("Use whole image").clicked() {
+                    self.screenshot_crop = None;
+                }
+                ui.small("Drag on the preview to select a region.");
+            });
             if ui
                 .add_enabled(
-                    self.pending_screenshot_save.is_none(),
+                    self.pending_screenshot_save.is_none() && self.screenshot_drag_start.is_none(),
                     egui::Button::new("Save PNG..."),
                 )
                 .clicked()
@@ -95,7 +107,59 @@ impl UnifiedApp {
                 frame.preview_height as f32 * scale,
             );
             egui::ScrollArea::vertical().show(ui, |ui| {
-                ui.image((texture.id(), size));
+                let (rect, response) = ui.allocate_exact_size(size, egui::Sense::drag());
+                ui.painter().image(
+                    texture.id(),
+                    rect,
+                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    egui::Color32::WHITE,
+                );
+                let pointer = response.interact_pointer_pos().map(|position| {
+                    egui::pos2(
+                        position.x.clamp(rect.min.x, rect.max.x),
+                        position.y.clamp(rect.min.y, rect.max.y),
+                    )
+                });
+                if response.drag_started() {
+                    self.screenshot_drag_start = pointer;
+                    self.screenshot_crop = None;
+                }
+                let dragged = self
+                    .screenshot_drag_start
+                    .zip(pointer)
+                    .map(|(start, end)| egui::Rect::from_two_pos(start, end).intersect(rect));
+                if response.drag_stopped() {
+                    self.screenshot_crop = dragged
+                        .filter(|region| region.width() >= 4.0 && region.height() >= 4.0)
+                        .map(|region| normalized_crop(region, rect));
+                    self.screenshot_drag_start = None;
+                } else if self.screenshot_drag_start.is_some()
+                    && !ui.input(|input| input.pointer.primary_down())
+                {
+                    self.screenshot_drag_start = None;
+                }
+                let selection = dragged.or_else(|| {
+                    self.screenshot_crop.map(|[x0, y0, x1, y1]| {
+                        egui::Rect::from_min_max(
+                            egui::pos2(
+                                rect.min.x + x0 * rect.width(),
+                                rect.min.y + y0 * rect.height(),
+                            ),
+                            egui::pos2(
+                                rect.min.x + x1 * rect.width(),
+                                rect.min.y + y1 * rect.height(),
+                            ),
+                        )
+                    })
+                });
+                if let Some(selection) = selection {
+                    ui.painter().rect_stroke(
+                        selection,
+                        egui::CornerRadius::ZERO,
+                        egui::Stroke::new(2.0_f32, app_material::success()),
+                        egui::StrokeKind::Inside,
+                    );
+                }
             });
         }
     }
@@ -132,6 +196,8 @@ impl UnifiedApp {
         });
         self.screenshot_frame = None;
         self.screenshot_texture = None;
+        self.screenshot_crop = None;
+        self.screenshot_drag_start = None;
         self.screenshot_notice = None;
         self.pending_screenshot_capture = Some(receiver);
     }
@@ -151,8 +217,14 @@ impl UnifiedApp {
             return;
         };
         let (sender, receiver) = mpsc::channel();
+        let selection = self.screenshot_crop;
         std::thread::spawn(move || {
-            let _ = sender.send(screenshots::save_png(&frame, &path));
+            let result = if let Some(selection) = selection {
+                screenshots::save_png_region(&frame, &path, Some(selection))
+            } else {
+                screenshots::save_png(&frame, &path)
+            };
+            let _ = sender.send(result);
         });
         self.screenshot_notice = None;
         self.pending_screenshot_save = Some(receiver);
@@ -234,4 +306,13 @@ impl UnifiedApp {
             }
         }
     }
+}
+
+fn normalized_crop(selection: egui::Rect, image: egui::Rect) -> [f32; 4] {
+    [
+        ((selection.min.x - image.min.x) / image.width()).clamp(0.0, 1.0),
+        ((selection.min.y - image.min.y) / image.height()).clamp(0.0, 1.0),
+        ((selection.max.x - image.min.x) / image.width()).clamp(0.0, 1.0),
+        ((selection.max.y - image.min.y) / image.height()).clamp(0.0, 1.0),
+    ]
 }

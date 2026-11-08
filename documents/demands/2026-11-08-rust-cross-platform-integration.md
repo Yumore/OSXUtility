@@ -37,7 +37,7 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 | 安全 | 跨平台 ClamAV 文件/目录扫描、摘要及命中项；macOS 复用现有签名库；FreshClam 官方签名更新入口；Windows Defender 状态只读卡片 | 社区签名、隔离、计划扫描、BeagleX 及 Windows 安全操作整合 |
 | 清理 | 跨平台指定目录大文件、重复文件和空目录扫描，后台加载、大小阈值与结果上限；空目录、大文件及重复组的额外副本确认并重新校验后移入系统废纸篓 | OSXClear、残留、缓存及各平台规则 |
 | 压缩 | ZIP/JAR/TAR/TAR.GZ/TGZ 内容预览与安全解压，新目录输出；文件或目录 ZIP/TAR.GZ 压缩 | 其他格式、进度、取消和默认处理程序 |
-| 截图 | 统一 Rust 页面显示器枚举、整屏捕获、缩略预览与新 PNG 文件保存 | 区域选择、编辑/标注、剪贴板、OCR、置顶及三平台权限和运行验收 |
+| 截图 | 统一 Rust 页面显示器枚举、整屏捕获、缩略预览、拖拽区域选择与新 PNG 文件保存 | 编辑/标注、剪贴板、OCR、置顶及三平台权限和运行验收 |
 | Hosts | macOS/Linux 下载验证、冲突预览、备份、授权写入与 DNS 刷新；Windows 复用现有 provider | 三平台写入和 DNS 实际运行验收 |
 | 下载 | Rust Material 页启动本机 aria2c；私有配置与会话文件、本机随机令牌 RPC、链接及 `.torrent` 添加、任务自动刷新、暂停/恢复/移除、下载目录偏好、完成/失败界面提示与退出时保存会话 | 系统通知、Windows/Linux 实际运行验收 |
 | 监控 | 跨平台 CPU、内存、磁盘、网络接口累计收发量与相邻快照速率、前 30 个高 CPU 进程；监控页每 5 秒自动刷新，可关闭；确认后按 PID、启动时间、名称和同用户校验终止进程 | 菜单栏代理、监控历史和进程运行时验收 |
@@ -142,3 +142,5 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 2026-11-08 egui 许可证补齐：核对 [egui 0.33.3 上游提交](https://github.com/emilk/egui/releases/tag/0.33.3) `44cdd653e2317d300fb8a6c9c36b03f23991e803`，从该提交保存共享 `LICENSE-MIT` 到 `LICENSES/third-party/egui-0.33.3-MIT.txt`（SHA-256 `95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c`）。打包脚本仅对八个名称及版本均匹配的 egui 系列 crate 复制该文本；`epaint_default_fonts` 同时保留独立字体声明。临时目录测试验证八份复制内容及四份字体文本。重新生成并验证最终路径的本机预览包后，缺少 crate 级许可证文件的依赖数降至 20；仍不可对外分发。
 
 2026-11-08 截图基础迁移：按原 `OSXSnapCaptureService` 的显示器列举与整屏捕获流程，在 Rust 统一页面接入 [xcap 0.9.8](https://github.com/nashaofu/xcap/tree/v0.9.8)；它按运行平台调用截图接口，库本身声明 Linux X11、Wayland、macOS 和 Windows，但 Wayland 捕获存在特殊场景限制。捕获在后台执行，预览缩放至 1600×900 以内，原始像素限制为 3500 万；保存以 [image 0.25.10](https://github.com/image-rs/image) PNG 编码写入新文件，不覆盖已有文件。macOS 后台列举只使用 CoreGraphics 名称，避免 xcap 友好名称方法中的主线程 AppKit 调用；导航在低窗口高度下可滚动。xcap 的 Apache-2.0 许可证原文来自发布包，保存在 `LICENSES/third-party/xcap-0.9.8-Apache-2.0.txt`，上游源码未修改。40 个 Rust 测试与 macOS 开发版构建通过，包含 PNG 编码及禁止覆盖；尚未实现 Swift 版的排除本应用窗口、区域选择、绘图、剪贴板、OCR 与置顶。本机锁屏，采集权限和实际画面尚未验收。新增依赖后需重新构建发行预览包。
+
+2026-11-08 截图区域选择补充：预览支持拖拽显示区域并持续展示选框，可恢复全图。区域以预览归一化坐标保留，保存时映射到原始像素、校验边界并按像素行截取后编码 PNG，不因预览缩放降低输出分辨率。拖拽中禁用显示器切换，重新截图时清除旧区域；不会覆盖既有文件。41 个 Rust 测试与 macOS 开发版构建通过，包含 4×4 测试图裁成 2×2 且首像素正确、无效坐标拒绝；锁屏状态下未验收窗口拖拽与实际截图。

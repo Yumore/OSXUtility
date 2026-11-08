@@ -1,4 +1,5 @@
 use image_capture::{codecs::png::PngEncoder, ImageEncoder, RgbaImage};
+use std::borrow::Cow;
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::Path;
@@ -91,6 +92,14 @@ impl CaptureFrame {
 }
 
 pub fn save_png(frame: &CaptureFrame, path: &Path) -> Result<String, String> {
+    save_png_region(frame, path, None)
+}
+
+pub fn save_png_region(
+    frame: &CaptureFrame,
+    path: &Path,
+    selection: Option<[f32; 4]>,
+) -> Result<String, String> {
     if !path
         .extension()
         .is_some_and(|extension| extension.to_string_lossy().eq_ignore_ascii_case("png"))
@@ -104,14 +113,27 @@ pub fn save_png(frame: &CaptureFrame, path: &Path) -> Result<String, String> {
     {
         return Err("Captured image data is incomplete.".to_owned());
     }
+    let (width, height, pixels): (u32, u32, Cow<'_, [u8]>) = if let Some(selection) = selection {
+        let (left, top, right, bottom) = selection_pixels(selection, frame.width, frame.height)?;
+        let width = right - left;
+        let height = bottom - top;
+        let mut cropped = Vec::with_capacity(width as usize * height as usize * 4);
+        for row in top..bottom {
+            let start = (row as usize * frame.width as usize + left as usize) * 4;
+            cropped.extend_from_slice(&frame.rgba[start..start + width as usize * 4]);
+        }
+        (width, height, Cow::Owned(cropped))
+    } else {
+        (frame.width, frame.height, Cow::Borrowed(&frame.rgba))
+    };
     let file = File::create_new(path)
         .map_err(|error| format!("Could not create new PNG file: {error}"))?;
     let mut writer = BufWriter::new(file);
     let result = PngEncoder::new(&mut writer)
         .write_image(
-            &frame.rgba,
-            frame.width,
-            frame.height,
+            &pixels,
+            width,
+            height,
             image_capture::ColorType::Rgba8.into(),
         )
         .map_err(|error| error.to_string())
@@ -124,9 +146,33 @@ pub fn save_png(frame: &CaptureFrame, path: &Path) -> Result<String, String> {
     Ok(format!("Saved screenshot to {}.", path.display()))
 }
 
+fn selection_pixels(
+    selection: [f32; 4],
+    width: u32,
+    height: u32,
+) -> Result<(u32, u32, u32, u32), String> {
+    let [x0, y0, x1, y1] = selection;
+    if !selection
+        .iter()
+        .all(|value| value.is_finite() && (0.0..=1.0).contains(value))
+        || x0 >= x1
+        || y0 >= y1
+    {
+        return Err("Choose a valid screenshot region.".to_owned());
+    }
+    let left = (x0 * width as f32).floor() as u32;
+    let top = (y0 * height as f32).floor() as u32;
+    let right = (x1 * width as f32).ceil() as u32;
+    let bottom = (y1 * height as f32).ceil() as u32;
+    if right <= left || bottom <= top || right > width || bottom > height {
+        return Err("The screenshot region is empty or outside the image.".to_owned());
+    }
+    Ok((left, top, right, bottom))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{save_png, CaptureFrame};
+    use super::{save_png, save_png_region, selection_pixels, CaptureFrame};
     use image_capture::{Rgba, RgbaImage};
     use std::fs;
 
@@ -145,6 +191,26 @@ mod tests {
         save_png(&frame, &path).unwrap();
         assert_eq!(image_capture::open(&path).unwrap().width(), 2);
         assert!(save_png(&frame, &path).is_err());
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn crops_selected_region_and_rejects_invalid_bounds() {
+        let path = std::env::temp_dir().join(format!(
+            "osxutility-screenshot-crop-{}-{}.png",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let image = RgbaImage::from_fn(4, 4, |x, y| Rgba([x as u8, y as u8, 0, 255]));
+        let frame = CaptureFrame::from_image(image).unwrap();
+        save_png_region(&frame, &path, Some([0.25, 0.25, 0.75, 0.75])).unwrap();
+        let output = image_capture::open(&path).unwrap().to_rgba8();
+        assert_eq!(output.dimensions(), (2, 2));
+        assert_eq!(output.get_pixel(0, 0).0, [1, 1, 0, 255]);
+        assert!(selection_pixels([0.8, 0.0, 0.2, 1.0], 4, 4).is_err());
         fs::remove_file(path).unwrap();
     }
 }
