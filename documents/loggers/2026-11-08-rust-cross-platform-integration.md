@@ -1,4 +1,4 @@
-# 2026-11-08 Rust 跨平台整合记录
+# 2026-11-12 Rust 跨平台整合记录
 
 - 从本机 AntiDefender 工作树迁入五个 Rust crate、Cargo 锁文件、配置、图标、许可证、脚本、需求文档与 Win11Debloat 运行资源；逐目录 `diff -qr` 确认五个 crate 与来源一致。本机下载、病毒库、已编译程序、发行包和运行报告也已在根目录保留。
 - 新增 `app-unified` 共用 egui 入口。编译目标决定平台适配分支，运行时探测可选工具；应用列表与单文件 ClamAV 扫描在后台线程执行。
@@ -28,3 +28,4 @@
 
 - Windows 多管理器软件更新迁移：Packages 页复用 `WindowsKuduSoftwareUpdater`，根据保存的默认设置检查 WinGet、Chocolatey、Scoop、npm（自动模式检查全部），展示各管理器可用性、过期数量及已安装/待更新软件。单项更新沿用逐项确认，并校验来源白名单和包 ID 后调用 provider；扫描仅读取状态，更新需用户确认。包扫描/更新和偏好保存/就绪检查互斥，双方在运行时禁用对应控件并显示等待状态。`cargo fmt -p app-unified`、`git diff --check`、macOS 离线 `cargo check` 和 `cargo build --release --locked --offline -p app-unified -j 6` 通过；生成 `dist/OSXUtility-Unified-Release-2026-11-08-v25.app`，最终包 Info.plist 和严格签名校验通过，二进制为 x86_64 Mach-O。打包提示 35 个依赖缺少本地许可证文件，包仅供本机预览。当前仅安装 macOS Rust target，Windows 目标构建、实际扫描/更新和 UI 未验证；没有执行包操作或测试。
 - Windows 软件卸载功能迁移：新增 Windows 专用 Material 导航页，复用 AntiDefender 现有注册表卸载清单、标准卸载、卸载后残留审计、隔离与还原 provider。面板保留名称/发布者搜索、排序、90 天未启动筛选、共享组件保护、高风险确认和 100 项分页；卸载及残留处置均需逐项或批量确认，残留先复核，再生成可恢复清单。后台操作显示 loading、支持轮询，并允许取消可取消的操作；卸载、Windows 包扫描/更新、引擎就绪检查、Defender/YARA/ClamAV 扫描、官方/社区签名更新及隔离确认互斥；后台启动入口也会检查 Windows 软件操作状态，扫描及处置结果写入自动化历史。`cargo fmt -p app-unified`、`git diff --check` 和 macOS 离线 `cargo check` 通过，但 macOS 构建按 cfg 不会编译 Windows 专用面板；本机没有 Windows target，Windows 编译、卸载器运行和 UI 尚未验证。未运行卸载、残留隔离、还原或测试。
+- 2026-11-12 Windows Kudu 应用缓存与系统清理页迁移：在统一 Material Cleanup 下新增 Windows 专用页，复用 Kudu 系统清理扫描和原生维护 Rust provider。接入后台进度、取消、已安装软件库存、按名称/发布者搜索与缓存/安装体积排序、按应用批量选择、逐规则候选复核、可选重置提示、浏览器关闭选项、二次确认及 provider 的回收站前身份复验；维护操作显示影响与确认短语，成功/失败写入统一操作历史，并保留跳转软件卸载页。Kudu 扫描、处置和原生维护与 Windows 包/卸载和安全操作互斥。Rust 源文件通过 `rustfmt` 与 `git diff --check`；macOS `cargo check --locked --offline -p app-unified -j 6` 通过，提示上游依赖 `block 0.1.6` 的 future-incompatibility warning。Windows 模块受 `cfg(windows)` 排除，且本机未安装 Windows Rust 标准库目标，不能据此证明该模块可编译。未运行扫描、维护命令、回收站操作、测试或 UI；Windows 真机验证、Kudu 清理收据重试/导出仍待处理。

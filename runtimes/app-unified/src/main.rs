@@ -1,3 +1,6 @@
+#[cfg(windows)]
+#[path = "features/cleanup/app_space.rs"]
+mod app_space;
 #[path = "features/packages/app_store.rs"]
 mod app_store;
 #[path = "features/applications/applications.rs"]
@@ -256,6 +259,8 @@ struct UnifiedApp {
     scan_path: String,
     cleanup_path: String,
     cleanup_tab: cleanup_ui::CleanupTab,
+    #[cfg(windows)]
+    app_space: app_space::AppSpacePanel,
     cleanup_minimum_mb: String,
     cleanup_report: Option<cleanup::LargeFileReport>,
     cleanup_error: Option<String>,
@@ -473,7 +478,16 @@ impl UnifiedApp {
     }
 
     pub(crate) fn windows_software_operations_busy(&self) -> bool {
-        self.windows_package_operations_busy() || self.windows_uninstaller_operations_busy()
+        self.windows_package_operations_busy() || self.windows_uninstaller_operations_busy() || {
+            #[cfg(windows)]
+            {
+                self.app_space.busy()
+            }
+            #[cfg(not(windows))]
+            {
+                false
+            }
+        }
     }
 
     fn new(context: &egui::Context) -> Self {
@@ -588,6 +602,8 @@ impl UnifiedApp {
             scan_path: String::new(),
             cleanup_path: cleanup::default_scan_path(),
             cleanup_tab: cleanup_ui::CleanupTab::LargeFiles,
+            #[cfg(windows)]
+            app_space: app_space::AppSpacePanel::default(),
             cleanup_minimum_mb: "100".to_owned(),
             cleanup_report: None,
             cleanup_error: None,
@@ -1395,6 +1411,16 @@ impl UnifiedApp {
             || self.pending_duplicate_trash.is_some()
             || self.pending_orphan_scan.is_some()
             || self.pending_orphan_trash.is_some()
+            || {
+                #[cfg(windows)]
+                {
+                    self.app_space.busy()
+                }
+                #[cfg(not(windows))]
+                {
+                    false
+                }
+            }
     }
 
     fn refresh_ports(&mut self) {

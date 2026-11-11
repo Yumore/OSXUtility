@@ -7,11 +7,20 @@ pub(super) enum CleanupTab {
     Duplicates,
     EmptyFolders,
     OrphanedLeftovers,
+    #[cfg(windows)]
+    ApplicationCaches,
 }
 
 impl UnifiedApp {
     pub(super) fn show_cleanup(&mut self, ui: &mut egui::Ui) {
         ui.heading("Cleanup");
+        #[cfg(windows)]
+        if self.cleanup_tab == CleanupTab::ApplicationCaches {
+            ui.label("Review installed applications and Windows cache rules before moving selected items to the Recycle Bin.");
+        } else {
+            ui.label(format!("Inspect files in a chosen folder. Empty folders can be moved to {} after confirmation.", crate::cleanup::trash_name()));
+        }
+        #[cfg(not(windows))]
         ui.label(format!("Inspect files in a chosen folder. Empty folders can be moved to {} after confirmation.", crate::cleanup::trash_name()));
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.cleanup_tab, CleanupTab::LargeFiles, "Large files");
@@ -28,9 +37,19 @@ impl UnifiedApp {
                     "macOS leftovers",
                 );
             });
+            #[cfg(windows)]
+            ui.selectable_value(
+                &mut self.cleanup_tab,
+                CleanupTab::ApplicationCaches,
+                "Application caches",
+            );
         });
         ui.add_space(10.0);
-        if self.cleanup_tab != CleanupTab::OrphanedLeftovers {
+        let show_folder_path = self.cleanup_tab != CleanupTab::OrphanedLeftovers;
+        #[cfg(windows)]
+        let show_folder_path =
+            show_folder_path && self.cleanup_tab != CleanupTab::ApplicationCaches;
+        if show_folder_path {
             ui.horizontal(|ui| {
                 ui.label("Folder");
                 ui.add(
@@ -81,12 +100,26 @@ impl UnifiedApp {
                     self.start_orphan_scan();
                 }
             }
+            #[cfg(windows)]
+            CleanupTab::ApplicationCaches => {}
         });
         match self.cleanup_tab {
             CleanupTab::LargeFiles => self.show_large_files(ui),
             CleanupTab::Duplicates => self.show_duplicates(ui),
             CleanupTab::EmptyFolders => self.show_empty_folders(ui),
             CleanupTab::OrphanedLeftovers => self.show_orphaned_leftovers(ui),
+            #[cfg(windows)]
+            CleanupTab::ApplicationCaches => {
+                let other_operations_busy = cleanup_busy || self.security_operation_running();
+                let open_uninstaller = self.app_space.show(ui, self.theme, other_operations_busy);
+                while let Some((action, target, detail)) = self.app_space.take_history_event() {
+                    self.record_automation_action(&action, &target, &detail);
+                }
+                if let Some(name) = open_uninstaller {
+                    self.windows_uninstaller_panel.set_search(name);
+                    self.page = super::Page::WindowsUninstaller;
+                }
+            }
         }
     }
 
