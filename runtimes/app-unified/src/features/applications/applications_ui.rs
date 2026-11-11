@@ -1,4 +1,4 @@
-use crate::{loading, material_card, UnifiedApp};
+use crate::{loading, material_card, sparkle_installer, UnifiedApp};
 use eframe::egui;
 
 impl UnifiedApp {
@@ -32,7 +32,7 @@ impl UnifiedApp {
             let mut refresh_enabled = self.pending_scan.is_none();
             #[cfg(target_os = "macos")]
             {
-                refresh_enabled &= self.pending_sparkle_check.is_none();
+                refresh_enabled &= !self.sparkle_update_busy();
             }
             if ui
                 .add_enabled(refresh_enabled, egui::Button::new("Refresh"))
@@ -52,8 +52,7 @@ impl UnifiedApp {
             #[cfg(target_os = "macos")]
             if ui
                 .add_enabled(
-                    self.pending_scan.is_none()
-                        && self.pending_sparkle_check.is_none()
+                    !self.sparkle_update_busy()
                         && self
                             .applications
                             .iter()
@@ -88,11 +87,46 @@ impl UnifiedApp {
             );
         }
         #[cfg(target_os = "macos")]
+        if self.pending_sparkle_recovery.is_some() {
+            loading(ui, "Recovering interrupted application updates...");
+        }
+        #[cfg(target_os = "macos")]
         if self.pending_sparkle_check.is_some() {
             loading(ui, "Checking signed Sparkle appcast feeds...");
         }
         #[cfg(target_os = "macos")]
-        if let Some(report) = &self.sparkle_check_report {
+        if self.pending_sparkle_install.is_some() {
+            loading(
+                ui,
+                self.sparkle_install_message
+                    .as_deref()
+                    .unwrap_or("Installing signed application update..."),
+            );
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(error) = &self.sparkle_install_error {
+            ui.colored_label(app_material::warning(), error);
+        }
+        #[cfg(target_os = "macos")]
+        if self.pending_sparkle_install.is_some() {
+            for message in self.sparkle_install_logs.iter().rev().take(4).rev() {
+                ui.small(message);
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if self.pending_sparkle_install.is_none() {
+            if let Some(message) = &self.sparkle_install_message {
+                ui.small(message);
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if !self.sparkle_recovery_messages.is_empty() {
+            for message in &self.sparkle_recovery_messages {
+                ui.small(message);
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(report) = self.sparkle_check_report.clone() {
             ui.label(format!(
                 "Sparkle feeds: {} checked · {} current · {} updates · {} failed · {} skipped",
                 report.checked,
@@ -111,8 +145,35 @@ impl UnifiedApp {
                         "{} → {}",
                         update.installed_version, update.latest_version
                     ));
-                    if let Some(url) = &update.update_url {
-                        ui.hyperlink_to("Open HTTPS update link", url);
+                    if self.pending_sparkle_install.is_some()
+                        && self.sparkle_install_path.as_deref()
+                            == Some(update.app.location.as_str())
+                    {
+                        if let Some(progress) = self.sparkle_install_progress {
+                            ui.add(
+                                egui::ProgressBar::new(progress as f32 / 100.0).show_percentage(),
+                            );
+                        } else {
+                            ui.add(egui::ProgressBar::new(0.0).animate(true));
+                        }
+                        if let Some(message) = &self.sparkle_install_message {
+                            ui.small(message);
+                        }
+                    } else if sparkle_installer::can_install(&update.app, update) {
+                        if ui
+                            .add_enabled(
+                                !self.sparkle_update_busy(),
+                                egui::Button::new("Install signed update"),
+                            )
+                            .clicked()
+                        {
+                            self.install_sparkle_update(update.clone());
+                        }
+                        if let Some(url) = &update.update_url {
+                            ui.hyperlink_to("Open vendor update page", url);
+                        }
+                    } else if let Some(url) = &update.update_url {
+                        ui.hyperlink_to("Open HTTPS update page", url);
                     }
                 });
             }

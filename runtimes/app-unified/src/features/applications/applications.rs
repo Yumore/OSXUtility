@@ -39,6 +39,7 @@ pub struct InstalledApp {
     pub bundle_identifier: Option<String>,
     pub build_version: Option<String>,
     pub sparkle_feed_url: Option<String>,
+    pub sparkle_public_key: Option<String>,
     pub has_app_store_receipt: bool,
     pub port_name: Option<String>,
 }
@@ -73,6 +74,7 @@ struct AppBundleMetadata {
     bundle_identifier: Option<String>,
     build_version: Option<String>,
     sparkle_feed_url: Option<String>,
+    sparkle_public_key: Option<String>,
     has_app_store_receipt: bool,
 }
 
@@ -198,6 +200,7 @@ fn platform_scan() -> ScanReport {
             bundle_identifier,
             build_version,
             sparkle_feed_url: string_value("SUFeedURL"),
+            sparkle_public_key: string_value("SUPublicEDKey"),
             has_app_store_receipt,
         });
     }
@@ -220,6 +223,7 @@ fn platform_scan() -> ScanReport {
                 bundle_identifier: app.bundle_identifier,
                 build_version: app.build_version,
                 sparkle_feed_url: app.sparkle_feed_url,
+                sparkle_public_key: app.sparkle_public_key,
                 has_app_store_receipt: app.has_app_store_receipt,
                 port_name,
             }
@@ -285,6 +289,7 @@ fn resolve_port_owners(
 pub(super) struct BoundedOutput {
     pub(super) status: ExitStatus,
     pub(super) stdout: Vec<u8>,
+    pub(super) stderr: Vec<u8>,
     pub(super) truncated: bool,
 }
 
@@ -358,6 +363,7 @@ pub(super) fn run_bounded_command(
     Ok(BoundedOutput {
         status,
         stdout: stdout.0,
+        stderr: stderr.0,
         truncated: stdout.1,
     })
 }
@@ -432,6 +438,7 @@ fn platform_scan() -> ScanReport {
                     bundle_identifier: None,
                     build_version: None,
                     sparkle_feed_url: None,
+                    sparkle_public_key: None,
                     has_app_store_receipt: false,
                     port_name: None,
                 });
@@ -466,6 +473,7 @@ fn platform_scan() -> ScanReport {
             bundle_identifier: None,
             build_version: None,
             sparkle_feed_url: None,
+            sparkle_public_key: None,
             has_app_store_receipt: false,
             port_name: None,
         })

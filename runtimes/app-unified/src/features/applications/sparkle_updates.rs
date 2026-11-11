@@ -29,10 +29,15 @@ const MAX_DISPLAY_ERRORS: usize = 20;
 #[cfg(target_os = "macos")]
 #[derive(Clone)]
 pub(super) struct SparkleUpdate {
+    pub(super) app: InstalledApp,
     pub(super) name: String,
     pub(super) installed_version: String,
     pub(super) latest_version: String,
+    pub(super) archive_build_version: String,
     pub(super) update_url: Option<String>,
+    pub(super) download_url: Option<String>,
+    pub(super) archive_signature: Option<String>,
+    pub(super) archive_length: Option<u64>,
 }
 
 #[cfg(target_os = "macos")]
@@ -62,6 +67,8 @@ struct AppcastItem {
     release_notes_url: Option<String>,
     web_page_url: Option<String>,
     minimum_system_version: Option<String>,
+    archive_signature: Option<String>,
+    archive_length: Option<u64>,
 }
 
 #[cfg(target_os = "macos")]
@@ -74,6 +81,8 @@ impl Default for AppcastItem {
             release_notes_url: None,
             web_page_url: None,
             minimum_system_version: None,
+            archive_signature: None,
+            archive_length: None,
         }
     }
 }
@@ -303,14 +312,20 @@ fn check_one(
     let update_url = latest
         .web_page_url
         .or(latest.release_notes_url)
-        .or(latest.download_url);
+        .or(latest.download_url.clone());
     CheckOutcome::Available(SparkleUpdate {
+        app: app.clone(),
         name: app.name.clone(),
         installed_version: installed_version.to_owned(),
         latest_version: latest
             .short_version
+            .clone()
             .unwrap_or_else(|| latest_build.to_owned()),
+        archive_build_version: latest_build.to_owned(),
         update_url,
+        download_url: latest.download_url,
+        archive_signature: latest.archive_signature,
+        archive_length: latest.archive_length,
     })
 }
 
@@ -363,6 +378,9 @@ fn parse_appcast(bytes: &[u8]) -> Result<Vec<AppcastItem>, String> {
                         item.short_version = attribute(&element, "shortVersionString", decoder);
                         item.minimum_system_version =
                             attribute(&element, "minimumSystemVersion", decoder);
+                        item.archive_signature = attribute(&element, "edSignature", decoder);
+                        item.archive_length = attribute(&element, "length", decoder)
+                            .map(|value| value.parse::<u64>().unwrap_or(0));
                     }
                 } else if current.is_some() && is_text_field(&name) {
                     active_field = Some(name);
@@ -380,6 +398,9 @@ fn parse_appcast(bytes: &[u8]) -> Result<Vec<AppcastItem>, String> {
                         item.short_version = attribute(&element, "shortVersionString", decoder);
                         item.minimum_system_version =
                             attribute(&element, "minimumSystemVersion", decoder);
+                        item.archive_signature = attribute(&element, "edSignature", decoder);
+                        item.archive_length = attribute(&element, "length", decoder)
+                            .map(|value| value.parse::<u64>().unwrap_or(0));
                     }
                 }
             }

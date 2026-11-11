@@ -1,4 +1,4 @@
-# 2026-10-31 Applications 混合来源与安装兼容记录
+# 2026-11-12 Applications 混合来源与安装迁移记录
 
 ## 修改内容
 
@@ -107,3 +107,14 @@
 - `xcodebuild -quiet -project OSXUtility.xcodeproj -scheme OSXUtility -configuration Debug -destination 'generic/platform=macOS' -derivedDataPath /tmp/OSXUtility-repo-install-compat-derivedData CODE_SIGNING_ALLOWED=NO -jobs 6 build` 通过；Xcode 有一条非阻断的 scheme supported-platforms 目标提示。`swiftc -frontend -parse`、`plutil -lint OSXUtility.xcodeproj/project.pbxproj` 和 `git diff --check` 通过。
 - 未运行测试或 Release 构建，未进行真实 GitHub 包下载、管理员授权安装、DMG 挂载或 UI 实机验证。
 - 独立复核覆盖归档载荷递归识别、PKG/MPKG 命令分派、DMG 挂载/卸载、管理员命令路径引用、下载源限定在私有临时工作区，以及安装成功后清理失败仍刷新应用列表。7z、RAR 和任意自解压程序仍不支持。
+
+## 2026-11-12 Rust Sparkle 签名更新安装
+
+- Rust 应用清单读取 `SUPublicEDKey`；appcast 更新记录保留 HTTPS ZIP/DMG 地址、EdDSA 签名、归档长度和 appcast build version。
+- 新增 Rust 更新安装器：下载上限 1.5 GB、HTTPS-only 重定向、5 分钟超时；Ed25519 校验整个归档；ZIP 检查条目数量、解压总量、路径和符号链接边界，再由系统 `ditto` 解压/复制以保留 macOS bundle 元数据；DMG 只读挂载并在各路径尝试卸载。
+- 安装前核验 Bundle ID、公钥、版本和运行状态；暂存目录创建在目标应用同一文件系统，校验代码签名与可比较的 Team ID 后原子替换。失败时恢复隐藏备份；启动时扫描 `/Applications` 与 `~/Applications`，对最多 6 个中断备份进行恢复或清理。
+- Material 更新卡片提供签名更新安装入口、下载进度/阶段状态和错误消息；更新检查、恢复、应用包管理、清理及安全操作期间互斥。没有可验证签名归档时保留厂商网页入口。
+- 新增 `ed25519-dalek` 3.0.0（BSD-3-Clause），上游版本、仓库和许可证文本记录在第三方声明中；Rust release 许可证收集器会同时收集其传递依赖的许可文件。
+- `rustfmt` 针对修改的 Rust 源文件通过；`cargo check --locked --offline -p app-unified -j 6` 通过，仅报告既有 `block v0.1.6` future-incompatibility 提示。
+- 未运行测试，未进行真实 appcast/归档下载、EdDSA 设备验证、DMG 挂载、代码签名替换、故障注入或 GUI 实机验证。
+- 独立复核覆盖签名与长度校验、HTTPS 重定向限制、ZIP 路径/符号链接防逃逸、DMG 卸载、同 Bundle ID/版本/Team 校验、运行中保护、原子替换、回滚、备份恢复和应用更新并发互斥。

@@ -57,6 +57,9 @@ mod mole;
 #[path = "features/automation/scheduled_cleanup_ui.rs"]
 mod scheduled_cleanup_ui;
 #[cfg(target_os = "macos")]
+#[path = "features/applications/sparkle_installer.rs"]
+mod sparkle_installer;
+#[cfg(target_os = "macos")]
 #[path = "features/applications/sparkle_updates.rs"]
 mod sparkle_updates;
 #[cfg(target_os = "macos")]
@@ -196,6 +199,22 @@ struct UnifiedApp {
     sparkle_check_report: Option<sparkle_updates::SparkleCheckReport>,
     #[cfg(target_os = "macos")]
     pending_sparkle_check: Option<Receiver<sparkle_updates::SparkleCheckReport>>,
+    #[cfg(target_os = "macos")]
+    pending_sparkle_install: Option<Receiver<sparkle_installer::InstallEvent>>,
+    #[cfg(target_os = "macos")]
+    sparkle_install_path: Option<String>,
+    #[cfg(target_os = "macos")]
+    sparkle_install_progress: Option<u8>,
+    #[cfg(target_os = "macos")]
+    sparkle_install_message: Option<String>,
+    #[cfg(target_os = "macos")]
+    sparkle_install_logs: Vec<String>,
+    #[cfg(target_os = "macos")]
+    sparkle_install_error: Option<String>,
+    #[cfg(target_os = "macos")]
+    pending_sparkle_recovery: Option<Receiver<Vec<String>>>,
+    #[cfg(target_os = "macos")]
+    sparkle_recovery_messages: Vec<String>,
     #[cfg(target_os = "macos")]
     show_uninstall_history: bool,
     #[cfg(target_os = "macos")]
@@ -546,6 +565,12 @@ impl UnifiedApp {
     fn new(context: &egui::Context) -> Self {
         let theme = ThemeMode::Light;
         app_material::apply_theme(context, theme);
+        #[cfg(target_os = "macos")]
+        let (sparkle_recovery_sender, sparkle_recovery_receiver) = mpsc::channel();
+        #[cfg(target_os = "macos")]
+        std::thread::spawn(move || {
+            let _ = sparkle_recovery_sender.send(sparkle_installer::recover_interrupted_installs());
+        });
         #[cfg(windows)]
         let app_space = app_space::AppSpacePanel::default();
         #[cfg(windows)]
@@ -567,6 +592,22 @@ impl UnifiedApp {
             sparkle_check_report: None,
             #[cfg(target_os = "macos")]
             pending_sparkle_check: None,
+            #[cfg(target_os = "macos")]
+            pending_sparkle_install: None,
+            #[cfg(target_os = "macos")]
+            sparkle_install_path: None,
+            #[cfg(target_os = "macos")]
+            sparkle_install_progress: None,
+            #[cfg(target_os = "macos")]
+            sparkle_install_message: None,
+            #[cfg(target_os = "macos")]
+            sparkle_install_logs: Vec::new(),
+            #[cfg(target_os = "macos")]
+            sparkle_install_error: None,
+            #[cfg(target_os = "macos")]
+            pending_sparkle_recovery: Some(sparkle_recovery_receiver),
+            #[cfg(target_os = "macos")]
+            sparkle_recovery_messages: Vec::new(),
             #[cfg(target_os = "macos")]
             show_uninstall_history: false,
             #[cfg(target_os = "macos")]
@@ -895,7 +936,10 @@ impl UnifiedApp {
         }
         #[cfg(target_os = "macos")]
         {
-            if self.pending_sparkle_check.is_some() {
+            if self.pending_sparkle_check.is_some()
+                || self.pending_sparkle_install.is_some()
+                || self.pending_sparkle_recovery.is_some()
+            {
                 return;
             }
             self.sparkle_check_report = None;
@@ -909,7 +953,7 @@ impl UnifiedApp {
 
     #[cfg(target_os = "macos")]
     fn check_sparkle_updates(&mut self) {
-        if self.pending_scan.is_some() || self.pending_sparkle_check.is_some() {
+        if self.sparkle_update_busy() {
             return;
         }
         let applications = self.applications.clone();
@@ -919,6 +963,133 @@ impl UnifiedApp {
         });
         self.sparkle_check_report = None;
         self.pending_sparkle_check = Some(receiver);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn sparkle_update_busy(&self) -> bool {
+        self.pending_scan.is_some()
+            || self.pending_sparkle_check.is_some()
+            || self.pending_sparkle_install.is_some()
+            || self.pending_sparkle_recovery.is_some()
+            || self.pending_mas_operation.is_some()
+            || self.pending_operation.is_some()
+            || self.pending_port_batch.is_some()
+            || self.pending_port_selfupdate.is_some()
+            || self.pending_port_source_apply.is_some()
+            || self.running_install_queue
+            || self.running_mas_operation.is_some()
+            || self.running_operation.is_some()
+            || self.running_port_batch.is_some()
+            || self.running_brew_operation.is_some()
+            || self.running_brew_batch.is_some()
+            || self.pending_brew_operation.is_some()
+            || self.pending_brew_batch.is_some()
+            || self.pending_brew_update.is_some()
+            || self.cleanup_busy()
+            || self.security_operation_running()
+            || self.windows_software_operations_busy()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn install_sparkle_update(&mut self, update: sparkle_updates::SparkleUpdate) {
+        if self.sparkle_update_busy() {
+            return;
+        }
+        if !sparkle_installer::can_install(&update.app, &update) {
+            self.sparkle_install_error = Some(format!(
+                "{} has no supported signed archive; use its vendor update page.",
+                update.name
+            ));
+            return;
+        }
+        let install_path = update.app.location.clone();
+        let (sender, receiver) = mpsc::channel();
+        let worker_sender = sender.clone();
+        std::thread::spawn(move || {
+            let result = sparkle_installer::install(&update.app, &update, &worker_sender);
+            let _ = worker_sender.send(sparkle_installer::InstallEvent::Finished(result));
+        });
+        self.sparkle_install_path = Some(install_path);
+        self.sparkle_install_progress = Some(0);
+        self.sparkle_install_message = Some("Preparing signed update…".to_owned());
+        self.sparkle_install_logs.clear();
+        self.sparkle_install_error = None;
+        self.pending_sparkle_install = Some(receiver);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn poll_sparkle_install(&mut self, context: &egui::Context) {
+        loop {
+            let result = self
+                .pending_sparkle_install
+                .as_ref()
+                .map(Receiver::try_recv);
+            match result {
+                Some(Ok(sparkle_installer::InstallEvent::Progress(progress))) => {
+                    self.sparkle_install_progress = progress;
+                }
+                Some(Ok(sparkle_installer::InstallEvent::Log(message))) => {
+                    self.sparkle_install_message = Some(message);
+                    if self.sparkle_install_logs.len() >= 30 {
+                        self.sparkle_install_logs.remove(0);
+                    }
+                    if let Some(message) = &self.sparkle_install_message {
+                        self.sparkle_install_logs.push(message.clone());
+                    }
+                }
+                Some(Ok(sparkle_installer::InstallEvent::Finished(result))) => {
+                    self.pending_sparkle_install = None;
+                    self.sparkle_install_progress = result.is_ok().then_some(100);
+                    self.sparkle_install_message = Some(if result.is_ok() {
+                        "Update installed. Refreshing applications…".to_owned()
+                    } else {
+                        "Update installation failed.".to_owned()
+                    });
+                    self.sparkle_install_error = result.err();
+                    if self.sparkle_install_error.is_none() {
+                        self.refresh_applications();
+                    }
+                    break;
+                }
+                Some(Err(mpsc::TryRecvError::Disconnected)) => {
+                    self.pending_sparkle_install = None;
+                    self.sparkle_install_error =
+                        Some("Sparkle update worker stopped unexpectedly.".to_owned());
+                    self.sparkle_install_message = Some("Update installation failed.".to_owned());
+                    break;
+                }
+                Some(Err(mpsc::TryRecvError::Empty)) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100));
+                    break;
+                }
+                None => break,
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn poll_sparkle_recovery(&mut self, context: &egui::Context) {
+        let result = self
+            .pending_sparkle_recovery
+            .as_ref()
+            .map(Receiver::try_recv);
+        match result {
+            Some(Ok(messages)) => {
+                self.sparkle_recovery_messages = messages;
+                self.pending_sparkle_recovery = None;
+                self.refresh_applications();
+            }
+            Some(Err(mpsc::TryRecvError::Disconnected)) => {
+                self.sparkle_recovery_messages =
+                    vec!["Interrupted update recovery stopped unexpectedly.".to_owned()];
+                self.pending_sparkle_recovery = None;
+                self.refresh_applications();
+            }
+            Some(Err(mpsc::TryRecvError::Empty)) => {
+                context.request_repaint_after(std::time::Duration::from_millis(100));
+            }
+            None => {}
+        }
     }
 
     fn start_large_file_scan(&mut self) {
@@ -3435,6 +3606,11 @@ impl UnifiedApp {
 
 impl eframe::App for UnifiedApp {
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
+        #[cfg(target_os = "macos")]
+        {
+            self.poll_sparkle_recovery(context);
+            self.poll_sparkle_install(context);
+        }
         if self.monitor_auto_refresh
             && self.pending_monitoring.is_none()
             && self
