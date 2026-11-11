@@ -12,7 +12,7 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 
 ## Rust 跨平台迁移（进行中）
 
-工程现已纳入 AntiDefender 的 Rust crate，并在 `runtimes/app-unified` 建立 macOS、Windows、Linux 共用的 egui 入口。入口使用 `app-material` 主题，提供系统能力检测、已安装应用清单、macOS MacPorts 包清单/搜索/单项操作、Homebrew 已安装包清单、目录搜索及单项安装/升级/卸载、Linux 已安装包清单、Windows WinGet 更新扫描和单项更新及 Defender 状态、Hosts 预览与平台适配、ClamAV 文件/目录扫描与官方签名更新、Sparkle 签名归档校验及应用更新安装、兼容导入 OSXMotrix 的下载目录和 aria2 会话、跨平台大文件、重复文件和空目录只读扫描、CPU/内存/磁盘/网络/进程快照，以及 ZIP/JAR/GZIP/BZIP2/XZ/LZIP/LZ4/ZSTD/Brotli/TAR/TAR.GZ/TAR.BZ2/TAR.XZ/TAR.ZST/TAR.BR 预览、解压和 ZIP 创建；其余原工程功能仍在迁移。LZ4 标准帧解码器在本地 vendored `lz4_flex` 副本中拒绝不完整帧头和块头，同时保留旧版 LZ4 帧以 EOF 结束的兼容行为。Zstandard 使用纯 Rust `ruzstd` 流式解码，支持连续帧和 skippable frames，并限制窗口及展开体积。Brotli 使用纯 Rust 流式解码器。macOS 上可运行 `cargo build -p app-unified` 构建 Rust 可执行文件。完整迁移状态及平台限制见 [Rust 跨平台整合文档](documents/demands/2026-11-08-rust-cross-platform-integration.md)。
+工程现已纳入 AntiDefender 的 Rust crate，并在 `runtimes/app-unified` 建立 macOS、Windows、Linux 共用的 egui 入口。入口使用 `app-material` 主题，提供系统能力检测、已安装应用清单、macOS MacPorts 包清单/搜索/单项操作、Homebrew 已安装包清单、目录搜索及单项安装/升级/卸载、Linux 已安装包清单、Windows WinGet 更新扫描和单项更新及 Defender 状态、Hosts 预览与平台适配、ClamAV 文件/目录扫描与官方签名更新、Sparkle 签名归档校验及应用更新安装、兼容导入 OSXMotrix 的下载目录和 aria2 会话、跨平台大文件、重复文件和空目录只读扫描、CPU/内存/磁盘/网络/进程快照，以及 ZIP/JAR/GZIP/BZIP2/XZ/LZIP/LZ4/ZSTD/Brotli/Snappy/TAR/TAR.GZ/TAR.BZ2/TAR.XZ/TAR.ZST/TAR.BR/TAR.SZ 预览、解压和 ZIP 创建；其余原工程功能仍在迁移。LZ4 标准帧解码器在本地 vendored `lz4_flex` 副本中拒绝不完整帧头和块头，同时保留旧版 LZ4 帧以 EOF 结束的兼容行为。Zstandard 使用纯 Rust `ruzstd` 流式解码，支持连续帧和 skippable frames，并限制窗口及展开体积。Brotli 使用纯 Rust 流式解码器。macOS 上可运行 `cargo build -p app-unified` 构建 Rust 可执行文件。完整迁移状态及平台限制见 [Rust 跨平台整合文档](documents/demands/2026-11-08-rust-cross-platform-integration.md)。
 
 ## Features
 
