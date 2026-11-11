@@ -68,6 +68,8 @@ mod uninstall_history;
 #[cfg(windows)]
 #[path = "features/applications/windows_uninstaller.rs"]
 mod windows_uninstaller;
+#[path = "features/archives/zstd_reader.rs"]
+mod zstd_reader;
 #[rustfmt::skip]
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "../../app-ui/src/features/shared/engine_preferences.rs"]

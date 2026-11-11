@@ -1,3 +1,4 @@
+use crate::zstd_reader::ZstdStreamReader;
 use bzip2::read::MultiBzDecoder;
 use flate2::read::MultiGzDecoder;
 use flate2::write::GzEncoder;
@@ -229,11 +230,13 @@ enum ArchiveFormat {
     TarGz,
     TarBz2,
     TarXz,
+    TarZstd,
     Gzip,
     Bzip2,
     Xz,
     Lzip,
     Lz4,
+    Zstd,
 }
 
 #[derive(Clone)]
@@ -590,7 +593,7 @@ fn preview_with_cancel(
         .map_err(|error| format!("Could not open archive: {error}"))?;
     if !source.is_file() {
         return Err(
-            "Choose an existing ZIP, JAR, GZIP, BZIP2, XZ, TAR, TAR.GZ, TAR.BZ2, or TAR.XZ file."
+            "Choose an existing ZIP, JAR, GZIP, BZIP2, XZ, ZSTD, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, or TAR.ZST file."
                 .to_owned(),
         );
     }
@@ -601,6 +604,11 @@ fn preview_with_cancel(
     let lowercase = filename.to_ascii_lowercase();
     let format = if lowercase.ends_with(".tar.xz") || lowercase.ends_with(".txz") {
         ArchiveFormat::TarXz
+    } else if lowercase.ends_with(".tar.zstd")
+        || lowercase.ends_with(".tar.zst")
+        || lowercase.ends_with(".tzst")
+    {
+        ArchiveFormat::TarZstd
     } else if lowercase.ends_with(".tar.gz") || lowercase.ends_with(".tgz") {
         ArchiveFormat::TarGz
     } else if lowercase.ends_with(".tar.bz2")
@@ -616,6 +624,8 @@ fn preview_with_cancel(
         ArchiveFormat::Lzip
     } else if lowercase.ends_with(".lz4") {
         ArchiveFormat::Lz4
+    } else if lowercase.ends_with(".zstd") || lowercase.ends_with(".zst") {
+        ArchiveFormat::Zstd
     } else if lowercase.ends_with(".gzip") || lowercase.ends_with(".gz") {
         ArchiveFormat::Gzip
     } else if lowercase.ends_with(".bzip2") || lowercase.ends_with(".bz2") {
@@ -624,7 +634,7 @@ fn preview_with_cancel(
         ArchiveFormat::Zip
     } else {
         return Err(
-            "Only ZIP, JAR, GZIP, BZIP2, XZ, LZIP, LZ4, TAR, TAR.GZ, TAR.BZ2, and TAR.XZ archives are supported."
+            "Only ZIP, JAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, and TAR.ZST archives are supported."
                 .to_owned(),
         );
     };
@@ -633,12 +643,14 @@ fn preview_with_cancel(
         ArchiveFormat::Tar
         | ArchiveFormat::TarGz
         | ArchiveFormat::TarBz2
-        | ArchiveFormat::TarXz => preview_tar(source, format, cancel),
+        | ArchiveFormat::TarXz
+        | ArchiveFormat::TarZstd => preview_tar(source, format, cancel),
         ArchiveFormat::Gzip => preview_gzip(source, cancel),
         ArchiveFormat::Bzip2 => preview_bzip2(source, cancel),
         ArchiveFormat::Xz => preview_xz(source, cancel),
         ArchiveFormat::Lzip => preview_lzip(source, cancel),
         ArchiveFormat::Lz4 => preview_lz4(source, cancel),
+        ArchiveFormat::Zstd => preview_zstd(source, cancel),
     }
 }
 
@@ -732,6 +744,37 @@ fn preview_lz4(
         FrameDecoder::new(file),
         cancel,
         "LZ4",
+    )
+}
+
+fn preview_zstd(
+    source: PathBuf,
+    cancel: Option<&CancellationToken>,
+) -> Result<ArchivePreview, String> {
+    let name = zstd_output_name(&source)?;
+    let file = File::open(&source)
+        .map_err(|error| format!("Could not read Zstandard archive: {error}"))?;
+    if file
+        .metadata()
+        .map_err(|error| format!("Could not inspect Zstandard archive: {error}"))?
+        .len()
+        == 0
+    {
+        return Err("Invalid Zstandard archive: the file is empty.".into());
+    }
+    let decoder = ZstdStreamReader::new(
+        file,
+        u64::from(MAX_CODEC_MEMORY_KIB) * 1024,
+        cancel.cloned(),
+    )
+    .map_err(|error| format!("Invalid Zstandard archive: {error}"))?;
+    preview_single_stream(
+        source,
+        ArchiveFormat::Zstd,
+        name,
+        decoder,
+        cancel,
+        "Zstandard",
     )
 }
 
@@ -860,6 +903,23 @@ fn lz4_output_name(source: &Path) -> Result<String, String> {
     Ok(name.to_owned())
 }
 
+fn zstd_output_name(source: &Path) -> Result<String, String> {
+    let filename = source
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or("Zstandard file name is not valid UTF-8.")?;
+    let lowercase = filename.to_ascii_lowercase();
+    let suffix_len = if lowercase.ends_with(".zstd") { 5 } else { 4 };
+    let name = filename
+        .get(..filename.len().saturating_sub(suffix_len))
+        .filter(|name| !name.is_empty())
+        .unwrap_or("decompressed");
+    if name.contains(['/', '\\', ':', '\0']) || name.ends_with([' ', '.']) {
+        return Err("Zstandard output name is unsafe for this platform.".into());
+    }
+    Ok(name.to_owned())
+}
+
 fn preview_zip(
     source: PathBuf,
     cancel: Option<&CancellationToken>,
@@ -909,7 +969,7 @@ fn preview_tar(
     format: ArchiveFormat,
     cancel: Option<&CancellationToken>,
 ) -> Result<ArchivePreview, String> {
-    let mut archive = open_tar(&source, format)?;
+    let mut archive = open_tar(&source, format, cancel.cloned())?;
     let mut entries = Vec::new();
     let mut names = BTreeSet::new();
     let mut declared_bytes = 0_u64;
@@ -938,6 +998,10 @@ fn preview_tar(
         }
         entries.push(relative.display().to_string());
     }
+    if format == ArchiveFormat::TarZstd {
+        let mut reader = archive.into_inner();
+        drain_archive_stream(&mut reader, cancel)?;
+    }
     Ok(ArchivePreview {
         output_dir: extraction_folder(&source, format)?,
         source,
@@ -945,6 +1009,22 @@ fn preview_tar(
         declared_bytes,
         format,
     })
+}
+
+fn drain_archive_stream(
+    reader: &mut dyn Read,
+    cancel: Option<&CancellationToken>,
+) -> Result<(), String> {
+    let mut buffer = [0_u8; CODEC_INPUT_BUFFER_SIZE];
+    loop {
+        check_cancelled(cancel)?;
+        let read = reader
+            .read(&mut buffer)
+            .map_err(|error| format!("Could not validate compressed TAR stream: {error}"))?;
+        if read == 0 {
+            return Ok(());
+        }
+    }
 }
 
 fn extraction_folder(source: &Path, format: ArchiveFormat) -> Result<PathBuf, String> {
@@ -958,6 +1038,9 @@ fn extraction_folder(source: &Path, format: ArchiveFormat) -> Result<PathBuf, St
         ArchiveFormat::Tar => 4,
         ArchiveFormat::TarXz if filename.to_ascii_lowercase().ends_with(".tar.xz") => 7,
         ArchiveFormat::TarXz => 4,
+        ArchiveFormat::TarZstd if filename.to_ascii_lowercase().ends_with(".tar.zstd") => 9,
+        ArchiveFormat::TarZstd if filename.to_ascii_lowercase().ends_with(".tar.zst") => 8,
+        ArchiveFormat::TarZstd => 5,
         ArchiveFormat::TarGz if filename.to_ascii_lowercase().ends_with(".tgz") => 4,
         ArchiveFormat::TarGz => 7,
         ArchiveFormat::TarBz2 if filename.to_ascii_lowercase().ends_with(".tar.bz2") => 8,
@@ -971,6 +1054,8 @@ fn extraction_folder(source: &Path, format: ArchiveFormat) -> Result<PathBuf, St
         ArchiveFormat::Lzip if filename.to_ascii_lowercase().ends_with(".lzip") => 5,
         ArchiveFormat::Lzip => 3,
         ArchiveFormat::Lz4 => 4,
+        ArchiveFormat::Zstd if filename.to_ascii_lowercase().ends_with(".zstd") => 5,
+        ArchiveFormat::Zstd => 4,
     };
     let stem = filename
         .get(..filename.len().saturating_sub(suffix_len))
@@ -988,12 +1073,20 @@ fn extraction_folder(source: &Path, format: ArchiveFormat) -> Result<PathBuf, St
         .ok_or("Could not find an unused extraction folder name.".to_owned())
 }
 
-fn open_tar(source: &Path, format: ArchiveFormat) -> Result<tar::Archive<Box<dyn Read>>, String> {
+fn open_tar(
+    source: &Path,
+    format: ArchiveFormat,
+    cancel: Option<CancellationToken>,
+) -> Result<tar::Archive<Box<dyn Read>>, String> {
     let file = File::open(source).map_err(|error| format!("Could not read archive: {error}"))?;
     let reader: Box<dyn Read> = match format {
         ArchiveFormat::TarGz => Box::new(MultiGzDecoder::new(file)),
         ArchiveFormat::TarBz2 => Box::new(MultiBzDecoder::new(file)),
         ArchiveFormat::TarXz => Box::new(XzReader::new_mem_limit(file, true, MAX_CODEC_MEMORY_KIB)),
+        ArchiveFormat::TarZstd => Box::new(
+            ZstdStreamReader::new(file, u64::from(MAX_CODEC_MEMORY_KIB) * 1024, cancel)
+                .map_err(|error| format!("Could not decode Zstandard TAR: {error}"))?,
+        ),
         ArchiveFormat::Tar => Box::new(file),
         _ => return Err("Unsupported TAR compression format.".into()),
     };
@@ -1065,6 +1158,7 @@ fn extract_into(prepared: &ArchivePreview, progress: &mut ProgressTracker) -> Re
             | ArchiveFormat::Xz
             | ArchiveFormat::Lzip
             | ArchiveFormat::Lz4
+            | ArchiveFormat::Zstd
     ) {
         return extract_single_stream_into(prepared, progress);
     }
@@ -1139,19 +1233,21 @@ fn extract_single_stream_into(
                 "XZ"
             } else if prepared.format == ArchiveFormat::Lzip {
                 "LZIP"
-            } else {
+            } else if prepared.format == ArchiveFormat::Lz4 {
                 "LZ4"
+            } else {
+                "Zstandard"
             }
         )
     })?;
-    if prepared.format == ArchiveFormat::Lz4
+    if matches!(prepared.format, ArchiveFormat::Lz4 | ArchiveFormat::Zstd)
         && file
             .metadata()
-            .map_err(|error| format!("Could not inspect LZ4 archive: {error}"))?
+            .map_err(|error| format!("Could not inspect compressed archive: {error}"))?
             .len()
             == 0
     {
-        return Err("Invalid LZ4 archive: the file is empty.".into());
+        return Err("Invalid compressed archive: the file is empty.".into());
     }
     let decoder: Box<dyn Read> = match prepared.format {
         ArchiveFormat::Gzip => Box::new(MultiGzDecoder::new(file)),
@@ -1159,6 +1255,14 @@ fn extract_single_stream_into(
         ArchiveFormat::Xz => Box::new(XzReader::new_mem_limit(file, true, MAX_CODEC_MEMORY_KIB)),
         ArchiveFormat::Lzip => Box::new(LzipStreamReader::new(file)),
         ArchiveFormat::Lz4 => Box::new(FrameDecoder::new(file)),
+        ArchiveFormat::Zstd => Box::new(
+            ZstdStreamReader::new(
+                file,
+                u64::from(MAX_CODEC_MEMORY_KIB) * 1024,
+                Some(progress.cancel.clone()),
+            )
+            .map_err(|error| format!("Could not reopen Zstandard archive: {error}"))?,
+        ),
         _ => return Err("Unsupported single-file compression format.".into()),
     };
     let mut destination = OpenOptions::new()
@@ -1187,7 +1291,11 @@ fn extract_tar_into(
     prepared: &ArchivePreview,
     progress: &mut ProgressTracker,
 ) -> Result<(), String> {
-    let mut archive = open_tar(&prepared.source, prepared.format)?;
+    let mut archive = open_tar(
+        &prepared.source,
+        prepared.format,
+        Some(progress.cancel.clone()),
+    )?;
     let mut written = 0_u64;
     let mut count = 0_usize;
     for item in archive
@@ -1241,6 +1349,10 @@ fn extract_tar_into(
     }
     if count != prepared.entries.len() || written != prepared.declared_bytes {
         return Err("Archive contents changed since preview.".to_owned());
+    }
+    if prepared.format == ArchiveFormat::TarZstd {
+        let mut reader = archive.into_inner();
+        drain_archive_stream(&mut reader, Some(&progress.cancel))?;
     }
     Ok(())
 }
