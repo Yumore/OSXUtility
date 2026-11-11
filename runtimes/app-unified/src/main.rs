@@ -43,6 +43,9 @@ mod mole;
 #[cfg(windows)]
 #[path = "features/automation/scheduled_cleanup_ui.rs"]
 mod scheduled_cleanup_ui;
+#[cfg(target_os = "macos")]
+#[path = "features/applications/uninstall_history.rs"]
+mod uninstall_history;
 #[cfg(windows)]
 #[path = "features/applications/windows_uninstaller.rs"]
 mod windows_uninstaller;
@@ -171,6 +174,10 @@ struct UnifiedApp {
     search: String,
     applications: Vec<InstalledApp>,
     pending_scan: Option<Receiver<Vec<InstalledApp>>>,
+    #[cfg(target_os = "macos")]
+    show_uninstall_history: bool,
+    #[cfg(target_os = "macos")]
+    uninstall_history_panel: uninstall_history::UninstallHistoryPanel,
     package_search: String,
     package_source: PackageSource,
     app_store_query: String,
@@ -527,6 +534,10 @@ impl UnifiedApp {
             search: String::new(),
             applications: Vec::new(),
             pending_scan: None,
+            #[cfg(target_os = "macos")]
+            show_uninstall_history: false,
+            #[cfg(target_os = "macos")]
+            uninstall_history_panel: uninstall_history::UninstallHistoryPanel::default(),
             package_search: String::new(),
             package_source: if platform::macports_executable().is_some() {
                 PackageSource::MacPorts
@@ -1454,7 +1465,7 @@ impl UnifiedApp {
                 }
                 #[cfg(target_os = "macos")]
                 {
-                    busy |= self.macos_cache_panel.busy();
+                    busy |= self.macos_cache_panel.busy() || self.uninstall_history_panel.busy();
                 }
                 busy
             }
@@ -3360,6 +3371,15 @@ impl eframe::App for UnifiedApp {
             self.scheduled_cleanup_panel.poll(context);
             while let Some((action, target, detail)) =
                 self.scheduled_cleanup_panel.take_history_event()
+            {
+                self.record_automation_action(&action, &target, &detail);
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            self.uninstall_history_panel.poll(context);
+            while let Some((action, target, detail)) =
+                self.uninstall_history_panel.take_history_event()
             {
                 self.record_automation_action(&action, &target, &detail);
             }
