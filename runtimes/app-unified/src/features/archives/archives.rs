@@ -2,6 +2,7 @@ use bzip2::read::MultiBzDecoder;
 use flate2::read::MultiGzDecoder;
 use flate2::write::GzEncoder;
 use flate2::Compression;
+use lzma_rust2::XzReader;
 use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
@@ -152,8 +153,10 @@ enum ArchiveFormat {
     Tar,
     TarGz,
     TarBz2,
+    TarXz,
     Gzip,
     Bzip2,
+    Xz,
 }
 
 #[derive(Clone)]
@@ -510,7 +513,8 @@ fn preview_with_cancel(
         .map_err(|error| format!("Could not open archive: {error}"))?;
     if !source.is_file() {
         return Err(
-            "Choose an existing ZIP, JAR, GZIP, BZIP2, TAR, TAR.GZ, or TAR.BZ2 file.".to_owned(),
+            "Choose an existing ZIP, JAR, GZIP, BZIP2, XZ, TAR, TAR.GZ, TAR.BZ2, or TAR.XZ file."
+                .to_owned(),
         );
     }
     let filename = source
@@ -518,7 +522,9 @@ fn preview_with_cancel(
         .and_then(|value| value.to_str())
         .unwrap_or_default();
     let lowercase = filename.to_ascii_lowercase();
-    let format = if lowercase.ends_with(".tar.gz") || lowercase.ends_with(".tgz") {
+    let format = if lowercase.ends_with(".tar.xz") || lowercase.ends_with(".txz") {
+        ArchiveFormat::TarXz
+    } else if lowercase.ends_with(".tar.gz") || lowercase.ends_with(".tgz") {
         ArchiveFormat::TarGz
     } else if lowercase.ends_with(".tar.bz2")
         || lowercase.ends_with(".tbz")
@@ -527,6 +533,8 @@ fn preview_with_cancel(
         ArchiveFormat::TarBz2
     } else if lowercase.ends_with(".tar") {
         ArchiveFormat::Tar
+    } else if lowercase.ends_with(".xz") {
+        ArchiveFormat::Xz
     } else if lowercase.ends_with(".gzip") || lowercase.ends_with(".gz") {
         ArchiveFormat::Gzip
     } else if lowercase.ends_with(".bzip2") || lowercase.ends_with(".bz2") {
@@ -535,17 +543,19 @@ fn preview_with_cancel(
         ArchiveFormat::Zip
     } else {
         return Err(
-            "Only ZIP, JAR, GZIP, BZIP2, TAR, TAR.GZ, and TAR.BZ2 archives are supported."
+            "Only ZIP, JAR, GZIP, BZIP2, XZ, TAR, TAR.GZ, TAR.BZ2, and TAR.XZ archives are supported."
                 .to_owned(),
         );
     };
     match format {
         ArchiveFormat::Zip => preview_zip(source, cancel),
-        ArchiveFormat::Tar | ArchiveFormat::TarGz | ArchiveFormat::TarBz2 => {
-            preview_tar(source, format, cancel)
-        }
+        ArchiveFormat::Tar
+        | ArchiveFormat::TarGz
+        | ArchiveFormat::TarBz2
+        | ArchiveFormat::TarXz => preview_tar(source, format, cancel),
         ArchiveFormat::Gzip => preview_gzip(source, cancel),
         ArchiveFormat::Bzip2 => preview_bzip2(source, cancel),
+        ArchiveFormat::Xz => preview_xz(source, cancel),
     }
 }
 
@@ -580,6 +590,23 @@ fn preview_bzip2(
         MultiBzDecoder::new(file),
         cancel,
         "BZIP2",
+    )
+}
+
+fn preview_xz(
+    source: PathBuf,
+    cancel: Option<&CancellationToken>,
+) -> Result<ArchivePreview, String> {
+    let name = xz_output_name(&source)?;
+    let file =
+        File::open(&source).map_err(|error| format!("Could not read XZ archive: {error}"))?;
+    preview_single_stream(
+        source,
+        ArchiveFormat::Xz,
+        name,
+        XzReader::new_mem_limit(file, true, 256 * 1024),
+        cancel,
+        "XZ",
     )
 }
 
@@ -653,6 +680,21 @@ fn bzip2_output_name(source: &Path) -> Result<String, String> {
         .unwrap_or("decompressed");
     if name.contains(['/', '\\', ':', '\0']) || name.ends_with([' ', '.']) {
         return Err("BZIP2 output name is unsafe for this platform.".into());
+    }
+    Ok(name.to_owned())
+}
+
+fn xz_output_name(source: &Path) -> Result<String, String> {
+    let filename = source
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or("XZ file name is not valid UTF-8.")?;
+    let name = filename
+        .get(..filename.len().saturating_sub(3))
+        .filter(|name| !name.is_empty())
+        .unwrap_or("decompressed");
+    if name.contains(['/', '\\', ':', '\0']) || name.ends_with([' ', '.']) {
+        return Err("XZ output name is unsafe for this platform.".into());
     }
     Ok(name.to_owned())
 }
@@ -753,6 +795,8 @@ fn extraction_folder(source: &Path, format: ArchiveFormat) -> Result<PathBuf, St
     let suffix_len = match format {
         ArchiveFormat::Zip => 4,
         ArchiveFormat::Tar => 4,
+        ArchiveFormat::TarXz if filename.to_ascii_lowercase().ends_with(".tar.xz") => 7,
+        ArchiveFormat::TarXz => 4,
         ArchiveFormat::TarGz if filename.to_ascii_lowercase().ends_with(".tgz") => 4,
         ArchiveFormat::TarGz => 7,
         ArchiveFormat::TarBz2 if filename.to_ascii_lowercase().ends_with(".tar.bz2") => 8,
@@ -762,6 +806,7 @@ fn extraction_folder(source: &Path, format: ArchiveFormat) -> Result<PathBuf, St
         ArchiveFormat::Gzip => 3,
         ArchiveFormat::Bzip2 if filename.to_ascii_lowercase().ends_with(".bzip2") => 6,
         ArchiveFormat::Bzip2 => 4,
+        ArchiveFormat::Xz => 3,
     };
     let stem = filename
         .get(..filename.len().saturating_sub(suffix_len))
@@ -784,6 +829,7 @@ fn open_tar(source: &Path, format: ArchiveFormat) -> Result<tar::Archive<Box<dyn
     let reader: Box<dyn Read> = match format {
         ArchiveFormat::TarGz => Box::new(MultiGzDecoder::new(file)),
         ArchiveFormat::TarBz2 => Box::new(MultiBzDecoder::new(file)),
+        ArchiveFormat::TarXz => Box::new(XzReader::new_mem_limit(file, true, 256 * 1024)),
         ArchiveFormat::Tar => Box::new(file),
         _ => return Err("Unsupported TAR compression format.".into()),
     };
@@ -848,7 +894,10 @@ pub fn extract_with_progress(
 }
 
 fn extract_into(prepared: &ArchivePreview, progress: &mut ProgressTracker) -> Result<(), String> {
-    if matches!(prepared.format, ArchiveFormat::Gzip | ArchiveFormat::Bzip2) {
+    if matches!(
+        prepared.format,
+        ArchiveFormat::Gzip | ArchiveFormat::Bzip2 | ArchiveFormat::Xz
+    ) {
         return extract_single_stream_into(prepared, progress);
     }
     if prepared.format != ArchiveFormat::Zip {
@@ -916,14 +965,17 @@ fn extract_single_stream_into(
             "Could not reopen {} archive: {error}",
             if prepared.format == ArchiveFormat::Gzip {
                 "GZIP"
-            } else {
+            } else if prepared.format == ArchiveFormat::Bzip2 {
                 "BZIP2"
+            } else {
+                "XZ"
             }
         )
     })?;
     let decoder: Box<dyn Read> = match prepared.format {
         ArchiveFormat::Gzip => Box::new(MultiGzDecoder::new(file)),
         ArchiveFormat::Bzip2 => Box::new(MultiBzDecoder::new(file)),
+        ArchiveFormat::Xz => Box::new(XzReader::new_mem_limit(file, true, 256 * 1024)),
         _ => return Err("Unsupported single-file compression format.".into()),
     };
     let mut destination = OpenOptions::new()
