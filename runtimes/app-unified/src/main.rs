@@ -15,9 +15,6 @@ mod archives_ui;
 mod cleanup;
 #[path = "features/cleanup/cleanup_ui.rs"]
 mod cleanup_ui;
-#[cfg(windows)]
-#[path = "features/cleanup/kudu_cleanup_receipts.rs"]
-mod kudu_cleanup_receipts;
 #[path = "features/security/combined_scan_ui.rs"]
 mod combined_scan_ui;
 #[path = "features/security/community_signatures.rs"]
@@ -34,6 +31,12 @@ mod definition_update_ui;
 mod downloads;
 #[path = "features/downloads/downloads_ui.rs"]
 mod downloads_ui;
+#[cfg(windows)]
+#[path = "features/cleanup/kudu_cleanup_receipts.rs"]
+mod kudu_cleanup_receipts;
+#[cfg(target_os = "macos")]
+#[path = "features/cleanup/macos_cache.rs"]
+mod macos_cache;
 #[cfg(windows)]
 #[path = "features/applications/windows_uninstaller.rs"]
 mod windows_uninstaller;
@@ -266,6 +269,8 @@ struct UnifiedApp {
     app_space: app_space::AppSpacePanel,
     #[cfg(windows)]
     kudu_cleanup_receipts: kudu_cleanup_receipts::KuduCleanupReceiptsPanel,
+    #[cfg(target_os = "macos")]
+    macos_cache_panel: macos_cache::MacOsCachePanel,
     cleanup_minimum_mb: String,
     cleanup_report: Option<cleanup::LargeFileReport>,
     cleanup_error: Option<String>,
@@ -618,6 +623,8 @@ impl UnifiedApp {
             app_space,
             #[cfg(windows)]
             kudu_cleanup_receipts,
+            #[cfg(target_os = "macos")]
+            macos_cache_panel: macos_cache::MacOsCachePanel::default(),
             cleanup_minimum_mb: "100".to_owned(),
             cleanup_report: None,
             cleanup_error: None,
@@ -1426,14 +1433,16 @@ impl UnifiedApp {
             || self.pending_orphan_scan.is_some()
             || self.pending_orphan_trash.is_some()
             || {
+                let mut busy = false;
                 #[cfg(windows)]
                 {
-                    self.app_space.busy() || self.kudu_cleanup_receipts.busy()
+                    busy |= self.app_space.busy() || self.kudu_cleanup_receipts.busy();
                 }
-                #[cfg(not(windows))]
+                #[cfg(target_os = "macos")]
                 {
-                    false
+                    busy |= self.macos_cache_panel.busy();
                 }
+                busy
             }
     }
 

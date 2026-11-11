@@ -7,6 +7,8 @@ pub(super) enum CleanupTab {
     Duplicates,
     EmptyFolders,
     OrphanedLeftovers,
+    #[cfg(target_os = "macos")]
+    MacOsCaches,
     #[cfg(windows)]
     ApplicationCaches,
     #[cfg(windows)]
@@ -21,9 +23,13 @@ impl UnifiedApp {
             CleanupTab::ApplicationCaches => ui.label("Review installed applications and Windows cache rules before moving selected items to the Recycle Bin."),
             CleanupTab::CleanupReceipts => ui.label("Review Kudu cleanup receipts, retry eligible failures, and export receipt details."),
             _ => ui.label(format!("Inspect files in a chosen folder. Empty folders can be moved to {} after confirmation.", crate::cleanup::trash_name())),
-        }
+        };
         #[cfg(not(windows))]
-        ui.label(format!("Inspect files in a chosen folder. Empty folders can be moved to {} after confirmation.", crate::cleanup::trash_name()));
+        match self.cleanup_tab {
+            #[cfg(target_os = "macos")]
+            CleanupTab::MacOsCaches => ui.label("Review macOS application, browser, developer, package cache and log files before moving selected files to Trash."),
+            _ => ui.label(format!("Inspect files in a chosen folder. Empty folders can be moved to {} after confirmation.", crate::cleanup::trash_name())),
+        };
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.cleanup_tab, CleanupTab::LargeFiles, "Large files");
             ui.selectable_value(&mut self.cleanup_tab, CleanupTab::Duplicates, "Duplicates");
@@ -39,6 +45,12 @@ impl UnifiedApp {
                     "macOS leftovers",
                 );
             });
+            #[cfg(target_os = "macos")]
+            ui.selectable_value(
+                &mut self.cleanup_tab,
+                CleanupTab::MacOsCaches,
+                "macOS caches",
+            );
             #[cfg(windows)]
             ui.selectable_value(
                 &mut self.cleanup_tab,
@@ -58,6 +70,8 @@ impl UnifiedApp {
         let show_folder_path = show_folder_path
             && self.cleanup_tab != CleanupTab::ApplicationCaches
             && self.cleanup_tab != CleanupTab::CleanupReceipts;
+        #[cfg(target_os = "macos")]
+        let show_folder_path = show_folder_path && self.cleanup_tab != CleanupTab::MacOsCaches;
         if show_folder_path {
             ui.horizontal(|ui| {
                 ui.label("Folder");
@@ -113,6 +127,8 @@ impl UnifiedApp {
             CleanupTab::ApplicationCaches => {}
             #[cfg(windows)]
             CleanupTab::CleanupReceipts => {}
+            #[cfg(target_os = "macos")]
+            CleanupTab::MacOsCaches => {}
         });
         match self.cleanup_tab {
             CleanupTab::LargeFiles => self.show_large_files(ui),
@@ -149,6 +165,17 @@ impl UnifiedApp {
                     self.kudu_cleanup_receipts.take_retry_result()
                 {
                     self.app_space.apply_retry_result(execution, receipt);
+                }
+            }
+            #[cfg(target_os = "macos")]
+            CleanupTab::MacOsCaches => {
+                let other_operations_busy = cleanup_busy || self.security_operation_running();
+                self.macos_cache_panel
+                    .show(ui, self.theme, other_operations_busy);
+                while let Some((action, target, detail)) =
+                    self.macos_cache_panel.take_history_event()
+                {
+                    self.record_automation_action(&action, &target, &detail);
                 }
             }
         }
