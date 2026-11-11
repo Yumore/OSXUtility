@@ -1,8 +1,15 @@
+#[cfg(target_os = "macos")]
+#[path = "features/applications/app_group_ownership.rs"]
+mod app_group_ownership;
 #[cfg(windows)]
 #[path = "features/cleanup/app_space.rs"]
 mod app_space;
 #[path = "features/packages/app_store.rs"]
 mod app_store;
+#[path = "features/applications/application_collections.rs"]
+mod application_collections;
+#[path = "features/applications/application_collections_ui.rs"]
+mod application_collections_ui;
 #[path = "features/applications/applications.rs"]
 mod applications;
 #[path = "features/applications/applications_ui.rs"]
@@ -35,15 +42,8 @@ mod downloads_ui;
 #[path = "features/cleanup/kudu_cleanup_receipts.rs"]
 mod kudu_cleanup_receipts;
 #[cfg(target_os = "macos")]
-#[path = "features/applications/app_group_ownership.rs"]
-mod app_group_ownership;
-#[cfg(target_os = "macos")]
 #[path = "features/applications/macos_app_uninstall.rs"]
 mod macos_app_uninstall;
-#[path = "features/applications/application_collections.rs"]
-mod application_collections;
-#[path = "features/applications/application_collections_ui.rs"]
-mod application_collections_ui;
 #[cfg(target_os = "macos")]
 #[path = "features/applications/macos_app_uninstall_ui.rs"]
 mod macos_app_uninstall_ui;
@@ -186,8 +186,9 @@ struct UnifiedApp {
     page: Page,
     search: String,
     applications: Vec<InstalledApp>,
+    application_scan_skipped: usize,
     application_collections_panel: application_collections_ui::ApplicationCollectionsPanel,
-    pending_scan: Option<Receiver<Vec<InstalledApp>>>,
+    pending_scan: Option<Receiver<applications::ScanReport>>,
     #[cfg(target_os = "macos")]
     show_uninstall_history: bool,
     #[cfg(target_os = "macos")]
@@ -551,6 +552,7 @@ impl UnifiedApp {
             page: Page::Overview,
             search: String::new(),
             applications: Vec::new(),
+            application_scan_skipped: 0,
             application_collections_panel:
                 application_collections_ui::ApplicationCollectionsPanel::default(),
             pending_scan: None,
@@ -2341,8 +2343,9 @@ impl UnifiedApp {
         }
         if let Some(receiver) = &self.pending_scan {
             match receiver.try_recv() {
-                Ok(applications) => {
-                    self.applications = applications;
+                Ok(report) => {
+                    self.applications = report.applications;
+                    self.application_scan_skipped = report.skipped;
                     self.pending_scan = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => self.pending_scan = None,

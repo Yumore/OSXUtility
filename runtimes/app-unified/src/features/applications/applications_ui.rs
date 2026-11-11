@@ -54,6 +54,15 @@ impl UnifiedApp {
         if self.pending_scan.is_some() {
             loading(ui, "Refreshing applications...");
         }
+        if self.application_scan_skipped > 0 {
+            ui.colored_label(
+                app_material::warning(),
+                format!(
+                    "{} application entries could not be fully inspected.",
+                    self.application_scan_skipped
+                ),
+            );
+        }
         let query = self.search.to_lowercase();
         let visible_applications = self
             .applications
@@ -77,7 +86,21 @@ impl UnifiedApp {
                             if !app.version.is_empty() {
                                 ui.label(format!("Version {}", app.version));
                             }
+                            if let Some(build_version) = &app.build_version {
+                                if !build_version.is_empty() && build_version != &app.version {
+                                    ui.small(format!("Build {build_version}"));
+                                }
+                            }
                             ui.small(format!("{} · {}", app.source, app.location));
+                            if let Some(port_name) = &app.port_name {
+                                ui.small(format!("MacPorts package {port_name}"));
+                            }
+                            if app.has_app_store_receipt {
+                                ui.small("App Store receipt detected");
+                            }
+                            if app.sparkle_feed_url.is_some() {
+                                ui.small("Sparkle update feed configured");
+                            }
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             self.application_collections_panel
