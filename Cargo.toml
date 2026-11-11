@@ -49,6 +49,7 @@ lz4_flex = { path = "vendor/lz4_flex", version = "=0.14.0", default-features = f
 ruzstd = { version = "=0.9.1", default-features = false, features = ["hash", "std"] }
 brotli-decompressor = { version = "=6.3.1", default-features = false, features = ["std"] }
 snap = "=1.1.2"
+sevenz-rust2 = { version = "=0.25.0", default-features = false, features = ["brotli", "bzip2", "deflate", "lz4", "ppmd"] }
 quick-xml = "=0.41.0"
 regex = "=1.13.1"
 yara-x = "=1.22.1"

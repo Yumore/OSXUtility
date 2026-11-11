@@ -6,10 +6,14 @@ use flate2::write::GzEncoder;
 use flate2::Compression;
 use lz4_flex::frame::FrameDecoder;
 use lzma_rust2::{Action as LzipAction, LzipStream, Status as LzipStatus, XzReader};
+use sevenz_rust2::{
+    ArchiveEntry as SevenZipEntry, ArchiveReader as SevenZipReader, Error as SevenZipError,
+    Password as SevenZipPassword,
+};
 use snap::read::FrameDecoder as SnappyDecoder;
 use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufReader, Read};
+use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -93,10 +97,7 @@ impl ProgressTracker {
 
     fn check_cancelled(&self) -> io::Result<()> {
         if self.cancel.is_cancelled() {
-            Err(io::Error::new(
-                io::ErrorKind::Interrupted,
-                "cancelled by user",
-            ))
+            Err(io::Error::new(io::ErrorKind::Other, "cancelled by user"))
         } else {
             Ok(())
         }
@@ -165,6 +166,12 @@ impl<R: Read> Read for CancellationReader<R> {
             return Err(io::Error::new(io::ErrorKind::Other, "cancelled by user"));
         }
         self.reader.read(buffer)
+    }
+}
+
+impl<R: Seek> Seek for CancellationReader<R> {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        self.reader.seek(position)
     }
 }
 
@@ -267,6 +274,7 @@ enum ArchiveFormat {
     Zstd,
     Brotli,
     Snappy,
+    SevenZip,
 }
 
 #[derive(Clone)]
@@ -623,7 +631,7 @@ fn preview_with_cancel(
         .map_err(|error| format!("Could not open archive: {error}"))?;
     if !source.is_file() {
         return Err(
-            "Choose an existing ZIP, JAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, or TAR.SZ file."
+            "Choose an existing ZIP, JAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, or TAR.SZ file."
                 .to_owned(),
         );
     }
@@ -643,6 +651,8 @@ fn preview_with_cancel(
         ArchiveFormat::TarBrotli
     } else if lowercase.ends_with(".tar.snappy") || lowercase.ends_with(".tar.sz") {
         ArchiveFormat::TarSnappy
+    } else if lowercase.ends_with(".7z") {
+        ArchiveFormat::SevenZip
     } else if lowercase.ends_with(".tar.gz") || lowercase.ends_with(".tgz") {
         ArchiveFormat::TarGz
     } else if lowercase.ends_with(".tar.bz2")
@@ -672,12 +682,13 @@ fn preview_with_cancel(
         ArchiveFormat::Zip
     } else {
         return Err(
-            "Only ZIP, JAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, and TAR.SZ archives are supported."
+            "Only ZIP, JAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, and TAR.SZ archives are supported."
                 .to_owned(),
         );
     };
     match format {
         ArchiveFormat::Zip => preview_zip(source, cancel),
+        ArchiveFormat::SevenZip => preview_sevenz(source, cancel),
         ArchiveFormat::Tar
         | ArchiveFormat::TarGz
         | ArchiveFormat::TarBz2
@@ -870,6 +881,66 @@ fn preview_snappy(
     )
 }
 
+fn preview_sevenz(
+    source: PathBuf,
+    cancel: Option<&CancellationToken>,
+) -> Result<ArchivePreview, String> {
+    let reader = open_sevenz_reader(&source, cancel.cloned())?;
+    let files = &reader.archive().files;
+    if files.len() > MAX_ENTRIES {
+        return Err("Archive has too many entries.".to_owned());
+    }
+    let mut entries = Vec::with_capacity(files.len());
+    let mut names = BTreeSet::new();
+    let mut declared_bytes = 0_u64;
+    for entry in files {
+        check_cancelled(cancel)?;
+        if entry.is_anti_item() {
+            return Err("Archive contains an unsupported anti-item.".to_owned());
+        }
+        if entry.is_directory() && (entry.has_stream() || entry.size() != 0) {
+            return Err("Archive contains a directory with unexpected data.".to_owned());
+        }
+        let relative = safe_sevenz_path(entry)?;
+        let key = relative.to_string_lossy().to_lowercase();
+        if !names.insert(key) {
+            return Err(format!(
+                "Archive contains a duplicate path: {}",
+                relative.display()
+            ));
+        }
+        if !entry.is_directory() {
+            declared_bytes = declared_bytes
+                .checked_add(entry.size())
+                .filter(|total| *total <= MAX_EXPANDED_BYTES)
+                .ok_or("Archive expands beyond the 100 GiB limit.")?;
+        }
+        entries.push(relative.display().to_string());
+    }
+    Ok(ArchivePreview {
+        output_dir: extraction_folder(&source, ArchiveFormat::SevenZip)?,
+        source,
+        entries,
+        declared_bytes,
+        format: ArchiveFormat::SevenZip,
+    })
+}
+
+fn open_sevenz_reader(
+    source: &Path,
+    cancel: Option<CancellationToken>,
+) -> Result<SevenZipReader<CancellationReader<File>>, String> {
+    let file = File::open(source).map_err(|error| format!("Could not read 7Z archive: {error}"))?;
+    let mut reader = SevenZipReader::new_with_memory_limit(
+        CancellationReader::new(file, cancel),
+        SevenZipPassword::empty(),
+        MAX_CODEC_MEMORY_KIB as usize,
+    )
+    .map_err(|error| format!("Invalid or unsupported 7Z archive: {error}"))?;
+    reader.set_thread_count(1);
+    Ok(reader)
+}
+
 fn preview_single_stream<R: Read>(
     source: PathBuf,
     format: ArchiveFormat,
@@ -1046,6 +1117,58 @@ fn snappy_output_name(source: &Path) -> Result<String, String> {
     Ok(name.to_owned())
 }
 
+fn safe_sevenz_path(entry: &SevenZipEntry) -> Result<PathBuf, String> {
+    let name = entry.name();
+    if name.is_empty()
+        || name.contains(['\\', ':', '\0'])
+        || name.starts_with('/')
+        || entry.is_anti_item()
+    {
+        return Err(format!("Archive entry has an unsafe path: {name}"));
+    }
+    let trimmed = if entry.is_directory() {
+        name.trim_end_matches('/')
+    } else {
+        name
+    };
+    let mut relative = PathBuf::new();
+    for component in trimmed.split('/') {
+        if component.is_empty()
+            || component == "."
+            || component == ".."
+            || component.ends_with([' ', '.'])
+            || is_reserved_windows_component(component)
+        {
+            return Err(format!("Archive entry has an unsafe path: {name}"));
+        }
+        relative.push(component);
+    }
+    if relative.as_os_str().is_empty() {
+        return Err("Archive entry has an empty path.".to_owned());
+    }
+    Ok(relative)
+}
+
+fn is_reserved_windows_component(component: &str) -> bool {
+    let stem = component
+        .split('.')
+        .next()
+        .unwrap_or(component)
+        .trim_end_matches([' ', '.'])
+        .to_ascii_uppercase();
+    matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" | "CLOCK$"
+    ) || ["COM", "LPT"].iter().any(|prefix| {
+        stem.strip_prefix(prefix).is_some_and(|number| {
+            matches!(
+                number,
+                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+            )
+        })
+    })
+}
+
 fn preview_zip(
     source: PathBuf,
     cancel: Option<&CancellationToken>,
@@ -1164,6 +1287,7 @@ fn extraction_folder(source: &Path, format: ArchiveFormat) -> Result<PathBuf, St
         .unwrap_or("Archive");
     let suffix_len = match format {
         ArchiveFormat::Zip => 4,
+        ArchiveFormat::SevenZip => 3,
         ArchiveFormat::Tar => 4,
         ArchiveFormat::TarXz if filename.to_ascii_lowercase().ends_with(".tar.xz") => 7,
         ArchiveFormat::TarXz => 4,
@@ -1305,6 +1429,9 @@ pub fn extract_with_progress(
 }
 
 fn extract_into(prepared: &ArchivePreview, progress: &mut ProgressTracker) -> Result<(), String> {
+    if prepared.format == ArchiveFormat::SevenZip {
+        return extract_sevenz_into(prepared, progress);
+    }
     if matches!(
         prepared.format,
         ArchiveFormat::Gzip
@@ -1367,6 +1494,104 @@ fn extract_into(prepared: &ArchivePreview, progress: &mut ProgressTracker) -> Re
         }
     }
     Ok(())
+}
+
+fn extract_sevenz_into(
+    prepared: &ArchivePreview,
+    progress: &mut ProgressTracker,
+) -> Result<(), String> {
+    let expected: BTreeSet<String> = prepared
+        .entries
+        .iter()
+        .map(|name| name.to_lowercase())
+        .collect();
+    let mut seen = BTreeSet::new();
+    let mut reader = open_sevenz_reader(&prepared.source, Some(progress.cancel.clone()))?;
+    let mut written = 0_u64;
+    let mut count = 0_usize;
+    reader
+        .for_each_entries(|entry, input| {
+            progress
+                .check_cancelled()
+                .map_err(|error| sevenz_callback_error(error.to_string()))?;
+            if entry.is_anti_item() {
+                return Err(sevenz_callback_error(
+                    "Archive contains an unsupported anti-item.".to_owned(),
+                ));
+            }
+            if entry.is_directory() && (entry.has_stream() || entry.size() != 0) {
+                return Err(sevenz_callback_error(
+                    "Archive contains a directory with unexpected data.".to_owned(),
+                ));
+            }
+            if count >= MAX_ENTRIES {
+                return Err(sevenz_callback_error(
+                    "Archive has too many entries.".to_owned(),
+                ));
+            }
+            let relative = safe_sevenz_path(entry).map_err(sevenz_callback_error)?;
+            let name = relative.to_string_lossy().to_string();
+            let key = name.to_lowercase();
+            if !expected.contains(&key) || !seen.insert(key) {
+                return Err(sevenz_callback_error(
+                    "Archive entries changed since preview.".to_owned(),
+                ));
+            }
+            count += 1;
+            let output = prepared.output_dir.join(relative);
+            if entry.is_directory() {
+                progress.set_message(format!("Creating {}", output.display()));
+                fs::create_dir_all(&output).map_err(|error| {
+                    sevenz_callback_error(format!("Could not create {}: {error}", output.display()))
+                })?;
+                return Ok(true);
+            }
+            progress.set_message(format!("Extracting {}", output.display()));
+            if let Some(parent) = output.parent() {
+                fs::create_dir_all(parent).map_err(|error| {
+                    sevenz_callback_error(format!("Could not create {}: {error}", parent.display()))
+                })?;
+            }
+            let mut destination = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&output)
+                .map_err(|error| {
+                    sevenz_callback_error(format!("Could not create {}: {error}", output.display()))
+                })?;
+            let available = MAX_EXPANDED_BYTES.saturating_sub(written);
+            let source = input.take(available + 1);
+            let mut source = ProgressReader {
+                reader: source,
+                progress,
+            };
+            let copied = io::copy(&mut source, &mut destination).map_err(|error| {
+                sevenz_callback_error(format!("Could not extract {}: {error}", output.display()))
+            })?;
+            written = written.checked_add(copied).ok_or_else(|| {
+                sevenz_callback_error("Archive expansion counter overflowed.".to_owned())
+            })?;
+            if written > MAX_EXPANDED_BYTES {
+                return Err(sevenz_callback_error(
+                    "Archive exceeded 100 GiB.".to_owned(),
+                ));
+            }
+            if copied != entry.size() {
+                return Err(sevenz_callback_error(
+                    "Archive contents changed since preview.".to_owned(),
+                ));
+            }
+            Ok(true)
+        })
+        .map_err(|error| format!("Could not extract 7Z archive: {error}"))?;
+    if count != prepared.entries.len() || seen != expected || written != prepared.declared_bytes {
+        return Err("Archive contents changed since preview.".to_owned());
+    }
+    Ok(())
+}
+
+fn sevenz_callback_error(message: String) -> SevenZipError {
+    SevenZipError::Other(message.into())
 }
 
 fn extract_single_stream_into(
@@ -1551,6 +1776,7 @@ fn safe_tar_path(entry: &tar::Entry<'_, Box<dyn Read>>) -> Result<PathBuf, Strin
             || component == "."
             || component == ".."
             || component.ends_with([' ', '.'])
+            || is_reserved_windows_component(component)
         {
             return Err(format!("Archive entry has an unsafe path: {name}"));
         }
@@ -1581,7 +1807,14 @@ fn safe_entry_path(entry: &zip::read::ZipFile<'_>) -> Result<PathBuf, String> {
     let mut normalized = PathBuf::new();
     for component in path.components() {
         match component {
-            Component::Normal(value) if !value.to_string_lossy().ends_with([' ', '.']) => {
+            Component::Normal(value) => {
+                let name = value.to_string_lossy();
+                if name.ends_with([' ', '.']) || is_reserved_windows_component(&name) {
+                    return Err(format!(
+                        "Archive entry has an unsafe path: {}",
+                        entry.name()
+                    ));
+                }
                 normalized.push(value);
             }
             _ => {
