@@ -17,10 +17,31 @@ impl UnifiedApp {
         }
         ui.add_space(8.0);
         ui.label("Download folder");
-        ui.add_enabled(
-            self.download_engine.is_none() && self.pending_download_start.is_none(),
-            egui::TextEdit::singleline(&mut self.download_directory),
-        );
+        let can_choose_directory =
+            self.download_engine.is_none() && self.pending_download_start.is_none();
+        ui.horizontal(|ui| {
+            ui.add_enabled(
+                can_choose_directory,
+                egui::TextEdit::singleline(&mut self.download_directory),
+            );
+            if ui
+                .add_enabled(can_choose_directory, egui::Button::new("Browse…"))
+                .clicked()
+            {
+                let current = PathBuf::from(self.download_directory.trim());
+                let mut dialog = rfd::FileDialog::new();
+                if current.is_dir() {
+                    dialog = dialog.set_directory(current);
+                }
+                if let Some(path) = dialog.pick_folder() {
+                    self.download_directory = path.to_string_lossy().into_owned();
+                    match downloads::remember_download_directory(&path) {
+                        Ok(()) => self.download_error = None,
+                        Err(error) => self.download_error = Some(error),
+                    }
+                }
+            }
+        });
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(
@@ -46,6 +67,21 @@ impl UnifiedApp {
                 ui.label("Engine running on this device");
             }
         });
+        let (total_download_speed, total_upload_speed) = self
+            .download_tasks
+            .iter()
+            .filter(|task| task.status == "active")
+            .fold((0_u64, 0_u64), |(download, upload), task| {
+                (
+                    download.saturating_add(task.download_speed),
+                    upload.saturating_add(task.upload_speed),
+                )
+            });
+        ui.small(format!(
+            "↓ {:.1} KiB/s   ↑ {:.1} KiB/s",
+            total_download_speed as f64 / 1024.0,
+            total_upload_speed as f64 / 1024.0
+        ));
         if self.pending_download_start.is_some() {
             loading(ui, "Starting aria2 engine...");
         }
@@ -136,11 +172,15 @@ impl UnifiedApp {
             ui.label("No download tasks yet.");
         }
         let mut selected_action = None;
+        let mut folder_to_open = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
             for task in &self.download_tasks {
                 material_card(ui, self.theme, |ui| {
                     ui.strong(&task.name);
                     ui.small(format!("{} · {}", task.status, task.gid));
+                    if let Some(source) = &task.source {
+                        ui.small(source);
+                    }
                     if task.total > 0 {
                         ui.add(
                             egui::ProgressBar::new(
@@ -150,16 +190,28 @@ impl UnifiedApp {
                         );
                     }
                     ui.small(format!(
-                        "{:.1} / {:.1} MiB · {:.1} KiB/s",
+                        "{:.1} / {:.1} MiB · ↓ {:.1} KiB/s · ↑ {:.1} KiB/s",
                         task.completed as f64 / 1_048_576.0,
                         task.total as f64 / 1_048_576.0,
-                        task.download_speed as f64 / 1024.0
+                        task.download_speed as f64 / 1024.0,
+                        task.upload_speed as f64 / 1024.0
                     ));
+                    if let Some(directory) = &task.directory {
+                        ui.small(directory.display().to_string());
+                    }
                     if let Some(error) = &task.error {
                         ui.colored_label(app_material::error(), error);
                     }
                     ui.horizontal(|ui| {
                         let idle = self.pending_download_operation.is_none();
+                        if let Some(directory) = &task.directory {
+                            if ui
+                                .add_enabled(idle, egui::Button::new("Open folder"))
+                                .clicked()
+                            {
+                                folder_to_open = Some(directory.clone());
+                            }
+                        }
                         if matches!(task.status.as_str(), "active" | "waiting")
                             && ui.add_enabled(idle, egui::Button::new("Pause")).clicked()
                         {
@@ -187,6 +239,12 @@ impl UnifiedApp {
             } else {
                 self.run_download_action(task, action);
             }
+        }
+        if let Some(directory) = folder_to_open {
+            self.download_notice = Some(
+                downloads::open_folder(&directory)
+                    .map(|()| format!("Opened {}", directory.display())),
+            );
         }
     }
 

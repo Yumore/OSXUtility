@@ -41,7 +41,7 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 | 压缩 | ZIP/JAR/TAR/TAR.GZ/TGZ 内容预览与安全解压，新目录输出；文件或目录 ZIP/TAR.GZ 压缩；按处理字节显示进度并可取消 | 其他格式、默认处理程序 |
 | 截图 | 统一 Rust 页面显示器枚举、整屏捕获、缩略预览、拖拽区域选择、系统剪贴板图片读取/复制、画笔/矩形/椭圆/直线/箭头标注与撤销/重做、新 PNG 文件保存、可缩放置顶预览窗、通过运行时探测的 Tesseract OCR（优先简体中文和英文） | 三平台权限、Tesseract 识别及窗口行为验收 |
 | Hosts | macOS/Linux 下载验证、冲突预览、备份、授权写入与 DNS 刷新；macOS/Linux 托管区块完整性检查及指纹保存；Windows 复用现有 provider | 三平台写入和 DNS 实际运行验收；Windows 完整性检查 |
-| 下载 | Rust Material 页启动本机 aria2c；私有配置与会话文件、本机随机令牌 RPC、链接及 `.torrent` 添加、任务自动刷新、暂停/恢复/移除、下载目录偏好、完成/失败界面提示与退出时保存会话 | 系统通知、Windows/Linux 实际运行验收 |
+| 下载 | Rust Material 页启动本机 aria2c；macOS 读取旧 OSXMotrix 下载目录并首次复制最多 16 MiB 的任务会话，检测到旧应用的 aria2 RPC 仍运行时拒绝启动第二个引擎；私有配置与会话文件、本机随机令牌 RPC、链接及 `.torrent` 添加、任务自动刷新、暂停/恢复/移除、下载目录偏好、完成/失败界面提示与退出时保存会话；保留原有并发和 BitTorrent 引擎选项 | 系统通知、Windows/Linux 实际运行验收 |
 | 监控 | 跨平台 CPU、内存、磁盘、网络接口累计收发量与相邻快照速率、前 30 个高 CPU 进程；监控页每 5 秒自动刷新，可关闭；确认后按 PID、启动时间、名称和同用户校验终止进程 | 菜单栏代理、监控历史和进程运行时验收 |
 | 自动化与启动项 | 统一 Material 页接入 Windows 启动项扫描、来源/名称筛选、启动耗时只读数据及确认后的启用、禁用和移除；Linux XDG autostart 用户/系统 `.desktop` 扫描、过滤、确认启停，系统项用用户级覆盖、用户项移入废纸篓；macOS LaunchAgent/LaunchDaemon 和自有应用登录启动项扫描、确认启停及移入用户废纸篓；跨平台内存告警阈值、持续时间、24 小时内存/进程历史及告警/操作记录；ClamAV 扫描、内存 purge、进程结束、启动项变更和大文件/重复项/空目录移入废纸篓会写入操作历史；macOS 手动和可选自动 purge | Windows 计划清理已接入统一 Automation 页，支持任务读取、创建/更新、旧版任务确认迁移、立即运行/删除和日志复核，并复用 Rust CLI 与 Windows 任务计划程序 provider；其它功能页的历史操作记录仍需逐项接入；其他应用通过 ServiceManagement 注册的 Login Items 仍由系统设置管理 |
 | 系统集成 | 未接入统一入口 | Finder 扩展、菜单栏代理、通知、权限与系统事件处理 |
@@ -50,6 +50,8 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 每项迁移应完成可工作的 Rust 服务、平台差异检测、统一 UI 接线、验证及平台打包，再替换旧入口。完成全量迁移还需让 macOS 十个主导航功能、Windows 原有功能页和系统扩展均在 Rust 入口达到功能对等，才能移除 SwiftUI 主程序及旧 Windows UI。窗口、安装包及依赖清单须针对每个目标系统分别打包；运行时还需检查系统版本、可执行工具与权限。macOS SwiftUI 程序和原 Windows 程序在功能对等前仍是各自完整功能入口。
 
 ## 本机验证
+
+2026-11-12 OSXMotrix 下载功能迁移：Rust 下载页首次启动时会只读复制旧 `OSXMotrix/aria2.session`（上限 16 MiB，拒绝符号链接和非普通文件），通过 `defaults` 读取旧下载目录；旧 aria2 RPC 若仍响应则提示退出原应用，避免启动第二个引擎同时访问下载目录。复制不删除或改写旧会话；aria2 启动参数补回并发连接、DHT 与本地 peer discovery 设置。页面新增目录选择与立即保存、任务来源/目录、上传和下载速度及跨平台打开任务目录；`rustfmt`、`git diff --check` 和 macOS `cargo check --locked --offline -p app-unified -j 6` 通过。未用旧偏好/会话实际启动 aria2，也未做 UI、Windows 或 Linux 运行验收。
 
 2026-11-12 Sparkle 签名更新安装迁移：Applications 页现可从签名 appcast 元数据下载 ZIP/DMG，使用 Ed25519 严格校验、限制归档大小/条目/解压体积并拒绝路径穿越、符号链接和特殊文件；安装前复核 Bundle ID、版本、代码签名和 Team ID，通过同卷暂存及原子替换安装，失败时回滚并在下次启动恢复。`cargo check --locked --offline -p app-unified -j 6` 和 `git diff --check` 通过，提交 `135a1c34`。尚未下载真实更新、执行实际应用替换、挂载 DMG 或运行代码签名校验；UI 未运行，Windows/Linux 不支持此 macOS 专用更新流程。
 

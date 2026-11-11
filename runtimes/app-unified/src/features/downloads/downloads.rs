@@ -9,6 +9,8 @@ use std::time::Duration;
 
 const MAX_RESPONSE: u64 = 4 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(5);
+#[cfg(target_os = "macos")]
+const MAX_LEGACY_SESSION: u64 = 16 * 1024 * 1024;
 
 #[derive(Clone)]
 pub(super) struct Endpoint {
@@ -25,10 +27,13 @@ pub(super) struct Engine {
 pub(super) struct Task {
     pub gid: String,
     pub name: String,
+    pub source: Option<String>,
+    pub directory: Option<PathBuf>,
     pub status: String,
     pub total: u64,
     pub completed: u64,
     pub download_speed: u64,
+    pub upload_speed: u64,
     pub error: Option<String>,
 }
 
@@ -48,7 +53,85 @@ pub(super) fn executable() -> Option<PathBuf> {
 }
 
 pub(super) fn default_download_directory() -> PathBuf {
-    load_download_directory(&data_dir()).unwrap_or_else(|| home_dir().join("Downloads"))
+    load_download_directory(&data_dir())
+        .or_else(legacy_download_directory)
+        .unwrap_or_else(|| home_dir().join("Downloads"))
+}
+
+pub(super) fn remember_download_directory(directory: &Path) -> Result<(), String> {
+    if !directory.is_absolute() {
+        return Err("Download folder must be an absolute path.".into());
+    }
+    let state = data_dir();
+    private_directory(&state)?;
+    save_download_directory(&state, directory)
+}
+
+pub(super) fn open_folder(directory: &Path) -> Result<(), String> {
+    if !directory.is_dir() {
+        return Err("The download folder is unavailable.".into());
+    }
+    #[cfg(target_os = "macos")]
+    let mut command = Command::new("open");
+    #[cfg(target_os = "windows")]
+    let mut command = Command::new("explorer.exe");
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    let mut command = Command::new("xdg-open");
+    let child = command
+        .arg(directory)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| format!("Could not open the download folder: {error}"))?;
+    std::thread::spawn(move || {
+        let mut child = child;
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn legacy_download_directory() -> Option<PathBuf> {
+    let path = PathBuf::from(legacy_default("osxMotrix.downloadDirectory")?);
+    path.is_absolute().then_some(path)
+}
+
+#[cfg(target_os = "macos")]
+fn legacy_default(key: &str) -> Option<String> {
+    let output = Command::new("/usr/bin/defaults")
+        .args(["read", "com.yumore.OSXUtility", key])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() || output.stdout.len() > 4096 {
+        return None;
+    }
+    let value = String::from_utf8(output.stdout).ok()?;
+    let value = value.trim();
+    (!value.is_empty()).then(|| value.to_owned())
+}
+
+#[cfg(target_os = "macos")]
+fn ensure_legacy_engine_stopped() -> Result<(), String> {
+    let Some(port) = legacy_default("osxMotrix.rpcPort").and_then(|value| value.parse().ok())
+    else {
+        return Ok(());
+    };
+    let Some(secret) = legacy_default("osxMotrix.rpcSecret") else {
+        return Ok(());
+    };
+    let endpoint = Endpoint { port, secret };
+    if endpoint.call("aria2.getVersion", vec![]).is_ok() {
+        return Err("The previous OSXUtility download engine is still running. Quit the old app before starting downloads here.".into());
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn legacy_download_directory() -> Option<PathBuf> {
+    None
 }
 
 fn load_download_directory(state: &Path) -> Option<PathBuf> {
@@ -132,6 +215,8 @@ fn start_in(directory: &Path, state: &Path) -> Result<Engine, String> {
     if !directory.is_absolute() {
         return Err("Download folder must be an absolute path.".into());
     }
+    #[cfg(target_os = "macos")]
+    ensure_legacy_engine_stopped()?;
     let program = executable().ok_or("aria2c is not installed.")?;
     fs::create_dir_all(directory).map_err(|e| format!("Download folder: {e}"))?;
     if !directory.is_dir() {
@@ -139,6 +224,8 @@ fn start_in(directory: &Path, state: &Path) -> Result<Engine, String> {
     }
     private_directory(state)?;
     let session = state.join("aria2.session");
+    #[cfg(target_os = "macos")]
+    import_legacy_session(state, &session)?;
     if !session.exists() {
         private_file(&session, b"")?;
     }
@@ -159,7 +246,12 @@ fn start_in(directory: &Path, state: &Path) -> Result<Engine, String> {
             .arg("--auto-save-interval=10")
             .arg("--continue=true")
             .arg(format!("--dir={}", directory.display()))
+            .arg("--split=16")
+            .arg("--max-connection-per-server=16")
             .arg("--max-concurrent-downloads=5")
+            .arg("--enable-dht=true")
+            .arg("--enable-dht6=true")
+            .arg("--bt-enable-lpd=true")
             .arg("--console-log-level=warn")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -185,6 +277,70 @@ fn start_in(directory: &Path, state: &Path) -> Result<Engine, String> {
         let _ = child.wait();
     }
     Err("aria2c started but local RPC did not respond.".into())
+}
+
+#[cfg(target_os = "macos")]
+fn import_legacy_session(state: &Path, session: &Path) -> Result<(), String> {
+    let marker = state.join("legacy-osxmotrix-session-imported");
+    let current_session_has_data = match fs::symlink_metadata(session) {
+        Ok(metadata) if metadata.file_type().is_file() => metadata.len() > 0,
+        Ok(_) => return Err("The Rust download session is not a regular file.".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+        Err(error) => {
+            return Err(format!(
+                "Could not inspect the Rust download session: {error}"
+            ))
+        }
+    };
+    if marker.exists() {
+        return Ok(());
+    }
+
+    if !current_session_has_data {
+        let legacy_session = home_dir()
+            .join("Library/Application Support/OSXUtility/OSXMotrix")
+            .join("aria2.session");
+        match fs::symlink_metadata(&legacy_session) {
+            Ok(metadata) => {
+                if !metadata.file_type().is_file() {
+                    return Err("The previous OSXMotrix session is not a regular file.".into());
+                }
+                if metadata.len() > MAX_LEGACY_SESSION {
+                    return Err(
+                        "The previous OSXMotrix session exceeds the 16 MiB import limit.".into(),
+                    );
+                }
+                let mut bytes = Vec::new();
+                fs::File::open(&legacy_session)
+                    .map_err(|error| {
+                        format!("Could not read the previous OSXMotrix session: {error}")
+                    })?
+                    .take(MAX_LEGACY_SESSION + 1)
+                    .read_to_end(&mut bytes)
+                    .map_err(|error| {
+                        format!("Could not read the previous OSXMotrix session: {error}")
+                    })?;
+                if bytes.len() as u64 > MAX_LEGACY_SESSION {
+                    return Err(
+                        "The previous OSXMotrix session exceeds the 16 MiB import limit.".into(),
+                    );
+                }
+                if !bytes.is_empty() {
+                    private_file(session, &bytes).map_err(|error| {
+                        format!("Could not import the previous OSXMotrix session: {error}")
+                    })?;
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(format!(
+                    "Could not inspect the previous OSXMotrix session: {error}"
+                ));
+            }
+        }
+    }
+    private_file(&marker, b"1\n")
+        .map_err(|error| format!("Could not record the OSXMotrix session migration: {error}"))
 }
 
 impl Engine {
@@ -241,7 +397,9 @@ impl Endpoint {
             "totalLength",
             "completedLength",
             "downloadSpeed",
+            "uploadSpeed",
             "errorMessage",
+            "dir",
             "files",
             "bittorrent"
         ]);
@@ -360,9 +518,8 @@ fn parse_response(bytes: &[u8]) -> Result<Value, String> {
 
 fn parse_task(value: &Value) -> Option<Task> {
     let gid = value.get("gid")?.as_str()?.to_owned();
-    let path = value
-        .get("files")?
-        .as_array()?
+    let files = value.get("files")?.as_array()?;
+    let path = files
         .iter()
         .filter_map(|f| f.get("path").and_then(Value::as_str))
         .find(|p| !p.is_empty());
@@ -379,6 +536,36 @@ fn parse_task(value: &Value) -> Option<Task> {
                 .map(str::to_owned)
         })
         .unwrap_or_else(|| "Download".into());
+    let source = files
+        .iter()
+        .filter_map(|file| file.get("uris").and_then(Value::as_array))
+        .flatten()
+        .filter_map(|uri| uri.get("uri").and_then(Value::as_str))
+        .find_map(|uri| {
+            let url = url::Url::parse(uri).ok()?;
+            if url.scheme() == "magnet" {
+                Some("BitTorrent magnet".into())
+            } else if let Some(host) = url.host_str() {
+                Some(format!("{} · {host}", url.scheme().to_uppercase()))
+            } else {
+                Some(url.scheme().to_uppercase())
+            }
+        })
+        .or_else(|| {
+            value
+                .pointer("/bittorrent/info/name")
+                .and_then(Value::as_str)
+                .map(|_| "BitTorrent".into())
+        });
+    let directory = value
+        .get("dir")
+        .and_then(Value::as_str)
+        .filter(|directory| !directory.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            path.and_then(|path| Path::new(path).parent())
+                .map(Path::to_path_buf)
+        });
     let number = |key| {
         value
             .get(key)
@@ -389,6 +576,8 @@ fn parse_task(value: &Value) -> Option<Task> {
     Some(Task {
         gid,
         name,
+        source,
+        directory,
         status: value
             .get("status")
             .and_then(Value::as_str)
@@ -397,6 +586,7 @@ fn parse_task(value: &Value) -> Option<Task> {
         total: number("totalLength"),
         completed: number("completedLength"),
         download_speed: number("downloadSpeed"),
+        upload_speed: number("uploadSpeed"),
         error: value
             .get("errorMessage")
             .and_then(Value::as_str)
@@ -504,10 +694,13 @@ mod tests {
         let mut task = Task {
             gid: "one".into(),
             name: "file.zip".into(),
+            source: None,
+            directory: None,
             status: "active".into(),
             total: 100,
             completed: 20,
             download_speed: 10,
+            upload_speed: 0,
             error: None,
         };
         let previous = vec![task.clone()];
