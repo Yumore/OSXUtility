@@ -2,7 +2,7 @@ use bzip2::read::MultiBzDecoder;
 use flate2::read::MultiGzDecoder;
 use flate2::write::GzEncoder;
 use flate2::Compression;
-use lzma_rust2::XzReader;
+use lzma_rust2::{Action as LzipAction, LzipStream, Status as LzipStatus, XzReader};
 use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read};
@@ -18,6 +18,8 @@ use zip::ZipWriter;
 
 const MAX_ENTRIES: usize = 100_000;
 const MAX_EXPANDED_BYTES: u64 = 100 * 1024 * 1024 * 1024;
+const MAX_CODEC_MEMORY_KIB: u32 = 256 * 1024;
+const CODEC_INPUT_BUFFER_SIZE: usize = 32 * 1024;
 
 #[derive(Clone, Debug, Default)]
 pub struct TaskProgress {
@@ -138,6 +140,78 @@ impl<R: Read> Read for ProgressReader<'_, R> {
     }
 }
 
+struct LzipStreamReader<R> {
+    reader: R,
+    decoder: LzipStream,
+    input: [u8; CODEC_INPUT_BUFFER_SIZE],
+    input_len: usize,
+    input_pos: usize,
+    input_finished: bool,
+    finished: bool,
+}
+
+impl<R> LzipStreamReader<R> {
+    fn new(reader: R) -> Self {
+        Self {
+            reader,
+            decoder: LzipStream::new_mem_limit(true, MAX_CODEC_MEMORY_KIB),
+            input: [0; CODEC_INPUT_BUFFER_SIZE],
+            input_len: 0,
+            input_pos: 0,
+            input_finished: false,
+            finished: false,
+        }
+    }
+}
+
+impl<R: Read> Read for LzipStreamReader<R> {
+    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+        if output.is_empty() || self.finished {
+            return Ok(0);
+        }
+        loop {
+            if self.input_pos == self.input_len && !self.input_finished {
+                self.input_len = self.reader.read(&mut self.input)?;
+                self.input_pos = 0;
+                self.input_finished = self.input_len == 0;
+            }
+            let action = if self.input_finished {
+                LzipAction::Finish
+            } else {
+                LzipAction::Run
+            };
+            let result = self.decoder.process(
+                &self.input[self.input_pos..self.input_len],
+                output,
+                action,
+            )?;
+            self.input_pos += result.bytes_consumed;
+            if result.status == LzipStatus::StreamEnd {
+                self.finished = true;
+                return Ok(result.bytes_produced);
+            }
+            if result.bytes_produced > 0 {
+                return Ok(result.bytes_produced);
+            }
+            if self.input_pos == self.input_len {
+                if self.input_finished {
+                    return Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "Incomplete LZIP stream.",
+                    ));
+                }
+                continue;
+            }
+            if result.bytes_consumed == 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "LZIP decoder made no progress.",
+                ));
+            }
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct ArchivePreview {
     pub source: PathBuf,
@@ -157,6 +231,7 @@ enum ArchiveFormat {
     Gzip,
     Bzip2,
     Xz,
+    Lzip,
 }
 
 #[derive(Clone)]
@@ -535,6 +610,8 @@ fn preview_with_cancel(
         ArchiveFormat::Tar
     } else if lowercase.ends_with(".xz") {
         ArchiveFormat::Xz
+    } else if lowercase.ends_with(".lzip") || lowercase.ends_with(".lz") {
+        ArchiveFormat::Lzip
     } else if lowercase.ends_with(".gzip") || lowercase.ends_with(".gz") {
         ArchiveFormat::Gzip
     } else if lowercase.ends_with(".bzip2") || lowercase.ends_with(".bz2") {
@@ -543,7 +620,7 @@ fn preview_with_cancel(
         ArchiveFormat::Zip
     } else {
         return Err(
-            "Only ZIP, JAR, GZIP, BZIP2, XZ, TAR, TAR.GZ, TAR.BZ2, and TAR.XZ archives are supported."
+            "Only ZIP, JAR, GZIP, BZIP2, XZ, LZIP, TAR, TAR.GZ, TAR.BZ2, and TAR.XZ archives are supported."
                 .to_owned(),
         );
     };
@@ -556,6 +633,7 @@ fn preview_with_cancel(
         ArchiveFormat::Gzip => preview_gzip(source, cancel),
         ArchiveFormat::Bzip2 => preview_bzip2(source, cancel),
         ArchiveFormat::Xz => preview_xz(source, cancel),
+        ArchiveFormat::Lzip => preview_lzip(source, cancel),
     }
 }
 
@@ -604,9 +682,26 @@ fn preview_xz(
         source,
         ArchiveFormat::Xz,
         name,
-        XzReader::new_mem_limit(file, true, 256 * 1024),
+        XzReader::new_mem_limit(file, true, MAX_CODEC_MEMORY_KIB),
         cancel,
         "XZ",
+    )
+}
+
+fn preview_lzip(
+    source: PathBuf,
+    cancel: Option<&CancellationToken>,
+) -> Result<ArchivePreview, String> {
+    let name = lzip_output_name(&source)?;
+    let file =
+        File::open(&source).map_err(|error| format!("Could not read LZIP archive: {error}"))?;
+    preview_single_stream(
+        source,
+        ArchiveFormat::Lzip,
+        name,
+        LzipStreamReader::new(file),
+        cancel,
+        "LZIP",
     )
 }
 
@@ -695,6 +790,27 @@ fn xz_output_name(source: &Path) -> Result<String, String> {
         .unwrap_or("decompressed");
     if name.contains(['/', '\\', ':', '\0']) || name.ends_with([' ', '.']) {
         return Err("XZ output name is unsafe for this platform.".into());
+    }
+    Ok(name.to_owned())
+}
+
+fn lzip_output_name(source: &Path) -> Result<String, String> {
+    let filename = source
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or("LZIP file name is not valid UTF-8.")?;
+    let lowercase = filename.to_ascii_lowercase();
+    let suffix = if lowercase.ends_with(".lzip") {
+        ".lzip"
+    } else {
+        ".lz"
+    };
+    let name = filename
+        .get(..filename.len().saturating_sub(suffix.len()))
+        .filter(|name| !name.is_empty())
+        .unwrap_or("decompressed");
+    if name.contains(['/', '\\', ':', '\0']) || name.ends_with([' ', '.']) {
+        return Err("LZIP output name is unsafe for this platform.".into());
     }
     Ok(name.to_owned())
 }
@@ -807,6 +923,8 @@ fn extraction_folder(source: &Path, format: ArchiveFormat) -> Result<PathBuf, St
         ArchiveFormat::Bzip2 if filename.to_ascii_lowercase().ends_with(".bzip2") => 6,
         ArchiveFormat::Bzip2 => 4,
         ArchiveFormat::Xz => 3,
+        ArchiveFormat::Lzip if filename.to_ascii_lowercase().ends_with(".lzip") => 5,
+        ArchiveFormat::Lzip => 3,
     };
     let stem = filename
         .get(..filename.len().saturating_sub(suffix_len))
@@ -829,7 +947,7 @@ fn open_tar(source: &Path, format: ArchiveFormat) -> Result<tar::Archive<Box<dyn
     let reader: Box<dyn Read> = match format {
         ArchiveFormat::TarGz => Box::new(MultiGzDecoder::new(file)),
         ArchiveFormat::TarBz2 => Box::new(MultiBzDecoder::new(file)),
-        ArchiveFormat::TarXz => Box::new(XzReader::new_mem_limit(file, true, 256 * 1024)),
+        ArchiveFormat::TarXz => Box::new(XzReader::new_mem_limit(file, true, MAX_CODEC_MEMORY_KIB)),
         ArchiveFormat::Tar => Box::new(file),
         _ => return Err("Unsupported TAR compression format.".into()),
     };
@@ -896,7 +1014,7 @@ pub fn extract_with_progress(
 fn extract_into(prepared: &ArchivePreview, progress: &mut ProgressTracker) -> Result<(), String> {
     if matches!(
         prepared.format,
-        ArchiveFormat::Gzip | ArchiveFormat::Bzip2 | ArchiveFormat::Xz
+        ArchiveFormat::Gzip | ArchiveFormat::Bzip2 | ArchiveFormat::Xz | ArchiveFormat::Lzip
     ) {
         return extract_single_stream_into(prepared, progress);
     }
@@ -967,15 +1085,18 @@ fn extract_single_stream_into(
                 "GZIP"
             } else if prepared.format == ArchiveFormat::Bzip2 {
                 "BZIP2"
-            } else {
+            } else if prepared.format == ArchiveFormat::Xz {
                 "XZ"
+            } else {
+                "LZIP"
             }
         )
     })?;
     let decoder: Box<dyn Read> = match prepared.format {
         ArchiveFormat::Gzip => Box::new(MultiGzDecoder::new(file)),
         ArchiveFormat::Bzip2 => Box::new(MultiBzDecoder::new(file)),
-        ArchiveFormat::Xz => Box::new(XzReader::new_mem_limit(file, true, 256 * 1024)),
+        ArchiveFormat::Xz => Box::new(XzReader::new_mem_limit(file, true, MAX_CODEC_MEMORY_KIB)),
+        ArchiveFormat::Lzip => Box::new(LzipStreamReader::new(file)),
         _ => return Err("Unsupported single-file compression format.".into()),
     };
     let mut destination = OpenOptions::new()
