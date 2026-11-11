@@ -2,6 +2,7 @@ use bzip2::read::MultiBzDecoder;
 use flate2::read::MultiGzDecoder;
 use flate2::write::GzEncoder;
 use flate2::Compression;
+use lz4_flex::frame::FrameDecoder;
 use lzma_rust2::{Action as LzipAction, LzipStream, Status as LzipStatus, XzReader};
 use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
@@ -232,6 +233,7 @@ enum ArchiveFormat {
     Bzip2,
     Xz,
     Lzip,
+    Lz4,
 }
 
 #[derive(Clone)]
@@ -612,6 +614,8 @@ fn preview_with_cancel(
         ArchiveFormat::Xz
     } else if lowercase.ends_with(".lzip") || lowercase.ends_with(".lz") {
         ArchiveFormat::Lzip
+    } else if lowercase.ends_with(".lz4") {
+        ArchiveFormat::Lz4
     } else if lowercase.ends_with(".gzip") || lowercase.ends_with(".gz") {
         ArchiveFormat::Gzip
     } else if lowercase.ends_with(".bzip2") || lowercase.ends_with(".bz2") {
@@ -620,7 +624,7 @@ fn preview_with_cancel(
         ArchiveFormat::Zip
     } else {
         return Err(
-            "Only ZIP, JAR, GZIP, BZIP2, XZ, LZIP, TAR, TAR.GZ, TAR.BZ2, and TAR.XZ archives are supported."
+            "Only ZIP, JAR, GZIP, BZIP2, XZ, LZIP, LZ4, TAR, TAR.GZ, TAR.BZ2, and TAR.XZ archives are supported."
                 .to_owned(),
         );
     };
@@ -634,6 +638,7 @@ fn preview_with_cancel(
         ArchiveFormat::Bzip2 => preview_bzip2(source, cancel),
         ArchiveFormat::Xz => preview_xz(source, cancel),
         ArchiveFormat::Lzip => preview_lzip(source, cancel),
+        ArchiveFormat::Lz4 => preview_lz4(source, cancel),
     }
 }
 
@@ -702,6 +707,31 @@ fn preview_lzip(
         LzipStreamReader::new(file),
         cancel,
         "LZIP",
+    )
+}
+
+fn preview_lz4(
+    source: PathBuf,
+    cancel: Option<&CancellationToken>,
+) -> Result<ArchivePreview, String> {
+    let name = lz4_output_name(&source)?;
+    let file =
+        File::open(&source).map_err(|error| format!("Could not read LZ4 archive: {error}"))?;
+    if file
+        .metadata()
+        .map_err(|error| format!("Could not inspect LZ4 archive: {error}"))?
+        .len()
+        == 0
+    {
+        return Err("Invalid LZ4 archive: the file is empty.".into());
+    }
+    preview_single_stream(
+        source,
+        ArchiveFormat::Lz4,
+        name,
+        FrameDecoder::new(file),
+        cancel,
+        "LZ4",
     )
 }
 
@@ -811,6 +841,21 @@ fn lzip_output_name(source: &Path) -> Result<String, String> {
         .unwrap_or("decompressed");
     if name.contains(['/', '\\', ':', '\0']) || name.ends_with([' ', '.']) {
         return Err("LZIP output name is unsafe for this platform.".into());
+    }
+    Ok(name.to_owned())
+}
+
+fn lz4_output_name(source: &Path) -> Result<String, String> {
+    let filename = source
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or("LZ4 file name is not valid UTF-8.")?;
+    let name = filename
+        .get(..filename.len().saturating_sub(4))
+        .filter(|name| !name.is_empty())
+        .unwrap_or("decompressed");
+    if name.contains(['/', '\\', ':', '\0']) || name.ends_with([' ', '.']) {
+        return Err("LZ4 output name is unsafe for this platform.".into());
     }
     Ok(name.to_owned())
 }
@@ -925,6 +970,7 @@ fn extraction_folder(source: &Path, format: ArchiveFormat) -> Result<PathBuf, St
         ArchiveFormat::Xz => 3,
         ArchiveFormat::Lzip if filename.to_ascii_lowercase().ends_with(".lzip") => 5,
         ArchiveFormat::Lzip => 3,
+        ArchiveFormat::Lz4 => 4,
     };
     let stem = filename
         .get(..filename.len().saturating_sub(suffix_len))
@@ -1014,7 +1060,11 @@ pub fn extract_with_progress(
 fn extract_into(prepared: &ArchivePreview, progress: &mut ProgressTracker) -> Result<(), String> {
     if matches!(
         prepared.format,
-        ArchiveFormat::Gzip | ArchiveFormat::Bzip2 | ArchiveFormat::Xz | ArchiveFormat::Lzip
+        ArchiveFormat::Gzip
+            | ArchiveFormat::Bzip2
+            | ArchiveFormat::Xz
+            | ArchiveFormat::Lzip
+            | ArchiveFormat::Lz4
     ) {
         return extract_single_stream_into(prepared, progress);
     }
@@ -1087,16 +1137,28 @@ fn extract_single_stream_into(
                 "BZIP2"
             } else if prepared.format == ArchiveFormat::Xz {
                 "XZ"
-            } else {
+            } else if prepared.format == ArchiveFormat::Lzip {
                 "LZIP"
+            } else {
+                "LZ4"
             }
         )
     })?;
+    if prepared.format == ArchiveFormat::Lz4
+        && file
+            .metadata()
+            .map_err(|error| format!("Could not inspect LZ4 archive: {error}"))?
+            .len()
+            == 0
+    {
+        return Err("Invalid LZ4 archive: the file is empty.".into());
+    }
     let decoder: Box<dyn Read> = match prepared.format {
         ArchiveFormat::Gzip => Box::new(MultiGzDecoder::new(file)),
         ArchiveFormat::Bzip2 => Box::new(MultiBzDecoder::new(file)),
         ArchiveFormat::Xz => Box::new(XzReader::new_mem_limit(file, true, MAX_CODEC_MEMORY_KIB)),
         ArchiveFormat::Lzip => Box::new(LzipStreamReader::new(file)),
+        ArchiveFormat::Lz4 => Box::new(FrameDecoder::new(file)),
         _ => return Err("Unsupported single-file compression format.".into()),
     };
     let mut destination = OpenOptions::new()
