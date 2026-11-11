@@ -32,11 +32,12 @@ impl UnifiedApp {
     fn show_archive_extraction(&mut self, ui: &mut egui::Ui) {
         ui.heading("Archive extraction");
         ui.label(
-            "Inspect ZIP, JAR, GZIP, TAR, TAR.GZ, or TGZ contents before extracting into a new folder beside the archive.",
+            "Inspect ZIP, JAR, GZIP, BZIP2, TAR, TAR.GZ, or TAR.BZ2 contents before extracting into a new folder beside the archive.",
         );
         ui.add(
-            egui::TextEdit::singleline(&mut self.archive_path)
-                .hint_text("Absolute ZIP, JAR, GZIP, TAR, TAR.GZ, or TGZ path"),
+            egui::TextEdit::singleline(&mut self.archive_path).hint_text(
+                "Absolute ZIP, JAR, GZIP, BZIP2, TAR, TAR.GZ, TAR.BZ2, TBZ, or TBZ2 path",
+            ),
         );
         if ui
             .add_enabled(

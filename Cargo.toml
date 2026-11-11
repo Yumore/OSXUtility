@@ -42,6 +42,7 @@ sysinfo = "=0.40.1"
 zip = { version = "=2.4.2", default-features = false, features = ["deflate"] }
 tar = { version = "=0.4.46", default-features = false }
 flate2 = "=1.1.10"
+bzip2 = "=0.6.1"
 quick-xml = "=0.41.0"
 regex = "=1.13.1"
 yara-x = "=1.22.1"
