@@ -282,10 +282,10 @@ fn resolve_port_owners(
 }
 
 #[cfg(target_os = "macos")]
-struct BoundedOutput {
-    status: ExitStatus,
-    stdout: Vec<u8>,
-    truncated: bool,
+pub(super) struct BoundedOutput {
+    pub(super) status: ExitStatus,
+    pub(super) stdout: Vec<u8>,
+    pub(super) truncated: bool,
 }
 
 #[cfg(target_os = "macos")]
@@ -316,7 +316,7 @@ fn read_bundle_info(
 }
 
 #[cfg(target_os = "macos")]
-fn run_bounded_command(
+pub(super) fn run_bounded_command(
     command: &mut Command,
     timeout: Duration,
     max_output_bytes: usize,

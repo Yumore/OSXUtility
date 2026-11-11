@@ -57,6 +57,9 @@ mod mole;
 #[path = "features/automation/scheduled_cleanup_ui.rs"]
 mod scheduled_cleanup_ui;
 #[cfg(target_os = "macos")]
+#[path = "features/applications/sparkle_updates.rs"]
+mod sparkle_updates;
+#[cfg(target_os = "macos")]
 #[path = "features/applications/uninstall_history.rs"]
 mod uninstall_history;
 #[cfg(windows)]
@@ -189,6 +192,10 @@ struct UnifiedApp {
     application_scan_skipped: usize,
     application_collections_panel: application_collections_ui::ApplicationCollectionsPanel,
     pending_scan: Option<Receiver<applications::ScanReport>>,
+    #[cfg(target_os = "macos")]
+    sparkle_check_report: Option<sparkle_updates::SparkleCheckReport>,
+    #[cfg(target_os = "macos")]
+    pending_sparkle_check: Option<Receiver<sparkle_updates::SparkleCheckReport>>,
     #[cfg(target_os = "macos")]
     show_uninstall_history: bool,
     #[cfg(target_os = "macos")]
@@ -557,6 +564,10 @@ impl UnifiedApp {
                 application_collections_ui::ApplicationCollectionsPanel::default(),
             pending_scan: None,
             #[cfg(target_os = "macos")]
+            sparkle_check_report: None,
+            #[cfg(target_os = "macos")]
+            pending_sparkle_check: None,
+            #[cfg(target_os = "macos")]
             show_uninstall_history: false,
             #[cfg(target_os = "macos")]
             uninstall_history_panel: uninstall_history::UninstallHistoryPanel::default(),
@@ -882,11 +893,32 @@ impl UnifiedApp {
         if self.pending_scan.is_some() {
             return;
         }
+        #[cfg(target_os = "macos")]
+        {
+            if self.pending_sparkle_check.is_some() {
+                return;
+            }
+            self.sparkle_check_report = None;
+        }
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = sender.send(applications::scan());
         });
         self.pending_scan = Some(receiver);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn check_sparkle_updates(&mut self) {
+        if self.pending_scan.is_some() || self.pending_sparkle_check.is_some() {
+            return;
+        }
+        let applications = self.applications.clone();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(sparkle_updates::check(&applications));
+        });
+        self.sparkle_check_report = None;
+        self.pending_sparkle_check = Some(receiver);
     }
 
     fn start_large_file_scan(&mut self) {
@@ -2349,6 +2381,29 @@ impl UnifiedApp {
                     self.pending_scan = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => self.pending_scan = None,
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(receiver) = &self.pending_sparkle_check {
+            match receiver.try_recv() {
+                Ok(report) => {
+                    self.sparkle_check_report = Some(report);
+                    self.pending_sparkle_check = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.sparkle_check_report = Some(sparkle_updates::SparkleCheckReport {
+                        checked: 0,
+                        current: 0,
+                        failed: 1,
+                        skipped: 0,
+                        errors: vec!["Sparkle update check stopped unexpectedly.".to_owned()],
+                        updates: Vec::new(),
+                    });
+                    self.pending_sparkle_check = None;
+                }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))
                 }

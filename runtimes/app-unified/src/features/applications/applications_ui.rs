@@ -29,8 +29,13 @@ impl UnifiedApp {
         }
         ui.horizontal(|ui| {
             ui.heading("Installed applications");
+            let mut refresh_enabled = self.pending_scan.is_none();
+            #[cfg(target_os = "macos")]
+            {
+                refresh_enabled &= self.pending_sparkle_check.is_none();
+            }
             if ui
-                .add_enabled(self.pending_scan.is_none(), egui::Button::new("Refresh"))
+                .add_enabled(refresh_enabled, egui::Button::new("Refresh"))
                 .clicked()
             {
                 self.refresh_applications();
@@ -43,6 +48,25 @@ impl UnifiedApp {
             #[cfg(target_os = "macos")]
             if ui.button("Review App Removal").clicked() {
                 self.show_mac_app_uninstall = true;
+            }
+            #[cfg(target_os = "macos")]
+            if ui
+                .add_enabled(
+                    self.pending_scan.is_none()
+                        && self.pending_sparkle_check.is_none()
+                        && self
+                            .applications
+                            .iter()
+                            .any(|app| app.sparkle_feed_url.is_some()),
+                    egui::Button::new(if self.pending_sparkle_check.is_some() {
+                        "Checking Sparkle updates…"
+                    } else {
+                        "Check Sparkle updates"
+                    }),
+                )
+                .clicked()
+            {
+                self.check_sparkle_updates();
             }
         });
         self.application_collections_panel.show(ui, self.theme);
@@ -62,6 +86,36 @@ impl UnifiedApp {
                     self.application_scan_skipped
                 ),
             );
+        }
+        #[cfg(target_os = "macos")]
+        if self.pending_sparkle_check.is_some() {
+            loading(ui, "Checking signed Sparkle appcast feeds...");
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(report) = &self.sparkle_check_report {
+            ui.label(format!(
+                "Sparkle feeds: {} checked · {} current · {} updates · {} failed · {} skipped",
+                report.checked,
+                report.current,
+                report.updates.len(),
+                report.failed,
+                report.skipped
+            ));
+            for error in &report.errors {
+                ui.colored_label(app_material::warning(), error);
+            }
+            for update in &report.updates {
+                material_card(ui, self.theme, |ui| {
+                    ui.strong(&update.name);
+                    ui.label(format!(
+                        "{} → {}",
+                        update.installed_version, update.latest_version
+                    ));
+                    if let Some(url) = &update.update_url {
+                        ui.hyperlink_to("Open HTTPS update link", url);
+                    }
+                });
+            }
         }
         let query = self.search.to_lowercase();
         let visible_applications = self

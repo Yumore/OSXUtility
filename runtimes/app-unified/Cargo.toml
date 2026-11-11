@@ -32,6 +32,7 @@ app-integration.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation.workspace = true
 core-foundation-sys.workspace = true
+quick-xml.workspace = true
 
 [[bin]]
 name = "osxutility-unified"
