@@ -37,6 +37,9 @@ mod kudu_cleanup_receipts;
 #[cfg(target_os = "macos")]
 #[path = "features/cleanup/macos_cache.rs"]
 mod macos_cache;
+#[cfg(target_os = "macos")]
+#[path = "features/cleanup/mole.rs"]
+mod mole;
 #[cfg(windows)]
 #[path = "features/applications/windows_uninstaller.rs"]
 mod windows_uninstaller;

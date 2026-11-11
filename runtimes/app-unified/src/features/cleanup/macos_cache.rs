@@ -10,6 +10,15 @@ const MAX_SCAN_ENTRIES: usize = 200_000;
 const MAX_CANDIDATES: usize = 20_000;
 const MAX_SCAN_TIME: Duration = Duration::from_secs(30);
 const MAX_VISIBLE_CANDIDATES: usize = 1_000;
+const MOLE_RULE: Rule = Rule {
+    id: "mole-preview",
+    name: "Mole dry-run preview",
+    pattern: "",
+    category: "Mole Preview",
+    safety: 2,
+    module: "Mole",
+    caution: Some("Mole identified this path. Review it carefully before cleanup."),
+};
 
 #[derive(Clone, Copy)]
 struct Rule {
@@ -281,6 +290,9 @@ pub(super) struct ScanReport {
     pub(super) skipped: usize,
     pub(super) truncated: bool,
     pub(super) elapsed_ms: u64,
+    pub(super) mole_summary: Option<Result<String, String>>,
+    pub(super) mole_output: Option<String>,
+    entries_scanned: usize,
 }
 
 struct TrashResult {
@@ -292,6 +304,8 @@ struct TrashResult {
 pub(super) struct MacOsCachePanel {
     report: Option<ScanReport>,
     scan_receiver: Option<Receiver<Result<ScanReport, String>>>,
+    scan_progress_receiver: Option<Receiver<String>>,
+    scan_progress: String,
     trash_receiver: Option<Receiver<Result<TrashResult, String>>>,
     filter: String,
     category: String,
@@ -308,6 +322,8 @@ impl Default for MacOsCachePanel {
         Self {
             report: None,
             scan_receiver: None,
+            scan_progress_receiver: None,
+            scan_progress: String::new(),
             trash_receiver: None,
             filter: String::new(),
             category: "All categories".to_owned(),
@@ -337,12 +353,12 @@ impl MacOsCachePanel {
     pub(super) fn show(&mut self, ui: &mut egui::Ui, theme: ThemeMode, other_busy: bool) {
         self.poll(ui.ctx());
         let busy = self.busy();
-        ui.label("Scan cache and log rules, review file paths and risk notes, then move only selected files to Trash.");
+        ui.label("Scan local cache rules and Mole's dry-run preview. If Mole is missing, this scan installs the official pinned CLI under ~/.local/bin. Review file paths and risk notes before moving selected files to Trash.");
         ui.horizontal(|ui| {
             let label = if self.report.is_some() {
-                "Rescan rules"
+                "Rescan rules + Mole"
             } else {
-                "Scan rules"
+                "Scan rules + Mole"
             };
             if ui
                 .add_enabled(!self.busy() && !other_busy, egui::Button::new(label))
@@ -370,7 +386,14 @@ impl MacOsCachePanel {
             }
         });
         if self.scan_receiver.is_some() {
-            crate::loading(ui, "Scanning macOS cache rules...");
+            crate::loading(
+                ui,
+                if self.scan_progress.is_empty() {
+                    "Scanning macOS cache rules..."
+                } else {
+                    &self.scan_progress
+                },
+            );
         }
         if self.trash_receiver.is_some() {
             crate::loading(ui, "Rechecking selected files and moving them to Trash...");
@@ -395,6 +418,29 @@ impl MacOsCachePanel {
             self.show_confirmation(ui.ctx(), other_busy);
             return;
         };
+        if let Some(summary) = &report.mole_summary {
+            match summary {
+                Ok(message) => {
+                    ui.colored_label(app_material::success(), message);
+                }
+                Err(message) => {
+                    ui.colored_label(app_material::warning(), message);
+                }
+            }
+        }
+        if let Some(output) = report
+            .mole_output
+            .as_deref()
+            .filter(|output| !output.is_empty())
+        {
+            egui::CollapsingHeader::new("Mole scan output")
+                .default_open(false)
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .max_height(180.0)
+                        .show(ui, |ui| ui.monospace(output));
+                });
+        }
         ui.horizontal_wrapped(|ui| {
             ui.label(format!(
                 "Scanned {} ms · {} files · showing up to {}",
@@ -589,10 +635,15 @@ impl MacOsCachePanel {
             return;
         }
         let (sender, receiver) = mpsc::channel();
+        let (progress_sender, progress_receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(scan());
+            let _ = sender.send(scan(|message| {
+                let _ = progress_sender.send(message.to_owned());
+            }));
         });
         self.scan_receiver = Some(receiver);
+        self.scan_progress_receiver = Some(progress_receiver);
+        self.scan_progress = "Scanning macOS cache rules...".to_owned();
         self.selected.clear();
         self.error = None;
         self.notice = None;
@@ -617,7 +668,14 @@ impl MacOsCachePanel {
     }
 
     fn poll(&mut self, context: &egui::Context) {
+        if let Some(receiver) = &self.scan_progress_receiver {
+            while let Ok(progress) = receiver.try_recv() {
+                self.scan_progress = progress;
+            }
+        }
         if let Some(result) = take_result(&mut self.scan_receiver) {
+            self.scan_progress_receiver = None;
+            self.scan_progress.clear();
             match result {
                 Ok(report) => {
                     self.report = Some(report);
@@ -666,11 +724,50 @@ impl MacOsCachePanel {
     }
 }
 
-fn scan() -> Result<ScanReport, String> {
+fn scan(mut progress: impl FnMut(&str)) -> Result<ScanReport, String> {
     #[cfg(not(target_os = "macos"))]
     return Err("macOS cache rules are only available on macOS.".to_owned());
     #[cfg(target_os = "macos")]
-    scan_macos()
+    {
+        let started = Instant::now();
+        progress("Scanning macOS cache rules...");
+        let mut report = scan_macos()?;
+        progress("Checking Mole installation...");
+        match super::mole::scan_with_mole(&mut progress) {
+            Ok(mole_scan) => {
+                let home = std::env::var_os("HOME")
+                    .map(PathBuf::from)
+                    .ok_or("The current user's home directory is not available.")?
+                    .canonicalize()
+                    .map_err(|error| format!("Could not resolve the home directory: {error}"))?;
+                let before = report.candidates.len();
+                let started = Instant::now();
+                scan_mole_paths(&mole_scan.paths, &home, &mut report, started);
+                let added = report.candidates.len().saturating_sub(before);
+                report.mole_summary = Some(Ok(format!(
+                    "Mole {} at {} · {} preview path(s) · {} file(s) added",
+                    mole_scan.version,
+                    mole_scan.executable.display(),
+                    mole_scan.paths.len(),
+                    added
+                )));
+                report.mole_output = Some(mole_scan.output);
+            }
+            Err(error) => {
+                report.mole_summary = Some(Err(format!(
+                    "Mole preview is unavailable; local cache rules are still shown. {error}"
+                )));
+            }
+        }
+        report.total_candidates = report.candidates.len();
+        report.elapsed_ms = started.elapsed().as_millis().min(u64::MAX as u128) as u64;
+        report.candidates.sort_by(|left, right| {
+            left.folder
+                .cmp(&right.folder)
+                .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
+        });
+        Ok(report)
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -803,6 +900,8 @@ fn scan_macos() -> Result<ScanReport, String> {
         skipped,
         truncated,
         elapsed_ms: started.elapsed().as_millis().min(u64::MAX as u128) as u64,
+        entries_scanned: traversed,
+        ..ScanReport::default()
     };
     report.candidates.sort_by(|left, right| {
         left.folder
@@ -810,6 +909,106 @@ fn scan_macos() -> Result<ScanReport, String> {
             .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))
     });
     Ok(report)
+}
+
+#[cfg(target_os = "macos")]
+fn scan_mole_paths(paths: &[PathBuf], home: &Path, report: &mut ScanReport, started: Instant) {
+    let rules = [&MOLE_RULE];
+    let mut candidates = std::mem::take(&mut report.candidates)
+        .into_iter()
+        .map(|candidate| (candidate.path.clone(), candidate))
+        .collect::<BTreeMap<_, _>>();
+    'roots: for path in paths {
+        if started.elapsed() >= MAX_SCAN_TIME
+            || report.entries_scanned >= MAX_SCAN_ENTRIES
+            || candidates.len() >= MAX_CANDIDATES
+        {
+            report.truncated = true;
+            break;
+        }
+        if has_symlink_component(path, home) {
+            report.skipped += 1;
+            continue;
+        }
+        let Ok(canonical) = path.canonicalize() else {
+            report.skipped += 1;
+            continue;
+        };
+        if !is_inside(&canonical, home) || canonical == home || is_trash_path(&canonical) {
+            report.skipped += 1;
+            continue;
+        }
+        let Ok(metadata) = fs::symlink_metadata(&canonical) else {
+            report.skipped += 1;
+            continue;
+        };
+        if metadata.file_type().is_symlink() || is_package_path(&canonical) {
+            report.skipped += 1;
+            continue;
+        }
+        if metadata.is_file() {
+            add_candidate(
+                &canonical,
+                &rules,
+                home,
+                &mut candidates,
+                &mut report.skipped,
+            );
+            continue;
+        }
+        if !metadata.is_dir() {
+            report.skipped += 1;
+            continue;
+        }
+        let mut stack = vec![canonical];
+        while let Some(directory) = stack.pop() {
+            if started.elapsed() >= MAX_SCAN_TIME
+                || report.entries_scanned >= MAX_SCAN_ENTRIES
+                || candidates.len() >= MAX_CANDIDATES
+            {
+                report.truncated = true;
+                break 'roots;
+            }
+            let entries = match fs::read_dir(&directory) {
+                Ok(entries) => entries,
+                Err(_) => {
+                    report.skipped += 1;
+                    continue;
+                }
+            };
+            for entry in entries {
+                report.entries_scanned = report.entries_scanned.saturating_add(1);
+                if report.entries_scanned >= MAX_SCAN_ENTRIES
+                    || started.elapsed() >= MAX_SCAN_TIME
+                    || candidates.len() >= MAX_CANDIDATES
+                {
+                    report.truncated = true;
+                    break 'roots;
+                }
+                let Ok(entry) = entry else {
+                    report.skipped += 1;
+                    continue;
+                };
+                let child = entry.path();
+                let Ok(metadata) = fs::symlink_metadata(&child) else {
+                    report.skipped += 1;
+                    continue;
+                };
+                if metadata.file_type().is_symlink() {
+                    continue;
+                }
+                if metadata.is_dir() {
+                    if !is_package_path(&child) {
+                        stack.push(child);
+                    }
+                } else if metadata.is_file() {
+                    add_candidate(&child, &rules, home, &mut candidates, &mut report.skipped);
+                }
+            }
+        }
+    }
+    report.total_candidates = candidates.len();
+    report.candidates = candidates.into_values().collect();
 }
 
 #[cfg(target_os = "macos")]
