@@ -63,7 +63,7 @@ impl MacApplicationUninstallPanel {
         let mut start_uninstall = None;
         material_card(ui, theme, |ui| {
             ui.heading("Review application removal");
-            ui.label("Choose an application and review any matching user Library items. App Group containers are excluded from this action.");
+            ui.label("Review user Library items before removal. Exact signed App Group matches require a single owner; Team ID-only paths are lower-confidence candidates and need extra review.");
             ui.horizontal_wrapped(|ui| {
                 if ui
                     .add_enabled(!self.busy(), egui::Button::new("Refresh app inventory"))
