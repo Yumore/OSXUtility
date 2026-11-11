@@ -150,6 +150,7 @@ enum ArchiveFormat {
     Zip,
     Tar,
     TarGz,
+    Gzip,
 }
 
 #[derive(Clone)]
@@ -505,7 +506,7 @@ fn preview_with_cancel(
         .canonicalize()
         .map_err(|error| format!("Could not open archive: {error}"))?;
     if !source.is_file() {
-        return Err("Choose an existing ZIP, JAR, TAR, or TAR.GZ file.".to_owned());
+        return Err("Choose an existing ZIP, JAR, GZIP, TAR, or TAR.GZ file.".to_owned());
     }
     let filename = source
         .file_name()
@@ -516,15 +517,71 @@ fn preview_with_cancel(
         ArchiveFormat::TarGz
     } else if lowercase.ends_with(".tar") {
         ArchiveFormat::Tar
+    } else if lowercase.ends_with(".gzip") || lowercase.ends_with(".gz") {
+        ArchiveFormat::Gzip
     } else if lowercase.ends_with(".zip") || lowercase.ends_with(".jar") {
         ArchiveFormat::Zip
     } else {
-        return Err("Only ZIP, JAR, TAR, and TAR.GZ archives are supported.".to_owned());
+        return Err("Only ZIP, JAR, GZIP, TAR, and TAR.GZ archives are supported.".to_owned());
     };
     match format {
         ArchiveFormat::Zip => preview_zip(source, cancel),
         ArchiveFormat::Tar | ArchiveFormat::TarGz => preview_tar(source, format, cancel),
+        ArchiveFormat::Gzip => preview_gzip(source, cancel),
     }
+}
+
+fn preview_gzip(
+    source: PathBuf,
+    cancel: Option<&CancellationToken>,
+) -> Result<ArchivePreview, String> {
+    let name = gzip_output_name(&source)?;
+    let file =
+        File::open(&source).map_err(|error| format!("Could not read GZIP archive: {error}"))?;
+    let mut decoder = MultiGzDecoder::new(file);
+    let mut buffer = [0_u8; 32 * 1024];
+    let mut declared_bytes = 0_u64;
+    loop {
+        check_cancelled(cancel)?;
+        let read = decoder
+            .read(&mut buffer)
+            .map_err(|error| format!("Invalid GZIP archive: {error}"))?;
+        if read == 0 {
+            break;
+        }
+        declared_bytes = declared_bytes
+            .checked_add(read as u64)
+            .filter(|total| *total <= MAX_EXPANDED_BYTES)
+            .ok_or("Archive expands beyond the 100 GiB limit.")?;
+    }
+    Ok(ArchivePreview {
+        output_dir: extraction_folder(&source, ArchiveFormat::Gzip)?,
+        source,
+        entries: vec![name],
+        declared_bytes,
+        format: ArchiveFormat::Gzip,
+    })
+}
+
+fn gzip_output_name(source: &Path) -> Result<String, String> {
+    let filename = source
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or("GZIP file name is not valid UTF-8.")?;
+    let lowercase = filename.to_ascii_lowercase();
+    let suffix = if lowercase.ends_with(".gzip") {
+        ".gzip"
+    } else {
+        ".gz"
+    };
+    let name = filename
+        .get(..filename.len().saturating_sub(suffix.len()))
+        .filter(|name| !name.is_empty())
+        .unwrap_or("decompressed");
+    if name.contains(['/', '\\', ':', '\0']) || name.ends_with([' ', '.']) {
+        return Err("GZIP output name is unsafe for this platform.".into());
+    }
+    Ok(name.to_owned())
 }
 
 fn preview_zip(
@@ -625,6 +682,8 @@ fn extraction_folder(source: &Path, format: ArchiveFormat) -> Result<PathBuf, St
         ArchiveFormat::Tar => 4,
         ArchiveFormat::TarGz if filename.to_ascii_lowercase().ends_with(".tgz") => 4,
         ArchiveFormat::TarGz => 7,
+        ArchiveFormat::Gzip if filename.to_ascii_lowercase().ends_with(".gzip") => 5,
+        ArchiveFormat::Gzip => 3,
     };
     let stem = filename
         .get(..filename.len().saturating_sub(suffix_len))
@@ -710,6 +769,9 @@ pub fn extract_with_progress(
 }
 
 fn extract_into(prepared: &ArchivePreview, progress: &mut ProgressTracker) -> Result<(), String> {
+    if prepared.format == ArchiveFormat::Gzip {
+        return extract_gzip_into(prepared, progress);
+    }
     if prepared.format != ArchiveFormat::Zip {
         return extract_tar_into(prepared, progress);
     }
@@ -757,6 +819,40 @@ fn extract_into(prepared: &ArchivePreview, progress: &mut ProgressTracker) -> Re
                 return Err("Archive exceeded 100 GiB.".to_owned());
             }
         }
+    }
+    Ok(())
+}
+
+fn extract_gzip_into(
+    prepared: &ArchivePreview,
+    progress: &mut ProgressTracker,
+) -> Result<(), String> {
+    let name = prepared
+        .entries
+        .first()
+        .ok_or("GZIP output name is missing.")?;
+    let output = prepared.output_dir.join(name);
+    let file = File::open(&prepared.source)
+        .map_err(|error| format!("Could not reopen GZIP archive: {error}"))?;
+    let decoder = MultiGzDecoder::new(file);
+    let mut destination = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&output)
+        .map_err(|error| format!("Could not create {}: {error}", output.display()))?;
+    progress.set_message(format!("Extracting {}", output.display()));
+    let source = decoder.take(MAX_EXPANDED_BYTES + 1);
+    let mut source = ProgressReader {
+        reader: source,
+        progress,
+    };
+    let written = io::copy(&mut source, &mut destination)
+        .map_err(|error| format!("Could not extract {}: {error}", output.display()))?;
+    if written > MAX_EXPANDED_BYTES {
+        return Err("Archive exceeded 100 GiB.".to_owned());
+    }
+    if written != prepared.declared_bytes {
+        return Err("Archive contents changed since preview.".to_owned());
     }
     Ok(())
 }
