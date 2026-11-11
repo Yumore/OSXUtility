@@ -25,7 +25,7 @@ cargo check --manifest-path Cargo.toml -p app-unified
 cargo build --manifest-path Cargo.toml -p app-unified
 ```
 
-Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、MinGW `windres` 和独立运行资源。当前 Rust 统一入口尚未承接其各功能页。
+Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、MinGW `windres` 和独立运行资源。Rust 统一入口已接入部分 Windows 清理、安全、卸载、启动项和计划任务功能；AntiDefender 其余页面及运行时仍待逐项迁入。
 
 ## 迁移边界与后续工作
 
@@ -41,7 +41,7 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 | Hosts | macOS/Linux 下载验证、冲突预览、备份、授权写入与 DNS 刷新；macOS/Linux 托管区块完整性检查及指纹保存；Windows 复用现有 provider | 三平台写入和 DNS 实际运行验收；Windows 完整性检查 |
 | 下载 | Rust Material 页启动本机 aria2c；私有配置与会话文件、本机随机令牌 RPC、链接及 `.torrent` 添加、任务自动刷新、暂停/恢复/移除、下载目录偏好、完成/失败界面提示与退出时保存会话 | 系统通知、Windows/Linux 实际运行验收 |
 | 监控 | 跨平台 CPU、内存、磁盘、网络接口累计收发量与相邻快照速率、前 30 个高 CPU 进程；监控页每 5 秒自动刷新，可关闭；确认后按 PID、启动时间、名称和同用户校验终止进程 | 菜单栏代理、监控历史和进程运行时验收 |
-| 自动化与启动项 | 统一 Material 页接入 Windows 启动项扫描、来源/名称筛选、启动耗时只读数据及确认后的启用、禁用和移除；Linux XDG autostart 用户/系统 `.desktop` 扫描、过滤、确认启停，系统项用用户级覆盖、用户项移入废纸篓；macOS LaunchAgent/LaunchDaemon 和自有应用登录启动项扫描、确认启停及移入用户废纸篓；跨平台内存告警阈值、持续时间、24 小时内存/进程历史及告警/操作记录；ClamAV 扫描、内存 purge、进程结束、启动项变更和大文件/重复项/空目录移入废纸篓会写入操作历史；macOS 手动和可选自动 purge | AntiDefender 计划清理调度与统一执行中心尚未接入 app-unified；其它功能页的历史操作记录仍需逐项接入；其他应用通过 ServiceManagement 注册的 Login Items 仍由系统设置管理 |
+| 自动化与启动项 | 统一 Material 页接入 Windows 启动项扫描、来源/名称筛选、启动耗时只读数据及确认后的启用、禁用和移除；Linux XDG autostart 用户/系统 `.desktop` 扫描、过滤、确认启停，系统项用用户级覆盖、用户项移入废纸篓；macOS LaunchAgent/LaunchDaemon 和自有应用登录启动项扫描、确认启停及移入用户废纸篓；跨平台内存告警阈值、持续时间、24 小时内存/进程历史及告警/操作记录；ClamAV 扫描、内存 purge、进程结束、启动项变更和大文件/重复项/空目录移入废纸篓会写入操作历史；macOS 手动和可选自动 purge | Windows 计划清理已接入统一 Automation 页，支持任务读取、创建/更新、旧版任务确认迁移、立即运行/删除和日志复核，并复用 Rust CLI 与 Windows 任务计划程序 provider；其它功能页的历史操作记录仍需逐项接入；其他应用通过 ServiceManagement 注册的 Login Items 仍由系统设置管理 |
 | 系统集成 | 未接入统一入口 | Finder 扩展、菜单栏代理、通知、权限与系统事件处理 |
 | Android 与 Windows 专项 | 保留在原 Rust crate，未进入统一 UI | 共同导航、能力契约、目标平台适配与验收 |
 

@@ -41,6 +41,9 @@ mod macos_cache;
 #[path = "features/cleanup/mole.rs"]
 mod mole;
 #[cfg(windows)]
+#[path = "features/automation/scheduled_cleanup_ui.rs"]
+mod scheduled_cleanup_ui;
+#[cfg(windows)]
 #[path = "features/applications/windows_uninstaller.rs"]
 mod windows_uninstaller;
 #[rustfmt::skip]
@@ -272,6 +275,8 @@ struct UnifiedApp {
     app_space: app_space::AppSpacePanel,
     #[cfg(windows)]
     kudu_cleanup_receipts: kudu_cleanup_receipts::KuduCleanupReceiptsPanel,
+    #[cfg(windows)]
+    scheduled_cleanup_panel: scheduled_cleanup_ui::ScheduledCleanupPanel,
     #[cfg(target_os = "macos")]
     macos_cache_panel: macos_cache::MacOsCachePanel,
     cleanup_minimum_mb: String,
@@ -494,7 +499,9 @@ impl UnifiedApp {
         self.windows_package_operations_busy() || self.windows_uninstaller_operations_busy() || {
             #[cfg(windows)]
             {
-                self.app_space.busy() || self.kudu_cleanup_receipts.busy()
+                self.app_space.busy()
+                    || self.kudu_cleanup_receipts.busy()
+                    || self.scheduled_cleanup_panel.busy()
             }
             #[cfg(not(windows))]
             {
@@ -626,6 +633,8 @@ impl UnifiedApp {
             app_space,
             #[cfg(windows)]
             kudu_cleanup_receipts,
+            #[cfg(windows)]
+            scheduled_cleanup_panel: scheduled_cleanup_ui::ScheduledCleanupPanel::default(),
             #[cfg(target_os = "macos")]
             macos_cache_panel: macos_cache::MacOsCachePanel::default(),
             cleanup_minimum_mb: "100".to_owned(),
@@ -1439,7 +1448,9 @@ impl UnifiedApp {
                 let mut busy = false;
                 #[cfg(windows)]
                 {
-                    busy |= self.app_space.busy() || self.kudu_cleanup_receipts.busy();
+                    busy |= self.app_space.busy()
+                        || self.kudu_cleanup_receipts.busy()
+                        || self.scheduled_cleanup_panel.busy();
                 }
                 #[cfg(target_os = "macos")]
                 {
@@ -3343,6 +3354,12 @@ impl eframe::App for UnifiedApp {
             self.windows_uninstaller_panel.poll();
             if let Some((action, target, detail)) =
                 self.windows_uninstaller_panel.take_completion_history()
+            {
+                self.record_automation_action(&action, &target, &detail);
+            }
+            self.scheduled_cleanup_panel.poll(context);
+            while let Some((action, target, detail)) =
+                self.scheduled_cleanup_panel.take_history_event()
             {
                 self.record_automation_action(&action, &target, &detail);
             }

@@ -35,6 +35,13 @@ impl UnifiedApp {
         self.show_alert_history(ui);
         ui.add_space(12.0);
         self.show_action_history(ui);
+        #[cfg(windows)]
+        {
+            ui.add_space(16.0);
+            let other_operations_busy = self.cleanup_busy() || self.security_operation_running();
+            self.scheduled_cleanup_panel
+                .show(ui, self.theme, other_operations_busy);
+        }
     }
 
     fn show_threshold_settings(&mut self, ui: &mut egui::Ui) {
