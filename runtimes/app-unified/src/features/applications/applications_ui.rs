@@ -4,6 +4,18 @@ use eframe::egui;
 impl UnifiedApp {
     pub(super) fn show_applications(&mut self, ui: &mut egui::Ui) {
         #[cfg(target_os = "macos")]
+        if self.show_mac_app_uninstall {
+            if ui.button("← Installed applications").clicked() {
+                self.show_mac_app_uninstall = false;
+            }
+            let other_busy = self.cleanup_busy()
+                || self.security_operation_running()
+                || self.windows_software_operations_busy();
+            self.mac_app_uninstall_panel
+                .show(ui, self.theme, other_busy);
+            return;
+        }
+        #[cfg(target_os = "macos")]
         if self.show_uninstall_history {
             if ui.button("← Installed applications").clicked() {
                 self.show_uninstall_history = false;
@@ -26,6 +38,11 @@ impl UnifiedApp {
             #[cfg(target_os = "macos")]
             if ui.button("Recently Uninstalled").clicked() {
                 self.show_uninstall_history = true;
+                self.uninstall_history_panel.refresh();
+            }
+            #[cfg(target_os = "macos")]
+            if ui.button("Review App Removal").clicked() {
+                self.show_mac_app_uninstall = true;
             }
         });
         ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Filter applications"));

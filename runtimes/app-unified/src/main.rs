@@ -35,6 +35,12 @@ mod downloads_ui;
 #[path = "features/cleanup/kudu_cleanup_receipts.rs"]
 mod kudu_cleanup_receipts;
 #[cfg(target_os = "macos")]
+#[path = "features/applications/macos_app_uninstall.rs"]
+mod macos_app_uninstall;
+#[cfg(target_os = "macos")]
+#[path = "features/applications/macos_app_uninstall_ui.rs"]
+mod macos_app_uninstall_ui;
+#[cfg(target_os = "macos")]
 #[path = "features/cleanup/macos_cache.rs"]
 mod macos_cache;
 #[cfg(target_os = "macos")]
@@ -178,6 +184,10 @@ struct UnifiedApp {
     show_uninstall_history: bool,
     #[cfg(target_os = "macos")]
     uninstall_history_panel: uninstall_history::UninstallHistoryPanel,
+    #[cfg(target_os = "macos")]
+    show_mac_app_uninstall: bool,
+    #[cfg(target_os = "macos")]
+    mac_app_uninstall_panel: macos_app_uninstall_ui::MacApplicationUninstallPanel,
     package_search: String,
     package_source: PackageSource,
     app_store_query: String,
@@ -538,6 +548,11 @@ impl UnifiedApp {
             show_uninstall_history: false,
             #[cfg(target_os = "macos")]
             uninstall_history_panel: uninstall_history::UninstallHistoryPanel::default(),
+            #[cfg(target_os = "macos")]
+            show_mac_app_uninstall: false,
+            #[cfg(target_os = "macos")]
+            mac_app_uninstall_panel: macos_app_uninstall_ui::MacApplicationUninstallPanel::default(
+            ),
             package_search: String::new(),
             package_source: if platform::macports_executable().is_some() {
                 PackageSource::MacPorts
@@ -1465,7 +1480,9 @@ impl UnifiedApp {
                 }
                 #[cfg(target_os = "macos")]
                 {
-                    busy |= self.macos_cache_panel.busy() || self.uninstall_history_panel.busy();
+                    busy |= self.macos_cache_panel.busy()
+                        || self.uninstall_history_panel.busy()
+                        || self.mac_app_uninstall_panel.busy();
                 }
                 busy
             }
@@ -3377,6 +3394,12 @@ impl eframe::App for UnifiedApp {
         }
         #[cfg(target_os = "macos")]
         {
+            self.mac_app_uninstall_panel.poll(context);
+            while let Some((action, target, detail)) =
+                self.mac_app_uninstall_panel.take_history_event()
+            {
+                self.record_automation_action(&action, &target, &detail);
+            }
             self.uninstall_history_panel.poll(context);
             while let Some((action, target, detail)) =
                 self.uninstall_history_panel.take_history_event()

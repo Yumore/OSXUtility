@@ -434,7 +434,7 @@ fn is_safe_group_container_path(path: &Path, library_root: &Path) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn application_bundle_identifier(application: &Path) -> Option<String> {
+pub(super) fn application_bundle_identifier(application: &Path) -> Option<String> {
     let info = application.join("Contents/Info.plist");
     let metadata = fs::symlink_metadata(&info).ok()?;
     if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > MAX_PLIST_BYTES
@@ -475,7 +475,7 @@ fn bundle_identifier_from_name(name: &str) -> Option<String> {
 }
 
 #[cfg(target_os = "macos")]
-fn is_bundle_identifier(value: &str) -> bool {
+pub(super) fn is_bundle_identifier(value: &str) -> bool {
     let components = value.split('.').collect::<Vec<_>>();
     components.len() >= 2
         && components.iter().all(|component| {
@@ -487,14 +487,14 @@ fn is_bundle_identifier(value: &str) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn eligible_top_level(path: &Path, metadata: &fs::Metadata) -> bool {
+pub(super) fn eligible_top_level(path: &Path, metadata: &fs::Metadata) -> bool {
     !metadata.file_type().is_symlink()
         && (metadata.is_file() || metadata.is_dir())
         && !is_package(path)
 }
 
 #[cfg(target_os = "macos")]
-fn is_package(path: &Path) -> bool {
+pub(super) fn is_package(path: &Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| {
@@ -506,7 +506,7 @@ fn is_package(path: &Path) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn tree_size(
+pub(super) fn tree_size(
     root: &Path,
     started: Instant,
     traversed_entries: &mut usize,

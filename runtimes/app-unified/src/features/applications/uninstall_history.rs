@@ -20,27 +20,27 @@ const SWIFT_REFERENCE_UNIX_OFFSET: f64 = 978_307_200.0;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct UninstallRecord {
-    id: String,
-    bundle_identifier: String,
-    application_name: String,
-    application_version: String,
-    uninstalled_at: f64,
-    items: Vec<UninstallItem>,
+pub(super) struct UninstallRecord {
+    pub(super) id: String,
+    pub(super) bundle_identifier: String,
+    pub(super) application_name: String,
+    pub(super) application_version: String,
+    pub(super) uninstalled_at: f64,
+    pub(super) items: Vec<UninstallItem>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct UninstallItem {
-    original_path: String,
-    trashed_path: Option<String>,
-    kind: UninstallItemKind,
-    display_name: String,
+pub(super) struct UninstallItem {
+    pub(super) original_path: String,
+    pub(super) trashed_path: Option<String>,
+    pub(super) kind: UninstallItemKind,
+    pub(super) display_name: String,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
-enum UninstallItemKind {
+pub(super) enum UninstallItemKind {
     Application,
     Leftover,
 }
@@ -93,10 +93,14 @@ impl UninstallHistoryPanel {
         }
     }
 
+    pub(super) fn refresh(&mut self) {
+        self.attempted = true;
+        self.start(HistoryCommand::Refresh);
+    }
+
     pub(super) fn show(&mut self, ui: &mut egui::Ui, theme: ThemeMode, other_busy: bool) {
         if !self.attempted {
-            self.start(HistoryCommand::Refresh);
-            self.attempted = true;
+            self.refresh();
         }
         material_card(ui, theme, |ui| {
             ui.heading("Recently uninstalled");
@@ -394,6 +398,20 @@ fn forget_record(record_id: &str) -> Result<(), String> {
         );
     }
     save_records(&records)
+}
+
+pub(super) fn upsert_record(record: UninstallRecord) -> Result<(), String> {
+    let mut records = load_records()?;
+    if let Some(existing) = records.iter_mut().find(|value| value.id == record.id) {
+        *existing = record;
+    } else {
+        records.push(record);
+    }
+    save_records(&records)
+}
+
+pub(super) fn remove_record(record_id: &str) -> Result<(), String> {
+    forget_record(record_id)
 }
 
 fn restore_record(record_id: &str) -> Result<RestoreReport, String> {
