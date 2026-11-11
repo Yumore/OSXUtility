@@ -11,6 +11,16 @@ pub struct InstalledApp {
     pub version: String,
     pub source: &'static str,
     pub location: String,
+    pub bundle_identifier: Option<String>,
+}
+
+impl InstalledApp {
+    pub fn collection_key(&self) -> Option<&str> {
+        self.bundle_identifier
+            .as_deref()
+            .filter(|key| !key.is_empty())
+            .or_else(|| (!self.location.is_empty()).then_some(self.location.as_str()))
+    }
 }
 
 pub fn scan() -> Vec<InstalledApp> {
@@ -55,6 +65,7 @@ fn platform_scan() -> Vec<InstalledApp> {
                 version: String::new(),
                 source: "Application bundle",
                 location: path.to_string_lossy().into_owned(),
+                bundle_identifier: crate::macos_orphans::application_bundle_identifier(&path),
             });
         }
     }
@@ -89,6 +100,7 @@ fn platform_scan() -> Vec<InstalledApp> {
                     version: String::new(),
                     source: "Desktop entry",
                     location: path.to_string_lossy().into_owned(),
+                    bundle_identifier: None,
                 });
             }
         }
@@ -115,6 +127,7 @@ fn platform_scan() -> Vec<InstalledApp> {
             version: app.version,
             source: "Windows registry",
             location: app.install_location,
+            bundle_identifier: None,
         })
         .collect()
 }

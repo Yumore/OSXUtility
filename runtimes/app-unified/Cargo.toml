@@ -29,6 +29,10 @@ arboard.workspace = true
 app-platform-windows.workspace = true
 app-integration.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation.workspace = true
+core-foundation-sys.workspace = true
+
 [[bin]]
 name = "osxutility-unified"
 path = "src/main.rs"

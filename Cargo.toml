@@ -21,6 +21,8 @@ app-core = { path = "runtimes/app-core" }
 app-platform-windows = { path = "runtimes/app-platform-windows" }
 app-integration = { path = "runtimes/app-integration" }
 app-material = { path = "runtimes/app-material" }
+core-foundation = "=0.9.4"
+core-foundation-sys = "=0.8.7"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "=0.23.1"

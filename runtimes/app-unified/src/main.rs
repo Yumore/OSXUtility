@@ -37,6 +37,10 @@ mod kudu_cleanup_receipts;
 #[cfg(target_os = "macos")]
 #[path = "features/applications/macos_app_uninstall.rs"]
 mod macos_app_uninstall;
+#[path = "features/applications/application_collections.rs"]
+mod application_collections;
+#[path = "features/applications/application_collections_ui.rs"]
+mod application_collections_ui;
 #[cfg(target_os = "macos")]
 #[path = "features/applications/macos_app_uninstall_ui.rs"]
 mod macos_app_uninstall_ui;
@@ -179,6 +183,7 @@ struct UnifiedApp {
     page: Page,
     search: String,
     applications: Vec<InstalledApp>,
+    application_collections_panel: application_collections_ui::ApplicationCollectionsPanel,
     pending_scan: Option<Receiver<Vec<InstalledApp>>>,
     #[cfg(target_os = "macos")]
     show_uninstall_history: bool,
@@ -543,6 +548,8 @@ impl UnifiedApp {
             page: Page::Overview,
             search: String::new(),
             applications: Vec::new(),
+            application_collections_panel:
+                application_collections_ui::ApplicationCollectionsPanel::default(),
             pending_scan: None,
             #[cfg(target_os = "macos")]
             show_uninstall_history: false,
@@ -3391,6 +3398,12 @@ impl eframe::App for UnifiedApp {
             {
                 self.record_automation_action(&action, &target, &detail);
             }
+        }
+        self.application_collections_panel.poll(context);
+        while let Some((action, target, detail)) =
+            self.application_collections_panel.take_history_event()
+        {
+            self.record_automation_action(&action, &target, &detail);
         }
         #[cfg(target_os = "macos")]
         {
