@@ -35,6 +35,9 @@ mod downloads_ui;
 #[path = "features/cleanup/kudu_cleanup_receipts.rs"]
 mod kudu_cleanup_receipts;
 #[cfg(target_os = "macos")]
+#[path = "features/applications/app_group_ownership.rs"]
+mod app_group_ownership;
+#[cfg(target_os = "macos")]
 #[path = "features/applications/macos_app_uninstall.rs"]
 mod macos_app_uninstall;
 #[path = "features/applications/application_collections.rs"]

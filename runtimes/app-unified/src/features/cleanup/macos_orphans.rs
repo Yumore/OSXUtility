@@ -1,3 +1,4 @@
+use crate::app_group_ownership::{self, OwnershipIndex};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -70,8 +71,8 @@ fn scan_macos() -> Result<ScanReport, String> {
     let library_root = home.join("Library").canonicalize().map_err(|error| {
         format!("Could not resolve the current user's Library directory: {error}")
     })?;
-    let (installed, installed_teams, team_inventory_complete) =
-        installed_application_identities(&home, started)?;
+    let installed = installed_application_identifiers(&home, started)?;
+    let ownership = app_group_ownership::scan_with_budget(&home, started, MAX_SCAN_TIME);
     let mut candidates = Vec::new();
     let mut total_candidates = 0;
     let mut skipped = 0;
@@ -163,8 +164,7 @@ fn scan_macos() -> Result<ScanReport, String> {
     }
     scan_group_containers(
         &library_root,
-        &installed_teams,
-        team_inventory_complete,
+        &ownership,
         started,
         &mut traversed_entries,
         &mut candidates,
@@ -215,17 +215,19 @@ fn move_to_trash_macos(candidate: &OrphanCandidate) -> Result<String, String> {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .ok_or("The current user's home directory is not available.")?;
-    let (installed, installed_teams, team_inventory_complete) =
-        installed_application_identities(&home, Instant::now())?;
+    let installed = installed_application_identifiers(&home, started)?;
     if candidate.category == "Group Containers" {
-        if !team_inventory_complete
-            || installed_teams.contains(
-                candidate
-                    .bundle_identifier
-                    .split('.')
-                    .next()
-                    .unwrap_or_default(),
-            )
+        let ownership = app_group_ownership::scan_with_budget(&home, started, MAX_SCAN_TIME);
+        let team = candidate
+            .bundle_identifier
+            .split('.')
+            .next()
+            .unwrap_or_default();
+        if !ownership.complete
+            || ownership.team_owners.contains_key(team)
+            || ownership
+                .group_owners
+                .contains_key(&candidate.bundle_identifier)
             || !is_safe_group_container_path(path, &canonical_library)
             || path.file_name().and_then(|name| name.to_str())
                 != Some(candidate.bundle_identifier.as_str())
@@ -243,10 +245,10 @@ fn move_to_trash_macos(candidate: &OrphanCandidate) -> Result<String, String> {
 }
 
 #[cfg(target_os = "macos")]
-fn installed_application_identities(
+fn installed_application_identifiers(
     home: &Path,
     started: Instant,
-) -> Result<(BTreeSet<String>, BTreeSet<String>, bool), String> {
+) -> Result<BTreeSet<String>, String> {
     let roots = [
         PathBuf::from("/Applications"),
         home.join("Applications"),
@@ -254,8 +256,6 @@ fn installed_application_identities(
         PathBuf::from("/System/Library/CoreServices"),
     ];
     let mut identifiers = BTreeSet::new();
-    let mut team_identifiers = BTreeSet::new();
-    let mut team_inventory_complete = true;
     let mut visited_apps = 0;
     for root in roots {
         if !root.exists() {
@@ -292,11 +292,6 @@ fn installed_application_identities(
                 )
             })?;
             identifiers.insert(identifier);
-            if let Some(team) = application_team_identifier(&path) {
-                team_identifiers.insert(team);
-            } else {
-                team_inventory_complete = false;
-            }
         }
     }
     if identifiers.is_empty() {
@@ -304,32 +299,13 @@ fn installed_application_identities(
             "Could not identify installed applications; orphan detection was stopped.".into(),
         );
     }
-    Ok((identifiers, team_identifiers, team_inventory_complete))
-}
-
-#[cfg(target_os = "macos")]
-fn application_team_identifier(application: &Path) -> Option<String> {
-    let output = Command::new("/usr/bin/codesign")
-        .args(["-d", "--verbose=4"])
-        .arg(application)
-        .output()
-        .ok()?;
-    let detail = format!(
-        "{}\n{}",
-        String::from_utf8_lossy(&output.stderr),
-        String::from_utf8_lossy(&output.stdout)
-    );
-    detail.lines().find_map(|line| {
-        let team = line.strip_prefix("TeamIdentifier=")?.trim();
-        (!team.is_empty() && team != "not set").then(|| team.to_owned())
-    })
+    Ok(identifiers)
 }
 
 #[cfg(target_os = "macos")]
 fn scan_group_containers(
     library_root: &Path,
-    installed_teams: &BTreeSet<String>,
-    team_inventory_complete: bool,
+    ownership: &OwnershipIndex,
     started: Instant,
     traversed_entries: &mut usize,
     candidates: &mut Vec<OrphanCandidate>,
@@ -341,7 +317,7 @@ fn scan_group_containers(
     let Ok(metadata) = fs::symlink_metadata(&group_root) else {
         return Ok(());
     };
-    if !team_inventory_complete {
+    if !ownership.complete {
         *skipped += 1;
         return Ok(());
     }
@@ -367,7 +343,8 @@ fn scan_group_containers(
             || !is_bundle_identifier(&name)
             || team.len() != 10
             || !team.bytes().all(|byte| byte.is_ascii_alphanumeric())
-            || installed_teams.contains(team)
+            || ownership.team_owners.contains_key(team)
+            || ownership.group_owners.contains_key(&name)
         {
             continue;
         }

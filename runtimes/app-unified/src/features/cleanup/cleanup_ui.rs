@@ -182,7 +182,7 @@ impl UnifiedApp {
     }
 
     fn show_orphaned_leftovers(&mut self, ui: &mut egui::Ui) {
-        ui.label("Review bundle-identified Library items that do not match an installed app, plus Group Containers with no installed app from that signing team. Group Containers stay hidden when any installed app Team ID cannot be read. Personal data may be present; each removal requires confirmation.");
+        ui.label("Review bundle-identified Library items that do not match an installed app. Group Containers appear only when the complete signing scan finds no entitlement owner or installed app from that Team ID. Personal data may be present; each removal requires confirmation.");
         if self.pending_orphan_scan.is_some() {
             loading(ui, "Checking installed applications and macOS leftovers...");
         }
