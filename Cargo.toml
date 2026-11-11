@@ -47,6 +47,7 @@ bzip2 = "=0.6.1"
 lzma-rust2 = { version = "=0.25.0", default-features = false, features = ["std", "xz", "lzip"] }
 lz4_flex = { path = "vendor/lz4_flex", version = "=0.14.0", default-features = false, features = ["std", "frame", "checked-decode", "safe-decode"] }
 ruzstd = { version = "=0.9.1", default-features = false, features = ["hash", "std"] }
+brotli-decompressor = { version = "=6.3.1", default-features = false, features = ["std"] }
 quick-xml = "=0.41.0"
 regex = "=1.13.1"
 yara-x = "=1.22.1"

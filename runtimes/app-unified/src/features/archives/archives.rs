@@ -1,4 +1,5 @@
 use crate::zstd_reader::ZstdStreamReader;
+use brotli_decompressor::Decompressor as BrotliDecoder;
 use bzip2::read::MultiBzDecoder;
 use flate2::read::MultiGzDecoder;
 use flate2::write::GzEncoder;
@@ -142,6 +143,33 @@ impl<R: Read> Read for ProgressReader<'_, R> {
     }
 }
 
+struct CancellationReader<R> {
+    reader: R,
+    cancel: Option<CancellationToken>,
+}
+
+impl<R> CancellationReader<R> {
+    fn new(reader: R, cancel: Option<CancellationToken>) -> Self {
+        Self { reader, cancel }
+    }
+}
+
+impl<R: Read> Read for CancellationReader<R> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if self
+            .cancel
+            .as_ref()
+            .is_some_and(CancellationToken::is_cancelled)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "cancelled by user",
+            ));
+        }
+        self.reader.read(buffer)
+    }
+}
+
 struct LzipStreamReader<R> {
     reader: R,
     decoder: LzipStream,
@@ -231,12 +259,14 @@ enum ArchiveFormat {
     TarBz2,
     TarXz,
     TarZstd,
+    TarBrotli,
     Gzip,
     Bzip2,
     Xz,
     Lzip,
     Lz4,
     Zstd,
+    Brotli,
 }
 
 #[derive(Clone)]
@@ -593,7 +623,7 @@ fn preview_with_cancel(
         .map_err(|error| format!("Could not open archive: {error}"))?;
     if !source.is_file() {
         return Err(
-            "Choose an existing ZIP, JAR, GZIP, BZIP2, XZ, ZSTD, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, or TAR.ZST file."
+            "Choose an existing ZIP, JAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, or TAR.BR file."
                 .to_owned(),
         );
     }
@@ -609,6 +639,8 @@ fn preview_with_cancel(
         || lowercase.ends_with(".tzst")
     {
         ArchiveFormat::TarZstd
+    } else if lowercase.ends_with(".tar.brotli") || lowercase.ends_with(".tar.br") {
+        ArchiveFormat::TarBrotli
     } else if lowercase.ends_with(".tar.gz") || lowercase.ends_with(".tgz") {
         ArchiveFormat::TarGz
     } else if lowercase.ends_with(".tar.bz2")
@@ -626,6 +658,8 @@ fn preview_with_cancel(
         ArchiveFormat::Lz4
     } else if lowercase.ends_with(".zstd") || lowercase.ends_with(".zst") {
         ArchiveFormat::Zstd
+    } else if lowercase.ends_with(".brotli") || lowercase.ends_with(".br") {
+        ArchiveFormat::Brotli
     } else if lowercase.ends_with(".gzip") || lowercase.ends_with(".gz") {
         ArchiveFormat::Gzip
     } else if lowercase.ends_with(".bzip2") || lowercase.ends_with(".bz2") {
@@ -634,7 +668,7 @@ fn preview_with_cancel(
         ArchiveFormat::Zip
     } else {
         return Err(
-            "Only ZIP, JAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, and TAR.ZST archives are supported."
+            "Only ZIP, JAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, and TAR.BR archives are supported."
                 .to_owned(),
         );
     };
@@ -644,13 +678,15 @@ fn preview_with_cancel(
         | ArchiveFormat::TarGz
         | ArchiveFormat::TarBz2
         | ArchiveFormat::TarXz
-        | ArchiveFormat::TarZstd => preview_tar(source, format, cancel),
+        | ArchiveFormat::TarZstd
+        | ArchiveFormat::TarBrotli => preview_tar(source, format, cancel),
         ArchiveFormat::Gzip => preview_gzip(source, cancel),
         ArchiveFormat::Bzip2 => preview_bzip2(source, cancel),
         ArchiveFormat::Xz => preview_xz(source, cancel),
         ArchiveFormat::Lzip => preview_lzip(source, cancel),
         ArchiveFormat::Lz4 => preview_lz4(source, cancel),
         ArchiveFormat::Zstd => preview_zstd(source, cancel),
+        ArchiveFormat::Brotli => preview_brotli(source, cancel),
     }
 }
 
@@ -775,6 +811,31 @@ fn preview_zstd(
         decoder,
         cancel,
         "Zstandard",
+    )
+}
+
+fn preview_brotli(
+    source: PathBuf,
+    cancel: Option<&CancellationToken>,
+) -> Result<ArchivePreview, String> {
+    let name = brotli_output_name(&source)?;
+    let file =
+        File::open(&source).map_err(|error| format!("Could not read Brotli archive: {error}"))?;
+    if file
+        .metadata()
+        .map_err(|error| format!("Could not inspect Brotli archive: {error}"))?
+        .len()
+        == 0
+    {
+        return Err("Invalid Brotli archive: the file is empty.".into());
+    }
+    preview_single_stream(
+        source,
+        ArchiveFormat::Brotli,
+        name,
+        BrotliDecoder::new(file, CODEC_INPUT_BUFFER_SIZE),
+        cancel,
+        "Brotli",
     )
 }
 
@@ -920,6 +981,23 @@ fn zstd_output_name(source: &Path) -> Result<String, String> {
     Ok(name.to_owned())
 }
 
+fn brotli_output_name(source: &Path) -> Result<String, String> {
+    let filename = source
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or("Brotli file name is not valid UTF-8.")?;
+    let lowercase = filename.to_ascii_lowercase();
+    let suffix_len = if lowercase.ends_with(".brotli") { 7 } else { 3 };
+    let name = filename
+        .get(..filename.len().saturating_sub(suffix_len))
+        .filter(|name| !name.is_empty())
+        .unwrap_or("decompressed");
+    if name.contains(['/', '\\', ':', '\0']) || name.ends_with([' ', '.']) {
+        return Err("Brotli output name is unsafe for this platform.".into());
+    }
+    Ok(name.to_owned())
+}
+
 fn preview_zip(
     source: PathBuf,
     cancel: Option<&CancellationToken>,
@@ -998,7 +1076,7 @@ fn preview_tar(
         }
         entries.push(relative.display().to_string());
     }
-    if format == ArchiveFormat::TarZstd {
+    if matches!(format, ArchiveFormat::TarZstd | ArchiveFormat::TarBrotli) {
         let mut reader = archive.into_inner();
         drain_archive_stream(&mut reader, cancel)?;
     }
@@ -1041,6 +1119,8 @@ fn extraction_folder(source: &Path, format: ArchiveFormat) -> Result<PathBuf, St
         ArchiveFormat::TarZstd if filename.to_ascii_lowercase().ends_with(".tar.zstd") => 9,
         ArchiveFormat::TarZstd if filename.to_ascii_lowercase().ends_with(".tar.zst") => 8,
         ArchiveFormat::TarZstd => 5,
+        ArchiveFormat::TarBrotli if filename.to_ascii_lowercase().ends_with(".tar.brotli") => 11,
+        ArchiveFormat::TarBrotli => 7,
         ArchiveFormat::TarGz if filename.to_ascii_lowercase().ends_with(".tgz") => 4,
         ArchiveFormat::TarGz => 7,
         ArchiveFormat::TarBz2 if filename.to_ascii_lowercase().ends_with(".tar.bz2") => 8,
@@ -1056,6 +1136,8 @@ fn extraction_folder(source: &Path, format: ArchiveFormat) -> Result<PathBuf, St
         ArchiveFormat::Lz4 => 4,
         ArchiveFormat::Zstd if filename.to_ascii_lowercase().ends_with(".zstd") => 5,
         ArchiveFormat::Zstd => 4,
+        ArchiveFormat::Brotli if filename.to_ascii_lowercase().ends_with(".brotli") => 7,
+        ArchiveFormat::Brotli => 3,
     };
     let stem = filename
         .get(..filename.len().saturating_sub(suffix_len))
@@ -1087,6 +1169,10 @@ fn open_tar(
             ZstdStreamReader::new(file, u64::from(MAX_CODEC_MEMORY_KIB) * 1024, cancel)
                 .map_err(|error| format!("Could not decode Zstandard TAR: {error}"))?,
         ),
+        ArchiveFormat::TarBrotli => Box::new(BrotliDecoder::new(
+            CancellationReader::new(file, cancel),
+            CODEC_INPUT_BUFFER_SIZE,
+        )),
         ArchiveFormat::Tar => Box::new(file),
         _ => return Err("Unsupported TAR compression format.".into()),
     };
@@ -1159,6 +1245,7 @@ fn extract_into(prepared: &ArchivePreview, progress: &mut ProgressTracker) -> Re
             | ArchiveFormat::Lzip
             | ArchiveFormat::Lz4
             | ArchiveFormat::Zstd
+            | ArchiveFormat::Brotli
     ) {
         return extract_single_stream_into(prepared, progress);
     }
@@ -1235,17 +1322,21 @@ fn extract_single_stream_into(
                 "LZIP"
             } else if prepared.format == ArchiveFormat::Lz4 {
                 "LZ4"
+            } else if prepared.format == ArchiveFormat::Brotli {
+                "Brotli"
             } else {
                 "Zstandard"
             }
         )
     })?;
-    if matches!(prepared.format, ArchiveFormat::Lz4 | ArchiveFormat::Zstd)
-        && file
-            .metadata()
-            .map_err(|error| format!("Could not inspect compressed archive: {error}"))?
-            .len()
-            == 0
+    if matches!(
+        prepared.format,
+        ArchiveFormat::Lz4 | ArchiveFormat::Zstd | ArchiveFormat::Brotli
+    ) && file
+        .metadata()
+        .map_err(|error| format!("Could not inspect compressed archive: {error}"))?
+        .len()
+        == 0
     {
         return Err("Invalid compressed archive: the file is empty.".into());
     }
@@ -1263,6 +1354,7 @@ fn extract_single_stream_into(
             )
             .map_err(|error| format!("Could not reopen Zstandard archive: {error}"))?,
         ),
+        ArchiveFormat::Brotli => Box::new(BrotliDecoder::new(file, CODEC_INPUT_BUFFER_SIZE)),
         _ => return Err("Unsupported single-file compression format.".into()),
     };
     let mut destination = OpenOptions::new()
@@ -1350,7 +1442,10 @@ fn extract_tar_into(
     if count != prepared.entries.len() || written != prepared.declared_bytes {
         return Err("Archive contents changed since preview.".to_owned());
     }
-    if prepared.format == ArchiveFormat::TarZstd {
+    if matches!(
+        prepared.format,
+        ArchiveFormat::TarZstd | ArchiveFormat::TarBrotli
+    ) {
         let mut reader = archive.into_inner();
         drain_archive_stream(&mut reader, Some(&progress.cancel))?;
     }
