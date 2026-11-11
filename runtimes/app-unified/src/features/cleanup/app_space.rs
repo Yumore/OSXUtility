@@ -1,5 +1,6 @@
 use app_core::cancellation::CancellationToken;
 use app_core::kudu_app_space::{build_app_space_entries, KuduAppSpaceEntry};
+use app_core::kudu_history::{CleanupReceipt, KuduHistoryProvider};
 use app_core::kudu_system_cleaner::{
     managed_cleanup_authorized, validate_system_clean_scan, KuduSystemCleanExecutionResult,
     KuduSystemCleanProgress, KuduSystemCleanScanResult, KuduSystemCleanerProvider,
@@ -12,6 +13,7 @@ use eframe::egui::{self, RichText};
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 #[path = "app_space/sort_order.rs"]
 mod sort_order;
@@ -19,13 +21,24 @@ use sort_order::SortOrder;
 
 pub(super) struct AppSpacePanel {
     provider: Arc<app_platform_windows::WindowsKuduSystemCleaner>,
+    history_provider: Arc<app_platform_windows::WindowsKuduHistory>,
     managed_provider: Arc<app_integration::WindowsKuduSystemManagedCleanup>,
     scan: Option<KuduSystemCleanScanResult>,
     scan_receiver: Option<Receiver<Result<KuduSystemCleanScanResult, String>>>,
     progress_receiver: Option<Receiver<KuduSystemCleanProgress>>,
     cancellation: CancellationToken,
     progress: Option<KuduSystemCleanProgress>,
-    execute_receiver: Option<Receiver<Result<KuduSystemCleanExecutionResult, String>>>,
+    execute_receiver: Option<
+        Receiver<
+            Result<
+                (
+                    KuduSystemCleanExecutionResult,
+                    Result<CleanupReceipt, String>,
+                ),
+                String,
+            >,
+        >,
+    >,
     managed_receiver: Option<Receiver<Result<KuduSystemManagedCleanupOutcome, String>>>,
     managed_cancellation: CancellationToken,
     managed_running: Option<KuduSystemManagedCleanupAction>,
@@ -40,6 +53,8 @@ pub(super) struct AppSpacePanel {
     close_browsers: bool,
     error: Option<String>,
     result: Option<KuduSystemCleanExecutionResult>,
+    receipt_notice: Option<Result<String, String>>,
+    receipts_changed: bool,
     history_events: Vec<(String, String, String)>,
 }
 
@@ -47,6 +62,7 @@ impl Default for AppSpacePanel {
     fn default() -> Self {
         Self {
             provider: Arc::new(app_platform_windows::WindowsKuduSystemCleaner::default()),
+            history_provider: Arc::new(app_platform_windows::WindowsKuduHistory::default()),
             managed_provider: Arc::new(app_integration::WindowsKuduSystemManagedCleanup),
             scan: None,
             scan_receiver: None,
@@ -68,12 +84,41 @@ impl Default for AppSpacePanel {
             close_browsers: false,
             error: None,
             result: None,
+            receipt_notice: None,
+            receipts_changed: false,
             history_events: Vec::new(),
         }
     }
 }
 
 impl AppSpacePanel {
+    pub(super) fn cleaner_provider(&self) -> Arc<app_platform_windows::WindowsKuduSystemCleaner> {
+        Arc::clone(&self.provider)
+    }
+
+    pub(super) fn history_provider(&self) -> Arc<app_platform_windows::WindowsKuduHistory> {
+        Arc::clone(&self.history_provider)
+    }
+
+    pub(super) fn apply_retry_result(
+        &mut self,
+        execution: KuduSystemCleanExecutionResult,
+        receipt: Result<CleanupReceipt, String>,
+    ) {
+        self.remove_recycled_items(&execution.recycled_ids);
+        self.receipt_notice = Some(
+            receipt
+                .map(|receipt| format!("Retry receipt saved: {}", receipt.id))
+                .map_err(|error| {
+                    format!("Retry completed, but its receipt could not be saved: {error}")
+                }),
+        );
+        if self.receipt_notice.as_ref().is_some_and(Result::is_ok) {
+            self.receipts_changed = true;
+        }
+        self.result = Some(execution);
+    }
+
     pub(super) fn busy(&self) -> bool {
         self.scan_receiver.is_some()
             || self.execute_receiver.is_some()
@@ -86,6 +131,10 @@ impl AppSpacePanel {
         } else {
             Some(self.history_events.remove(0))
         }
+    }
+
+    pub(super) fn take_receipts_changed(&mut self) -> bool {
+        std::mem::take(&mut self.receipts_changed)
     }
 
     pub(super) fn show(
@@ -289,6 +338,16 @@ impl AppSpacePanel {
             }
             for (id, error) in &result.failed {
                 ui.colored_label(app_material::error(), format!("{id}: {error}"));
+            }
+        }
+        if let Some(notice) = &self.receipt_notice {
+            match notice {
+                Ok(message) => {
+                    ui.colored_label(app_material::success(), message);
+                }
+                Err(message) => {
+                    ui.colored_label(app_material::warning(), message);
+                }
             }
         }
         if let Some(outcome) = &self.managed_outcome {
@@ -641,22 +700,53 @@ impl AppSpacePanel {
             return;
         }
         let scan_id = scan.scan_id.clone();
+        let selected_items = scan
+            .targets
+            .iter()
+            .flat_map(|target| target.items.iter())
+            .filter(|item| item.selected)
+            .cloned()
+            .collect::<Vec<_>>();
+        let found = scan.targets.iter().map(|target| target.items.len()).sum();
+        let started_at = SystemTime::now();
         let provider = Arc::clone(&self.provider);
+        let history_provider = Arc::clone(&self.history_provider);
         let close_browsers = self.close_browsers;
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let result = provider.recycle_selected(
-                &scan_id,
-                &ids,
-                KUDU_SYSTEM_CLEANER_DELETE_CONFIRMATION,
-                close_browsers,
-            );
+            let result = provider
+                .recycle_selected(
+                    &scan_id,
+                    &ids,
+                    KUDU_SYSTEM_CLEANER_DELETE_CONFIRMATION,
+                    close_browsers,
+                )
+                .map(|execution| {
+                    let failed_ids = execution
+                        .failed
+                        .iter()
+                        .map(|(id, _)| id.clone())
+                        .collect::<Vec<_>>();
+                    let receipt = app_core::kudu_cleanup_receipt::new_cleanup_receipt(
+                        &selected_items,
+                        &execution,
+                        found,
+                        None,
+                        started_at,
+                    );
+                    let saved = history_provider.record_cleanup_receipt(receipt);
+                    if let Ok(receipt) = &saved {
+                        provider.cache_failed_cleanup_receipt(&receipt.id, &scan_id, &failed_ids);
+                    }
+                    (execution, saved)
+                });
             let _ = sender.send(result);
         });
         self.execute_receiver = Some(receiver);
         self.confirmed = false;
         self.result = None;
         self.error = None;
+        self.receipt_notice = None;
     }
 
     fn start_managed_cleanup(&mut self, target: KuduSystemManagedCleanupTarget) {
@@ -737,20 +827,9 @@ impl AppSpacePanel {
     fn poll_recycle(&mut self) {
         let recycled = self.execute_receiver.as_ref().map(Receiver::try_recv);
         match recycled {
-            Some(Ok(Ok(result))) => {
+            Some(Ok(Ok((result, receipt)))) => {
                 self.execute_receiver = None;
-                if let Some(scan) = self.scan.as_mut() {
-                    for target in &mut scan.targets {
-                        target
-                            .items
-                            .retain(|item| !result.recycled_ids.contains(&item.id));
-                        target.total_size_bytes = target
-                            .items
-                            .iter()
-                            .fold(0_u64, |total, item| total.saturating_add(item.size_bytes));
-                    }
-                    scan.targets.retain(|target| !target.items.is_empty());
-                }
+                self.remove_recycled_items(&result.recycled_ids);
                 self.history_events.push((
                     "Kudu Application Cache Cleanup".to_owned(),
                     "Windows".to_owned(),
@@ -763,6 +842,15 @@ impl AppSpacePanel {
                     ),
                 ));
                 self.result = Some(result);
+                self.receipt_notice = Some(match receipt {
+                    Ok(receipt) => {
+                        self.receipts_changed = true;
+                        Ok(format!("Cleanup receipt saved: {}", receipt.id))
+                    }
+                    Err(error) => Err(format!(
+                        "Cleanup completed, but its receipt could not be saved: {error}"
+                    )),
+                });
             }
             Some(Ok(Err(error))) => {
                 self.execute_receiver = None;
@@ -784,6 +872,19 @@ impl AppSpacePanel {
                 self.error = Some(error);
             }
             Some(Err(mpsc::TryRecvError::Empty)) | None => {}
+        }
+    }
+
+    fn remove_recycled_items(&mut self, recycled_ids: &[String]) {
+        if let Some(scan) = self.scan.as_mut() {
+            for target in &mut scan.targets {
+                target.items.retain(|item| !recycled_ids.contains(&item.id));
+                target.total_size_bytes = target
+                    .items
+                    .iter()
+                    .fold(0_u64, |total, item| total.saturating_add(item.size_bytes));
+            }
+            scan.targets.retain(|target| !target.items.is_empty());
         }
     }
 
