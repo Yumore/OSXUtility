@@ -6,7 +6,7 @@ use crate::{
 };
 use app_core::kudu_software_updater::SoftwareUpdateRequestItem;
 use eframe::egui;
-use homebrew::{BatchUpgrade, BrewAction, Operation as BrewOperation};
+use homebrew::{BatchUninstall, BatchUpgrade, BrewAction, Operation as BrewOperation};
 use macports::{PortAction, PortBatchUpgrade, PortOperation};
 
 impl UnifiedApp {
@@ -1022,6 +1022,7 @@ impl UnifiedApp {
             .add_enabled(
                 self.pending_brew.is_none()
                     && self.pending_brew_operation.is_none()
+                    && self.pending_brew_uninstall.is_none()
                     && self.pending_brew_batch.is_none()
                     && self.pending_brew_search.is_none()
                     && self.pending_brew_update.is_none(),
@@ -1052,6 +1053,12 @@ impl UnifiedApp {
         if let Some(plan) = &self.running_brew_batch {
             loading(ui, &format!("Upgrading {} Homebrew packages…", plan.len()));
         }
+        if let Some(plan) = &self.running_brew_uninstall {
+            loading(
+                ui,
+                &format!("Uninstalling {} Homebrew packages…", plan.len()),
+            );
+        }
         if let Some(result) = &self.brew_notice {
             match result {
                 Ok(message) => {
@@ -1079,6 +1086,7 @@ impl UnifiedApp {
                     self.pending_brew.is_none()
                         && self.pending_brew_operation.is_none()
                         && self.pending_brew_batch.is_none()
+                        && self.pending_brew_uninstall.is_none()
                         && self.pending_brew_update.is_none(),
                     egui::Button::new("Refresh"),
                 )
@@ -1102,7 +1110,34 @@ impl UnifiedApp {
             .iter()
             .filter(|package| package.outdated)
             .count();
+        let operation_idle = self.pending_brew.is_none()
+            && self.pending_brew_operation.is_none()
+            && self.pending_brew_search.is_none()
+            && self.pending_brew_batch.is_none()
+            && self.pending_brew_uninstall.is_none()
+            && self.pending_brew_update.is_none();
         ui.horizontal(|ui| {
+            ui.checkbox(
+                &mut self.brew_remove_cask_leftovers,
+                "Remove Cask data (--zap)",
+            );
+            let selected_count = self.brew_selected_packages.len();
+            if ui
+                .add_enabled(
+                    operation_idle && selected_count > 0,
+                    egui::Button::new(format!("Uninstall selected ({selected_count})")),
+                )
+                .clicked()
+            {
+                match BatchUninstall::from_packages(
+                    &self.brew_packages,
+                    &self.brew_selected_packages,
+                    self.brew_remove_cask_leftovers,
+                ) {
+                    Ok(plan) => self.confirm_brew_uninstall = Some(plan),
+                    Err(error) => self.brew_notice = Some(Err(error)),
+                }
+            }
             ui.label(format!(
                 "{} installed · {} outdated",
                 self.brew_packages.len(),
@@ -1114,6 +1149,7 @@ impl UnifiedApp {
                         && self.pending_brew.is_none()
                         && self.pending_brew_operation.is_none()
                         && self.pending_brew_search.is_none()
+                        && self.pending_brew_uninstall.is_none()
                         && self.pending_brew_batch.is_none()
                         && self.pending_brew_update.is_none(),
                     egui::Button::new("Upgrade all outdated"),
@@ -1127,14 +1163,28 @@ impl UnifiedApp {
             }
         });
         let query = self.brew_filter.trim().to_lowercase();
+        let visible_packages = self
+            .brew_packages
+            .iter()
+            .filter(|package| package.name.to_lowercase().contains(&query))
+            .cloned()
+            .collect::<Vec<_>>();
         let mut requested_operation = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
-            for package in self
-                .brew_packages
-                .iter()
-                .filter(|package| package.name.to_lowercase().contains(&query))
-            {
+            for package in &visible_packages {
                 material_card(ui, self.theme, |ui| {
+                    let key = (package.kind, package.name.clone());
+                    let mut selected = self.brew_selected_packages.contains(&key);
+                    if ui
+                        .add_enabled(operation_idle, egui::Checkbox::new(&mut selected, "Select"))
+                        .changed()
+                    {
+                        if selected {
+                            self.brew_selected_packages.insert(key.clone());
+                        } else {
+                            self.brew_selected_packages.remove(&key);
+                        }
+                    }
                     ui.strong(&package.name);
                     ui.small(format!(
                         "{} · {}",
@@ -1152,18 +1202,18 @@ impl UnifiedApp {
                         for action in [BrewAction::Upgrade, BrewAction::Uninstall] {
                             if ui
                                 .add_enabled(
-                                    self.pending_brew.is_none()
-                                        && self.pending_brew_operation.is_none()
-                                        && self.pending_brew_search.is_none()
-                                        && self.pending_brew_batch.is_none()
-                                        && self.pending_brew_update.is_none()
+                                    operation_idle
                                         && (action != BrewAction::Upgrade || package.outdated),
                                     egui::Button::new(action.label()),
                                 )
                                 .clicked()
                             {
                                 requested_operation =
-                                    BrewOperation::new(action, package.kind, &package.name).ok();
+                                    BrewOperation::new(action, package.kind, &package.name)
+                                        .ok()
+                                        .map(|operation| {
+                                            operation.with_zap(self.brew_remove_cask_leftovers)
+                                        });
                             }
                         }
                     });
@@ -1186,6 +1236,7 @@ impl UnifiedApp {
                 .add_enabled(
                     self.pending_brew_search.is_none()
                         && self.pending_brew_operation.is_none()
+                        && self.pending_brew_uninstall.is_none()
                         && self.pending_brew_batch.is_none()
                         && self.pending_brew_update.is_none(),
                     egui::Button::new("Search"),
@@ -1230,6 +1281,7 @@ impl UnifiedApp {
                             self.pending_brew.is_none()
                                 && self.pending_brew_operation.is_none()
                                 && self.pending_brew_search.is_none()
+                                && self.pending_brew_uninstall.is_none()
                                 && self.pending_brew_batch.is_none()
                                 && self.pending_brew_update.is_none()
                                 && !installed,
@@ -1266,6 +1318,12 @@ impl UnifiedApp {
                     operation.name
                 ));
                 ui.label("Homebrew may change managed files and dependencies.");
+                if operation.zap {
+                    ui.colored_label(
+                        app_material::warning(),
+                        "--zap removes Cask-associated files and may remove files shared with other applications.",
+                    );
+                }
                 ui.horizontal(|ui| {
                     if ui.button("Cancel").clicked() {
                         self.confirm_brew_operation = None;
@@ -1275,6 +1333,7 @@ impl UnifiedApp {
                             self.pending_brew.is_none()
                                 && self.pending_brew_operation.is_none()
                                 && self.pending_brew_search.is_none()
+                                && self.pending_brew_uninstall.is_none()
                                 && self.pending_brew_batch.is_none()
                                 && self.pending_brew_update.is_none(),
                             egui::Button::new(operation.action.label()),
@@ -1322,6 +1381,7 @@ impl UnifiedApp {
                             self.pending_brew.is_none()
                                 && self.pending_brew_operation.is_none()
                                 && self.pending_brew_search.is_none()
+                                && self.pending_brew_uninstall.is_none()
                                 && self.pending_brew_batch.is_none()
                                 && self.pending_brew_update.is_none(),
                             egui::Button::new("Upgrade listed packages"),
@@ -1335,6 +1395,63 @@ impl UnifiedApp {
             });
         if !open {
             self.confirm_brew_batch = None;
+        }
+    }
+
+    pub(super) fn show_brew_uninstall_confirmation(&mut self, context: &egui::Context) {
+        let Some(plan) = self.confirm_brew_uninstall.clone() else {
+            return;
+        };
+        let mut open = true;
+        egui::Window::new("Confirm Homebrew batch uninstall")
+            .collapsible(false)
+            .resizable(true)
+            .open(&mut open)
+            .show(context, |ui| {
+                ui.label(format!("Uninstall {} selected packages?", plan.len()));
+                ui.label("Homebrew may remove dependencies and managed application files.");
+                if plan.zap {
+                    ui.colored_label(
+                        app_material::warning(),
+                        "Cask --zap removes associated files and may remove files shared with other applications.",
+                    );
+                }
+                egui::ScrollArea::vertical()
+                    .max_height(240.0)
+                    .show(ui, |ui| {
+                        for name in &plan.formulae {
+                            ui.label(format!("Formula · {name}"));
+                        }
+                        for name in &plan.casks {
+                            ui.label(format!(
+                                "Cask{} · {name}",
+                                if plan.zap { " (--zap)" } else { "" }
+                            ));
+                        }
+                    });
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() {
+                        self.confirm_brew_uninstall = None;
+                    }
+                    if ui
+                        .add_enabled(
+                            self.pending_brew.is_none()
+                                && self.pending_brew_operation.is_none()
+                                && self.pending_brew_search.is_none()
+                                && self.pending_brew_batch.is_none()
+                                && self.pending_brew_uninstall.is_none()
+                                && self.pending_brew_update.is_none(),
+                            egui::Button::new("Uninstall listed packages"),
+                        )
+                        .clicked()
+                    {
+                        self.start_brew_uninstall(plan.clone());
+                        self.confirm_brew_uninstall = None;
+                    }
+                });
+            });
+        if !open {
+            self.confirm_brew_uninstall = None;
         }
     }
 
@@ -1358,6 +1475,7 @@ impl UnifiedApp {
                         .add_enabled(
                             self.pending_brew.is_none()
                                 && self.pending_brew_operation.is_none()
+                                && self.pending_brew_uninstall.is_none()
                                 && self.pending_brew_batch.is_none()
                                 && self.pending_brew_search.is_none()
                                 && self.pending_brew_update.is_none(),

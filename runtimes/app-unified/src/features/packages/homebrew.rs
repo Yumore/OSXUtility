@@ -82,11 +82,62 @@ impl BatchUpgrade {
     }
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BatchUninstall {
+    pub formulae: Vec<String>,
+    pub casks: Vec<String>,
+    pub zap: bool,
+}
+
+impl BatchUninstall {
+    pub fn from_packages(
+        packages: &[BrewPackage],
+        selected: &BTreeSet<(PackageKind, String)>,
+        zap: bool,
+    ) -> Result<Self, String> {
+        if selected.is_empty() || selected.len() > 500 {
+            return Err("Select between 1 and 500 Homebrew packages to uninstall.".to_owned());
+        }
+        let mut formulae = BTreeSet::new();
+        let mut casks = BTreeSet::new();
+        for (kind, name) in selected {
+            if !valid_name(name)
+                || !packages
+                    .iter()
+                    .any(|package| package.kind == *kind && package.name == *name)
+            {
+                return Err(
+                    "The selected Homebrew inventory changed; refresh before uninstalling."
+                        .to_owned(),
+                );
+            }
+            match kind {
+                PackageKind::Formula => {
+                    formulae.insert(name.clone());
+                }
+                PackageKind::Cask => {
+                    casks.insert(name.clone());
+                }
+            }
+        }
+        Ok(Self {
+            formulae: formulae.into_iter().collect(),
+            zap: zap && !casks.is_empty(),
+            casks: casks.into_iter().collect(),
+        })
+    }
+
+    pub fn len(&self) -> usize {
+        self.formulae.len() + self.casks.len()
+    }
+}
+
 #[derive(Clone)]
 pub struct Operation {
     pub name: String,
     pub kind: PackageKind,
     pub action: BrewAction,
+    pub zap: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -123,7 +174,13 @@ impl Operation {
             name: name.to_owned(),
             kind,
             action,
+            zap: false,
         })
+    }
+
+    pub fn with_zap(mut self, zap: bool) -> Self {
+        self.zap = zap && self.kind == PackageKind::Cask && self.action == BrewAction::Uninstall;
+        self
     }
 }
 
@@ -492,24 +549,7 @@ pub fn scan() -> Result<Vec<BrewPackage>, String> {
 }
 
 fn scan_with(executable: &std::path::Path) -> Result<Vec<BrewPackage>, String> {
-    let mut packages = Vec::new();
-    for kind in [PackageKind::Cask, PackageKind::Formula] {
-        let output = brew_command(&executable)
-            .args(["list", kind.argument(), "--versions", "--full-name"])
-            .output()
-            .map_err(|error| format!("Could not list Homebrew {}s: {error}", kind.label()))?;
-        if !output.status.success() {
-            return Err(format!(
-                "Homebrew {} listing failed: {}",
-                kind.label(),
-                String::from_utf8_lossy(&output.stderr).trim()
-            ));
-        }
-        if output.stdout.len() > 4_000_000 {
-            return Err("Homebrew inventory returned too much data.".to_owned());
-        }
-        packages.extend(parse_list(&String::from_utf8_lossy(&output.stdout), kind));
-    }
+    let mut packages = installed_packages_with(executable)?;
     let mut outdated = BTreeSet::new();
     for kind in [PackageKind::Cask, PackageKind::Formula] {
         let output = brew_command(executable)
@@ -540,6 +580,28 @@ fn scan_with(executable: &std::path::Path) -> Result<Vec<BrewPackage>, String> {
     for package in &mut packages {
         package.outdated = outdated.contains(&(package.kind, package.name.clone()));
     }
+    Ok(packages)
+}
+
+fn installed_packages_with(executable: &std::path::Path) -> Result<Vec<BrewPackage>, String> {
+    let mut packages = Vec::new();
+    for kind in [PackageKind::Cask, PackageKind::Formula] {
+        let output = brew_command(executable)
+            .args(["list", kind.argument(), "--versions", "--full-name"])
+            .output()
+            .map_err(|error| format!("Could not list Homebrew {}s: {error}", kind.label()))?;
+        if !output.status.success() {
+            return Err(format!(
+                "Homebrew {} listing failed: {}",
+                kind.label(),
+                String::from_utf8_lossy(&output.stderr).trim()
+            ));
+        }
+        if output.stdout.len() > 4_000_000 {
+            return Err("Homebrew inventory returned too much data.".to_owned());
+        }
+        packages.extend(parse_list(&String::from_utf8_lossy(&output.stdout), kind));
+    }
     packages.sort_by(|left, right| {
         left.name
             .cmp(&right.name)
@@ -559,6 +621,11 @@ pub fn run_operation(operation: &Operation) -> Result<String, String> {
 pub fn run_batch_upgrade(plan: &BatchUpgrade) -> Result<String, String> {
     let executable = resolve_executable()?;
     run_batch_upgrade_with(&executable, plan)
+}
+
+pub fn run_batch_uninstall(plan: &BatchUninstall) -> Result<String, String> {
+    let executable = resolve_executable()?;
+    run_batch_uninstall_with(&executable, plan)
 }
 
 pub fn update_catalog() -> Result<String, String> {
@@ -626,23 +693,94 @@ fn run_batch_upgrade_with(
     Ok(format!("Upgraded {} Homebrew packages.", plan.len()))
 }
 
+fn run_batch_uninstall_with(
+    executable: &std::path::Path,
+    plan: &BatchUninstall,
+) -> Result<String, String> {
+    let names = plan.formulae.iter().chain(&plan.casks).collect::<Vec<_>>();
+    if plan.len() == 0
+        || plan.len() > 500
+        || names.iter().any(|name| !valid_name(name))
+        || plan.formulae.iter().collect::<BTreeSet<_>>().len() != plan.formulae.len()
+        || plan.casks.iter().collect::<BTreeSet<_>>().len() != plan.casks.len()
+        || (plan.zap && plan.casks.is_empty())
+    {
+        return Err("Invalid Homebrew batch uninstall plan.".to_owned());
+    }
+    let current = installed_packages_with(executable)?;
+    if plan.formulae.iter().any(|name| {
+        !current
+            .iter()
+            .any(|package| package.kind == PackageKind::Formula && package.name == *name)
+    }) || plan.casks.iter().any(|name| {
+        !current
+            .iter()
+            .any(|package| package.kind == PackageKind::Cask && package.name == *name)
+    }) {
+        return Err(
+            "Selected Homebrew packages changed since preview; refresh before uninstalling."
+                .to_owned(),
+        );
+    }
+
+    let mut removed = 0;
+    let mut failures = Vec::new();
+    let mut failure_count: usize = 0;
+    for (kind, names) in [
+        (PackageKind::Formula, &plan.formulae),
+        (PackageKind::Cask, &plan.casks),
+    ] {
+        for name in names {
+            let operation = Operation::new(BrewAction::Uninstall, kind, name)?.with_zap(plan.zap);
+            match run_operation_with(executable, &operation) {
+                Ok(_) => removed += 1,
+                Err(error) => {
+                    failure_count += 1;
+                    if failures.len() < 20 {
+                        failures.push(format!("{name}: {error}"));
+                    }
+                }
+            }
+        }
+    }
+    if failure_count > 0 {
+        let omitted = failure_count.saturating_sub(failures.len());
+        let omitted_note = if omitted > 0 {
+            format!("; {omitted} additional failures omitted")
+        } else {
+            String::new()
+        };
+        return Err(format!(
+            "Uninstalled {removed} of {} Homebrew packages; {failure_count} failed: {}{omitted_note}",
+            plan.len(),
+            failures.join("; ")
+        ));
+    }
+    Ok(format!("Uninstalled {} Homebrew packages.", plan.len()))
+}
+
 fn run_operation_with(
     executable: &std::path::Path,
     operation: &Operation,
 ) -> Result<String, String> {
-    let output = brew_command(&executable)
-        .args([
-            operation.action.argument(),
-            operation.kind.argument(),
-            &operation.name,
-        ])
-        .output()
-        .map_err(|error| {
-            format!(
-                "Could not run Homebrew {}: {error}",
-                operation.action.label()
-            )
-        })?;
+    if operation.zap
+        && (operation.action != BrewAction::Uninstall || operation.kind != PackageKind::Cask)
+    {
+        return Err("Homebrew --zap is only valid when uninstalling a Cask.".to_owned());
+    }
+    let mut command = brew_command(executable);
+    command
+        .arg(operation.action.argument())
+        .arg(operation.kind.argument());
+    if operation.zap {
+        command.arg("--zap");
+    }
+    let output = command.arg(&operation.name).output().map_err(|error| {
+        format!(
+            "Could not run Homebrew {}: {error}",
+            operation.action.label()
+        )
+    })?;
     if output.status.success() {
         Ok(format!(
             "{} {} {}.",

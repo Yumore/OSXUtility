@@ -152,9 +152,10 @@ use app_core::kudu_startup::{StartupBootTrace, StartupItem, StartupScanReport, S
 use app_material::{palette, ThemeMode};
 use applications::InstalledApp;
 use eframe::egui::{self, Color32, RichText};
-use homebrew::{BatchUpgrade, BrewPackage, Operation as BrewOperation};
+use homebrew::{BatchUninstall, BatchUpgrade, BrewPackage, Operation as BrewOperation};
 use macports::{Inventory, Port, PortBatchUpgrade, PortOperation, SearchResult};
 use platform::Platform;
+use std::collections::BTreeSet;
 use std::sync::mpsc::{self, Receiver};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -274,6 +275,8 @@ struct UnifiedApp {
     confirm_port_source_apply: bool,
     operation_notice: Option<Result<String, String>>,
     brew_packages: Vec<BrewPackage>,
+    brew_selected_packages: BTreeSet<(homebrew::PackageKind, String)>,
+    brew_remove_cask_leftovers: bool,
     brew_loaded: bool,
     brew_filter: String,
     brew_tab: PackageTab,
@@ -291,6 +294,9 @@ struct UnifiedApp {
     confirm_brew_batch: Option<BatchUpgrade>,
     running_brew_batch: Option<BatchUpgrade>,
     pending_brew_batch: Option<Receiver<Result<String, String>>>,
+    confirm_brew_uninstall: Option<BatchUninstall>,
+    running_brew_uninstall: Option<BatchUninstall>,
+    pending_brew_uninstall: Option<Receiver<Result<String, String>>>,
     confirm_brew_update: bool,
     pending_brew_update: Option<Receiver<Result<String, String>>>,
     brew_notice: Option<Result<String, String>>,
@@ -673,6 +679,8 @@ impl UnifiedApp {
             confirm_port_source_apply: false,
             operation_notice: None,
             brew_packages: Vec::new(),
+            brew_selected_packages: BTreeSet::new(),
+            brew_remove_cask_leftovers: false,
             brew_loaded: false,
             brew_filter: String::new(),
             brew_tab: PackageTab::Installed,
@@ -690,6 +698,9 @@ impl UnifiedApp {
             confirm_brew_batch: None,
             running_brew_batch: None,
             pending_brew_batch: None,
+            confirm_brew_uninstall: None,
+            running_brew_uninstall: None,
+            pending_brew_uninstall: None,
             confirm_brew_update: false,
             pending_brew_update: None,
             brew_notice: None,
@@ -986,8 +997,10 @@ impl UnifiedApp {
             || self.running_port_batch.is_some()
             || self.running_brew_operation.is_some()
             || self.running_brew_batch.is_some()
+            || self.running_brew_uninstall.is_some()
             || self.pending_brew_operation.is_some()
             || self.pending_brew_batch.is_some()
+            || self.pending_brew_uninstall.is_some()
             || self.pending_brew_update.is_some()
             || self.pending_brew_prepare.is_some()
             || self.cleanup_busy()
@@ -1731,6 +1744,7 @@ impl UnifiedApp {
         if self.pending_brew.is_some()
             || self.pending_brew_operation.is_some()
             || self.pending_brew_batch.is_some()
+            || self.pending_brew_uninstall.is_some()
             || self.pending_brew_update.is_some()
             || self.pending_brew_prepare.is_some()
         {
@@ -1750,6 +1764,7 @@ impl UnifiedApp {
             || self.pending_brew.is_some()
             || self.pending_brew_operation.is_some()
             || self.pending_brew_batch.is_some()
+            || self.pending_brew_uninstall.is_some()
             || self.pending_brew_update.is_some()
         {
             return;
@@ -1837,6 +1852,7 @@ impl UnifiedApp {
         if self.pending_brew_search.is_some()
             || self.pending_brew_operation.is_some()
             || self.pending_brew_batch.is_some()
+            || self.pending_brew_uninstall.is_some()
             || self.pending_brew_update.is_some()
         {
             return;
@@ -1857,6 +1873,7 @@ impl UnifiedApp {
             || self.pending_brew_operation.is_some()
             || self.pending_brew_search.is_some()
             || self.pending_brew_batch.is_some()
+            || self.pending_brew_uninstall.is_some()
             || self.pending_brew_update.is_some()
         {
             return;
@@ -1876,6 +1893,7 @@ impl UnifiedApp {
             || self.pending_brew_operation.is_some()
             || self.pending_brew_search.is_some()
             || self.pending_brew_batch.is_some()
+            || self.pending_brew_uninstall.is_some()
             || self.pending_brew_update.is_some()
         {
             return;
@@ -1890,11 +1908,32 @@ impl UnifiedApp {
         self.brew_notice = None;
     }
 
+    fn start_brew_uninstall(&mut self, plan: BatchUninstall) {
+        if self.pending_brew.is_some()
+            || self.pending_brew_operation.is_some()
+            || self.pending_brew_search.is_some()
+            || self.pending_brew_batch.is_some()
+            || self.pending_brew_uninstall.is_some()
+            || self.pending_brew_update.is_some()
+        {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        let task = plan.clone();
+        std::thread::spawn(move || {
+            let _ = sender.send(homebrew::run_batch_uninstall(&task));
+        });
+        self.running_brew_uninstall = Some(plan);
+        self.pending_brew_uninstall = Some(receiver);
+        self.brew_notice = None;
+    }
+
     fn start_brew_update(&mut self) {
         if self.pending_brew.is_some()
             || self.pending_brew_operation.is_some()
             || self.pending_brew_search.is_some()
             || self.pending_brew_batch.is_some()
+            || self.pending_brew_uninstall.is_some()
             || self.pending_brew_update.is_some()
         {
             return;
@@ -2669,6 +2708,12 @@ impl UnifiedApp {
         if let Some(receiver) = &self.pending_brew {
             match receiver.try_recv() {
                 Ok(Ok(packages)) => {
+                    let installed = packages
+                        .iter()
+                        .map(|package| (package.kind, package.name.clone()))
+                        .collect::<BTreeSet<_>>();
+                    self.brew_selected_packages
+                        .retain(|package| installed.contains(package));
                     self.brew_packages = packages;
                     self.pending_brew = None;
                 }
@@ -2864,6 +2909,27 @@ impl UnifiedApp {
                     ));
                     self.pending_brew_batch = None;
                     self.running_brew_batch = None;
+                    self.refresh_brew();
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_brew_uninstall {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    self.brew_notice = Some(result);
+                    self.pending_brew_uninstall = None;
+                    self.running_brew_uninstall = None;
+                    self.refresh_brew();
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.brew_notice = Some(Err(
+                        "Homebrew batch uninstall stopped unexpectedly.".to_owned()
+                    ));
+                    self.pending_brew_uninstall = None;
+                    self.running_brew_uninstall = None;
                     self.refresh_brew();
                 }
                 Err(mpsc::TryRecvError::Empty) => {
@@ -3874,6 +3940,7 @@ impl eframe::App for UnifiedApp {
         self.show_port_source_confirmation(context);
         self.show_brew_confirmation(context);
         self.show_brew_batch_confirmation(context);
+        self.show_brew_uninstall_confirmation(context);
         self.show_brew_update_confirmation(context);
         self.show_windows_scan_confirmation(context);
         self.show_windows_update_confirmation(context);
