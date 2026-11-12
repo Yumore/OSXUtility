@@ -18,6 +18,8 @@ OSXUtility links Sparkle 2.10.1 from the official `sparkle-project/Sparkle` Swif
 
 The Rust macOS monitoring implementation uses `objc2-io-kit` 0.3.2 and `objc2-core-foundation` 0.3.2 from [madsmtm/objc2](https://github.com/madsmtm/objc2), licensed under Zlib OR Apache-2.0 OR MIT. The crates are consumed as Cargo dependencies without local source modifications; Cargo.lock pins the versions.
 
+The Rust CPU monitoring implementation uses `mach2` 0.6.0 from [JohnTitor/mach2](https://github.com/JohnTitor/mach2), licensed under BSD-2-Clause OR MIT OR Apache-2.0, and `libc` 0.2.191 from [rust-lang/libc](https://github.com/rust-lang/libc), licensed under MIT OR Apache-2.0. They provide the macOS Mach port and host CPU statistics bindings; no upstream source is modified. macOS thermal status uses Apple's Foundation `NSProcessInfo` binding from `objc2-foundation`.
+
 ## XStats CPU sampler
 
 `OSXUtility/Features/Monitoring/Services/OSXStatsCPUSampler.swift` is adapted from `CPUSampler.swift` in [ysicing/XStats](https://github.com/ysicing/XStats). Copyright © 2026 ysicing. The adapted file is licensed under AGPL-3.0-or-later. The full license text is in [LICENSES/XStats-AGPL-3.0-or-later.txt](LICENSES/XStats-AGPL-3.0-or-later.txt).

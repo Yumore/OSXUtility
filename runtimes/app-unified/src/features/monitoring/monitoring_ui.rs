@@ -78,6 +78,25 @@ impl UnifiedApp {
                         .filter(|name| !name.is_empty())
                         .unwrap_or("Processor name unavailable"),
                 );
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(format!(
+                        "User: {}",
+                        snapshot
+                            .cpu_user_percent
+                            .map(|value| format!("{value:.0}%"))
+                            .unwrap_or_else(|| "--".to_owned())
+                    ));
+                    ui.label(format!(
+                        "System: {}",
+                        snapshot
+                            .cpu_system_percent
+                            .map(|value| format!("{value:.0}%"))
+                            .unwrap_or_else(|| "--".to_owned())
+                    ));
+                    if let Some(thermal) = snapshot.thermal_condition {
+                        ui.label(format!("Thermal condition: {}", thermal.label()));
+                    }
+                });
                 let load_average = snapshot
                     .load_average
                     .map(|values| format!("{:.2} / {:.2} / {:.2}", values[0], values[1], values[2]))

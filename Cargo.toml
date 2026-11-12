@@ -41,6 +41,8 @@ getrandom = "=0.3.4"
 sha1 = "=0.10.7"
 sha2 = "=0.10.9"
 sysinfo = "=0.40.1"
+libc = "=0.2.191"
+mach2 = "=0.6.0"
 zip = { version = "=2.4.2", default-features = false, features = ["deflate"] }
 tar = { version = "=0.4.46", default-features = false }
 flate2 = "=1.1.10"
@@ -59,7 +61,7 @@ eframe = { version = "=0.33.3", default-features = false, features = ["default_f
 tray-icon = { version = "=0.25.1", default-features = false }
 winit = { version = "=0.30.13", default-features = false }
 objc2 = { version = "=0.6.5", default-features = false, features = ["std"] }
-objc2-foundation = { version = "=0.3.2", default-features = false, features = ["NSError", "NSString", "std"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["NSError", "NSProcessInfo", "NSString", "std"] }
 objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFNumber", "CFString"] }
 objc2-io-kit = { version = "=0.3.2", default-features = false, features = ["std", "libc"] }
 objc2-service-management = { version = "=0.3.2", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }

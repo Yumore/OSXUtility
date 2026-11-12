@@ -2,12 +2,37 @@ use sysinfo::{Disks, Networks, Pid, ProcessesToUpdate, System, MINIMUM_CPU_UPDAT
 
 pub const RECENT_CPU_HISTORY_LIMIT: usize = 60;
 
+#[path = "cpu_breakdown.rs"]
+mod cpu_breakdown;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ThermalCondition {
+    Nominal,
+    Fair,
+    Serious,
+    Critical,
+}
+
+impl ThermalCondition {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Nominal => "Normal",
+            Self::Fair => "Fair",
+            Self::Serious => "Serious",
+            Self::Critical => "Critical",
+        }
+    }
+}
+
 #[cfg(target_os = "macos")]
 #[path = "macos_accelerator.rs"]
 mod macos_accelerator;
 
 pub struct Snapshot {
     pub cpu_percent: f32,
+    pub cpu_user_percent: Option<f32>,
+    pub cpu_system_percent: Option<f32>,
+    pub thermal_condition: Option<ThermalCondition>,
     pub processor_name: Option<String>,
     pub logical_core_count: usize,
     pub per_core_cpu_percent: Vec<f32>,
@@ -121,8 +146,12 @@ pub fn sample() -> Result<Snapshot, String> {
     #[cfg(target_os = "macos")]
     let accelerator = macos_accelerator::sample();
     let cpu_details = cpu_details(&system);
+    let cpu_breakdown = cpu_breakdown::sample();
     Ok(Snapshot {
         cpu_percent: system.global_cpu_usage(),
+        cpu_user_percent: cpu_breakdown.user_percent,
+        cpu_system_percent: cpu_breakdown.system_percent,
+        thermal_condition: cpu_breakdown.thermal_condition,
         processor_name: cpu_details.processor_name,
         logical_core_count: cpu_details.per_core_cpu_percent.len(),
         per_core_cpu_percent: cpu_details.per_core_cpu_percent,
@@ -198,9 +227,13 @@ pub fn sample_menu_bar(sample_accelerator: bool) -> Result<Snapshot, String> {
     #[cfg(not(target_os = "macos"))]
     let _ = sample_accelerator;
     let cpu_details = cpu_details(&system);
+    let cpu_breakdown = cpu_breakdown::sample();
 
     Ok(Snapshot {
         cpu_percent: system.global_cpu_usage(),
+        cpu_user_percent: cpu_breakdown.user_percent,
+        cpu_system_percent: cpu_breakdown.system_percent,
+        thermal_condition: cpu_breakdown.thermal_condition,
         processor_name: cpu_details.processor_name,
         logical_core_count: cpu_details.per_core_cpu_percent.len(),
         per_core_cpu_percent: cpu_details.per_core_cpu_percent,
@@ -353,6 +386,9 @@ mod tests {
     fn snapshot(received: u64, transmitted: u64) -> Snapshot {
         Snapshot {
             cpu_percent: 0.0,
+            cpu_user_percent: None,
+            cpu_system_percent: None,
+            thermal_condition: None,
             processor_name: None,
             logical_core_count: 0,
             per_core_cpu_percent: Vec::new(),
