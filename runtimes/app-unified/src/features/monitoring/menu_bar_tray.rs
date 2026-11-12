@@ -128,6 +128,15 @@ fn pending_menu_bar_title(settings: &MenuBarSettings) -> String {
     if settings.metrics.contains("network") {
         metrics.push("↑-- ↓--".to_owned());
     }
+    if settings.metrics.contains("gpu") {
+        metrics.push("GPU --".to_owned());
+    }
+    if settings.metrics.contains("sensor") {
+        metrics.push("TEMP --".to_owned());
+    }
+    if settings.metrics.contains("fan") {
+        metrics.push("FAN --".to_owned());
+    }
     metrics.join("   ")
 }
 
@@ -161,7 +170,37 @@ fn menu_bar_title(snapshot: &Snapshot, settings: &MenuBarSettings) -> String {
         let download = total_rate(snapshot.networks.iter().map(|network| network.receive_rate));
         metrics.push(format!("↑{} ↓{}", rate_text(upload), rate_text(download)));
     }
+    if settings.metrics.contains("gpu") {
+        metrics.push(format!("GPU {}", percentage(snapshot.gpu_usage_percent)));
+    }
+    if settings.metrics.contains("sensor") {
+        metrics.push(format!(
+            "TEMP {}",
+            temperature(snapshot.temperature_celsius)
+        ));
+    }
+    if settings.metrics.contains("fan") {
+        metrics.push(format!("FAN {}", revolutions(snapshot.fan_speed_rpm)));
+    }
     metrics.join("   ")
+}
+
+fn percentage(value: Option<f64>) -> String {
+    value
+        .map(|value| format!("{value:.0}%"))
+        .unwrap_or_else(|| "--".to_owned())
+}
+
+fn temperature(value: Option<f64>) -> String {
+    value
+        .map(|value| format!("{value:.0}°C"))
+        .unwrap_or_else(|| "--".to_owned())
+}
+
+fn revolutions(value: Option<f64>) -> String {
+    value
+        .map(|value| format!("{value:.0} RPM"))
+        .unwrap_or_else(|| "--".to_owned())
 }
 
 fn percent(used: u64, total: u64) -> String {

@@ -67,6 +67,37 @@ impl UnifiedApp {
                 ));
                 ui.small(format!("{} running processes", snapshot.process_count));
             });
+            #[cfg(target_os = "macos")]
+            {
+                ui.add_space(12.0);
+                material_card(ui, self.theme, |ui| {
+                    ui.strong("Graphics and cooling");
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(format!(
+                            "GPU: {}",
+                            snapshot
+                                .gpu_usage_percent
+                                .map(|value| format!("{value:.1}%"))
+                                .unwrap_or_else(|| "--".to_owned())
+                        ));
+                        ui.label(format!(
+                            "Temperature: {}",
+                            snapshot
+                                .temperature_celsius
+                                .map(|value| format!("{value:.0}°C"))
+                                .unwrap_or_else(|| "--".to_owned())
+                        ));
+                        ui.label(format!(
+                            "Fan: {}",
+                            snapshot
+                                .fan_speed_rpm
+                                .map(|value| format!("{value:.0} RPM"))
+                                .unwrap_or_else(|| "--".to_owned())
+                        ));
+                    });
+                    ui.small("Readings depend on values exposed by the graphics driver.");
+                });
+            }
             ui.add_space(12.0);
             if !snapshot.disks.is_empty() {
                 ui.heading("Disks");

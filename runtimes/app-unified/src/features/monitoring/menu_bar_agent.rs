@@ -223,7 +223,7 @@ impl AgentApplication {
             }
         };
         let mut snapshot = if settings.enabled && settings.has_supported_metric() {
-            match crate::monitoring::sample_menu_bar() {
+            match crate::monitoring::sample_menu_bar(settings.needs_accelerator_sample()) {
                 Ok(snapshot) => Some(snapshot),
                 Err(error) => {
                     eprintln!("OSXUtility menu bar sampling failed: {error}");

@@ -14,6 +14,10 @@ The application-uninstall workflow uses the upstream [gostonx/uninstally](https:
 
 OSXUtility links Sparkle 2.10.1 from the official `sparkle-project/Sparkle` Swift package for application self-updates and release channels. Sparkle is distributed under its MIT license; the upstream license file is in [LICENSES/Sparkle-MIT.txt](LICENSES/Sparkle-MIT.txt).
 
+## Rust macOS system bindings
+
+The Rust macOS monitoring implementation uses `objc2-io-kit` 0.3.2 and `objc2-core-foundation` 0.3.2 from [madsmtm/objc2](https://github.com/madsmtm/objc2), licensed under Zlib OR Apache-2.0 OR MIT. The crates are consumed as Cargo dependencies without local source modifications; Cargo.lock pins the versions.
+
 ## XStats CPU sampler
 
 `OSXUtility/Features/Monitoring/Services/OSXStatsCPUSampler.swift` is adapted from `CPUSampler.swift` in [ysicing/XStats](https://github.com/ysicing/XStats). Copyright © 2026 ysicing. The adapted file is licensed under AGPL-3.0-or-later. The full license text is in [LICENSES/XStats-AGPL-3.0-or-later.txt](LICENSES/XStats-AGPL-3.0-or-later.txt).

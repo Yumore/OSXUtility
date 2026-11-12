@@ -8,11 +8,11 @@ use tempfile::Builder;
 const MAX_SETTINGS_BYTES: u64 = 8 * 1024;
 pub(super) const METRICS: &[(&str, &str, bool)] = &[
     ("cpu", "CPU Usage", true),
-    ("gpu", "GPU Usage", false),
+    ("gpu", "GPU Usage", true),
     ("memory", "Memory Usage", true),
     ("storage", "Disk Usage", true),
-    ("sensor", "Temperature Sensors", false),
-    ("fan", "Fan Speed", false),
+    ("sensor", "Temperature Sensors", true),
+    ("fan", "Fan Speed", true),
     ("network", "Network Speed", true),
 ];
 
@@ -40,6 +40,12 @@ impl MenuBarSettings {
         METRICS
             .iter()
             .any(|(key, _, supported)| *supported && self.metrics.contains(*key))
+    }
+
+    pub(super) fn needs_accelerator_sample(&self) -> bool {
+        ["gpu", "sensor", "fan"]
+            .iter()
+            .any(|metric| self.metrics.contains(*metric))
     }
 }
 

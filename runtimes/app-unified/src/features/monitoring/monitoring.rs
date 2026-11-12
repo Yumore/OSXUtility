@@ -1,5 +1,9 @@
 use sysinfo::{Disks, Networks, Pid, ProcessesToUpdate, System, MINIMUM_CPU_UPDATE_INTERVAL};
 
+#[cfg(target_os = "macos")]
+#[path = "macos_accelerator.rs"]
+mod macos_accelerator;
+
 pub struct Snapshot {
     pub cpu_percent: f32,
     pub used_memory: u64,
@@ -9,6 +13,12 @@ pub struct Snapshot {
     pub processes: Vec<ProcessRow>,
     pub disks: Vec<DiskRow>,
     pub networks: Vec<NetworkRow>,
+    #[cfg(target_os = "macos")]
+    pub gpu_usage_percent: Option<f64>,
+    #[cfg(target_os = "macos")]
+    pub temperature_celsius: Option<f64>,
+    #[cfg(target_os = "macos")]
+    pub fan_speed_rpm: Option<f64>,
 }
 
 pub struct DiskRow {
@@ -102,6 +112,8 @@ pub fn sample() -> Result<Snapshot, String> {
             .then(left.name.cmp(&right.name))
     });
     networks.truncate(8);
+    #[cfg(target_os = "macos")]
+    let accelerator = macos_accelerator::sample();
     Ok(Snapshot {
         cpu_percent: system.global_cpu_usage(),
         used_memory: system.used_memory(),
@@ -111,10 +123,16 @@ pub fn sample() -> Result<Snapshot, String> {
         processes,
         disks,
         networks,
+        #[cfg(target_os = "macos")]
+        gpu_usage_percent: accelerator.gpu_usage_percent,
+        #[cfg(target_os = "macos")]
+        temperature_celsius: accelerator.temperature_celsius,
+        #[cfg(target_os = "macos")]
+        fan_speed_rpm: accelerator.fan_speed_rpm,
     })
 }
 
-pub fn sample_menu_bar() -> Result<Snapshot, String> {
+pub fn sample_menu_bar(sample_accelerator: bool) -> Result<Snapshot, String> {
     let mut system = System::new().map_err(|error| error.to_string())?;
     system.refresh_cpu_usage();
     std::thread::sleep(MINIMUM_CPU_UPDATE_INTERVAL);
@@ -160,6 +178,14 @@ pub fn sample_menu_bar() -> Result<Snapshot, String> {
             .then(left.name.cmp(&right.name))
     });
     networks.truncate(8);
+    #[cfg(target_os = "macos")]
+    let accelerator = if sample_accelerator {
+        macos_accelerator::sample()
+    } else {
+        macos_accelerator::AcceleratorMetrics::default()
+    };
+    #[cfg(not(target_os = "macos"))]
+    let _ = sample_accelerator;
 
     Ok(Snapshot {
         cpu_percent: system.global_cpu_usage(),
@@ -170,6 +196,12 @@ pub fn sample_menu_bar() -> Result<Snapshot, String> {
         processes: Vec::new(),
         disks,
         networks,
+        #[cfg(target_os = "macos")]
+        gpu_usage_percent: accelerator.gpu_usage_percent,
+        #[cfg(target_os = "macos")]
+        temperature_celsius: accelerator.temperature_celsius,
+        #[cfg(target_os = "macos")]
+        fan_speed_rpm: accelerator.fan_speed_rpm,
     })
 }
 
@@ -279,6 +311,12 @@ mod tests {
                 receive_rate: None,
                 transmit_rate: None,
             }],
+            #[cfg(target_os = "macos")]
+            gpu_usage_percent: None,
+            #[cfg(target_os = "macos")]
+            temperature_celsius: None,
+            #[cfg(target_os = "macos")]
+            fan_speed_rpm: None,
         }
     }
 
