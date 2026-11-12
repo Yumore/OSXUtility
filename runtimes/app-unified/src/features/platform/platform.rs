@@ -215,10 +215,39 @@ pub fn macports_executable() -> Option<PathBuf> {
 }
 
 pub fn homebrew_executable() -> Option<PathBuf> {
+    system_homebrew_executable()
+        .or_else(|| managed_homebrew_executable().filter(|path| is_executable_file(path)))
+}
+
+pub fn system_homebrew_executable() -> Option<PathBuf> {
     if cfg!(target_os = "macos") {
         find_executable("brew", &["/opt/homebrew/bin/brew", "/usr/local/bin/brew"])
     } else {
         None
+    }
+}
+
+pub fn managed_homebrew_executable() -> Option<PathBuf> {
+    if cfg!(target_os = "macos") {
+        env::var_os("HOME").map(|home| {
+            PathBuf::from(home).join("Library/Application Support/OSXUtility/Homebrew/bin/brew")
+        })
+    } else {
+        None
+    }
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path)
+            .map(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
+            .unwrap_or(false)
+    }
+    #[cfg(not(unix))]
+    {
+        path.is_file()
     }
 }
 

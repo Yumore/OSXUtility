@@ -120,6 +120,7 @@ BeagleX tools are available from the left sidebar. **Automation** and **OSXLaunc
 - **macOS 14.0 (Sonoma)** or later
 - **[MacPorts](https://www.macports.org/install.php)** installed at `/opt/local/bin/port`
 - **Xcode 15+** (for building from source)
+- **Git LFS** for the bundled Windows/runtime toolchain files
 - **Optional 7-Zip CLI** (`7zz` or `7z` from MacPorts/Homebrew) for 7Z, RAR, and extended archive formats; ZIP/JAR and common TAR formats use the integrated Swift packages
 
 ## Installation
@@ -128,9 +129,12 @@ BeagleX tools are available from the left sidebar. **Automation** and **OSXLaunc
 
 1. Clone the repository:
    ```bash
+   git lfs install
    git clone https://github.com/Yumore/OSXUtility.git
    cd OSXUtility
    ```
+
+Git LFS must be installed before cloning so the Windows and cross-compilation runtime files are downloaded as real files.
 
 2. Open in Xcode and build:
    ```bash

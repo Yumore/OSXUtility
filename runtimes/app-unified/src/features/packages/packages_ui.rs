@@ -986,8 +986,33 @@ impl UnifiedApp {
 
     fn show_homebrew(&mut self, ui: &mut egui::Ui) {
         ui.heading("Homebrew packages");
+        if self.pending_brew_prepare.is_some() {
+            loading(ui, "Preparing a private Homebrew runtime...");
+            return;
+        }
         if platform::homebrew_executable().is_none() {
             ui.label("Homebrew is unavailable on this system.");
+            ui.small("Prepare a per-user Homebrew runtime to manage formulae and casks here.");
+            if let Some(result) = &self.brew_notice {
+                match result {
+                    Ok(message) => {
+                        ui.colored_label(app_material::success(), message);
+                    }
+                    Err(message) => {
+                        ui.colored_label(app_material::error(), message);
+                    }
+                }
+            }
+            #[cfg(target_os = "macos")]
+            if ui
+                .add_enabled(
+                    self.pending_brew_prepare.is_none(),
+                    egui::Button::new("Prepare Homebrew for this user"),
+                )
+                .clicked()
+            {
+                self.prepare_brew();
+            }
             return;
         }
         if !self.brew_loaded {

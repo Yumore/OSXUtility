@@ -1,6 +1,19 @@
 use crate::platform;
 use std::collections::BTreeSet;
+#[cfg(target_os = "macos")]
+use std::fs;
+#[cfg(target_os = "macos")]
+use std::io::Write;
 use std::process::Command;
+#[cfg(target_os = "macos")]
+use std::time::{SystemTime, UNIX_EPOCH};
+
+#[cfg(target_os = "macos")]
+const MANAGED_HOMEBREW_COMMIT: &str = "a6fea6bd59bbddf1cbc758d81b5ad9aadf943a30";
+#[cfg(target_os = "macos")]
+const MAX_HOMEBREW_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
+#[cfg(target_os = "macos")]
+const GIT_SHIM_SCRIPT: &str = "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then\n  echo \"git version 2.50.0\"\n  exit 0\nfi\nexit 1\n";
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum PackageKind {
@@ -120,9 +133,298 @@ pub struct SearchResult {
     pub kind: PackageKind,
 }
 
+pub fn ensure_available() -> Result<std::path::PathBuf, String> {
+    if let Some(executable) = platform::system_homebrew_executable() {
+        return Ok(executable);
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        ensure_managed_homebrew()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err("The managed Homebrew installer is only available on macOS.".to_owned())
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn ensure_managed_homebrew() -> Result<std::path::PathBuf, String> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let executable = platform::managed_homebrew_executable()
+        .ok_or_else(|| "Could not resolve the current user's Homebrew directory.".to_owned())?;
+    let homebrew_directory = executable
+        .parent()
+        .and_then(std::path::Path::parent)
+        .ok_or_else(|| "Could not resolve the current user's Homebrew directory.".to_owned())?;
+    let support_directory = homebrew_directory
+        .parent()
+        .ok_or_else(|| "Could not resolve the application support directory.".to_owned())?;
+
+    if is_executable_file(&executable) {
+        if verify_managed_brew(&executable).is_ok() {
+            return Ok(executable);
+        }
+        if caskroom_has_entries(homebrew_directory)? {
+            return Err(
+                "Managed Homebrew is not runnable; its existing Cask data was preserved."
+                    .to_owned(),
+            );
+        }
+    }
+
+    fs::create_dir_all(support_directory).map_err(|error| {
+        format!("Could not create Homebrew's application support directory: {error}")
+    })?;
+    let support_metadata = fs::symlink_metadata(support_directory).map_err(|error| {
+        format!("Could not inspect Homebrew's application support directory: {error}")
+    })?;
+    if !support_metadata.is_dir() || support_metadata.file_type().is_symlink() {
+        return Err("Homebrew's application support path is not a regular directory.".to_owned());
+    }
+    fs::set_permissions(support_directory, fs::Permissions::from_mode(0o700)).map_err(|error| {
+        format!("Could not protect Homebrew's application support directory: {error}")
+    })?;
+    ensure_git_shim(support_directory)?;
+
+    let archive = tempfile::NamedTempFile::new_in(support_directory)
+        .map_err(|error| format!("Could not create a temporary Homebrew download: {error}"))?;
+    let max_archive_size = MAX_HOMEBREW_ARCHIVE_BYTES.to_string();
+    let archive_url = format!("https://github.com/Homebrew/brew/tarball/{MANAGED_HOMEBREW_COMMIT}");
+    let download = Command::new("/usr/bin/curl")
+        .args([
+            "--fail",
+            "--location",
+            "--retry",
+            "2",
+            "--connect-timeout",
+            "30",
+            "--max-time",
+            "600",
+            "--max-filesize",
+            &max_archive_size,
+            "--silent",
+            "--show-error",
+            "--output",
+        ])
+        .arg(archive.path())
+        .arg(archive_url)
+        .output()
+        .map_err(|error| format!("Could not start the Homebrew download: {error}"))?;
+    if !download.status.success() {
+        return Err(format!(
+            "Downloading Homebrew failed: {}",
+            String::from_utf8_lossy(&download.stderr).trim()
+        ));
+    }
+    let archive_size = archive
+        .as_file()
+        .metadata()
+        .map_err(|error| format!("Could not inspect the Homebrew download: {error}"))?
+        .len();
+    if archive_size == 0 || archive_size > MAX_HOMEBREW_ARCHIVE_BYTES {
+        return Err("The Homebrew archive is empty or exceeds the 256 MiB limit.".to_owned());
+    }
+
+    let staging = tempfile::Builder::new()
+        .prefix("Homebrew.staging-")
+        .tempdir_in(support_directory)
+        .map_err(|error| format!("Could not create a Homebrew staging directory: {error}"))?;
+    let extraction = Command::new("/usr/bin/tar")
+        .arg("-xzf")
+        .arg(archive.path())
+        .args(["--strip-components=1", "-C"])
+        .arg(staging.path())
+        .output()
+        .map_err(|error| format!("Could not start Homebrew extraction: {error}"))?;
+    if !extraction.status.success() {
+        return Err(format!(
+            "Extracting Homebrew failed: {}",
+            String::from_utf8_lossy(&extraction.stderr).trim()
+        ));
+    }
+
+    let staged_executable = staging.path().join("bin/brew");
+    if !is_executable_file(&staged_executable) {
+        return Err(
+            "The downloaded Homebrew archive does not contain an executable bin/brew.".to_owned(),
+        );
+    }
+    verify_managed_brew(&staged_executable)
+        .map_err(|error| format!("Downloaded Homebrew failed its version check: {error}"))?;
+
+    if homebrew_directory.exists() {
+        let metadata = fs::symlink_metadata(homebrew_directory).map_err(|error| {
+            format!("Could not inspect the existing Homebrew directory: {error}")
+        })?;
+        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+            return Err(
+                "The existing Homebrew path is not a regular directory; it was preserved."
+                    .to_owned(),
+            );
+        }
+        if caskroom_has_entries(homebrew_directory)? {
+            return Err(
+                "The existing Homebrew directory contains installed Casks; it was preserved."
+                    .to_owned(),
+            );
+        }
+    }
+
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| format!("System clock is invalid: {error}"))?
+        .as_nanos();
+    let backup_directory =
+        support_directory.join(format!("Homebrew.backup-{}-{nonce}", std::process::id()));
+    let previous_directory_exists = homebrew_directory.exists();
+    if previous_directory_exists {
+        fs::rename(homebrew_directory, &backup_directory).map_err(|error| {
+            format!("Could not preserve the existing Homebrew directory: {error}")
+        })?;
+    }
+    let staging_directory = staging.keep();
+    if let Err(error) = fs::rename(&staging_directory, homebrew_directory) {
+        let _ = fs::remove_dir_all(&staging_directory);
+        if previous_directory_exists {
+            let _ = fs::rename(&backup_directory, homebrew_directory);
+        }
+        return Err(format!(
+            "Could not install the prepared Homebrew files: {error}"
+        ));
+    }
+
+    if let Err(error) = verify_managed_brew(&executable) {
+        let _ = fs::remove_dir_all(homebrew_directory);
+        if previous_directory_exists {
+            let _ = fs::rename(&backup_directory, homebrew_directory);
+        }
+        return Err(format!(
+            "Installed Homebrew failed its version check: {error}"
+        ));
+    }
+    if previous_directory_exists {
+        let _ = fs::remove_dir_all(backup_directory);
+    }
+    Ok(executable)
+}
+
+#[cfg(target_os = "macos")]
+fn verify_managed_brew(executable: &std::path::Path) -> Result<(), String> {
+    let support_directory = executable
+        .parent()
+        .and_then(std::path::Path::parent)
+        .and_then(std::path::Path::parent)
+        .ok_or_else(|| "Could not resolve the Homebrew support directory.".to_owned())?;
+    ensure_git_shim(support_directory)?;
+    let shim = support_directory.join("git-shim/git");
+    let output = Command::new(executable)
+        .arg("--version")
+        .env("HOMEBREW_NO_BOOTSNAP", "1")
+        .env("HOMEBREW_NO_AUTO_UPDATE", "1")
+        .env("HOMEBREW_NO_ENV_HINTS", "1")
+        .env("HOMEBREW_NO_ASK", "1")
+        .env("HOMEBREW_GIT_PATH", shim)
+        .output()
+        .map_err(|error| format!("Could not run brew --version: {error}"))?;
+    if output.status.success() && String::from_utf8_lossy(&output.stdout).contains("Homebrew") {
+        Ok(())
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let message = stderr.trim();
+        if message.is_empty() {
+            Err(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        } else {
+            Err(message.to_owned())
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn ensure_git_shim(support_directory: &std::path::Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let shim_directory = support_directory.join("git-shim");
+    match fs::symlink_metadata(&shim_directory) {
+        Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {}
+        Ok(_) => return Err("Homebrew's Git shim path is not a regular directory.".to_owned()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir(&shim_directory).map_err(|error| {
+                format!("Could not prepare Homebrew's Git shim directory: {error}")
+            })?;
+        }
+        Err(error) => {
+            return Err(format!(
+                "Could not inspect Homebrew's Git shim directory: {error}"
+            ));
+        }
+    }
+    fs::set_permissions(&shim_directory, fs::Permissions::from_mode(0o700))
+        .map_err(|error| format!("Could not protect Homebrew's Git shim directory: {error}"))?;
+    let shim = shim_directory.join("git");
+    if let Ok(metadata) = fs::symlink_metadata(&shim) {
+        if metadata.file_type().is_symlink() || !metadata.is_file() {
+            return Err("Homebrew's Git shim path is not a regular file.".to_owned());
+        }
+        if metadata.permissions().mode() & 0o111 != 0
+            && fs::read_to_string(&shim).is_ok_and(|contents| contents == GIT_SHIM_SCRIPT)
+        {
+            return Ok(());
+        }
+    }
+    let mut temporary = tempfile::NamedTempFile::new_in(&shim_directory)
+        .map_err(|error| format!("Could not create Homebrew's Git shim: {error}"))?;
+    temporary
+        .write_all(GIT_SHIM_SCRIPT.as_bytes())
+        .map_err(|error| format!("Could not write Homebrew's Git shim: {error}"))?;
+    temporary
+        .as_file()
+        .set_permissions(fs::Permissions::from_mode(0o700))
+        .map_err(|error| format!("Could not protect Homebrew's Git shim: {error}"))?;
+    temporary
+        .persist(&shim)
+        .map_err(|error| format!("Could not install Homebrew's Git shim: {}", error.error))?;
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn caskroom_has_entries(homebrew_directory: &std::path::Path) -> Result<bool, String> {
+    let caskroom = homebrew_directory.join("Caskroom");
+    let metadata = match fs::symlink_metadata(&caskroom) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(format!("Could not inspect Homebrew Cask data: {error}")),
+    };
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err("Homebrew Cask data is not a regular directory; it was preserved.".to_owned());
+    }
+    let entries = fs::read_dir(caskroom)
+        .map_err(|error| format!("Could not read Homebrew Cask data: {error}"))?;
+    for entry in entries {
+        let entry =
+            entry.map_err(|error| format!("Could not inspect Homebrew Cask data: {error}"))?;
+        if !entry.file_name().to_string_lossy().starts_with('.') {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+#[cfg(target_os = "macos")]
+fn is_executable_file(path: &std::path::Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    fs::symlink_metadata(path)
+        .map(|metadata| {
+            metadata.is_file()
+                && !metadata.file_type().is_symlink()
+                && metadata.permissions().mode() & 0o111 != 0
+        })
+        .unwrap_or(false)
+}
+
 pub fn search(query: &str) -> Result<Vec<SearchResult>, String> {
-    let executable = platform::homebrew_executable()
-        .ok_or_else(|| "Homebrew is unavailable on this system.".to_owned())?;
+    let executable = resolve_executable()?;
     search_with(&executable, query)
 }
 
@@ -185,8 +487,7 @@ fn parse_search(output: &str, kind: PackageKind) -> Vec<SearchResult> {
 }
 
 pub fn scan() -> Result<Vec<BrewPackage>, String> {
-    let executable = platform::homebrew_executable()
-        .ok_or_else(|| "Homebrew is unavailable on this system.".to_owned())?;
+    let executable = resolve_executable()?;
     scan_with(&executable)
 }
 
@@ -251,20 +552,17 @@ pub fn run_operation(operation: &Operation) -> Result<String, String> {
     if !valid_name(&operation.name) {
         return Err("Invalid Homebrew package name.".to_owned());
     }
-    let executable = platform::homebrew_executable()
-        .ok_or_else(|| "Homebrew is unavailable on this system.".to_owned())?;
+    let executable = resolve_executable()?;
     run_operation_with(&executable, operation)
 }
 
 pub fn run_batch_upgrade(plan: &BatchUpgrade) -> Result<String, String> {
-    let executable = platform::homebrew_executable()
-        .ok_or_else(|| "Homebrew is unavailable on this system.".to_owned())?;
+    let executable = resolve_executable()?;
     run_batch_upgrade_with(&executable, plan)
 }
 
 pub fn update_catalog() -> Result<String, String> {
-    let executable = platform::homebrew_executable()
-        .ok_or_else(|| "Homebrew is unavailable on this system.".to_owned())?;
+    let executable = resolve_executable()?;
     update_catalog_with(&executable)
 }
 
@@ -368,7 +666,35 @@ fn brew_command(executable: &std::path::Path) -> Command {
     command.env("HOMEBREW_NO_ENV_HINTS", "1");
     command.env("HOMEBREW_NO_ASK", "1");
     command.env("NO_COLOR", "1");
+    #[cfg(target_os = "macos")]
+    if platform::managed_homebrew_executable().as_deref() == Some(executable) {
+        if let Some(support_directory) = executable
+            .parent()
+            .and_then(std::path::Path::parent)
+            .and_then(std::path::Path::parent)
+        {
+            command.env("HOMEBREW_NO_BOOTSNAP", "1");
+            command.env("HOMEBREW_CURL_PATH", "/usr/bin/curl");
+            command.env("HOMEBREW_FORCE_API_AUTO_UPDATE", "1");
+            command.env("HOMEBREW_GIT_PATH", support_directory.join("git-shim/git"));
+        }
+    }
     command
+}
+
+fn resolve_executable() -> Result<std::path::PathBuf, String> {
+    let executable = platform::homebrew_executable()
+        .ok_or_else(|| "Homebrew is unavailable on this system.".to_owned())?;
+    #[cfg(target_os = "macos")]
+    if platform::managed_homebrew_executable().as_deref() == Some(executable.as_path()) {
+        let support_directory = executable
+            .parent()
+            .and_then(std::path::Path::parent)
+            .and_then(std::path::Path::parent)
+            .ok_or_else(|| "Could not resolve Homebrew's support directory.".to_owned())?;
+        ensure_git_shim(support_directory)?;
+    }
+    Ok(executable)
 }
 
 fn parse_list(output: &str, kind: PackageKind) -> Vec<BrewPackage> {

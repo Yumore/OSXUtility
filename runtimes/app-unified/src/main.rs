@@ -284,6 +284,7 @@ struct UnifiedApp {
     pending_brew_search: Option<Receiver<Result<Vec<homebrew::SearchResult>, String>>>,
     brew_error: Option<String>,
     pending_brew: Option<Receiver<Result<Vec<BrewPackage>, String>>>,
+    pending_brew_prepare: Option<Receiver<Result<std::path::PathBuf, String>>>,
     confirm_brew_operation: Option<BrewOperation>,
     running_brew_operation: Option<BrewOperation>,
     pending_brew_operation: Option<Receiver<Result<String, String>>>,
@@ -682,6 +683,7 @@ impl UnifiedApp {
             pending_brew_search: None,
             brew_error: None,
             pending_brew: None,
+            pending_brew_prepare: None,
             confirm_brew_operation: None,
             running_brew_operation: None,
             pending_brew_operation: None,
@@ -987,6 +989,7 @@ impl UnifiedApp {
             || self.pending_brew_operation.is_some()
             || self.pending_brew_batch.is_some()
             || self.pending_brew_update.is_some()
+            || self.pending_brew_prepare.is_some()
             || self.cleanup_busy()
             || self.security_operation_running()
             || self.windows_software_operations_busy()
@@ -1729,6 +1732,7 @@ impl UnifiedApp {
             || self.pending_brew_operation.is_some()
             || self.pending_brew_batch.is_some()
             || self.pending_brew_update.is_some()
+            || self.pending_brew_prepare.is_some()
         {
             return;
         }
@@ -1739,6 +1743,23 @@ impl UnifiedApp {
             let _ = sender.send(homebrew::scan());
         });
         self.pending_brew = Some(receiver);
+    }
+
+    fn prepare_brew(&mut self) {
+        if self.pending_brew_prepare.is_some()
+            || self.pending_brew.is_some()
+            || self.pending_brew_operation.is_some()
+            || self.pending_brew_batch.is_some()
+            || self.pending_brew_update.is_some()
+        {
+            return;
+        }
+        self.brew_notice = None;
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(homebrew::ensure_available());
+        });
+        self.pending_brew_prepare = Some(receiver);
     }
 
     fn refresh_linux_packages(&mut self) {
@@ -2658,6 +2679,31 @@ impl UnifiedApp {
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.brew_error = Some("Homebrew inventory stopped unexpectedly.".to_owned());
                     self.pending_brew = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_brew_prepare {
+            match receiver.try_recv() {
+                Ok(Ok(executable)) => {
+                    self.brew_loaded = false;
+                    self.brew_error = None;
+                    self.brew_notice = Some(Ok(format!(
+                        "Homebrew is ready at {}.",
+                        executable.display()
+                    )));
+                    self.pending_brew_prepare = None;
+                }
+                Ok(Err(error)) => {
+                    self.brew_notice = Some(Err(error));
+                    self.pending_brew_prepare = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.brew_notice =
+                        Some(Err("Homebrew preparation stopped unexpectedly.".to_owned()));
+                    self.pending_brew_prepare = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))
