@@ -110,6 +110,9 @@ mod memory_automation;
 #[path = "features/automation/memory_automation_ui.rs"]
 mod memory_automation_ui;
 #[cfg(target_os = "macos")]
+#[path = "features/monitoring/menu_bar_settings.rs"]
+mod menu_bar_settings;
+#[cfg(target_os = "macos")]
 #[path = "features/monitoring/menu_bar_tray.rs"]
 mod menu_bar_tray;
 #[path = "features/monitoring/monitoring.rs"]
@@ -427,6 +430,14 @@ struct UnifiedApp {
     menu_bar_tray: Option<menu_bar_tray::MenuBarTray>,
     #[cfg(target_os = "macos")]
     menu_bar_tray_error: Option<String>,
+    #[cfg(target_os = "macos")]
+    menu_bar_settings: menu_bar_settings::MenuBarSettings,
+    #[cfg(target_os = "macos")]
+    menu_bar_settings_notice: Option<String>,
+    #[cfg(target_os = "macos")]
+    menu_bar_settings_error: Option<String>,
+    #[cfg(target_os = "macos")]
+    menu_bar_settings_available: bool,
     confirm_process_termination: Option<monitoring::ProcessRow>,
     process_termination_target: Option<monitoring::ProcessRow>,
     pending_process_termination: Option<Receiver<Result<String, String>>>,
@@ -619,6 +630,21 @@ impl UnifiedApp {
             app_space.cleaner_provider(),
             app_space.history_provider(),
         );
+        #[cfg(target_os = "macos")]
+        let (
+            menu_bar_settings,
+            menu_bar_settings_notice,
+            menu_bar_settings_error,
+            menu_bar_settings_available,
+        ) = match menu_bar_settings::load() {
+            Ok((settings, notice)) => (settings, notice, None, true),
+            Err(error) => (
+                menu_bar_settings::MenuBarSettings::default(),
+                None,
+                Some(error),
+                false,
+            ),
+        };
         let mut app = Self {
             platform: Platform::detect(),
             theme,
@@ -848,6 +874,14 @@ impl UnifiedApp {
             menu_bar_tray: None,
             #[cfg(target_os = "macos")]
             menu_bar_tray_error: None,
+            #[cfg(target_os = "macos")]
+            menu_bar_settings,
+            #[cfg(target_os = "macos")]
+            menu_bar_settings_notice,
+            #[cfg(target_os = "macos")]
+            menu_bar_settings_error,
+            #[cfg(target_os = "macos")]
+            menu_bar_settings_available,
             confirm_process_termination: None,
             process_termination_target: None,
             pending_process_termination: None,
@@ -1248,8 +1282,19 @@ impl UnifiedApp {
             }
         }
 
-        if let Some(tray) = self.menu_bar_tray.as_mut() {
-            tray.update(self.monitor_snapshot.as_ref(), self.monitor_auto_refresh);
+        let tray_update = if let Some(tray) = self.menu_bar_tray.as_mut() {
+            tray.update(
+                self.monitor_snapshot.as_ref(),
+                &self.menu_bar_settings,
+                self.monitor_auto_refresh,
+            )
+        } else {
+            Ok(())
+        };
+        if let Err(error) = tray_update {
+            self.menu_bar_tray_error = Some(error);
+        } else if self.menu_bar_tray.is_some() {
+            self.menu_bar_tray_error = None;
         }
         let action = self
             .menu_bar_tray

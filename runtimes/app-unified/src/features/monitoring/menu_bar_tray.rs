@@ -1,3 +1,4 @@
+use crate::menu_bar_settings::MenuBarSettings;
 use crate::monitoring::Snapshot;
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{TrayIcon, TrayIconBuilder};
@@ -13,6 +14,8 @@ pub struct MenuBarTray {
     open_item_id: MenuId,
     quit_item_id: MenuId,
     last_title: String,
+    visibility_attempted: Option<bool>,
+    visibility_error: Option<String>,
 }
 
 impl MenuBarTray {
@@ -37,21 +40,49 @@ impl MenuBarTray {
             open_item_id: open_item.id().clone(),
             quit_item_id: quit_item.id().clone(),
             last_title: initial_title,
+            visibility_attempted: Some(true),
+            visibility_error: None,
         })
     }
 
-    pub fn update(&mut self, snapshot: Option<&Snapshot>, sampling_enabled: bool) {
-        let title = if !sampling_enabled {
+    pub fn update(
+        &mut self,
+        snapshot: Option<&Snapshot>,
+        settings: &MenuBarSettings,
+        sampling_enabled: bool,
+    ) -> Result<(), String> {
+        let should_be_visible = settings.enabled && settings.has_supported_metric();
+        if self.visibility_attempted != Some(should_be_visible) {
+            self.visibility_attempted = Some(should_be_visible);
+            match self.icon.set_visible(should_be_visible) {
+                Ok(()) => {
+                    self.visibility_error = None;
+                }
+                Err(error) => {
+                    self.visibility_error =
+                        Some(format!("Could not update menu bar visibility: {error}"));
+                }
+            }
+        }
+        let title = if !settings.enabled {
+            "Monitoring disabled".to_owned()
+        } else if !sampling_enabled {
             "Monitoring paused".to_owned()
+        } else if !settings.has_supported_metric() {
+            "No supported metrics".to_owned()
         } else {
             snapshot.map_or_else(
-                || "CPU --   RAM --   SSD --   ↑-- ↓--".to_owned(),
-                menu_bar_title,
+                || pending_menu_bar_title(settings),
+                |snapshot| menu_bar_title(snapshot, settings),
             )
         };
         if title != self.last_title {
             self.icon.set_title(Some(title.as_str()));
             self.last_title = title;
+        }
+        match &self.visibility_error {
+            Some(error) => Err(error.clone()),
+            None => Ok(()),
         }
     }
 
@@ -68,28 +99,54 @@ impl MenuBarTray {
     }
 }
 
-fn menu_bar_title(snapshot: &Snapshot) -> String {
-    let cpu = format!("{:.0}%", snapshot.cpu_percent);
-    let memory = percent(snapshot.used_memory, snapshot.total_memory);
-    let storage = snapshot
-        .disks
-        .iter()
-        .find(|disk| disk.mount == "/")
-        .map(|disk| percent(disk.total.saturating_sub(disk.available), disk.total))
-        .unwrap_or_else(|| "--".to_owned());
-    let upload = total_rate(
-        snapshot
-            .networks
-            .iter()
-            .map(|network| network.transmit_rate),
-    );
-    let download = total_rate(snapshot.networks.iter().map(|network| network.receive_rate));
+fn pending_menu_bar_title(settings: &MenuBarSettings) -> String {
+    let mut metrics = Vec::new();
+    if settings.metrics.contains("cpu") {
+        metrics.push("CPU --".to_owned());
+    }
+    if settings.metrics.contains("memory") {
+        metrics.push("RAM --".to_owned());
+    }
+    if settings.metrics.contains("storage") {
+        metrics.push("SSD --".to_owned());
+    }
+    if settings.metrics.contains("network") {
+        metrics.push("↑-- ↓--".to_owned());
+    }
+    metrics.join("   ")
+}
 
-    format!(
-        "CPU {cpu}   RAM {memory}   SSD {storage}   ↑{} ↓{}",
-        rate_text(upload),
-        rate_text(download)
-    )
+fn menu_bar_title(snapshot: &Snapshot, settings: &MenuBarSettings) -> String {
+    let mut metrics = Vec::new();
+    if settings.metrics.contains("cpu") {
+        metrics.push(format!("CPU {:.0}%", snapshot.cpu_percent));
+    }
+    if settings.metrics.contains("memory") {
+        metrics.push(format!(
+            "RAM {}",
+            percent(snapshot.used_memory, snapshot.total_memory)
+        ));
+    }
+    if settings.metrics.contains("storage") {
+        let storage = snapshot
+            .disks
+            .iter()
+            .find(|disk| disk.mount == "/")
+            .map(|disk| percent(disk.total.saturating_sub(disk.available), disk.total))
+            .unwrap_or_else(|| "--".to_owned());
+        metrics.push(format!("SSD {storage}"));
+    }
+    if settings.metrics.contains("network") {
+        let upload = total_rate(
+            snapshot
+                .networks
+                .iter()
+                .map(|network| network.transmit_rate),
+        );
+        let download = total_rate(snapshot.networks.iter().map(|network| network.receive_rate));
+        metrics.push(format!("↑{} ↓{}", rate_text(upload), rate_text(download)));
+    }
+    metrics.join("   ")
 }
 
 fn percent(used: u64, total: u64) -> String {

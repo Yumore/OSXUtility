@@ -1,4 +1,4 @@
-use crate::{loading, material_card, UnifiedApp};
+use crate::{loading, material_card, menu_bar_settings, UnifiedApp};
 use eframe::egui;
 
 impl UnifiedApp {
@@ -6,11 +6,7 @@ impl UnifiedApp {
         ui.heading("Monitoring");
         ui.label("Current CPU, memory, disk, network, and process usage.");
         #[cfg(target_os = "macos")]
-        if let Some(error) = &self.menu_bar_tray_error {
-            ui.colored_label(app_material::error(), error);
-        } else {
-            ui.small("The macOS menu bar shows CPU, memory, root volume, and network rates while OSXUtility is open; disabling automatic refresh marks those metrics as paused.");
-        }
+        self.show_menu_bar_settings(ui);
         if !self.monitor_loaded {
             self.refresh_monitoring();
         }
@@ -147,6 +143,62 @@ impl UnifiedApp {
                 self.confirm_process_termination = Some(process);
             }
         });
+    }
+
+    #[cfg(target_os = "macos")]
+    fn show_menu_bar_settings(&mut self, ui: &mut egui::Ui) {
+        if let Some(error) = &self.menu_bar_tray_error {
+            ui.colored_label(app_material::error(), error);
+        }
+        if let Some(notice) = &self.menu_bar_settings_notice {
+            ui.colored_label(app_material::success(), notice);
+        }
+        if let Some(error) = &self.menu_bar_settings_error {
+            ui.colored_label(app_material::error(), error);
+        }
+
+        let mut updated = self.menu_bar_settings.clone();
+        let mut changed = false;
+        material_card(ui, self.theme, |ui| {
+            ui.strong("Menu bar monitoring");
+            changed |= ui
+                .add_enabled(
+                    self.menu_bar_settings_available,
+                    egui::Checkbox::new(&mut updated.enabled, "Show metrics in the menu bar"),
+                )
+                .changed();
+            ui.small("The status item is available while OSXUtility is running. Login-time background monitoring is not configured here.");
+            ui.separator();
+            for (key, label, supported) in menu_bar_settings::METRICS {
+                let mut enabled = updated.metrics.contains(*key);
+                let response = ui.add_enabled(
+                    self.menu_bar_settings_available && updated.enabled && *supported,
+                    egui::Checkbox::new(&mut enabled, *label),
+                );
+                if response.changed() {
+                    changed = true;
+                    if enabled {
+                        updated.metrics.insert((*key).to_owned());
+                    } else {
+                        updated.metrics.remove(*key);
+                    }
+                }
+                if !supported {
+                    ui.small(format!("{label}: unavailable in the current monitor."));
+                }
+            }
+        });
+
+        if changed {
+            match menu_bar_settings::save(&updated) {
+                Ok(()) => {
+                    self.menu_bar_settings = updated;
+                    self.menu_bar_settings_notice = None;
+                    self.menu_bar_settings_error = None;
+                }
+                Err(error) => self.menu_bar_settings_error = Some(error),
+            }
+        }
     }
 
     pub(super) fn show_process_confirmation(&mut self, context: &egui::Context) {
