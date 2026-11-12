@@ -34,6 +34,8 @@ mod defender;
 mod defender_ui;
 #[path = "features/security/definition_update_ui.rs"]
 mod definition_update_ui;
+#[path = "features/downloads/download_notifications.rs"]
+mod download_notifications;
 #[path = "features/downloads/downloads.rs"]
 mod downloads;
 #[path = "features/downloads/downloads_ui.rs"]

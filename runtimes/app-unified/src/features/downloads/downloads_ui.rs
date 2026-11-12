@@ -1,4 +1,4 @@
-use crate::{downloads, loading, material_card, UnifiedApp};
+use crate::{download_notifications, downloads, loading, material_card, UnifiedApp};
 use eframe::egui;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, TryRecvError};
@@ -92,14 +92,6 @@ impl UnifiedApp {
             return;
         }
         ui.ctx().request_repaint_after(Duration::from_secs(1));
-        if self.pending_download_refresh.is_none()
-            && self.pending_download_operation.is_none()
-            && self
-                .download_last_refresh
-                .is_none_or(|at| at.elapsed() >= Duration::from_secs(1))
-        {
-            self.refresh_downloads();
-        }
         ui.add_space(12.0);
         ui.label("Add a link");
         ui.add(
@@ -380,10 +372,9 @@ impl UnifiedApp {
         if let Some(receiver) = &self.pending_download_refresh {
             match receiver.try_recv() {
                 Ok(Ok(tasks)) => {
-                    self.download_events.extend(downloads::terminal_transitions(
-                        &self.download_tasks,
-                        &tasks,
-                    ));
+                    let events = downloads::terminal_transitions(&self.download_tasks, &tasks);
+                    download_notifications::send(&events);
+                    self.download_events.extend(events);
                     if self.download_events.len() > 20 {
                         let excess = self.download_events.len() - 20;
                         self.download_events.drain(..excess);
@@ -432,6 +423,15 @@ impl UnifiedApp {
                     context.request_repaint_after(Duration::from_millis(100))
                 }
             }
+        }
+        if self.download_engine.is_some()
+            && self.pending_download_refresh.is_none()
+            && self.pending_download_operation.is_none()
+            && self
+                .download_last_refresh
+                .is_none_or(|at| at.elapsed() >= Duration::from_secs(1))
+        {
+            self.refresh_downloads();
         }
     }
 }
