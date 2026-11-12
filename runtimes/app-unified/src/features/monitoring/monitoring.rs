@@ -8,6 +8,10 @@ mod macos_accelerator;
 
 pub struct Snapshot {
     pub cpu_percent: f32,
+    pub processor_name: Option<String>,
+    pub logical_core_count: usize,
+    pub per_core_cpu_percent: Vec<f32>,
+    pub load_average: Option<[f64; 3]>,
     pub used_memory: u64,
     pub total_memory: u64,
     pub used_swap: u64,
@@ -116,8 +120,13 @@ pub fn sample() -> Result<Snapshot, String> {
     networks.truncate(8);
     #[cfg(target_os = "macos")]
     let accelerator = macos_accelerator::sample();
+    let cpu_details = cpu_details(&system);
     Ok(Snapshot {
         cpu_percent: system.global_cpu_usage(),
+        processor_name: cpu_details.processor_name,
+        logical_core_count: cpu_details.per_core_cpu_percent.len(),
+        per_core_cpu_percent: cpu_details.per_core_cpu_percent,
+        load_average: cpu_details.load_average,
         used_memory: system.used_memory(),
         total_memory: system.total_memory(),
         used_swap: system.used_swap(),
@@ -188,9 +197,14 @@ pub fn sample_menu_bar(sample_accelerator: bool) -> Result<Snapshot, String> {
     };
     #[cfg(not(target_os = "macos"))]
     let _ = sample_accelerator;
+    let cpu_details = cpu_details(&system);
 
     Ok(Snapshot {
         cpu_percent: system.global_cpu_usage(),
+        processor_name: cpu_details.processor_name,
+        logical_core_count: cpu_details.per_core_cpu_percent.len(),
+        per_core_cpu_percent: cpu_details.per_core_cpu_percent,
+        load_average: cpu_details.load_average,
         used_memory: system.used_memory(),
         total_memory: system.total_memory(),
         used_swap: system.used_swap(),
@@ -205,6 +219,44 @@ pub fn sample_menu_bar(sample_accelerator: bool) -> Result<Snapshot, String> {
         #[cfg(target_os = "macos")]
         fan_speed_rpm: accelerator.fan_speed_rpm,
     })
+}
+
+struct CpuDetails {
+    processor_name: Option<String>,
+    per_core_cpu_percent: Vec<f32>,
+    load_average: Option<[f64; 3]>,
+}
+
+fn cpu_details(system: &System) -> CpuDetails {
+    let cpus = system.cpus();
+    let processor_name = cpus
+        .iter()
+        .map(|cpu| cpu.brand().trim())
+        .find(|brand| !brand.is_empty())
+        .map(str::to_owned);
+    let per_core_cpu_percent = cpus
+        .iter()
+        .map(|cpu| {
+            let usage = cpu.usage();
+            if usage.is_finite() {
+                usage.clamp(0.0, 100.0)
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let load_average = System::load_average().ok().and_then(|average| {
+        let values = [average.one, average.five, average.fifteen];
+        values
+            .iter()
+            .all(|value| value.is_finite())
+            .then_some(values)
+    });
+    CpuDetails {
+        processor_name,
+        per_core_cpu_percent,
+        load_average,
+    }
 }
 
 pub fn terminate(row: &ProcessRow) -> Result<String, String> {
@@ -301,8 +353,13 @@ mod tests {
     fn snapshot(received: u64, transmitted: u64) -> Snapshot {
         Snapshot {
             cpu_percent: 0.0,
+            processor_name: None,
+            logical_core_count: 0,
+            per_core_cpu_percent: Vec::new(),
+            load_average: None,
             used_memory: 0,
             total_memory: 0,
+            used_swap: 0,
             process_count: 0,
             processes: Vec::new(),
             disks: Vec::new(),

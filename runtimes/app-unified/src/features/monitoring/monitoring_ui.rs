@@ -67,6 +67,53 @@ impl UnifiedApp {
                 ));
                 ui.small(format!("{} running processes", snapshot.process_count));
             });
+            ui.add_space(12.0);
+            material_card(ui, self.theme, |ui| {
+                ui.strong("CPU details");
+                ui.small(format!("{} logical cores", snapshot.logical_core_count));
+                ui.small(
+                    snapshot
+                        .processor_name
+                        .as_deref()
+                        .filter(|name| !name.is_empty())
+                        .unwrap_or("Processor name unavailable"),
+                );
+                let load_average = snapshot
+                    .load_average
+                    .map(|values| format!("{:.2} / {:.2} / {:.2}", values[0], values[1], values[2]))
+                    .unwrap_or_else(|| "-- / -- / --".to_owned());
+                ui.label(format!("Load average · 1 / 5 / 15 min: {load_average}"));
+                ui.add_space(8.0);
+                if snapshot.per_core_cpu_percent.is_empty() {
+                    ui.label("Collecting per-core CPU statistics…");
+                } else {
+                    let column_count = (ui.available_width() / 150.0).floor() as usize;
+                    let column_count = column_count.clamp(1, 6);
+                    egui::Grid::new("monitor-per-core-cpu")
+                        .num_columns(column_count)
+                        .spacing([12.0, 8.0])
+                        .show(ui, |ui| {
+                            for (index, usage) in snapshot.per_core_cpu_percent.iter().enumerate() {
+                                ui.vertical(|ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.small(format!("Core {}", index + 1));
+                                        ui.add_space(4.0);
+                                        ui.small(format!("{usage:.0}%"));
+                                    });
+                                    ui.add(
+                                        egui::ProgressBar::new(usage / 100.0).desired_width(128.0),
+                                    );
+                                });
+                                if (index + 1) % column_count == 0 {
+                                    ui.end_row();
+                                }
+                            }
+                            if snapshot.per_core_cpu_percent.len() % column_count != 0 {
+                                ui.end_row();
+                            }
+                        });
+                }
+            });
             #[cfg(target_os = "macos")]
             {
                 ui.add_space(12.0);
