@@ -425,6 +425,7 @@ struct UnifiedApp {
     screenshot_notice: Option<Result<String, String>>,
     monitor_snapshot: Option<monitoring::Snapshot>,
     monitor_snapshot_at: Option<std::time::Instant>,
+    monitor_cpu_history: std::collections::VecDeque<(std::time::Instant, f32)>,
     monitor_error: Option<String>,
     monitor_loaded: bool,
     monitor_auto_refresh: bool,
@@ -899,6 +900,7 @@ impl UnifiedApp {
             screenshot_notice: None,
             monitor_snapshot: None,
             monitor_snapshot_at: None,
+            monitor_cpu_history: std::collections::VecDeque::new(),
             monitor_error: None,
             monitor_loaded: false,
             monitor_auto_refresh: true,
@@ -2624,6 +2626,14 @@ impl UnifiedApp {
                         .observe(&snapshot, memory_automation::now_millis());
                     if observation.alert.is_some() {
                         context.request_repaint();
+                    }
+                    if snapshot.cpu_percent.is_finite() {
+                        while self.monitor_cpu_history.len() >= monitoring::RECENT_CPU_HISTORY_LIMIT
+                        {
+                            self.monitor_cpu_history.pop_front();
+                        }
+                        self.monitor_cpu_history
+                            .push_back((now, snapshot.cpu_percent));
                     }
                     self.monitor_snapshot = Some(snapshot);
                     self.monitor_snapshot_at = Some(now);

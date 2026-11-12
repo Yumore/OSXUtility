@@ -1,4 +1,4 @@
-use crate::{loading, material_card, menu_bar_settings, UnifiedApp};
+use crate::{loading, material_card, menu_bar_settings, monitoring, UnifiedApp};
 use eframe::egui;
 
 impl UnifiedApp {
@@ -98,6 +98,15 @@ impl UnifiedApp {
                     ui.small("Readings depend on values exposed by the graphics driver.");
                 });
             }
+            ui.add_space(12.0);
+            material_card(ui, self.theme, |ui| {
+                ui.strong(format!(
+                    "Recent CPU usage · last {} readings",
+                    monitoring::RECENT_CPU_HISTORY_LIMIT
+                ));
+                ui.add_space(8.0);
+                draw_cpu_history(ui, &self.monitor_cpu_history);
+            });
             ui.add_space(12.0);
             if !snapshot.disks.is_empty() {
                 ui.heading("Disks");
@@ -345,4 +354,86 @@ impl UnifiedApp {
             }
         }
     }
+}
+
+fn draw_cpu_history(
+    ui: &mut egui::Ui,
+    points: &std::collections::VecDeque<(std::time::Instant, f32)>,
+) {
+    if points.len() < 2 {
+        ui.label("CPU history appears as the monitor collects readings.");
+        ui.add_space(86.0);
+        return;
+    }
+
+    let width = ui.available_width().max(160.0);
+    let (response, painter) =
+        ui.allocate_painter(egui::Vec2::new(width, 150.0), egui::Sense::hover());
+    let rect = response.rect.shrink(8.0);
+    let palette = app_material::palette(if ui.visuals().dark_mode {
+        app_material::ThemeMode::Dark
+    } else {
+        app_material::ThemeMode::Light
+    });
+    painter.rect_filled(rect, 8.0, palette.surface);
+    let plot = egui::Rect::from_min_max(
+        egui::Pos2::new(rect.left() + 34.0, rect.top() + 10.0),
+        egui::Pos2::new(rect.right() - 8.0, rect.bottom() - 22.0),
+    );
+    for (fraction, label) in [(0.0, "0%"), (0.5, "50%"), (1.0, "100%")] {
+        let y = egui::lerp(plot.bottom()..=plot.top(), fraction);
+        painter.line_segment(
+            [
+                egui::Pos2::new(plot.left(), y),
+                egui::Pos2::new(plot.right(), y),
+            ],
+            egui::Stroke::new(1.0_f32, palette.outline_variant),
+        );
+        painter.text(
+            egui::Pos2::new(rect.left() + 4.0, y),
+            egui::Align2::LEFT_CENTER,
+            label,
+            egui::FontId::proportional(10.0),
+            palette.text_secondary,
+        );
+    }
+    let first = points.front().map(|(at, _)| *at).unwrap();
+    let last = points.back().map(|(at, _)| *at).unwrap();
+    let duration = last.saturating_duration_since(first).as_secs_f32();
+    let last_index = (points.len() - 1) as f32;
+    let line = points
+        .iter()
+        .enumerate()
+        .map(|(index, (captured_at, usage))| {
+            let elapsed = captured_at.saturating_duration_since(first).as_secs_f32();
+            let x_fraction = if duration > 0.0 {
+                elapsed / duration
+            } else {
+                index as f32 / last_index
+            };
+            let y_fraction = usage.clamp(0.0, 100.0) / 100.0;
+            egui::Pos2::new(
+                plot.left() + plot.width() * x_fraction,
+                plot.bottom() - plot.height() * y_fraction,
+            )
+        })
+        .collect::<Vec<_>>();
+    painter.add(egui::Shape::line(
+        line,
+        egui::Stroke::new(2.0_f32, palette.primary),
+    ));
+    painter.text(
+        egui::Pos2::new(plot.left(), rect.bottom() - 4.0),
+        egui::Align2::LEFT_BOTTOM,
+        "Oldest",
+        egui::FontId::proportional(10.0),
+        palette.text_secondary,
+    );
+    painter.text(
+        egui::Pos2::new(plot.right(), rect.bottom() - 4.0),
+        egui::Align2::RIGHT_BOTTOM,
+        "Latest",
+        egui::FontId::proportional(10.0),
+        palette.text_secondary,
+    );
 }

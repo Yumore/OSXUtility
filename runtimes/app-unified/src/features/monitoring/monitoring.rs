@@ -1,5 +1,7 @@
 use sysinfo::{Disks, Networks, Pid, ProcessesToUpdate, System, MINIMUM_CPU_UPDATE_INTERVAL};
 
+pub const RECENT_CPU_HISTORY_LIMIT: usize = 60;
+
 #[cfg(target_os = "macos")]
 #[path = "macos_accelerator.rs"]
 mod macos_accelerator;
