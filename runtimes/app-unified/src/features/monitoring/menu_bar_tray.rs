@@ -1,0 +1,122 @@
+use crate::monitoring::Snapshot;
+use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
+use tray_icon::{TrayIcon, TrayIconBuilder};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MenuBarAction {
+    OpenApplication,
+    QuitApplication,
+}
+
+pub struct MenuBarTray {
+    icon: TrayIcon,
+    open_item_id: MenuId,
+    quit_item_id: MenuId,
+    last_title: String,
+}
+
+impl MenuBarTray {
+    pub fn install() -> Result<Self, String> {
+        let menu = Menu::new();
+        let open_item = MenuItem::new("Open OSXUtility", true, None);
+        let quit_item = MenuItem::new("Quit OSXUtility", true, None);
+        let separator = PredefinedMenuItem::separator();
+        menu.append_items(&[&open_item, &separator, &quit_item])
+            .map_err(|error| format!("Could not create the menu bar menu: {error}"))?;
+
+        let initial_title = "CPU --   RAM --   SSD --   ↑-- ↓--".to_owned();
+        let icon = TrayIconBuilder::new()
+            .with_title(&initial_title)
+            .with_tooltip("OSXUtility system monitor")
+            .with_menu(Box::new(menu))
+            .build()
+            .map_err(|error| format!("Could not create the macOS menu bar item: {error}"))?;
+
+        Ok(Self {
+            icon,
+            open_item_id: open_item.id().clone(),
+            quit_item_id: quit_item.id().clone(),
+            last_title: initial_title,
+        })
+    }
+
+    pub fn update(&mut self, snapshot: Option<&Snapshot>, sampling_enabled: bool) {
+        let title = if !sampling_enabled {
+            "Monitoring paused".to_owned()
+        } else {
+            snapshot.map_or_else(
+                || "CPU --   RAM --   SSD --   ↑-- ↓--".to_owned(),
+                menu_bar_title,
+            )
+        };
+        if title != self.last_title {
+            self.icon.set_title(Some(title.as_str()));
+            self.last_title = title;
+        }
+    }
+
+    pub fn poll_action(&self) -> Option<MenuBarAction> {
+        for event in MenuEvent::receiver().try_iter() {
+            if event.id == self.open_item_id {
+                return Some(MenuBarAction::OpenApplication);
+            }
+            if event.id == self.quit_item_id {
+                return Some(MenuBarAction::QuitApplication);
+            }
+        }
+        None
+    }
+}
+
+fn menu_bar_title(snapshot: &Snapshot) -> String {
+    let cpu = format!("{:.0}%", snapshot.cpu_percent);
+    let memory = percent(snapshot.used_memory, snapshot.total_memory);
+    let storage = snapshot
+        .disks
+        .iter()
+        .find(|disk| disk.mount == "/")
+        .map(|disk| percent(disk.total.saturating_sub(disk.available), disk.total))
+        .unwrap_or_else(|| "--".to_owned());
+    let upload = total_rate(
+        snapshot
+            .networks
+            .iter()
+            .map(|network| network.transmit_rate),
+    );
+    let download = total_rate(snapshot.networks.iter().map(|network| network.receive_rate));
+
+    format!(
+        "CPU {cpu}   RAM {memory}   SSD {storage}   ↑{} ↓{}",
+        rate_text(upload),
+        rate_text(download)
+    )
+}
+
+fn percent(used: u64, total: u64) -> String {
+    if total == 0 {
+        return "--".to_owned();
+    }
+    format!("{:.0}%", used.min(total) as f64 / total as f64 * 100.0)
+}
+
+fn total_rate(rates: impl Iterator<Item = Option<f64>>) -> Option<f64> {
+    let mut observed = false;
+    let total = rates
+        .flatten()
+        .filter(|rate| rate.is_finite() && *rate >= 0.0)
+        .inspect(|_| observed = true)
+        .sum::<f64>();
+    observed.then_some(total)
+}
+
+fn rate_text(bytes_per_second: Option<f64>) -> String {
+    let Some(bytes_per_second) = bytes_per_second else {
+        return "--".to_owned();
+    };
+    let kilobytes = bytes_per_second / 1_024.0;
+    if kilobytes >= 1_024.0 {
+        format!("{:.1}M", kilobytes / 1_024.0)
+    } else {
+        format!("{:.0}K", kilobytes)
+    }
+}

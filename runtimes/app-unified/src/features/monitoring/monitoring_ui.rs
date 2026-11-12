@@ -5,6 +5,12 @@ impl UnifiedApp {
     pub(super) fn show_monitoring(&mut self, ui: &mut egui::Ui) {
         ui.heading("Monitoring");
         ui.label("Current CPU, memory, disk, network, and process usage.");
+        #[cfg(target_os = "macos")]
+        if let Some(error) = &self.menu_bar_tray_error {
+            ui.colored_label(app_material::error(), error);
+        } else {
+            ui.small("The macOS menu bar shows CPU, memory, root volume, and network rates while OSXUtility is open; disabling automatic refresh marks those metrics as paused.");
+        }
         if !self.monitor_loaded {
             self.refresh_monitoring();
         }

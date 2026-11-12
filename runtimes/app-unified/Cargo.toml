@@ -44,6 +44,7 @@ app-integration.workspace = true
 core-foundation.workspace = true
 core-foundation-sys.workspace = true
 quick-xml.workspace = true
+tray-icon.workspace = true
 
 [[bin]]
 name = "osxutility-unified"

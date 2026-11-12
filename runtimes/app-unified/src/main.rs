@@ -109,6 +109,9 @@ mod malware_markers;
 mod memory_automation;
 #[path = "features/automation/memory_automation_ui.rs"]
 mod memory_automation_ui;
+#[cfg(target_os = "macos")]
+#[path = "features/monitoring/menu_bar_tray.rs"]
+mod menu_bar_tray;
 #[path = "features/monitoring/monitoring.rs"]
 mod monitoring;
 #[path = "features/monitoring/monitoring_ui.rs"]
@@ -418,6 +421,12 @@ struct UnifiedApp {
     monitor_auto_refresh: bool,
     monitor_last_refresh: Option<std::time::Instant>,
     pending_monitoring: Option<Receiver<Result<monitoring::Snapshot, String>>>,
+    #[cfg(target_os = "macos")]
+    menu_bar_tray_attempted: bool,
+    #[cfg(target_os = "macos")]
+    menu_bar_tray: Option<menu_bar_tray::MenuBarTray>,
+    #[cfg(target_os = "macos")]
+    menu_bar_tray_error: Option<String>,
     confirm_process_termination: Option<monitoring::ProcessRow>,
     process_termination_target: Option<monitoring::ProcessRow>,
     pending_process_termination: Option<Receiver<Result<String, String>>>,
@@ -833,6 +842,12 @@ impl UnifiedApp {
             monitor_auto_refresh: true,
             monitor_last_refresh: None,
             pending_monitoring: None,
+            #[cfg(target_os = "macos")]
+            menu_bar_tray_attempted: false,
+            #[cfg(target_os = "macos")]
+            menu_bar_tray: None,
+            #[cfg(target_os = "macos")]
+            menu_bar_tray_error: None,
             confirm_process_termination: None,
             process_termination_target: None,
             pending_process_termination: None,
@@ -1221,6 +1236,35 @@ impl UnifiedApp {
             let _ = sender.send(monitoring::sample());
         });
         self.pending_monitoring = Some(receiver);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn update_menu_bar_tray(&mut self, context: &egui::Context) {
+        if !self.menu_bar_tray_attempted {
+            self.menu_bar_tray_attempted = true;
+            match menu_bar_tray::MenuBarTray::install() {
+                Ok(tray) => self.menu_bar_tray = Some(tray),
+                Err(error) => self.menu_bar_tray_error = Some(error),
+            }
+        }
+
+        if let Some(tray) = self.menu_bar_tray.as_mut() {
+            tray.update(self.monitor_snapshot.as_ref(), self.monitor_auto_refresh);
+        }
+        let action = self
+            .menu_bar_tray
+            .as_ref()
+            .and_then(menu_bar_tray::MenuBarTray::poll_action);
+        match action {
+            Some(menu_bar_tray::MenuBarAction::OpenApplication) => {
+                context.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                context.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+            Some(menu_bar_tray::MenuBarAction::QuitApplication) => {
+                context.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            None => {}
+        }
     }
 
     fn persist_automation(&mut self) {
@@ -3951,6 +3995,8 @@ impl eframe::App for UnifiedApp {
         }
         context.request_repaint_after(std::time::Duration::from_millis(500));
         self.poll_tasks(context);
+        #[cfg(target_os = "macos")]
+        self.update_menu_bar_tray(context);
         #[cfg(windows)]
         {
             self.windows_uninstaller_panel.poll();
