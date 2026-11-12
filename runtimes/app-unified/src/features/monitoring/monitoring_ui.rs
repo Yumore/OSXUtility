@@ -156,9 +156,13 @@ impl UnifiedApp {
         if let Some(error) = &self.menu_bar_settings_error {
             ui.colored_label(app_material::error(), error);
         }
+        if let Some(error) = &self.menu_bar_agent_error {
+            ui.colored_label(app_material::error(), error);
+        }
 
         let mut updated = self.menu_bar_settings.clone();
         let mut changed = false;
+        let mut agent_action = None;
         material_card(ui, self.theme, |ui| {
             ui.strong("Menu bar monitoring");
             changed |= ui
@@ -167,7 +171,35 @@ impl UnifiedApp {
                     egui::Checkbox::new(&mut updated.enabled, "Show metrics in the menu bar"),
                 )
                 .changed();
-            ui.small("The status item is available while OSXUtility is running. Login-time background monitoring is not configured here.");
+            ui.small("The Rust helper can keep monitoring after the main window closes and start when you log in.");
+            ui.horizontal(|ui| {
+                let status_text = match self.menu_bar_agent_status {
+                    Some(status) if status.stale => "Installed, but the helper bundle is missing",
+                    Some(status) if status.running => "Running in the background",
+                    Some(status) if status.installed => "Installed for the current user",
+                    Some(_) => "Not installed",
+                    None if self.menu_bar_agent_error.is_some() => "Login item status unavailable",
+                    None => "Checking login item status...",
+                };
+                ui.small(status_text);
+                let is_installed = self
+                    .menu_bar_agent_status
+                    .is_some_and(|status| status.installed);
+                let button = if is_installed {
+                    "Remove from login items"
+                } else {
+                    "Start at login"
+                };
+                if ui
+                    .add_enabled(
+                        self.pending_menu_bar_agent.is_none(),
+                        egui::Button::new(button),
+                    )
+                    .clicked()
+                {
+                    agent_action = Some(!is_installed);
+                }
+            });
             ui.separator();
             for (key, label, supported) in menu_bar_settings::METRICS {
                 let mut enabled = updated.metrics.contains(*key);
@@ -195,9 +227,24 @@ impl UnifiedApp {
                     self.menu_bar_settings = updated;
                     self.menu_bar_settings_notice = None;
                     self.menu_bar_settings_error = None;
+                    if self.menu_bar_settings.enabled
+                        && self.menu_bar_settings_available
+                        && !self
+                            .menu_bar_agent_status
+                            .is_some_and(|status| status.installed && !status.stale)
+                    {
+                        if self.pending_menu_bar_agent.is_some() {
+                            self.menu_bar_agent_start_after_check = true;
+                        } else {
+                            self.queue_menu_bar_agent_change(true);
+                        }
+                    }
                 }
                 Err(error) => self.menu_bar_settings_error = Some(error),
             }
+        }
+        if let Some(enabled) = agent_action {
+            self.queue_menu_bar_agent_change(enabled);
         }
     }
 

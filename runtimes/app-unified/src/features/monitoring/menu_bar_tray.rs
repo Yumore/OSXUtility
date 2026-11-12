@@ -20,9 +20,17 @@ pub struct MenuBarTray {
 
 impl MenuBarTray {
     pub fn install() -> Result<Self, String> {
+        Self::install_with_quit_label("Quit OSXUtility")
+    }
+
+    pub fn install_background() -> Result<Self, String> {
+        Self::install_with_quit_label("Quit menu bar monitor")
+    }
+
+    fn install_with_quit_label(quit_label: &str) -> Result<Self, String> {
         let menu = Menu::new();
         let open_item = MenuItem::new("Open OSXUtility", true, None);
-        let quit_item = MenuItem::new("Quit OSXUtility", true, None);
+        let quit_item = MenuItem::new(quit_label, true, None);
         let separator = PredefinedMenuItem::separator();
         menu.append_items(&[&open_item, &separator, &quit_item])
             .map_err(|error| format!("Could not create the menu bar menu: {error}"))?;
@@ -88,14 +96,21 @@ impl MenuBarTray {
 
     pub fn poll_action(&self) -> Option<MenuBarAction> {
         for event in MenuEvent::receiver().try_iter() {
-            if event.id == self.open_item_id {
-                return Some(MenuBarAction::OpenApplication);
-            }
-            if event.id == self.quit_item_id {
-                return Some(MenuBarAction::QuitApplication);
+            if let Some(action) = self.action_for_event(&event) {
+                return Some(action);
             }
         }
         None
+    }
+
+    pub fn action_for_event(&self, event: &MenuEvent) -> Option<MenuBarAction> {
+        if event.id == self.open_item_id {
+            Some(MenuBarAction::OpenApplication)
+        } else if event.id == self.quit_item_id {
+            Some(MenuBarAction::QuitApplication)
+        } else {
+            None
+        }
     }
 }
 

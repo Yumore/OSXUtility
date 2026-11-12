@@ -283,6 +283,7 @@ dependencies = [
  "trash",
  "tray-icon",
  "url",
+ "winit 0.30.13",
  "xcap",
  "zip 2.4.2",
 ]

@@ -30,9 +30,30 @@ staging="$(mktemp -d "$output_parent/.osxutility-unified.XXXXXXXX")"
 cleanup() { rm -rf -- "$staging"; }
 trap cleanup EXIT
 bundle="$staging/$output_name"
-mkdir -p -- "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
+helper_bundle="$bundle/Contents/Library/LoginItems/OSXUtilityMenuBarAgent.app"
+mkdir -p -- "$bundle/Contents/MacOS" "$bundle/Contents/Resources" "$helper_bundle/Contents/MacOS"
 install -m 755 -- "$source_binary" "$bundle/Contents/MacOS/osxutility-unified"
 install -m 644 -- "$root_dir/OSXUtility/Resources/machunt.sh" "$bundle/Contents/Resources/machunt.sh"
+install -m 755 -- "$source_binary" "$helper_bundle/Contents/MacOS/OSXUtilityMenuBarAgent"
+
+cat > "$helper_bundle/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleExecutable</key><string>OSXUtilityMenuBarAgent</string>
+    <key>CFBundleIdentifier</key><string>com.yumore.osxutility.unified.menubar</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleName</key><string>OSXUtilityMenuBarAgent</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>12.0</string>
+    <key>LSUIElement</key><true/>
+</dict>
+</plist>
+PLIST
 
 cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -68,6 +89,8 @@ if [[ -f "$bundle/Contents/Resources/Licenses/crates/missing-license-files.txt" 
     echo "LOCAL PREVIEW ONLY: dependency license files are incomplete; do not redistribute this bundle." >&2
 fi
 plutil -lint "$bundle/Contents/Info.plist"
+plutil -lint "$helper_bundle/Contents/Info.plist"
+codesign --force --sign - --timestamp=none "$helper_bundle"
 codesign --force --sign - --timestamp=none "$bundle"
 codesign --verify --strict --verbose=2 "$bundle"
 mv -- "$bundle" "$output_bundle"

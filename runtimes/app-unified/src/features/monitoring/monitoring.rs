@@ -114,6 +114,65 @@ pub fn sample() -> Result<Snapshot, String> {
     })
 }
 
+pub fn sample_menu_bar() -> Result<Snapshot, String> {
+    let mut system = System::new().map_err(|error| error.to_string())?;
+    system.refresh_cpu_usage();
+    std::thread::sleep(MINIMUM_CPU_UPDATE_INTERVAL);
+    system.refresh_cpu_usage();
+    system.refresh_memory();
+
+    let mut disks = Disks::new_with_refreshed_list()
+        .map(|disks| {
+            disks
+                .iter()
+                .filter(|disk| disk.total_space() > 0)
+                .map(|disk| DiskRow {
+                    mount: disk.mount_point().display().to_string(),
+                    total: disk.total_space(),
+                    available: disk.available_space(),
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    disks.sort_by(|left, right| left.mount.cmp(&right.mount));
+    disks.truncate(8);
+
+    let mut networks = Networks::new_with_refreshed_list()
+        .map(|networks| {
+            networks
+                .iter()
+                .map(|(name, network)| NetworkRow {
+                    name: name.to_string_lossy().into_owned(),
+                    received: network.total_received(),
+                    transmitted: network.total_transmitted(),
+                    receive_rate: None,
+                    transmit_rate: None,
+                })
+                .filter(|row| row.received > 0 || row.transmitted > 0)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    networks.sort_by(|left, right| {
+        right
+            .received
+            .saturating_add(right.transmitted)
+            .cmp(&left.received.saturating_add(left.transmitted))
+            .then(left.name.cmp(&right.name))
+    });
+    networks.truncate(8);
+
+    Ok(Snapshot {
+        cpu_percent: system.global_cpu_usage(),
+        used_memory: system.used_memory(),
+        total_memory: system.total_memory(),
+        used_swap: system.used_swap(),
+        process_count: 0,
+        processes: Vec::new(),
+        disks,
+        networks,
+    })
+}
+
 pub fn terminate(row: &ProcessRow) -> Result<String, String> {
     let pid_number = row.pid.parse::<u32>().map_err(|_| "Invalid process ID.")?;
     if pid_number <= 1 || pid_number == std::process::id() {

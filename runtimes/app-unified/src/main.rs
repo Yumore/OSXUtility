@@ -110,6 +110,9 @@ mod memory_automation;
 #[path = "features/automation/memory_automation_ui.rs"]
 mod memory_automation_ui;
 #[cfg(target_os = "macos")]
+#[path = "features/monitoring/menu_bar_agent.rs"]
+mod menu_bar_agent;
+#[cfg(target_os = "macos")]
 #[path = "features/monitoring/menu_bar_settings.rs"]
 mod menu_bar_settings;
 #[cfg(target_os = "macos")]
@@ -438,6 +441,14 @@ struct UnifiedApp {
     menu_bar_settings_error: Option<String>,
     #[cfg(target_os = "macos")]
     menu_bar_settings_available: bool,
+    #[cfg(target_os = "macos")]
+    menu_bar_agent_status: Option<menu_bar_agent::Status>,
+    #[cfg(target_os = "macos")]
+    pending_menu_bar_agent: Option<Receiver<Result<menu_bar_agent::Status, String>>>,
+    #[cfg(target_os = "macos")]
+    menu_bar_agent_error: Option<String>,
+    #[cfg(target_os = "macos")]
+    menu_bar_agent_start_after_check: bool,
     confirm_process_termination: Option<monitoring::ProcessRow>,
     process_termination_target: Option<monitoring::ProcessRow>,
     pending_process_termination: Option<Receiver<Result<String, String>>>,
@@ -645,6 +656,23 @@ impl UnifiedApp {
                 false,
             ),
         };
+        #[cfg(target_os = "macos")]
+        let (menu_bar_agent_sender, menu_bar_agent_receiver) = mpsc::channel();
+        #[cfg(target_os = "macos")]
+        {
+            let should_start_agent = menu_bar_settings_available && menu_bar_settings.enabled;
+            std::thread::spawn(move || {
+                let result = if should_start_agent {
+                    menu_bar_agent::set_enabled(true)
+                } else {
+                    if let Err(error) = menu_bar_agent::remove_legacy_local_agent() {
+                        eprintln!("Could not migrate the previous menu bar login item: {error}");
+                    }
+                    menu_bar_agent::status()
+                };
+                let _ = menu_bar_agent_sender.send(result);
+            });
+        }
         let mut app = Self {
             platform: Platform::detect(),
             theme,
@@ -882,6 +910,14 @@ impl UnifiedApp {
             menu_bar_settings_error,
             #[cfg(target_os = "macos")]
             menu_bar_settings_available,
+            #[cfg(target_os = "macos")]
+            menu_bar_agent_status: None,
+            #[cfg(target_os = "macos")]
+            pending_menu_bar_agent: Some(menu_bar_agent_receiver),
+            #[cfg(target_os = "macos")]
+            menu_bar_agent_error: None,
+            #[cfg(target_os = "macos")]
+            menu_bar_agent_start_after_check: false,
             confirm_process_termination: None,
             process_termination_target: None,
             pending_process_termination: None,
@@ -1274,6 +1310,46 @@ impl UnifiedApp {
 
     #[cfg(target_os = "macos")]
     fn update_menu_bar_tray(&mut self, context: &egui::Context) {
+        if let Some(receiver) = &self.pending_menu_bar_agent {
+            match receiver.try_recv() {
+                Ok(Ok(status)) => {
+                    self.menu_bar_agent_status = Some(status);
+                    self.menu_bar_agent_error = None;
+                    self.pending_menu_bar_agent = None;
+                }
+                Ok(Err(error)) => {
+                    self.menu_bar_agent_error = Some(error);
+                    self.pending_menu_bar_agent = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.menu_bar_agent_error =
+                        Some("Menu bar login item operation stopped unexpectedly.".to_owned());
+                    self.pending_menu_bar_agent = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100));
+                    return;
+                }
+            }
+        }
+        if self.pending_menu_bar_agent.is_none() && self.menu_bar_agent_start_after_check {
+            self.menu_bar_agent_start_after_check = false;
+            if self.menu_bar_settings.enabled
+                && !self
+                    .menu_bar_agent_status
+                    .is_some_and(|status| status.installed && !status.stale)
+            {
+                self.queue_menu_bar_agent_change(true);
+            }
+        }
+        if self
+            .menu_bar_agent_status
+            .is_some_and(|status| status.loaded && !status.stale)
+        {
+            self.menu_bar_tray.take();
+            self.menu_bar_tray_attempted = false;
+            return;
+        }
         if !self.menu_bar_tray_attempted {
             self.menu_bar_tray_attempted = true;
             match menu_bar_tray::MenuBarTray::install() {
@@ -1310,6 +1386,19 @@ impl UnifiedApp {
             }
             None => {}
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn queue_menu_bar_agent_change(&mut self, enabled: bool) {
+        if self.pending_menu_bar_agent.is_some() {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(menu_bar_agent::set_enabled(enabled));
+        });
+        self.pending_menu_bar_agent = Some(receiver);
+        self.menu_bar_agent_error = None;
     }
 
     fn persist_automation(&mut self) {
@@ -4323,7 +4412,27 @@ fn loading(ui: &mut egui::Ui, message: &str) {
     });
 }
 
-fn main() -> eframe::Result<()> {
+fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--menu-bar-agent")) {
+        #[cfg(target_os = "macos")]
+        if let Err(error) = menu_bar_agent::run() {
+            eprintln!("OSXUtility menu bar agent failed: {error}");
+            std::process::exit(1);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            eprintln!("The menu bar agent is only available on macOS.");
+            std::process::exit(2);
+        }
+        return;
+    }
+    if let Err(error) = run_application() {
+        eprintln!("OSXUtility failed to start: {error}");
+        std::process::exit(1);
+    }
+}
+
+fn run_application() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1120.0, 720.0])
