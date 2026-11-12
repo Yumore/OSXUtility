@@ -66,10 +66,7 @@ fn notification_queue() -> &'static SyncSender<DesktopNotification> {
             .name("osxutility-notifications".into())
             .spawn(move || {
                 for notification in receiver {
-                    if let Err(error) = notify_rust::Notification::new()
-                        .summary(&notification.summary)
-                        .body(&notification.body)
-                        .show()
+                    if let Err(error) = show_notification(&notification.summary, &notification.body)
                     {
                         eprintln!("Could not show download notification: {error}");
                     }
@@ -80,4 +77,19 @@ fn notification_queue() -> &'static SyncSender<DesktopNotification> {
         }
         sender
     })
+}
+
+fn show_notification(summary: &str, body: &str) -> Result<(), String> {
+    #[cfg(windows)]
+    app_platform_windows::ensure_windows_notification_identity()?;
+
+    let mut notification = notify_rust::Notification::new();
+    #[cfg(windows)]
+    notification.app_id(app_platform_windows::WINDOWS_NOTIFICATION_APP_ID);
+    notification
+        .summary(summary)
+        .body(body)
+        .show()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
 }

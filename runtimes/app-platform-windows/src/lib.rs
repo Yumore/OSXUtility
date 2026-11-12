@@ -236,6 +236,8 @@ mod win11_debloat_telemetry_tasks;
 mod win11_upgrade_compatibility;
 #[path = "features/system/windows_activation.rs"]
 mod windows_activation;
+#[path = "features/system/windows_notification_identity.rs"]
+mod windows_notification_identity;
 #[path = "features/cleanup/windows_clear.rs"]
 mod windows_clear;
 #[cfg(windows)]
@@ -446,6 +448,9 @@ pub use win11_debloat_telemetry_tasks::{
 };
 pub use win11_upgrade_compatibility::WindowsWin11UpgradeCompatibility;
 pub use windows_activation::WindowsActivation;
+pub use windows_notification_identity::{
+    ensure_windows_notification_identity, WINDOWS_NOTIFICATION_APP_ID,
+};
 pub use windows_clear::{
     windows_clear_default_copy_settings, windows_clear_default_scan_sources,
     windows_clear_default_target_root, WindowsClearFolderScanner, WindowsClearMigration,
