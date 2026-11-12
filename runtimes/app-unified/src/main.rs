@@ -148,6 +148,9 @@ mod screenshots_ui;
 mod security;
 #[path = "features/security/security_ui.rs"]
 mod security_ui;
+#[cfg(target_os = "macos")]
+#[path = "features/monitoring/service_management.rs"]
+mod service_management;
 #[path = "features/security/signature_update.rs"]
 mod signature_update;
 #[path = "features/automation/startup.rs"]
@@ -662,6 +665,11 @@ impl UnifiedApp {
         {
             let should_start_agent = menu_bar_settings_available && menu_bar_settings.enabled;
             std::thread::spawn(move || {
+                if let Err(error) = service_management::unregister_legacy_menu_bar_login_item() {
+                    eprintln!(
+                        "Could not migrate the previous ServiceManagement login item: {error}"
+                    );
+                }
                 let result = if should_start_agent {
                     menu_bar_agent::set_enabled(true)
                 } else {

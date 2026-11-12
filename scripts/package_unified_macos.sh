@@ -43,7 +43,7 @@ cat > "$helper_bundle/Contents/Info.plist" <<'PLIST'
 <dict>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
     <key>CFBundleExecutable</key><string>OSXUtilityMenuBarAgent</string>
-    <key>CFBundleIdentifier</key><string>com.yumore.osxutility.unified.menubar</string>
+    <key>CFBundleIdentifier</key><string>com.yumore.OSXUtility.MenuBarAgent</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleName</key><string>OSXUtilityMenuBarAgent</string>
     <key>CFBundlePackageType</key><string>APPL</string>

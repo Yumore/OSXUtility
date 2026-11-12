@@ -7,12 +7,12 @@ use tempfile::NamedTempFile;
 
 const LABEL: &str = "com.yumore.osxutility.unified.menubar";
 const PLIST_NAME: &str = "com.yumore.osxutility.unified.menubar.plist";
-const HELPER_BUNDLE_ID: &str = "com.yumore.osxutility.unified.menubar";
+const HELPER_BUNDLE_ID: &str = "com.yumore.OSXUtility.MenuBarAgent";
 const HELPER_BUNDLE_NAME: &str = "OSXUtilityMenuBarAgent.app";
 const HELPER_EXECUTABLE_NAME: &str = "OSXUtilityMenuBarAgent";
 const LEGACY_LABEL: &str = "com.yumore.OSXUtility.MenuBarAgent.local";
 const LEGACY_PLIST_NAME: &str = "com.yumore.OSXUtility.MenuBarAgent.local.plist";
-const LEGACY_HELPER_BUNDLE_ID: &str = "com.yumore.OSXUtility.MenuBarAgent";
+const LEGACY_HELPER_BUNDLE_ID: &str = HELPER_BUNDLE_ID;
 const MAX_PLIST_BYTES: u64 = 64 * 1024;
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(5);
 

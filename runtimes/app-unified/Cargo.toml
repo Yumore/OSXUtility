@@ -46,6 +46,9 @@ core-foundation-sys.workspace = true
 quick-xml.workspace = true
 tray-icon.workspace = true
 winit.workspace = true
+objc2.workspace = true
+objc2-foundation.workspace = true
+objc2-service-management.workspace = true
 
 [[bin]]
 name = "osxutility-unified"
