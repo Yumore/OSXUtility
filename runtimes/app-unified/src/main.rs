@@ -3812,11 +3812,15 @@ impl UnifiedApp {
                         report.status.label(),
                         report.saved_references
                     );
-                    self.record_automation_action("Hosts Integrity Check", "/etc/hosts", &detail);
+                    self.record_automation_action(
+                        "Hosts Integrity Check",
+                        &report.hosts_path,
+                        &detail,
+                    );
                     self.hosts_integrity_report = Some(report);
                 }
                 Err(error) => {
-                    self.record_automation_action("Hosts Integrity Check", "/etc/hosts", &error);
+                    self.record_automation_action("Hosts Integrity Check", "System Hosts", &error);
                     self.hosts_integrity_error = Some(error);
                 }
             }

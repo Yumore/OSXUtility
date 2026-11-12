@@ -40,41 +40,40 @@ impl UnifiedApp {
                 }
             }
         }
-        if !cfg!(windows) {
-            material_card(ui, self.theme, |ui| {
-                ui.strong("Managed block integrity");
-                ui.label("Check whether the OSXUtility GitHub mapping block still matches a saved fingerprint.");
-                if ui
-                    .add_enabled(
-                        self.pending_hosts_integrity.is_none()
-                            && self.pending_hosts_apply.is_none()
-                            && self.pending_hosts_preview.is_none()
-                            && !self.confirm_hosts_apply,
-                        egui::Button::new("Check integrity"),
-                    )
-                    .clicked()
-                {
-                    self.start_hosts_integrity_check();
-                }
-                if self.pending_hosts_integrity.is_some() {
-                    loading(ui, "Checking /etc/hosts integrity...");
-                }
-                if let Some(error) = &self.hosts_integrity_error {
-                    ui.colored_label(app_material::error(), error);
-                }
-                if let Some(report) = &self.hosts_integrity_report {
-                    let color = match report.status {
-                        hosts::IntegrityStatus::Intact => app_material::success(),
-                        hosts::IntegrityStatus::NotManaged => app_material::primary(),
-                        hosts::IntegrityStatus::Changed
-                        | hosts::IntegrityStatus::InvalidMarkers
-                        | hosts::IntegrityStatus::MissingFingerprint => app_material::warning(),
-                    };
-                    ui.colored_label(color, report.status.label());
-                }
-            });
-            ui.add_space(8.0);
-        }
+        material_card(ui, self.theme, |ui| {
+            ui.strong("Managed block integrity");
+            ui.label("Check whether the OSXUtility GitHub mapping block still matches a saved fingerprint.");
+            if ui
+                .add_enabled(
+                    self.pending_hosts_integrity.is_none()
+                        && self.pending_hosts_apply.is_none()
+                        && self.pending_hosts_preview.is_none()
+                        && !self.confirm_hosts_apply,
+                    egui::Button::new("Check integrity"),
+                )
+                .clicked()
+            {
+                self.start_hosts_integrity_check();
+            }
+            if self.pending_hosts_integrity.is_some() {
+                loading(ui, "Checking system Hosts integrity...");
+            }
+            if let Some(error) = &self.hosts_integrity_error {
+                ui.colored_label(app_material::error(), error);
+            }
+            if let Some(report) = &self.hosts_integrity_report {
+                let color = match report.status {
+                    hosts::IntegrityStatus::Intact => app_material::success(),
+                    hosts::IntegrityStatus::NotManaged => app_material::primary(),
+                    hosts::IntegrityStatus::Changed
+                    | hosts::IntegrityStatus::InvalidMarkers
+                    | hosts::IntegrityStatus::MissingFingerprint => app_material::warning(),
+                };
+                ui.colored_label(color, report.status.label());
+                ui.small(format!("File: {}", report.hosts_path));
+            }
+        });
+        ui.add_space(8.0);
         let Some(preview) = &self.hosts_preview else {
             return;
         };
