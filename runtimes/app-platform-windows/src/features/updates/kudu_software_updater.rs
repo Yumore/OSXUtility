@@ -79,6 +79,121 @@ impl WindowsKuduSoftwareUpdater {
         Self { runner }
     }
 
+    pub fn install_package(
+        &self,
+        item: &SoftwareUpdateRequestItem,
+        cancellation: &CancellationToken,
+    ) -> Result<(), AppError> {
+        self.run_package_action(item, true, cancellation)
+    }
+
+    pub fn uninstall_package(
+        &self,
+        item: &SoftwareUpdateRequestItem,
+        cancellation: &CancellationToken,
+    ) -> Result<(), AppError> {
+        self.run_package_action(item, false, cancellation)
+    }
+
+    fn run_package_action(
+        &self,
+        item: &SoftwareUpdateRequestItem,
+        install: bool,
+        cancellation: &CancellationToken,
+    ) -> Result<(), AppError> {
+        let manager = match item.source.as_str() {
+            "winget" | "msstore" => SoftwarePackageManager::WinGet,
+            "choco" => SoftwarePackageManager::Chocolatey,
+            "scoop" => SoftwarePackageManager::Scoop,
+            "npm" => SoftwarePackageManager::Npm,
+            _ => return Err(AppError::new("不支持的 Windows 软件包来源。")),
+        };
+        if !validate_software_update_id(&item.id, &item.source) {
+            return Err(AppError::new("软件包 ID 无效。"));
+        }
+        check_cancelled(cancellation)?;
+        let mut arguments = match (manager, install) {
+            (SoftwarePackageManager::WinGet, true) => vec![
+                "install".to_owned(),
+                "--id".to_owned(),
+                item.id.clone(),
+                "--exact".to_owned(),
+                "--accept-source-agreements".to_owned(),
+                "--accept-package-agreements".to_owned(),
+                "--disable-interactivity".to_owned(),
+            ],
+            (SoftwarePackageManager::WinGet, false) => vec![
+                "uninstall".to_owned(),
+                "--id".to_owned(),
+                item.id.clone(),
+                "--exact".to_owned(),
+                "--accept-source-agreements".to_owned(),
+                "--disable-interactivity".to_owned(),
+            ],
+            (SoftwarePackageManager::Chocolatey, true) => vec![
+                "install".to_owned(),
+                item.id.clone(),
+                "-y".to_owned(),
+                "--no-progress".to_owned(),
+            ],
+            (SoftwarePackageManager::Chocolatey, false) => vec![
+                "uninstall".to_owned(),
+                item.id.clone(),
+                "-y".to_owned(),
+                "--no-progress".to_owned(),
+            ],
+            (SoftwarePackageManager::Scoop, true) => {
+                vec!["install".to_owned(), item.id.clone()]
+            }
+            (SoftwarePackageManager::Scoop, false) => {
+                vec!["uninstall".to_owned(), item.id.clone()]
+            }
+            (SoftwarePackageManager::Npm, true) => {
+                vec!["install".to_owned(), "--global".to_owned(), item.id.clone()]
+            }
+            (SoftwarePackageManager::Npm, false) => vec![
+                "uninstall".to_owned(),
+                "--global".to_owned(),
+                item.id.clone(),
+            ],
+            _ => return Err(AppError::new("该包管理器不支持此软件包操作。")),
+        };
+        if manager == SoftwarePackageManager::WinGet {
+            let source = if item.source == "msstore" {
+                "msstore"
+            } else {
+                "winget"
+            };
+            arguments.extend(["--source".to_owned(), source.to_owned()]);
+        }
+        let output = self
+            .runner
+            .run(manager, &arguments, UPDATE_TIMEOUT, cancellation)?;
+        if output.cancelled || cancellation.is_cancelled() {
+            return Err(AppError::new("软件包操作已取消。").at_stage("执行软件包操作"));
+        }
+        if output.timed_out {
+            return Err(
+                AppError::new(format!("{} 软件包操作超时。", manager.label()))
+                    .at_stage("执行软件包操作"),
+            );
+        }
+        if !output.succeeded() {
+            let detail = last_output_line(&output);
+            return Err(AppError::new(if detail.is_empty() {
+                format!(
+                    "{} 软件包操作失败（退出码 {:?}）。",
+                    manager.label(),
+                    output.exit_code
+                )
+            } else {
+                truncate(&detail)
+            })
+            .at_stage("执行软件包操作"));
+        }
+        Ok(())
+    }
+
     fn scan_manager(
         &self,
         manager: SoftwarePackageManager,

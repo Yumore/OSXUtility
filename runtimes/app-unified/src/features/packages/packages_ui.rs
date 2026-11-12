@@ -2,7 +2,8 @@ use crate::app_store::{MasAction, MasOperation};
 use crate::linux_operations::{Action as LinuxAction, Operation as LinuxOperation};
 use crate::linux_packages;
 use crate::{
-    homebrew, loading, macports, material_card, platform, PackageSource, PackageTab, UnifiedApp,
+    homebrew, loading, macports, material_card, platform, windows_updates, PackageSource,
+    PackageTab, UnifiedApp,
 };
 use app_core::kudu_software_updater::SoftwareUpdateRequestItem;
 use eframe::egui;
@@ -539,7 +540,9 @@ impl UnifiedApp {
                 .add_enabled(
                     !other_windows_operation_busy
                         && self.pending_windows_updates.is_none()
-                        && self.pending_windows_update.is_none(),
+                        && self.pending_windows_update.is_none()
+                        && self.confirm_windows_package_action.is_none()
+                        && self.confirm_windows_update.is_none(),
                     egui::Button::new("Scan package managers"),
                 )
                 .clicked()
@@ -555,6 +558,12 @@ impl UnifiedApp {
         }
         if let Some(item) = &self.running_windows_update {
             loading(ui, &format!("Updating {}...", item.id));
+        }
+        if let Some((action, item)) = &self.running_windows_package_action {
+            loading(
+                ui,
+                &format!("{} {} via {}...", action.label(), item.id, item.source),
+            );
         }
         if let Some(result) = &self.windows_update_notice {
             match result {
@@ -606,8 +615,90 @@ impl UnifiedApp {
             report.apps.len(),
             report.up_to_date.len()
         ));
+        let manager_options = self.engine_settings_operations.software_order();
+        if !manager_options.contains(&self.windows_install_manager) {
+            if let Some(manager) = manager_options.first() {
+                self.windows_install_manager = *manager;
+            }
+        }
+        material_card(ui, self.theme, |ui| {
+            ui.strong("Install package by exact ID");
+            ui.small(
+                "Enter an ID from the selected package manager. This does not search the catalog.",
+            );
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_id_salt("windows_package_install_manager")
+                    .selected_text(self.windows_install_manager.label())
+                    .show_ui(ui, |ui| {
+                        for manager in &manager_options {
+                            ui.selectable_value(
+                                &mut self.windows_install_manager,
+                                *manager,
+                                manager.label(),
+                            );
+                        }
+                    });
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.windows_install_id)
+                        .hint_text("Exact package ID"),
+                );
+                let manager_available = report
+                    .managers
+                    .iter()
+                    .any(|status| status.name == self.windows_install_manager && status.available);
+                let id_valid = app_core::kudu_software_updater::validate_software_update_id(
+                    &self.windows_install_id,
+                    self.windows_install_manager.as_str(),
+                );
+                let already_installed = report
+                    .apps
+                    .iter()
+                    .any(|package| {
+                        package.id.eq_ignore_ascii_case(self.windows_install_id.trim())
+                            && package.source == self.windows_install_manager.as_str()
+                    })
+                    || report.up_to_date.iter().any(|package| {
+                        package.id.eq_ignore_ascii_case(self.windows_install_id.trim())
+                            && package.source == self.windows_install_manager.as_str()
+                    });
+                if ui
+                    .add_enabled(
+                        manager_available
+                            && id_valid
+                            && !already_installed
+                            && self.pending_windows_updates.is_none()
+                            && self.pending_windows_update.is_none()
+                            && self.pending_windows_package_action.is_none()
+                            && self.confirm_windows_package_action.is_none()
+                            && !other_windows_operation_busy,
+                        egui::Button::new("Install"),
+                    )
+                    .clicked()
+                {
+                    self.confirm_windows_package_action = Some((
+                        windows_updates::PackageAction::Install,
+                        SoftwareUpdateRequestItem {
+                            id: self.windows_install_id.trim().to_owned(),
+                            source: self.windows_install_manager.as_str().to_owned(),
+                        },
+                    ));
+                }
+                if already_installed {
+                    ui.small("This ID is already installed from the selected source. Use its update or uninstall action.");
+                }
+            });
+            if !manager_options.is_empty()
+                && !report
+                    .managers
+                    .iter()
+                    .any(|status| status.name == self.windows_install_manager && status.available)
+            {
+                ui.small("Scan this package manager successfully before installing a package.");
+            }
+        });
         let query = self.windows_filter.trim().to_lowercase();
         let mut requested_update = None;
+        let mut requested_package_action = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
             if !report.apps.is_empty() {
                 ui.heading("Updates available");
@@ -636,21 +727,47 @@ impl UnifiedApp {
                         if !supported_source {
                             ui.small("This package ID or source is not supported for a safe update action.");
                         }
-                        if ui
-                            .add_enabled(
-                                self.pending_windows_updates.is_none()
-                                    && self.pending_windows_update.is_none()
-                                    && !other_windows_operation_busy
-                                    && supported_source,
-                                egui::Button::new("Update"),
-                            )
-                            .clicked()
-                        {
-                            requested_update = Some(SoftwareUpdateRequestItem {
-                                id: package.id.clone(),
-                                source: package.source.clone(),
-                            });
-                        }
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add_enabled(
+                                    self.pending_windows_updates.is_none()
+                                        && self.pending_windows_update.is_none()
+                                        && self.pending_windows_package_action.is_none()
+                                        && self.confirm_windows_package_action.is_none()
+                                        && self.confirm_windows_update.is_none()
+                                        && !other_windows_operation_busy
+                                        && supported_source,
+                                    egui::Button::new("Update"),
+                                )
+                                .clicked()
+                            {
+                                requested_update = Some(SoftwareUpdateRequestItem {
+                                    id: package.id.clone(),
+                                    source: package.source.clone(),
+                                });
+                            }
+                            if ui
+                                .add_enabled(
+                                    self.pending_windows_updates.is_none()
+                                        && self.pending_windows_update.is_none()
+                                        && self.pending_windows_package_action.is_none()
+                                        && self.confirm_windows_package_action.is_none()
+                                        && self.confirm_windows_update.is_none()
+                                        && !other_windows_operation_busy
+                                        && supported_source,
+                                    egui::Button::new("Uninstall"),
+                                )
+                                .clicked()
+                            {
+                                requested_package_action = Some((
+                                    windows_updates::PackageAction::Uninstall,
+                                    SoftwareUpdateRequestItem {
+                                        id: package.id.clone(),
+                                        source: package.source.clone(),
+                                    },
+                                ));
+                            }
+                        });
                     });
                     ui.add_space(8.0);
                 }
@@ -669,6 +786,34 @@ impl UnifiedApp {
                     material_card(ui, self.theme, |ui| {
                         ui.strong(&package.name);
                         ui.small(format!("{} · {}", package.id, package.version));
+                        let supported_source = matches!(
+                            package.source.as_str(),
+                            "winget" | "msstore" | "choco" | "scoop" | "npm"
+                        ) && app_core::kudu_software_updater::validate_software_update_id(
+                            &package.id,
+                            &package.source,
+                        );
+                        if ui
+                            .add_enabled(
+                                self.pending_windows_updates.is_none()
+                                    && self.pending_windows_update.is_none()
+                                    && self.pending_windows_package_action.is_none()
+                                    && self.confirm_windows_package_action.is_none()
+                                    && self.confirm_windows_update.is_none()
+                                    && !other_windows_operation_busy
+                                    && supported_source,
+                                egui::Button::new("Uninstall"),
+                            )
+                            .clicked()
+                        {
+                            requested_package_action = Some((
+                                windows_updates::PackageAction::Uninstall,
+                                SoftwareUpdateRequestItem {
+                                    id: package.id.clone(),
+                                    source: package.source.clone(),
+                                },
+                            ));
+                        }
                     });
                     ui.add_space(8.0);
                 }
@@ -676,6 +821,9 @@ impl UnifiedApp {
         });
         if let Some(item) = requested_update {
             self.confirm_windows_update = Some(item);
+        }
+        if let Some(action) = requested_package_action {
+            self.confirm_windows_package_action = Some(action);
         }
     }
 
@@ -700,6 +848,8 @@ impl UnifiedApp {
                         .add_enabled(
                             self.pending_windows_updates.is_none()
                                 && self.pending_windows_update.is_none()
+                                && self.confirm_windows_package_action.is_none()
+                                && self.confirm_windows_update.is_none()
                                 && !other_windows_operation_busy,
                             egui::Button::new("Scan"),
                         )
@@ -737,6 +887,7 @@ impl UnifiedApp {
                         .add_enabled(
                             self.pending_windows_updates.is_none()
                                 && self.pending_windows_update.is_none()
+                                && self.confirm_windows_package_action.is_none()
                                 && !other_windows_operation_busy,
                             egui::Button::new("Accept and update"),
                         )
@@ -749,6 +900,53 @@ impl UnifiedApp {
             });
         if !open {
             self.confirm_windows_update = None;
+        }
+    }
+
+    pub(super) fn show_windows_package_action_confirmation(&mut self, context: &egui::Context) {
+        let Some((action, item)) = self.confirm_windows_package_action.clone() else {
+            return;
+        };
+        let other_windows_operation_busy =
+            self.security_operation_running() && !self.windows_package_operations_busy();
+        let mut open = true;
+        egui::Window::new(format!("Confirm package {}", action.label().to_lowercase()))
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut open)
+            .show(context, |ui| {
+                ui.label(format!(
+                    "{} exact package ID {} using {}?",
+                    action.label(),
+                    item.id,
+                    item.source
+                ));
+                ui.label("The package manager may download or remove software, accept package agreements, run installers, and change system files. Verify the ID and source before continuing.");
+                if action == windows_updates::PackageAction::Uninstall {
+                    ui.small("The package must still be present in the latest scanned inventory; it is checked again before execution.");
+                }
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() {
+                        self.confirm_windows_package_action = None;
+                    }
+                    if ui
+                        .add_enabled(
+                            self.pending_windows_updates.is_none()
+                                && self.pending_windows_update.is_none()
+                                && self.pending_windows_package_action.is_none()
+                                && self.confirm_windows_update.is_none()
+                                && !other_windows_operation_busy,
+                            egui::Button::new(format!("Accept and {}", action.label())),
+                        )
+                        .clicked()
+                    {
+                        self.confirm_windows_package_action = None;
+                        self.start_windows_package_action(action, item.clone());
+                    }
+                });
+            });
+        if !open {
+            self.confirm_windows_package_action = None;
         }
     }
 

@@ -330,9 +330,20 @@ struct UnifiedApp {
     pending_windows_updates: Option<
         Receiver<Result<app_core::kudu_software_updater::SoftwareUpdateCheckResult, String>>,
     >,
+    windows_install_id: String,
+    windows_install_manager: app_core::kudu_software_updater::SoftwarePackageManager,
     confirm_windows_update: Option<app_core::kudu_software_updater::SoftwareUpdateRequestItem>,
     running_windows_update: Option<app_core::kudu_software_updater::SoftwareUpdateRequestItem>,
     pending_windows_update: Option<Receiver<Result<String, String>>>,
+    confirm_windows_package_action: Option<(
+        windows_updates::PackageAction,
+        app_core::kudu_software_updater::SoftwareUpdateRequestItem,
+    )>,
+    running_windows_package_action: Option<(
+        windows_updates::PackageAction,
+        app_core::kudu_software_updater::SoftwareUpdateRequestItem,
+    )>,
+    pending_windows_package_action: Option<Receiver<Result<String, String>>>,
     windows_update_notice: Option<Result<String, String>>,
     #[cfg(windows)]
     windows_uninstaller_panel: windows_uninstaller::KuduUninstallerPanel,
@@ -561,6 +572,9 @@ impl UnifiedApp {
         self.pending_windows_updates.is_some()
             || self.pending_windows_update.is_some()
             || self.running_windows_update.is_some()
+            || self.confirm_windows_package_action.is_some()
+            || self.pending_windows_package_action.is_some()
+            || self.running_windows_package_action.is_some()
     }
 
     pub(crate) fn windows_software_operations_busy(&self) -> bool {
@@ -736,9 +750,15 @@ impl UnifiedApp {
             windows_filter: String::new(),
             windows_updates_error: None,
             pending_windows_updates: None,
+            windows_install_id: String::new(),
+            windows_install_manager:
+                app_core::kudu_software_updater::SoftwarePackageManager::WinGet,
             confirm_windows_update: None,
             running_windows_update: None,
             pending_windows_update: None,
+            confirm_windows_package_action: None,
+            running_windows_package_action: None,
+            pending_windows_package_action: None,
             windows_update_notice: None,
             #[cfg(windows)]
             windows_uninstaller_panel: windows_uninstaller::KuduUninstallerPanel::default(),
@@ -1888,6 +1908,88 @@ impl UnifiedApp {
         self.windows_update_notice = None;
     }
 
+    fn start_windows_package_action(
+        &mut self,
+        action: windows_updates::PackageAction,
+        item: app_core::kudu_software_updater::SoftwareUpdateRequestItem,
+    ) {
+        if self.security_operation_running() {
+            return;
+        }
+        use app_core::kudu_software_updater::{
+            package_manager_for_source, validate_software_update_id,
+        };
+        if !validate_software_update_id(&item.id, &item.source)
+            || !matches!(
+                item.source.as_str(),
+                "winget" | "msstore" | "choco" | "scoop" | "npm"
+            )
+        {
+            self.windows_update_notice = Some(Err("Invalid Windows package ID or source.".into()));
+            return;
+        }
+        let manager = package_manager_for_source(&item.source);
+        let Some(report) = self.windows_updates.as_ref() else {
+            self.windows_update_notice = Some(Err(
+                "Scan the Windows package managers before installing or uninstalling software."
+                    .into(),
+            ));
+            return;
+        };
+        match action {
+            windows_updates::PackageAction::Install => {
+                let already_installed = report.apps.iter().any(|package| {
+                    package.id.eq_ignore_ascii_case(&item.id) && package.source == item.source
+                }) || report.up_to_date.iter().any(|package| {
+                    package.id.eq_ignore_ascii_case(&item.id) && package.source == item.source
+                });
+                if already_installed {
+                    self.windows_update_notice = Some(Err(
+                        "This package is already installed from the selected source; use Update or uninstall it first."
+                            .into(),
+                    ));
+                    return;
+                }
+                if !report
+                    .managers
+                    .iter()
+                    .any(|status| status.name == manager && status.available)
+                {
+                    self.windows_update_notice = Some(Err(format!(
+                        "{} must be available in the latest scan before installing packages.",
+                        manager.label()
+                    )));
+                    return;
+                }
+            }
+            windows_updates::PackageAction::Uninstall => {
+                let installed = report
+                    .apps
+                    .iter()
+                    .any(|package| package.id == item.id && package.source == item.source)
+                    || report
+                        .up_to_date
+                        .iter()
+                        .any(|package| package.id == item.id && package.source == item.source);
+                if !installed {
+                    self.windows_update_notice = Some(Err(
+                        "The selected package is not in the latest installed inventory; rescan before uninstalling."
+                            .into(),
+                    ));
+                    return;
+                }
+            }
+        }
+        let task = item.clone();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(windows_updates::package_action(action, &task));
+        });
+        self.running_windows_package_action = Some((action, item));
+        self.pending_windows_package_action = Some(receiver);
+        self.windows_update_notice = None;
+    }
+
     fn search_brew(&mut self) {
         if self.pending_brew_search.is_some()
             || self.pending_brew_operation.is_some()
@@ -2898,6 +3000,28 @@ impl UnifiedApp {
                         Some(Err("WinGet update stopped unexpectedly.".to_owned()));
                     self.pending_windows_update = None;
                     self.running_windows_update = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_windows_package_action {
+            match receiver.try_recv() {
+                Ok(result) => {
+                    self.windows_update_notice = Some(result);
+                    self.pending_windows_package_action = None;
+                    self.running_windows_package_action = None;
+                    self.refresh_windows_updates();
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.windows_update_notice = Some(Err(
+                        "Windows package operation stopped unexpectedly; refreshing inventory."
+                            .to_owned(),
+                    ));
+                    self.pending_windows_package_action = None;
+                    self.running_windows_package_action = None;
+                    self.refresh_windows_updates();
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))
@@ -4030,6 +4154,7 @@ impl eframe::App for UnifiedApp {
         self.show_brew_update_confirmation(context);
         self.show_windows_scan_confirmation(context);
         self.show_windows_update_confirmation(context);
+        self.show_windows_package_action_confirmation(context);
         self.show_linux_confirmation(context);
         self.show_hosts_confirmation(context);
         self.show_archive_confirmation(context);
