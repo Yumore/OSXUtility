@@ -4,6 +4,8 @@ use bzip2::read::MultiBzDecoder;
 use flate2::read::MultiGzDecoder;
 use flate2::write::GzEncoder;
 use flate2::Compression;
+use hadris_iso::file::EntryType as IsoEntryType;
+use hadris_iso::read::{DirEntry as IsoDirEntry, IsoImage};
 use lz4_flex::frame::FrameDecoder;
 use lzma_rust2::{Action as LzipAction, LzipStream, Status as LzipStatus, XzReader};
 use sevenz_rust2::{
@@ -13,7 +15,7 @@ use sevenz_rust2::{
 use snap::read::FrameDecoder as SnappyDecoder;
 use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufReader, Read, Seek, SeekFrom};
+use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -28,6 +30,12 @@ const MAX_ENTRIES: usize = 100_000;
 const MAX_EXPANDED_BYTES: u64 = 100 * 1024 * 1024 * 1024;
 const MAX_CODEC_MEMORY_KIB: u32 = 256 * 1024;
 const CODEC_INPUT_BUFFER_SIZE: usize = 32 * 1024;
+const ISO_SECTOR_SIZE: u64 = 2048;
+const MAX_ISO_PATH_TABLE_BYTES: u32 = 1024 * 1024;
+const MAX_ISO_PATH_BYTES: usize = 4096;
+const MAX_ISO_COMPONENT_UTF16_UNITS: usize = 255;
+const MAX_ISO_DIRECTORY_DEPTH: usize = 256;
+const MAX_ISO_MANIFEST_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Clone, Debug, Default)]
 pub struct TaskProgress {
@@ -275,6 +283,7 @@ enum ArchiveFormat {
     Brotli,
     Snappy,
     SevenZip,
+    Iso,
 }
 
 #[derive(Clone)]
@@ -631,7 +640,7 @@ fn preview_with_cancel(
         .map_err(|error| format!("Could not open archive: {error}"))?;
     if !source.is_file() {
         return Err(
-            "Choose an existing ZIP, JAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, or TAR.SZ file."
+            "Choose an existing ZIP, JAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, or TAR.SZ file."
                 .to_owned(),
         );
     }
@@ -653,6 +662,8 @@ fn preview_with_cancel(
         ArchiveFormat::TarSnappy
     } else if lowercase.ends_with(".7z") {
         ArchiveFormat::SevenZip
+    } else if lowercase.ends_with(".iso") {
+        ArchiveFormat::Iso
     } else if lowercase.ends_with(".tar.gz") || lowercase.ends_with(".tgz") {
         ArchiveFormat::TarGz
     } else if lowercase.ends_with(".tar.bz2")
@@ -682,13 +693,14 @@ fn preview_with_cancel(
         ArchiveFormat::Zip
     } else {
         return Err(
-            "Only ZIP, JAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, and TAR.SZ archives are supported."
+            "Only ZIP, JAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, and TAR.SZ archives are supported."
                 .to_owned(),
         );
     };
     match format {
         ArchiveFormat::Zip => preview_zip(source, cancel),
         ArchiveFormat::SevenZip => preview_sevenz(source, cancel),
+        ArchiveFormat::Iso => preview_iso(source, cancel),
         ArchiveFormat::Tar
         | ArchiveFormat::TarGz
         | ArchiveFormat::TarBz2
@@ -924,6 +936,236 @@ fn preview_sevenz(
         declared_bytes,
         format: ArchiveFormat::SevenZip,
     })
+}
+
+fn preview_iso(
+    source: PathBuf,
+    cancel: Option<&CancellationToken>,
+) -> Result<ArchivePreview, String> {
+    let (entries, declared_bytes) = walk_iso_image(&source, cancel, |_, _, _, _, _| Ok(()))?;
+    Ok(ArchivePreview {
+        output_dir: extraction_folder(&source, ArchiveFormat::Iso)?,
+        source,
+        entries,
+        declared_bytes,
+        format: ArchiveFormat::Iso,
+    })
+}
+
+fn walk_iso_image<F>(
+    source: &Path,
+    cancel: Option<&CancellationToken>,
+    mut on_entry: F,
+) -> Result<(Vec<String>, u64), String>
+where
+    F: FnMut(&IsoImage<BufReader<File>>, &IsoDirEntry, &Path, bool, u64) -> Result<(), String>,
+{
+    check_cancelled(cancel)?;
+    preflight_iso_path_table(source)?;
+    let file = File::open(source).map_err(|error| format!("Could not read ISO image: {error}"))?;
+    let image = IsoImage::open(BufReader::with_capacity(CODEC_INPUT_BUFFER_SIZE, file))
+        .map_err(|error| format!("Invalid or unsupported ISO image: {error}"))?;
+    let root = image
+        .root_dirs()
+        .try_best_choice()
+        .ok_or("ISO image contains no readable directory tree.")?;
+    let root_type = root.entry_type();
+    let root_ref = root.dir_ref();
+    let mut pending = vec![(root_ref, PathBuf::new(), 0_usize)];
+    let mut scheduled_directories = BTreeSet::new();
+    scheduled_directories.insert((root_ref.extent.0, root_ref.size));
+    let mut path_keys = BTreeSet::new();
+    let mut entries = Vec::new();
+    let mut manifest_bytes = 0_usize;
+    let mut declared_bytes = 0_u64;
+
+    while let Some((directory_ref, parent, depth)) = pending.pop() {
+        check_cancelled(cancel)?;
+        let directory = image.open_dir(directory_ref);
+        for item in directory.entries() {
+            check_cancelled(cancel)?;
+            let entry = item.map_err(|error| format!("Could not read ISO directory: {error}"))?;
+            if entry.is_special() {
+                continue;
+            }
+            if entries.len() >= MAX_ENTRIES {
+                return Err("ISO image has too many entries.".to_owned());
+            }
+            if entry.has_associated_file() {
+                return Err("ISO image contains an unsupported associated file.".to_owned());
+            }
+            let is_directory = entry.is_directory();
+            validate_iso_entry_type(&entry, is_directory)?;
+            let component = iso_component_name(&entry, root_type)?;
+            let relative = parent.join(component);
+            let relative_name = iso_relative_name(&relative)?;
+            if relative_name.len() > MAX_ISO_PATH_BYTES {
+                return Err("ISO image contains a path longer than 4096 bytes.".to_owned());
+            }
+            if !path_keys.insert(relative_name.to_lowercase()) {
+                return Err(format!(
+                    "ISO image contains a duplicate path: {relative_name}"
+                ));
+            }
+            let manifest_name = if is_directory {
+                format!("{relative_name}/")
+            } else {
+                relative_name
+            };
+            manifest_bytes = manifest_bytes
+                .checked_add(manifest_name.len())
+                .filter(|total| *total <= MAX_ISO_MANIFEST_BYTES)
+                .ok_or("ISO image directory listing exceeds the 16 MiB safety limit.")?;
+            let size = if is_directory { 0 } else { entry.total_size() };
+            if !is_directory {
+                declared_bytes = declared_bytes
+                    .checked_add(size)
+                    .filter(|total| *total <= MAX_EXPANDED_BYTES)
+                    .ok_or("ISO image expands beyond the 100 GiB limit.")?;
+            }
+            let child_directory = if is_directory {
+                let next_depth = depth + 1;
+                if next_depth > MAX_ISO_DIRECTORY_DEPTH {
+                    return Err("ISO image directory nesting exceeds 256 levels.".to_owned());
+                }
+                let child = entry
+                    .as_dir_ref(&image)
+                    .map_err(|error| format!("Could not open ISO directory: {error}"))?;
+                if !scheduled_directories.insert((child.extent.0, child.size)) {
+                    return Err(
+                        "ISO image contains a cyclic or duplicate directory reference.".to_owned(),
+                    );
+                }
+                Some((child, next_depth))
+            } else {
+                None
+            };
+            on_entry(&image, &entry, &relative, is_directory, size)?;
+            entries.push(manifest_name);
+
+            if let Some((child, next_depth)) = child_directory {
+                pending.push((child, relative, next_depth));
+            }
+        }
+    }
+
+    Ok((entries, declared_bytes))
+}
+
+fn preflight_iso_path_table(source: &Path) -> Result<(), String> {
+    const PVD_OFFSET: u64 = 16 * ISO_SECTOR_SIZE;
+    const PATH_TABLE_SIZE_OFFSET: usize = 132;
+    let mut file =
+        File::open(source).map_err(|error| format!("Could not read ISO image: {error}"))?;
+    file.seek(SeekFrom::Start(PVD_OFFSET))
+        .map_err(|error| format!("Could not inspect ISO image: {error}"))?;
+    let mut descriptor = [0_u8; ISO_SECTOR_SIZE as usize];
+    file.read_exact(&mut descriptor)
+        .map_err(|error| format!("Could not read ISO volume descriptor: {error}"))?;
+    if descriptor[0] != 1 || &descriptor[1..6] != b"CD001" || descriptor[6] != 1 {
+        return Err("ISO image has an invalid primary volume descriptor.".to_owned());
+    }
+    let little = u32::from_le_bytes(
+        descriptor[PATH_TABLE_SIZE_OFFSET..PATH_TABLE_SIZE_OFFSET + 4]
+            .try_into()
+            .expect("fixed ISO descriptor field"),
+    );
+    let big = u32::from_be_bytes(
+        descriptor[PATH_TABLE_SIZE_OFFSET + 4..PATH_TABLE_SIZE_OFFSET + 8]
+            .try_into()
+            .expect("fixed ISO descriptor field"),
+    );
+    if little != big {
+        return Err("ISO image has an inconsistent path table size.".to_owned());
+    }
+    if little > MAX_ISO_PATH_TABLE_BYTES {
+        return Err("ISO image path table exceeds the 1 MiB safety limit.".to_owned());
+    }
+    Ok(())
+}
+
+fn iso_component_name(entry: &IsoDirEntry, root_type: IsoEntryType) -> Result<String, String> {
+    let name = if let Some(name) = entry
+        .rrip
+        .as_ref()
+        .and_then(|metadata| metadata.alternate_name.as_ref())
+    {
+        name.clone()
+    } else if matches!(root_type, IsoEntryType::Joliet { .. }) {
+        let raw_name = entry.name();
+        if raw_name.len() % 2 != 0 {
+            return Err("ISO image contains a malformed Joliet filename.".to_owned());
+        }
+        let units = raw_name
+            .chunks_exact(2)
+            .map(|bytes| u16::from_be_bytes([bytes[0], bytes[1]]))
+            .collect::<Vec<_>>();
+        String::from_utf16(&units)
+            .map_err(|_| "ISO image contains an invalid Joliet filename.".to_owned())?
+    } else {
+        entry.display_name().into_owned()
+    };
+    let name = match name.rsplit_once(';') {
+        Some((base, version))
+            if !base.is_empty()
+                && !version.is_empty()
+                && version.bytes().all(|byte| byte.is_ascii_digit()) =>
+        {
+            base.to_owned()
+        }
+        _ => name,
+    };
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.contains(['/', '\\', ':', '\0', '<', '>', '"', '|', '?', '*'])
+        || name.chars().any(char::is_control)
+        || name.ends_with([' ', '.'])
+        || name.encode_utf16().count() > MAX_ISO_COMPONENT_UTF16_UNITS
+        || is_reserved_windows_component(&name)
+    {
+        return Err(format!("ISO image contains an unsafe filename: {name}"));
+    }
+    Ok(name)
+}
+
+fn iso_relative_name(path: &Path) -> Result<String, String> {
+    let mut components = Vec::new();
+    for component in path.components() {
+        let Component::Normal(value) = component else {
+            return Err("ISO image contains an unsafe relative path.".to_owned());
+        };
+        components.push(
+            value
+                .to_str()
+                .ok_or("ISO image contains a filename that is not valid UTF-8.")?,
+        );
+    }
+    if components.is_empty() {
+        return Err("ISO image contains an empty filename.".to_owned());
+    }
+    Ok(components.join("/"))
+}
+
+fn validate_iso_entry_type(entry: &IsoDirEntry, is_directory: bool) -> Result<(), String> {
+    if let Some(metadata) = &entry.rrip {
+        if metadata.symlink_target.is_some() || metadata.device_number.is_some() {
+            return Err("ISO image contains a symbolic link or device entry.".to_owned());
+        }
+        if let Some(attributes) = metadata.posix_attributes {
+            let file_type = attributes.file_mode.read() & 0o170000;
+            let matches_entry = match file_type {
+                0 => true,
+                0o040000 => is_directory,
+                0o100000 => !is_directory,
+                _ => false,
+            };
+            if !matches_entry {
+                return Err("ISO image contains an unsupported POSIX entry type.".to_owned());
+            }
+        }
+    }
+    Ok(())
 }
 
 fn open_sevenz_reader(
@@ -1288,6 +1530,7 @@ fn extraction_folder(source: &Path, format: ArchiveFormat) -> Result<PathBuf, St
     let suffix_len = match format {
         ArchiveFormat::Zip => 4,
         ArchiveFormat::SevenZip => 3,
+        ArchiveFormat::Iso => 4,
         ArchiveFormat::Tar => 4,
         ArchiveFormat::TarXz if filename.to_ascii_lowercase().ends_with(".tar.xz") => 7,
         ArchiveFormat::TarXz => 4,
@@ -1432,6 +1675,9 @@ fn extract_into(prepared: &ArchivePreview, progress: &mut ProgressTracker) -> Re
     if prepared.format == ArchiveFormat::SevenZip {
         return extract_sevenz_into(prepared, progress);
     }
+    if prepared.format == ArchiveFormat::Iso {
+        return extract_iso_into(prepared, progress);
+    }
     if matches!(
         prepared.format,
         ArchiveFormat::Gzip
@@ -1492,6 +1738,96 @@ fn extract_into(prepared: &ArchivePreview, progress: &mut ProgressTracker) -> Re
                 return Err("Archive exceeded 100 GiB.".to_owned());
             }
         }
+    }
+    Ok(())
+}
+
+fn extract_iso_into(
+    prepared: &ArchivePreview,
+    progress: &mut ProgressTracker,
+) -> Result<(), String> {
+    let expected: BTreeSet<String> = prepared
+        .entries
+        .iter()
+        .map(|name| name.to_lowercase())
+        .collect();
+    let mut seen = BTreeSet::new();
+    let mut written = 0_u64;
+    let cancel = progress.cancel.clone();
+    let (entries, declared_bytes) = walk_iso_image(
+        &prepared.source,
+        Some(&cancel),
+        |image, entry, relative, is_directory, size| {
+            progress
+                .check_cancelled()
+                .map_err(|error| format!("Could not continue extraction: {error}"))?;
+            let relative_name = iso_relative_name(relative)?;
+            let manifest_name = if is_directory {
+                format!("{relative_name}/")
+            } else {
+                relative_name
+            };
+            let key = manifest_name.to_lowercase();
+            if !expected.contains(&key) || !seen.insert(key) {
+                return Err("ISO image contents changed since preview.".to_owned());
+            }
+
+            let output = prepared.output_dir.join(relative);
+            if is_directory {
+                progress.set_message(format!("Creating {}", output.display()));
+                fs::create_dir_all(&output)
+                    .map_err(|error| format!("Could not create {}: {error}", output.display()))?;
+                return Ok(());
+            }
+
+            progress.set_message(format!("Extracting {}", output.display()));
+            if let Some(parent) = output.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|error| format!("Could not create {}: {error}", parent.display()))?;
+            }
+            let mut destination = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&output)
+                .map_err(|error| format!("Could not create {}: {error}", output.display()))?;
+            let mut chunks = image
+                .read_file_chunked::<CODEC_INPUT_BUFFER_SIZE>(entry)
+                .map_err(|error| {
+                    format!("Could not read ISO file {}: {error}", output.display())
+                })?;
+            let mut copied = 0_u64;
+            while let Some(chunk) = chunks
+                .next_chunk()
+                .map_err(|error| format!("Could not read ISO file {}: {error}", output.display()))?
+            {
+                progress
+                    .check_cancelled()
+                    .map_err(|error| format!("Could not continue extraction: {error}"))?;
+                let chunk_size = chunk.len() as u64;
+                written = written
+                    .checked_add(chunk_size)
+                    .filter(|total| *total <= MAX_EXPANDED_BYTES)
+                    .ok_or("ISO image exceeded the 100 GiB limit.")?;
+                copied = copied
+                    .checked_add(chunk_size)
+                    .ok_or("ISO file size counter overflowed.")?;
+                destination
+                    .write_all(&chunk)
+                    .map_err(|error| format!("Could not write {}: {error}", output.display()))?;
+                progress.advance(chunk_size);
+            }
+            if copied != size {
+                return Err("ISO image contents changed since preview.".to_owned());
+            }
+            Ok(())
+        },
+    )?;
+    if entries.len() != prepared.entries.len()
+        || seen != expected
+        || declared_bytes != prepared.declared_bytes
+        || written != declared_bytes
+    {
+        return Err("ISO image contents changed since preview.".to_owned());
     }
     Ok(())
 }
