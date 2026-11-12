@@ -1023,6 +1023,7 @@ impl UnifiedApp {
                 self.pending_brew.is_none()
                     && self.pending_brew_operation.is_none()
                     && self.pending_brew_uninstall.is_none()
+                    && !self.homebrew_cask_update_busy()
                     && self.pending_brew_batch.is_none()
                     && self.pending_brew_search.is_none()
                     && self.pending_brew_update.is_none(),
@@ -1087,6 +1088,7 @@ impl UnifiedApp {
                         && self.pending_brew_operation.is_none()
                         && self.pending_brew_batch.is_none()
                         && self.pending_brew_uninstall.is_none()
+                        && !self.homebrew_cask_update_busy()
                         && self.pending_brew_update.is_none(),
                     egui::Button::new("Refresh"),
                 )
@@ -1115,6 +1117,7 @@ impl UnifiedApp {
             && self.pending_brew_search.is_none()
             && self.pending_brew_batch.is_none()
             && self.pending_brew_uninstall.is_none()
+            && !self.homebrew_cask_update_busy()
             && self.pending_brew_update.is_none();
         ui.horizontal(|ui| {
             ui.checkbox(
@@ -1150,6 +1153,7 @@ impl UnifiedApp {
                         && self.pending_brew_operation.is_none()
                         && self.pending_brew_search.is_none()
                         && self.pending_brew_uninstall.is_none()
+                        && !self.homebrew_cask_update_busy()
                         && self.pending_brew_batch.is_none()
                         && self.pending_brew_update.is_none(),
                     egui::Button::new("Upgrade all outdated"),
@@ -1237,6 +1241,7 @@ impl UnifiedApp {
                     self.pending_brew_search.is_none()
                         && self.pending_brew_operation.is_none()
                         && self.pending_brew_uninstall.is_none()
+                        && !self.homebrew_cask_update_busy()
                         && self.pending_brew_batch.is_none()
                         && self.pending_brew_update.is_none(),
                     egui::Button::new("Search"),
@@ -1282,6 +1287,7 @@ impl UnifiedApp {
                                 && self.pending_brew_operation.is_none()
                                 && self.pending_brew_search.is_none()
                                 && self.pending_brew_uninstall.is_none()
+                                && !self.homebrew_cask_update_busy()
                                 && self.pending_brew_batch.is_none()
                                 && self.pending_brew_update.is_none()
                                 && !installed,
@@ -1324,6 +1330,11 @@ impl UnifiedApp {
                         "--zap removes Cask-associated files and may remove files shared with other applications.",
                     );
                 }
+                if operation.greedy {
+                    ui.label(
+                        "--greedy lets Homebrew include Casks marked as auto-updating or using the latest version.",
+                    );
+                }
                 ui.horizontal(|ui| {
                     if ui.button("Cancel").clicked() {
                         self.confirm_brew_operation = None;
@@ -1334,6 +1345,7 @@ impl UnifiedApp {
                                 && self.pending_brew_operation.is_none()
                                 && self.pending_brew_search.is_none()
                                 && self.pending_brew_uninstall.is_none()
+                                && !self.homebrew_cask_update_busy()
                                 && self.pending_brew_batch.is_none()
                                 && self.pending_brew_update.is_none(),
                             egui::Button::new(operation.action.label()),
@@ -1382,6 +1394,7 @@ impl UnifiedApp {
                                 && self.pending_brew_operation.is_none()
                                 && self.pending_brew_search.is_none()
                                 && self.pending_brew_uninstall.is_none()
+                                && !self.homebrew_cask_update_busy()
                                 && self.pending_brew_batch.is_none()
                                 && self.pending_brew_update.is_none(),
                             egui::Button::new("Upgrade listed packages"),
@@ -1440,6 +1453,7 @@ impl UnifiedApp {
                                 && self.pending_brew_search.is_none()
                                 && self.pending_brew_batch.is_none()
                                 && self.pending_brew_uninstall.is_none()
+                                && !self.homebrew_cask_update_busy()
                                 && self.pending_brew_update.is_none(),
                             egui::Button::new("Uninstall listed packages"),
                         )
@@ -1476,6 +1490,7 @@ impl UnifiedApp {
                             self.pending_brew.is_none()
                                 && self.pending_brew_operation.is_none()
                                 && self.pending_brew_uninstall.is_none()
+                                && !self.homebrew_cask_update_busy()
                                 && self.pending_brew_batch.is_none()
                                 && self.pending_brew_search.is_none()
                                 && self.pending_brew_update.is_none(),

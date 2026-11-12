@@ -138,6 +138,7 @@ pub struct Operation {
     pub kind: PackageKind,
     pub action: BrewAction,
     pub zap: bool,
+    pub greedy: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -175,11 +176,18 @@ impl Operation {
             kind,
             action,
             zap: false,
+            greedy: false,
         })
     }
 
     pub fn with_zap(mut self, zap: bool) -> Self {
         self.zap = zap && self.kind == PackageKind::Cask && self.action == BrewAction::Uninstall;
+        self
+    }
+
+    pub fn with_greedy(mut self, greedy: bool) -> Self {
+        self.greedy =
+            greedy && self.kind == PackageKind::Cask && self.action == BrewAction::Upgrade;
         self
     }
 }
@@ -768,12 +776,20 @@ fn run_operation_with(
     {
         return Err("Homebrew --zap is only valid when uninstalling a Cask.".to_owned());
     }
+    if operation.greedy
+        && (operation.action != BrewAction::Upgrade || operation.kind != PackageKind::Cask)
+    {
+        return Err("Homebrew --greedy is only valid when upgrading a Cask.".to_owned());
+    }
     let mut command = brew_command(executable);
     command
         .arg(operation.action.argument())
         .arg(operation.kind.argument());
     if operation.zap {
         command.arg("--zap");
+    }
+    if operation.greedy {
+        command.arg("--greedy");
     }
     let output = command.arg(&operation.name).output().map_err(|error| {
         format!(
@@ -797,7 +813,7 @@ fn run_operation_with(
     }
 }
 
-fn brew_command(executable: &std::path::Path) -> Command {
+pub(super) fn brew_command(executable: &std::path::Path) -> Command {
     let mut command = Command::new(executable);
     command.env("HOMEBREW_NO_AUTO_UPDATE", "1");
     command.env("HOMEBREW_NO_ANALYTICS", "1");
@@ -820,7 +836,7 @@ fn brew_command(executable: &std::path::Path) -> Command {
     command
 }
 
-fn resolve_executable() -> Result<std::path::PathBuf, String> {
+pub(super) fn resolve_executable() -> Result<std::path::PathBuf, String> {
     let executable = platform::homebrew_executable()
         .ok_or_else(|| "Homebrew is unavailable on this system.".to_owned())?;
     #[cfg(target_os = "macos")]

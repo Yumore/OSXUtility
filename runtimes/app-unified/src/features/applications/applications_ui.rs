@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+use crate::homebrew::{BrewAction, Operation as BrewOperation, PackageKind};
 use crate::{loading, material_card, sparkle_installer, UnifiedApp};
 use eframe::egui;
 
@@ -67,6 +69,22 @@ impl UnifiedApp {
             {
                 self.check_sparkle_updates();
             }
+            #[cfg(target_os = "macos")]
+            if ui
+                .add_enabled(
+                    !self.sparkle_update_busy()
+                        && crate::platform::homebrew_executable().is_some()
+                        && !self.applications.is_empty(),
+                    egui::Button::new(if self.pending_homebrew_cask_update.is_some() {
+                        "Checking Homebrew Cask updates…"
+                    } else {
+                        "Check Homebrew Cask updates"
+                    }),
+                )
+                .clicked()
+            {
+                self.check_homebrew_cask_updates();
+            }
         });
         self.application_collections_panel.show(ui, self.theme);
         ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Filter applications"));
@@ -93,6 +111,10 @@ impl UnifiedApp {
         #[cfg(target_os = "macos")]
         if self.pending_sparkle_check.is_some() {
             loading(ui, "Checking signed Sparkle appcast feeds...");
+        }
+        #[cfg(target_os = "macos")]
+        if self.pending_homebrew_cask_update.is_some() {
+            loading(ui, "Checking installed Homebrew Cask applications...");
         }
         #[cfg(target_os = "macos")]
         if self.pending_sparkle_install.is_some() {
@@ -176,6 +198,61 @@ impl UnifiedApp {
                         ui.hyperlink_to("Open HTTPS update page", url);
                     }
                 });
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(report) = self.homebrew_cask_update_report.clone() {
+            ui.label(format!(
+                "Homebrew Casks: {} matched · {} current · {} updates · {} failed",
+                report.checked,
+                report.current,
+                report.updates.len(),
+                report.failed
+            ));
+            for error in &report.errors {
+                ui.colored_label(app_material::warning(), error);
+            }
+            for update in &report.updates {
+                material_card(ui, self.theme, |ui| {
+                    ui.strong(&update.app.name);
+                    ui.label(format!(
+                        "{} → {} · Cask {}",
+                        if update.installed_version.is_empty() {
+                            "Unknown version"
+                        } else {
+                            &update.installed_version
+                        },
+                        update.latest_version,
+                        update.token
+                    ));
+                    if let Ok(operation) =
+                        BrewOperation::new(BrewAction::Upgrade, PackageKind::Cask, &update.token)
+                    {
+                        if ui
+                            .add_enabled(
+                                !self.sparkle_update_busy(),
+                                egui::Button::new("Upgrade Cask"),
+                            )
+                            .clicked()
+                        {
+                            self.confirm_brew_operation = Some(operation.with_greedy(true));
+                        }
+                    }
+                    if let Some(url) = &update.homepage {
+                        ui.hyperlink_to("Cask homepage", url);
+                    }
+                });
+                ui.add_space(8.0);
+            }
+            if let Some(result) = &self.brew_notice {
+                match result {
+                    Ok(message) => {
+                        ui.colored_label(app_material::success(), message);
+                    }
+                    Err(message) => {
+                        ui.colored_label(app_material::error(), message);
+                    }
+                }
             }
         }
         let query = self.search.to_lowercase();

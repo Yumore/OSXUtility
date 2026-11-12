@@ -38,6 +38,9 @@ mod definition_update_ui;
 mod downloads;
 #[path = "features/downloads/downloads_ui.rs"]
 mod downloads_ui;
+#[cfg(target_os = "macos")]
+#[path = "features/applications/homebrew_cask_updates.rs"]
+mod homebrew_cask_updates;
 #[cfg(windows)]
 #[path = "features/cleanup/kudu_cleanup_receipts.rs"]
 mod kudu_cleanup_receipts;
@@ -202,6 +205,10 @@ struct UnifiedApp {
     sparkle_check_report: Option<sparkle_updates::SparkleCheckReport>,
     #[cfg(target_os = "macos")]
     pending_sparkle_check: Option<Receiver<sparkle_updates::SparkleCheckReport>>,
+    #[cfg(target_os = "macos")]
+    homebrew_cask_update_report: Option<homebrew_cask_updates::CaskUpdateReport>,
+    #[cfg(target_os = "macos")]
+    pending_homebrew_cask_update: Option<Receiver<homebrew_cask_updates::CaskUpdateReport>>,
     #[cfg(target_os = "macos")]
     pending_sparkle_install: Option<Receiver<sparkle_installer::InstallEvent>>,
     #[cfg(target_os = "macos")]
@@ -602,6 +609,10 @@ impl UnifiedApp {
             #[cfg(target_os = "macos")]
             pending_sparkle_check: None,
             #[cfg(target_os = "macos")]
+            homebrew_cask_update_report: None,
+            #[cfg(target_os = "macos")]
+            pending_homebrew_cask_update: None,
+            #[cfg(target_os = "macos")]
             pending_sparkle_install: None,
             #[cfg(target_os = "macos")]
             sparkle_install_path: None,
@@ -952,6 +963,7 @@ impl UnifiedApp {
         #[cfg(target_os = "macos")]
         {
             if self.pending_sparkle_check.is_some()
+                || self.pending_homebrew_cask_update.is_some()
                 || self.pending_sparkle_install.is_some()
                 || self.pending_sparkle_recovery.is_some()
             {
@@ -964,6 +976,17 @@ impl UnifiedApp {
             let _ = sender.send(applications::scan());
         });
         self.pending_scan = Some(receiver);
+    }
+
+    fn homebrew_cask_update_busy(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            self.pending_homebrew_cask_update.is_some()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
+        }
     }
 
     #[cfg(target_os = "macos")]
@@ -981,9 +1004,24 @@ impl UnifiedApp {
     }
 
     #[cfg(target_os = "macos")]
+    fn check_homebrew_cask_updates(&mut self) {
+        if self.sparkle_update_busy() {
+            return;
+        }
+        let applications = self.applications.clone();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(homebrew_cask_updates::check(&applications));
+        });
+        self.homebrew_cask_update_report = None;
+        self.pending_homebrew_cask_update = Some(receiver);
+    }
+
+    #[cfg(target_os = "macos")]
     fn sparkle_update_busy(&self) -> bool {
         self.pending_scan.is_some()
             || self.pending_sparkle_check.is_some()
+            || self.pending_homebrew_cask_update.is_some()
             || self.pending_sparkle_install.is_some()
             || self.pending_sparkle_recovery.is_some()
             || self.pending_mas_operation.is_some()
@@ -1745,6 +1783,7 @@ impl UnifiedApp {
             || self.pending_brew_operation.is_some()
             || self.pending_brew_batch.is_some()
             || self.pending_brew_uninstall.is_some()
+            || self.homebrew_cask_update_busy()
             || self.pending_brew_update.is_some()
             || self.pending_brew_prepare.is_some()
         {
@@ -1765,6 +1804,7 @@ impl UnifiedApp {
             || self.pending_brew_operation.is_some()
             || self.pending_brew_batch.is_some()
             || self.pending_brew_uninstall.is_some()
+            || self.homebrew_cask_update_busy()
             || self.pending_brew_update.is_some()
         {
             return;
@@ -1853,6 +1893,7 @@ impl UnifiedApp {
             || self.pending_brew_operation.is_some()
             || self.pending_brew_batch.is_some()
             || self.pending_brew_uninstall.is_some()
+            || self.homebrew_cask_update_busy()
             || self.pending_brew_update.is_some()
         {
             return;
@@ -1874,6 +1915,7 @@ impl UnifiedApp {
             || self.pending_brew_search.is_some()
             || self.pending_brew_batch.is_some()
             || self.pending_brew_uninstall.is_some()
+            || self.homebrew_cask_update_busy()
             || self.pending_brew_update.is_some()
         {
             return;
@@ -1894,6 +1936,7 @@ impl UnifiedApp {
             || self.pending_brew_search.is_some()
             || self.pending_brew_batch.is_some()
             || self.pending_brew_uninstall.is_some()
+            || self.homebrew_cask_update_busy()
             || self.pending_brew_update.is_some()
         {
             return;
@@ -1914,6 +1957,7 @@ impl UnifiedApp {
             || self.pending_brew_search.is_some()
             || self.pending_brew_batch.is_some()
             || self.pending_brew_uninstall.is_some()
+            || self.homebrew_cask_update_busy()
             || self.pending_brew_update.is_some()
         {
             return;
@@ -1934,6 +1978,7 @@ impl UnifiedApp {
             || self.pending_brew_search.is_some()
             || self.pending_brew_batch.is_some()
             || self.pending_brew_uninstall.is_some()
+            || self.homebrew_cask_update_busy()
             || self.pending_brew_update.is_some()
         {
             return;
@@ -2642,6 +2687,29 @@ impl UnifiedApp {
                 }
             }
         }
+        #[cfg(target_os = "macos")]
+        if let Some(receiver) = &self.pending_homebrew_cask_update {
+            match receiver.try_recv() {
+                Ok(report) => {
+                    self.homebrew_cask_update_report = Some(report);
+                    self.pending_homebrew_cask_update = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.homebrew_cask_update_report =
+                        Some(homebrew_cask_updates::CaskUpdateReport {
+                            failed: 1,
+                            errors: vec![
+                                "Homebrew Cask update check stopped unexpectedly.".to_owned()
+                            ],
+                            ..homebrew_cask_updates::CaskUpdateReport::default()
+                        });
+                    self.pending_homebrew_cask_update = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
         if let Some(receiver) = &self.pending_ports {
             match receiver.try_recv() {
                 Ok(Ok(inventory)) => {
@@ -2878,17 +2946,35 @@ impl UnifiedApp {
         if let Some(receiver) = &self.pending_brew_operation {
             match receiver.try_recv() {
                 Ok(result) => {
+                    #[cfg(target_os = "macos")]
+                    let refresh_cask_updates = self
+                        .running_brew_operation
+                        .as_ref()
+                        .is_some_and(|operation| operation.greedy);
                     self.brew_notice = Some(result);
                     self.pending_brew_operation = None;
                     self.running_brew_operation = None;
                     self.refresh_brew();
+                    #[cfg(target_os = "macos")]
+                    if refresh_cask_updates {
+                        self.check_homebrew_cask_updates();
+                    }
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
+                    #[cfg(target_os = "macos")]
+                    let refresh_cask_updates = self
+                        .running_brew_operation
+                        .as_ref()
+                        .is_some_and(|operation| operation.greedy);
                     self.brew_notice =
                         Some(Err("Homebrew operation stopped unexpectedly.".to_owned()));
                     self.pending_brew_operation = None;
                     self.running_brew_operation = None;
                     self.refresh_brew();
+                    #[cfg(target_os = "macos")]
+                    if refresh_cask_updates {
+                        self.check_homebrew_cask_updates();
+                    }
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))
