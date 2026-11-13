@@ -1,4 +1,4 @@
-# OSXUnzip 压缩包工作区集成记录（2026-11-05）
+# OSXUnzip 压缩包工作区集成记录（更新于 2026-11-13）
 
 ## 初次集成（2026-11-01）
 
@@ -38,3 +38,11 @@
 - `xcodebuild -quiet -project OSXUtility.xcodeproj -scheme OSXUtility -configuration Debug -destination 'generic/platform=macOS' -derivedDataPath /tmp/OSXUtility-github-macos-integrations-derived CODE_SIGNING_ALLOWED=NO -jobs 6 build`：退出码 0。
 - `plutil -lint` 检查 Xcode 工程及 10 个 `Localizable.strings` 文件通过；归档新文案的 key 在 10 种语言中齐全；`git diff --check` 通过。
 - 未运行自动化测试或真实压缩/解压任务，未打开 macOS 文件选择器、保存面板或在设备上检查 UI；编译通过不代表归档运行时、文件权限或 UI 交互已验证。
+
+## Rust 统一入口文件选择器迁移（2026-11-13）
+
+- Rust Material 归档页现可通过跨平台文件对话框选取要预览的归档，并立即启动后台预览；选取压缩输入支持单个文件或目录，后续沿用现有异步输入扫描、预览和进度流程。
+- 取消文件对话框不改当前路径；归档预览及压缩输入仍可手动输入路径。选择新的压缩输入会清空旧预览、结果消息和确认状态，避免确认过期候选。
+- 目前 Rust 压缩仍一次选择单个文件或目录并自动生成唯一输出路径；旧 Swift 页的多选输入、保存面板自选归档路径、归档解压目标文件夹选择，以及 macOS 默认处理程序注册仍未迁移。
+- `rustfmt --edition 2021 --check` 针对归档 UI 文件通过，`git diff --check`、`cargo check --locked --offline -p app-unified -j 6` 和 `cargo build --release --locked --offline -p app-unified -j 6` 通过。v69 macOS `.app` 包的主程序和 helper 均为 x86_64；两个 Info.plist、deep strict 签名校验通过。
+- 打包器提示 46 个 Cargo 依赖缺少 crate 级许可文件，v69 仅供本机预览，不可分发。未实际打开文件选择器、执行归档操作或检查 GUI；本次也未编译/运行 Windows 或 Linux 目标。

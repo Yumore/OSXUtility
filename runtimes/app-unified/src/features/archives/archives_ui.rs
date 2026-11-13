@@ -34,11 +34,27 @@ impl UnifiedApp {
         ui.label(
             "Inspect ZIP, JAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, or TAR.SZ contents before extracting into a new folder beside the archive.",
         );
-        ui.add(
-            egui::TextEdit::singleline(&mut self.archive_path).hint_text(
-                "Absolute ZIP, JAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TBZ, TBZ2, TXZ, TZST, TAR.XZ, TAR.ZST, TAR.ZSTD, TAR.BR, or TAR.SZ path",
-            ),
-        );
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(
+                    self.pending_archive_preview.is_none()
+                        && self.pending_archive_extract.is_none(),
+                    egui::Button::new("Choose archive…"),
+                )
+                .clicked()
+            {
+                if let Some(path) = rfd::FileDialog::new().pick_file() {
+                    self.archive_path = path.to_string_lossy().into_owned();
+                    self.inspect_archive();
+                }
+            }
+            let path_width = ui.available_width();
+            ui.add(
+                egui::TextEdit::singleline(&mut self.archive_path)
+                    .desired_width(path_width)
+                    .hint_text("Absolute archive path"),
+            );
+        });
         if ui
             .add_enabled(
                 self.pending_archive_preview.is_none()
@@ -109,6 +125,26 @@ impl UnifiedApp {
     fn show_archive_compression(&mut self, ui: &mut egui::Ui) {
         ui.heading("Create archive");
         ui.label("Choose a file or directory. Symbolic links are rejected.");
+        ui.horizontal(|ui| {
+            let enabled =
+                self.pending_compression_preview.is_none() && self.pending_compression.is_none();
+            if ui
+                .add_enabled(enabled, egui::Button::new("Choose file…"))
+                .clicked()
+            {
+                if let Some(path) = rfd::FileDialog::new().pick_file() {
+                    set_compression_path(self, path);
+                }
+            }
+            if ui
+                .add_enabled(enabled, egui::Button::new("Choose folder…"))
+                .clicked()
+            {
+                if let Some(path) = rfd::FileDialog::new().pick_folder() {
+                    set_compression_path(self, path);
+                }
+            }
+        });
         let mut changed = false;
         ui.add_enabled_ui(
             self.pending_compression_preview.is_none() && self.pending_compression.is_none(),
@@ -264,6 +300,13 @@ impl UnifiedApp {
             self.confirm_compression = false;
         }
     }
+}
+
+fn set_compression_path(app: &mut UnifiedApp, path: std::path::PathBuf) {
+    app.compression_path = path.to_string_lossy().into_owned();
+    app.compression_preview = None;
+    app.compression_notice = None;
+    app.confirm_compression = false;
 }
 
 fn show_operation_progress(
