@@ -9,6 +9,17 @@ use std::sync::mpsc;
 impl UnifiedApp {
     pub(super) fn show_security(&mut self, ui: &mut egui::Ui) {
         if cfg!(windows) {
+            #[cfg(windows)]
+            {
+                let cloud_context = ui.ctx().clone();
+                self.windows_kudu_cloud_panel
+                    .show(ui, &cloud_context, self.theme);
+                let threat_context = ui.ctx().clone();
+                material_card(ui, self.theme, |ui| {
+                    self.windows_kudu_threat_monitor_panel
+                        .show(ui, &threat_context, self.theme);
+                });
+            }
             combined_scan_ui::show(self, ui);
             ui.separator();
             rootkit_ui::show(self, ui);

@@ -168,6 +168,12 @@ mod windows_cve_scanner_provider;
 mod windows_app_privacy_panel;
 #[path = "features/security/windows_privacy_settings_panel.rs"]
 mod windows_privacy_settings_panel;
+#[cfg(windows)]
+#[path = "features/security/windows_kudu_cloud_panel.rs"]
+mod windows_kudu_cloud_panel;
+#[cfg(windows)]
+#[path = "features/security/windows_kudu_threat_monitor_panel.rs"]
+mod windows_kudu_threat_monitor_panel;
 #[path = "features/security/windows_firewall_audit.rs"]
 mod windows_firewall_audit;
 #[path = "features/packages/windows_updates.rs"]
@@ -375,6 +381,11 @@ struct UnifiedApp {
     windows_app_privacy_panel: Option<windows_app_privacy_panel::WindowsAppPrivacyPanel>,
     windows_privacy_settings_panel:
         Option<windows_privacy_settings_panel::WindowsPrivacySettingsPanel>,
+    #[cfg(windows)]
+    windows_kudu_cloud_panel: windows_kudu_cloud_panel::WindowsKuduCloudPanel,
+    #[cfg(windows)]
+    windows_kudu_threat_monitor_panel:
+        windows_kudu_threat_monitor_panel::WindowsKuduThreatMonitorPanel,
     #[cfg(windows)]
     windows_uninstaller_panel: windows_uninstaller::KuduUninstallerPanel,
     scan_path: String,
@@ -677,6 +688,20 @@ impl UnifiedApp {
             Some(windows_privacy_settings_panel::WindowsPrivacySettingsPanel::new());
         #[cfg(not(windows))]
         let windows_privacy_settings_panel = None;
+        #[cfg(windows)]
+        let windows_kudu_cloud_agent =
+            std::sync::Arc::new(app_platform_windows::WindowsKuduCloudAgent::new(
+                std::sync::Arc::new(app_platform_windows::WindowsKuduSettingsStore),
+            ));
+        #[cfg(windows)]
+        let windows_kudu_cloud_panel = windows_kudu_cloud_panel::WindowsKuduCloudPanel::new(
+            std::sync::Arc::clone(&windows_kudu_cloud_agent),
+        );
+        #[cfg(windows)]
+        let windows_kudu_threat_monitor_panel =
+            windows_kudu_threat_monitor_panel::WindowsKuduThreatMonitorPanel::new(
+                std::sync::Arc::clone(&windows_kudu_cloud_agent),
+            );
         #[cfg(target_os = "macos")]
         let (sparkle_recovery_sender, sparkle_recovery_receiver) = mpsc::channel();
         #[cfg(target_os = "macos")]
@@ -883,6 +908,10 @@ impl UnifiedApp {
             windows_cve_scanner_panel,
             windows_app_privacy_panel,
             windows_privacy_settings_panel,
+            #[cfg(windows)]
+            windows_kudu_cloud_panel,
+            #[cfg(windows)]
+            windows_kudu_threat_monitor_panel,
             #[cfg(windows)]
             windows_uninstaller_panel: windows_uninstaller::KuduUninstallerPanel::default(),
             scan_path: String::new(),
@@ -1856,9 +1885,15 @@ impl UnifiedApp {
     }
 
     fn security_operation_running(&self) -> bool {
-        self.windows_firewall_audit_panel
-            .as_ref()
-            .is_some_and(windows_firewall_audit::KuduFirewallAuditPanel::is_busy)
+        #[cfg(windows)]
+        let cloud_operation_busy = self.windows_kudu_cloud_panel.is_busy();
+        #[cfg(not(windows))]
+        let cloud_operation_busy = false;
+        cloud_operation_busy
+            || self
+                .windows_firewall_audit_panel
+                .as_ref()
+                .is_some_and(windows_firewall_audit::KuduFirewallAuditPanel::is_busy)
             || self
                 .windows_cve_scanner_panel
                 .as_ref()
@@ -4236,10 +4271,20 @@ impl eframe::App for UnifiedApp {
                     privacy_history_events.push(event);
                 }
             }
+            self.windows_kudu_cloud_panel.poll_background(context);
+            self.windows_kudu_threat_monitor_panel
+                .poll_notifications(context, self.theme);
+            let mut cloud_history_events = Vec::new();
+            while let Some(event) = self.windows_kudu_cloud_panel.take_history_event() {
+                cloud_history_events.push(event);
+            }
             for (action, target, detail) in firewall_history_events {
                 self.record_automation_action(&action, &target, &detail);
             }
             for (action, target, detail) in privacy_history_events {
+                self.record_automation_action(&action, &target, &detail);
+            }
+            for (action, target, detail) in cloud_history_events {
                 self.record_automation_action(&action, &target, &detail);
             }
             self.windows_uninstaller_panel.poll();
@@ -4362,11 +4407,22 @@ impl eframe::App for UnifiedApp {
                         "Packages",
                         colors.primary,
                     );
+                    #[cfg(windows)]
+                    let security_label = {
+                        let flagged_count = self.windows_kudu_threat_monitor_panel.flagged_count();
+                        if flagged_count > 0 {
+                            format!("Security ({flagged_count})")
+                        } else {
+                            "Security".to_owned()
+                        }
+                    };
+                    #[cfg(not(windows))]
+                    let security_label = "Security".to_owned();
                     if navigation_item(
                         ui,
                         &mut self.page,
                         Page::Security,
-                        "Security",
+                        &security_label,
                         colors.primary,
                     ) {
                         #[cfg(windows)]
