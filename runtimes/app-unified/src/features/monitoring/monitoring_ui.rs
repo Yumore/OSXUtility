@@ -285,9 +285,28 @@ impl UnifiedApp {
                     ui.add_space(8.0);
                 }
             }
-            ui.heading("Top processes by CPU");
+            ui.horizontal(|ui| {
+                ui.heading(format!(
+                    "Top processes by {}",
+                    self.monitor_process_sort.label()
+                ));
+                ui.selectable_value(
+                    &mut self.monitor_process_sort,
+                    monitoring::ProcessSort::Memory,
+                    "Memory",
+                );
+                ui.selectable_value(
+                    &mut self.monitor_process_sort,
+                    monitoring::ProcessSort::Cpu,
+                    "CPU",
+                );
+            });
+            let processes = match self.monitor_process_sort {
+                monitoring::ProcessSort::Memory => &snapshot.processes_by_memory,
+                monitoring::ProcessSort::Cpu => &snapshot.processes,
+            };
             let mut selected_process = None;
-            for process in &snapshot.processes {
+            for process in processes {
                 material_card(ui, self.theme, |ui| {
                     ui.strong(&process.name);
                     ui.small(format!(

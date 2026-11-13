@@ -429,6 +429,7 @@ struct UnifiedApp {
     monitor_error: Option<String>,
     monitor_loaded: bool,
     monitor_auto_refresh: bool,
+    monitor_process_sort: monitoring::ProcessSort,
     monitor_last_refresh: Option<std::time::Instant>,
     pending_monitoring: Option<Receiver<Result<monitoring::Snapshot, String>>>,
     #[cfg(target_os = "macos")]
@@ -904,6 +905,7 @@ impl UnifiedApp {
             monitor_error: None,
             monitor_loaded: false,
             monitor_auto_refresh: true,
+            monitor_process_sort: monitoring::ProcessSort::Memory,
             monitor_last_refresh: None,
             pending_monitoring: None,
             #[cfg(target_os = "macos")]

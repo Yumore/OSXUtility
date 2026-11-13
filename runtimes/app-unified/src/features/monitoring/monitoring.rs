@@ -17,6 +17,21 @@ pub enum ThermalCondition {
     Critical,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ProcessSort {
+    Memory,
+    Cpu,
+}
+
+impl ProcessSort {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Memory => "Memory",
+            Self::Cpu => "CPU",
+        }
+    }
+}
+
 impl ThermalCondition {
     pub fn label(self) -> &'static str {
         match self {
@@ -54,6 +69,7 @@ pub struct Snapshot {
     pub swap_out_bytes_per_second: Option<f64>,
     pub process_count: usize,
     pub processes: Vec<ProcessRow>,
+    pub processes_by_memory: Vec<ProcessRow>,
     pub disks: Vec<DiskRow>,
     pub networks: Vec<NetworkRow>,
     #[cfg(target_os = "macos")]
@@ -97,7 +113,7 @@ pub fn sample() -> Result<Snapshot, String> {
     let current_user = system
         .process(Pid::from_u32(std::process::id()))
         .and_then(|process| process.user_id());
-    let mut processes = system
+    let mut all_processes = system
         .processes()
         .iter()
         .map(|(pid, process)| ProcessRow {
@@ -109,14 +125,21 @@ pub fn sample() -> Result<Snapshot, String> {
             memory: process.memory(),
         })
         .collect::<Vec<_>>();
-    let process_count = processes.len();
-    processes.sort_by(|left, right| {
+    let process_count = all_processes.len();
+    all_processes.sort_by(|left, right| {
         right
             .cpu_percent
             .total_cmp(&left.cpu_percent)
             .then(right.memory.cmp(&left.memory))
     });
-    processes.truncate(30);
+    let processes = all_processes.iter().take(30).cloned().collect();
+    all_processes.sort_by(|left, right| {
+        right
+            .memory
+            .cmp(&left.memory)
+            .then(right.cpu_percent.total_cmp(&left.cpu_percent))
+    });
+    let processes_by_memory = all_processes.iter().take(30).cloned().collect();
     let mut disks = Disks::new_with_refreshed_list()
         .map(|disks| {
             disks
@@ -182,6 +205,7 @@ pub fn sample() -> Result<Snapshot, String> {
         swap_out_bytes_per_second: memory_details.swap_out_bytes_per_second,
         process_count,
         processes,
+        processes_by_memory,
         disks,
         networks,
         #[cfg(target_os = "macos")]
@@ -273,6 +297,7 @@ pub fn sample_menu_bar(sample_accelerator: bool) -> Result<Snapshot, String> {
         swap_out_bytes_per_second: memory_details.swap_out_bytes_per_second,
         process_count: 0,
         processes: Vec::new(),
+        processes_by_memory: Vec::new(),
         disks,
         networks,
         #[cfg(target_os = "macos")]
@@ -436,6 +461,7 @@ mod tests {
             swap_out_bytes_per_second: None,
             process_count: 0,
             processes: Vec::new(),
+            processes_by_memory: Vec::new(),
             disks: Vec::new(),
             networks: vec![NetworkRow {
                 name: "eth0".to_owned(),
