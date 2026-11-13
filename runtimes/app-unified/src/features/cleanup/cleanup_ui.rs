@@ -12,6 +12,8 @@ pub(super) enum CleanupTab {
     #[cfg(windows)]
     ApplicationCaches,
     #[cfg(windows)]
+    KuduLeftovers,
+    #[cfg(windows)]
     CleanupReceipts,
     #[cfg(windows)]
     InvalidShortcuts,
@@ -35,8 +37,22 @@ impl UnifiedApp {
     pub(super) fn show_cleanup(&mut self, ui: &mut egui::Ui) {
         ui.heading("Cleanup");
         #[cfg(windows)]
+        if self.cleanup_tab == CleanupTab::KuduLeftovers {
+            if !self.kudu_leftovers_tab_active {
+                if self.kudu_leftovers_panel.is_busy() {
+                    self.kudu_leftovers_tab_active = true;
+                } else if !self.cleanup_busy() && !self.security_operation_running() {
+                    self.kudu_leftovers_panel.refresh_on_entry();
+                    self.kudu_leftovers_tab_active = true;
+                }
+            }
+        } else {
+            self.kudu_leftovers_tab_active = false;
+        }
+        #[cfg(windows)]
         match self.cleanup_tab {
             CleanupTab::ApplicationCaches => ui.label("Review installed applications and Windows cache rules before moving selected items to the Recycle Bin."),
+            CleanupTab::KuduLeftovers => ui.label("Find folders left by uninstalled software. Review each candidate and confirm before moving it to the Windows Recycle Bin."),
             CleanupTab::CleanupReceipts => ui.label("Review Kudu cleanup receipts, retry eligible failures, and export receipt details."),
             CleanupTab::InvalidShortcuts => ui.label("Scan local fixed and removable drives for broken Windows shortcuts, then move reviewed items into recoverable quarantine."),
             CleanupTab::NetworkCleanup => ui.label("Review local DNS/ARP caches, saved Wi-Fi profiles and Windows network history; explicit confirmation is required before changes."),
@@ -80,6 +96,12 @@ impl UnifiedApp {
                 &mut self.cleanup_tab,
                 CleanupTab::ApplicationCaches,
                 "Application caches",
+            );
+            #[cfg(windows)]
+            ui.selectable_value(
+                &mut self.cleanup_tab,
+                CleanupTab::KuduLeftovers,
+                "Uninstall leftovers",
             );
             #[cfg(windows)]
             ui.selectable_value(
@@ -141,6 +163,7 @@ impl UnifiedApp {
         #[cfg(windows)]
         let show_folder_path = show_folder_path
             && self.cleanup_tab != CleanupTab::ApplicationCaches
+            && self.cleanup_tab != CleanupTab::KuduLeftovers
             && self.cleanup_tab != CleanupTab::CleanupReceipts
             && self.cleanup_tab != CleanupTab::InvalidShortcuts
             && self.cleanup_tab != CleanupTab::NetworkCleanup
@@ -206,6 +229,8 @@ impl UnifiedApp {
             #[cfg(windows)]
             CleanupTab::ApplicationCaches => {}
             #[cfg(windows)]
+            CleanupTab::KuduLeftovers => {}
+            #[cfg(windows)]
             CleanupTab::CleanupReceipts => {}
             #[cfg(windows)]
             CleanupTab::InvalidShortcuts => {}
@@ -246,6 +271,12 @@ impl UnifiedApp {
                     self.page = super::Page::WindowsUninstaller;
                 }
             }
+            #[cfg(windows)]
+            CleanupTab::KuduLeftovers => self.kudu_leftovers_panel.show(
+                ui,
+                self.theme,
+                cleanup_busy || self.security_operation_running(),
+            ),
             #[cfg(windows)]
             CleanupTab::CleanupReceipts => {
                 let other_operations_busy =

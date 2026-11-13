@@ -26,6 +26,9 @@ mod cleanup_ui;
 #[path = "features/cleanup/invalid_shortcuts.rs"]
 mod invalid_shortcuts;
 #[cfg_attr(not(windows), allow(dead_code))]
+#[path = "features/cleanup/kudu_leftovers_panel.rs"]
+mod kudu_leftovers_panel;
+#[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/cleanup/network_cleanup.rs"]
 mod network_cleanup;
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -490,6 +493,10 @@ struct UnifiedApp {
     #[cfg(windows)]
     app_space: app_space::AppSpacePanel,
     #[cfg(windows)]
+    kudu_leftovers_panel: kudu_leftovers_panel::KuduLeftoversPanel,
+    #[cfg(windows)]
+    kudu_leftovers_tab_active: bool,
+    #[cfg(windows)]
     kudu_cleanup_receipts: kudu_cleanup_receipts::KuduCleanupReceiptsPanel,
     #[cfg(windows)]
     kudu_invalid_shortcuts_panel: invalid_shortcuts::KuduInvalidShortcutsPanel,
@@ -922,6 +929,22 @@ impl UnifiedApp {
         #[cfg(windows)]
         let app_space = app_space::AppSpacePanel::default();
         #[cfg(windows)]
+        let kudu_leftovers_provider =
+            std::sync::Arc::new(app_platform_windows::WindowsKuduLeftoversScanner::default());
+        #[cfg(windows)]
+        let kudu_leftovers_scanner: std::sync::Arc<
+            dyn app_core::kudu_leftovers::KuduLeftoversScanner,
+        > = kudu_leftovers_provider.clone();
+        #[cfg(windows)]
+        let kudu_leftovers_cleaner: std::sync::Arc<
+            dyn app_core::kudu_leftovers::KuduLeftoversCleaner,
+        > = kudu_leftovers_provider;
+        #[cfg(windows)]
+        let kudu_leftovers_panel = kudu_leftovers_panel::KuduLeftoversPanel::new(
+            kudu_leftovers_scanner,
+            kudu_leftovers_cleaner,
+        );
+        #[cfg(windows)]
         let kudu_cleanup_receipts = kudu_cleanup_receipts::KuduCleanupReceiptsPanel::new(
             app_space.cleaner_provider(),
             app_space.history_provider(),
@@ -1193,6 +1216,10 @@ impl UnifiedApp {
             cleanup_tab: cleanup_ui::CleanupTab::LargeFiles,
             #[cfg(windows)]
             app_space,
+            #[cfg(windows)]
+            kudu_leftovers_panel,
+            #[cfg(windows)]
+            kudu_leftovers_tab_active: false,
             #[cfg(windows)]
             kudu_cleanup_receipts,
             #[cfg(windows)]
@@ -2456,7 +2483,8 @@ impl UnifiedApp {
         self.cleanup_busy_excluding_specialized_panels() || {
             #[cfg(windows)]
             {
-                self.kudu_invalid_shortcuts_panel.is_busy()
+                self.kudu_leftovers_panel.is_busy()
+                    || self.kudu_invalid_shortcuts_panel.is_busy()
                     || self.kudu_network_cleanup_panel.is_busy()
                     || self.kudu_registry_cleaner_panel.is_busy()
                     || self.kudu_disk_analyzer_panel.is_busy()
@@ -3247,6 +3275,8 @@ impl UnifiedApp {
     }
 
     fn poll_tasks(&mut self, context: &egui::Context) {
+        #[cfg(windows)]
+        self.kudu_leftovers_panel.poll(context);
         defender_ui::poll(self, context);
         yara_ui::poll(self, context);
         definition_update_ui::poll(self, context);

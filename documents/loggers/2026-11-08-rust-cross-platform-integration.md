@@ -135,3 +135,6 @@
 
 2026-11-13 Windows Kudu 文件粉碎页迁入统一 Material Cleanup：复用既有 Windows provider 扫描用户选择的文件/目录，限制 100 个选择项、100,000 个普通文件和 50 层目录；显示路径与进度，执行前要求逐项复核、勾选不可逆提示并输入精确确认短语。Provider 复验当前扫描会话和文件身份后对普通文件随机数据及零值两遍覆写、删除，再尝试移除身份核验后的空目录。支持取消并提示当前文件可能部分覆写；明确 SSD、写时复制、快照/云同步等不能保证取证擦除。Automation 仅记录通用动作状态和数量，不包含路径；错误详情页面最多显示 100 项。
 验证：新面板/接线 `rustfmt --edition 2021 --check`、`git diff --check`、锁定离线 macOS `cargo check --locked --offline -p app-unified --jobs 6`、release build，以及 v68 `.app` 两个 Info.plist、deep strict 签名和 x86_64 主/helper Mach-O 检查通过。46 个 Cargo 依赖缺少本地许可文本，包仅供本机预览。Windows provider 路由未 Windows-target 编译或运行；未运行测试、文件粉碎操作或 GUI 验收。
+
+2026-11-13 Windows Kudu 卸载残留迁入统一 Material Cleanup：进入标签页后后台扫描已卸载软件残留候选；用户逐项选择并在确认窗口复核路径后才调用既有 Windows provider。扫描与清理继续使用同一 provider 实例维护会话，provider 在回收前复核会话、路径和文件身份，并通过 Windows 回收站处理；UI 明确说明不会裸路径删除。新页采用统一 Material 卡片，扫描和回收期间显示 loading，并与清理/安全操作互斥。
+验证：`rustfmt --edition 2021 --check`、`git diff --check`、锁定离线 macOS `cargo check --locked --offline -p app-unified --jobs 6` 通过。本机未安装 Windows Rust target，故 Windows 条件 UI 路由与 provider 接线未目标编译或运行；未运行测试、实际扫描/回收或 GUI 验收。
