@@ -5,10 +5,14 @@ use app_core::error::AppError;
 use app_core::win11_debloat::{
     parse_win11_debloat_app_catalog, parse_win11_debloat_catalog,
     parse_win11_debloat_config_profile, parse_win11_debloat_default_settings,
-    Win11DebloatCatalogProvider, MAX_WIN11_DEBLOAT_CONFIG_BYTES,
+    Win11DebloatCatalogProvider, Win11DebloatSystemStateSnapshot, MAX_WIN11_DEBLOAT_CONFIG_BYTES,
 };
 use app_core::win11_debloat_regfile::{
     parse_win11_debloat_regfile, Win11DebloatRegistryOperation, MAX_WIN11_DEBLOAT_REGFILE_BYTES,
+};
+use app_core::win11_debloat_state::{
+    Win11DebloatSystemFeatureState, Win11DebloatSystemStateContext,
+    WIN11_DEBLOAT_SPECIAL_FEATURE_IDS,
 };
 
 pub use app_core::win11_debloat::Win11DebloatResources;
@@ -66,6 +70,37 @@ impl WindowsWin11DebloatCatalog {
 impl Win11DebloatCatalogProvider for WindowsWin11DebloatCatalog {
     fn load_resources(&self) -> Result<Win11DebloatResources, AppError> {
         WindowsWin11DebloatCatalog::load(self)
+    }
+
+    fn read_system_state(
+        &self,
+        resources: &Win11DebloatResources,
+        context: Win11DebloatSystemStateContext,
+    ) -> Result<Win11DebloatSystemStateSnapshot, AppError> {
+        let registry_feature_states = resources
+            .catalog
+            .features
+            .iter()
+            .filter(|feature| {
+                feature.registry_key.is_some()
+                    && !WIN11_DEBLOAT_SPECIAL_FEATURE_IDS
+                        .iter()
+                        .any(|id| id.eq_ignore_ascii_case(&feature.id))
+            })
+            .map(|feature| {
+                let state =
+                    crate::is_win11_debloat_registry_feature_applied(&feature.id, resources)
+                        .map_err(|error| error.to_string());
+                (
+                    feature.id.clone(),
+                    Win11DebloatSystemFeatureState::from_applied_result(state),
+                )
+            })
+            .collect();
+        Ok(Win11DebloatSystemStateSnapshot {
+            registry_feature_states,
+            special_feature_states: crate::detect_win11_debloat_special_feature_states(context),
+        })
     }
 
     fn last_used_settings_path(&self) -> Result<PathBuf, AppError> {

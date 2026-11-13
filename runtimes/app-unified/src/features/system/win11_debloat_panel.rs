@@ -1,14 +1,18 @@
 use app_core::win11_debloat::{
-    build_win11_debloat_registry_preview, default_win11_debloat_profile,
-    import_win11_debloat_config_categories, parse_win11_debloat_config_profile,
-    search_win11_debloat_app_indices, serialize_win11_debloat_config_categories,
-    set_win11_debloat_feature, summarize_win11_debloat_config_categories,
-    summarize_win11_debloat_profile_categories, Win11DebloatApp, Win11DebloatCatalogProvider,
-    Win11DebloatConfigCategory, Win11DebloatConfigCategorySummary, Win11DebloatProfile,
-    Win11DebloatResources, MAX_WIN11_DEBLOAT_CONFIG_BYTES,
+    apply_win11_debloat_detected_system_state, build_win11_debloat_registry_preview,
+    default_win11_debloat_profile, import_win11_debloat_config_categories,
+    parse_win11_debloat_config_profile, search_win11_debloat_app_indices,
+    serialize_win11_debloat_config_categories, set_win11_debloat_feature,
+    summarize_win11_debloat_config_categories, summarize_win11_debloat_profile_categories,
+    Win11DebloatApp, Win11DebloatCatalogProvider, Win11DebloatConfigCategory,
+    Win11DebloatConfigCategorySummary, Win11DebloatProfile, Win11DebloatResources,
+    MAX_WIN11_DEBLOAT_CONFIG_BYTES,
 };
 use app_core::win11_debloat_regfile::{
     Win11DebloatRegistryOperationKind, Win11DebloatRegistryValue,
+};
+use app_core::win11_debloat_state::{
+    Win11DebloatSystemFeatureState, Win11DebloatSystemStateContext,
 };
 use eframe::egui;
 use std::collections::BTreeSet;
@@ -23,6 +27,7 @@ type ImportFileResult = Result<(String, Vec<Win11DebloatConfigCategorySummary>),
 
 enum WorkerMessage {
     Loaded(Result<(Win11DebloatResources, Win11DebloatProfile), String>),
+    SystemState(Result<app_core::win11_debloat::Win11DebloatSystemStateSnapshot, String>),
     Preview(Result<Vec<app_core::win11_debloat::Win11DebloatPlannedRegistryOperation>, String>),
     ImportFile(ImportFileResult),
     Imported(Result<Win11DebloatProfile, String>),
@@ -61,9 +66,11 @@ pub(super) struct Win11DebloatPanel {
     app_search: String,
     load_attempted: bool,
     loading: bool,
+    state_loading: bool,
     previewing: bool,
     transferring: bool,
     preview: Option<Vec<app_core::win11_debloat::Win11DebloatPlannedRegistryOperation>>,
+    state_snapshot: Option<app_core::win11_debloat::Win11DebloatSystemStateSnapshot>,
     transfer_dialog: Option<TransferDialog>,
     error: Option<String>,
     notice: Option<String>,
@@ -83,9 +90,11 @@ impl Win11DebloatPanel {
             app_search: String::new(),
             load_attempted: false,
             loading: false,
+            state_loading: false,
             previewing: false,
             transferring: false,
             preview: None,
+            state_snapshot: None,
             transfer_dialog: None,
             error: None,
             notice: None,
@@ -93,7 +102,7 @@ impl Win11DebloatPanel {
     }
 
     pub(super) fn busy(&self) -> bool {
-        self.loading || self.previewing || self.transferring
+        self.loading || self.state_loading || self.previewing || self.transferring
     }
 
     pub(super) fn refresh_on_entry(&mut self) {
@@ -116,6 +125,19 @@ impl Win11DebloatPanel {
                             self.notice = Some(
                                 "Win11 Debloat catalog and saved selection loaded.".to_owned(),
                             );
+                        }
+                        Err(error) => self.error = Some(error),
+                    }
+                }
+                WorkerMessage::SystemState(result) => {
+                    self.state_loading = false;
+                    match result {
+                        Ok(snapshot) => {
+                            self.state_snapshot = Some(snapshot);
+                            self.notice = Some(
+                                "Read-only system-state inspection completed; unknown probes leave the draft unchanged.".to_owned(),
+                            );
+                            self.error = None;
                         }
                         Err(error) => self.error = Some(error),
                     }
@@ -191,19 +213,24 @@ impl Win11DebloatPanel {
         }
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, theme: app_material::ThemeMode) {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: app_material::ThemeMode,
+        other_operations_busy: bool,
+    ) {
         if !self.load_attempted && !self.loading {
             self.start_load();
         }
         egui::ScrollArea::vertical()
             .id_salt("unified_win11_debloat_page")
             .show(ui, |ui| {
-                crate::material_card(ui, theme, |ui| self.render_page(ui));
+                crate::material_card(ui, theme, |ui| self.render_page(ui, other_operations_busy));
             });
         self.show_transfer_dialog(ui.ctx());
     }
 
-    fn render_page(&mut self, ui: &mut egui::Ui) {
+    fn render_page(&mut self, ui: &mut egui::Ui, other_operations_busy: bool) {
         ui.heading("Win11 Debloat");
         ui.label("Edit a validated Win11 Debloat profile, transfer selected configuration categories, and inspect registry operations before any system changes.");
         if let Some(error) = &self.error {
@@ -239,6 +266,7 @@ impl Win11DebloatPanel {
             resources.apps.presets.len()
         ));
         self.render_actions(ui);
+        self.render_system_state_controls(ui, other_operations_busy);
         ui.separator();
         ui.horizontal_wrapped(|ui| {
             for (section, label) in [
@@ -295,6 +323,155 @@ impl Win11DebloatPanel {
             }
         });
         ui.label("Saving and exporting affect profile files only. The registry preview is read-only; applying a profile will be migrated as a separate protected workflow.");
+    }
+
+    fn render_system_state_controls(&mut self, ui: &mut egui::Ui, other_operations_busy: bool) {
+        let snapshot = self.state_snapshot.clone();
+        let rows = match (&self.resources, &self.profile, &snapshot) {
+            (Some(resources), Some(profile), Some(snapshot)) => resources
+                .catalog
+                .features
+                .iter()
+                .filter_map(|feature| {
+                    let state = system_state_for_feature(snapshot, &feature.id)?.clone();
+                    let selected = profile.feature_states.get(&feature.id).copied();
+                    Some((feature.label.clone(), state, selected))
+                })
+                .collect::<Vec<_>>(),
+            _ => Vec::new(),
+        };
+        let (applied_count, not_applied_count, unknown_count) = snapshot
+            .as_ref()
+            .map(|snapshot| {
+                let states = snapshot
+                    .registry_feature_states
+                    .values()
+                    .chain(snapshot.special_feature_states.values());
+                states.fold((0usize, 0usize, 0usize), |mut counts, state| {
+                    match state {
+                        Win11DebloatSystemFeatureState::Applied => counts.0 += 1,
+                        Win11DebloatSystemFeatureState::NotApplied => counts.1 += 1,
+                        Win11DebloatSystemFeatureState::Unknown(_) => counts.2 += 1,
+                    }
+                    counts
+                })
+            })
+            .unwrap_or_default();
+
+        ui.group(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(
+                        !self.busy() && !other_operations_busy,
+                        egui::Button::new("Read current system state"),
+                    )
+                    .clicked()
+                {
+                    self.start_system_state_read();
+                }
+                if self.state_loading {
+                    ui.spinner();
+                    ui.label("Inspecting registry and Windows feature state…");
+                }
+                if snapshot.is_some()
+                    && ui
+                        .add_enabled(
+                            !self.busy() && !other_operations_busy,
+                            egui::Button::new("Use known states for draft"),
+                        )
+                        .clicked()
+                {
+                    self.use_detected_system_state_for_draft();
+                }
+            });
+            if snapshot.is_some() {
+                ui.label(format!(
+                    "Detected {applied_count} applied · {not_applied_count} not applied · {unknown_count} unknown"
+                ));
+                if unknown_count > 0 {
+                    ui.colored_label(
+                        app_material::warning(),
+                        "Unknown probes are kept separate; using detected states will preserve those draft selections.",
+                    );
+                }
+                egui::CollapsingHeader::new(format!("Per-feature state · {} entries", rows.len()))
+                    .show(ui, |ui| {
+                        egui::ScrollArea::vertical()
+                            .id_salt("win11_debloat_system_state_rows")
+                            .max_height(280.0)
+                            .show(ui, |ui| {
+                                for (label, state, selected) in &rows {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label(label);
+                                        match state {
+                                            Win11DebloatSystemFeatureState::Applied => {
+                                                ui.colored_label(app_material::success(), "Applied");
+                                            }
+                                            Win11DebloatSystemFeatureState::NotApplied => {
+                                                ui.label("Not applied");
+                                            }
+                                            Win11DebloatSystemFeatureState::Unknown(error) => {
+                                                ui.colored_label(app_material::warning(), "Unknown")
+                                                    .on_hover_text(error);
+                                            }
+                                        }
+                                        if let (Some(selected), Some(detected)) =
+                                            (selected, state.applied())
+                                        {
+                                            if selected != &detected {
+                                                ui.colored_label(app_material::warning(), "Draft differs");
+                                            }
+                                        }
+                                    });
+                                }
+                            });
+                    });
+            } else {
+                ui.label("System state is read only and is queried only when requested.");
+            }
+        });
+    }
+
+    fn start_system_state_read(&mut self) {
+        if self.busy() {
+            return;
+        }
+        let Some(resources) = self.resources.clone() else {
+            self.error =
+                Some("Load the Win11 Debloat catalog before inspecting system state.".to_owned());
+            return;
+        };
+        self.state_loading = true;
+        self.state_snapshot = None;
+        self.error = None;
+        self.notice = None;
+        let provider = Arc::clone(&self.provider);
+        let sender = self.sender.clone();
+        thread::spawn(move || {
+            let result = provider
+                .read_system_state(&resources, Win11DebloatSystemStateContext::CurrentUser)
+                .map_err(|error| error.to_string());
+            let _ = sender.send(WorkerMessage::SystemState(result));
+        });
+    }
+
+    fn use_detected_system_state_for_draft(&mut self) {
+        let (Some(resources), Some(profile), Some(snapshot)) =
+            (&self.resources, &self.profile, &self.state_snapshot)
+        else {
+            return;
+        };
+        let updated =
+            apply_win11_debloat_detected_system_state(profile, &resources.catalog, snapshot);
+        if updated != *profile {
+            self.profile = Some(updated);
+            self.preview = None;
+            self.notice = Some(
+                "Known detected states were copied to the unsaved draft; unknown states were preserved.".to_owned(),
+            );
+        } else {
+            self.notice = Some("The draft already matches all known detected states.".to_owned());
+        }
     }
 
     fn render_tweaks(&mut self, ui: &mut egui::Ui) {
@@ -924,6 +1101,18 @@ fn describe_operation(kind: &Win11DebloatRegistryOperationKind) -> String {
             }
         },
     }
+}
+
+fn system_state_for_feature<'a>(
+    snapshot: &'a app_core::win11_debloat::Win11DebloatSystemStateSnapshot,
+    feature_id: &str,
+) -> Option<&'a Win11DebloatSystemFeatureState> {
+    snapshot
+        .special_feature_states
+        .iter()
+        .chain(snapshot.registry_feature_states.iter())
+        .find(|(known_id, _)| known_id.eq_ignore_ascii_case(feature_id))
+        .map(|(_, state)| state)
 }
 
 fn render_choice_group(

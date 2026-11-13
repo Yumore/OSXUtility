@@ -5,6 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::error::AppError;
 use crate::win11_debloat_regfile::Win11DebloatRegistryOperation;
+use crate::win11_debloat_state::Win11DebloatSystemFeatureState;
 
 pub const MAX_WIN11_DEBLOAT_CONFIG_BYTES: usize = 4 * 1024 * 1024;
 pub const WIN11_DEBLOAT_BACKUP_CONFIRMATION: &str = "BACKUP-WIN11-DEBLOAT";
@@ -221,14 +222,132 @@ pub struct Win11DebloatResources {
     pub registry_files: BTreeMap<String, Vec<Win11DebloatRegistryOperation>>,
 }
 
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Win11DebloatSystemStateSnapshot {
+    pub registry_feature_states: BTreeMap<String, Win11DebloatSystemFeatureState>,
+    pub special_feature_states: BTreeMap<String, Win11DebloatSystemFeatureState>,
+}
+
 pub trait Win11DebloatCatalogProvider: Send + Sync {
     fn load_resources(&self) -> Result<Win11DebloatResources, AppError>;
+    fn read_system_state(
+        &self,
+        resources: &Win11DebloatResources,
+        context: crate::win11_debloat_state::Win11DebloatSystemStateContext,
+    ) -> Result<Win11DebloatSystemStateSnapshot, AppError>;
     fn last_used_settings_path(&self) -> Result<PathBuf, AppError>;
     fn save_last_used_settings(
         &self,
         json: &str,
         resources: &Win11DebloatResources,
     ) -> Result<PathBuf, AppError>;
+}
+
+pub fn apply_win11_debloat_detected_system_state(
+    profile: &Win11DebloatProfile,
+    catalog: &Win11DebloatCatalog,
+    snapshot: &Win11DebloatSystemStateSnapshot,
+) -> Win11DebloatProfile {
+    let mut updated = profile.clone();
+    let grouped_ids = catalog
+        .ui_groups
+        .iter()
+        .flat_map(|group| group.values.iter())
+        .flat_map(|value| value.feature_ids.iter())
+        .map(|id| id.to_ascii_lowercase())
+        .collect::<BTreeSet<_>>();
+
+    for feature in &catalog.features {
+        if grouped_ids.contains(&feature.id.to_ascii_lowercase()) {
+            continue;
+        }
+        let Some(applied) = detected_feature_state(feature, snapshot) else {
+            continue;
+        };
+        if let Some(profile_id) = updated
+            .feature_states
+            .keys()
+            .find(|known_id| known_id.eq_ignore_ascii_case(&feature.id))
+            .cloned()
+        {
+            updated.feature_states.insert(profile_id, applied);
+        }
+    }
+
+    for group in &catalog.ui_groups {
+        let mut all_states_known = true;
+        let mut active_value = None;
+        let mut multiple_values_active = false;
+        for (index, value) in group.values.iter().enumerate() {
+            if value.feature_ids.is_empty() {
+                all_states_known = false;
+                continue;
+            }
+            let mut value_enabled = true;
+            for feature_id in &value.feature_ids {
+                match catalog
+                    .features
+                    .iter()
+                    .find(|feature| feature.id.eq_ignore_ascii_case(feature_id))
+                    .and_then(|feature| detected_feature_state(feature, snapshot))
+                {
+                    Some(true) => {}
+                    Some(false) => value_enabled = false,
+                    None => all_states_known = false,
+                }
+            }
+            if value_enabled {
+                multiple_values_active |= active_value.is_some();
+                active_value = Some(index);
+            }
+        }
+        if !all_states_known || multiple_values_active {
+            continue;
+        }
+        for feature_id in group.values.iter().flat_map(|value| &value.feature_ids) {
+            if let Some(profile_id) = updated
+                .feature_states
+                .keys()
+                .find(|known_id| known_id.eq_ignore_ascii_case(feature_id))
+                .cloned()
+            {
+                updated.feature_states.insert(profile_id, false);
+            }
+        }
+        if let Some(index) = active_value {
+            for feature_id in &group.values[index].feature_ids {
+                if let Some(profile_id) = updated
+                    .feature_states
+                    .keys()
+                    .find(|known_id| known_id.eq_ignore_ascii_case(feature_id))
+                    .cloned()
+                {
+                    updated.feature_states.insert(profile_id, true);
+                }
+            }
+        }
+    }
+    updated
+}
+
+fn detected_feature_state(
+    feature: &Win11DebloatFeature,
+    snapshot: &Win11DebloatSystemStateSnapshot,
+) -> Option<bool> {
+    let states = if crate::win11_debloat_state::WIN11_DEBLOAT_SPECIAL_FEATURE_IDS
+        .iter()
+        .any(|id| id.eq_ignore_ascii_case(&feature.id))
+    {
+        &snapshot.special_feature_states
+    } else if feature.registry_key.is_some() {
+        &snapshot.registry_feature_states
+    } else {
+        return None;
+    };
+    states
+        .iter()
+        .find(|(id, _)| id.eq_ignore_ascii_case(&feature.id))
+        .and_then(|(_, state)| state.applied())
 }
 
 pub fn installed_win11_debloat_app_indices(

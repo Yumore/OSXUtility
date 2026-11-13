@@ -4919,7 +4919,11 @@ impl eframe::App for UnifiedApp {
                 }
                 #[cfg(windows)]
                 Page::WindowsWin11Debloat => {
-                    self.win11_debloat_panel.show(ui, self.theme);
+                    let other_operations_busy = self.cleanup_busy()
+                        || self.security_operation_running()
+                        || self.windows_software_operations_busy();
+                    self.win11_debloat_panel
+                        .show(ui, self.theme, other_operations_busy);
                 }
             });
         self.show_port_confirmation(context);

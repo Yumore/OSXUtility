@@ -88,3 +88,6 @@
 
 - 2026-11-13 Win11 Debloat 配置编辑首片迁入统一 Windows Material 页：异步加载资源目录和最近方案，提供互斥组选项、应用搜索/默认选择/预设、别名完整选择、部署范围/还原点方案项、最近配置保存、类别选择导入/导出和只读注册表预览。导入合并到用户确认时的当前方案；预览后台生成且最多显示 500 项，字符串截断、二进制只显示字节数。配置读写限制普通 JSON 文件和 4 MiB，导出复核目标类型。Win11Debloat 资源模型和 provider contract 放入 app-core；面板在各主机编译，Windows provider 实现及导航入口仍按平台隔离。
 验证：面板及 core/provider 相关文件 `rustfmt --check`、`git diff --check`、`cargo check --locked --offline -p app-unified --jobs 6`（包含完整 shared panel）、release build 通过。v43 `.app` 主/helper Info.plist、深度严格签名和 x86_64 Mach-O 检查通过；46 个 Cargo 依赖缺少本地许可证文本，包仅供本机预览。本机无 Windows Rust std，Windows provider 实现/路由未 target-compile 或运行；此前临时强制 host 编译在 Windows provider crate 的 `std::os::windows` API 处失败，临时配置已撤回。未运行测试或 GUI。后续继续迁入系统状态检测、注册表应用与备份/还原、应用移除和专属操作，再审计其余平台及 PowerShell/XAML 旧路径。
+
+- 2026-11-13 Win11 Debloat 系统状态读取：新增 app-core 三态状态快照和 provider contract；Windows provider 后台逐项读取注册表功能，并单独读取 Widgets、Store 搜索建议、Sandbox、WSL 特殊状态。统一页显示 Applied/Not applied/Unknown 与 draft 差异；用户可显式将已知状态复制到未保存方案，未知状态和状态冲突组保持原选择。状态查询不写注册表，草稿变更不自动保存，且会清除旧 preview。
+验证：相关 Rust 文件 `rustfmt --check`、`git diff --check`、锁定离线 macOS `cargo check` 与 release build 通过；`dist/OSXUtility-Unified-Release-2026-11-13-v45.app` 的主/helper Info.plist、深度严格签名和 x86_64 Mach-O 检查通过。46 个 Cargo 依赖缺少本地许可证文本，包仅供本机预览。当前主机缺少 Windows Rust target，因此 Windows 注册表 provider、路由和特殊 API 未 target-compile 或运行。未运行测试或 GUI。
