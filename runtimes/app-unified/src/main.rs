@@ -166,6 +166,8 @@ mod windows_cve_scanner;
 mod windows_cve_scanner_provider;
 #[path = "features/security/windows_app_privacy_panel.rs"]
 mod windows_app_privacy_panel;
+#[path = "features/security/windows_privacy_settings_panel.rs"]
+mod windows_privacy_settings_panel;
 #[path = "features/security/windows_firewall_audit.rs"]
 mod windows_firewall_audit;
 #[path = "features/packages/windows_updates.rs"]
@@ -371,6 +373,8 @@ struct UnifiedApp {
     windows_firewall_audit_panel: Option<windows_firewall_audit::KuduFirewallAuditPanel>,
     windows_cve_scanner_panel: Option<windows_cve_scanner::KuduCveScannerPanel>,
     windows_app_privacy_panel: Option<windows_app_privacy_panel::WindowsAppPrivacyPanel>,
+    windows_privacy_settings_panel:
+        Option<windows_privacy_settings_panel::WindowsPrivacySettingsPanel>,
     #[cfg(windows)]
     windows_uninstaller_panel: windows_uninstaller::KuduUninstallerPanel,
     scan_path: String,
@@ -668,6 +672,11 @@ impl UnifiedApp {
         );
         #[cfg(not(windows))]
         let windows_app_privacy_panel = None;
+        #[cfg(windows)]
+        let windows_privacy_settings_panel =
+            Some(windows_privacy_settings_panel::WindowsPrivacySettingsPanel::new());
+        #[cfg(not(windows))]
+        let windows_privacy_settings_panel = None;
         #[cfg(target_os = "macos")]
         let (sparkle_recovery_sender, sparkle_recovery_receiver) = mpsc::channel();
         #[cfg(target_os = "macos")]
@@ -873,6 +882,7 @@ impl UnifiedApp {
             windows_firewall_audit_panel,
             windows_cve_scanner_panel,
             windows_app_privacy_panel,
+            windows_privacy_settings_panel,
             #[cfg(windows)]
             windows_uninstaller_panel: windows_uninstaller::KuduUninstallerPanel::default(),
             scan_path: String::new(),
@@ -1857,6 +1867,10 @@ impl UnifiedApp {
                 .windows_app_privacy_panel
                 .as_ref()
                 .is_some_and(windows_app_privacy_panel::WindowsAppPrivacyPanel::is_busy)
+            || self
+                .windows_privacy_settings_panel
+                .as_ref()
+                .is_some_and(windows_privacy_settings_panel::WindowsPrivacySettingsPanel::is_busy)
             || self.defender_operations.is_running()
             || self.yara_operations.is_running()
             || self.definition_update_operations.is_running()
@@ -4215,7 +4229,17 @@ impl eframe::App for UnifiedApp {
             if let Some(panel) = self.windows_app_privacy_panel.as_mut() {
                 panel.poll(context);
             }
+            let mut privacy_history_events = Vec::new();
+            if let Some(panel) = self.windows_privacy_settings_panel.as_mut() {
+                panel.poll(context);
+                while let Some(event) = panel.take_history_event() {
+                    privacy_history_events.push(event);
+                }
+            }
             for (action, target, detail) in firewall_history_events {
+                self.record_automation_action(&action, &target, &detail);
+            }
+            for (action, target, detail) in privacy_history_events {
                 self.record_automation_action(&action, &target, &detail);
             }
             self.windows_uninstaller_panel.poll();
@@ -4347,8 +4371,12 @@ impl eframe::App for UnifiedApp {
                     ) {
                         #[cfg(windows)]
                         {
-                            let external_busy = self.security_operation_running();
+                            let mut external_busy = self.security_operation_running();
                             if let Some(panel) = self.windows_firewall_audit_panel.as_mut() {
+                                panel.refresh_on_entry(external_busy);
+                            }
+                            external_busy = self.security_operation_running();
+                            if let Some(panel) = self.windows_privacy_settings_panel.as_mut() {
                                 panel.refresh_on_entry(external_busy);
                             }
                         }

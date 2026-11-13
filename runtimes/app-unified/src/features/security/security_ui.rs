@@ -58,6 +58,17 @@ impl UnifiedApp {
                     panel.show(ui, self.theme, app_privacy_host_busy);
                 });
             }
+            let privacy_settings_host_busy = self.security_operation_running()
+                && !self
+                    .windows_privacy_settings_panel
+                    .as_ref()
+                    .is_some_and(crate::windows_privacy_settings_panel::WindowsPrivacySettingsPanel::is_busy);
+            if let Some(panel) = self.windows_privacy_settings_panel.as_mut() {
+                material_card(ui, self.theme, |ui| {
+                    ui.heading("Windows privacy settings");
+                    panel.show(ui, self.theme, privacy_settings_host_busy);
+                });
+            }
         }
         if cfg!(target_os = "macos") {
             ui.heading("BeagleX comprehensive local security audit");
