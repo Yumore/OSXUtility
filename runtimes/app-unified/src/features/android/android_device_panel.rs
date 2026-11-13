@@ -3,7 +3,10 @@ use app_core::android_app_update::{
     ANDROID_UPSTREAM_MIGRATION_BASELINE_VERSION,
 };
 use app_core::android_device::{AndroidConnectionState, AndroidDeviceInfo};
-use app_core::android_diagnostics::{AndroidDeviceCheckSummary, AndroidDeviceLockState};
+use app_core::android_diagnostics::{
+    AndroidDeviceCheckSummary, AndroidDeviceLockState, AndroidUiScanSummary,
+    MAX_ANDROID_UI_SCAN_PAGES,
+};
 use app_core::android_status::{
     AndroidStatusBuildMatch, AndroidStatusRecipeImplementation, AndroidStatusRecipeMatch,
 };
@@ -21,6 +24,13 @@ enum AndroidDeviceEvent {
     Candidates(Result<Vec<AndroidAdbCandidate>, String>),
     Devices(Result<AndroidDeviceList, String>),
     Status(Result<AndroidDeviceCheckSummary, String>),
+    UiScan(Result<AndroidUiScanSummary, String>),
+}
+
+pub(super) enum AndroidUiScanOutcome {
+    Complete,
+    Partial,
+    Failed,
 }
 
 enum AndroidVersionEvent {
@@ -54,6 +64,9 @@ pub(super) struct AndroidDevicePanel {
     upstream_check: Option<Result<AndroidAppUpdateCheckResult, String>>,
     upstream_history_event: Option<bool>,
     device_check: Option<Result<AndroidDeviceCheckSummary, String>>,
+    ui_scan_result: Option<Result<AndroidUiScanSummary, String>>,
+    ui_scan_history_event: Option<(AndroidUiScanOutcome, usize, usize)>,
+    ui_scan_running: bool,
     notice: Option<Result<(), String>>,
     busy_message: Option<&'static str>,
 }
@@ -148,8 +161,34 @@ impl AndroidDevicePanel {
                 self.active_cancellation = None;
                 self.busy_message = None;
             }
+            Ok(AndroidDeviceEvent::UiScan(result)) => {
+                let (outcome, pages, toggles) = match &result {
+                    Ok(summary) => (
+                        if summary.reached_end && !summary.output_truncated {
+                            AndroidUiScanOutcome::Complete
+                        } else {
+                            AndroidUiScanOutcome::Partial
+                        },
+                        summary.pages_scanned,
+                        summary.toggles.len(),
+                    ),
+                    Err(_) => (AndroidUiScanOutcome::Failed, 0, 0),
+                };
+                self.ui_scan_history_event = Some((outcome, pages, toggles));
+                self.ui_scan_result = Some(result);
+                self.ui_scan_running = false;
+                self.pending = None;
+                self.active_cancellation = None;
+                self.busy_message = None;
+            }
             Err(TryRecvError::Disconnected) => {
-                self.notice = Some(Err("android_error_background".to_owned()));
+                if self.ui_scan_running {
+                    self.ui_scan_history_event = Some((AndroidUiScanOutcome::Failed, 0, 0));
+                    self.ui_scan_result = Some(Err("android_error_ui_scan".to_owned()));
+                    self.ui_scan_running = false;
+                } else {
+                    self.notice = Some(Err("android_error_background".to_owned()));
+                }
                 self.pending = None;
                 self.active_cancellation = None;
                 self.busy_message = None;
@@ -161,6 +200,9 @@ impl AndroidDevicePanel {
     }
 
     pub(super) fn clear_if_inactive(&mut self) {
+        if self.ui_scan_running {
+            self.ui_scan_history_event = Some((AndroidUiScanOutcome::Failed, 0, 0));
+        }
         if let Some(cancellation) = self.active_cancellation.take() {
             cancellation.cancel();
         }
@@ -170,6 +212,8 @@ impl AndroidDevicePanel {
         self.pending = None;
         self.upstream_pending = None;
         self.upstream_check = None;
+        self.ui_scan_result = None;
+        self.ui_scan_running = false;
         self.candidates.clear();
         self.selected_candidate = None;
         self.notice = None;
@@ -179,6 +223,12 @@ impl AndroidDevicePanel {
 
     pub(super) fn take_upstream_history_event(&mut self) -> Option<bool> {
         self.upstream_history_event.take()
+    }
+
+    pub(super) fn take_ui_scan_history_event(
+        &mut self,
+    ) -> Option<(AndroidUiScanOutcome, usize, usize)> {
+        self.ui_scan_history_event.take()
     }
 
     pub(super) fn show(
@@ -458,6 +508,7 @@ impl AndroidDevicePanel {
         }
         if device_selection_changed {
             self.device_check = None;
+            self.ui_scan_result = None;
         }
 
         if let Some(result) = &self.device_check {
@@ -470,6 +521,107 @@ impl AndroidDevicePanel {
                     ui.colored_label(
                         app_material::error(),
                         crate::language::text(language, error),
+                    );
+                }
+            }
+        }
+
+        ui.add_space(12.0);
+        ui.separator();
+        ui.strong(crate::language::text(language, "android_ui_scan_title"));
+        ui.small(crate::language::text(language, "android_ui_scan_privacy"));
+        let can_scan_page = self.pending.is_none()
+            && self
+                .selected_candidate
+                .and_then(|index| self.candidates.get(index))
+                .is_some_and(|candidate| candidate.usable)
+            && self
+                .selected_device
+                .and_then(|index| self.devices.get(index))
+                .is_some_and(|device| device.serial.is_some());
+        if ui
+            .add_enabled(
+                can_scan_page,
+                egui::Button::new(crate::language::text(language, "android_ui_scan_start")),
+            )
+            .clicked()
+        {
+            self.start_ui_scan();
+        }
+        if let Some(result) = &self.ui_scan_result {
+            match result {
+                Ok(summary) => {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(format!(
+                            "{}: {}",
+                            crate::language::text(language, "android_ui_scan_pages"),
+                            summary.pages_scanned
+                        ));
+                        ui.label(format!(
+                            "{}: {}",
+                            crate::language::text(language, "android_ui_scan_toggle_count"),
+                            summary.toggles.len()
+                        ));
+                        ui.label(crate::language::text(
+                            language,
+                            if summary.reached_end {
+                                "android_ui_scan_reached_end"
+                            } else {
+                                "android_ui_scan_page_limit"
+                            },
+                        ));
+                    });
+                    if summary.output_truncated {
+                        ui.colored_label(
+                            app_material::warning(),
+                            crate::language::text(language, "android_ui_scan_truncated"),
+                        );
+                    }
+                    if summary.toggles.is_empty() {
+                        ui.small(crate::language::text(language, "android_ui_scan_empty"));
+                    } else {
+                        egui::ScrollArea::vertical()
+                            .id_salt("android_ui_scan_results")
+                            .max_height(180.0)
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                for toggle in &summary.toggles {
+                                    let label =
+                                        toggle.label.as_deref().unwrap_or(crate::language::text(
+                                            language,
+                                            "android_ui_scan_unlabeled",
+                                        ));
+                                    let state = match toggle.checked {
+                                        Some(true) => crate::language::text(
+                                            language,
+                                            "android_ui_scan_enabled",
+                                        ),
+                                        Some(false) => crate::language::text(
+                                            language,
+                                            "android_ui_scan_disabled",
+                                        ),
+                                        None => crate::language::text(
+                                            language,
+                                            "android_ui_scan_unknown",
+                                        ),
+                                    };
+                                    let operability = crate::language::text(
+                                        language,
+                                        if toggle.enabled {
+                                            "android_ui_scan_operable"
+                                        } else {
+                                            "android_ui_scan_not_operable"
+                                        },
+                                    );
+                                    ui.small(format!("{label} · {state} · {operability}"));
+                                }
+                            });
+                    }
+                }
+                Err(_) => {
+                    ui.colored_label(
+                        app_material::error(),
+                        crate::language::text(language, "android_error_ui_scan"),
                     );
                 }
             }
@@ -497,6 +649,8 @@ impl AndroidDevicePanel {
         self.selected_device = None;
         self.devices_loaded = false;
         self.device_check = None;
+        self.ui_scan_result = None;
+        self.ui_scan_running = false;
         self.busy_message = Some("android_busy_scan_adb");
     }
 
@@ -528,6 +682,8 @@ impl AndroidDevicePanel {
         self.devices_loaded = false;
         self.selected_device = None;
         self.device_check = None;
+        self.ui_scan_result = None;
+        self.ui_scan_running = false;
     }
 
     fn start_device_scan(&mut self) {
@@ -579,6 +735,8 @@ impl AndroidDevicePanel {
         self.selected_device = None;
         self.devices_loaded = false;
         self.device_check = None;
+        self.ui_scan_result = None;
+        self.ui_scan_running = false;
         self.busy_message = Some("android_busy_read_devices");
     }
 
@@ -632,6 +790,64 @@ impl AndroidDevicePanel {
         self.active_cancellation = Some(cancellation);
         self.device_check = None;
         self.busy_message = Some("android_busy_check_device");
+    }
+
+    fn start_ui_scan(&mut self) {
+        if self.pending.is_some() {
+            return;
+        }
+        let Some(candidate) = self
+            .selected_candidate
+            .and_then(|index| self.candidates.get(index))
+            .filter(|candidate| candidate.usable)
+            .cloned()
+        else {
+            return;
+        };
+        let Some(serial) = self
+            .selected_device
+            .and_then(|index| self.devices.get(index))
+            .and_then(|device| device.serial.clone())
+        else {
+            return;
+        };
+        let app_root = self.app_root.clone();
+        let cancellation = CancellationToken::default();
+        let worker_cancellation = cancellation.clone();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let adb = AndroidAdbProvider::new_with_explicit_path(app_root, candidate.path);
+            let result = adb
+                .list_devices(&worker_cancellation)
+                .and_then(|devices| {
+                    devices
+                        .into_iter()
+                        .any(|device| {
+                            device.serial == serial
+                                && device.connection_state == AndroidConnectionState::Device
+                        })
+                        .then_some(())
+                        .ok_or_else(|| {
+                            app_core::error::AppError::new(
+                                "The selected Android device is disconnected or unauthorized.",
+                            )
+                        })?;
+                    let session =
+                        AndroidDeviceSession::new(adb, serial, worker_cancellation.clone())?;
+                    AndroidDiagnosticsProvider.ui_scan(
+                        &session,
+                        &worker_cancellation,
+                        MAX_ANDROID_UI_SCAN_PAGES,
+                    )
+                })
+                .map_err(|_| "android_error_ui_scan".to_owned());
+            let _ = sender.send(AndroidDeviceEvent::UiScan(result));
+        });
+        self.pending = Some(receiver);
+        self.active_cancellation = Some(cancellation);
+        self.ui_scan_result = None;
+        self.ui_scan_running = true;
+        self.busy_message = Some("android_busy_ui_scan");
     }
 }
 

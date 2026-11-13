@@ -199,3 +199,6 @@
 
 2026-11-14 AndroidAdCleaner 版本检查迁入统一 Material Android 页：只有用户点击后才依次查询最多两个固定 HTTPS 来源；版本基线为 0.3.1，发现更新时仅链接到固定官方版本页面，不下载或安装。Windows 保留 WinHTTP；macOS/Linux 运行时探测固定路径的 curl，禁用用户配置、不经 shell、限制 HTTPS 重定向、8 秒超时和 64 KiB 响应。页面披露远端可能看到公网 IP，不发送设备/电脑/安装标识；取消或离开页面会取消请求。状态、加载、错误、隐私说明与版本结果支持简中/繁中/英语，并沿用 egui + app-material 的系统/白天/黑夜主题及左对齐侧栏基线。操作历史只写通用成功/失败状态。
 验证：定向 rustfmt、`git diff --check`、锁定离线 `cargo check --locked --offline -p app-unified --jobs 6` 在 macOS 通过。未运行测试、GUI、网络请求或 curl 实际行为；Windows/Linux 目标构建未验证，现有其它页面仍需继续三语本地化。
+
+2026-11-14 Android 当前页面开关扫描迁入统一 Material 页：用户手动启动后，按固定已选 ADB 路径重新验证同一台已授权设备，再调用既有跨平台 `AndroidDiagnosticsProvider::ui_scan`。provider 只在解锁且前台窗口归属稳定时滚动已识别的应用纵向列表，最多 60 屏，不点击控件或修改设置；手机停留在扫描位置。标签/开关状态只暂存于页面内存，切换设备或离开页面时清除；结果遵守 128 项/32 KiB 上限，操作历史只记录完成类别、屏数与开关数量。扫描/loading、隐私提示、结果及通用错误支持简中/繁中/英语。
+验证：Android 面板定向 rustfmt、`git diff --check`、锁定离线 `cargo check --locked --offline -p app-unified --jobs 6` 在 macOS 通过。未连接 Android、未执行页面滚动、未运行测试或 GUI；Windows/Linux target 与跨平台实际行为仍待验证。旧 `app-ui` 组件清理、通知渠道、备份及快应用完整工作流仍需迁入统一 UI。

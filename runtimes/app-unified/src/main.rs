@@ -3509,6 +3509,22 @@ impl UnifiedApp {
                 },
             );
         }
+        if let Some((outcome, pages, toggles)) =
+            self.android_device_panel.take_ui_scan_history_event()
+        {
+            let detail = match outcome {
+                android_device_panel::AndroidUiScanOutcome::Complete => format!(
+                    "Completed: scanned {pages} screens and found {toggles} labeled toggles; labels were not persisted."
+                ),
+                android_device_panel::AndroidUiScanOutcome::Partial => format!(
+                    "Partial: scanned {pages} screens and found {toggles} labeled toggles; labels were not persisted."
+                ),
+                android_device_panel::AndroidUiScanOutcome::Failed => {
+                    "Failed or cancelled; page labels were not persisted.".to_owned()
+                }
+            };
+            self.record_automation_action("Android current-page toggle scan", "Android", &detail);
+        }
         #[cfg(windows)]
         self.ccleaner_rule_estimate_panel.poll(context);
         #[cfg(windows)]
