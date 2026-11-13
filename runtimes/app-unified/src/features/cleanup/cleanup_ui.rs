@@ -14,6 +14,8 @@ pub(super) enum CleanupTab {
     #[cfg(windows)]
     CcleanerRuleEstimate,
     #[cfg(windows)]
+    CcleanerSpaceUsage,
+    #[cfg(windows)]
     KuduLeftovers,
     #[cfg(windows)]
     CleanupReceipts,
@@ -65,9 +67,24 @@ impl UnifiedApp {
             self.ccleaner_rule_estimate_tab_active = false;
         }
         #[cfg(windows)]
+        if self.cleanup_tab == CleanupTab::CcleanerSpaceUsage {
+            if !self.ccleaner_space_usage_tab_active {
+                if self.ccleaner_space_usage_panel.is_busy() {
+                    self.ccleaner_space_usage_tab_active = true;
+                } else if !self.cleanup_busy() && !self.security_operation_running() {
+                    self.ccleaner_space_usage_panel.refresh_on_entry(false);
+                    self.ccleaner_space_usage_tab_active = true;
+                }
+            }
+        } else {
+            self.ccleaner_space_usage_tab_active = false;
+            self.ccleaner_space_usage_panel.clear_entry_scan_pending();
+        }
+        #[cfg(windows)]
         match self.cleanup_tab {
             CleanupTab::ApplicationCaches => ui.label("Review installed applications and Windows cache rules before moving selected items to the Recycle Bin."),
             CleanupTab::CcleanerRuleEstimate => ui.label("Read-only estimate of the current size of C Cleaner Plus cleanup rules."),
+            CleanupTab::CcleanerSpaceUsage => ui.label("Analyze large local files and directories before reviewing recycle or deletion actions."),
             CleanupTab::KuduLeftovers => ui.label("Find folders left by uninstalled software. Review each candidate and confirm before moving it to the Windows Recycle Bin."),
             CleanupTab::CleanupReceipts => ui.label("Review Kudu cleanup receipts, retry eligible failures, and export receipt details."),
             CleanupTab::InvalidShortcuts => ui.label("Scan local fixed and removable drives for broken Windows shortcuts, then move reviewed items into recoverable quarantine."),
@@ -118,6 +135,12 @@ impl UnifiedApp {
                 &mut self.cleanup_tab,
                 CleanupTab::CcleanerRuleEstimate,
                 "Rule size estimate",
+            );
+            #[cfg(windows)]
+            ui.selectable_value(
+                &mut self.cleanup_tab,
+                CleanupTab::CcleanerSpaceUsage,
+                "Disk space",
             );
             #[cfg(windows)]
             ui.selectable_value(
@@ -186,6 +209,7 @@ impl UnifiedApp {
         let show_folder_path = show_folder_path
             && self.cleanup_tab != CleanupTab::ApplicationCaches
             && self.cleanup_tab != CleanupTab::CcleanerRuleEstimate
+            && self.cleanup_tab != CleanupTab::CcleanerSpaceUsage
             && self.cleanup_tab != CleanupTab::KuduLeftovers
             && self.cleanup_tab != CleanupTab::CleanupReceipts
             && self.cleanup_tab != CleanupTab::InvalidShortcuts
@@ -254,6 +278,8 @@ impl UnifiedApp {
             #[cfg(windows)]
             CleanupTab::CcleanerRuleEstimate => {}
             #[cfg(windows)]
+            CleanupTab::CcleanerSpaceUsage => {}
+            #[cfg(windows)]
             CleanupTab::KuduLeftovers => {}
             #[cfg(windows)]
             CleanupTab::CleanupReceipts => {}
@@ -298,6 +324,12 @@ impl UnifiedApp {
             }
             #[cfg(windows)]
             CleanupTab::CcleanerRuleEstimate => self.ccleaner_rule_estimate_panel.show(
+                ui,
+                self.theme,
+                cleanup_busy || self.security_operation_running(),
+            ),
+            #[cfg(windows)]
+            CleanupTab::CcleanerSpaceUsage => self.ccleaner_space_usage_panel.show(
                 ui,
                 self.theme,
                 cleanup_busy || self.security_operation_running(),

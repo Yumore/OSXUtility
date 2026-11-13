@@ -142,3 +142,7 @@
 
 2026-11-13 Windows C Cleaner Plus 规则空间估算迁入统一 Material Cleanup：复用现有有界只读 estimator，读取 36 条冻结内置规则及保存的启用状态，并通过 Windows provider 读取同一用户配置下的自定义规则；进入标签页自动估算已启用规则，也可估算全量规则或取消。按规则显示文件数、大小、完整/部分/缺失/跳过状态和进度；与其他清理和安全操作互斥。估算不会执行清理，重叠规则可能重复累计。
 验证：新面板、清理路由和 Windows provider 文件定向 `rustfmt --check`、`git diff --check`、锁定离线 macOS `cargo check --locked --offline -p app-unified --jobs 6` 通过。当前主机缺少 Windows Rust target，Windows 专属 provider 与路由未完成目标编译或运行；未运行测试、规则目录扫描或 GUI 验收。
+
+
+2026-11-13 Windows C Cleaner Plus 磁盘空间页迁入统一 Material Cleanup：扫描固定/可移动本机磁盘或用户选择的目录，默认最小 100 MiB、最多显示 200 项；逐项展示路径、文件/目录类型、大小、根目录占比和不可处置原因，支持定位。清理需逐项勾选、确认模式、复核完整路径并输入对应的回收站/永久删除精确短语。继续复用 provider 的扫描会话、FileIdentity、重解析点/硬链接/受保护路径验证和取消；永久删除按文件及目录句柄逐节点处理，失败或取消时保留部分结果并刷新扫描；回收站使用 Shell 路径 API并提示其窄路径竞态。页面提供扫描/处置 loading 与进度，确认期间锁定候选和扫描设置，离开再进入 Cleanup 会刷新候选。
+验证：定向 `rustfmt --check`、`git diff --check`、锁定离线 macOS `cargo check --locked --offline -p app-unified --jobs 6` 通过。Windows 目标当前不可用，Windows 条件 provider 接线未完成目标编译或运行；未运行测试、目录扫描、回收站/删除操作或 GUI 验收。
