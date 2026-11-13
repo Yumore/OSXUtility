@@ -129,3 +129,6 @@
 
 2026-11-13 Windows Kudu 下载目录审查迁入统一 Material Cleanup：异步扫描配置下载目录的顶层普通文件，保留 10,000 项/30 秒上限、类型/年龄/名称筛选、排序分页和位置定位；跳过未完成下载、目录、重解析点、硬链接和 Kudu 排除路径。回收需勾选确认并输入精确短语；provider 重新校验扫描会话、文件身份和排除规则，再通过同卷暂存移入 Windows 回收站。失败时清除先前授权，需重新输入确认。Automation 操作历史只写通用类别与数量，不保存下载路径和文件名。
 验证：新模块 `rustfmt --edition 2021 --check`、`git diff --check`、锁定离线 macOS `cargo check --locked --offline -p app-unified --jobs 6` 与 release build 通过；v63 `.app` 主/helper Info.plist、deep strict 签名及 x86_64 Mach-O 检查通过。46 个 Cargo 依赖缺少本地许可文本，包仅供本机预览。Windows provider 接线未 Windows-target 编译或运行；未运行实际扫描/回收、测试或 GUI 验收。
+
+2026-11-13 Windows Kudu 存储历史迁入统一 Material Cleanup：复用既有 Windows provider，跟踪最多 10 个文件夹，保留 90 天快照；支持后台可取消手动采集、应用运行期间空闲且接交流电时的每日采集、增长/剩余容量提醒、分页比较、目录定位、JSON 导出和逐项确认删除。列表、每日检查、动作、比较和采集状态均提供 loading/progress 指示。操作历史仅写通用动作、状态及数量，不保存路径。独立复核锁定比较期间的快照选择，并修正每日采集忙碌时首次进入页面可能错过列表加载的问题。
+验证：新模块 `rustfmt --edition 2021 --check`、`git diff --check`、锁定离线 macOS `cargo check --locked --offline -p app-unified --jobs 6`、release build，以及 v67 `.app` 的两个 Info.plist、deep strict 签名和 x86_64 主/helper Mach-O 检查通过。46 个 Cargo 依赖缺少本地许可文本，包仅供本机预览。Windows provider 路由未 Windows-target 编译或运行；未运行测试、存储操作或 GUI 验收。
