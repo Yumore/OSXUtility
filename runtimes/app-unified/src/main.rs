@@ -22,6 +22,9 @@ mod archives_ui;
 mod cleanup;
 #[path = "features/cleanup/cleanup_ui.rs"]
 mod cleanup_ui;
+#[cfg_attr(not(windows), allow(dead_code))]
+#[path = "features/cleanup/ccleaner_rule_estimate_panel.rs"]
+mod ccleaner_rule_estimate_panel;
 #[cfg(windows)]
 #[path = "features/cleanup/invalid_shortcuts.rs"]
 mod invalid_shortcuts;
@@ -493,6 +496,10 @@ struct UnifiedApp {
     #[cfg(windows)]
     app_space: app_space::AppSpacePanel,
     #[cfg(windows)]
+    ccleaner_rule_estimate_panel: ccleaner_rule_estimate_panel::CcleanerRuleEstimatePanel,
+    #[cfg(windows)]
+    ccleaner_rule_estimate_tab_active: bool,
+    #[cfg(windows)]
     kudu_leftovers_panel: kudu_leftovers_panel::KuduLeftoversPanel,
     #[cfg(windows)]
     kudu_leftovers_tab_active: bool,
@@ -929,6 +936,34 @@ impl UnifiedApp {
         #[cfg(windows)]
         let app_space = app_space::AppSpacePanel::default();
         #[cfg(windows)]
+        let mut ccleaner_rule_load_errors = Vec::new();
+        #[cfg(windows)]
+        let ccleaner_builtin_rules =
+            match app_platform_windows::load_default_ccleaner_rules_with_state() {
+                Ok(rules) => rules,
+                Err(error) => {
+                    ccleaner_rule_load_errors.push(error.to_string());
+                    Vec::new()
+                }
+            };
+        #[cfg(windows)]
+        let ccleaner_custom_rules = match app_platform_windows::load_custom_ccleaner_rules() {
+            Ok(rules) => rules,
+            Err(error) => {
+                ccleaner_rule_load_errors.push(error.to_string());
+                Vec::new()
+            }
+        };
+        #[cfg(windows)]
+        let ccleaner_rule_estimate_panel =
+            ccleaner_rule_estimate_panel::CcleanerRuleEstimatePanel::new(
+                std::sync::Arc::new(app_platform_windows::WindowsCcleanerRuleEstimator),
+                ccleaner_builtin_rules,
+                ccleaner_custom_rules,
+                (!ccleaner_rule_load_errors.is_empty())
+                    .then(|| ccleaner_rule_load_errors.join(" ")),
+            );
+        #[cfg(windows)]
         let kudu_leftovers_provider =
             std::sync::Arc::new(app_platform_windows::WindowsKuduLeftoversScanner::default());
         #[cfg(windows)]
@@ -1216,6 +1251,10 @@ impl UnifiedApp {
             cleanup_tab: cleanup_ui::CleanupTab::LargeFiles,
             #[cfg(windows)]
             app_space,
+            #[cfg(windows)]
+            ccleaner_rule_estimate_panel,
+            #[cfg(windows)]
+            ccleaner_rule_estimate_tab_active: false,
             #[cfg(windows)]
             kudu_leftovers_panel,
             #[cfg(windows)]
@@ -2483,7 +2522,8 @@ impl UnifiedApp {
         self.cleanup_busy_excluding_specialized_panels() || {
             #[cfg(windows)]
             {
-                self.kudu_leftovers_panel.is_busy()
+                self.ccleaner_rule_estimate_panel.is_busy()
+                    || self.kudu_leftovers_panel.is_busy()
                     || self.kudu_invalid_shortcuts_panel.is_busy()
                     || self.kudu_network_cleanup_panel.is_busy()
                     || self.kudu_registry_cleaner_panel.is_busy()
@@ -3275,6 +3315,8 @@ impl UnifiedApp {
     }
 
     fn poll_tasks(&mut self, context: &egui::Context) {
+        #[cfg(windows)]
+        self.ccleaner_rule_estimate_panel.poll(context);
         #[cfg(windows)]
         self.kudu_leftovers_panel.poll(context);
         defender_ui::poll(self, context);

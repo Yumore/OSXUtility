@@ -138,3 +138,7 @@
 
 2026-11-13 Windows Kudu 卸载残留迁入统一 Material Cleanup：进入标签页后后台扫描已卸载软件残留候选；用户逐项选择并在确认窗口复核路径后才调用既有 Windows provider。扫描与清理继续使用同一 provider 实例维护会话，provider 在回收前复核会话、路径和文件身份，并通过 Windows 回收站处理；UI 明确说明不会裸路径删除。新页采用统一 Material 卡片，扫描和回收期间显示 loading，并与清理/安全操作互斥。
 验证：`rustfmt --edition 2021 --check`、`git diff --check`、锁定离线 macOS `cargo check --locked --offline -p app-unified --jobs 6` 通过。本机未安装 Windows Rust target，故 Windows 条件 UI 路由与 provider 接线未目标编译或运行；未运行测试、实际扫描/回收或 GUI 验收。
+
+
+2026-11-13 Windows C Cleaner Plus 规则空间估算迁入统一 Material Cleanup：复用现有有界只读 estimator，读取 36 条冻结内置规则及保存的启用状态，并通过 Windows provider 读取同一用户配置下的自定义规则；进入标签页自动估算已启用规则，也可估算全量规则或取消。按规则显示文件数、大小、完整/部分/缺失/跳过状态和进度；与其他清理和安全操作互斥。估算不会执行清理，重叠规则可能重复累计。
+验证：新面板、清理路由和 Windows provider 文件定向 `rustfmt --check`、`git diff --check`、锁定离线 macOS `cargo check --locked --offline -p app-unified --jobs 6` 通过。当前主机缺少 Windows Rust target，Windows 专属 provider 与路由未完成目标编译或运行；未运行测试、规则目录扫描或 GUI 验收。

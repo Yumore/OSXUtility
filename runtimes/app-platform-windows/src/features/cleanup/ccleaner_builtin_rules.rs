@@ -53,6 +53,47 @@ pub fn load_default_ccleaner_rules_with_state() -> Result<Vec<CcleanerRule>, App
     Ok(rules)
 }
 
+pub fn load_custom_ccleaner_rules() -> Result<Vec<CcleanerRule>, AppError> {
+    let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") else {
+        return Ok(Vec::new());
+    };
+    let path = PathBuf::from(local_app_data)
+        .join("AntiDefender")
+        .join("ccleaner-custom-rules.json");
+    if !path.is_absolute() {
+        return Err(AppError::new(
+            "LOCALAPPDATA 必须是绝对路径，无法读取 C Cleaner Plus 自定义规则。",
+        ));
+    }
+    let metadata = match std::fs::symlink_metadata(&path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => {
+            return Err(AppError::new(format!(
+                "读取 C Cleaner Plus 自定义规则状态失败：{error}"
+            )))
+        }
+    };
+    if !metadata.is_file()
+        || metadata.file_type().is_symlink()
+        || metadata.len() > app_core::ccleaner_rules::MAX_RULE_PACK_BYTES as u64
+    {
+        return Err(AppError::new(
+            "C Cleaner Plus 自定义规则必须是 4 MiB 内的普通文件。",
+        ));
+    }
+    ensure_no_reparse_ancestors(&path)?;
+    let bytes = std::fs::read(&path)
+        .map_err(|error| AppError::new(format!("读取 C Cleaner Plus 自定义规则失败：{error}")))?;
+    let json = std::str::from_utf8(&bytes)
+        .map_err(|error| AppError::new(format!("C Cleaner Plus 自定义规则编码无效：{error}")))?;
+    let mut rules = parse_rule_pack(json)?;
+    for rule in &mut rules {
+        rule.is_custom = true;
+    }
+    Ok(rules)
+}
+
 pub fn default_rule_state_path() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(|path| {
         PathBuf::from(path)
@@ -265,13 +306,13 @@ fn ensure_no_reparse_ancestors(path: &Path) -> Result<(), AppError> {
                     continue;
                 }
                 return Err(AppError::new(format!(
-                    "检查内置规则状态路径失败：{}：{error}",
+                    "检查 C Cleaner Plus 配置路径失败：{}：{error}",
                     ancestor.display()
                 )));
             }
             if attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
                 return Err(AppError::new(format!(
-                    "内置规则状态路径包含重解析点：{}",
+                    "C Cleaner Plus 配置路径包含重解析点：{}",
                     ancestor.display()
                 )));
             }
@@ -285,16 +326,16 @@ fn ensure_no_reparse_ancestors(path: &Path) -> Result<(), AppError> {
         while let Some(parent) = current {
             match std::fs::symlink_metadata(parent) {
                 Ok(metadata) if metadata.file_type().is_symlink() => {
-                    return Err(AppError::new(
-                        "C Cleaner Plus 内置规则状态路径包含符号链接。",
-                    ));
+                    return Err(AppError::new("C Cleaner Plus 配置路径包含符号链接。"));
                 }
                 Ok(_) => current = parent.parent(),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                     current = parent.parent();
                 }
                 Err(error) => {
-                    return Err(AppError::new(format!("检查内置规则状态目录失败：{error}")));
+                    return Err(AppError::new(format!(
+                        "检查 C Cleaner Plus 配置目录失败：{error}"
+                    )));
                 }
             }
         }

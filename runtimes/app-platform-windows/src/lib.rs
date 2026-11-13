@@ -268,7 +268,7 @@ pub use audit_report::WindowsAuditReportWriter;
 pub use auto_update_task::WindowsAutoUpdateTaskManager;
 pub use background_task_log::WindowsBackgroundTaskLogWriter;
 pub use ccleaner_builtin_rules::{
-    import_legacy_ccleaner_rule_state, load_default_ccleaner_rules,
+    import_legacy_ccleaner_rule_state, load_custom_ccleaner_rules, load_default_ccleaner_rules,
     load_default_ccleaner_rules_with_state, save_default_ccleaner_rule_state,
 };
 pub use ccleaner_cache_migration::WindowsCcleanerCacheMigration;
