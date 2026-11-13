@@ -596,6 +596,15 @@ struct UnifiedApp {
     #[cfg(target_os = "macos")]
     menu_bar_agent_error: Option<String>,
     #[cfg(target_os = "macos")]
+    main_app_login_item_status: Option<objc2_service_management::SMAppServiceStatus>,
+    #[cfg(target_os = "macos")]
+    pending_main_app_login_item:
+        Option<Receiver<Result<objc2_service_management::SMAppServiceStatus, String>>>,
+    #[cfg(target_os = "macos")]
+    main_app_login_item_error: Option<String>,
+    #[cfg(target_os = "macos")]
+    main_app_login_item_changing: bool,
+    #[cfg(target_os = "macos")]
     menu_bar_agent_start_after_check: bool,
     confirm_process_termination: Option<monitoring::ProcessRow>,
     process_termination_target: Option<monitoring::ProcessRow>,
@@ -974,7 +983,13 @@ impl UnifiedApp {
         #[cfg(target_os = "macos")]
         let (menu_bar_agent_sender, menu_bar_agent_receiver) = mpsc::channel();
         #[cfg(target_os = "macos")]
+        let (main_app_login_item_sender, main_app_login_item_receiver) = mpsc::channel();
+        #[cfg(target_os = "macos")]
         {
+            std::thread::spawn(move || {
+                let _ = main_app_login_item_sender
+                    .send(service_management::main_app_login_item_status());
+            });
             let should_start_agent = menu_bar_settings_available && menu_bar_settings.enabled;
             std::thread::spawn(move || {
                 if let Err(error) = service_management::unregister_legacy_menu_bar_login_item() {
@@ -1284,6 +1299,14 @@ impl UnifiedApp {
             pending_menu_bar_agent: Some(menu_bar_agent_receiver),
             #[cfg(target_os = "macos")]
             menu_bar_agent_error: None,
+            #[cfg(target_os = "macos")]
+            main_app_login_item_status: None,
+            #[cfg(target_os = "macos")]
+            pending_main_app_login_item: Some(main_app_login_item_receiver),
+            #[cfg(target_os = "macos")]
+            main_app_login_item_error: None,
+            #[cfg(target_os = "macos")]
+            main_app_login_item_changing: false,
             #[cfg(target_os = "macos")]
             menu_bar_agent_start_after_check: false,
             confirm_process_termination: None,
@@ -1679,6 +1702,7 @@ impl UnifiedApp {
 
     #[cfg(target_os = "macos")]
     fn update_menu_bar_tray(&mut self, context: &egui::Context) {
+        self.update_main_app_login_item(context);
         if let Some(receiver) = &self.pending_menu_bar_agent {
             match receiver.try_recv() {
                 Ok(Ok(status)) => {
@@ -1755,6 +1779,67 @@ impl UnifiedApp {
             }
             None => {}
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn update_main_app_login_item(&mut self, context: &egui::Context) {
+        let Some(receiver) = &self.pending_main_app_login_item else {
+            return;
+        };
+        match receiver.try_recv() {
+            Ok(Ok(status)) => {
+                self.main_app_login_item_status = Some(status);
+                self.main_app_login_item_error = None;
+                self.main_app_login_item_changing = false;
+                self.pending_main_app_login_item = None;
+            }
+            Ok(Err(error)) => {
+                self.main_app_login_item_status = None;
+                self.main_app_login_item_error = Some(error);
+                self.main_app_login_item_changing = false;
+                self.pending_main_app_login_item = None;
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.main_app_login_item_status = None;
+                self.main_app_login_item_error =
+                    Some("Login item status operation stopped unexpectedly.".to_owned());
+                self.main_app_login_item_changing = false;
+                self.pending_main_app_login_item = None;
+            }
+            Err(mpsc::TryRecvError::Empty) => {
+                context.request_repaint_after(std::time::Duration::from_millis(100));
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn queue_main_app_login_item_status(&mut self) {
+        if self.pending_main_app_login_item.is_some() {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(service_management::main_app_login_item_status());
+        });
+        self.main_app_login_item_status = None;
+        self.pending_main_app_login_item = Some(receiver);
+        self.main_app_login_item_error = None;
+        self.main_app_login_item_changing = false;
+    }
+
+    #[cfg(target_os = "macos")]
+    fn queue_main_app_login_item_change(&mut self, enabled: bool) {
+        if self.pending_main_app_login_item.is_some() {
+            return;
+        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(service_management::set_main_app_login_item_enabled(enabled));
+        });
+        self.main_app_login_item_status = None;
+        self.pending_main_app_login_item = Some(receiver);
+        self.main_app_login_item_error = None;
+        self.main_app_login_item_changing = true;
     }
 
     #[cfg(target_os = "macos")]

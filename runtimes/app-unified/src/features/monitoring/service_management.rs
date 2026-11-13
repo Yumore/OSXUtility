@@ -4,6 +4,38 @@ use objc2_service_management::{SMAppService, SMAppServiceStatus};
 
 const LEGACY_MENU_BAR_HELPER_ID: &str = "com.yumore.OSXUtility.MenuBarAgent";
 
+pub(super) fn main_app_login_item_status() -> Result<SMAppServiceStatus, String> {
+    ensure_app_service_available()?;
+    let service = unsafe { SMAppService::mainAppService() };
+    Ok(unsafe { service.status() })
+}
+
+pub(super) fn set_main_app_login_item_enabled(enabled: bool) -> Result<SMAppServiceStatus, String> {
+    ensure_app_service_available()?;
+    let service = unsafe { SMAppService::mainAppService() };
+    let result = if enabled {
+        unsafe { service.registerAndReturnError() }
+    } else {
+        unsafe { service.unregisterAndReturnError() }
+    };
+    result.map_err(|error| format!("ServiceManagement rejected login item change: {error:?}"))?;
+    Ok(unsafe { service.status() })
+}
+
+pub(super) fn open_login_items_settings() -> Result<(), String> {
+    ensure_app_service_available()?;
+    unsafe { SMAppService::openSystemSettingsLoginItems() };
+    Ok(())
+}
+
+fn ensure_app_service_available() -> Result<(), String> {
+    if AnyClass::get(c"SMAppService").is_some() {
+        Ok(())
+    } else {
+        Err("Login item controls require macOS 13 or later.".to_owned())
+    }
+}
+
 pub(super) fn unregister_legacy_menu_bar_login_item() -> Result<bool, String> {
     if AnyClass::get(c"SMAppService").is_none() {
         return Ok(false);

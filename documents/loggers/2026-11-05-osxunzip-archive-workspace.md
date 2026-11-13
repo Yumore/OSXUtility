@@ -47,3 +47,8 @@
 - 仍待迁移：macOS 默认处理程序注册和 Finder 向应用传入文件的打开事件；RAR、LRZIP、ZIPX、Apple Archive、WIM 等原 Swift 支持格式。取消文件对话框会保留原选择；手动路径输入仍可用。
 - 定向 `rustfmt --check`、`git diff --check`、锁定离线 macOS `cargo check` 与 release 构建通过；v71 包的主程序和 helper 均为 x86_64，两个 Info.plist 与 deep strict 签名校验通过。
 - 未实际打开文件选择器、执行归档操作或验收 GUI，Windows/Linux 目标未编译或运行。许可收集器报告的 46 个 Cargo 依赖许可文件缺失仍会使预览包仅供本机使用。
+
+## 2026-11-13 Swift 主应用登录项设置迁入 Rust
+- 统一 Monitoring 页现在通过 `SMAppService.mainAppService()` 显示主应用登录项状态，并支持注册、移除、审批跳转和手动刷新；此服务与菜单栏监控 helper 分开，所有状态读取和修改均在后台线程完成。
+- Runtime class check 将旧版 macOS 显示为 API 不可用；对 `RequiresApproval` 状态提供系统设置入口。复核后增加刷新按钮，避免用户从系统设置返回时继续看到旧授权状态。
+- `rustfmt` 定向格式化、`git diff --check` 与锁定离线 macOS `cargo check` 通过。未运行测试、真实登录项操作、打包 App/UI 或 Windows/Linux 验证。

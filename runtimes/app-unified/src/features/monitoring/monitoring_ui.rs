@@ -1,6 +1,9 @@
 use crate::{loading, material_card, menu_bar_settings, monitoring, UnifiedApp};
 use eframe::egui;
 
+#[cfg(target_os = "macos")]
+use crate::service_management;
+
 impl UnifiedApp {
     pub(super) fn show_monitoring(&mut self, ui: &mut egui::Ui) {
         ui.heading("Monitoring");
@@ -345,6 +348,99 @@ impl UnifiedApp {
 
     #[cfg(target_os = "macos")]
     fn show_menu_bar_settings(&mut self, ui: &mut egui::Ui) {
+        if let Some(error) = &self.main_app_login_item_error {
+            ui.colored_label(app_material::error(), error);
+        }
+
+        let mut login_item_action = None;
+        let mut open_login_items_settings = false;
+        let mut refresh_login_item_status = false;
+        material_card(ui, self.theme, |ui| {
+            ui.strong("Start OSXUtility at login");
+            ui.small(
+                "This opens the main app when you log in. It is separate from the menu bar helper.",
+            );
+            let status = self.main_app_login_item_status;
+            let status_text = match status {
+                Some(value) if value == objc2_service_management::SMAppServiceStatus::Enabled => {
+                    "OSXUtility is registered and enabled."
+                }
+                Some(value)
+                    if value == objc2_service_management::SMAppServiceStatus::RequiresApproval =>
+                {
+                    "Approve OSXUtility in System Settings → General → Login Items."
+                }
+                Some(value)
+                    if value == objc2_service_management::SMAppServiceStatus::NotRegistered =>
+                {
+                    "OSXUtility will not start when you log in."
+                }
+                Some(value) if value == objc2_service_management::SMAppServiceStatus::NotFound => {
+                    "macOS cannot register this app from its current bundle."
+                }
+                None if self.pending_main_app_login_item.is_some() => {
+                    if self.main_app_login_item_changing {
+                        "Updating login item..."
+                    } else {
+                        "Checking login item status..."
+                    }
+                }
+                None => "Login item status is unavailable.",
+                Some(_) => "macOS returned an unknown login item status.",
+            };
+            ui.label(status_text);
+            ui.horizontal(|ui| {
+                let busy = self.pending_main_app_login_item.is_some();
+                let registered = matches!(
+                    status,
+                    Some(objc2_service_management::SMAppServiceStatus::Enabled)
+                        | Some(objc2_service_management::SMAppServiceStatus::RequiresApproval)
+                );
+                if status == Some(objc2_service_management::SMAppServiceStatus::RequiresApproval) {
+                    if ui
+                        .add_enabled(!busy, egui::Button::new("Open Login Items Settings"))
+                        .clicked()
+                    {
+                        open_login_items_settings = true;
+                    }
+                }
+                let can_change = matches!(
+                    status,
+                    Some(objc2_service_management::SMAppServiceStatus::NotRegistered)
+                        | Some(objc2_service_management::SMAppServiceStatus::Enabled)
+                        | Some(objc2_service_management::SMAppServiceStatus::RequiresApproval)
+                );
+                if ui
+                    .add_enabled(
+                        !busy && can_change,
+                        egui::Button::new(if registered {
+                            "Remove from login items"
+                        } else {
+                            "Start at login"
+                        }),
+                    )
+                    .clicked()
+                {
+                    login_item_action = Some(!registered);
+                }
+                if ui
+                    .add_enabled(!busy, egui::Button::new("Refresh status"))
+                    .clicked()
+                {
+                    refresh_login_item_status = true;
+                }
+            });
+        });
+        if open_login_items_settings {
+            self.main_app_login_item_error = service_management::open_login_items_settings().err();
+        }
+        if let Some(enabled) = login_item_action {
+            self.queue_main_app_login_item_change(enabled);
+        }
+        if refresh_login_item_status {
+            self.queue_main_app_login_item_status();
+        }
+
         if let Some(error) = &self.menu_bar_tray_error {
             ui.colored_label(app_material::error(), error);
         }
