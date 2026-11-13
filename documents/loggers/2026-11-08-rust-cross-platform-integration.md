@@ -212,3 +212,7 @@
 
 2026-11-14 Android 组件状态备份面板迁入统一 Rust Material 页：新增异步创建与读取入口，均在操作前按精确 ADB 候选路径重新核对所选授权设备。创建流程在同一设备会话锁内读取固定策略中已验证组件的启用/挂起状态并写入本地清单，跳过未知或未验证状态；列表只核验最近 200 个本机记录的设备身份，仅显示当前设备匹配项，最多展示 10 条，不披露其他设备备份。扫描、列表和创建都有 loading/取消/通用错误状态；切换设备/ADB 候选或离开页面时取消并清空，且与其他设备操作串行。面板标签支持简体中文、繁体中文和英语。
 验证：定向 rustfmt、`git diff --check`、14 个备份界面三语键静态核对和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；检查保留既有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。备份目录枚举支持取消并受现有 20,000 项上限约束。未运行测试、GUI、ADB/Android 设备操作或 Windows/Linux target 构建。
+
+
+2026-11-14 Android 固定策略组件挂起预览与执行迁入统一 Rust Material 页：组件扫描结果只允许选择固定策略已验证、当前明确启用的条目；重新复核所选 ADB 路径和设备后生成绑定当前设备的变更计划，展示组件状态、MSA 联网影响、警告及跳过数量。用户必须勾选确认，provider 才会在同一设备会话锁内重新核验计划、先写入可恢复备份，再逐项挂起并复读状态；完成后重新扫描组件。页面支持异步 loading/取消，切换 ADB/设备或离开页面会清空计划并取消任务，所有新提示均支持简中/繁中/英语。旧 Android 面板中的备份恢复预览、通知渠道、快应用和旧备份导入仍待迁移。
+验证：定向 rustfmt、`git diff --check`、38 个组件面板三语键静态核对和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；保留既有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、ADB/Android 设备操作或 Windows/Linux target 构建。

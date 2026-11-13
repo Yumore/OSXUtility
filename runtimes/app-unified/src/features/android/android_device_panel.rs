@@ -1,5 +1,5 @@
 use crate::android_backup_panel::{AndroidBackupAction, AndroidBackupPanel};
-use crate::android_cleanup_panel::AndroidCleanupPanel;
+use crate::android_cleanup_panel::{AndroidCleanupPanel, AndroidCleanupPanelAction};
 use app_core::android_app_update::{
     AndroidAppUpdateCheckResult, AndroidAppUpdateStatus, ANDROID_APP_RELEASE_PAGE,
     ANDROID_UPSTREAM_MIGRATION_BASELINE_VERSION,
@@ -646,9 +646,9 @@ impl AndroidDevicePanel {
             }
         }
 
-        if self
-            .cleanup_panel
-            .show(ui, language, can_scan_page && self.pending.is_none())
+        if let Some(action) =
+            self.cleanup_panel
+                .show(ui, language, can_scan_page && self.pending.is_none())
         {
             let candidate = self
                 .selected_candidate
@@ -660,8 +660,25 @@ impl AndroidDevicePanel {
                 .and_then(|index| self.devices.get(index))
                 .and_then(|device| device.serial.clone());
             if let (Some(candidate), Some(serial)) = (candidate, serial) {
-                self.cleanup_panel
-                    .start_scan(self.app_root.clone(), candidate, serial);
+                match action {
+                    AndroidCleanupPanelAction::Scan => {
+                        self.cleanup_panel
+                            .start_scan(self.app_root.clone(), candidate, serial)
+                    }
+                    AndroidCleanupPanelAction::Preview => {
+                        let packages = self.cleanup_panel.selected_packages();
+                        self.cleanup_panel.start_preview(
+                            self.app_root.clone(),
+                            candidate,
+                            serial,
+                            packages,
+                        )
+                    }
+                    AndroidCleanupPanelAction::Apply => {
+                        self.cleanup_panel
+                            .start_apply(self.app_root.clone(), candidate, serial)
+                    }
+                }
             }
         }
 
