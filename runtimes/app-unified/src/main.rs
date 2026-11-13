@@ -83,6 +83,15 @@ mod sparkle_updates;
 #[path = "features/applications/uninstall_history.rs"]
 mod uninstall_history;
 #[cfg(windows)]
+#[path = "features/system/windows_activation_adapter.rs"]
+mod windows_activation_adapter;
+#[cfg_attr(not(windows), allow(dead_code))]
+#[path = "features/system/windows_activation_panel.rs"]
+mod windows_activation_panel;
+#[cfg_attr(not(windows), allow(dead_code))]
+#[path = "features/system/windows_activation_result.rs"]
+mod windows_activation_result;
+#[cfg(windows)]
 #[path = "features/applications/windows_uninstaller.rs"]
 mod windows_uninstaller;
 #[path = "features/archives/zstd_reader.rs"]
@@ -225,6 +234,8 @@ enum Page {
     WindowsUninstaller,
     #[cfg(windows)]
     WindowsContextMenu,
+    #[cfg(windows)]
+    WindowsActivation,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -412,6 +423,8 @@ struct UnifiedApp {
     windows_uninstaller_panel: windows_uninstaller::KuduUninstallerPanel,
     #[cfg(windows)]
     kudu_context_menu_panel: kudu_context_menu_panel::KuduContextMenuPanel,
+    #[cfg(windows)]
+    windows_activation_panel: windows_activation_panel::WindowsActivationPanel,
     scan_path: String,
     cleanup_path: String,
     cleanup_tab: cleanup_ui::CleanupTab,
@@ -678,6 +691,7 @@ impl UnifiedApp {
                     || self.kudu_cleanup_receipts.busy()
                     || self.scheduled_cleanup_panel.busy()
                     || self.kudu_context_menu_panel.busy()
+                    || self.windows_activation_panel.is_busy()
                     || self.kudu_game_mode_panel.busy()
             }
             #[cfg(not(windows))]
@@ -725,6 +739,10 @@ impl UnifiedApp {
         let kudu_context_menu_panel = kudu_context_menu_panel::KuduContextMenuPanel::new(
             std::sync::Arc::new(app_platform_windows::WindowsKuduContextMenuProvider::default()),
             std::sync::Arc::clone(&kudu_settings),
+        );
+        #[cfg(windows)]
+        let windows_activation_panel = windows_activation_panel::WindowsActivationPanel::new(
+            std::sync::Arc::new(windows_activation_adapter::WindowsActivationPanelAdapter::new()),
         );
         #[cfg(windows)]
         let kudu_game_mode_panel = kudu_game_mode_panel::KuduGameModePanel::new(
@@ -974,6 +992,8 @@ impl UnifiedApp {
             windows_uninstaller_panel: windows_uninstaller::KuduUninstallerPanel::default(),
             #[cfg(windows)]
             kudu_context_menu_panel,
+            #[cfg(windows)]
+            windows_activation_panel,
             scan_path: String::new(),
             cleanup_path: cleanup::default_scan_path(),
             cleanup_tab: cleanup_ui::CleanupTab::LargeFiles,
@@ -1965,10 +1985,15 @@ impl UnifiedApp {
         let context_menu_busy = self.kudu_context_menu_panel.busy();
         #[cfg(not(windows))]
         let context_menu_busy = false;
+        #[cfg(windows)]
+        let activation_busy = self.windows_activation_panel.is_busy();
+        #[cfg(not(windows))]
+        let activation_busy = false;
         cloud_operation_busy
             || breach_monitor_busy
             || game_mode_busy
             || context_menu_busy
+            || activation_busy
             || self
                 .windows_firewall_audit_panel
                 .as_ref()
@@ -2138,6 +2163,7 @@ impl UnifiedApp {
                         || self.kudu_cleanup_receipts.busy()
                         || self.scheduled_cleanup_panel.busy()
                         || self.kudu_context_menu_panel.busy()
+                        || self.windows_activation_panel.is_busy()
                         || self.kudu_game_mode_panel.busy();
                 }
                 #[cfg(target_os = "macos")]
@@ -4332,6 +4358,12 @@ impl eframe::App for UnifiedApp {
         self.update_menu_bar_tray(context);
         #[cfg(windows)]
         {
+            self.windows_activation_panel.poll(context);
+            while let Some((action, target, detail)) =
+                self.windows_activation_panel.take_history_event()
+            {
+                self.record_automation_action(&action, &target, &detail);
+            }
             let context_menu_other_operations_busy = self.cleanup_busy()
                 || self.security_operation_running()
                 || self.windows_software_operations_busy();
@@ -4515,6 +4547,14 @@ impl eframe::App for UnifiedApp {
                     ) {
                         self.kudu_context_menu_panel.refresh_on_entry();
                     }
+                    #[cfg(windows)]
+                    navigation_item(
+                        ui,
+                        &mut self.page,
+                        Page::WindowsActivation,
+                        "Windows activation",
+                        colors.primary,
+                    );
                     navigation_item(
                         ui,
                         &mut self.page,
@@ -4634,6 +4674,14 @@ impl eframe::App for UnifiedApp {
                         || self.security_operation_running()
                         || self.windows_software_operations_busy();
                     self.kudu_context_menu_panel
+                        .show(ui, self.theme, other_operations_busy);
+                }
+                #[cfg(windows)]
+                Page::WindowsActivation => {
+                    let other_operations_busy = self.cleanup_busy()
+                        || self.security_operation_running()
+                        || self.windows_software_operations_busy();
+                    self.windows_activation_panel
                         .show(ui, self.theme, other_operations_busy);
                 }
             });
