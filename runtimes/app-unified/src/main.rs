@@ -174,6 +174,9 @@ mod windows_kudu_cloud_panel;
 #[cfg(windows)]
 #[path = "features/security/windows_kudu_threat_monitor_panel.rs"]
 mod windows_kudu_threat_monitor_panel;
+#[cfg(windows)]
+#[path = "features/security/windows_kudu_breach_monitor_panel.rs"]
+mod windows_kudu_breach_monitor_panel;
 #[path = "features/security/windows_firewall_audit.rs"]
 mod windows_firewall_audit;
 #[path = "features/packages/windows_updates.rs"]
@@ -382,10 +385,15 @@ struct UnifiedApp {
     windows_privacy_settings_panel:
         Option<windows_privacy_settings_panel::WindowsPrivacySettingsPanel>,
     #[cfg(windows)]
+    windows_kudu_cloud_agent: std::sync::Arc<app_platform_windows::WindowsKuduCloudAgent>,
+    #[cfg(windows)]
     windows_kudu_cloud_panel: windows_kudu_cloud_panel::WindowsKuduCloudPanel,
     #[cfg(windows)]
     windows_kudu_threat_monitor_panel:
         windows_kudu_threat_monitor_panel::WindowsKuduThreatMonitorPanel,
+    #[cfg(windows)]
+    windows_kudu_breach_monitor_panel:
+        windows_kudu_breach_monitor_panel::WindowsKuduBreachMonitorPanel,
     #[cfg(windows)]
     windows_uninstaller_panel: windows_uninstaller::KuduUninstallerPanel,
     scan_path: String,
@@ -702,6 +710,15 @@ impl UnifiedApp {
             windows_kudu_threat_monitor_panel::WindowsKuduThreatMonitorPanel::new(
                 std::sync::Arc::clone(&windows_kudu_cloud_agent),
             );
+        #[cfg(windows)]
+        let windows_kudu_breach_monitor_panel =
+            windows_kudu_breach_monitor_panel::WindowsKuduBreachMonitorPanel::new(
+                std::sync::Arc::new(
+                    app_platform_windows::WindowsKuduBreachMonitorProvider::new(
+                        std::sync::Arc::clone(&windows_kudu_cloud_agent),
+                    ),
+                ),
+            );
         #[cfg(target_os = "macos")]
         let (sparkle_recovery_sender, sparkle_recovery_receiver) = mpsc::channel();
         #[cfg(target_os = "macos")]
@@ -909,9 +926,13 @@ impl UnifiedApp {
             windows_app_privacy_panel,
             windows_privacy_settings_panel,
             #[cfg(windows)]
+            windows_kudu_cloud_agent,
+            #[cfg(windows)]
             windows_kudu_cloud_panel,
             #[cfg(windows)]
             windows_kudu_threat_monitor_panel,
+            #[cfg(windows)]
+            windows_kudu_breach_monitor_panel,
             #[cfg(windows)]
             windows_uninstaller_panel: windows_uninstaller::KuduUninstallerPanel::default(),
             scan_path: String::new(),
@@ -1889,7 +1910,12 @@ impl UnifiedApp {
         let cloud_operation_busy = self.windows_kudu_cloud_panel.is_busy();
         #[cfg(not(windows))]
         let cloud_operation_busy = false;
+        #[cfg(windows)]
+        let breach_monitor_busy = self.windows_kudu_breach_monitor_panel.is_busy();
+        #[cfg(not(windows))]
+        let breach_monitor_busy = false;
         cloud_operation_busy
+            || breach_monitor_busy
             || self
                 .windows_firewall_audit_panel
                 .as_ref()
@@ -4274,6 +4300,10 @@ impl eframe::App for UnifiedApp {
             self.windows_kudu_cloud_panel.poll_background(context);
             self.windows_kudu_threat_monitor_panel
                 .poll_notifications(context, self.theme);
+            let cloud_status = self.windows_kudu_cloud_agent.status();
+            self.windows_kudu_breach_monitor_panel
+                .sync_cloud_status(&cloud_status);
+            self.windows_kudu_breach_monitor_panel.poll(context);
             let mut cloud_history_events = Vec::new();
             while let Some(event) = self.windows_kudu_cloud_panel.take_history_event() {
                 cloud_history_events.push(event);
@@ -4409,7 +4439,12 @@ impl eframe::App for UnifiedApp {
                     );
                     #[cfg(windows)]
                     let security_label = {
-                        let flagged_count = self.windows_kudu_threat_monitor_panel.flagged_count();
+                        let flagged_count = self
+                            .windows_kudu_threat_monitor_panel
+                            .flagged_count()
+                            .saturating_add(
+                                self.windows_kudu_breach_monitor_panel.unacknowledged_count(),
+                            );
                         if flagged_count > 0 {
                             format!("Security ({flagged_count})")
                         } else {
@@ -4493,7 +4528,11 @@ impl eframe::App for UnifiedApp {
                 Page::Overview => self.show_overview(ui),
                 Page::Applications => self.show_applications(ui),
                 Page::Packages => self.show_packages(ui),
-                Page::Security => self.show_security(ui),
+                Page::Security => {
+                    egui::ScrollArea::vertical()
+                        .id_salt("security_page_content")
+                        .show(ui, |ui| self.show_security(ui));
+                }
                 Page::Cleanup => self.show_cleanup(ui),
                 Page::Monitoring => self.show_monitoring(ui),
                 Page::Automation => self.show_automation(ui),

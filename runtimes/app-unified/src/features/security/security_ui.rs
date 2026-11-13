@@ -19,6 +19,11 @@ impl UnifiedApp {
                     self.windows_kudu_threat_monitor_panel
                         .show(ui, &threat_context, self.theme);
                 });
+                let breach_context = ui.ctx().clone();
+                material_card(ui, self.theme, |ui| {
+                    self.windows_kudu_breach_monitor_panel
+                        .show(ui, &breach_context, self.theme);
+                });
             }
             combined_scan_ui::show(self, ui);
             ui.separator();
