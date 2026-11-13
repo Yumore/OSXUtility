@@ -44,7 +44,7 @@ impl UnifiedApp {
             ui.add_space(16.0);
             let other_operations_busy = self.cleanup_busy() || self.security_operation_running();
             self.scheduled_cleanup_panel
-                .show(ui, self.theme, other_operations_busy);
+                .show(ui, self.theme, other_operations_busy, language);
             ui.add_space(16.0);
             let other_operations_busy = self.cleanup_busy()
                 || self.security_operation_running()

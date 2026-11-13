@@ -67,16 +67,28 @@ impl ScheduledCleanupPanel {
         }
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, theme: ThemeMode, other_busy: bool) {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        other_busy: bool,
+        language: crate::language::Language,
+    ) {
         if !self.attempted {
             self.start_command(TaskCommand::Refresh);
             self.attempted = true;
         }
         material_card(ui, theme, |ui| {
-            ui.heading("Scheduled cleanup");
-            ui.label("Windows Task Scheduler runs the Rust cleanup CLI in the background. Review unattended deletion settings carefully.");
+            ui.heading(crate::language::text(language, "scheduled_cleanup_title"));
+            ui.label(crate::language::text(
+                language,
+                "scheduled_cleanup_description",
+            ));
             if self.busy() {
-                crate::loading(ui, "Loading scheduled cleanup tasks...");
+                crate::loading(
+                    ui,
+                    crate::language::text(language, "scheduled_cleanup_loading"),
+                );
             }
             if let Some(error) = &self.error {
                 ui.colored_label(app_material::error(), error);
@@ -84,44 +96,68 @@ impl ScheduledCleanupPanel {
             if let Some(notice) = &self.notice {
                 ui.colored_label(app_material::success(), notice);
             }
-            self.show_form(ui, other_busy);
+            self.show_form(ui, other_busy, language);
             ui.separator();
-            self.show_task_list(ui, other_busy);
+            self.show_task_list(ui, other_busy, language);
             ui.separator();
-            self.show_task_actions(ui, other_busy);
+            self.show_task_actions(ui, other_busy, language);
             ui.separator();
-            self.show_logs(ui);
+            self.show_logs(ui, language);
         });
     }
 
-    fn show_form(&mut self, ui: &mut egui::Ui, other_busy: bool) {
-        ui.strong("Task settings");
+    fn show_form(
+        &mut self,
+        ui: &mut egui::Ui,
+        other_busy: bool,
+        language: crate::language::Language,
+    ) {
+        ui.strong(crate::language::text(
+            language,
+            "scheduled_cleanup_settings",
+        ));
         ui.horizontal_wrapped(|ui| {
-            ui.label("Task name");
+            ui.label(crate::language::text(
+                language,
+                "scheduled_cleanup_task_name",
+            ));
             ui.add(
                 egui::TextEdit::singleline(&mut self.task_name)
                     .desired_width(220.0)
-                    .hint_text("Automatic cleanup"),
+                    .hint_text(crate::language::text(
+                        language,
+                        "scheduled_cleanup_task_name_hint",
+                    )),
             );
             egui::ComboBox::from_id_salt("unified_scheduled_cleanup_schedule")
-                .selected_text(schedule_label(&self.schedule_type))
+                .selected_text(schedule_label(language, &self.schedule_type))
                 .show_ui(ui, |ui| {
                     for (value, label) in [
-                        ("Daily", "Daily"),
-                        ("Weekly", "Weekly"),
-                        ("Hourly", "Hourly"),
-                        ("Minute", "Every minute(s)"),
-                        ("Logon", "At logon"),
+                        ("Daily", "scheduled_cleanup_daily"),
+                        ("Weekly", "scheduled_cleanup_weekly"),
+                        ("Hourly", "scheduled_cleanup_hourly"),
+                        ("Minute", "scheduled_cleanup_every_minutes"),
+                        ("Logon", "scheduled_cleanup_at_logon"),
                     ] {
-                        ui.selectable_value(&mut self.schedule_type, value.to_owned(), label);
+                        ui.selectable_value(
+                            &mut self.schedule_type,
+                            value.to_owned(),
+                            crate::language::text(language, label),
+                        );
                     }
                 });
         });
         if self.schedule_type != "Logon" {
             ui.horizontal_wrapped(|ui| {
-                ui.label("Interval");
+                ui.label(crate::language::text(
+                    language,
+                    "scheduled_cleanup_interval",
+                ));
                 ui.add(egui::TextEdit::singleline(&mut self.interval).desired_width(70.0));
-                ui.label("Start time");
+                ui.label(crate::language::text(
+                    language,
+                    "scheduled_cleanup_start_time",
+                ));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.time)
                         .desired_width(70.0)
@@ -129,63 +165,97 @@ impl ScheduledCleanupPanel {
                 );
                 if self.schedule_type == "Weekly" {
                     egui::ComboBox::from_id_salt("unified_scheduled_cleanup_weekday")
-                        .selected_text(weekday_label(self.weekday))
+                        .selected_text(weekday_label(language, self.weekday))
                         .show_ui(ui, |ui| {
                             for (day, label) in [
-                                (ScheduledCleanupWeekday::Sunday, "Sunday"),
-                                (ScheduledCleanupWeekday::Monday, "Monday"),
-                                (ScheduledCleanupWeekday::Tuesday, "Tuesday"),
-                                (ScheduledCleanupWeekday::Wednesday, "Wednesday"),
-                                (ScheduledCleanupWeekday::Thursday, "Thursday"),
-                                (ScheduledCleanupWeekday::Friday, "Friday"),
-                                (ScheduledCleanupWeekday::Saturday, "Saturday"),
+                                (ScheduledCleanupWeekday::Sunday, "scheduled_cleanup_sunday"),
+                                (ScheduledCleanupWeekday::Monday, "scheduled_cleanup_monday"),
+                                (
+                                    ScheduledCleanupWeekday::Tuesday,
+                                    "scheduled_cleanup_tuesday",
+                                ),
+                                (
+                                    ScheduledCleanupWeekday::Wednesday,
+                                    "scheduled_cleanup_wednesday",
+                                ),
+                                (
+                                    ScheduledCleanupWeekday::Thursday,
+                                    "scheduled_cleanup_thursday",
+                                ),
+                                (ScheduledCleanupWeekday::Friday, "scheduled_cleanup_friday"),
+                                (
+                                    ScheduledCleanupWeekday::Saturday,
+                                    "scheduled_cleanup_saturday",
+                                ),
                             ] {
-                                ui.selectable_value(&mut self.weekday, day, label);
+                                ui.selectable_value(
+                                    &mut self.weekday,
+                                    day,
+                                    crate::language::text(language, label),
+                                );
                             }
                         });
                 }
             });
         }
         ui.horizontal_wrapped(|ui| {
-            ui.checkbox(&mut self.feature_clean, "Regular cleanup");
-            ui.checkbox(&mut self.feature_empty_dirs, "Delete empty folders");
-            ui.checkbox(&mut self.feature_shortcuts, "Quarantine invalid shortcuts");
+            ui.checkbox(
+                &mut self.feature_clean,
+                crate::language::text(language, "scheduled_cleanup_regular"),
+            );
+            ui.checkbox(
+                &mut self.feature_empty_dirs,
+                crate::language::text(language, "scheduled_cleanup_empty_folders"),
+            );
+            ui.checkbox(
+                &mut self.feature_shortcuts,
+                crate::language::text(language, "scheduled_cleanup_invalid_shortcuts"),
+            );
             ui.checkbox(
                 &mut self.feature_registry,
-                "Read-only uninstall residue audit",
+                crate::language::text(language, "scheduled_cleanup_residue_audit"),
             );
             ui.checkbox(
                 &mut self.feature_uninstall,
-                "Uninstall configured applications when the task runs",
+                crate::language::text(language, "scheduled_cleanup_unattended_uninstall"),
             );
         });
         ui.horizontal_wrapped(|ui| {
-            ui.label("Deletion mode");
+            ui.label(crate::language::text(
+                language,
+                "scheduled_cleanup_deletion_mode",
+            ));
             ui.radio_value(
                 &mut self.deletion_mode,
                 ScheduledCleanupDeletionMode::PermanentDelete,
-                "Permanent delete",
+                crate::language::text(language, "scheduled_cleanup_permanent_delete"),
             );
             ui.radio_value(
                 &mut self.deletion_mode,
                 ScheduledCleanupDeletionMode::RecycleBin,
-                "Recycle Bin",
+                crate::language::text(language, "scheduled_cleanup_recycle_bin"),
             );
             ui.radio_value(
                 &mut self.deletion_mode,
                 ScheduledCleanupDeletionMode::RustQuarantine,
-                "Restorable Rust quarantine",
+                crate::language::text(language, "scheduled_cleanup_rust_quarantine"),
             );
         });
         if self.deletion_mode == ScheduledCleanupDeletionMode::PermanentDelete {
             ui.colored_label(
                 app_material::warning(),
-                "Permanent deletion cannot be restored. Use it only when this task is explicitly allowed to delete its candidates.",
+                crate::language::text(language, "scheduled_cleanup_permanent_warning"),
             );
         }
-        ui.small("Standard uninstall runs unattended using the complete targets already saved with an existing task. Uninstall residue inspection only reports findings.");
+        ui.small(crate::language::text(
+            language,
+            "scheduled_cleanup_uninstall_note",
+        ));
         ui.horizontal_wrapped(|ui| {
-            ui.label("Type the confirmation phrase");
+            ui.label(crate::language::text(
+                language,
+                "scheduled_cleanup_confirmation_phrase",
+            ));
             ui.add(
                 egui::TextEdit::singleline(&mut self.confirmation)
                     .desired_width(260.0)
@@ -198,9 +268,9 @@ impl ScheduledCleanupPanel {
                     .is_some_and(|task| legacy_task_features(&task.command).is_some())
             });
             let button = if self.selected_task.is_some() && !selected_legacy {
-                "Update selected Rust task"
+                crate::language::text(language, "scheduled_cleanup_update_task")
             } else {
-                "Create task"
+                crate::language::text(language, "scheduled_cleanup_create_task")
             };
             if ui
                 .add_enabled(
@@ -212,7 +282,7 @@ impl ScheduledCleanupPanel {
                 )
                 .clicked()
             {
-                match self.task_from_form() {
+                match self.task_from_form(language) {
                     Ok(task) => self.start_command(TaskCommand::Create(task)),
                     Err(error) => self.error = Some(error),
                 }
@@ -221,7 +291,10 @@ impl ScheduledCleanupPanel {
             if ui
                 .add_enabled(
                     !self.busy() && !other_busy,
-                    egui::Button::new("Refresh tasks"),
+                    egui::Button::new(crate::language::text(
+                        language,
+                        "scheduled_cleanup_refresh_tasks",
+                    )),
                 )
                 .clicked()
             {
@@ -236,10 +309,13 @@ impl ScheduledCleanupPanel {
         }) {
             ui.checkbox(
                 &mut self.legacy_schedule_reviewed,
-                "I reviewed and re-entered the old task's schedule above",
+                crate::language::text(language, "scheduled_cleanup_legacy_review"),
             );
             ui.horizontal(|ui| {
-                ui.label("Migration phrase");
+                ui.label(crate::language::text(
+                    language,
+                    "scheduled_cleanup_migration_phrase",
+                ));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.confirmation)
                         .desired_width(260.0)
@@ -251,11 +327,14 @@ impl ScheduledCleanupPanel {
                             && !other_busy
                             && self.legacy_schedule_reviewed
                             && self.confirmation == SCHEDULED_CLEANUP_CONVERT_CONFIRMATION,
-                        egui::Button::new("Migrate selected legacy task to Rust"),
+                        egui::Button::new(crate::language::text(
+                            language,
+                            "scheduled_cleanup_migrate_legacy",
+                        )),
                     )
                     .clicked()
                 {
-                    match self.task_from_form() {
+                    match self.task_from_form(language) {
                         Ok(mut task) => {
                             if let Some(name) = &self.selected_task {
                                 task.name = name.clone();
@@ -271,15 +350,27 @@ impl ScheduledCleanupPanel {
         }
     }
 
-    fn show_task_list(&mut self, ui: &mut egui::Ui, other_busy: bool) {
-        ui.strong(format!("Scheduled tasks · {}", self.tasks.len()));
+    fn show_task_list(
+        &mut self,
+        ui: &mut egui::Ui,
+        other_busy: bool,
+        language: crate::language::Language,
+    ) {
+        ui.strong(interpolate(
+            language,
+            "scheduled_cleanup_tasks_count",
+            &[("count", self.tasks.len().to_string())],
+        ));
         let mut selection = None;
         egui::ScrollArea::vertical()
             .id_salt("unified_scheduled_cleanup_tasks")
             .max_height(220.0)
             .show(ui, |ui| {
                 if self.tasks.is_empty() {
-                    ui.label("No scheduled cleanup tasks were found.");
+                    ui.label(crate::language::text(
+                        language,
+                        "scheduled_cleanup_no_tasks",
+                    ));
                 }
                 for task in &self.tasks {
                     ui.horizontal_wrapped(|ui| {
@@ -295,20 +386,26 @@ impl ScheduledCleanupPanel {
                         {
                             selection = Some(task.name.clone());
                         }
-                        ui.small(format!(
-                            "Next {} · Last {} · result {} · {}",
-                            nonempty(&task.next_run),
-                            task.last_run_text(),
-                            nonempty(&task.last_result),
-                            nonempty(&task.schedule),
+                        ui.small(interpolate(
+                            language,
+                            "scheduled_cleanup_task_details",
+                            &[
+                                ("next", nonempty(&task.next_run, language).to_owned()),
+                                ("last", last_run_label(language, task.last_run_text())),
+                                ("result", nonempty(&task.last_result, language).to_owned()),
+                                ("schedule", nonempty(&task.schedule, language).to_owned()),
+                            ],
                         ));
                     });
                     if let Some(preset) = &task.preset {
-                        ui.small(format!(
-                            "Preset: {} supported Rust feature(s), {} uninstall target(s), {} unsupported feature(s).",
-                            preset.supported_features.len(),
-                            preset.uninstall_application_count,
-                            preset.unsupported_features.len()
+                        ui.small(interpolate(
+                            language,
+                            "scheduled_cleanup_preset_summary",
+                            &[
+                                ("supported", preset.supported_features.len().to_string()),
+                                ("targets", preset.uninstall_application_count.to_string()),
+                                ("unsupported", preset.unsupported_features.len().to_string()),
+                            ],
                         ));
                         if !preset.uninstall_applications.is_empty() {
                             let names = preset
@@ -318,17 +415,36 @@ impl ScheduledCleanupPanel {
                                 .map(|application| application.name.as_str())
                                 .collect::<Vec<_>>()
                                 .join(", ");
-                            ui.small(format!("Configured uninstall targets: {names}{}", if preset.uninstall_applications.len() > 5 { ", …" } else { "" }));
+                            ui.small(interpolate(
+                                language,
+                                "scheduled_cleanup_uninstall_targets",
+                                &[
+                                    ("names", names),
+                                    (
+                                        "suffix",
+                                        if preset.uninstall_applications.len() > 5 {
+                                            ", …".to_owned()
+                                        } else {
+                                            String::new()
+                                        },
+                                    ),
+                                ],
+                            ));
                         }
                     }
                 }
             });
         if let Some(name) = selection {
-            self.select_task(&name);
+            self.select_task(&name, language);
         }
     }
 
-    fn show_task_actions(&mut self, ui: &mut egui::Ui, other_busy: bool) {
+    fn show_task_actions(
+        &mut self,
+        ui: &mut egui::Ui,
+        other_busy: bool,
+        language: crate::language::Language,
+    ) {
         ui.horizontal_wrapped(|ui| {
             let selected = self.selected_task.clone();
             let authorized = !self.busy()
@@ -336,7 +452,10 @@ impl ScheduledCleanupPanel {
                 && selected.is_some()
                 && self.confirmation == SCHEDULED_CLEANUP_TASK_CONFIRMATION;
             if ui
-                .add_enabled(authorized, egui::Button::new("Run now"))
+                .add_enabled(
+                    authorized,
+                    egui::Button::new(crate::language::text(language, "scheduled_cleanup_run_now")),
+                )
                 .clicked()
             {
                 if let Some(name) = selected.clone() {
@@ -345,7 +464,13 @@ impl ScheduledCleanupPanel {
                 self.confirmation.clear();
             }
             if ui
-                .add_enabled(authorized, egui::Button::new("Delete task"))
+                .add_enabled(
+                    authorized,
+                    egui::Button::new(crate::language::text(
+                        language,
+                        "scheduled_cleanup_delete_task",
+                    )),
+                )
                 .clicked()
             {
                 if let Some(name) = selected {
@@ -353,17 +478,31 @@ impl ScheduledCleanupPanel {
                 }
                 self.confirmation.clear();
             }
-            if ui.button("Open task log folder").clicked() {
+            if ui
+                .button(crate::language::text(
+                    language,
+                    "scheduled_cleanup_open_log_folder",
+                ))
+                .clicked()
+            {
                 match app_platform_windows::WindowsScheduledCleanupTaskManager.open_logs_directory()
                 {
-                    Ok(()) => self.notice = Some("Opened scheduled cleanup log folder.".to_owned()),
+                    Ok(()) => {
+                        self.notice = Some(
+                            crate::language::text(language, "scheduled_cleanup_opened_log_folder")
+                                .to_owned(),
+                        )
+                    }
                     Err(error) => self.log_error = Some(error.to_string()),
                 }
             }
             if ui
                 .add_enabled(
                     !self.busy() && !other_busy,
-                    egui::Button::new("Refresh logs"),
+                    egui::Button::new(crate::language::text(
+                        language,
+                        "scheduled_cleanup_refresh_logs",
+                    )),
                 )
                 .clicked()
             {
@@ -380,8 +519,8 @@ impl ScheduledCleanupPanel {
         });
     }
 
-    fn show_logs(&mut self, ui: &mut egui::Ui) {
-        ui.strong("Task logs");
+    fn show_logs(&mut self, ui: &mut egui::Ui, language: crate::language::Language) {
+        ui.strong(crate::language::text(language, "scheduled_cleanup_logs"));
         if let Some(error) = &self.log_error {
             ui.colored_label(app_material::error(), error);
         }
@@ -391,15 +530,20 @@ impl ScheduledCleanupPanel {
             .max_height(100.0)
             .show(ui, |ui| {
                 if self.logs.is_empty() {
-                    ui.small(
-                        "No task logs are loaded. Select Refresh logs to read the local log list.",
-                    );
+                    ui.small(crate::language::text(language, "scheduled_cleanup_no_logs"));
                 }
                 for log in &self.logs {
                     if ui
                         .selectable_label(
                             self.selected_log.as_ref() == Some(&log.filename),
-                            format!("{} · {} bytes", log.filename, log.size_bytes),
+                            interpolate(
+                                language,
+                                "scheduled_cleanup_log_size",
+                                &[
+                                    ("filename", log.filename.clone()),
+                                    ("bytes", log.size_bytes.to_string()),
+                                ],
+                            ),
                         )
                         .clicked()
                     {
@@ -433,27 +577,36 @@ impl ScheduledCleanupPanel {
         }
     }
 
-    fn task_from_form(&self) -> Result<ScheduledCleanupTask, String> {
+    fn task_from_form(
+        &self,
+        language: crate::language::Language,
+    ) -> Result<ScheduledCleanupTask, String> {
         let schedule = match self.schedule_type.as_str() {
             "Daily" => ScheduledCleanupSchedule::Daily {
-                interval: parse_interval(&self.interval)?,
+                interval: parse_interval(&self.interval, language)?,
                 time: self.time.trim().to_owned(),
             },
             "Weekly" => ScheduledCleanupSchedule::Weekly {
-                interval: parse_interval(&self.interval)?,
+                interval: parse_interval(&self.interval, language)?,
                 weekday: self.weekday,
                 time: self.time.trim().to_owned(),
             },
             "Hourly" => ScheduledCleanupSchedule::Hourly {
-                interval: parse_interval(&self.interval)?,
+                interval: parse_interval(&self.interval, language)?,
                 start_time: self.time.trim().to_owned(),
             },
             "Minute" => ScheduledCleanupSchedule::Minute {
-                interval: parse_interval(&self.interval)?,
+                interval: parse_interval(&self.interval, language)?,
                 start_time: self.time.trim().to_owned(),
             },
             "Logon" => ScheduledCleanupSchedule::Logon,
-            _ => return Err("The scheduled trigger is invalid.".to_owned()),
+            _ => {
+                return Err(crate::language::text(
+                    language,
+                    "scheduled_cleanup_error_invalid_trigger",
+                )
+                .to_owned())
+            }
         };
         schedule
             .schtasks_arguments()
@@ -483,12 +636,19 @@ impl ScheduledCleanupPanel {
                     })
             });
             if !configured {
-                return Err("Standard uninstall is available only for an existing task with a complete saved uninstall target list.".to_owned());
+                return Err(crate::language::text(
+                    language,
+                    "scheduled_cleanup_error_uninstall_targets",
+                )
+                .to_owned());
             }
             features.insert("uninstall_std");
         }
         if features.is_empty() {
-            return Err("Select at least one scheduled cleanup feature.".to_owned());
+            return Err(
+                crate::language::text(language, "scheduled_cleanup_error_select_feature")
+                    .to_owned(),
+            );
         }
         let name = normalize_scheduled_cleanup_task_name(&self.task_name)
             .map_err(|error| error.to_string())?;
@@ -500,7 +660,7 @@ impl ScheduledCleanupPanel {
         })
     }
 
-    fn select_task(&mut self, name: &str) {
+    fn select_task(&mut self, name: &str, language: crate::language::Language) {
         let Some(task) = self.tasks.iter().find(|task| task.name == name).cloned() else {
             return;
         };
@@ -511,7 +671,9 @@ impl ScheduledCleanupPanel {
             self.set_features(features);
             self.deletion_mode = rust_deletion_mode(&task.command)
                 .unwrap_or(ScheduledCleanupDeletionMode::RustQuarantine);
-            self.notice = Some("Loaded features from this Rust task. Review and re-enter its schedule before updating it.".to_owned());
+            self.notice = Some(
+                crate::language::text(language, "scheduled_cleanup_notice_loaded_rust").to_owned(),
+            );
         } else if let Some(features) = legacy_task_features(&task.command) {
             let mut features = features;
             features[4] = features[4]
@@ -522,16 +684,18 @@ impl ScheduledCleanupPanel {
             self.set_features(features);
             self.deletion_mode = legacy_deletion_mode(&task.command)
                 .unwrap_or(ScheduledCleanupDeletionMode::PermanentDelete);
-            self.notice = Some("This is a legacy C Cleaner Plus task. Re-enter its schedule, review the settings and use the separate migration action.".to_owned());
+            self.notice =
+                Some(crate::language::text(language, "scheduled_cleanup_notice_legacy").to_owned());
         } else if let Some(preset) = &task.preset {
             self.feature_clean = preset.supported_features.contains("clean");
             self.feature_empty_dirs = preset.supported_features.contains("empty_dirs");
             self.feature_shortcuts = preset.supported_features.contains("shortcuts");
             self.feature_registry = preset.supported_features.contains("registry_cleanup");
             self.feature_uninstall = false;
-            self.notice = Some(format!(
-                "Loaded supported preset features. {} unsupported feature(s) were not selected.",
-                preset.unsupported_features.len()
+            self.notice = Some(interpolate(
+                language,
+                "scheduled_cleanup_notice_preset",
+                &[("count", preset.unsupported_features.len().to_string())],
             ));
         } else {
             self.set_features([false; 5]);
@@ -606,7 +770,7 @@ impl ScheduledCleanupPanel {
         self.notice = None;
     }
 
-    pub(super) fn poll(&mut self, context: &egui::Context) {
+    pub(super) fn poll(&mut self, context: &egui::Context, language: crate::language::Language) {
         let result = self.receiver.as_ref().map(Receiver::try_recv);
         match result {
             Some(Ok(Ok(TaskCommandResult::Tasks { items, message }))) => {
@@ -625,7 +789,7 @@ impl ScheduledCleanupPanel {
                 {
                     self.selected_task = None;
                 }
-                self.notice = message;
+                self.notice = message.map(|message| task_notice(language, &message));
                 self.error = None;
                 self.receiver = None;
             }
@@ -635,7 +799,7 @@ impl ScheduledCleanupPanel {
                     "Windows Task Scheduler".to_owned(),
                     message.clone(),
                 ));
-                self.notice = Some(message);
+                self.notice = Some(task_notice(language, &message));
                 self.error = None;
                 self.receiver = None;
             }
@@ -644,8 +808,10 @@ impl ScheduledCleanupPanel {
                 self.receiver = None;
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
-                self.error =
-                    Some("Scheduled cleanup task operation stopped unexpectedly.".to_owned());
+                self.error = Some(
+                    crate::language::text(language, "scheduled_cleanup_error_disconnected")
+                        .to_owned(),
+                );
                 self.receiver = None;
             }
             Some(Err(mpsc::TryRecvError::Empty)) => {
@@ -672,41 +838,113 @@ fn task_update_result(
     }
 }
 
-fn parse_interval(value: &str) -> Result<u16, String> {
+fn parse_interval(value: &str, language: crate::language::Language) -> Result<u16, String> {
     value
         .trim()
         .parse::<u16>()
-        .map_err(|_| "The schedule interval must be a positive integer.".to_owned())
+        .map_err(|_| crate::language::text(language, "scheduled_cleanup_error_interval").to_owned())
 }
 
-fn schedule_label(value: &str) -> &'static str {
+fn schedule_label(language: crate::language::Language, value: &str) -> &'static str {
     match value {
-        "Weekly" => "Weekly",
-        "Hourly" => "Hourly",
-        "Minute" => "Every minute(s)",
-        "Logon" => "At logon",
-        _ => "Daily",
+        "Weekly" => crate::language::text(language, "scheduled_cleanup_weekly"),
+        "Hourly" => crate::language::text(language, "scheduled_cleanup_hourly"),
+        "Minute" => crate::language::text(language, "scheduled_cleanup_every_minutes"),
+        "Logon" => crate::language::text(language, "scheduled_cleanup_at_logon"),
+        _ => crate::language::text(language, "scheduled_cleanup_daily"),
     }
 }
 
-fn weekday_label(value: ScheduledCleanupWeekday) -> &'static str {
+fn weekday_label(
+    language: crate::language::Language,
+    value: ScheduledCleanupWeekday,
+) -> &'static str {
     match value {
-        ScheduledCleanupWeekday::Sunday => "Sunday",
-        ScheduledCleanupWeekday::Monday => "Monday",
-        ScheduledCleanupWeekday::Tuesday => "Tuesday",
-        ScheduledCleanupWeekday::Wednesday => "Wednesday",
-        ScheduledCleanupWeekday::Thursday => "Thursday",
-        ScheduledCleanupWeekday::Friday => "Friday",
-        ScheduledCleanupWeekday::Saturday => "Saturday",
+        ScheduledCleanupWeekday::Sunday => {
+            crate::language::text(language, "scheduled_cleanup_sunday")
+        }
+        ScheduledCleanupWeekday::Monday => {
+            crate::language::text(language, "scheduled_cleanup_monday")
+        }
+        ScheduledCleanupWeekday::Tuesday => {
+            crate::language::text(language, "scheduled_cleanup_tuesday")
+        }
+        ScheduledCleanupWeekday::Wednesday => {
+            crate::language::text(language, "scheduled_cleanup_wednesday")
+        }
+        ScheduledCleanupWeekday::Thursday => {
+            crate::language::text(language, "scheduled_cleanup_thursday")
+        }
+        ScheduledCleanupWeekday::Friday => {
+            crate::language::text(language, "scheduled_cleanup_friday")
+        }
+        ScheduledCleanupWeekday::Saturday => {
+            crate::language::text(language, "scheduled_cleanup_saturday")
+        }
     }
 }
 
-fn nonempty(value: &str) -> &str {
+fn nonempty<'a>(value: &'a str, language: crate::language::Language) -> &'a str {
     if value.trim().is_empty() {
-        "Unknown"
+        crate::language::text(language, "scheduled_cleanup_unknown")
     } else {
         value
     }
+}
+
+fn last_run_label(language: crate::language::Language, value: &str) -> String {
+    match value {
+        "尚未运行" => crate::language::text(language, "scheduled_cleanup_never_run").to_owned(),
+        "未知" => crate::language::text(language, "scheduled_cleanup_unknown").to_owned(),
+        value => value.to_owned(),
+    }
+}
+
+fn interpolate(
+    language: crate::language::Language,
+    key: &str,
+    replacements: &[(&str, String)],
+) -> String {
+    let mut text = crate::language::text(language, key).to_owned();
+    for (name, value) in replacements {
+        text = text.replace(&format!("{{{name}}}"), value);
+    }
+    text
+}
+
+fn task_notice(language: crate::language::Language, message: &str) -> String {
+    for (prefix, key) in [
+        ("Created or updated: ", "scheduled_cleanup_result_created"),
+        (
+            "Migrated legacy task: ",
+            "scheduled_cleanup_result_migrated",
+        ),
+        (
+            "Deleted task; existing logs were retained: ",
+            "scheduled_cleanup_result_deleted",
+        ),
+        (
+            "Triggered task; its log will be written after it runs: ",
+            "scheduled_cleanup_result_triggered",
+        ),
+    ] {
+        if let Some(name) = message
+            .strip_prefix(prefix)
+            .and_then(|message| message.strip_suffix('.'))
+        {
+            return interpolate(language, key, &[("name", name.to_owned())]);
+        }
+    }
+    if let Some(error) =
+        message.strip_prefix("Task operation completed, but refreshing the list failed: ")
+    {
+        return interpolate(
+            language,
+            "scheduled_cleanup_result_refresh_failed",
+            &[("error", error.to_owned())],
+        );
+    }
+    message.to_owned()
 }
 
 fn rust_task_features(command: &str) -> Option<[bool; 5]> {

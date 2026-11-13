@@ -238,3 +238,6 @@
 
 2026-11-14 Rust Windows Game Mode 页面三语本地化：18 项服务、进程、内存、系统与网络选项的名称和说明、分类、自动启用/恢复、进程清单编辑、风险确认、恢复状态、操作摘要及固定配置/快照校验错误现根据共享语言偏好显示简中、繁中或英语。进程名、时间和动态 provider 错误/恢复详情保留原样，Automation 历史继续采用现有稳定英语事件格式；配置结构、进程检测、互斥、快照恢复和 Windows 操作逻辑未变。
 验证：定向 rustfmt、95 个引用键与 6 组模板占位符静态核对、`git diff --check` 与锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过。未运行测试、GUI、Windows 操作或 Windows target 构建。
+
+2026-11-14 Rust Windows 计划清理面板三语本地化：表单、触发器/星期标签、清理功能、删除方式、旧任务迁移复核、任务/日志摘要、通用操作通知及固定表单错误支持简中/繁中/英语；任务名称、调度器状态与动态结果、路径、文件名和日志内容保留原样，Automation 历史继续保存稳定英文事件格式。仅本地化展示层，授权短语、任务配置、CLI/provider 调用、确认门槛和调度行为均未改变。
+验证：定向 rustfmt、66 个引用键与动态模板占位符三语静态核对及 `git diff --check` 通过；锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过。计划清理面板受 `cfg(windows)` 保护，本机没有 Windows Rust target，因此该面板未进行 Windows 类型检查；未运行测试、GUI、任务计划程序操作或清理任务。
