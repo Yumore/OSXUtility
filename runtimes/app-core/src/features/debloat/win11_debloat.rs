@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -210,6 +211,24 @@ pub struct Win11DebloatAppPreset {
     pub name: String,
     #[serde(rename = "AppIds", default)]
     pub app_ids: Vec<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Win11DebloatResources {
+    pub catalog: Win11DebloatCatalog,
+    pub apps: Win11DebloatAppCatalog,
+    pub defaults: Win11DebloatDefaultSettings,
+    pub registry_files: BTreeMap<String, Vec<Win11DebloatRegistryOperation>>,
+}
+
+pub trait Win11DebloatCatalogProvider: Send + Sync {
+    fn load_resources(&self) -> Result<Win11DebloatResources, AppError>;
+    fn last_used_settings_path(&self) -> Result<PathBuf, AppError>;
+    fn save_last_used_settings(
+        &self,
+        json: &str,
+        resources: &Win11DebloatResources,
+    ) -> Result<PathBuf, AppError>;
 }
 
 pub fn installed_win11_debloat_app_indices(

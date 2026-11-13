@@ -5,20 +5,13 @@ use app_core::error::AppError;
 use app_core::win11_debloat::{
     parse_win11_debloat_app_catalog, parse_win11_debloat_catalog,
     parse_win11_debloat_config_profile, parse_win11_debloat_default_settings,
-    Win11DebloatAppCatalog, Win11DebloatCatalog, Win11DebloatDefaultSettings,
-    MAX_WIN11_DEBLOAT_CONFIG_BYTES,
+    Win11DebloatCatalogProvider, MAX_WIN11_DEBLOAT_CONFIG_BYTES,
 };
 use app_core::win11_debloat_regfile::{
     parse_win11_debloat_regfile, Win11DebloatRegistryOperation, MAX_WIN11_DEBLOAT_REGFILE_BYTES,
 };
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Win11DebloatResources {
-    pub catalog: Win11DebloatCatalog,
-    pub apps: Win11DebloatAppCatalog,
-    pub defaults: Win11DebloatDefaultSettings,
-    pub registry_files: BTreeMap<String, Vec<Win11DebloatRegistryOperation>>,
-}
+pub use app_core::win11_debloat::Win11DebloatResources;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WindowsWin11DebloatCatalog;
@@ -67,6 +60,24 @@ impl WindowsWin11DebloatCatalog {
             &user_destination,
             json.as_bytes(),
         )
+    }
+}
+
+impl Win11DebloatCatalogProvider for WindowsWin11DebloatCatalog {
+    fn load_resources(&self) -> Result<Win11DebloatResources, AppError> {
+        WindowsWin11DebloatCatalog::load(self)
+    }
+
+    fn last_used_settings_path(&self) -> Result<PathBuf, AppError> {
+        WindowsWin11DebloatCatalog::last_used_settings_path(self)
+    }
+
+    fn save_last_used_settings(
+        &self,
+        json: &str,
+        resources: &Win11DebloatResources,
+    ) -> Result<PathBuf, AppError> {
+        WindowsWin11DebloatCatalog::save_last_used_settings(self, json, resources)
     }
 }
 

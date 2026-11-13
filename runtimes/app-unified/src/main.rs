@@ -106,6 +106,9 @@ mod kudu_driver_manager_panel;
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/system/kudu_debloater_panel.rs"]
 mod kudu_debloater_panel;
+#[cfg_attr(not(windows), allow(dead_code))]
+#[path = "features/system/win11_debloat_panel.rs"]
+mod win11_debloat_panel;
 #[path = "features/archives/zstd_reader.rs"]
 mod zstd_reader;
 #[rustfmt::skip]
@@ -256,6 +259,8 @@ enum Page {
     WindowsDriverManager,
     #[cfg(windows)]
     WindowsDebloater,
+    #[cfg(windows)]
+    WindowsWin11Debloat,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -453,6 +458,8 @@ struct UnifiedApp {
     kudu_driver_manager_panel: kudu_driver_manager_panel::KuduDriverManagerPanel,
     #[cfg(windows)]
     kudu_debloater_panel: kudu_debloater_panel::KuduDebloaterPanel,
+    #[cfg(windows)]
+    win11_debloat_panel: win11_debloat_panel::Win11DebloatPanel,
     scan_path: String,
     cleanup_path: String,
     cleanup_tab: cleanup_ui::CleanupTab,
@@ -724,6 +731,7 @@ impl UnifiedApp {
                     || self.kudu_recovery_panel.busy()
                     || self.kudu_driver_manager_panel.busy()
                     || self.kudu_debloater_panel.busy()
+                    || self.win11_debloat_panel.busy()
                     || self.kudu_game_mode_panel.busy()
             }
             #[cfg(not(windows))]
@@ -803,6 +811,10 @@ impl UnifiedApp {
         let kudu_debloater_panel = kudu_debloater_panel::KuduDebloaterPanel::new(
             std::sync::Arc::new(app_platform_windows::WindowsKuduDebloater),
             std::sync::Arc::new(app_platform_windows::WindowsKuduHistory::default()),
+        );
+        #[cfg(windows)]
+        let win11_debloat_panel = win11_debloat_panel::Win11DebloatPanel::new(
+            std::sync::Arc::new(app_platform_windows::WindowsWin11DebloatCatalog),
         );
         #[cfg(windows)]
         let kudu_game_mode_panel = kudu_game_mode_panel::KuduGameModePanel::new(
@@ -1062,6 +1074,8 @@ impl UnifiedApp {
             kudu_driver_manager_panel,
             #[cfg(windows)]
             kudu_debloater_panel,
+            #[cfg(windows)]
+            win11_debloat_panel,
             scan_path: String::new(),
             cleanup_path: cleanup::default_scan_path(),
             cleanup_tab: cleanup_ui::CleanupTab::LargeFiles,
@@ -2073,6 +2087,10 @@ impl UnifiedApp {
         let debloater_busy = self.kudu_debloater_panel.busy();
         #[cfg(not(windows))]
         let debloater_busy = false;
+        #[cfg(windows)]
+        let win11_debloat_busy = self.win11_debloat_panel.busy();
+        #[cfg(not(windows))]
+        let win11_debloat_busy = false;
         cloud_operation_busy
             || breach_monitor_busy
             || game_mode_busy
@@ -2082,6 +2100,7 @@ impl UnifiedApp {
             || recovery_busy
             || driver_manager_busy
             || debloater_busy
+            || win11_debloat_busy
             || self
                 .windows_firewall_audit_panel
                 .as_ref()
@@ -4489,6 +4508,7 @@ impl eframe::App for UnifiedApp {
             {
                 self.record_automation_action(&action, &target, &detail);
             }
+            self.win11_debloat_panel.poll(context);
             self.windows_activation_panel.poll(context);
             while let Some((action, target, detail)) =
                 self.windows_activation_panel.take_history_event()
@@ -4726,6 +4746,16 @@ impl eframe::App for UnifiedApp {
                     ) {
                         self.kudu_debloater_panel.refresh_on_entry();
                     }
+                    #[cfg(windows)]
+                    if navigation_item(
+                        ui,
+                        &mut self.page,
+                        Page::WindowsWin11Debloat,
+                        "Win11 Debloat",
+                        colors.primary,
+                    ) {
+                        self.win11_debloat_panel.refresh_on_entry();
+                    }
                     navigation_item(
                         ui,
                         &mut self.page,
@@ -4886,6 +4916,10 @@ impl eframe::App for UnifiedApp {
                         || self.windows_software_operations_busy();
                     self.kudu_debloater_panel
                         .show(ui, self.theme, other_operations_busy);
+                }
+                #[cfg(windows)]
+                Page::WindowsWin11Debloat => {
+                    self.win11_debloat_panel.show(ui, self.theme);
                 }
             });
         self.show_port_confirmation(context);

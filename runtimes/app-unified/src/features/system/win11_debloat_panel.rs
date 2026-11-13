@@ -1,0 +1,1052 @@
+use app_core::win11_debloat::{
+    build_win11_debloat_registry_preview, default_win11_debloat_profile,
+    import_win11_debloat_config_categories, parse_win11_debloat_config_profile,
+    search_win11_debloat_app_indices, serialize_win11_debloat_config_categories,
+    set_win11_debloat_feature, summarize_win11_debloat_config_categories,
+    summarize_win11_debloat_profile_categories, Win11DebloatApp, Win11DebloatCatalogProvider,
+    Win11DebloatConfigCategory, Win11DebloatConfigCategorySummary, Win11DebloatProfile,
+    Win11DebloatResources, MAX_WIN11_DEBLOAT_CONFIG_BYTES,
+};
+use app_core::win11_debloat_regfile::{
+    Win11DebloatRegistryOperationKind, Win11DebloatRegistryValue,
+};
+use eframe::egui;
+use std::collections::BTreeSet;
+use std::fs::File;
+use std::io::Read;
+use std::path::PathBuf;
+use std::sync::{mpsc, Arc};
+use std::thread;
+use std::time::Duration;
+
+type ImportFileResult = Result<(String, Vec<Win11DebloatConfigCategorySummary>), String>;
+
+enum WorkerMessage {
+    Loaded(Result<(Win11DebloatResources, Win11DebloatProfile), String>),
+    Preview(Result<Vec<app_core::win11_debloat::Win11DebloatPlannedRegistryOperation>, String>),
+    ImportFile(ImportFileResult),
+    Imported(Result<Win11DebloatProfile, String>),
+    Saved(Result<PathBuf, String>),
+    Exported(Result<PathBuf, String>),
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Section {
+    Tweaks,
+    Applications,
+    Deployment,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum TransferMode {
+    Import,
+    Export,
+}
+
+struct TransferDialog {
+    mode: TransferMode,
+    summaries: Vec<Win11DebloatConfigCategorySummary>,
+    selected: Vec<bool>,
+    import_json: Option<String>,
+}
+
+pub(super) struct Win11DebloatPanel {
+    provider: Arc<dyn Win11DebloatCatalogProvider>,
+    sender: mpsc::Sender<WorkerMessage>,
+    receiver: mpsc::Receiver<WorkerMessage>,
+    resources: Option<Win11DebloatResources>,
+    profile: Option<Win11DebloatProfile>,
+    section: Section,
+    feature_search: String,
+    app_search: String,
+    load_attempted: bool,
+    loading: bool,
+    previewing: bool,
+    transferring: bool,
+    preview: Option<Vec<app_core::win11_debloat::Win11DebloatPlannedRegistryOperation>>,
+    transfer_dialog: Option<TransferDialog>,
+    error: Option<String>,
+    notice: Option<String>,
+}
+
+impl Win11DebloatPanel {
+    pub(super) fn new(provider: Arc<dyn Win11DebloatCatalogProvider>) -> Self {
+        let (sender, receiver) = mpsc::channel();
+        Self {
+            provider,
+            sender,
+            receiver,
+            resources: None,
+            profile: None,
+            section: Section::Tweaks,
+            feature_search: String::new(),
+            app_search: String::new(),
+            load_attempted: false,
+            loading: false,
+            previewing: false,
+            transferring: false,
+            preview: None,
+            transfer_dialog: None,
+            error: None,
+            notice: None,
+        }
+    }
+
+    pub(super) fn busy(&self) -> bool {
+        self.loading || self.previewing || self.transferring
+    }
+
+    pub(super) fn refresh_on_entry(&mut self) {
+        if self.resources.is_none() && !self.loading {
+            self.start_load();
+        }
+    }
+
+    pub(super) fn poll(&mut self, context: &egui::Context) {
+        while let Ok(message) = self.receiver.try_recv() {
+            match message {
+                WorkerMessage::Loaded(result) => {
+                    self.loading = false;
+                    match result {
+                        Ok((resources, profile)) => {
+                            self.resources = Some(resources);
+                            self.profile = Some(profile);
+                            self.preview = None;
+                            self.error = None;
+                            self.notice = Some(
+                                "Win11 Debloat catalog and saved selection loaded.".to_owned(),
+                            );
+                        }
+                        Err(error) => self.error = Some(error),
+                    }
+                }
+                WorkerMessage::Preview(result) => {
+                    self.previewing = false;
+                    match result {
+                        Ok(preview) => {
+                            self.preview = Some(preview);
+                            self.notice = Some("Read-only registry preview is ready. No system settings were changed.".to_owned());
+                            self.error = None;
+                        }
+                        Err(error) => self.error = Some(error),
+                    }
+                }
+                WorkerMessage::ImportFile(result) => {
+                    self.transferring = false;
+                    match result {
+                        Ok((json, summaries)) => {
+                            let selected =
+                                summaries.iter().map(|summary| summary.enabled).collect();
+                            self.transfer_dialog = Some(TransferDialog {
+                                mode: TransferMode::Import,
+                                summaries,
+                                selected,
+                                import_json: Some(json),
+                            });
+                            self.error = None;
+                        }
+                        Err(error) => self.error = Some(error),
+                    }
+                }
+                WorkerMessage::Imported(result) => {
+                    self.transferring = false;
+                    match result {
+                        Ok(profile) => {
+                            self.profile = Some(profile);
+                            self.preview = None;
+                            self.notice = Some("Selected configuration categories were imported. Review and save the profile when ready.".to_owned());
+                            self.error = None;
+                        }
+                        Err(error) => self.error = Some(error),
+                    }
+                }
+                WorkerMessage::Saved(result) => {
+                    self.transferring = false;
+                    match result {
+                        Ok(path) => {
+                            self.notice = Some(format!(
+                                "Saved the current selection to {}.",
+                                path.display()
+                            ));
+                            self.error = None;
+                        }
+                        Err(error) => self.error = Some(error),
+                    }
+                }
+                WorkerMessage::Exported(result) => {
+                    self.transferring = false;
+                    match result {
+                        Ok(path) => {
+                            self.notice =
+                                Some(format!("Configuration exported to {}.", path.display()));
+                            self.error = None;
+                        }
+                        Err(error) => self.error = Some(error),
+                    }
+                }
+            }
+        }
+        if self.busy() {
+            context.request_repaint_after(Duration::from_millis(120));
+        }
+    }
+
+    pub(super) fn show(&mut self, ui: &mut egui::Ui, theme: app_material::ThemeMode) {
+        if !self.load_attempted && !self.loading {
+            self.start_load();
+        }
+        egui::ScrollArea::vertical()
+            .id_salt("unified_win11_debloat_page")
+            .show(ui, |ui| {
+                crate::material_card(ui, theme, |ui| self.render_page(ui));
+            });
+        self.show_transfer_dialog(ui.ctx());
+    }
+
+    fn render_page(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Win11 Debloat");
+        ui.label("Edit a validated Win11 Debloat profile, transfer selected configuration categories, and inspect registry operations before any system changes.");
+        if let Some(error) = &self.error {
+            ui.colored_label(app_material::error(), error);
+        }
+        if let Some(notice) = &self.notice {
+            ui.colored_label(app_material::success(), notice);
+        }
+        if self.loading {
+            crate::loading(ui, "Loading Win11 Debloat catalog and saved profile…");
+            return;
+        }
+        let Some(resources) = self.resources.as_ref() else {
+            ui.colored_label(app_material::warning(), "The catalog could not be loaded. Check that the Win11 Debloat resources are installed with the application, then retry.");
+            if ui.button("Retry loading").clicked() {
+                self.start_load();
+            }
+            return;
+        };
+        if self.profile.is_none() {
+            ui.colored_label(
+                app_material::error(),
+                "A validated Win11 Debloat profile is unavailable.",
+            );
+            return;
+        }
+        ui.label(format!(
+            "Catalog {} · {} settings · {} applications · {} choice groups · {} app presets",
+            resources.catalog.version,
+            resources.catalog.features.len(),
+            resources.apps.apps.len(),
+            resources.catalog.ui_groups.len(),
+            resources.apps.presets.len()
+        ));
+        self.render_actions(ui);
+        ui.separator();
+        ui.horizontal_wrapped(|ui| {
+            for (section, label) in [
+                (Section::Tweaks, "System tweaks"),
+                (Section::Applications, "Applications"),
+                (Section::Deployment, "Deployment"),
+            ] {
+                ui.selectable_value(&mut self.section, section, label);
+            }
+        });
+        ui.separator();
+        ui.add_enabled_ui(!self.transferring && !self.previewing, |ui| {
+            match self.section {
+                Section::Tweaks => self.render_tweaks(ui),
+                Section::Applications => self.render_apps(ui),
+                Section::Deployment => self.render_deployment(ui),
+            }
+        });
+        self.render_preview(ui);
+    }
+
+    fn render_actions(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_wrapped(|ui| {
+            if ui.add_enabled(!self.busy(), egui::Button::new("Restore catalog defaults")).clicked() {
+                if let Some(resources) = &self.resources {
+                    self.profile = Some(default_win11_debloat_profile(
+                        &resources.catalog,
+                        &resources.apps,
+                        &resources.defaults,
+                    ));
+                    self.preview = None;
+                    self.notice = Some("Catalog defaults are selected as a draft. Save or preview them when ready.".to_owned());
+                }
+            }
+            if ui.add_enabled(!self.busy(), egui::Button::new("Save selection")).clicked() {
+                self.start_save();
+            }
+            if ui.add_enabled(!self.busy(), egui::Button::new("Import configuration")).clicked() {
+                self.begin_import();
+            }
+            if ui.add_enabled(!self.busy(), egui::Button::new("Export configuration")).clicked() {
+                self.begin_export();
+            }
+            if ui.add_enabled(!self.busy(), egui::Button::new("Build registry preview")).clicked() {
+                self.start_preview();
+            }
+            if self.previewing {
+                ui.spinner();
+                ui.label("Building preview…");
+            }
+            if self.transferring {
+                ui.spinner();
+                ui.label("Processing configuration…");
+            }
+        });
+        ui.label("Saving and exporting affect profile files only. The registry preview is read-only; applying a profile will be migrated as a separate protected workflow.");
+    }
+
+    fn render_tweaks(&mut self, ui: &mut egui::Ui) {
+        ui.label("Search features by name, description, or ID.");
+        ui.text_edit_singleline(&mut self.feature_search);
+        let (Some(resources), Some(profile)) = (&self.resources, &self.profile) else {
+            return;
+        };
+        let query = self.feature_search.trim().to_lowercase();
+        let feature_matches = |feature: &app_core::win11_debloat::Win11DebloatFeature| {
+            query.is_empty()
+                || feature.id.to_lowercase().contains(&query)
+                || feature.label.to_lowercase().contains(&query)
+                || feature.tooltip.to_lowercase().contains(&query)
+        };
+        let grouped_ids = resources
+            .catalog
+            .ui_groups
+            .iter()
+            .flat_map(|group| group.values.iter())
+            .flat_map(|value| value.feature_ids.iter())
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        let mut feature_updates = Vec::new();
+        for category in &resources.catalog.categories {
+            let features = resources
+                .catalog
+                .features
+                .iter()
+                .filter(|feature| feature.category.eq_ignore_ascii_case(&category.id))
+                .filter(|feature| !grouped_ids.contains(&feature.id))
+                .filter(|feature| feature_matches(feature))
+                .collect::<Vec<_>>();
+            let groups = resources
+                .catalog
+                .ui_groups
+                .iter()
+                .filter(|group| group.category.eq_ignore_ascii_case(&category.id))
+                .filter(|group| {
+                    group.label.to_lowercase().contains(&query)
+                        || group
+                            .values
+                            .iter()
+                            .any(|value| value.label.to_lowercase().contains(&query))
+                })
+                .collect::<Vec<_>>();
+            if features.is_empty() && groups.is_empty() {
+                continue;
+            }
+            egui::CollapsingHeader::new(category.name.as_str())
+                .default_open(!query.is_empty())
+                .show(ui, |ui| {
+                    for group in groups {
+                        render_choice_group(
+                            ui,
+                            group,
+                            &profile.feature_states,
+                            &mut feature_updates,
+                        );
+                    }
+                    for feature in features {
+                        let mut enabled = profile
+                            .feature_states
+                            .get(&feature.id)
+                            .copied()
+                            .unwrap_or(false);
+                        if ui.checkbox(&mut enabled, feature.label.as_str()).changed() {
+                            feature_updates.push((feature.id.clone(), enabled));
+                        }
+                        if !feature.tooltip.is_empty() {
+                            ui.label(egui::RichText::new(feature.tooltip.as_str()).small().weak());
+                        }
+                    }
+                });
+        }
+        let unlisted = resources
+            .catalog
+            .features
+            .iter()
+            .filter(|feature| {
+                !resources
+                    .catalog
+                    .categories
+                    .iter()
+                    .any(|category| category.id.eq_ignore_ascii_case(&feature.category))
+            })
+            .filter(|feature| !grouped_ids.contains(&feature.id))
+            .filter(|feature| feature_matches(feature))
+            .collect::<Vec<_>>();
+        let unlisted_groups = resources
+            .catalog
+            .ui_groups
+            .iter()
+            .filter(|group| {
+                !group.category.is_empty()
+                    && !resources
+                        .catalog
+                        .categories
+                        .iter()
+                        .any(|category| category.id.eq_ignore_ascii_case(&group.category))
+            })
+            .filter(|group| {
+                query.is_empty()
+                    || group.label.to_lowercase().contains(&query)
+                    || group
+                        .values
+                        .iter()
+                        .any(|value| value.label.to_lowercase().contains(&query))
+            })
+            .collect::<Vec<_>>();
+        if !unlisted.is_empty() || !unlisted_groups.is_empty() {
+            egui::CollapsingHeader::new("Other features")
+                .default_open(!query.is_empty())
+                .show(ui, |ui| {
+                    for group in unlisted_groups {
+                        render_choice_group(
+                            ui,
+                            group,
+                            &profile.feature_states,
+                            &mut feature_updates,
+                        );
+                    }
+                    for feature in unlisted {
+                        let mut enabled = profile
+                            .feature_states
+                            .get(&feature.id)
+                            .copied()
+                            .unwrap_or(false);
+                        if ui.checkbox(&mut enabled, feature.label.as_str()).changed() {
+                            feature_updates.push((feature.id.clone(), enabled));
+                        }
+                        if !feature.tooltip.is_empty() {
+                            ui.label(egui::RichText::new(feature.tooltip.as_str()).small().weak());
+                        }
+                    }
+                });
+        }
+        for group in resources.catalog.ui_groups.iter().filter(|group| {
+            group.category.is_empty()
+                && (query.is_empty()
+                    || group.label.to_lowercase().contains(&query)
+                    || group
+                        .values
+                        .iter()
+                        .any(|value| value.label.to_lowercase().contains(&query)))
+        }) {
+            render_choice_group(ui, group, &profile.feature_states, &mut feature_updates);
+        }
+        if !feature_updates.is_empty() {
+            if let Some(profile) = self.profile.as_mut() {
+                for (feature_id, enabled) in feature_updates {
+                    if let Err(error) =
+                        set_win11_debloat_feature(profile, &resources.catalog, &feature_id, enabled)
+                    {
+                        self.error = Some(error.to_string());
+                        break;
+                    }
+                }
+            }
+            self.preview = None;
+        }
+    }
+
+    fn render_apps(&mut self, ui: &mut egui::Ui) {
+        let Some(resources) = &self.resources else {
+            return;
+        };
+        let Some(profile) = self.profile.as_ref() else {
+            return;
+        };
+        let current_selection = profile.selected_app_ids.clone();
+        ui.label(format!(
+            "{} application IDs selected",
+            current_selection.len()
+        ));
+        let mut selection_override = None;
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Select default applications").clicked() {
+                selection_override = Some(
+                    resources
+                        .apps
+                        .apps
+                        .iter()
+                        .filter(|app| app.selected_by_default)
+                        .flat_map(|app| app.app_ids.iter().cloned())
+                        .collect::<BTreeSet<_>>(),
+                );
+            }
+            for preset in &resources.apps.presets {
+                if ui.button(preset.name.as_str()).clicked() {
+                    selection_override = Some(
+                        resources
+                            .apps
+                            .apps
+                            .iter()
+                            .filter(|app| {
+                                app.app_ids.iter().any(|app_id| {
+                                    preset
+                                        .app_ids
+                                        .iter()
+                                        .any(|id| id.eq_ignore_ascii_case(app_id))
+                                })
+                            })
+                            .flat_map(|app| app.app_ids.iter().cloned())
+                            .collect::<BTreeSet<_>>(),
+                    );
+                }
+            }
+        });
+        if let Some(selection) = selection_override {
+            if let Some(profile) = self.profile.as_mut() {
+                profile.selected_app_ids = selection;
+            }
+            self.preview = None;
+        }
+        ui.horizontal(|ui| {
+            ui.label("Search");
+            ui.text_edit_singleline(&mut self.app_search);
+        });
+        let query = self.app_search.clone();
+        let visible = search_win11_debloat_app_indices(&resources.apps, &query);
+        let selected_ids = self
+            .profile
+            .as_ref()
+            .map(|profile| profile.selected_app_ids.clone())
+            .unwrap_or_default();
+        let mut selection_updates = Vec::new();
+        egui::ScrollArea::vertical()
+            .id_salt("win11_debloat_app_catalog")
+            .max_height(460.0)
+            .show(ui, |ui| {
+                for index in visible {
+                    let app: &Win11DebloatApp = &resources.apps.apps[index];
+                    let selected = app
+                        .app_ids
+                        .iter()
+                        .all(|app_id| selected_ids.contains(app_id));
+                    let mut next_selected = selected;
+                    ui.checkbox(&mut next_selected, app.friendly_name.as_str())
+                        .on_hover_text(format!("{}\n{}", app.description, app.app_ids.join(", ")));
+                    if next_selected != selected {
+                        selection_updates.push((app.app_ids.clone(), next_selected));
+                    }
+                }
+            });
+        if !selection_updates.is_empty() {
+            if let Some(profile) = self.profile.as_mut() {
+                for (app_ids, selected) in selection_updates {
+                    for app_id in app_ids {
+                        if selected {
+                            profile.selected_app_ids.insert(app_id);
+                        } else {
+                            profile.selected_app_ids.remove(&app_id);
+                        }
+                    }
+                }
+            }
+            self.preview = None;
+        }
+    }
+
+    fn render_deployment(&mut self, ui: &mut egui::Ui) {
+        let Some(resources) = &self.resources else {
+            return;
+        };
+        let Some(profile) = &self.profile else { return };
+        let initial_scope = profile.app_removal_scope;
+        let initial_restart = profile.restart_explorer;
+        let restore_feature_enabled = profile
+            .feature_states
+            .get("CreateRestorePoint")
+            .copied()
+            .unwrap_or(false);
+        let can_create_restore_point = resources
+            .catalog
+            .features
+            .iter()
+            .any(|feature| feature.id == "CreateRestorePoint");
+        ui.heading("Deployment behavior");
+        let mut current_user =
+            initial_scope == app_core::win11_debloat::Win11DebloatAppRemovalScope::CurrentUser;
+        ui.horizontal_wrapped(|ui| {
+            ui.radio_value(&mut current_user, false, "All users");
+            ui.radio_value(&mut current_user, true, "Current user");
+        });
+        let mut changed = current_user
+            != (initial_scope == app_core::win11_debloat::Win11DebloatAppRemovalScope::CurrentUser);
+        let mut restart = initial_restart;
+        changed |= ui
+            .checkbox(
+                &mut restart,
+                "Restart Windows Explorer after a future registry apply",
+            )
+            .changed();
+        if restart {
+            ui.colored_label(app_material::warning(), "Explorer restart closes open File Explorer windows and briefly refreshes the desktop.");
+        }
+        let mut create_restore_point = restore_feature_enabled;
+        if can_create_restore_point {
+            if ui
+                .checkbox(
+                    &mut create_restore_point,
+                    "Create a Windows restore point when a future apply runs",
+                )
+                .changed()
+            {
+                changed = true;
+            }
+        }
+        if changed {
+            if let Some(profile) = self.profile.as_mut() {
+                profile.app_removal_scope = if current_user {
+                    app_core::win11_debloat::Win11DebloatAppRemovalScope::CurrentUser
+                } else {
+                    app_core::win11_debloat::Win11DebloatAppRemovalScope::AllUsers
+                };
+                profile.restart_explorer = restart;
+                if create_restore_point != restore_feature_enabled {
+                    if let Err(error) = set_win11_debloat_feature(
+                        profile,
+                        &resources.catalog,
+                        "CreateRestorePoint",
+                        create_restore_point,
+                    ) {
+                        self.error = Some(error.to_string());
+                    }
+                }
+            }
+            self.preview = None;
+        }
+        ui.separator();
+        ui.label("Choosing a scope or restore point only edits this profile. It does not remove applications or change the registry.");
+    }
+
+    fn render_preview(&self, ui: &mut egui::Ui) {
+        if self.previewing {
+            crate::loading(ui, "Preparing a read-only registry preview…");
+        }
+        let Some(preview) = &self.preview else { return };
+        ui.separator();
+        ui.heading(format!("Registry preview · {} operations", preview.len()));
+        if preview.is_empty() {
+            ui.label("The selected profile currently contains no registry operations.");
+            return;
+        }
+        ui.label("Preview only. No registry keys or values have been changed.");
+        egui::ScrollArea::vertical()
+            .id_salt("win11_debloat_registry_preview")
+            .max_height(360.0)
+            .show(ui, |ui| {
+                for row in preview.iter().take(500) {
+                    let operation = &row.operation;
+                    let value = operation.value_name.as_deref().unwrap_or("(default)");
+                    ui.group(|ui| {
+                        ui.label(egui::RichText::new(row.feature_id.as_str()).strong());
+                        ui.label(format!("{}\\{}", operation.key_path, value));
+                        ui.label(describe_operation(&operation.kind));
+                    });
+                }
+                if preview.len() > 500 {
+                    ui.label(format!(
+                        "Showing the first 500 of {} operations.",
+                        preview.len()
+                    ));
+                }
+            });
+    }
+
+    fn start_load(&mut self) {
+        if self.loading {
+            return;
+        }
+        self.load_attempted = true;
+        self.loading = true;
+        self.error = None;
+        let provider = Arc::clone(&self.provider);
+        let sender = self.sender.clone();
+        thread::spawn(move || {
+            let result = provider
+                .load_resources()
+                .map_err(|error| error.to_string())
+                .and_then(|resources| {
+                    let path = provider
+                        .last_used_settings_path()
+                        .map_err(|error| error.to_string())?;
+                    let profile = match read_optional_profile(&path, &resources) {
+                        Ok(Some(profile)) => profile,
+                        Ok(None) => default_win11_debloat_profile(
+                            &resources.catalog,
+                            &resources.apps,
+                            &resources.defaults,
+                        ),
+                        Err(error) => return Err(error),
+                    };
+                    Ok((resources, profile))
+                });
+            let _ = sender.send(WorkerMessage::Loaded(result));
+        });
+    }
+
+    fn start_preview(&mut self) {
+        let (Some(resources), Some(profile)) = (&self.resources, &self.profile) else {
+            return;
+        };
+        self.preview = None;
+        self.previewing = true;
+        self.error = None;
+        let resources = resources.clone();
+        let profile = profile.clone();
+        let sender = self.sender.clone();
+        thread::spawn(move || {
+            let result = build_win11_debloat_registry_preview(
+                &profile,
+                &resources.catalog,
+                &resources.apps,
+                &resources.registry_files,
+            )
+            .map_err(|error| error.to_string());
+            let _ = sender.send(WorkerMessage::Preview(result));
+        });
+    }
+
+    fn start_save(&mut self) {
+        let (Some(resources), Some(profile)) = (&self.resources, &self.profile) else {
+            return;
+        };
+        self.transferring = true;
+        self.error = None;
+        let resources = resources.clone();
+        let profile = profile.clone();
+        let provider = Arc::clone(&self.provider);
+        let sender = self.sender.clone();
+        thread::spawn(move || {
+            let result = serde_json::to_string_pretty(&profile)
+                .map_err(|error| format!("Serialize Win11 Debloat selection: {error}"))
+                .and_then(|json| {
+                    provider
+                        .save_last_used_settings(&json, &resources)
+                        .map_err(|error| error.to_string())
+                });
+            let _ = sender.send(WorkerMessage::Saved(result));
+        });
+    }
+
+    fn begin_import(&mut self) {
+        let Some(resources) = self.resources.as_ref() else {
+            return;
+        };
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Win11 Debloat JSON", &["json"])
+            .pick_file()
+        else {
+            return;
+        };
+        self.transferring = true;
+        self.error = None;
+        let catalog = resources.catalog.clone();
+        let apps = resources.apps.clone();
+        let sender = self.sender.clone();
+        thread::spawn(move || {
+            let result = read_bounded_config(&path).and_then(|json| {
+                summarize_win11_debloat_config_categories(&json, &catalog, &apps)
+                    .map(|summaries| (json, summaries))
+                    .map_err(|error| error.to_string())
+            });
+            let _ = sender.send(WorkerMessage::ImportFile(result));
+        });
+    }
+
+    fn begin_export(&mut self) {
+        let Some(profile) = &self.profile else {
+            return;
+        };
+        let summaries = summarize_win11_debloat_profile_categories(profile);
+        let selected = summaries.iter().map(|summary| summary.enabled).collect();
+        self.transfer_dialog = Some(TransferDialog {
+            mode: TransferMode::Export,
+            summaries,
+            selected,
+            import_json: None,
+        });
+    }
+
+    fn show_transfer_dialog(&mut self, context: &egui::Context) {
+        let Some(mut dialog) = self.transfer_dialog.take() else {
+            return;
+        };
+        let title = match dialog.mode {
+            TransferMode::Import => "Import configuration categories",
+            TransferMode::Export => "Export configuration categories",
+        };
+        let mut open = true;
+        let mut confirm = false;
+        let mut cancelled = false;
+        egui::Window::new(title)
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut open)
+            .show(context, |ui| {
+                ui.label(match dialog.mode {
+                    TransferMode::Import => {
+                        "Choose which validated categories to merge into the current profile."
+                    }
+                    TransferMode::Export => {
+                        "Choose which categories to write to a Win11 Debloat JSON file."
+                    }
+                });
+                for (index, summary) in dialog.summaries.iter().enumerate() {
+                    let detail = format!("{} · {}", summary.category.label(), summary.detail);
+                    ui.checkbox(&mut dialog.selected[index], detail);
+                }
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() {
+                        cancelled = true;
+                    }
+                    if ui
+                        .button(match dialog.mode {
+                            TransferMode::Import => "Merge selected categories",
+                            TransferMode::Export => "Choose export file",
+                        })
+                        .clicked()
+                    {
+                        confirm = true;
+                    }
+                });
+            });
+        if cancelled {
+            open = false;
+        }
+        if confirm {
+            let selected = dialog
+                .summaries
+                .iter()
+                .zip(&dialog.selected)
+                .filter_map(|(summary, selected)| selected.then_some(summary.category))
+                .collect::<Vec<_>>();
+            let mode = dialog.mode;
+            let json = dialog.import_json.take();
+            self.finish_transfer(mode, selected, json);
+        } else if open {
+            self.transfer_dialog = Some(dialog);
+        }
+    }
+
+    fn finish_transfer(
+        &mut self,
+        mode: TransferMode,
+        categories: Vec<Win11DebloatConfigCategory>,
+        import_json: Option<String>,
+    ) {
+        if categories.is_empty() {
+            self.error = Some("Select at least one configuration category.".to_owned());
+            return;
+        }
+        let (Some(resources), Some(profile)) = (&self.resources, &self.profile) else {
+            return;
+        };
+        match mode {
+            TransferMode::Import => {
+                let Some(json) = import_json else {
+                    self.error =
+                        Some("The selected configuration file is no longer available.".to_owned());
+                    return;
+                };
+                let resources = resources.clone();
+                let profile = profile.clone();
+                let sender = self.sender.clone();
+                self.transferring = true;
+                self.error = None;
+                thread::spawn(move || {
+                    let result = import_win11_debloat_config_categories(
+                        &json,
+                        &categories,
+                        &profile,
+                        &resources.catalog,
+                        &resources.apps,
+                    )
+                    .map_err(|error| error.to_string());
+                    let _ = sender.send(WorkerMessage::Imported(result));
+                });
+            }
+            TransferMode::Export => {
+                let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Win11 Debloat JSON", &["json"])
+                    .set_file_name("Win11DebloatConfig.json")
+                    .save_file()
+                else {
+                    return;
+                };
+                let json = match serialize_win11_debloat_config_categories(
+                    profile,
+                    &categories,
+                    &resources.catalog,
+                    &resources.apps,
+                ) {
+                    Ok(json) => json,
+                    Err(error) => {
+                        self.error = Some(error.to_string());
+                        return;
+                    }
+                };
+                let sender = self.sender.clone();
+                self.transferring = true;
+                self.error = None;
+                thread::spawn(move || {
+                    let result = write_export_config(&path, json.as_bytes()).map(|()| path);
+                    let _ = sender.send(WorkerMessage::Exported(result));
+                });
+            }
+        }
+    }
+}
+
+fn describe_operation(kind: &Win11DebloatRegistryOperationKind) -> String {
+    match kind {
+        Win11DebloatRegistryOperationKind::CreateKey => "Create key".to_owned(),
+        Win11DebloatRegistryOperationKind::DeleteKey => "Delete key and subkeys".to_owned(),
+        Win11DebloatRegistryOperationKind::DeleteValue => "Delete value".to_owned(),
+        Win11DebloatRegistryOperationKind::SetValue(value) => match value {
+            Win11DebloatRegistryValue::String(value) => {
+                let value = value.chars().take(160).collect::<String>();
+                format!("Set string: {value}")
+            }
+            Win11DebloatRegistryValue::DWord(value) => format!("Set DWORD: {value}"),
+            Win11DebloatRegistryValue::Binary(value) => {
+                format!("Set binary data · {} bytes", value.len())
+            }
+        },
+    }
+}
+
+fn render_choice_group(
+    ui: &mut egui::Ui,
+    group: &app_core::win11_debloat::Win11DebloatUiGroup,
+    feature_states: &std::collections::BTreeMap<String, bool>,
+    updates: &mut Vec<(String, bool)>,
+) {
+    ui.group(|ui| {
+        ui.label(egui::RichText::new(group.label.as_str()).strong());
+        if !group.tooltip.is_empty() {
+            ui.label(egui::RichText::new(group.tooltip.as_str()).small().weak());
+        }
+        let active = group.values.iter().position(|value| {
+            !value.feature_ids.is_empty()
+                && value
+                    .feature_ids
+                    .iter()
+                    .all(|id| feature_states.get(id).copied().unwrap_or(false))
+        });
+        for (index, value) in group.values.iter().enumerate() {
+            if ui
+                .radio(active == Some(index), value.label.as_str())
+                .clicked()
+            {
+                if let Some(feature_id) = value.feature_ids.first() {
+                    updates.push((feature_id.clone(), true));
+                }
+            }
+        }
+        if ui.radio(active.is_none(), "No selection").clicked() {
+            if let Some(feature_id) = group
+                .values
+                .iter()
+                .flat_map(|value| value.feature_ids.iter())
+                .next()
+            {
+                updates.push((feature_id.clone(), false));
+            }
+        }
+    });
+}
+
+fn read_optional_profile(
+    path: &std::path::Path,
+    resources: &Win11DebloatResources,
+) -> Result<Option<Win11DebloatProfile>, String> {
+    let metadata = match std::fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => {
+            return Err(format!(
+                "Read saved Win11 Debloat profile metadata: {error}"
+            ))
+        }
+    };
+    if !metadata.is_file() || metadata.file_type().is_symlink() {
+        return Err("The saved Win11 Debloat profile is not a regular file.".to_owned());
+    }
+    let json = read_bounded_config(path)?;
+    parse_win11_debloat_config_profile(&json, &resources.catalog, &resources.apps)
+        .map(Some)
+        .map_err(|error| error.to_string())
+}
+
+fn read_bounded_config(path: &std::path::Path) -> Result<String, String> {
+    if !path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
+    {
+        return Err("Win11 Debloat configuration must use the .json extension.".to_owned());
+    }
+    let metadata = std::fs::symlink_metadata(path)
+        .map_err(|error| format!("Read Win11 Debloat configuration metadata: {error}"))?;
+    if !metadata.is_file()
+        || metadata.file_type().is_symlink()
+        || metadata.len() > MAX_WIN11_DEBLOAT_CONFIG_BYTES as u64
+    {
+        return Err(
+            "Win11 Debloat configuration must be a regular file no larger than 4 MiB.".to_owned(),
+        );
+    }
+    let file =
+        File::open(path).map_err(|error| format!("Open Win11 Debloat configuration: {error}"))?;
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    file.take((MAX_WIN11_DEBLOAT_CONFIG_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("Read Win11 Debloat configuration: {error}"))?;
+    if bytes.len() > MAX_WIN11_DEBLOAT_CONFIG_BYTES {
+        return Err("Win11 Debloat configuration exceeds the 4 MiB limit.".to_owned());
+    }
+    String::from_utf8(bytes)
+        .map_err(|error| format!("Win11 Debloat configuration is not UTF-8: {error}"))
+}
+
+fn write_export_config(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    if !path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
+    {
+        return Err("Win11 Debloat export path must use the .json extension.".to_owned());
+    }
+    if bytes.len() > MAX_WIN11_DEBLOAT_CONFIG_BYTES {
+        return Err("Win11 Debloat export exceeds the 4 MiB size limit.".to_owned());
+    }
+    let parent = path
+        .parent()
+        .ok_or_else(|| "Win11 Debloat export path has no parent directory.".to_owned())?;
+    let parent_metadata = std::fs::metadata(parent)
+        .map_err(|error| format!("Read Win11 Debloat export directory: {error}"))?;
+    if !parent_metadata.is_dir() {
+        return Err("Win11 Debloat export directory is not a folder.".to_owned());
+    }
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
+            return Err("Win11 Debloat export target must be a regular file.".to_owned());
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("Read Win11 Debloat export target: {error}")),
+    }
+    std::fs::write(path, bytes)
+        .map_err(|error| format!("Export Win11 Debloat configuration: {error}"))
+}
