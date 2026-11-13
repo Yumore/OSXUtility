@@ -3498,6 +3498,17 @@ impl UnifiedApp {
 
     fn poll_tasks(&mut self, context: &egui::Context) {
         self.android_device_panel.poll(context);
+        if let Some(success) = self.android_device_panel.take_upstream_history_event() {
+            self.record_automation_action(
+                "AndroidAdCleaner version check",
+                "Android",
+                if success {
+                    "Completed; no update downloaded or installed."
+                } else {
+                    "Failed."
+                },
+            );
+        }
         #[cfg(windows)]
         self.ccleaner_rule_estimate_panel.poll(context);
         #[cfg(windows)]

@@ -1,3 +1,7 @@
+use app_core::android_app_update::{
+    AndroidAppUpdateCheckResult, AndroidAppUpdateStatus, ANDROID_APP_RELEASE_PAGE,
+    ANDROID_UPSTREAM_MIGRATION_BASELINE_VERSION,
+};
 use app_core::android_device::{AndroidConnectionState, AndroidDeviceInfo};
 use app_core::android_diagnostics::{AndroidDeviceCheckSummary, AndroidDeviceLockState};
 use app_core::android_status::{
@@ -5,8 +9,8 @@ use app_core::android_status::{
 };
 use app_core::cancellation::CancellationToken;
 use app_integration::{
-    AndroidAdbCandidate, AndroidAdbProvider, AndroidAdbSource, AndroidDeviceSession,
-    AndroidDiagnosticsProvider,
+    AndroidAdbCandidate, AndroidAdbProvider, AndroidAdbSource, AndroidAppVersionChecker,
+    AndroidDeviceSession, AndroidDiagnosticsProvider,
 };
 use app_material::ThemeMode;
 use eframe::egui;
@@ -17,6 +21,10 @@ enum AndroidDeviceEvent {
     Candidates(Result<Vec<AndroidAdbCandidate>, String>),
     Devices(Result<AndroidDeviceList, String>),
     Status(Result<AndroidDeviceCheckSummary, String>),
+}
+
+enum AndroidVersionEvent {
+    Checked(Result<AndroidAppUpdateCheckResult, String>),
 }
 
 struct AndroidDeviceList {
@@ -41,6 +49,10 @@ pub(super) struct AndroidDevicePanel {
     devices_loaded: bool,
     pending: Option<Receiver<AndroidDeviceEvent>>,
     active_cancellation: Option<CancellationToken>,
+    upstream_pending: Option<Receiver<AndroidVersionEvent>>,
+    upstream_cancellation: Option<CancellationToken>,
+    upstream_check: Option<Result<AndroidAppUpdateCheckResult, String>>,
+    upstream_history_event: Option<bool>,
     device_check: Option<Result<AndroidDeviceCheckSummary, String>>,
     notice: Option<Result<(), String>>,
     busy_message: Option<&'static str>,
@@ -59,6 +71,25 @@ impl AndroidDevicePanel {
     }
 
     pub(super) fn poll(&mut self, context: &egui::Context) {
+        match self.upstream_pending.as_ref().map(Receiver::try_recv) {
+            Some(Ok(AndroidVersionEvent::Checked(result))) => {
+                self.upstream_history_event = Some(result.is_ok());
+                self.upstream_check = Some(result);
+                self.upstream_pending = None;
+                self.upstream_cancellation = None;
+            }
+            Some(Err(TryRecvError::Disconnected)) => {
+                self.upstream_history_event = Some(false);
+                self.upstream_check = Some(Err("android_error_upstream_background".to_owned()));
+                self.upstream_pending = None;
+                self.upstream_cancellation = None;
+            }
+            Some(Err(TryRecvError::Empty)) => {
+                context.request_repaint_after(std::time::Duration::from_millis(100));
+            }
+            None => {}
+        }
+
         let Some(receiver) = &self.pending else {
             return;
         };
@@ -133,12 +164,21 @@ impl AndroidDevicePanel {
         if let Some(cancellation) = self.active_cancellation.take() {
             cancellation.cancel();
         }
+        if let Some(cancellation) = self.upstream_cancellation.take() {
+            cancellation.cancel();
+        }
         self.pending = None;
+        self.upstream_pending = None;
+        self.upstream_check = None;
         self.candidates.clear();
         self.selected_candidate = None;
         self.notice = None;
         self.busy_message = None;
         self.clear_device_results();
+    }
+
+    pub(super) fn take_upstream_history_event(&mut self) -> Option<bool> {
+        self.upstream_history_event.take()
     }
 
     pub(super) fn show(
@@ -162,6 +202,95 @@ impl AndroidDevicePanel {
             "android_devices_disclaimer",
         ));
         ui.add_space(12.0);
+
+        ui.separator();
+        ui.strong(crate::language::text(
+            language,
+            "android_upstream_version_title",
+        ));
+        ui.label(crate::language::text(
+            language,
+            "android_upstream_version_privacy",
+        ));
+        ui.label(format!(
+            "{}: {}",
+            crate::language::text(language, "android_upstream_current_version"),
+            ANDROID_UPSTREAM_MIGRATION_BASELINE_VERSION
+        ));
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(
+                    self.upstream_pending.is_none(),
+                    egui::Button::new(crate::language::text(
+                        language,
+                        "android_upstream_check_version",
+                    )),
+                )
+                .clicked()
+            {
+                self.start_upstream_version_check();
+            }
+            if let Some(cancellation) = &self.upstream_cancellation {
+                if ui
+                    .button(crate::language::text(language, "android_cancel_task"))
+                    .clicked()
+                {
+                    cancellation.cancel();
+                }
+            }
+        });
+        if self.upstream_pending.is_some() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(crate::language::text(
+                    language,
+                    "android_upstream_checking_version",
+                ));
+            });
+        }
+        if let Some(result) = &self.upstream_check {
+            match result {
+                Ok(result) => {
+                    ui.label(format!(
+                        "{}: {}",
+                        crate::language::text(language, "android_upstream_current_version"),
+                        result.current_version
+                    ));
+                    ui.label(format!(
+                        "{}: {}",
+                        crate::language::text(language, "android_upstream_latest_version"),
+                        result.latest_version
+                    ));
+                    match result.status {
+                        AndroidAppUpdateStatus::UpdateAvailable => {
+                            ui.label(crate::language::text(
+                                language,
+                                "android_upstream_update_available",
+                            ));
+                            ui.hyperlink_to(
+                                crate::language::text(language, "android_upstream_release_page"),
+                                ANDROID_APP_RELEASE_PAGE,
+                            );
+                        }
+                        AndroidAppUpdateStatus::UpToDate => {
+                            ui.label(crate::language::text(
+                                language,
+                                "android_upstream_up_to_date",
+                            ));
+                        }
+                    }
+                }
+                Err(error) => {
+                    ui.colored_label(
+                        app_material::error(),
+                        crate::language::text(language, error),
+                    );
+                }
+            }
+        }
+
+        ui.add_space(12.0);
+        ui.separator();
 
         ui.horizontal(|ui| {
             if ui
@@ -369,6 +498,27 @@ impl AndroidDevicePanel {
         self.devices_loaded = false;
         self.device_check = None;
         self.busy_message = Some("android_busy_scan_adb");
+    }
+
+    fn start_upstream_version_check(&mut self) {
+        if self.upstream_pending.is_some() {
+            return;
+        }
+        let cancellation = CancellationToken::default();
+        let worker_cancellation = cancellation.clone();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let result = AndroidAppVersionChecker
+                .check_latest_with_cancellation(
+                    ANDROID_UPSTREAM_MIGRATION_BASELINE_VERSION,
+                    &worker_cancellation,
+                )
+                .map_err(|_| "android_error_upstream_version".to_owned());
+            let _ = sender.send(AndroidVersionEvent::Checked(result));
+        });
+        self.upstream_pending = Some(receiver);
+        self.upstream_cancellation = Some(cancellation);
+        self.upstream_check = None;
     }
 
     fn clear_device_results(&mut self) {
