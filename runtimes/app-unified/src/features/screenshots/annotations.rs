@@ -17,17 +17,6 @@ impl Tool {
         Self::Line,
         Self::Arrow,
     ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Select => "Select",
-            Self::Pen => "Pen",
-            Self::Rectangle => "Rectangle",
-            Self::Ellipse => "Ellipse",
-            Self::Line => "Line",
-            Self::Arrow => "Arrow",
-        }
-    }
 }
 
 #[derive(Clone, Debug)]

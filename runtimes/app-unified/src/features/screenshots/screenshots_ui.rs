@@ -19,11 +19,12 @@ const INKS: [[u8; 4]; 8] = [
 
 impl UnifiedApp {
     pub(super) fn show_screenshots(&mut self, ui: &mut egui::Ui) {
+        let language = self.preferences.language;
         if !self.screenshot_displays_loaded && self.pending_screenshot_displays.is_none() {
             self.refresh_screenshot_displays();
         }
-        ui.heading("Screenshots");
-        ui.label("Capture a display or load an image from the clipboard, then copy or save the full image or a selected region. Your operating system may request screen recording permission.");
+        ui.heading(crate::language::text(language, "screenshots_title"));
+        ui.label(crate::language::text(language, "screenshots_description"));
         ui.add_space(10.0);
         let operations_busy = self.pending_screenshot_displays.is_some()
             || self.pending_screenshot_capture.is_some()
@@ -39,7 +40,9 @@ impl UnifiedApp {
                 .iter()
                 .find(|display| Some(display.id) == self.selected_screenshot_display)
                 .map(|display| format!("{} · {} × {}", display.name, display.width, display.height))
-                .unwrap_or_else(|| "Choose a display".to_owned());
+                .unwrap_or_else(|| {
+                    crate::language::text(language, "screenshots_choose_display").to_owned()
+                });
             ui.add_enabled_ui(!busy, |ui| {
                 egui::ComboBox::from_id_salt("screenshot_display")
                     .selected_text(selected_name)
@@ -57,7 +60,13 @@ impl UnifiedApp {
                     });
             });
             if ui
-                .add_enabled(!busy, egui::Button::new("Refresh displays"))
+                .add_enabled(
+                    !busy,
+                    egui::Button::new(crate::language::text(
+                        language,
+                        "screenshots_refresh_displays",
+                    )),
+                )
                 .clicked()
             {
                 self.refresh_screenshot_displays();
@@ -65,35 +74,59 @@ impl UnifiedApp {
             if ui
                 .add_enabled(
                     !busy && self.selected_screenshot_display.is_some(),
-                    egui::Button::new("Capture display"),
+                    egui::Button::new(crate::language::text(
+                        language,
+                        "screenshots_capture_display",
+                    )),
                 )
                 .clicked()
             {
                 self.start_screenshot_capture();
             }
             if ui
-                .add_enabled(!busy, egui::Button::new("Load clipboard image"))
+                .add_enabled(
+                    !busy,
+                    egui::Button::new(crate::language::text(
+                        language,
+                        "screenshots_load_clipboard_image",
+                    )),
+                )
                 .clicked()
             {
                 self.start_screenshot_clipboard_load();
             }
         });
         if self.pending_screenshot_displays.is_some() {
-            loading(ui, "Finding displays...");
+            loading(
+                ui,
+                crate::language::text(language, "screenshots_finding_displays"),
+            );
         }
         if self.pending_screenshot_capture.is_some() {
-            loading(ui, "Capturing display...");
+            loading(
+                ui,
+                crate::language::text(language, "screenshots_capturing_display"),
+            );
         }
         if self.pending_screenshot_clipboard_load.is_some() {
-            loading(ui, "Loading clipboard image...");
+            loading(
+                ui,
+                crate::language::text(language, "screenshots_loading_clipboard_image"),
+            );
         }
         if let Some(notice) = &self.screenshot_notice {
             match notice {
                 Ok(message) => {
-                    ui.colored_label(app_material::success(), message);
+                    ui.colored_label(
+                        app_material::success(),
+                        localized_screenshot_message(language, message),
+                    );
                 }
                 Err(error) => {
-                    ui.colored_label(app_material::error(), error);
+                    ui.colored_label(
+                        app_material::error(),
+                        localized_screenshot_message(language, error),
+                    );
                 }
             }
         }
@@ -102,14 +135,22 @@ impl UnifiedApp {
             self.screenshot_texture.clone(),
         ) {
             ui.add_space(12.0);
-            ui.label(format!("Image {} × {} pixels", frame.width, frame.height));
+            ui.label(
+                crate::language::text(language, "screenshots_image_dimensions")
+                    .replace("{width}", &frame.width.to_string())
+                    .replace("{height}", &frame.height.to_string()),
+            );
             ui.horizontal_wrapped(|ui| {
                 ui.add_enabled_ui(!busy, |ui| {
                     egui::ComboBox::from_id_salt("screenshot_tool")
-                        .selected_text(self.screenshot_tool.label())
+                        .selected_text(localized_screenshot_tool(language, self.screenshot_tool))
                         .show_ui(ui, |ui| {
                             for tool in Tool::ALL {
-                                ui.selectable_value(&mut self.screenshot_tool, tool, tool.label());
+                                ui.selectable_value(
+                                    &mut self.screenshot_tool,
+                                    tool,
+                                    localized_screenshot_tool(language, tool),
+                                );
                             }
                         });
                     if self.screenshot_tool != Tool::Select {
@@ -133,14 +174,28 @@ impl UnifiedApp {
                         }
                         egui::ComboBox::from_id_salt("screenshot_stroke")
                             .selected_text(match self.screenshot_stroke_width {
-                                2.0 => "Thin",
-                                4.0 => "Medium",
-                                _ => "Thick",
+                                2.0 => crate::language::text(language, "screenshots_stroke_thin"),
+                                4.0 => crate::language::text(language, "screenshots_stroke_medium"),
+                                _ => crate::language::text(language, "screenshots_stroke_thick"),
                             })
                             .show_ui(ui, |ui| {
-                                for (width, label) in
-                                    [(2.0, "Thin"), (4.0, "Medium"), (7.0, "Thick")]
-                                {
+                                for (width, label) in [
+                                    (
+                                        2.0,
+                                        crate::language::text(language, "screenshots_stroke_thin"),
+                                    ),
+                                    (
+                                        4.0,
+                                        crate::language::text(
+                                            language,
+                                            "screenshots_stroke_medium",
+                                        ),
+                                    ),
+                                    (
+                                        7.0,
+                                        crate::language::text(language, "screenshots_stroke_thick"),
+                                    ),
+                                ] {
                                     ui.selectable_value(
                                         &mut self.screenshot_stroke_width,
                                         width,
@@ -155,7 +210,7 @@ impl UnifiedApp {
                 if ui
                     .add_enabled(
                         !busy && !self.screenshot_undo.is_empty(),
-                        egui::Button::new("Undo"),
+                        egui::Button::new(crate::language::text(language, "screenshots_undo")),
                     )
                     .clicked()
                 {
@@ -166,7 +221,7 @@ impl UnifiedApp {
                 if ui
                     .add_enabled(
                         !busy && !self.screenshot_redo.is_empty(),
-                        egui::Button::new("Redo"),
+                        egui::Button::new(crate::language::text(language, "screenshots_redo")),
                     )
                     .clicked()
                 {
@@ -177,7 +232,10 @@ impl UnifiedApp {
                 if ui
                     .add_enabled(
                         !busy && !self.screenshot_annotations.is_empty(),
-                        egui::Button::new("Clear marks"),
+                        egui::Button::new(crate::language::text(
+                            language,
+                            "screenshots_clear_marks",
+                        )),
                     )
                     .clicked()
                 {
@@ -187,58 +245,104 @@ impl UnifiedApp {
             });
             ui.horizontal(|ui| {
                 ui.label(if self.screenshot_crop.is_some() {
-                    "Selected region"
+                    crate::language::text(language, "screenshots_selected_region")
                 } else {
-                    "Whole image selected"
+                    crate::language::text(language, "screenshots_whole_image_selected")
                 });
-                if self.screenshot_crop.is_some() && ui.button("Use whole image").clicked() {
+                if self.screenshot_crop.is_some()
+                    && ui
+                        .button(crate::language::text(
+                            language,
+                            "screenshots_use_whole_image",
+                        ))
+                        .clicked()
+                {
                     self.screenshot_crop = None;
                 }
-                ui.small("Drag on the preview to select or mark the image.");
+                ui.small(crate::language::text(
+                    language,
+                    "screenshots_drag_instructions",
+                ));
             });
             ui.horizontal(|ui| {
                 if ui
-                    .add_enabled(!busy, egui::Button::new("Copy image"))
+                    .add_enabled(
+                        !busy,
+                        egui::Button::new(crate::language::text(
+                            language,
+                            "screenshots_copy_image",
+                        )),
+                    )
                     .clicked()
                 {
                     self.start_screenshot_clipboard_copy();
                 }
                 if ui
-                    .add_enabled(!busy, egui::Button::new("Save PNG..."))
+                    .add_enabled(
+                        !busy,
+                        egui::Button::new(crate::language::text(language, "screenshots_save_png")),
+                    )
                     .clicked()
                 {
                     self.choose_screenshot_save_path();
                 }
                 if ui
-                    .add_enabled(!busy, egui::Button::new("Pin image"))
+                    .add_enabled(
+                        !busy,
+                        egui::Button::new(crate::language::text(language, "screenshots_pin_image")),
+                    )
                     .clicked()
                 {
                     self.start_screenshot_pin();
                 }
             });
             if self.pending_screenshot_clipboard_copy.is_some() {
-                loading(ui, "Copying image...");
+                loading(
+                    ui,
+                    crate::language::text(language, "screenshots_copying_image"),
+                );
             }
             if self.pending_screenshot_save.is_some() {
-                loading(ui, "Saving PNG...");
+                loading(
+                    ui,
+                    crate::language::text(language, "screenshots_saving_png"),
+                );
             }
             if self.pending_screenshot_pin.is_some() {
-                loading(ui, "Preparing pinned image...");
+                loading(
+                    ui,
+                    crate::language::text(language, "screenshots_preparing_pinned_image"),
+                );
             }
             if ui
-                .add_enabled(!busy, egui::Button::new("Recognize text (OCR)"))
+                .add_enabled(
+                    !busy,
+                    egui::Button::new(crate::language::text(language, "screenshots_recognize_ocr")),
+                )
                 .clicked()
             {
                 self.start_screenshot_ocr();
             }
-            ui.label("Requires Tesseract and at least one installed language pack.");
+            ui.label(crate::language::text(
+                language,
+                "screenshots_tesseract_requirement",
+            ));
             if self.pending_screenshot_ocr.is_some() {
-                loading(ui, "Recognizing text...");
+                loading(
+                    ui,
+                    crate::language::text(language, "screenshots_recognizing_text"),
+                );
             }
             if let Some(text) = self.screenshot_ocr_text.as_mut() {
                 ui.horizontal(|ui| {
-                    ui.label("Recognized text");
-                    if ui.button("Copy text").clicked() {
+                    ui.label(crate::language::text(
+                        language,
+                        "screenshots_recognized_text",
+                    ));
+                    if ui
+                        .button(crate::language::text(language, "screenshots_copy_text"))
+                        .clicked()
+                    {
                         ui.ctx().copy_text(text.clone());
                         self.screenshot_notice = Some(Ok("Copied recognized text.".to_owned()));
                     }
@@ -511,6 +615,7 @@ impl UnifiedApp {
     }
 
     fn choose_screenshot_save_path(&mut self) {
+        let language = self.preferences.language;
         let Some(frame) = self.screenshot_frame.as_ref().map(Arc::clone) else {
             return;
         };
@@ -523,8 +628,14 @@ impl UnifiedApp {
             return;
         }
         let Some(path) = rfd::FileDialog::new()
-            .add_filter("PNG image", &["png"])
-            .set_file_name("Screenshot.png")
+            .add_filter(
+                crate::language::text(language, "screenshots_png_image"),
+                &["png"],
+            )
+            .set_file_name(crate::language::text(
+                language,
+                "screenshots_default_filename",
+            ))
             .save_file()
         else {
             return;
@@ -739,6 +850,7 @@ impl UnifiedApp {
     }
 
     pub(super) fn show_screenshot_pinned_viewport(&mut self, context: &egui::Context) {
+        let language = self.preferences.language;
         let Some(texture) = self.screenshot_pinned_texture.clone() else {
             return;
         };
@@ -752,7 +864,10 @@ impl UnifiedApp {
         context.show_viewport_immediate(
             egui::ViewportId::from_hash_of("screenshot-pinned-preview"),
             egui::ViewportBuilder::default()
-                .with_title("OSXUtility · Pinned screenshot")
+                .with_title(crate::language::text(
+                    language,
+                    "screenshots_pinned_window_title",
+                ))
                 .with_inner_size(window_size)
                 .with_min_inner_size([200.0, 120.0])
                 .with_always_on_top(),
@@ -763,7 +878,11 @@ impl UnifiedApp {
                     return;
                 }
                 if class == egui::ViewportClass::Embedded {
-                    egui::Window::new("Pinned screenshot").show(viewport_context, |ui| {
+                    egui::Window::new(crate::language::text(
+                        language,
+                        "screenshots_pinned_window_title",
+                    ))
+                    .show(viewport_context, |ui| {
                         show_pinned_image(ui, &texture);
                     });
                 } else {
@@ -777,6 +896,219 @@ impl UnifiedApp {
             self.screenshot_pinned_texture = None;
         }
     }
+}
+
+fn localized_screenshot_tool(language: crate::language::Language, tool: Tool) -> &'static str {
+    let key = match tool {
+        Tool::Select => "screenshots_tool_select",
+        Tool::Pen => "screenshots_tool_pen",
+        Tool::Rectangle => "screenshots_tool_rectangle",
+        Tool::Ellipse => "screenshots_tool_ellipse",
+        Tool::Line => "screenshots_tool_line",
+        Tool::Arrow => "screenshots_tool_arrow",
+    };
+    crate::language::text(language, key)
+}
+
+fn localized_screenshot_message(language: crate::language::Language, message: &str) -> String {
+    let exact_messages = [
+        ("No displays are available.", "screenshots_error_no_displays"),
+        (
+            "Display discovery stopped unexpectedly.",
+            "screenshots_error_discovery_stopped",
+        ),
+        (
+            "Capture stopped unexpectedly.",
+            "screenshots_error_capture_stopped",
+        ),
+        (
+            "Loaded clipboard image.",
+            "screenshots_notice_clipboard_loaded",
+        ),
+        (
+            "Clipboard loading stopped unexpectedly.",
+            "screenshots_error_clipboard_load_stopped",
+        ),
+        (
+            "Saving PNG stopped unexpectedly.",
+            "screenshots_error_save_stopped",
+        ),
+        (
+            "Clipboard copy stopped unexpectedly.",
+            "screenshots_error_copy_stopped",
+        ),
+        (
+            "Pinned screenshot preview opened.",
+            "screenshots_notice_pin_opened",
+        ),
+        (
+            "Pinned preview stopped unexpectedly.",
+            "screenshots_error_pin_stopped",
+        ),
+        (
+            "OCR finished. No text was recognized.",
+            "screenshots_notice_ocr_empty",
+        ),
+        (
+            "Recognized text copied to the clipboard.",
+            "screenshots_notice_ocr_copied",
+        ),
+        ("Copied recognized text.", "screenshots_notice_text_copied"),
+        (
+            "OCR stopped unexpectedly.",
+            "screenshots_error_ocr_stopped",
+        ),
+        (
+            "The selected display is no longer available. Refresh displays.",
+            "screenshots_error_display_unavailable",
+        ),
+        (
+            "The display resolution is outside the supported capture range.",
+            "screenshots_error_display_size",
+        ),
+        (
+            "The clipboard image is too large to display safely.",
+            "screenshots_error_clipboard_too_large",
+        ),
+        (
+            "The clipboard image has incomplete pixel data.",
+            "screenshots_error_clipboard_incomplete",
+        ),
+        (
+            "The captured image is too large to display safely.",
+            "screenshots_error_capture_too_large",
+        ),
+        (
+            "Choose a .png output filename.",
+            "screenshots_error_png_filename",
+        ),
+        (
+            "The selected image region is incomplete.",
+            "screenshots_error_region_incomplete",
+        ),
+        (
+            "Captured image data is incomplete.",
+            "screenshots_error_image_incomplete",
+        ),
+        (
+            "Choose a valid screenshot region.",
+            "screenshots_error_region_invalid",
+        ),
+        (
+            "The screenshot region is empty or outside the image.",
+            "screenshots_error_region_outside",
+        ),
+        (
+            "Tesseract OCR is not installed. Install Tesseract and at least one language pack; English and Simplified Chinese are recommended.",
+            "screenshots_error_tesseract_missing",
+        ),
+        (
+            "Tesseract could not list its installed language data.",
+            "screenshots_error_tesseract_languages_unavailable",
+        ),
+        (
+            "Tesseract has no installed language data. Install at least one trained language pack.",
+            "screenshots_error_tesseract_no_languages",
+        ),
+    ];
+    if let Some((_, key)) = exact_messages
+        .iter()
+        .find(|(candidate, _)| *candidate == message)
+    {
+        return crate::language::text(language, key).to_owned();
+    }
+
+    let prefixes = [
+        (
+            "Could not list displays: ",
+            "screenshots_error_list_displays_prefix",
+        ),
+        (
+            "Could not identify display: ",
+            "screenshots_error_identify_display_prefix",
+        ),
+        (
+            "Capture failed. Check screen recording permission: ",
+            "screenshots_error_capture_prefix",
+        ),
+        (
+            "Could not open the system clipboard: ",
+            "screenshots_error_open_clipboard_prefix",
+        ),
+        (
+            "The clipboard does not contain a readable image: ",
+            "screenshots_error_read_clipboard_prefix",
+        ),
+        (
+            "Could not copy the image: ",
+            "screenshots_error_copy_image_prefix",
+        ),
+        (
+            "Could not create new PNG file: ",
+            "screenshots_error_create_png_prefix",
+        ),
+        ("Could not save PNG: ", "screenshots_error_save_png_prefix"),
+        (
+            "Could not create a private OCR image file: ",
+            "screenshots_error_create_ocr_file_prefix",
+        ),
+        (
+            "Could not encode the OCR image: ",
+            "screenshots_error_encode_ocr_prefix",
+        ),
+        (
+            "Could not flush the OCR image: ",
+            "screenshots_error_flush_ocr_prefix",
+        ),
+        (
+            "Could not start Tesseract OCR: ",
+            "screenshots_error_start_tesseract_prefix",
+        ),
+        (
+            "Could not list Tesseract languages: ",
+            "screenshots_error_list_tesseract_languages_prefix",
+        ),
+        (
+            "Tesseract OCR failed: ",
+            "screenshots_error_tesseract_failed_prefix",
+        ),
+    ];
+    for (prefix, key) in prefixes {
+        if let Some(detail) = message.strip_prefix(prefix) {
+            return format!("{}{detail}", crate::language::text(language, key));
+        }
+    }
+
+    if let Some(detail) = message.strip_prefix("Copied ") {
+        if let Some((dimensions, suffix)) = detail.split_once(" image to the clipboard.") {
+            if let Some((width, height)) = dimensions.split_once(" × ") {
+                return crate::language::text(language, "screenshots_notice_image_copied")
+                    .replace("{width}", width)
+                    .replace("{height}", height);
+            }
+            return format!("Copied {dimensions} image to the clipboard.{suffix}");
+        }
+    }
+    if let Some(path) = message
+        .strip_prefix("Saved screenshot to ")
+        .and_then(|message| message.strip_suffix('.'))
+    {
+        return crate::language::text(language, "screenshots_notice_saved_png")
+            .replace("{path}", path);
+    }
+    if let Some(status) = message
+        .strip_prefix("Tesseract OCR exited with ")
+        .and_then(|message| message.strip_suffix('.'))
+    {
+        return crate::language::text(language, "screenshots_error_tesseract_exit")
+            .replace("{status}", status);
+    }
+    if let Some(id) = message.strip_prefix("Display ") {
+        if id.chars().all(|character| character.is_ascii_digit()) {
+            return crate::language::text(language, "screenshots_display_name").replace("{id}", id);
+        }
+    }
+    message.to_owned()
 }
 
 fn show_pinned_image(ui: &mut egui::Ui, texture: &egui::TextureHandle) {
