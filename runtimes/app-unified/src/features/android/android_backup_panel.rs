@@ -1,4 +1,6 @@
-use app_core::android_backup::AndroidBackupManifest;
+use app_core::android_backup::{
+    AndroidBackupEntry, AndroidBackupGlobalSetting, AndroidBackupManifest,
+};
 use app_core::android_device::AndroidConnectionState;
 use app_core::cancellation::CancellationToken;
 use app_core::error::AppError;
@@ -18,6 +20,12 @@ pub(super) enum AndroidBackupAction {
     Create,
     Load,
     RestorePreview(String),
+    StayAwakeRestorePreview(String),
+}
+
+struct VerifiedAndroidBackup {
+    summary: AndroidBackupSummary,
+    includes_stay_awake: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -28,7 +36,7 @@ enum AndroidBackupJob {
 
 enum AndroidBackupPanelEvent {
     Created(Result<AndroidBackupSummary, String>),
-    Listed(Result<(Vec<AndroidBackupSummary>, bool), String>),
+    Listed(Result<(Vec<VerifiedAndroidBackup>, bool), String>),
 }
 
 #[derive(Default)]
@@ -37,7 +45,7 @@ pub(super) struct AndroidBackupPanel {
     cancellation: Option<CancellationToken>,
     running_action: Option<AndroidBackupJob>,
     created: Option<Result<AndroidBackupSummary, String>>,
-    listed: Option<Result<(Vec<AndroidBackupSummary>, bool), String>>,
+    listed: Option<Result<(Vec<VerifiedAndroidBackup>, bool), String>>,
 }
 
 impl AndroidBackupPanel {
@@ -151,11 +159,24 @@ impl AndroidBackupPanel {
                             if worker_cancellation.is_cancelled() {
                                 return Err(AppError::new("Android 组件备份列表检查已取消。"));
                             }
-                            if provider
-                                .verify_device(&session, &backup.backup_id, &worker_cancellation)
-                                .is_ok()
-                            {
-                                verified.push(backup);
+                            if let Ok(manifest) = provider.verify_device(
+                                &session,
+                                &backup.backup_id,
+                                &worker_cancellation,
+                            ) {
+                                let includes_stay_awake = manifest.entries.iter().any(|entry| {
+                                    matches!(
+                                        entry,
+                                        AndroidBackupEntry::GlobalSetting {
+                                            key: AndroidBackupGlobalSetting::StayOnWhilePluggedIn,
+                                            ..
+                                        }
+                                    )
+                                });
+                                verified.push(VerifiedAndroidBackup {
+                                    summary: backup,
+                                    includes_stay_awake,
+                                });
                             }
                         }
                         if worker_cancellation.is_cancelled() {
@@ -292,7 +313,8 @@ impl AndroidBackupPanel {
                         .max_height(200.0)
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
-                            for summary in summaries.iter().take(MAX_BACKUPS_TO_DISPLAY) {
+                            for backup in summaries.iter().take(MAX_BACKUPS_TO_DISPLAY) {
+                                let summary = &backup.summary;
                                 ui.group(|ui| {
                                     ui.small(format!(
                                         "{} · {} · {} {}",
@@ -305,20 +327,38 @@ impl AndroidBackupPanel {
                                         )
                                     ));
                                     ui.monospace(&summary.backup_id);
-                                    if ui
-                                        .add_enabled(
-                                            actions_enabled && self.pending.is_none(),
-                                            egui::Button::new(crate::language::text(
-                                                language,
-                                                "android_component_backup_preview_restore",
-                                            )),
-                                        )
-                                        .clicked()
-                                    {
-                                        action = Some(AndroidBackupAction::RestorePreview(
-                                            summary.backup_id.clone(),
-                                        ));
-                                    }
+                                    ui.horizontal_wrapped(|ui| {
+                                        if ui
+                                            .add_enabled(
+                                                actions_enabled && self.pending.is_none(),
+                                                egui::Button::new(crate::language::text(
+                                                    language,
+                                                    "android_component_backup_preview_restore",
+                                                )),
+                                            )
+                                            .clicked()
+                                        {
+                                            action = Some(AndroidBackupAction::RestorePreview(
+                                                summary.backup_id.clone(),
+                                            ));
+                                        }
+                                        if backup.includes_stay_awake
+                                            && ui
+                                                .add_enabled(
+                                                    actions_enabled && self.pending.is_none(),
+                                                    egui::Button::new(crate::language::text(
+                                                        language,
+                                                        "android_stay_awake_restore_preview",
+                                                    )),
+                                                )
+                                                .clicked()
+                                        {
+                                            action =
+                                                Some(AndroidBackupAction::StayAwakeRestorePreview(
+                                                    summary.backup_id.clone(),
+                                                ));
+                                        }
+                                    });
                                 });
                             }
                         });

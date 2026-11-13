@@ -12,7 +12,6 @@ mod android_cleanup;
 mod android_device_session;
 #[path = "features/android/android_diagnostics.rs"]
 mod android_diagnostics;
-#[cfg(windows)]
 #[path = "features/android/android_finalize.rs"]
 mod android_finalize;
 #[cfg(windows)]
@@ -114,7 +113,6 @@ pub use android_backup::{
 pub use android_cleanup::AndroidCleanupScanner;
 pub use android_device_session::AndroidDeviceSession;
 pub use android_diagnostics::AndroidDiagnosticsProvider;
-#[cfg(windows)]
 pub use android_finalize::AndroidFinalizeProvider;
 #[cfg(windows)]
 pub use android_notification_channels::AndroidNotificationChannelScanner;

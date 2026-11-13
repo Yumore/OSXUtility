@@ -220,3 +220,6 @@
 
 2026-11-14 Android 设备绑定组件备份恢复预览迁入统一 Rust Material 页：当前设备核验通过的备份条目提供“预览恢复”，使用所选 ADB 路径再次确认设备，并由 AndroidCleanupScanner.plan_restore 校验备份身份与当前组件状态，展示每项挂起/恢复差异、来源备份及可支持的 MSA 网络状态。执行需明确确认；沿用 apply_plan 在同一设备会话锁中复核计划、先备份手机当前状态、再逐项恢复并复读验证，完成后刷新组件状态。切换设备或离开页面会取消预览/执行并清除计划；按钮、预览、确认、loading 和错误支持简中/繁中/英语。该入口只恢复组件挂起与受支持的 MSA 联网记录，插电常亮等其他清单项会提示跳过；独立插电常亮恢复、旧版 suspended.txt/legacy 备份导入、通知渠道与快应用流程仍待迁移。
 验证：定向 rustfmt、`git diff --check`、组件/备份新 UI 翻译键三语静态核对及锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；保留既有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、ADB/Android 设备恢复或 Windows/Linux target 构建。
+
+2026-11-14 Android 插电常亮单项备份恢复迁入统一 Rust Material 页：同设备已核验备份只有在清单明确包含 `StayOnWhilePluggedIn` 时才显示单项恢复入口。后台预览复核所选 ADB 路径、授权设备、备份归属和当前值；执行前用户需确认，provider 再次验证计划与来源记录，若值需变化则先创建当前值备份、写入目标值并复读，异常时沿用既有回滚逻辑。不发送 HOME、不恢复其他设置；切换设备/ADB 或离开页面会取消并清除计划，计划确认期间锁定其他 Android 设备任务。AndroidFinalizeProvider 改为 app-integration 跨平台导出；同时将备份条目数文案从“组件状态”修正为通用“备份记录”。新文案支持简中、繁中和英语。
+验证：新增恢复面板、Android backup/device 面板和语言字典定向 rustfmt、`git diff --check`、12 个新恢复键三语静态核对及 `cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 通过。编译保留 Android recovery 路径 dead-code 警告及 `block 0.1.6` future-incompatibility 提示。未运行测试、GUI、ADB/Android 实际恢复或 Windows/Linux target 构建；旧 app-ui 仍保留开发者选项/调试关闭与返回桌面收尾流程。
