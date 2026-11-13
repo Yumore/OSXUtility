@@ -80,6 +80,7 @@ impl fmt::Debug for AndroidAdbCommandOutput {
 pub struct AndroidAdbProvider {
     app_root: PathBuf,
     user_configured_path: Option<PathBuf>,
+    exact_user_configured_path: bool,
     runner: ProcessRunner,
 }
 
@@ -88,6 +89,17 @@ impl AndroidAdbProvider {
         Self {
             app_root,
             user_configured_path,
+            exact_user_configured_path: false,
+            runner: ProcessRunner,
+        }
+    }
+
+    /// Creates a provider that fails closed instead of falling back from the selected ADB path.
+    pub fn new_with_explicit_path(app_root: PathBuf, path: PathBuf) -> Self {
+        Self {
+            app_root,
+            user_configured_path: Some(path),
+            exact_user_configured_path: true,
             runner: ProcessRunner,
         }
     }
@@ -98,10 +110,22 @@ impl AndroidAdbProvider {
 
     /// Lists candidates in priority order and validates each one by running `adb version`.
     pub fn resolve_candidates(&self) -> Vec<AndroidAdbCandidate> {
+        self.resolve_candidates_with_cancellation(&CancellationToken::default())
+            .unwrap_or_default()
+    }
+
+    /// Resolves candidates in priority order and stops when the caller cancels the scan.
+    pub fn resolve_candidates_with_cancellation(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<Vec<AndroidAdbCandidate>, AppError> {
         let mut candidates = Vec::new();
         let mut seen = HashSet::new();
         let managed_path = self.managed_adb_path();
         for (path, source) in self.candidate_paths() {
+            if cancellation.is_cancelled() {
+                return Err(AppError::new("ADB 候选扫描已取消。"));
+            }
             let path = normalize_candidate(path);
             let key = candidate_path_key(&path);
             if !seen.insert(key) {
@@ -114,9 +138,14 @@ impl AndroidAdbProvider {
             } else {
                 Ok(())
             };
-            let (version, issue) = match managed_copy_validation
-                .and_then(|()| Self::validate_adb_path(&self.runner, &path))
-            {
+            let (version, issue) = match managed_copy_validation.and_then(|()| {
+                Self::validate_adb_path_with_timeout(
+                    &self.runner,
+                    &path,
+                    ADB_VERSION_TIMEOUT,
+                    cancellation,
+                )
+            }) {
                 Ok(version) => (Some(version), None),
                 Err(error) => (None, Some(error.to_string())),
             };
@@ -128,7 +157,10 @@ impl AndroidAdbProvider {
                 issue,
             });
         }
-        candidates
+        if cancellation.is_cancelled() {
+            return Err(AppError::new("ADB 候选扫描已取消。"));
+        }
+        Ok(candidates)
     }
 
     /// Returns all attached ADB devices. No device is selected implicitly.
@@ -136,7 +168,14 @@ impl AndroidAdbProvider {
         &self,
         cancellation: &CancellationToken,
     ) -> Result<Vec<AndroidDeviceInfo>, AppError> {
-        let adb = self.resolve_adb_path()?;
+        let adb = if self.exact_user_configured_path {
+            self.resolve_explicit_adb_path_until(
+                Instant::now() + ADB_VERSION_TIMEOUT,
+                cancellation,
+            )?
+        } else {
+            self.resolve_adb_path()?
+        };
         self.list_devices_at_path(&adb, cancellation)
     }
 
@@ -305,6 +344,12 @@ impl AndroidAdbProvider {
     }
 
     fn resolve_adb_path(&self) -> Result<PathBuf, AppError> {
+        if self.exact_user_configured_path {
+            return self.resolve_explicit_adb_path_until(
+                Instant::now() + ADB_VERSION_TIMEOUT,
+                &CancellationToken::default(),
+            );
+        }
         self.resolve_candidates()
             .into_iter()
             .find(|candidate| candidate.usable)
@@ -322,6 +367,9 @@ impl AndroidAdbProvider {
         deadline: Instant,
         cancellation: &CancellationToken,
     ) -> Result<PathBuf, AppError> {
+        if self.exact_user_configured_path {
+            return self.resolve_explicit_adb_path_until(deadline, cancellation);
+        }
         let mut seen = HashSet::new();
         let managed_path = self.managed_adb_path();
         for (path, source) in self.candidate_paths() {
@@ -371,6 +419,43 @@ impl AndroidAdbProvider {
             )
             .at_stage("查找 ADB"))
         }
+    }
+
+    fn resolve_explicit_adb_path_until(
+        &self,
+        deadline: Instant,
+        cancellation: &CancellationToken,
+    ) -> Result<PathBuf, AppError> {
+        if cancellation.is_cancelled() {
+            return Err(AppError::new("Android 导航已取消；未执行后续命令。"));
+        }
+        let path = self
+            .user_configured_path
+            .as_deref()
+            .map(|path| normalize_candidate(path.to_owned()))
+            .ok_or_else(|| AppError::new("未指定 ADB 路径；未执行 Android 命令。"))?;
+        if !path.is_absolute() || !path.is_file() {
+            return Err(AppError::new("所选 ADB 候选已不可用，请重新扫描。"));
+        }
+        if paths_refer_to_same_file(&path, &self.managed_adb_path()) {
+            validate_managed_candidate(&self.app_root, &path)?;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(AppError::new(
+                "检查所选 ADB 路径超时；未执行 Android 命令。",
+            ));
+        }
+        Self::validate_adb_path_with_timeout(
+            &self.runner,
+            &path,
+            remaining.min(ADB_VERSION_TIMEOUT),
+            cancellation,
+        )?;
+        if cancellation.is_cancelled() {
+            return Err(AppError::new("Android 导航已取消；未执行后续命令。"));
+        }
+        Ok(path)
     }
 
     fn candidate_paths(&self) -> Vec<(PathBuf, AndroidAdbSource)> {

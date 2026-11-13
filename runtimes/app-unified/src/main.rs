@@ -4995,6 +4995,9 @@ impl UnifiedApp {
 
 impl eframe::App for UnifiedApp {
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
+        if self.page != Page::AndroidDevices {
+            self.android_device_panel.clear_if_inactive();
+        }
         #[cfg(windows)]
         if self.page != Page::Cleanup {
             self.ccleaner_rule_estimate_tab_active = false;
