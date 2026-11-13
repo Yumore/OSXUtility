@@ -20,6 +20,8 @@ mod archives;
 mod archives_ui;
 #[path = "features/android/android_help_ui.rs"]
 mod android_help_ui;
+#[path = "features/android/android_cleanup_panel.rs"]
+mod android_cleanup_panel;
 #[path = "features/android/android_device_panel.rs"]
 mod android_device_panel;
 #[path = "features/cleanup/cleanup.rs"]

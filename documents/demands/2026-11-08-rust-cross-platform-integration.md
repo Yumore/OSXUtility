@@ -365,3 +365,10 @@ Finder 默认处理程序仍待迁移：当前 eframe 版本将 winit 事件循�
 - Use the macOS Application Support directory and Linux XDG data directory (falling back to ~/.local/share) for new platform-native backup roots. Keep ID/schema/digest/size checks, staged manifest creation, no-overwrite behavior, and symlink/reparse-point checks. On Unix, restrict the backup directory and staging directories to owner-only access and create new backup/export files with owner-only permissions.
 - Keep discovery and reading of AndroidAdCleaner's old Windows backup tree Windows-only. Expose the fixed-policy Android cleanup scanner from shared integration now that it depends on the portable backup provider; migrate its unified Material UI and backup-bound apply/restore controls as subsequent slices.
 - The shared shell remains egui + app-material, with follow-system/light/dark appearance, left-aligned sidebar navigation, and simplified Chinese, traditional Chinese, and English. Continue localizing each migrated feature page.
+
+## 2026-11-14 Unified Android component scan
+
+- Add an explicit read-only fixed-policy component scan to the unified Android Material page. Revalidate the exact selected ADB executable and selected authorized device before reading state; do not enumerate or expose packages outside the bundled Android-cleanad allowlist.
+- Show installed component kind, translated name, current enabled/suspended/disabled/unknown state, running state, and whether the fixed policy permits a later operation preview. The scan itself must not select components or change phone state.
+- Show loading and cancellation while the provider reads status. Keep results in page memory and clear them when the device changes or the user leaves the page. Translate fixed labels and policy names into simplified Chinese, traditional Chinese, and English; dynamic package identifiers remain verbatim.
+- Keep the page within egui + app-material and the shared system/light/dark theme. Backup previews, apply, and restore remain subsequent work.

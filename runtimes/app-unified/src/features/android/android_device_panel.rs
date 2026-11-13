@@ -11,6 +11,7 @@ use app_core::android_status::{
     AndroidStatusBuildMatch, AndroidStatusRecipeImplementation, AndroidStatusRecipeMatch,
 };
 use app_core::cancellation::CancellationToken;
+use crate::android_cleanup_panel::AndroidCleanupPanel;
 use app_integration::{
     AndroidAdbCandidate, AndroidAdbProvider, AndroidAdbSource, AndroidAppVersionChecker,
     AndroidDeviceSession, AndroidDiagnosticsProvider,
@@ -64,6 +65,7 @@ pub(super) struct AndroidDevicePanel {
     upstream_check: Option<Result<AndroidAppUpdateCheckResult, String>>,
     upstream_history_event: Option<bool>,
     device_check: Option<Result<AndroidDeviceCheckSummary, String>>,
+    cleanup_panel: AndroidCleanupPanel,
     ui_scan_result: Option<Result<AndroidUiScanSummary, String>>,
     ui_scan_history_event: Option<(AndroidUiScanOutcome, usize, usize)>,
     ui_scan_running: bool,
@@ -84,6 +86,7 @@ impl AndroidDevicePanel {
     }
 
     pub(super) fn poll(&mut self, context: &egui::Context) {
+        self.cleanup_panel.poll(context);
         match self.upstream_pending.as_ref().map(Receiver::try_recv) {
             Some(Ok(AndroidVersionEvent::Checked(result))) => {
                 self.upstream_history_event = Some(result.is_ok());
@@ -214,6 +217,7 @@ impl AndroidDevicePanel {
         self.upstream_check = None;
         self.ui_scan_result = None;
         self.ui_scan_running = false;
+        self.cleanup_panel.clear();
         self.candidates.clear();
         self.selected_candidate = None;
         self.notice = None;
@@ -345,7 +349,7 @@ impl AndroidDevicePanel {
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(
-                    self.pending.is_none(),
+                    self.pending.is_none() && !self.cleanup_panel.is_busy(),
                     egui::Button::new(crate::language::text(language, "android_scan_adb")),
                 )
                 .clicked()
@@ -357,6 +361,7 @@ impl AndroidDevicePanel {
                 .selected_candidate
                 .and_then(|index| self.candidates.get(index));
             let can_list_devices = self.pending.is_none()
+                && !self.cleanup_panel.is_busy()
                 && selected_candidate.is_some_and(|candidate| candidate.usable);
             if ui
                 .add_enabled(
@@ -369,6 +374,7 @@ impl AndroidDevicePanel {
             }
 
             let can_check_device = self.pending.is_none()
+                && !self.cleanup_panel.is_busy()
                 && self
                     .selected_device
                     .and_then(|index| self.devices.get(index))
@@ -433,9 +439,14 @@ impl AndroidDevicePanel {
                             },
                         );
                         adb_candidate_changed |= ui
-                            .add_enabled_ui(candidate.usable && self.pending.is_none(), |ui| {
-                                ui.radio_value(&mut self.selected_candidate, Some(index), label)
-                            })
+                            .add_enabled_ui(
+                                candidate.usable
+                                    && self.pending.is_none()
+                                    && !self.cleanup_panel.is_busy(),
+                                |ui| {
+                                    ui.radio_value(&mut self.selected_candidate, Some(index), label)
+                                },
+                            )
                             .inner
                             .changed();
                     }
@@ -466,13 +477,16 @@ impl AndroidDevicePanel {
                         ui.horizontal(|ui| {
                             if device.serial.is_some() {
                                 device_selection_changed |= ui
-                                    .add_enabled_ui(self.pending.is_none(), |ui| {
-                                        ui.radio_value(
-                                            &mut self.selected_device,
-                                            Some(index),
-                                            label,
-                                        )
-                                    })
+                                    .add_enabled_ui(
+                                        self.pending.is_none() && !self.cleanup_panel.is_busy(),
+                                        |ui| {
+                                            ui.radio_value(
+                                                &mut self.selected_device,
+                                                Some(index),
+                                                label,
+                                            )
+                                        },
+                                    )
                                     .inner
                                     .changed();
                             } else {
@@ -509,6 +523,7 @@ impl AndroidDevicePanel {
         if device_selection_changed {
             self.device_check = None;
             self.ui_scan_result = None;
+            self.cleanup_panel.clear();
         }
 
         if let Some(result) = &self.device_check {
@@ -538,7 +553,8 @@ impl AndroidDevicePanel {
             && self
                 .selected_device
                 .and_then(|index| self.devices.get(index))
-                .is_some_and(|device| device.serial.is_some());
+                .is_some_and(|device| device.serial.is_some())
+            && !self.cleanup_panel.is_busy();
         if ui
             .add_enabled(
                 can_scan_page,
@@ -626,10 +642,29 @@ impl AndroidDevicePanel {
                 }
             }
         }
+
+        if self
+            .cleanup_panel
+            .show(ui, language, can_scan_page && self.pending.is_none())
+        {
+            let candidate = self
+                .selected_candidate
+                .and_then(|index| self.candidates.get(index))
+                .filter(|candidate| candidate.usable)
+                .cloned();
+            let serial = self
+                .selected_device
+                .and_then(|index| self.devices.get(index))
+                .and_then(|device| device.serial.clone());
+            if let (Some(candidate), Some(serial)) = (candidate, serial) {
+                self.cleanup_panel
+                    .start_scan(self.app_root.clone(), candidate, serial);
+            }
+        }
     }
 
     fn start_candidate_scan(&mut self) {
-        if self.pending.is_some() {
+        if self.pending.is_some() || self.cleanup_panel.is_busy() {
             return;
         }
         let app_root = self.app_root.clone();
@@ -651,6 +686,7 @@ impl AndroidDevicePanel {
         self.device_check = None;
         self.ui_scan_result = None;
         self.ui_scan_running = false;
+        self.cleanup_panel.clear();
         self.busy_message = Some("android_busy_scan_adb");
     }
 
@@ -684,10 +720,11 @@ impl AndroidDevicePanel {
         self.device_check = None;
         self.ui_scan_result = None;
         self.ui_scan_running = false;
+        self.cleanup_panel.clear();
     }
 
     fn start_device_scan(&mut self) {
-        if self.pending.is_some() {
+        if self.pending.is_some() || self.cleanup_panel.is_busy() {
             return;
         }
         let Some(candidate) = self
@@ -737,11 +774,12 @@ impl AndroidDevicePanel {
         self.device_check = None;
         self.ui_scan_result = None;
         self.ui_scan_running = false;
+        self.cleanup_panel.clear();
         self.busy_message = Some("android_busy_read_devices");
     }
 
     fn start_device_check(&mut self) {
-        if self.pending.is_some() {
+        if self.pending.is_some() || self.cleanup_panel.is_busy() {
             return;
         }
         let Some(candidate) = self
@@ -793,7 +831,7 @@ impl AndroidDevicePanel {
     }
 
     fn start_ui_scan(&mut self) {
-        if self.pending.is_some() {
+        if self.pending.is_some() || self.cleanup_panel.is_busy() {
             return;
         }
         let Some(candidate) = self
