@@ -253,3 +253,6 @@
 
 2026-11-14 Rust Finder Sync 扩展迁移：新增独立 Rust `MH_EXECUTE` target，通过 `objc2-finder-sync` 0.3.2 实现 Finder 右键菜单、受监控应用目录和 `osxutility://uninstall` URL 转交，并使用 Foundation `NSExtensionMain` 启动。菜单仅接受 `/Applications` 和用户 `~/Applications` 直接子级 `.app`，目标超过 32 项时显示禁用提示；菜单文案按 macOS 简体中文、繁体中文或英语 locale 选择。Rust macOS packaging script 将 `.appex` 嵌入主程序、检查扩展二进制类型和架构覆盖，并应用沙盒 entitlement；旧 SwiftUI app 的 Xcode 扩展 target 为保持 legacy entry 暂留。依赖许可证选择 MIT，许可证文本与来源记录在 `LICENSES/ThirdPartyNotices.md` 和 `LICENSES/third-party/`。
 验证：定向 `rustfmt --check`、打包脚本 `bash -n`、`git diff --check`、锁定离线 `cargo check --jobs 6 -p finder-uninstall-extension` 和 Release build 通过。打包后的 `.appex` 为 x86_64 Mach-O executable，Info.plist 通过检查，包含 Finder Sync extension point/principal class 和 sandbox entitlement；扩展、主程序架构一致，父 `.app` 的嵌套签名验证通过。Release `.app` 位于 `dist/OSXUtility-Unified-Release-2026-11-14-Finder-Rust.app`；license collector 报告 46 个依赖包缺少本地许可证文件，bundle 仅供本地预览。实际 Finder 回调、系统设置启用、`NSExtensionMain` 运行时加载、URL 打开和卸载 UI 尚未验收；没有运行测试或其他平台构建。
+
+2026-11-14 Rust 下载系统通知偏好：统一 egui 顶栏增加下载完成/失败通知开关，随现有 UI 偏好原子写入设置文件，并提供简中/繁中/英语标签和说明。旧设置文件未包含该字段时默认开启，保持此前通知行为；关闭时只跳过桌面通知队列，下载事件历史和刷新逻辑不变。统一通知中心和其他通知来源尚未迁移。
+验证：锁定离线 `cargo check --jobs 6 -p app-unified`、Release build、`.app` 打包和嵌套签名验证、`git diff --check` 通过。全包 rustfmt 检查发现 `main.rs`、语言表和下载 UI 中已有大量格式差异，本次没有重排无关代码；未运行测试或通知 UI 验收。

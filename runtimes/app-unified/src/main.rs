@@ -5471,6 +5471,14 @@ impl eframe::App for UnifiedApp {
                                 );
                             });
                         ui.label(language::text(self.preferences.language, "language"));
+                        ui.checkbox(
+                            &mut self.preferences.download_notifications_enabled,
+                            language::text(self.preferences.language, "download_notifications"),
+                        )
+                        .on_hover_text(language::text(
+                            self.preferences.language,
+                            "download_notifications_description",
+                        ));
                         egui::ComboBox::from_id_salt("ui_theme")
                             .selected_text(theme_preference_label(
                                 self.preferences.language,

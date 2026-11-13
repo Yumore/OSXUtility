@@ -465,7 +465,9 @@ impl UnifiedApp {
             match receiver.try_recv() {
                 Ok(Ok(tasks)) => {
                     let events = downloads::terminal_transitions(&self.download_tasks, &tasks);
-                    download_notifications::send(&events, self.preferences.language);
+                    if self.preferences.download_notifications_enabled {
+                        download_notifications::send(&events, self.preferences.language);
+                    }
                     self.download_events.extend(events);
                     if self.download_events.len() > 20 {
                         let excess = self.download_events.len() - 20;

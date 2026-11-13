@@ -14,6 +14,7 @@ pub(crate) struct UserPreferences {
     pub(crate) theme: ThemeChoice,
     pub(crate) language: Language,
     pub(crate) desktop_overlay_enabled: bool,
+    pub(crate) download_notifications_enabled: bool,
 }
 
 impl Default for UserPreferences {
@@ -22,6 +23,7 @@ impl Default for UserPreferences {
             theme: ThemeChoice::System,
             language: Language::detect(),
             desktop_overlay_enabled: false,
+            download_notifications_enabled: true,
         }
     }
 }

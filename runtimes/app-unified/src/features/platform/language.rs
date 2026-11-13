@@ -52,6 +52,12 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "theme_system" => ["跟随系统", "跟隨系統", "System"],
         "theme_light" => ["白天模式", "日間模式", "Light"],
         "theme_dark" => ["黑夜模式", "夜間模式", "Dark"],
+        "download_notifications" => ["下载通知", "下載通知", "Download alerts"],
+        "download_notifications_description" => [
+            "显示下载完成与失败的系统通知。",
+            "顯示下載完成與失敗的系統通知。",
+            "Show desktop notifications when downloads complete or fail.",
+        ],
         "overview" => ["概览", "概覽", "Overview"],
         "kudu_dashboard" => ["Kudu 控制台", "Kudu 控制台", "Kudu dashboard"],
         "system_overview" => ["系统概览", "系統概覽", "System overview"],
