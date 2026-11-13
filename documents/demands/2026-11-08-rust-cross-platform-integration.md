@@ -1,4 +1,4 @@
-# 2026-11-13 Rust 跨平台整合 OSXUtility 与 AntiDefender
+# 2026-11-14 Rust 跨平台整合 OSXUtility 与 AntiDefender
 
 ## 目标
 
@@ -310,3 +310,10 @@ Finder 默认处理程序仍待迁移：当前 eframe 版本将 winit 事件循�
 
 - Localized fixed Monitoring page labels and states across CPU, memory pressure, battery, per-core usage, graphics/cooling, disks, network, process sorting and confirmation, and macOS login-item/menu-bar controls. Dynamic memory/thermal states and menu-bar metric IDs map through locale-aware display labels; persisted settings keys and operation/confirmation behavior remain unchanged. Dynamic provider diagnostics remain visible below localized status text.
 - Validation: targeted Rust formatting, missing/duplicate dictionary-key checks, `git diff --check`, and locked offline `cargo check --locked --offline -p app-unified --jobs 6` passed on macOS. No tests, GUI/system-theme check, process termination, login-item operation, or Windows/Linux target build was run.
+
+## 2026-11-14 BeagleX desktop performance overlay migration
+
+- The unified Rust Monitoring page now has a persisted three-language toggle for the legacy 300×78 CPU/RAM/network desktop card. It uses the shared Rust monitoring snapshot, sums only valid reported interface rates (unknown remains `--`), and keeps sampling at the existing five-second interval while the overlay is enabled even if page auto-refresh is paused. New installs default to off; when the Rust preferences file is new or lacks the overlay field, macOS imports `BeagleX.desktopOverlayEnabled` from the old `com.yumore.OSXUtility` preferences domain and saves the Rust copy.
+- The cross-platform egui viewport is transparent, fixed-size, always-on-top, initially inactive, and mouse-passthrough. On macOS, `objc2-app-kit` 0.3.2 (Zlib OR Apache-2.0 OR MIT) applies the nonactivating borderless style, floating level, all-Spaces/stationary/ignore-cycle behavior, clear background, no mouse events, and upper-right position within the main screen's visible frame. No upstream implementation was copied or locally modified.
+- Windows and Linux use the egui/winit viewport facilities. Explicit placement is anchored to the main window on supported window systems; Wayland does not support programmatic position through this API, and window-manager handling of topmost/click-through behavior was not run. This is not evidence of Windows/Linux runtime parity.
+- Validation: targeted formatter and whitespace checks plus locked offline `cargo check --locked --offline -p app-unified --jobs 6` passed on macOS. The local Rust sysroot contains only `x86_64-apple-darwin`; Windows/Linux targets, actual Spaces/focus/click-through behavior, preference import from an installed legacy app, GUI, and tests were not validated. The original Swift implementation remains until the broader repository parity audit is complete.

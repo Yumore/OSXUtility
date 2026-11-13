@@ -203,8 +203,13 @@ mod menu_bar_settings;
 #[cfg(target_os = "macos")]
 #[path = "features/monitoring/menu_bar_tray.rs"]
 mod menu_bar_tray;
+#[cfg(target_os = "macos")]
+#[path = "features/monitoring/desktop_overlay_macos.rs"]
+mod desktop_overlay_macos;
 #[path = "features/monitoring/monitoring.rs"]
 mod monitoring;
+#[path = "features/monitoring/desktop_overlay.rs"]
+mod desktop_overlay;
 #[path = "features/monitoring/monitoring_ui.rs"]
 mod monitoring_ui;
 #[path = "features/security/network_processes.rs"]
@@ -676,6 +681,8 @@ struct UnifiedApp {
     main_app_login_item_changing: bool,
     #[cfg(target_os = "macos")]
     menu_bar_agent_start_after_check: bool,
+    #[cfg(target_os = "macos")]
+    desktop_overlay_configured_macos: bool,
     confirm_process_termination: Option<monitoring::ProcessRow>,
     process_termination_target: Option<monitoring::ProcessRow>,
     pending_process_termination: Option<Receiver<Result<String, String>>>,
@@ -1497,6 +1504,8 @@ impl UnifiedApp {
             main_app_login_item_changing: false,
             #[cfg(target_os = "macos")]
             menu_bar_agent_start_after_check: false,
+            #[cfg(target_os = "macos")]
+            desktop_overlay_configured_macos: false,
             confirm_process_termination: None,
             process_termination_target: None,
             pending_process_termination: None,
@@ -5078,7 +5087,7 @@ impl eframe::App for UnifiedApp {
             self.poll_sparkle_recovery(context);
             self.poll_sparkle_install(context);
         }
-        if self.monitor_auto_refresh
+        if (self.monitor_auto_refresh || self.preferences.desktop_overlay_enabled)
             && self.pending_monitoring.is_none()
             && self
                 .monitor_last_refresh
@@ -5764,6 +5773,20 @@ impl eframe::App for UnifiedApp {
         self.show_screenshot_pinned_viewport(context);
         self.show_automation_confirmation(context);
         self.show_quarantine_confirmation(context);
+        if desktop_overlay::show(
+            context,
+            self.monitor_snapshot.as_ref(),
+            self.preferences.desktop_overlay_enabled,
+        ) {
+            self.preferences.desktop_overlay_enabled = false;
+            self.preferences_error = self.preferences.save().err();
+        }
+        #[cfg(target_os = "macos")]
+        if !self.preferences.desktop_overlay_enabled {
+            self.desktop_overlay_configured_macos = false;
+        } else if !self.desktop_overlay_configured_macos {
+            self.desktop_overlay_configured_macos = desktop_overlay_macos::configure();
+        }
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

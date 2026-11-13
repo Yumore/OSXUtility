@@ -1,4 +1,4 @@
-# 2026-11-13 Rust 跨平台整合记录
+# 2026-11-14 Rust 跨平台整合记录
 
 - 从本机 AntiDefender 工作树迁入五个 Rust crate、Cargo 锁文件、配置、图标、许可证、脚本、需求文档与 Win11Debloat 运行资源；逐目录 `diff -qr` 确认五个 crate 与来源一致。本机下载、病毒库、已编译程序、发行包和运行报告也已在根目录保留。
 - 新增 `app-unified` 共用 egui 入口。编译目标决定平台适配分支，运行时探测可选工具；应用列表与单文件 ClamAV 扫描在后台线程执行。
@@ -174,6 +174,9 @@
 
 2026-11-13 Android 帮助页与剪贴板模板三语本地化：按当前语言选择简体中文、繁体中文或英语本地 Markdown 资源；连接步骤、隐私提示、反馈入口等 UI 字符串也进入三语字典。复制动作只在用户点击后写入系统剪贴板，复制内容随当前语言切换。CLI 命令代码块跨语言逐字一致；三种人工操作提示均保留非自动联网/设备操作、拒绝敏感信息、逐步确认和不宣称实机验证等约束。
 验证：Android UI/语言模块定向 rustfmt、`git diff --check`、资源结构/代码块一致性检查、锁定离线 `cargo check --locked --offline -p app-unified --jobs 6` 通过。未运行测试、GUI、剪贴板交互、ADB/设备访问或 Windows/Linux target 构建。
+
+2026-11-14 BeagleX 桌面性能浮窗迁入 Rust Monitoring：新增 egui 透明固定视口，显示 CPU、内存使用率与聚合网络收发速率；网络速率未知时显示 `--`。偏好写入统一 UI JSON；仅当 Rust 偏好缺少浮窗字段时，从 macOS 旧 UserDefaults 导入 `BeagleX.desktopOverlayEnabled`。启用浮窗后，即使监控页暂停自动刷新，指标仍按现有 5 秒采样周期更新。macOS 通过 `objc2-app-kit` 0.3.2 配置无焦点、置顶、穿透鼠标、跨 Spaces、stationary/ignore-cycle 和主屏右上角位置；该绑定 crate 许可为 Zlib OR Apache-2.0 OR MIT，未复制或修改上游实现。Windows/Linux 采用 egui/winit 视口；Wayland 不支持该 API 的程序化位置，窗口管理器对置顶/穿透行为未实机验证。
+验证：新增 Rust 模块定向 rustfmt、`git diff --check`、锁定离线 `cargo check --locked --offline -p app-unified --jobs 6` 在 macOS 通过，输出仅保留既有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。当前 sysroot 仅安装 `x86_64-apple-darwin`，Windows/Linux target 构建、旧 macOS UserDefaults 导入、浮窗 GUI/Spaces/焦点/鼠标穿透及测试均未验证。旧 Swift 浮窗继续保留，待全工程 parity audit 完成后再退役。
 
 2026-11-13 Android ADB 发现与设备列表首片迁入统一 Rust Material UI：`app-integration` 现在跨平台编译 ADB provider 与通用进程执行器，`app-unified` 提供 Android 设备页；ADB 版本候选扫描和 `adb devices -l` 异步执行，用户必须手动选 ADB 候选后才读取设备列表。枚举前会用已选路径重新校验版本，路径变化或候选失效时失败，不会回退到其他候选。Windows 仍使用原系统进程日志和管理副本校验；共用执行器的 SHA-256 校验改为 `sha2` 流式实现，macOS/Linux 不依赖 Windows 平台 crate。候选路径和错误诊断不显示；设备 serial 仅留在当前进程供用户明确选择已授权设备，列表最多投影 256 条脱敏型号/连接状态，不写设备或持久化。
 续迁入只读设备检查：按所选设备与同一 ADB 绝对路径重新枚举并建立严格路径会话，调用 `AndroidDiagnosticsProvider` 读取有限设备属性、锁屏三态、插电常亮值、开发者选项和本地配方匹配。候选扫描与设备操作异步、可取消；离开页面会取消活动任务并清空候选、设备及摘要内存状态，用户更换 ADB/设备选择时旧摘要清除。摘要不含 serial。未迁入完整 status snapshot、组件/通知/备份工作流，未读取页面层级或执行设备写入。

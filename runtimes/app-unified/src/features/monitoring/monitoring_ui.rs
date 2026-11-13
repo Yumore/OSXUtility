@@ -1,4 +1,4 @@
-use crate::{loading, material_card, menu_bar_settings, monitoring, UnifiedApp};
+use crate::{UnifiedApp, loading, material_card, menu_bar_settings, monitoring};
 use eframe::egui;
 
 #[cfg(target_os = "macos")]
@@ -9,6 +9,20 @@ impl UnifiedApp {
         let language = self.preferences.language;
         ui.heading(crate::language::text(language, "monitoring_title"));
         ui.label(crate::language::text(language, "monitoring_description"));
+        let overlay_changed = ui.checkbox(
+            &mut self.preferences.desktop_overlay_enabled,
+            crate::language::text(language, "desktop_overlay_enabled"),
+        );
+        ui.small(crate::language::text(
+            language,
+            "desktop_overlay_description",
+        ));
+        if overlay_changed.changed() {
+            self.preferences_error = self.preferences.save().err();
+            if self.preferences.desktop_overlay_enabled && self.monitor_snapshot.is_none() {
+                self.refresh_monitoring();
+            }
+        }
         #[cfg(target_os = "macos")]
         self.show_menu_bar_settings(ui, language);
         if !self.monitor_loaded {

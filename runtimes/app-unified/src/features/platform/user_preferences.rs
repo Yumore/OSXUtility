@@ -13,6 +13,7 @@ const MAX_PREFERENCES_BYTES: u64 = 8 * 1024;
 pub(crate) struct UserPreferences {
     pub(crate) theme: ThemeChoice,
     pub(crate) language: Language,
+    pub(crate) desktop_overlay_enabled: bool,
 }
 
 impl Default for UserPreferences {
@@ -20,6 +21,7 @@ impl Default for UserPreferences {
         Self {
             theme: ThemeChoice::System,
             language: Language::detect(),
+            desktop_overlay_enabled: false,
         }
     }
 }
@@ -30,7 +32,10 @@ impl UserPreferences {
         let metadata = match fs::symlink_metadata(&path) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(Self::default())
+                #[cfg(target_os = "macos")]
+                return Ok(import_legacy_desktop_overlay_enabled(Self::default())?);
+                #[cfg(not(target_os = "macos"))]
+                return Ok(Self::default());
             }
             Err(error) => return Err(format!("Could not inspect UI preferences: {error}")),
         };
@@ -42,8 +47,19 @@ impl UserPreferences {
         }
         let bytes =
             fs::read(&path).map_err(|error| format!("Could not read UI preferences: {error}"))?;
-        serde_json::from_slice(&bytes)
-            .map_err(|error| format!("UI preferences are invalid: {error}"))
+        let values: serde_json::Value = serde_json::from_slice(&bytes)
+            .map_err(|error| format!("UI preferences are invalid: {error}"))?;
+        #[cfg(target_os = "macos")]
+        let has_saved_overlay_setting = values.get("desktop_overlay_enabled").is_some();
+        let preferences = serde_json::from_value(values)
+            .map_err(|error| format!("UI preferences are invalid: {error}"))?;
+        #[cfg(target_os = "macos")]
+        let preferences = if has_saved_overlay_setting {
+            preferences
+        } else {
+            import_legacy_desktop_overlay_enabled(preferences)?
+        };
+        Ok(preferences)
     }
 
     pub(crate) fn save(self) -> Result<(), String> {
@@ -85,6 +101,46 @@ impl UserPreferences {
             .map_err(|error| format!("Could not replace UI preferences: {}", error.error))?;
         Ok(())
     }
+}
+
+#[cfg(target_os = "macos")]
+fn import_legacy_desktop_overlay_enabled(
+    mut preferences: UserPreferences,
+) -> Result<UserPreferences, String> {
+    if let Some(enabled) = load_legacy_desktop_overlay_enabled()? {
+        preferences.desktop_overlay_enabled = enabled;
+        let _ = preferences.save();
+    }
+    Ok(preferences)
+}
+
+#[cfg(target_os = "macos")]
+fn load_legacy_desktop_overlay_enabled() -> Result<Option<bool>, String> {
+    use core_foundation::base::{CFType, TCFType};
+    use core_foundation::boolean::CFBoolean;
+    use core_foundation::string::CFString;
+    use core_foundation_sys::preferences::{
+        CFPreferencesAppSynchronize, CFPreferencesCopyAppValue,
+    };
+
+    const DOMAIN: &str = "com.yumore.OSXUtility";
+    let domain = CFString::new(DOMAIN);
+    let key = CFString::new("BeagleX.desktopOverlayEnabled");
+    unsafe {
+        CFPreferencesAppSynchronize(domain.as_concrete_TypeRef());
+    }
+    let value = unsafe {
+        CFPreferencesCopyAppValue(key.as_concrete_TypeRef(), domain.as_concrete_TypeRef())
+    };
+    if value.is_null() {
+        return Ok(None);
+    }
+    let value = unsafe { CFType::wrap_under_create_rule(value) };
+    let enabled = value
+        .downcast::<CFBoolean>()
+        .map(bool::from)
+        .ok_or("Previous desktop overlay preference is not a Boolean.")?;
+    Ok(Some(enabled))
 }
 
 fn preferences_path() -> Result<PathBuf, String> {

@@ -125,6 +125,8 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "lifetime_scans" => ["累计清理扫描", "累計清理掃描", "Lifetime cleanup scans"],
         "monitoring_title" => ["系统监控", "系統監控", "Monitoring"],
         "monitoring_description" => ["查看 CPU、内存、磁盘、网络和进程使用情况。", "檢視 CPU、記憶體、磁碟、網路和程序使用情況。", "Current CPU, memory, disk, network, and process usage."],
+        "desktop_overlay_enabled" => ["在桌面显示性能浮窗", "在桌面顯示效能浮窗", "Show performance overlay on desktop"],
+        "desktop_overlay_description" => ["浮窗置顶并穿透鼠标点击；开启后会持续更新系统指标。", "浮窗置頂並穿透滑鼠點擊；開啟後會持續更新系統指標。", "The overlay stays on top and passes mouse clicks through. Metrics keep updating while it is enabled."],
         "refresh_snapshot" => ["刷新快照", "重新整理快照", "Refresh snapshot"],
         "refresh_every_five_seconds" => ["每 5 秒刷新", "每 5 秒重新整理", "Refresh every 5 seconds"],
         "sampling_system_metrics" => ["正在采集系统指标…", "正在擷取系統指標…", "Sampling system metrics…"],
