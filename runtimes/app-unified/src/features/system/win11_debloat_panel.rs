@@ -27,6 +27,9 @@ use std::time::Duration;
 #[path = "win11_debloat_inventory.rs"]
 mod win11_debloat_inventory;
 #[cfg(windows)]
+#[path = "win11_debloat_optional_feature.rs"]
+mod win11_debloat_optional_feature;
+#[cfg(windows)]
 #[path = "win11_debloat_protection.rs"]
 mod win11_debloat_protection;
 #[cfg(windows)]
@@ -117,6 +120,8 @@ enum WorkerMessage {
     StoreAction(Result<win11_debloat_store::StoreActionOutcome, String>),
     #[cfg(windows)]
     WidgetsRemoved(Result<Vec<app_core::win11_debloat::Win11DebloatAppRemovalResult>, String>),
+    #[cfg(windows)]
+    OptionalFeature(Result<app_integration::Win11DebloatOptionalFeatureResult, String>),
     ImportFile(ImportFileResult),
     Imported(Result<Win11DebloatProfile, String>),
     Saved(Result<PathBuf, String>),
@@ -178,6 +183,8 @@ pub(super) struct Win11DebloatPanel {
     store_workflow: win11_debloat_store::StoreWorkflow,
     #[cfg(windows)]
     widgets_removal: win11_debloat_widgets::WidgetsRemoval,
+    #[cfg(windows)]
+    optional_feature: win11_debloat_optional_feature::OptionalFeatureWorkflow,
     history_events: Vec<(String, String, String)>,
     error: Option<String>,
     notice: Option<String>,
@@ -213,6 +220,8 @@ impl Win11DebloatPanel {
             store_workflow: win11_debloat_store::StoreWorkflow::default(),
             #[cfg(windows)]
             widgets_removal: win11_debloat_widgets::WidgetsRemoval::default(),
+            #[cfg(windows)]
+            optional_feature: win11_debloat_optional_feature::OptionalFeatureWorkflow::default(),
             history_events: Vec::new(),
             error: None,
             notice: None,
@@ -229,6 +238,7 @@ impl Win11DebloatPanel {
                     || self.store_workflow.state_loading
                     || self.store_workflow.action_running
                     || self.widgets_removal.running
+                    || self.optional_feature.running
             }
             #[cfg(not(windows))]
             {
@@ -277,6 +287,13 @@ impl Win11DebloatPanel {
         self.widgets_removal.results = None;
     }
 
+    #[cfg(windows)]
+    fn invalidate_optional_feature(&mut self) {
+        self.optional_feature.confirmed = false;
+        self.optional_feature.confirmation.clear();
+        self.optional_feature.result = None;
+    }
+
     pub(super) fn refresh_on_entry(&mut self) {
         if self.resources.is_none() && !self.loading {
             self.start_load();
@@ -299,6 +316,8 @@ impl Win11DebloatPanel {
                             self.invalidate_store_confirmation();
                             #[cfg(windows)]
                             self.invalidate_widgets_removal();
+                            #[cfg(windows)]
+                            self.invalidate_optional_feature();
                             self.error = None;
                             self.notice = Some(
                                 "Win11 Debloat catalog and saved selection loaded.".to_owned(),
@@ -680,6 +699,61 @@ impl Win11DebloatPanel {
                     }
                 }
                 #[cfg(windows)]
+                WorkerMessage::OptionalFeature(result) => {
+                    self.optional_feature.running = false;
+                    self.state_snapshot = None;
+                    self.invalidate_optional_feature();
+                    match result {
+                        Ok(result) => {
+                            let succeeded =
+                                result.steps.iter().filter(|step| step.succeeded).count();
+                            let failed = result.steps.iter().filter(|step| !step.succeeded).count();
+                            let cancelled = result.cancelled;
+                            self.notice = Some(if result.succeeded() {
+                                format!(
+                                    "{} completed successfully across {succeeded} DISM step(s).{}",
+                                    result.feature_id,
+                                    if result.steps.iter().any(|step| step.reboot_required) {
+                                        " Restart Windows to complete the change.".to_owned()
+                                    } else {
+                                        String::new()
+                                    }
+                                )
+                            } else {
+                                format!(
+                                    "{} finished with {succeeded} successful and {failed} unsuccessful DISM step(s){}; completed steps were not rolled back.",
+                                    result.feature_id,
+                                    if cancelled { " after cancellation" } else { "" }
+                                )
+                            });
+                            self.error = None;
+                            self.history_events.push((
+                                "Win11 Debloat optional feature".to_owned(),
+                                format!(
+                                    "{} {}",
+                                    if result.enabling { "Enable" } else { "Disable" },
+                                    result.feature_id
+                                ),
+                                format!(
+                                    "Completed {} of {} DISM step(s); {succeeded} succeeded, {failed} failed, cancelled={cancelled}.",
+                                    result.steps.len(),
+                                    result.expected_steps
+                                ),
+                            ));
+                            self.optional_feature.result = Some(result);
+                        }
+                        Err(error) => {
+                            self.notice = None;
+                            self.error = Some(error);
+                            self.history_events.push((
+                                "Win11 Debloat optional feature".to_owned(),
+                                "DISM operation".to_owned(),
+                                "Failed before receiving step results; review the Win11 Debloat page for details.".to_owned(),
+                            ));
+                        }
+                    }
+                }
+                #[cfg(windows)]
                 WorkerMessage::StoreState(result) => {
                     self.store_workflow.state_loading = false;
                     match result {
@@ -765,6 +839,8 @@ impl Win11DebloatPanel {
                             self.invalidate_store_confirmation();
                             #[cfg(windows)]
                             self.invalidate_widgets_removal();
+                            #[cfg(windows)]
+                            self.invalidate_optional_feature();
                             self.notice = Some("Selected configuration categories were imported. Review and save the profile when ready.".to_owned());
                             self.error = None;
                         }
@@ -908,6 +984,8 @@ impl Win11DebloatPanel {
                     self.invalidate_store_confirmation();
                     #[cfg(windows)]
                     self.invalidate_widgets_removal();
+                    #[cfg(windows)]
+                    self.invalidate_optional_feature();
                     self.notice = Some("Catalog defaults are selected as a draft. Save or preview them when ready.".to_owned());
                 }
             }
@@ -1106,6 +1184,8 @@ impl Win11DebloatPanel {
             self.invalidate_store_confirmation();
             #[cfg(windows)]
             self.invalidate_widgets_removal();
+            #[cfg(windows)]
+            self.invalidate_optional_feature();
             self.notice = Some(
                 "Known detected states were copied to the unsaved draft; unknown states were preserved.".to_owned(),
             );
@@ -1278,6 +1358,8 @@ impl Win11DebloatPanel {
             self.invalidate_store_confirmation();
             #[cfg(windows)]
             self.invalidate_widgets_removal();
+            #[cfg(windows)]
+            self.invalidate_optional_feature();
         }
     }
 
@@ -1295,6 +1377,8 @@ impl Win11DebloatPanel {
         win11_debloat_store::render(self, ui, other_operations_busy);
         #[cfg(windows)]
         win11_debloat_widgets::render(self, ui, other_operations_busy);
+        #[cfg(windows)]
+        win11_debloat_optional_feature::render(self, ui, other_operations_busy);
     }
 
     fn render_app_catalog(&mut self, ui: &mut egui::Ui) {
