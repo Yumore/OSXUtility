@@ -13,6 +13,8 @@ pub(super) enum CleanupTab {
     ApplicationCaches,
     #[cfg(windows)]
     CleanupReceipts,
+    #[cfg(windows)]
+    InvalidShortcuts,
 }
 
 impl UnifiedApp {
@@ -22,6 +24,7 @@ impl UnifiedApp {
         match self.cleanup_tab {
             CleanupTab::ApplicationCaches => ui.label("Review installed applications and Windows cache rules before moving selected items to the Recycle Bin."),
             CleanupTab::CleanupReceipts => ui.label("Review Kudu cleanup receipts, retry eligible failures, and export receipt details."),
+            CleanupTab::InvalidShortcuts => ui.label("Scan local fixed and removable drives for broken Windows shortcuts, then move reviewed items into recoverable quarantine."),
             _ => ui.label(format!("Inspect files in a chosen folder. Empty folders can be moved to {} after confirmation.", crate::cleanup::trash_name())),
         };
         #[cfg(not(windows))]
@@ -63,13 +66,20 @@ impl UnifiedApp {
                 CleanupTab::CleanupReceipts,
                 "Cleanup receipts",
             );
+            #[cfg(windows)]
+            ui.selectable_value(
+                &mut self.cleanup_tab,
+                CleanupTab::InvalidShortcuts,
+                "Invalid shortcuts",
+            );
         });
         ui.add_space(10.0);
         let show_folder_path = self.cleanup_tab != CleanupTab::OrphanedLeftovers;
         #[cfg(windows)]
         let show_folder_path = show_folder_path
             && self.cleanup_tab != CleanupTab::ApplicationCaches
-            && self.cleanup_tab != CleanupTab::CleanupReceipts;
+            && self.cleanup_tab != CleanupTab::CleanupReceipts
+            && self.cleanup_tab != CleanupTab::InvalidShortcuts;
         #[cfg(target_os = "macos")]
         let show_folder_path = show_folder_path && self.cleanup_tab != CleanupTab::MacOsCaches;
         if show_folder_path {
@@ -127,6 +137,8 @@ impl UnifiedApp {
             CleanupTab::ApplicationCaches => {}
             #[cfg(windows)]
             CleanupTab::CleanupReceipts => {}
+            #[cfg(windows)]
+            CleanupTab::InvalidShortcuts => {}
             #[cfg(target_os = "macos")]
             CleanupTab::MacOsCaches => {}
         });
@@ -170,6 +182,13 @@ impl UnifiedApp {
                 {
                     self.app_space.apply_retry_result(execution, receipt);
                 }
+            }
+            #[cfg(windows)]
+            CleanupTab::InvalidShortcuts => {
+                let other_operations_busy = self.cleanup_busy_excluding_invalid_shortcuts()
+                    || self.security_operation_running();
+                self.kudu_invalid_shortcuts_panel
+                    .render(ui, other_operations_busy);
             }
             #[cfg(target_os = "macos")]
             CleanupTab::MacOsCaches => {

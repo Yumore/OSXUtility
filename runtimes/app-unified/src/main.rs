@@ -22,6 +22,9 @@ mod archives_ui;
 mod cleanup;
 #[path = "features/cleanup/cleanup_ui.rs"]
 mod cleanup_ui;
+#[cfg(windows)]
+#[path = "features/cleanup/invalid_shortcuts.rs"]
+mod invalid_shortcuts;
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/cleanup/kudu_history_share_card.rs"]
 mod kudu_history_share_card;
@@ -468,6 +471,8 @@ struct UnifiedApp {
     #[cfg(windows)]
     kudu_cleanup_receipts: kudu_cleanup_receipts::KuduCleanupReceiptsPanel,
     #[cfg(windows)]
+    kudu_invalid_shortcuts_panel: invalid_shortcuts::KuduInvalidShortcutsPanel,
+    #[cfg(windows)]
     kudu_history_share_panel: kudu_history_share_panel::KuduHistorySharePanel,
     #[cfg(windows)]
     scheduled_cleanup_panel: scheduled_cleanup_ui::ScheduledCleanupPanel,
@@ -870,6 +875,8 @@ impl UnifiedApp {
             app_space.history_provider(),
         );
         #[cfg(windows)]
+        let kudu_invalid_shortcuts_panel = invalid_shortcuts::KuduInvalidShortcutsPanel::new();
+        #[cfg(windows)]
         let kudu_history_share_panel = kudu_history_share_panel::KuduHistorySharePanel::default();
         #[cfg(target_os = "macos")]
         let (
@@ -1095,6 +1102,8 @@ impl UnifiedApp {
             app_space,
             #[cfg(windows)]
             kudu_cleanup_receipts,
+            #[cfg(windows)]
+            kudu_invalid_shortcuts_panel,
             #[cfg(windows)]
             kudu_history_share_panel,
             #[cfg(windows)]
@@ -2266,6 +2275,19 @@ impl UnifiedApp {
     }
 
     fn cleanup_busy(&self) -> bool {
+        self.cleanup_busy_excluding_invalid_shortcuts() || {
+            #[cfg(windows)]
+            {
+                self.kudu_invalid_shortcuts_panel.is_busy()
+            }
+            #[cfg(not(windows))]
+            {
+                false
+            }
+        }
+    }
+
+    fn cleanup_busy_excluding_invalid_shortcuts(&self) -> bool {
         self.pending_cleanup_scan.is_some()
             || self.pending_duplicate_scan.is_some()
             || self.pending_empty_folder_scan.is_some()
@@ -4480,6 +4502,12 @@ impl eframe::App for UnifiedApp {
         self.update_menu_bar_tray(context);
         #[cfg(windows)]
         {
+            self.kudu_invalid_shortcuts_panel.poll(context);
+            while let Some((action, target, detail)) =
+                self.kudu_invalid_shortcuts_panel.take_history_event()
+            {
+                self.record_automation_action(&action, &target, &detail);
+            }
             let service_manager_other_operations_busy = self.cleanup_busy()
                 || self.security_operation_running()
                 || self.windows_software_operations_busy();
