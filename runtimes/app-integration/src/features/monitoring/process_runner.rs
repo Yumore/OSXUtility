@@ -1,11 +1,14 @@
 use crate::{CommandSpec, ProcessResult};
 use app_core::cancellation::CancellationToken;
 use app_core::error::AppError;
-use app_platform_windows::sha256_file;
+use sha2::{Digest, Sha256};
+use std::fs::File;
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+#[cfg(windows)]
+use std::time::SystemTime;
+use std::time::{Duration, Instant};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -94,7 +97,7 @@ impl ProcessRunner {
         cancellation: &CancellationToken,
         max_stdout_bytes: usize,
         max_stderr_bytes: usize,
-        persist_output: bool,
+        _persist_output: bool,
         on_spawn: F,
     ) -> Result<ProcessResult, AppError>
     where
@@ -104,6 +107,7 @@ impl ProcessRunner {
             .map_err(|message| AppError::new(message).at_stage("验证外部程序"))?;
         self.verify_executable(spec)?;
 
+        #[cfg(windows)]
         let started_at = SystemTime::now();
         let started = Instant::now();
         let mut command = Command::new(&spec.executable);
@@ -121,6 +125,7 @@ impl ProcessRunner {
             Ok(child) => child,
             Err(error) => {
                 let message = format!("启动外部程序失败：{error}");
+                #[cfg(windows)]
                 let _ = app_platform_windows::append_system_process_log(
                     app_platform_windows::SystemProcessLogCapture {
                         executable: &spec.executable,
@@ -175,6 +180,7 @@ impl ProcessRunner {
         let stdout = String::from_utf8_lossy(&stdout.bytes).into_owned();
         let stderr = String::from_utf8_lossy(&stderr.bytes).into_owned();
         let elapsed = started.elapsed();
+        #[cfg(windows)]
         let log_write_error = app_platform_windows::append_system_process_log(
             app_platform_windows::SystemProcessLogCapture {
                 executable: &spec.executable,
@@ -183,13 +189,15 @@ impl ProcessRunner {
                 elapsed,
                 timed_out,
                 cancelled,
-                stdout: if persist_output { &stdout } else { "" },
-                stderr: if persist_output { &stderr } else { "" },
+                stdout: if _persist_output { &stdout } else { "" },
+                stderr: if _persist_output { &stderr } else { "" },
                 stdout_truncated,
                 stderr_truncated,
             },
         )
         .err();
+        #[cfg(not(windows))]
+        let log_write_error = None;
         Ok(ProcessResult {
             exit_code: status.code(),
             stdout,
@@ -214,6 +222,28 @@ impl ProcessRunner {
         }
         Ok(())
     }
+}
+
+fn sha256_file(path: &std::path::Path) -> Result<String, AppError> {
+    let mut file = File::open(path).map_err(|error| {
+        AppError::new(format!("读取外部程序失败：{error}")).at_stage("校验外部程序")
+    })?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .map_err(|error| AppError::new(format!("读取外部程序失败：{error}")))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
 }
 
 #[derive(Debug)]

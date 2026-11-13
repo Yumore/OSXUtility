@@ -20,6 +20,8 @@ mod archives;
 mod archives_ui;
 #[path = "features/android/android_help_ui.rs"]
 mod android_help_ui;
+#[path = "features/android/android_device_panel.rs"]
+mod android_device_panel;
 #[path = "features/cleanup/cleanup.rs"]
 mod cleanup;
 #[path = "features/cleanup/cleanup_ui.rs"]
@@ -282,6 +284,7 @@ use std::sync::mpsc::{self, Receiver};
 enum Page {
     Overview,
     AndroidHelp,
+    AndroidDevices,
     Applications,
     Packages,
     Security,
@@ -332,6 +335,7 @@ struct UnifiedApp {
     applications: Vec<InstalledApp>,
     application_scan_skipped: usize,
     application_collections_panel: application_collections_ui::ApplicationCollectionsPanel,
+    android_device_panel: android_device_panel::AndroidDevicePanel,
     pending_scan: Option<Receiver<applications::ScanReport>>,
     #[cfg(target_os = "macos")]
     sparkle_check_report: Option<sparkle_updates::SparkleCheckReport>,
@@ -1151,6 +1155,7 @@ impl UnifiedApp {
             application_scan_skipped: 0,
             application_collections_panel:
                 application_collections_ui::ApplicationCollectionsPanel::default(),
+            android_device_panel: android_device_panel::AndroidDevicePanel::new(),
             pending_scan: None,
             #[cfg(target_os = "macos")]
             sparkle_check_report: None,
@@ -3421,6 +3426,7 @@ impl UnifiedApp {
     }
 
     fn poll_tasks(&mut self, context: &egui::Context) {
+        self.android_device_panel.poll(context);
         #[cfg(windows)]
         self.ccleaner_rule_estimate_panel.poll(context);
         #[cfg(windows)]
@@ -5282,6 +5288,13 @@ impl eframe::App for UnifiedApp {
                     navigation_item(
                         ui,
                         &mut self.page,
+                        Page::AndroidDevices,
+                        "Android devices",
+                        colors.primary,
+                    );
+                    navigation_item(
+                        ui,
+                        &mut self.page,
                         Page::Applications,
                         "Applications",
                         colors.primary,
@@ -5463,6 +5476,7 @@ impl eframe::App for UnifiedApp {
             .show(context, |ui| match self.page {
                 Page::Overview => self.show_overview(ui),
                 Page::AndroidHelp => self.show_android_help(ui),
+                Page::AndroidDevices => self.android_device_panel.show(ui, self.theme),
                 Page::Applications => self.show_applications(ui),
                 Page::Packages => self.show_packages(ui),
                 Page::Security => {

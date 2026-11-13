@@ -103,17 +103,14 @@ impl AndroidAdbProvider {
         let managed_path = self.managed_adb_path();
         for (path, source) in self.candidate_paths() {
             let path = normalize_candidate(path);
-            let key = path.to_string_lossy().to_ascii_lowercase();
+            let key = candidate_path_key(&path);
             if !seen.insert(key) {
                 continue;
             }
             let is_managed_path = source == AndroidAdbSource::ManagedCopy
                 || paths_refer_to_same_file(&path, &managed_path);
             let managed_copy_validation = if is_managed_path {
-                crate::android_platform_tools::validate_managed_platform_tools_candidate(
-                    &self.app_root,
-                    &path,
-                )
+                validate_managed_candidate(&self.app_root, &path)
             } else {
                 Ok(())
             };
@@ -140,9 +137,45 @@ impl AndroidAdbProvider {
         cancellation: &CancellationToken,
     ) -> Result<Vec<AndroidDeviceInfo>, AppError> {
         let adb = self.resolve_adb_path()?;
-        let output = run_adb(
+        self.list_devices_at_path(&adb, cancellation)
+    }
+
+    /// Revalidates and uses only the explicitly supplied ADB executable.
+    pub fn list_devices_with_path(
+        &self,
+        path: &Path,
+        cancellation: &CancellationToken,
+    ) -> Result<Vec<AndroidDeviceInfo>, AppError> {
+        if cancellation.is_cancelled() {
+            return Err(AppError::new("Android 设备枚举已取消。"));
+        }
+        let adb = normalize_candidate(path.to_owned());
+        if !adb.is_absolute() || !adb.is_file() {
+            return Err(AppError::new("所选 ADB 候选已不可用，请重新扫描。"));
+        }
+        if paths_refer_to_same_file(&adb, &self.managed_adb_path()) {
+            validate_managed_candidate(&self.app_root, &adb)?;
+        }
+        Self::validate_adb_path_with_timeout(
             &self.runner,
             &adb,
+            ADB_VERSION_TIMEOUT,
+            cancellation,
+        )?;
+        if cancellation.is_cancelled() {
+            return Err(AppError::new("Android 设备枚举已取消。"));
+        }
+        self.list_devices_at_path(&adb, cancellation)
+    }
+
+    fn list_devices_at_path(
+        &self,
+        adb: &Path,
+        cancellation: &CancellationToken,
+    ) -> Result<Vec<AndroidDeviceInfo>, AppError> {
+        let output = run_adb(
+            &self.runner,
+            adb,
             [OsString::from("devices"), OsString::from("-l")],
             cancellation,
             Duration::from_secs(15),
@@ -268,7 +301,7 @@ impl AndroidAdbProvider {
             .join("android")
             .join("platform-tools")
             .join("37.0.1")
-            .join("adb.exe")
+            .join(adb_executable_name())
     }
 
     fn resolve_adb_path(&self) -> Result<PathBuf, AppError> {
@@ -299,17 +332,14 @@ impl AndroidAdbProvider {
                 return Err(AppError::new("Android 导航检查 ADB 路径超时；已停止。"));
             }
             let path = normalize_candidate(path);
-            let key = path.to_string_lossy().to_ascii_lowercase();
+            let key = candidate_path_key(&path);
             if !seen.insert(key) {
                 continue;
             }
             let is_managed_path = source == AndroidAdbSource::ManagedCopy
                 || paths_refer_to_same_file(&path, &managed_path);
             let validation = if is_managed_path {
-                crate::android_platform_tools::validate_managed_platform_tools_candidate(
-                    &self.app_root,
-                    &path,
-                )
+                validate_managed_candidate(&self.app_root, &path)
             } else {
                 Ok(())
             };
@@ -358,27 +388,56 @@ impl AndroidAdbProvider {
         for variable in ["ANDROID_SDK_ROOT", "ANDROID_HOME"] {
             if let Some(root) = std::env::var_os(variable).filter(|value| !value.is_empty()) {
                 paths.push((
-                    PathBuf::from(root).join("platform-tools").join("adb.exe"),
+                    PathBuf::from(root)
+                        .join("platform-tools")
+                        .join(adb_executable_name()),
                     AndroidAdbSource::AndroidSdk,
                 ));
             }
         }
+        #[cfg(windows)]
         if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
             paths.push((
                 PathBuf::from(local_app_data)
                     .join("Android")
                     .join("Sdk")
                     .join("platform-tools")
-                    .join("adb.exe"),
+                    .join(adb_executable_name()),
+                AndroidAdbSource::AndroidSdk,
+            ));
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(home) = std::env::var_os("HOME") {
+            paths.push((
+                PathBuf::from(home)
+                    .join("Library")
+                    .join("Android")
+                    .join("sdk")
+                    .join("platform-tools")
+                    .join(adb_executable_name()),
+                AndroidAdbSource::AndroidSdk,
+            ));
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(home) = std::env::var_os("HOME") {
+            paths.push((
+                PathBuf::from(home)
+                    .join("Android")
+                    .join("Sdk")
+                    .join("platform-tools")
+                    .join(adb_executable_name()),
                 AndroidAdbSource::AndroidSdk,
             ));
         }
         if let Some(path) = std::env::var_os("PATH") {
-            paths.extend(
-                std::env::split_paths(&path)
-                    .map(|directory| (directory.join("adb.exe"), AndroidAdbSource::SystemPath)),
-            );
+            paths.extend(std::env::split_paths(&path).map(|directory| {
+                (
+                    directory.join(adb_executable_name()),
+                    AndroidAdbSource::SystemPath,
+                )
+            }));
         }
+        #[cfg(windows)]
         paths.push((self.managed_adb_path(), AndroidAdbSource::ManagedCopy));
         paths
     }
@@ -402,7 +461,7 @@ impl AndroidAdbProvider {
             return Err(AppError::new("ADB 候选路径必须是绝对路径。"));
         }
         if !path.is_file() {
-            return Err(AppError::new("路径中没有 adb.exe。"));
+            return Err(AppError::new("路径中没有 ADB 可执行文件。"));
         }
         let output = run_adb(
             runner,
@@ -423,18 +482,57 @@ impl AndroidAdbProvider {
     }
 }
 
+fn adb_executable_name() -> &'static str {
+    if cfg!(windows) {
+        "adb.exe"
+    } else {
+        "adb"
+    }
+}
+
+#[cfg(windows)]
+fn validate_managed_candidate(app_root: &Path, path: &Path) -> Result<(), AppError> {
+    crate::android_platform_tools::validate_managed_platform_tools_candidate(app_root, path)
+}
+
+#[cfg(not(windows))]
+fn validate_managed_candidate(_app_root: &Path, _path: &Path) -> Result<(), AppError> {
+    Err(AppError::new(
+        "当前平台不支持 AntiDefender Windows ADB 管理副本。",
+    ))
+}
+
 fn paths_refer_to_same_file(left: &Path, right: &Path) -> bool {
     let left = std::fs::canonicalize(left).unwrap_or_else(|_| left.to_owned());
     let right = std::fs::canonicalize(right).unwrap_or_else(|_| right.to_owned());
-    left.to_string_lossy()
-        .eq_ignore_ascii_case(&right.to_string_lossy())
+    #[cfg(windows)]
+    {
+        left.to_string_lossy()
+            .eq_ignore_ascii_case(&right.to_string_lossy())
+    }
+    #[cfg(not(windows))]
+    {
+        left == right
+    }
 }
 
 fn normalize_candidate(path: PathBuf) -> PathBuf {
     if path.is_dir() {
-        path.join("adb.exe")
+        path.join(adb_executable_name())
     } else {
         path
+    }
+}
+
+fn candidate_path_key(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    #[cfg(windows)]
+    {
+        path.to_ascii_lowercase()
+    }
+    #[cfg(not(windows))]
+    {
+        path.into_owned()
     }
 }
 

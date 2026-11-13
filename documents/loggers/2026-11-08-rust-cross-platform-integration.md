@@ -162,3 +162,6 @@
 
 2026-11-13 Windows Kudu Malware Protection 面板迁入统一 Rust Security Material 页：保留扫描、隔离区、哈希允许列表、手动 YARA 规则更新、进度/取消和逐项确认；Windows 扫描器与隔离动作继续共用同一个 `WindowsMalwareActionProvider`，由进程内摘要授权登记器连接扫描发现与后续处置。恢复和文件动作仍交由既有 provider 执行路径、哈希、隔离清单检查。Automation 仅写通用动作及结果计数，不记录路径、检测名称、哈希或错误详情。
 验证：新面板定向 Rust 2021 格式检查、`git diff --check` 与锁定离线 `cargo check --locked --offline -p app-unified --jobs 6` 通过；macOS 主机构建检查也类型检查了共享 UI。当前 Rust sysroot 仅含 macOS 标准库，Windows provider/路由未 Windows-target 编译或运行。未运行测试、规则更新、扫描、隔离/恢复、release 构建或 GUI。Kudu 完整扫描覆盖声明仍为 false，旧 `app-ui` 实现暂留待全工程 parity audit。
+
+2026-11-13 Android ADB 发现与设备列表首片迁入统一 Rust Material UI：`app-integration` 现在跨平台编译 ADB provider 与通用进程执行器，`app-unified` 提供 Android 设备页；ADB 版本候选扫描和 `adb devices -l` 异步执行，用户必须手动选 ADB 候选后才读取设备列表。枚举前会用已选路径重新校验版本，路径变化或候选失效时失败，不会回退到其他候选。Windows 仍使用原系统进程日志和管理副本校验；共用执行器的 SHA-256 校验改为 `sha2` 流式实现，macOS/Linux 不依赖 Windows 平台 crate。候选路径和错误诊断不显示；设备 serial 在后台结果转为最多 256 条脱敏型号/连接状态行后丢弃，不选择设备、不读取设备详情、不写设备或保存数据。Windows、macOS SDK 默认目录和二进制名按构建目标检测。
+验证：锁定离线 `cargo check --jobs 6 -p app-integration` 与 `cargo check --locked --offline -p app-unified --jobs 6` 通过；新 Android 面板、通用进程执行器及 Android 版本检查文件定向格式化，`git diff --check` 通过。检查输出保留了仅被 Windows Android 回滚路径使用的恢复辅助方法 dead-code 警告；当前主机只有 macOS Rust target，未验证 Windows/Linux 目标、真实 ADB/设备、GUI、测试或 release 包。该页仅迁移只读连接发现入口，未达到 Android 主界面功能 parity，旧 `app-ui` 继续保留。

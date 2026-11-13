@@ -1,14 +1,23 @@
-use app_core::android_app_update::{evaluate_android_app_update, AndroidAppUpdateCheckResult};
+#[cfg(windows)]
+use app_core::android_app_update::evaluate_android_app_update;
+use app_core::android_app_update::AndroidAppUpdateCheckResult;
+#[cfg(windows)]
 use app_core::cancellation::CancellationToken;
 use app_core::error::AppError;
+#[cfg(windows)]
 use serde_json::Value;
+#[cfg(windows)]
 use std::time::Duration;
 
+#[cfg(windows)]
 const VERSION_MANIFEST_URL: &str =
     "https://ahuamiao.com/sites/other/android-ad-cleaner-latest.json";
+#[cfg(windows)]
 const GITHUB_LATEST_URL: &str =
     "https://api.github.com/repos/rddmwmddr/android-ad-cleaner/releases/latest";
+#[cfg(windows)]
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
+#[cfg(windows)]
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
 
 #[derive(Clone, Copy, Debug, Default)]
