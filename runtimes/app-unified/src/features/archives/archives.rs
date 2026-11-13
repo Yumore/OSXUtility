@@ -27,6 +27,7 @@ use zip::ZipArchive;
 use zip::ZipWriter;
 
 const MAX_ENTRIES: usize = 100_000;
+const MAX_COMPRESSION_INPUTS: usize = 256;
 const MAX_EXPANDED_BYTES: u64 = 100 * 1024 * 1024 * 1024;
 const MAX_CODEC_MEMORY_KIB: u32 = 256 * 1024;
 const CODEC_INPUT_BUFFER_SIZE: usize = 32 * 1024;
@@ -264,6 +265,31 @@ pub struct ArchivePreview {
     format: ArchiveFormat,
 }
 
+pub fn set_extraction_parent(preview: &mut ArchivePreview, parent: &Path) -> Result<(), String> {
+    let parent = parent
+        .canonicalize()
+        .map_err(|error| format!("Could not open the extraction folder: {error}"))?;
+    if !parent.is_dir() {
+        return Err("Choose an existing extraction folder.".to_owned());
+    }
+    let name = extraction_folder_base_name(&preview.source, preview.format);
+    let destination = (0..1000)
+        .map(|index| {
+            if index == 0 {
+                parent.join(&name)
+            } else {
+                parent.join(format!("{name} ({index})"))
+            }
+        })
+        .find(|candidate| match fs::symlink_metadata(candidate) {
+            Ok(_) => false,
+            Err(error) => error.kind() == io::ErrorKind::NotFound,
+        })
+        .ok_or("Could not find an unused extraction folder name.")?;
+    preview.output_dir = destination;
+    Ok(())
+}
+
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum ArchiveFormat {
     Zip,
@@ -288,7 +314,7 @@ enum ArchiveFormat {
 
 #[derive(Clone)]
 pub struct CompressionPreview {
-    pub source: PathBuf,
+    pub sources: Vec<PathBuf>,
     pub output: PathBuf,
     pub file_count: usize,
     pub total_bytes: u64,
@@ -328,24 +354,76 @@ enum CompressionEntry {
     },
 }
 
-pub fn preview_compression(
+#[cfg(test)]
+fn preview_compression(
     path: &str,
     format: CompressionFormat,
 ) -> Result<CompressionPreview, String> {
-    preview_compression_with_cancel(path, format, None)
+    preview_compression_inputs(&[PathBuf::from(path)], format)
 }
 
-fn preview_compression_with_cancel(
-    path: &str,
+pub fn preview_compression_inputs(
+    paths: &[PathBuf],
+    format: CompressionFormat,
+) -> Result<CompressionPreview, String> {
+    preview_compression_inputs_with_cancel(paths, format, None)
+}
+
+fn preview_compression_inputs_with_cancel(
+    paths: &[PathBuf],
     format: CompressionFormat,
     cancel: Option<&CancellationToken>,
 ) -> Result<CompressionPreview, String> {
-    let source = Path::new(path)
-        .canonicalize()
-        .map_err(|error| format!("Could not read compression input: {error}"))?;
-    if !source.is_file() && !source.is_dir() {
-        return Err("Choose an existing file or directory to compress.".to_owned());
+    if paths.is_empty() {
+        return Err("Choose at least one file or directory to compress.".to_owned());
     }
+    if paths.len() > MAX_COMPRESSION_INPUTS {
+        return Err(format!(
+            "Choose no more than {MAX_COMPRESSION_INPUTS} compression inputs."
+        ));
+    }
+    let mut sources = Vec::with_capacity(paths.len());
+    for path in paths {
+        let metadata = fs::symlink_metadata(path).map_err(|error| {
+            format!(
+                "Could not inspect compression input {}: {error}",
+                path.display()
+            )
+        })?;
+        if metadata.file_type().is_symlink() {
+            return Err(format!(
+                "Compression input is a symbolic link: {}",
+                path.display()
+            ));
+        }
+        let source = path.canonicalize().map_err(|error| {
+            format!(
+                "Could not read compression input {}: {error}",
+                path.display()
+            )
+        })?;
+        if !source.is_file() && !source.is_dir() {
+            return Err(format!(
+                "Choose an existing file or directory to compress: {}",
+                path.display()
+            ));
+        }
+        sources.push(source);
+    }
+    sources.sort();
+    sources.dedup();
+    let mut roots: Vec<PathBuf> = Vec::with_capacity(sources.len());
+    for source in sources {
+        let nested_in_selected_directory = roots
+            .iter()
+            .any(|root| root.is_dir() && source != *root && source.starts_with(root));
+        if !nested_in_selected_directory {
+            roots.push(source);
+        }
+    }
+    let source = roots
+        .first()
+        .ok_or("Choose at least one file or directory to compress.")?;
     let parent = source
         .parent()
         .ok_or("Compression input has no parent directory.")?;
@@ -354,48 +432,60 @@ fn preview_compression_with_cancel(
         .and_then(|value| value.to_str())
         .ok_or("Compression input name is not valid UTF-8.")?;
     let mut entries = Vec::new();
+    let mut entry_names = BTreeSet::new();
     let mut file_count = 0_usize;
     let mut total_bytes = 0_u64;
-    let mut stack = vec![source.clone()];
-    while let Some(current) = stack.pop() {
-        check_cancelled(cancel)?;
-        if entries.len() >= MAX_ENTRIES {
-            return Err("Compression input has too many entries.".to_owned());
-        }
-        let metadata = fs::symlink_metadata(&current)
-            .map_err(|error| format!("Could not inspect {}: {error}", current.display()))?;
-        let archive_name = compression_entry_name(parent, &current)?;
-        if metadata.file_type().is_symlink() {
-            return Err(format!(
-                "Compression input contains a symbolic link: {}",
-                current.display()
-            ));
-        }
-        if metadata.is_dir() {
-            entries.push(CompressionEntry::Directory(format!("{archive_name}/")));
-            let mut children = fs::read_dir(&current)
-                .map_err(|error| format!("Could not read {}: {error}", current.display()))?
-                .map(|entry| entry.map(|value| value.path()))
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|error| format!("Could not list {}: {error}", current.display()))?;
-            children.sort();
-            stack.extend(children.into_iter().rev());
-        } else if metadata.is_file() {
-            total_bytes = total_bytes
-                .checked_add(metadata.len())
-                .filter(|total| *total <= MAX_EXPANDED_BYTES)
-                .ok_or("Compression input exceeds 100 GiB.")?;
-            file_count += 1;
-            entries.push(CompressionEntry::File {
-                path: current,
-                name: archive_name,
-                size: metadata.len(),
-            });
-        } else {
-            return Err(format!(
-                "Compression input contains an unsupported item: {}",
-                current.display()
-            ));
+    for root in &roots {
+        let root_parent = root
+            .parent()
+            .ok_or("Compression input has no parent directory.")?;
+        let mut stack = vec![root.clone()];
+        while let Some(current) = stack.pop() {
+            check_cancelled(cancel)?;
+            if entries.len() >= MAX_ENTRIES {
+                return Err("Compression input has too many entries.".to_owned());
+            }
+            let metadata = fs::symlink_metadata(&current)
+                .map_err(|error| format!("Could not inspect {}: {error}", current.display()))?;
+            let archive_name = compression_entry_name(root_parent, &current)?;
+            let entry_key = archive_name.trim_end_matches('/');
+            if !entry_names.insert(entry_key.to_owned()) {
+                return Err(format!(
+                    "Selected inputs produce a duplicate archive entry: {entry_key}"
+                ));
+            }
+            if metadata.file_type().is_symlink() {
+                return Err(format!(
+                    "Compression input contains a symbolic link: {}",
+                    current.display()
+                ));
+            }
+            if metadata.is_dir() {
+                entries.push(CompressionEntry::Directory(format!("{archive_name}/")));
+                let mut children = fs::read_dir(&current)
+                    .map_err(|error| format!("Could not read {}: {error}", current.display()))?
+                    .map(|entry| entry.map(|value| value.path()))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|error| format!("Could not list {}: {error}", current.display()))?;
+                children.sort();
+                stack.extend(children.into_iter().rev());
+            } else if metadata.is_file() {
+                total_bytes = total_bytes
+                    .checked_add(metadata.len())
+                    .filter(|total| *total <= MAX_EXPANDED_BYTES)
+                    .ok_or("Compression input exceeds 100 GiB.")?;
+                file_count += 1;
+                entries.push(CompressionEntry::File {
+                    path: current,
+                    name: archive_name,
+                    size: metadata.len(),
+                });
+            } else {
+                return Err(format!(
+                    "Compression input contains an unsupported item: {}",
+                    current.display()
+                ));
+            }
         }
     }
     let output = (0..1000)
@@ -409,13 +499,50 @@ fn preview_compression_with_cancel(
         .find(|candidate| !candidate.exists())
         .ok_or("Could not find an unused archive output name.")?;
     Ok(CompressionPreview {
-        source,
+        sources: roots,
         output,
         file_count,
         total_bytes,
         format,
         entries,
     })
+}
+
+pub fn set_compression_output(preview: &mut CompressionPreview, path: &Path) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+        .canonicalize()
+        .map_err(|error| format!("Could not open the output folder: {error}"))?;
+    if !parent.is_dir() {
+        return Err("Choose an existing output folder.".to_owned());
+    }
+    let mut name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .filter(|value| !value.is_empty())
+        .ok_or("Choose a valid archive output filename.")?
+        .to_owned();
+    let extension = format!(".{}", preview.format.extension());
+    if !name.to_ascii_lowercase().ends_with(&extension) {
+        name.push_str(&extension);
+    }
+    let output = parent.join(name);
+    for source in &preview.sources {
+        if output == *source || (source.is_dir() && output.starts_with(source)) {
+            return Err(
+                "The archive output cannot replace or be inside a selected input.".to_owned(),
+            );
+        }
+    }
+    match fs::symlink_metadata(&output) {
+        Ok(_) => return Err("The selected archive output already exists.".to_owned()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("Could not inspect archive output: {error}")),
+    }
+    preview.output = output;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -438,19 +565,26 @@ pub fn compress_with_progress(
         cancel.clone(),
         shared,
     );
-    let current = preview_compression_with_cancel(
-        &prepared.source.to_string_lossy(),
-        prepared.format,
-        Some(&cancel),
-    )?;
+    let current =
+        preview_compression_inputs_with_cancel(&prepared.sources, prepared.format, Some(&cancel))?;
     check_cancelled(Some(&cancel))?;
     if current.entries != prepared.entries
         || current.total_bytes != prepared.total_bytes
-        || current.output != prepared.output
+        || current.sources != prepared.sources
     {
-        return Err(
-            "Compression input or destination changed since preview; preview it again.".to_owned(),
-        );
+        return Err("Compression input changed since preview; preview it again.".to_owned());
+    }
+    let output_parent = prepared
+        .output
+        .parent()
+        .ok_or("Archive output has no parent directory.")?
+        .canonicalize()
+        .map_err(|error| format!("Could not open archive output folder: {error}"))?;
+    if output_parent != prepared.output.parent().unwrap_or_else(|| Path::new(".")) {
+        return Err("Archive output folder changed since preview.".to_owned());
+    }
+    if prepared.output.exists() {
+        return Err("Archive output already exists; choose another name.".to_owned());
     }
     let output = OpenOptions::new()
         .write(true)
@@ -1523,6 +1657,20 @@ fn drain_archive_stream(
 
 fn extraction_folder(source: &Path, format: ArchiveFormat) -> Result<PathBuf, String> {
     let parent = source.parent().ok_or("Archive has no parent directory.")?;
+    let stem = extraction_folder_base_name(source, format);
+    (0..1000)
+        .map(|index| {
+            if index == 0 {
+                parent.join(&stem)
+            } else {
+                parent.join(format!("{stem} ({index})"))
+            }
+        })
+        .find(|candidate| !candidate.exists())
+        .ok_or("Could not find an unused extraction folder name.".to_owned())
+}
+
+fn extraction_folder_base_name(source: &Path, format: ArchiveFormat) -> String {
     let filename = source
         .file_name()
         .and_then(|value| value.to_str())
@@ -1565,16 +1713,7 @@ fn extraction_folder(source: &Path, format: ArchiveFormat) -> Result<PathBuf, St
         .get(..filename.len().saturating_sub(suffix_len))
         .filter(|value| !value.is_empty())
         .unwrap_or("Archive");
-    (0..1000)
-        .map(|index| {
-            if index == 0 {
-                parent.join(stem)
-            } else {
-                parent.join(format!("{stem} ({index})"))
-            }
-        })
-        .find(|candidate| !candidate.exists())
-        .ok_or("Could not find an unused extraction folder name.".to_owned())
+    stem.to_owned()
 }
 
 fn open_tar(
@@ -1636,11 +1775,23 @@ pub fn extract_with_progress(
     );
     let current = preview_with_cancel(&prepared.source.to_string_lossy(), Some(&cancel))?;
     check_cancelled(Some(&cancel))?;
-    if current.entries != prepared.entries
-        || current.declared_bytes != prepared.declared_bytes
-        || current.output_dir != prepared.output_dir
-    {
-        return Err("Archive or destination changed since preview; preview it again.".to_owned());
+    if current.entries != prepared.entries || current.declared_bytes != prepared.declared_bytes {
+        return Err("Archive contents changed since preview; preview it again.".to_owned());
+    }
+    let output_parent = prepared
+        .output_dir
+        .parent()
+        .ok_or("Extraction folder has no parent directory.")?;
+    let canonical_output_parent = output_parent
+        .canonicalize()
+        .map_err(|error| format!("Could not open extraction folder parent: {error}"))?;
+    if canonical_output_parent != output_parent {
+        return Err("Extraction folder parent changed since preview.".to_owned());
+    }
+    match fs::symlink_metadata(&prepared.output_dir) {
+        Ok(_) => return Err("Extraction folder already exists; preview again.".to_owned()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("Could not inspect extraction folder: {error}")),
     }
     fs::create_dir(&prepared.output_dir)
         .map_err(|error| format!("Could not create extraction folder: {error}"))?;

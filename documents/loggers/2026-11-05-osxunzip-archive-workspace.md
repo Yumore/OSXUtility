@@ -41,8 +41,9 @@
 
 ## Rust 统一入口文件选择器迁移（2026-11-13）
 
-- Rust Material 归档页现可通过跨平台文件对话框选取要预览的归档，并立即启动后台预览；选取压缩输入支持单个文件或目录，后续沿用现有异步输入扫描、预览和进度流程。
-- 取消文件对话框不改当前路径；归档预览及压缩输入仍可手动输入路径。选择新的压缩输入会清空旧预览、结果消息和确认状态，避免确认过期候选。
-- 目前 Rust 压缩仍一次选择单个文件或目录并自动生成唯一输出路径；旧 Swift 页的多选输入、保存面板自选归档路径、归档解压目标文件夹选择，以及 macOS 默认处理程序注册仍未迁移。
-- `rustfmt --edition 2021 --check` 针对归档 UI 文件通过，`git diff --check`、`cargo check --locked --offline -p app-unified -j 6` 和 `cargo build --release --locked --offline -p app-unified -j 6` 通过。v69 macOS `.app` 包的主程序和 helper 均为 x86_64；两个 Info.plist、deep strict 签名校验通过。
-- 打包器提示 46 个 Cargo 依赖缺少 crate 级许可文件，v69 仅供本机预览，不可分发。未实际打开文件选择器、执行归档操作或检查 GUI；本次也未编译/运行 Windows 或 Linux 目标。
+- Rust Material 归档页通过跨平台文件对话框选择归档并立即启动异步预览；压缩页可分次添加多个文件或多个目录，最多 256 个输入，去重已选择父目录覆盖的嵌套项，并拒绝符号链接、重复归档项和超过 100 GiB/100,000 项的输入。
+- 压缩预览后可通过保存对话框选输出路径，自动补齐 ZIP/TAR.GZ 扩展名；更换输入和压缩格式会清除过期预览、结果和确认状态。预览或压缩运行期间锁定输入编辑，避免后台结果与显示路径不一致。开始压缩前重扫输入，输出目录必须仍是规范化的现存目录，输出使用 create_new，拒绝覆盖已存在目标。
+- 解压预览可选择目标父目录，输出仍使用 archive basename 和无冲突编号；操作前重扫归档，复核输出父目录仍为规范化路径且目标仍不存在，再原子创建输出目录。
+- 仍待迁移：macOS 默认处理程序注册和 Finder 向应用传入文件的打开事件；RAR、LRZIP、ZIPX、Apple Archive、WIM 等原 Swift 支持格式。取消文件对话框会保留原选择；手动路径输入仍可用。
+- 定向 `rustfmt --check`、`git diff --check`、锁定离线 macOS `cargo check` 与 release 构建通过；v71 包的主程序和 helper 均为 x86_64，两个 Info.plist 与 deep strict 签名校验通过。
+- 未实际打开文件选择器、执行归档操作或验收 GUI，Windows/Linux 目标未编译或运行。许可收集器报告的 46 个 Cargo 依赖许可文件缺失仍会使预览包仅供本机使用。

@@ -714,6 +714,7 @@ struct UnifiedApp {
     confirm_archive_extract: bool,
     archive_tab: archives_ui::ArchiveTab,
     compression_path: String,
+    compression_inputs: Vec<std::path::PathBuf>,
     compression_format: archives::CompressionFormat,
     compression_preview: Option<archives::CompressionPreview>,
     pending_compression_preview: Option<Receiver<Result<archives::CompressionPreview, String>>>,
@@ -1395,6 +1396,7 @@ impl UnifiedApp {
             confirm_archive_extract: false,
             archive_tab: archives_ui::ArchiveTab::Extract,
             compression_path: String::new(),
+            compression_inputs: Vec::new(),
             compression_format: archives::CompressionFormat::Zip,
             compression_preview: None,
             pending_compression_preview: None,
@@ -3118,11 +3120,15 @@ impl UnifiedApp {
         if self.pending_compression_preview.is_some() || self.pending_compression.is_some() {
             return;
         }
-        let path = self.compression_path.clone();
+        let paths = if self.compression_inputs.is_empty() {
+            vec![std::path::PathBuf::from(self.compression_path.trim())]
+        } else {
+            self.compression_inputs.clone()
+        };
         let format = self.compression_format;
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(archives::preview_compression(&path, format));
+            let _ = sender.send(archives::preview_compression_inputs(&paths, format));
         });
         self.compression_preview = None;
         self.compression_notice = None;

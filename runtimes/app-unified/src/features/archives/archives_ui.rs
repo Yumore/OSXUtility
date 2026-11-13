@@ -34,6 +34,7 @@ impl UnifiedApp {
         ui.label(
             "Inspect ZIP, JAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, or TAR.SZ contents before extracting into a new folder beside the archive.",
         );
+        let mut archive_path_changed = false;
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(
@@ -49,12 +50,21 @@ impl UnifiedApp {
                 }
             }
             let path_width = ui.available_width();
-            ui.add(
-                egui::TextEdit::singleline(&mut self.archive_path)
-                    .desired_width(path_width)
-                    .hint_text("Absolute archive path"),
-            );
+            archive_path_changed = ui
+                .add_enabled(
+                    self.pending_archive_preview.is_none()
+                        && self.pending_archive_extract.is_none(),
+                    egui::TextEdit::singleline(&mut self.archive_path)
+                        .desired_width(path_width)
+                        .hint_text("Absolute archive path"),
+                )
+                .changed();
         });
+        if archive_path_changed {
+            self.archive_preview = None;
+            self.archive_notice = None;
+            self.confirm_archive_extract = false;
+        }
         if ui
             .add_enabled(
                 self.pending_archive_preview.is_none()
@@ -99,6 +109,12 @@ impl UnifiedApp {
             ));
             ui.small(format!("Output: {}", preview.output_dir.display()));
         });
+        let choose_parent = ui
+            .add_enabled(
+                self.pending_archive_extract.is_none(),
+                egui::Button::new("Choose parent folder…"),
+            )
+            .clicked();
         ui.add_space(8.0);
         if ui
             .add_enabled(
@@ -120,31 +136,79 @@ impl UnifiedApp {
                 ));
             }
         });
+        if choose_parent {
+            if let Some(parent) = rfd::FileDialog::new().pick_folder() {
+                let result = self
+                    .archive_preview
+                    .as_mut()
+                    .ok_or_else(|| "Archive preview is no longer available.".to_owned())
+                    .and_then(|preview| archives::set_extraction_parent(preview, &parent));
+                self.archive_notice = Some(
+                    result.map(|()| format!("Extraction folder set under {}", parent.display())),
+                );
+                self.confirm_archive_extract = false;
+            }
+        }
     }
 
     fn show_archive_compression(&mut self, ui: &mut egui::Ui) {
         ui.heading("Create archive");
-        ui.label("Choose a file or directory. Symbolic links are rejected.");
+        ui.label("Choose files or folders. Symbolic links and duplicate archive entry names are rejected.");
         ui.horizontal(|ui| {
             let enabled =
                 self.pending_compression_preview.is_none() && self.pending_compression.is_none();
             if ui
-                .add_enabled(enabled, egui::Button::new("Choose file…"))
+                .add_enabled(enabled, egui::Button::new("Add files…"))
                 .clicked()
             {
-                if let Some(path) = rfd::FileDialog::new().pick_file() {
-                    set_compression_path(self, path);
+                if let Some(paths) = rfd::FileDialog::new().pick_files() {
+                    add_compression_inputs(self, paths);
                 }
             }
             if ui
-                .add_enabled(enabled, egui::Button::new("Choose folder…"))
+                .add_enabled(enabled, egui::Button::new("Add folders…"))
                 .clicked()
             {
-                if let Some(path) = rfd::FileDialog::new().pick_folder() {
-                    set_compression_path(self, path);
+                if let Some(paths) = rfd::FileDialog::new().pick_folders() {
+                    add_compression_inputs(self, paths);
                 }
             }
+            if ui
+                .add_enabled(
+                    enabled && !self.compression_inputs.is_empty(),
+                    egui::Button::new("Clear selection"),
+                )
+                .clicked()
+            {
+                self.compression_inputs.clear();
+                reset_compression_preview(self);
+            }
         });
+        if self.compression_inputs.is_empty() {
+            let changed = ui
+                .add_enabled(
+                    self.pending_compression_preview.is_none()
+                        && self.pending_compression.is_none(),
+                    egui::TextEdit::singleline(&mut self.compression_path)
+                        .hint_text("Absolute file or directory path"),
+                )
+                .changed();
+            if changed {
+                reset_compression_preview(self);
+            }
+        } else {
+            ui.label(format!(
+                "{} inputs selected:",
+                self.compression_inputs.len()
+            ));
+            egui::ScrollArea::vertical()
+                .max_height(96.0)
+                .show(ui, |ui| {
+                    for path in &self.compression_inputs {
+                        ui.monospace(path.display().to_string());
+                    }
+                });
+        }
         let mut changed = false;
         ui.add_enabled_ui(
             self.pending_compression_preview.is_none() && self.pending_compression.is_none(),
@@ -173,15 +237,12 @@ impl UnifiedApp {
             self.compression_notice = None;
             self.confirm_compression = false;
         }
-        ui.add(
-            egui::TextEdit::singleline(&mut self.compression_path)
-                .hint_text("Absolute file or directory path"),
-        );
         if ui
             .add_enabled(
                 self.pending_compression_preview.is_none()
                     && self.pending_compression.is_none()
-                    && !self.compression_path.trim().is_empty(),
+                    && (!self.compression_inputs.is_empty()
+                        || !self.compression_path.trim().is_empty()),
                 egui::Button::new("Preview input"),
             )
             .clicked()
@@ -209,23 +270,59 @@ impl UnifiedApp {
                 }
             }
         }
-        let Some(preview) = &self.compression_preview else {
+        let Some((file_count, total_bytes, output, format, source_count)) =
+            self.compression_preview.as_ref().map(|preview| {
+                (
+                    preview.file_count,
+                    preview.total_bytes,
+                    preview.output.clone(),
+                    preview.format,
+                    preview.sources.len(),
+                )
+            })
+        else {
             return;
         };
         ui.add_space(12.0);
         material_card(ui, self.theme, |ui| {
             ui.strong(format!(
-                "{} files · {:.1} MiB input",
-                preview.file_count,
-                preview.total_bytes as f64 / 1_048_576.0
+                "{} files · {:.1} MiB input · {} selected roots",
+                file_count,
+                total_bytes as f64 / 1_048_576.0,
+                source_count
             ));
-            ui.small(format!("Output: {}", preview.output.display()));
+            ui.small(format!("Output: {}", output.display()));
         });
+        if ui
+            .add_enabled(
+                self.pending_compression.is_none(),
+                egui::Button::new("Choose output location…"),
+            )
+            .clicked()
+        {
+            let suggested_name = output
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| format!("archive.{}", format.label().to_ascii_lowercase()));
+            if let Some(path) = rfd::FileDialog::new()
+                .set_file_name(&suggested_name)
+                .save_file()
+            {
+                let result = self
+                    .compression_preview
+                    .as_mut()
+                    .ok_or_else(|| "Compression preview is no longer available.".to_owned())
+                    .and_then(|preview| archives::set_compression_output(preview, &path));
+                self.compression_notice =
+                    Some(result.map(|()| format!("Archive output set to {}", path.display())));
+                self.confirm_compression = false;
+            }
+        }
         ui.add_space(8.0);
         if ui
             .add_enabled(
                 self.pending_compression.is_none(),
-                egui::Button::new(format!("Create {}", preview.format.label())),
+                egui::Button::new(format!("Create {}", format.label())),
             )
             .clicked()
         {
@@ -302,8 +399,13 @@ impl UnifiedApp {
     }
 }
 
-fn set_compression_path(app: &mut UnifiedApp, path: std::path::PathBuf) {
-    app.compression_path = path.to_string_lossy().into_owned();
+fn add_compression_inputs(app: &mut UnifiedApp, paths: Vec<std::path::PathBuf>) {
+    app.compression_inputs.extend(paths);
+    app.compression_path.clear();
+    reset_compression_preview(app);
+}
+
+fn reset_compression_preview(app: &mut UnifiedApp) {
     app.compression_preview = None;
     app.compression_notice = None;
     app.confirm_compression = false;
