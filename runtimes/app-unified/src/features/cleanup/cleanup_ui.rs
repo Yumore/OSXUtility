@@ -1,4 +1,6 @@
 use crate::{loading, material_card, UnifiedApp};
+#[cfg(windows)]
+use app_core::drive_roots::DriveRootsProvider;
 use eframe::egui;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -15,6 +17,8 @@ pub(super) enum CleanupTab {
     CcleanerRuleEstimate,
     #[cfg(windows)]
     CcleanerSpaceUsage,
+    #[cfg(windows)]
+    CcleanerDownloadOrganizer,
     #[cfg(windows)]
     KuduLeftovers,
     #[cfg(windows)]
@@ -81,10 +85,29 @@ impl UnifiedApp {
             self.ccleaner_space_usage_panel.clear_entry_scan_pending();
         }
         #[cfg(windows)]
+        if self.cleanup_tab == CleanupTab::CcleanerDownloadOrganizer {
+            if !self.ccleaner_download_organizer_tab_active {
+                if self.ccleaner_download_organizer_panel.is_busy() {
+                    self.ccleaner_download_organizer_tab_active = true;
+                } else if !self.cleanup_busy() && !self.security_operation_running() {
+                    let local_drive_roots =
+                        app_platform_windows::WindowsDriveRoots.available_roots();
+                    self.ccleaner_download_organizer_panel
+                        .refresh_on_entry(&local_drive_roots, false);
+                    self.ccleaner_download_organizer_tab_active = true;
+                }
+            }
+        } else {
+            self.ccleaner_download_organizer_tab_active = false;
+            self.ccleaner_download_organizer_panel
+                .clear_entry_scan_pending();
+        }
+        #[cfg(windows)]
         match self.cleanup_tab {
             CleanupTab::ApplicationCaches => ui.label("Review installed applications and Windows cache rules before moving selected items to the Recycle Bin."),
             CleanupTab::CcleanerRuleEstimate => ui.label("Read-only estimate of the current size of C Cleaner Plus cleanup rules."),
             CleanupTab::CcleanerSpaceUsage => ui.label("Analyze large local files and directories before reviewing recycle or deletion actions."),
+            CleanupTab::CcleanerDownloadOrganizer => ui.label("Review download candidates by category, size and age. Recycle or permanently delete only after a separate review."),
             CleanupTab::KuduLeftovers => ui.label("Find folders left by uninstalled software. Review each candidate and confirm before moving it to the Windows Recycle Bin."),
             CleanupTab::CleanupReceipts => ui.label("Review Kudu cleanup receipts, retry eligible failures, and export receipt details."),
             CleanupTab::InvalidShortcuts => ui.label("Scan local fixed and removable drives for broken Windows shortcuts, then move reviewed items into recoverable quarantine."),
@@ -103,7 +126,7 @@ impl UnifiedApp {
             CleanupTab::MacOsCaches => ui.label("Review macOS application, browser, developer, package cache and log files before moving selected files to Trash."),
             _ => ui.label(format!("Inspect files in a chosen folder. Empty folders can be moved to {} after confirmation.", crate::cleanup::trash_name())),
         };
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.selectable_value(&mut self.cleanup_tab, CleanupTab::LargeFiles, "Large files");
             ui.selectable_value(&mut self.cleanup_tab, CleanupTab::Duplicates, "Duplicates");
             ui.selectable_value(
@@ -141,6 +164,12 @@ impl UnifiedApp {
                 &mut self.cleanup_tab,
                 CleanupTab::CcleanerSpaceUsage,
                 "Disk space",
+            );
+            #[cfg(windows)]
+            ui.selectable_value(
+                &mut self.cleanup_tab,
+                CleanupTab::CcleanerDownloadOrganizer,
+                "Download organizer",
             );
             #[cfg(windows)]
             ui.selectable_value(
@@ -210,6 +239,7 @@ impl UnifiedApp {
             && self.cleanup_tab != CleanupTab::ApplicationCaches
             && self.cleanup_tab != CleanupTab::CcleanerRuleEstimate
             && self.cleanup_tab != CleanupTab::CcleanerSpaceUsage
+            && self.cleanup_tab != CleanupTab::CcleanerDownloadOrganizer
             && self.cleanup_tab != CleanupTab::KuduLeftovers
             && self.cleanup_tab != CleanupTab::CleanupReceipts
             && self.cleanup_tab != CleanupTab::InvalidShortcuts
@@ -280,6 +310,8 @@ impl UnifiedApp {
             #[cfg(windows)]
             CleanupTab::CcleanerSpaceUsage => {}
             #[cfg(windows)]
+            CleanupTab::CcleanerDownloadOrganizer => {}
+            #[cfg(windows)]
             CleanupTab::KuduLeftovers => {}
             #[cfg(windows)]
             CleanupTab::CleanupReceipts => {}
@@ -334,6 +366,19 @@ impl UnifiedApp {
                 self.theme,
                 cleanup_busy || self.security_operation_running(),
             ),
+            #[cfg(windows)]
+            CleanupTab::CcleanerDownloadOrganizer => {
+                self.ccleaner_download_organizer_panel.show(
+                    ui,
+                    self.theme,
+                    cleanup_busy || self.security_operation_running(),
+                );
+                for (action, target, detail) in
+                    self.ccleaner_download_organizer_panel.take_history_events()
+                {
+                    self.record_automation_action(&action, &target, &detail);
+                }
+            }
             #[cfg(windows)]
             CleanupTab::KuduLeftovers => self.kudu_leftovers_panel.show(
                 ui,

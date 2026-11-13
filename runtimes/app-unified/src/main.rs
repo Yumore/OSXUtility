@@ -29,6 +29,9 @@ mod ccleaner_rule_estimate_panel;
 #[path = "features/cleanup/ccleaner_space_usage_panel.rs"]
 mod ccleaner_space_usage_panel;
 #[cfg(windows)]
+#[path = "features/cleanup/ccleaner_download_organizer_panel.rs"]
+mod ccleaner_download_organizer_panel;
+#[cfg(windows)]
 #[path = "features/cleanup/invalid_shortcuts.rs"]
 mod invalid_shortcuts;
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -507,6 +510,11 @@ struct UnifiedApp {
     #[cfg(windows)]
     ccleaner_space_usage_tab_active: bool,
     #[cfg(windows)]
+    ccleaner_download_organizer_panel:
+        ccleaner_download_organizer_panel::CCleanerDownloadOrganizerPanel,
+    #[cfg(windows)]
+    ccleaner_download_organizer_tab_active: bool,
+    #[cfg(windows)]
     kudu_leftovers_panel: kudu_leftovers_panel::KuduLeftoversPanel,
     #[cfg(windows)]
     kudu_leftovers_tab_active: bool,
@@ -976,6 +984,13 @@ impl UnifiedApp {
                 app_platform_windows::WindowsCCleanerSpaceUsageProvider::default(),
             ));
         #[cfg(windows)]
+        let ccleaner_download_organizer_panel =
+            ccleaner_download_organizer_panel::CCleanerDownloadOrganizerPanel::new(
+                std::sync::Arc::new(
+                    app_platform_windows::WindowsCCleanerDownloadOrganizer::default(),
+                ),
+            );
+        #[cfg(windows)]
         let kudu_leftovers_provider =
             std::sync::Arc::new(app_platform_windows::WindowsKuduLeftoversScanner::default());
         #[cfg(windows)]
@@ -1271,6 +1286,10 @@ impl UnifiedApp {
             ccleaner_space_usage_panel,
             #[cfg(windows)]
             ccleaner_space_usage_tab_active: false,
+            #[cfg(windows)]
+            ccleaner_download_organizer_panel,
+            #[cfg(windows)]
+            ccleaner_download_organizer_tab_active: false,
             #[cfg(windows)]
             kudu_leftovers_panel,
             #[cfg(windows)]
@@ -2540,6 +2559,7 @@ impl UnifiedApp {
             {
                 self.ccleaner_rule_estimate_panel.is_busy()
                     || self.ccleaner_space_usage_panel.is_busy()
+                    || self.ccleaner_download_organizer_panel.is_busy()
                     || self.kudu_leftovers_panel.is_busy()
                     || self.kudu_invalid_shortcuts_panel.is_busy()
                     || self.kudu_network_cleanup_panel.is_busy()
@@ -3336,6 +3356,15 @@ impl UnifiedApp {
         self.ccleaner_rule_estimate_panel.poll(context);
         #[cfg(windows)]
         self.ccleaner_space_usage_panel.poll(context);
+        #[cfg(windows)]
+        {
+            self.ccleaner_download_organizer_panel.poll(context);
+            for (action, target, detail) in
+                self.ccleaner_download_organizer_panel.take_history_events()
+            {
+                self.record_automation_action(&action, &target, &detail);
+            }
+        }
         #[cfg(windows)]
         self.kudu_leftovers_panel.poll(context);
         defender_ui::poll(self, context);
@@ -4880,6 +4909,9 @@ impl eframe::App for UnifiedApp {
             self.ccleaner_rule_estimate_tab_active = false;
             self.ccleaner_space_usage_tab_active = false;
             self.ccleaner_space_usage_panel.clear_entry_scan_pending();
+            self.ccleaner_download_organizer_tab_active = false;
+            self.ccleaner_download_organizer_panel
+                .clear_entry_scan_pending();
             self.kudu_leftovers_tab_active = false;
         }
         #[cfg(target_os = "macos")]

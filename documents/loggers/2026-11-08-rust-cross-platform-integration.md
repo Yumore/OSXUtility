@@ -146,3 +146,7 @@
 
 2026-11-13 Windows C Cleaner Plus 磁盘空间页迁入统一 Material Cleanup：扫描固定/可移动本机磁盘或用户选择的目录，默认最小 100 MiB、最多显示 200 项；逐项展示路径、文件/目录类型、大小、根目录占比和不可处置原因，支持定位。清理需逐项勾选、确认模式、复核完整路径并输入对应的回收站/永久删除精确短语。继续复用 provider 的扫描会话、FileIdentity、重解析点/硬链接/受保护路径验证和取消；永久删除按文件及目录句柄逐节点处理，失败或取消时保留部分结果并刷新扫描；回收站使用 Shell 路径 API并提示其窄路径竞态。页面提供扫描/处置 loading 与进度，确认期间锁定候选和扫描设置，离开再进入 Cleanup 会刷新候选。
 验证：定向 `rustfmt --check`、`git diff --check`、锁定离线 macOS `cargo check --locked --offline -p app-unified --jobs 6` 通过。Windows 目标当前不可用，Windows 条件 provider 接线未完成目标编译或运行；未运行测试、目录扫描、回收站/删除操作或 GUI 验收。
+
+
+2026-11-13 Windows C Cleaner Plus 下载整理迁入统一 Material Cleanup：复用 `WindowsCCleanerDownloadOrganizer`，进入标签页后只对已存在的本机下载目录尝试自动扫描；可手动选目录，设置最小大小/年龄和是否包含文件夹，按 9 类分类、大小/年龄排序、名称/路径筛选并分页查看最多 500 个顶层候选。支持定位候选、逐项选择和候选复核；移入回收站与永久删除分别要求 provider 定义的精确确认短语，provider 再验扫描会话及候选文件身份。扫描/删除/定位异步执行并显示进度；扫描输入和确认锁定期间的清理模式，删除结果后刷新，删除失败或 worker 异常时丢弃旧候选并重新扫描。Automation 只写模式/数量/状态，不含路径、名称或 provider 错误文本。
+验证：新面板与清理路由 `rustfmt --check`、`git diff --check`、锁定离线 macOS `cargo check --locked --offline -p app-unified --jobs 6` 通过。当前 MacPorts Rust 安装没有 `x86_64-pc-windows-gnu` 标准库，Windows 条件 UI/provider 接线未目标编译或运行；未运行测试、下载目录扫描/清理或 GUI 验收。
