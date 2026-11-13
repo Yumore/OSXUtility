@@ -10,7 +10,7 @@ struct DesktopNotification {
 
 static NOTIFICATION_QUEUE: OnceLock<SyncSender<DesktopNotification>> = OnceLock::new();
 
-pub(super) fn send(events: &[Result<String, String>]) {
+pub(super) fn send(events: &[Result<String, String>], language: crate::language::Language) {
     if events.is_empty() {
         return;
     }
@@ -18,24 +18,18 @@ pub(super) fn send(events: &[Result<String, String>]) {
     let completed = events.iter().filter(|event| event.is_ok()).count();
     let failed = events.len().saturating_sub(completed);
     let summary = match (completed, failed, events.len()) {
-        (1, 0, 1) => "Download completed",
-        (0, 1, 1) => "Download failed",
-        _ => "Downloads updated",
+        (1, 0, 1) => crate::language::text(language, "downloads_notification_completed_title"),
+        (0, 1, 1) => crate::language::text(language, "downloads_notification_failed_title"),
+        _ => crate::language::text(language, "downloads_notification_updated_title"),
     };
     let body = match (completed, failed) {
-        (0, failed) => format!(
-            "{} failed. Open OSXUtility to review task details.",
-            download_count(failed)
-        ),
-        (completed, 0) => format!(
-            "{} completed. Open OSXUtility to review task details.",
-            download_count(completed)
-        ),
-        (completed, failed) => format!(
-            "{} completed; {} failed. Open OSXUtility to review task details.",
-            download_count(completed),
-            download_count(failed)
-        ),
+        (0, failed) => crate::language::text(language, "downloads_notification_failed_body")
+            .replace("{}", &download_count(language, failed)),
+        (completed, 0) => crate::language::text(language, "downloads_notification_completed_body")
+            .replace("{}", &download_count(language, completed)),
+        (completed, failed) => crate::language::text(language, "downloads_notification_mixed_body")
+            .replace("{completed}", &download_count(language, completed))
+            .replace("{failed}", &download_count(language, failed)),
     };
 
     if let Err(error) = notification_queue().try_send(DesktopNotification {
@@ -53,8 +47,13 @@ pub(super) fn send(events: &[Result<String, String>]) {
     }
 }
 
-fn download_count(count: usize) -> String {
-    let noun = if count == 1 { "download" } else { "downloads" };
+fn download_count(language: crate::language::Language, count: usize) -> String {
+    let noun = match language {
+        crate::language::Language::SimplifiedChinese => "个下载任务",
+        crate::language::Language::TraditionalChinese => "個下載工作",
+        crate::language::Language::English if count == 1 => "download",
+        crate::language::Language::English => "downloads",
+    };
     format!("{count} {noun}")
 }
 
