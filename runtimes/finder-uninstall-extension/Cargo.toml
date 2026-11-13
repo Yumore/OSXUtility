@@ -1,0 +1,16 @@
+[package]
+name = "finder-uninstall-extension"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "finder-uninstall-extension"
+path = "src/main.rs"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+objc2-finder-sync.workspace = true
+objc2-app-kit = { workspace = true, features = ["NSMenu", "NSMenuItem", "NSWorkspace"] }
+objc2-foundation = { workspace = true, features = ["NSArray", "NSEnumerator", "NSLocale", "NSPathUtilities", "NSSet", "NSURL", "NSObject", "NSString", "std"] }
+url.workspace = true

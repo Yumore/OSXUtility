@@ -9,11 +9,29 @@ fi
 root_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 source_binary="${1:-$root_dir/target/release/osxutility-unified}"
 output_bundle="${2:-$root_dir/dist/OSXUtility-Unified.app}"
+finder_extension_binary="${3:-$root_dir/target/release/finder-uninstall-extension}"
 
 if [[ ! -f "$source_binary" || ! -x "$source_binary" ]]; then
     echo "Release binary is missing: $source_binary" >&2
     exit 1
 fi
+if [[ ! -f "$finder_extension_binary" || ! -x "$finder_extension_binary" ]]; then
+    echo "Rust Finder Sync extension binary is missing: $finder_extension_binary" >&2
+    exit 1
+fi
+finder_extension_file_type="$(file -b -- "$finder_extension_binary")"
+if [[ "$finder_extension_file_type" != *"executable"* ]]; then
+    echo "Finder Sync extension must be a Mach-O executable: $finder_extension_binary" >&2
+    exit 1
+fi
+read -r -a app_architectures <<<"$(lipo -archs "$source_binary")"
+read -r -a extension_architectures <<<"$(lipo -archs "$finder_extension_binary")"
+for architecture in "${app_architectures[@]}"; do
+    if [[ " ${extension_architectures[*]} " != *" $architecture "* ]]; then
+        echo "Finder Sync extension is missing app architecture $architecture: $finder_extension_binary" >&2
+        exit 1
+    fi
+done
 if [[ -e "$output_bundle" || -L "$output_bundle" ]]; then
     echo "Output already exists: $output_bundle" >&2
     exit 1
@@ -31,10 +49,13 @@ cleanup() { rm -rf -- "$staging"; }
 trap cleanup EXIT
 bundle="$staging/$output_name"
 helper_bundle="$bundle/Contents/Library/LoginItems/OSXUtilityMenuBarAgent.app"
-mkdir -p -- "$bundle/Contents/MacOS" "$bundle/Contents/Resources" "$helper_bundle/Contents/MacOS"
+finder_extension_bundle="$bundle/Contents/PlugIns/OSXUtilityFinderExtension.appex"
+mkdir -p -- "$bundle/Contents/MacOS" "$bundle/Contents/Resources" "$helper_bundle/Contents/MacOS" "$finder_extension_bundle/Contents/MacOS"
 install -m 755 -- "$source_binary" "$bundle/Contents/MacOS/osxutility-unified"
 install -m 644 -- "$root_dir/OSXUtility/Resources/machunt.sh" "$bundle/Contents/Resources/machunt.sh"
 install -m 755 -- "$source_binary" "$helper_bundle/Contents/MacOS/OSXUtilityMenuBarAgent"
+install -m 755 -- "$finder_extension_binary" "$finder_extension_bundle/Contents/MacOS/OSXUtilityFinderExtension"
+install -m 644 -- "$root_dir/runtimes/finder-uninstall-extension/Info.plist" "$finder_extension_bundle/Contents/Info.plist"
 
 cat > "$helper_bundle/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -98,7 +119,9 @@ if [[ -f "$bundle/Contents/Resources/Licenses/crates/missing-license-files.txt" 
 fi
 plutil -lint "$bundle/Contents/Info.plist"
 plutil -lint "$helper_bundle/Contents/Info.plist"
+plutil -lint "$finder_extension_bundle/Contents/Info.plist"
 codesign --force --sign - --timestamp=none "$helper_bundle"
+codesign --force --sign - --timestamp=none --entitlements "$root_dir/runtimes/finder-uninstall-extension/OSXUtilityFinderExtension.entitlements" "$finder_extension_bundle"
 codesign --force --sign - --timestamp=none "$bundle"
 codesign --verify --strict --verbose=2 "$bundle"
 mv -- "$bundle" "$output_bundle"

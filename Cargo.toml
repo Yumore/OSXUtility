@@ -9,6 +9,7 @@ members = [
     "runtimes/app-cli",
     "runtimes/app-unified",
     "runtimes/app-material",
+    "runtimes/finder-uninstall-extension",
 ]
 exclude = ["vendor/lz4_flex"]
 default-members = ["runtimes/app-unified"]
@@ -69,6 +70,7 @@ objc2-core-foundation = { version = "=0.3.2", default-features = false, features
 objc2-io-kit = { version = "=0.3.2", default-features = false, features = ["std", "libc", "ps"] }
 objc2-service-management = { version = "=0.3.2", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["NSApplication", "NSWindow", "NSScreen", "NSColor"] }
+objc2-finder-sync = { version = "=0.3.2", default-features = false, features = ["std", "objc2-app-kit"] }
 rfd = "=0.14.1"
 trash = "=5.3.0"
 tempfile = "=3.27.0"
