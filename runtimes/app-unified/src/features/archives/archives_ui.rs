@@ -9,38 +9,40 @@ pub(super) enum ArchiveTab {
 
 impl UnifiedApp {
     pub(super) fn show_archives(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Archives");
+        let language = self.preferences.language;
+        ui.heading(crate::language::text(language, "archives_title"));
         ui.horizontal(|ui| {
             ui.selectable_value(
                 &mut self.archive_tab,
                 ArchiveTab::Extract,
-                "Extract archive",
+                crate::language::text(language, "archives_tab_extract"),
             );
             ui.selectable_value(
                 &mut self.archive_tab,
                 ArchiveTab::Compress,
-                "Create archive",
+                crate::language::text(language, "archives_tab_compress"),
             );
         });
         ui.add_space(8.0);
         match self.archive_tab {
-            ArchiveTab::Extract => self.show_archive_extraction(ui),
-            ArchiveTab::Compress => self.show_archive_compression(ui),
+            ArchiveTab::Extract => self.show_archive_extraction(ui, language),
+            ArchiveTab::Compress => self.show_archive_compression(ui, language),
         }
     }
 
-    fn show_archive_extraction(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Archive extraction");
-        ui.label(
-            "Inspect ZIP, JAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, or TAR.SZ contents before extracting into a new folder beside the archive.",
-        );
+    fn show_archive_extraction(&mut self, ui: &mut egui::Ui, language: crate::language::Language) {
+        ui.heading(crate::language::text(language, "archives_extract_heading"));
+        ui.label(crate::language::text(
+            language,
+            "archives_extract_description",
+        ));
         let mut archive_path_changed = false;
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(
                     self.pending_archive_preview.is_none()
                         && self.pending_archive_extract.is_none(),
-                    egui::Button::new("Choose archive…"),
+                    egui::Button::new(crate::language::text(language, "archives_choose_archive")),
                 )
                 .clicked()
             {
@@ -56,7 +58,10 @@ impl UnifiedApp {
                         && self.pending_archive_extract.is_none(),
                     egui::TextEdit::singleline(&mut self.archive_path)
                         .desired_width(path_width)
-                        .hint_text("Absolute archive path"),
+                        .hint_text(crate::language::text(
+                            language,
+                            "archives_archive_path_hint",
+                        )),
                 )
                 .changed();
         });
@@ -70,30 +75,40 @@ impl UnifiedApp {
                 self.pending_archive_preview.is_none()
                     && self.pending_archive_extract.is_none()
                     && !self.archive_path.trim().is_empty(),
-                egui::Button::new("Preview archive"),
+                egui::Button::new(crate::language::text(language, "archives_preview_archive")),
             )
             .clicked()
         {
             self.inspect_archive();
         }
         if self.pending_archive_preview.is_some() {
-            loading(ui, "Inspecting archive entries...");
+            loading(
+                ui,
+                crate::language::text(language, "archives_inspecting_entries"),
+            );
         }
         if self.pending_archive_extract.is_some() {
             show_operation_progress(
                 ui,
                 self.archive_extract_progress.as_ref(),
                 self.archive_extract_cancel.as_ref(),
-                "Cancel extraction",
+                language,
+                "archives_cancel_extraction",
             );
         }
         if let Some(result) = &self.archive_notice {
             match result {
                 Ok(message) => {
-                    ui.colored_label(app_material::success(), message);
+                    ui.colored_label(
+                        app_material::success(),
+                        localized_archive_message(language, message),
+                    );
                 }
                 Err(message) => {
-                    ui.colored_label(app_material::error(), message);
+                    ui.colored_label(
+                        app_material::error(),
+                        localized_archive_message(language, message),
+                    );
                 }
             }
         }
@@ -102,24 +117,34 @@ impl UnifiedApp {
         };
         ui.add_space(12.0);
         material_card(ui, self.theme, |ui| {
-            ui.strong(format!(
-                "{} entries · {:.1} MiB declared",
-                preview.entries.len(),
-                preview.declared_bytes as f64 / 1_048_576.0
+            ui.strong(
+                crate::language::text(language, "archives_entries_declared")
+                    .replace("{count}", &preview.entries.len().to_string())
+                    .replace(
+                        "{size}",
+                        &format!("{:.1}", preview.declared_bytes as f64 / 1_048_576.0),
+                    ),
+            );
+            ui.small(format!(
+                "{}{}",
+                crate::language::text(language, "archives_output_prefix"),
+                preview.output_dir.display()
             ));
-            ui.small(format!("Output: {}", preview.output_dir.display()));
         });
         let choose_parent = ui
             .add_enabled(
                 self.pending_archive_extract.is_none(),
-                egui::Button::new("Choose parent folder…"),
+                egui::Button::new(crate::language::text(language, "archives_choose_parent")),
             )
             .clicked();
         ui.add_space(8.0);
         if ui
             .add_enabled(
                 self.pending_archive_extract.is_none(),
-                egui::Button::new("Extract to new folder"),
+                egui::Button::new(crate::language::text(
+                    language,
+                    "archives_extract_new_folder",
+                )),
             )
             .clicked()
         {
@@ -130,10 +155,10 @@ impl UnifiedApp {
                 ui.monospace(entry);
             }
             if preview.entries.len() > 500 {
-                ui.label(format!(
-                    "Showing first 500 of {} entries.",
-                    preview.entries.len()
-                ));
+                ui.label(
+                    crate::language::text(language, "archives_showing_first_entries")
+                        .replace("{total}", &preview.entries.len().to_string()),
+                );
             }
         });
         if choose_parent {
@@ -141,7 +166,9 @@ impl UnifiedApp {
                 let result = self
                     .archive_preview
                     .as_mut()
-                    .ok_or_else(|| "Archive preview is no longer available.".to_owned())
+                    .ok_or_else(|| {
+                        crate::language::text(language, "archives_preview_unavailable").to_owned()
+                    })
                     .and_then(|preview| archives::set_extraction_parent(preview, &parent));
                 self.archive_notice = Some(
                     result.map(|()| format!("Extraction folder set under {}", parent.display())),
@@ -151,14 +178,20 @@ impl UnifiedApp {
         }
     }
 
-    fn show_archive_compression(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Create archive");
-        ui.label("Choose files or folders. Symbolic links and duplicate archive entry names are rejected.");
+    fn show_archive_compression(&mut self, ui: &mut egui::Ui, language: crate::language::Language) {
+        ui.heading(crate::language::text(language, "archives_compress_heading"));
+        ui.label(crate::language::text(
+            language,
+            "archives_compress_description",
+        ));
         ui.horizontal(|ui| {
             let enabled =
                 self.pending_compression_preview.is_none() && self.pending_compression.is_none();
             if ui
-                .add_enabled(enabled, egui::Button::new("Add files…"))
+                .add_enabled(
+                    enabled,
+                    egui::Button::new(crate::language::text(language, "archives_add_files")),
+                )
                 .clicked()
             {
                 if let Some(paths) = rfd::FileDialog::new().pick_files() {
@@ -166,7 +199,10 @@ impl UnifiedApp {
                 }
             }
             if ui
-                .add_enabled(enabled, egui::Button::new("Add folders…"))
+                .add_enabled(
+                    enabled,
+                    egui::Button::new(crate::language::text(language, "archives_add_folders")),
+                )
                 .clicked()
             {
                 if let Some(paths) = rfd::FileDialog::new().pick_folders() {
@@ -176,7 +212,7 @@ impl UnifiedApp {
             if ui
                 .add_enabled(
                     enabled && !self.compression_inputs.is_empty(),
-                    egui::Button::new("Clear selection"),
+                    egui::Button::new(crate::language::text(language, "archives_clear_selection")),
                 )
                 .clicked()
             {
@@ -190,17 +226,17 @@ impl UnifiedApp {
                     self.pending_compression_preview.is_none()
                         && self.pending_compression.is_none(),
                     egui::TextEdit::singleline(&mut self.compression_path)
-                        .hint_text("Absolute file or directory path"),
+                        .hint_text(crate::language::text(language, "archives_input_path_hint")),
                 )
                 .changed();
             if changed {
                 reset_compression_preview(self);
             }
         } else {
-            ui.label(format!(
-                "{} inputs selected:",
-                self.compression_inputs.len()
-            ));
+            ui.label(
+                crate::language::text(language, "archives_inputs_selected")
+                    .replace("{count}", &self.compression_inputs.len().to_string()),
+            );
             egui::ScrollArea::vertical()
                 .max_height(96.0)
                 .show(ui, |ui| {
@@ -214,7 +250,7 @@ impl UnifiedApp {
             self.pending_compression_preview.is_none() && self.pending_compression.is_none(),
             |ui| {
                 ui.horizontal(|ui| {
-                    ui.label("Format:");
+                    ui.label(crate::language::text(language, "archives_format"));
                     changed |= ui
                         .selectable_value(
                             &mut self.compression_format,
@@ -243,30 +279,40 @@ impl UnifiedApp {
                     && self.pending_compression.is_none()
                     && (!self.compression_inputs.is_empty()
                         || !self.compression_path.trim().is_empty()),
-                egui::Button::new("Preview input"),
+                egui::Button::new(crate::language::text(language, "archives_preview_input")),
             )
             .clicked()
         {
             self.inspect_compression_input();
         }
         if self.pending_compression_preview.is_some() {
-            loading(ui, "Inspecting compression input...");
+            loading(
+                ui,
+                crate::language::text(language, "archives_inspecting_compression_input"),
+            );
         }
         if self.pending_compression.is_some() {
             show_operation_progress(
                 ui,
                 self.compression_progress.as_ref(),
                 self.compression_cancel.as_ref(),
-                "Cancel compression",
+                language,
+                "archives_cancel_compression",
             );
         }
         if let Some(result) = &self.compression_notice {
             match result {
                 Ok(message) => {
-                    ui.colored_label(app_material::success(), message);
+                    ui.colored_label(
+                        app_material::success(),
+                        localized_archive_message(language, message),
+                    );
                 }
                 Err(message) => {
-                    ui.colored_label(app_material::error(), message);
+                    ui.colored_label(
+                        app_material::error(),
+                        localized_archive_message(language, message),
+                    );
                 }
             }
         }
@@ -285,18 +331,25 @@ impl UnifiedApp {
         };
         ui.add_space(12.0);
         material_card(ui, self.theme, |ui| {
-            ui.strong(format!(
-                "{} files · {:.1} MiB input · {} selected roots",
-                file_count,
-                total_bytes as f64 / 1_048_576.0,
-                source_count
+            ui.strong(
+                crate::language::text(language, "archives_compression_summary")
+                    .replace("{files}", &file_count.to_string())
+                    .replace(
+                        "{size}",
+                        &format!("{:.1}", total_bytes as f64 / 1_048_576.0),
+                    )
+                    .replace("{roots}", &source_count.to_string()),
+            );
+            ui.small(format!(
+                "{}{}",
+                crate::language::text(language, "archives_output_prefix"),
+                output.display()
             ));
-            ui.small(format!("Output: {}", output.display()));
         });
         if ui
             .add_enabled(
                 self.pending_compression.is_none(),
-                egui::Button::new("Choose output location…"),
+                egui::Button::new(crate::language::text(language, "archives_choose_output")),
             )
             .clicked()
         {
@@ -311,7 +364,10 @@ impl UnifiedApp {
                 let result = self
                     .compression_preview
                     .as_mut()
-                    .ok_or_else(|| "Compression preview is no longer available.".to_owned())
+                    .ok_or_else(|| {
+                        crate::language::text(language, "archives_compression_preview_unavailable")
+                            .to_owned()
+                    })
                     .and_then(|preview| archives::set_compression_output(preview, &path));
                 self.compression_notice =
                     Some(result.map(|()| format!("Archive output set to {}", path.display())));
@@ -322,7 +378,11 @@ impl UnifiedApp {
         if ui
             .add_enabled(
                 self.pending_compression.is_none(),
-                egui::Button::new(format!("Create {}", format.label())),
+                egui::Button::new(format!(
+                    "{} {}",
+                    crate::language::text(language, "archives_create_format"),
+                    format.label()
+                )),
             )
             .clicked()
         {
@@ -334,32 +394,43 @@ impl UnifiedApp {
         if !self.confirm_archive_extract {
             return;
         }
+        let language = self.preferences.language;
         let mut open = true;
-        egui::Window::new("Confirm archive extraction")
-            .collapsible(false)
-            .resizable(false)
-            .open(&mut open)
-            .show(context, |ui| {
-                if let Some(preview) = &self.archive_preview {
-                    ui.label(format!(
-                        "Extract {} entries to {}?",
-                        preview.entries.len(),
-                        preview.output_dir.display()
-                    ));
-                }
+        egui::Window::new(crate::language::text(
+            language,
+            "archives_confirm_extract_title",
+        ))
+        .collapsible(false)
+        .resizable(false)
+        .open(&mut open)
+        .show(context, |ui| {
+            if let Some(preview) = &self.archive_preview {
                 ui.label(
-                    "A new output folder will be created. Existing files are not overwritten.",
+                    crate::language::text(language, "archives_confirm_extract_question")
+                        .replace("{count}", &preview.entries.len().to_string())
+                        .replace("{path}", &preview.output_dir.display().to_string()),
                 );
-                ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
-                        self.confirm_archive_extract = false;
-                    }
-                    if ui.button("Extract").clicked() {
-                        self.extract_archive();
-                        self.confirm_archive_extract = false;
-                    }
-                });
+            }
+            ui.label(crate::language::text(
+                language,
+                "archives_confirm_extract_note",
+            ));
+            ui.horizontal(|ui| {
+                if ui
+                    .button(crate::language::text(language, "cancel"))
+                    .clicked()
+                {
+                    self.confirm_archive_extract = false;
+                }
+                if ui
+                    .button(crate::language::text(language, "archives_extract_button"))
+                    .clicked()
+                {
+                    self.extract_archive();
+                    self.confirm_archive_extract = false;
+                }
             });
+        });
         if !open {
             self.confirm_archive_extract = false;
         }
@@ -369,30 +440,43 @@ impl UnifiedApp {
         if !self.confirm_compression {
             return;
         }
+        let language = self.preferences.language;
         let mut open = true;
-        egui::Window::new("Confirm archive compression")
-            .collapsible(false)
-            .resizable(false)
-            .open(&mut open)
-            .show(context, |ui| {
-                if let Some(preview) = &self.compression_preview {
-                    ui.label(format!(
-                        "Compress {} files to {}?",
-                        preview.file_count,
-                        preview.output.display()
-                    ));
+        egui::Window::new(crate::language::text(
+            language,
+            "archives_confirm_compress_title",
+        ))
+        .collapsible(false)
+        .resizable(false)
+        .open(&mut open)
+        .show(context, |ui| {
+            if let Some(preview) = &self.compression_preview {
+                ui.label(
+                    crate::language::text(language, "archives_confirm_compress_question")
+                        .replace("{count}", &preview.file_count.to_string())
+                        .replace("{path}", &preview.output.display().to_string()),
+                );
+            }
+            ui.label(crate::language::text(
+                language,
+                "archives_confirm_compress_note",
+            ));
+            ui.horizontal(|ui| {
+                if ui
+                    .button(crate::language::text(language, "cancel"))
+                    .clicked()
+                {
+                    self.confirm_compression = false;
                 }
-                ui.label("A new archive file will be created. Existing files are not overwritten.");
-                ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
-                        self.confirm_compression = false;
-                    }
-                    if ui.button("Create archive").clicked() {
-                        self.compress_input();
-                        self.confirm_compression = false;
-                    }
-                });
+                if ui
+                    .button(crate::language::text(language, "archives_create_archive"))
+                    .clicked()
+                {
+                    self.compress_input();
+                    self.confirm_compression = false;
+                }
             });
+        });
         if !open {
             self.confirm_compression = false;
         }
@@ -411,11 +495,145 @@ fn reset_compression_preview(app: &mut UnifiedApp) {
     app.confirm_compression = false;
 }
 
+fn localized_archive_message(language: crate::language::Language, message: &str) -> String {
+    let exact_messages = [
+        (
+            "Preparing archive extraction...",
+            "archives_progress_prepare_extract",
+        ),
+        (
+            "Preparing archive compression...",
+            "archives_progress_prepare_compress",
+        ),
+        ("Extracting archive...", "archives_progress_extract"),
+        ("Compressing archive...", "archives_progress_compress"),
+        ("Finishing operation...", "archives_progress_finish"),
+        (
+            "Cancellation requested...",
+            "archives_cancellation_requested",
+        ),
+        (
+            "Archive creation cancelled by user.",
+            "archives_error_compression_cancelled",
+        ),
+        (
+            "Operation cancelled by user.",
+            "archives_error_operation_cancelled",
+        ),
+        (
+            "Archive contents changed since preview; preview it again.",
+            "archives_error_extract_preview_changed",
+        ),
+        (
+            "Compression input changed since preview; preview it again.",
+            "archives_error_compress_preview_changed",
+        ),
+        (
+            "Extraction folder parent changed since preview.",
+            "archives_error_extract_parent_changed",
+        ),
+        (
+            "Archive output folder changed since preview.",
+            "archives_error_output_folder_changed",
+        ),
+        (
+            "Extraction folder already exists; preview again.",
+            "archives_error_extract_target_exists",
+        ),
+        (
+            "Archive output already exists; choose another name.",
+            "archives_error_output_exists",
+        ),
+        (
+            "The selected archive output already exists.",
+            "archives_error_output_exists",
+        ),
+        (
+            "Choose an existing extraction folder.",
+            "archives_error_choose_existing_extract_folder",
+        ),
+        (
+            "Choose an existing output folder.",
+            "archives_error_choose_existing_output_folder",
+        ),
+        (
+            "Choose at least one file or directory to compress.",
+            "archives_error_empty_compression_inputs",
+        ),
+        ("Archive exceeded 100 GiB.", "archives_error_size_limit"),
+    ];
+    if let Some((_, key)) = exact_messages
+        .iter()
+        .find(|(candidate, _)| *candidate == message)
+    {
+        return crate::language::text(language, key).to_owned();
+    }
+
+    let prefixes = [
+        ("Extracting ", "archives_progress_extract_entry_prefix"),
+        ("Creating ", "archives_progress_create_output_prefix"),
+        ("Compressing ", "archives_progress_compress_entry_prefix"),
+        (
+            "Adding directory ",
+            "archives_progress_add_directory_prefix",
+        ),
+        (
+            "Extraction folder set under ",
+            "archives_notice_parent_set_prefix",
+        ),
+        (
+            "Archive output set to ",
+            "archives_notice_output_set_prefix",
+        ),
+        (
+            "Could not open the extraction folder: ",
+            "archives_error_open_extract_folder_prefix",
+        ),
+        (
+            "Could not open the output folder: ",
+            "archives_error_open_output_folder_prefix",
+        ),
+        (
+            "Archive extraction cancelled. Partial output may remain in ",
+            "archives_notice_extract_cancelled_prefix",
+        ),
+    ];
+    for (prefix, key) in prefixes {
+        if let Some(detail) = message.strip_prefix(prefix) {
+            return format!("{}{detail}", crate::language::text(language, key));
+        }
+    }
+
+    if let Some(detail) = message.strip_prefix("Extracted ") {
+        if let Some((count, output)) = detail.split_once(" entries to ") {
+            return crate::language::text(language, "archives_notice_extracted_prefix")
+                .replace("{count}", count)
+                + output;
+        }
+    }
+    if let Some(detail) = message.strip_prefix("Compressed ") {
+        if let Some((count, output)) = detail.split_once(" files to ") {
+            return crate::language::text(language, "archives_notice_compressed_prefix")
+                .replace("{count}", count)
+                + output;
+        }
+    }
+    if let Some((error, output)) = message.rsplit_once(" Partial output may remain in ") {
+        return format!(
+            "{} {}{output}",
+            localized_archive_message(language, error),
+            crate::language::text(language, "archives_notice_partial_output_suffix")
+        );
+    }
+    message.to_owned()
+}
+
 fn show_operation_progress(
     ui: &mut egui::Ui,
     progress: Option<&archives::SharedProgress>,
     cancel: Option<&archives::CancellationToken>,
-    cancel_label: &str,
+    language: crate::language::Language,
+    cancel_key: &str,
 ) {
     let current = progress
         .map(|progress| {
@@ -428,12 +646,12 @@ fn show_operation_progress(
     if let Some(fraction) = current.fraction {
         ui.add(egui::ProgressBar::new(fraction).show_percentage());
     } else {
-        loading(ui, &current.message);
+        loading(ui, &localized_archive_message(language, &current.message));
     }
     let mut cancel_clicked = false;
     ui.horizontal(|ui| {
         if !current.message.is_empty() && current.fraction.is_some() {
-            ui.label(&current.message);
+            ui.label(localized_archive_message(language, &current.message));
         }
         if let Some(cancel) = cancel {
             let cancelled = cancel.is_cancelled();
@@ -441,9 +659,9 @@ fn show_operation_progress(
                 .add_enabled(
                     !cancelled,
                     egui::Button::new(if cancelled {
-                        "Cancelling..."
+                        crate::language::text(language, "archives_cancelling")
                     } else {
-                        cancel_label
+                        crate::language::text(language, cancel_key)
                     }),
                 )
                 .clicked()

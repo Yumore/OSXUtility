@@ -1,4 +1,4 @@
-# OSXUnzip 压缩包工作区集成记录（更新于 2026-11-13）
+# OSXUnzip 压缩包工作区集成记录（更新于 2026-11-14）
 
 ## 初次集成（2026-11-01）
 
@@ -47,6 +47,13 @@
 - 仍待迁移：macOS 默认处理程序注册和 Finder 向应用传入文件的打开事件；RAR、LRZIP、ZIPX、Apple Archive、WIM 等原 Swift 支持格式。取消文件对话框会保留原选择；手动路径输入仍可用。
 - 定向 `rustfmt --check`、`git diff --check`、锁定离线 macOS `cargo check` 与 release 构建通过；v71 包的主程序和 helper 均为 x86_64，两个 Info.plist 与 deep strict 签名校验通过。
 - 未实际打开文件选择器、执行归档操作或验收 GUI，Windows/Linux 目标未编译或运行。许可收集器报告的 46 个 Cargo 依赖许可文件缺失仍会使预览包仅供本机使用。
+
+## Rust Archives 页面三语本地化（2026-11-14）
+
+- 统一 egui + Material Archives 页面现跟随持久化语言偏好，覆盖解压/压缩标签、输入说明、预览摘要、确认、进度、取消和常见应用生成的结果/错误提示；简体中文、繁体中文和英语各有对应文案。
+- 文件名、归档条目、用户路径及未识别的底层归档/系统错误详情保留来源文本；ZIP、TAR.GZ 等格式名仍使用技术标签。未改变预览校验、目标重扫、禁止覆盖、确认和取消流程。
+- 70 个 Archives 文案引用键均在三种语言中唯一匹配定义；定向 `rustfmt --check`、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified` 通过。未运行测试、GUI、实际文件选择器或归档操作；Windows/Linux 目标未编译或运行。
+- 全工程 Rust 迁移与剩余页面本地化仍在进行。
 
 ## 2026-11-13 Swift 主应用登录项设置迁入 Rust
 - 统一 Monitoring 页现在通过 `SMAppService.mainAppService()` 显示主应用登录项状态，并支持注册、移除、审批跳转和手动刷新；此服务与菜单栏监控 helper 分开，所有状态读取和修改均在后台线程完成。
