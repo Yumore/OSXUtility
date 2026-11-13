@@ -719,6 +719,19 @@ impl UnifiedApp {
     }
 
     pub(crate) fn windows_software_operations_busy(&self) -> bool {
+        self.windows_software_operations_busy_excluding_win11_debloat() || {
+            #[cfg(windows)]
+            {
+                self.win11_debloat_panel.busy()
+            }
+            #[cfg(not(windows))]
+            {
+                false
+            }
+        }
+    }
+
+    fn windows_software_operations_busy_excluding_win11_debloat(&self) -> bool {
         self.windows_package_operations_busy() || self.windows_uninstaller_operations_busy() || {
             #[cfg(windows)]
             {
@@ -731,7 +744,6 @@ impl UnifiedApp {
                     || self.kudu_recovery_panel.busy()
                     || self.kudu_driver_manager_panel.busy()
                     || self.kudu_debloater_panel.busy()
-                    || self.win11_debloat_panel.busy()
                     || self.kudu_game_mode_panel.busy()
             }
             #[cfg(not(windows))]
@@ -4926,7 +4938,7 @@ impl eframe::App for UnifiedApp {
                 Page::WindowsWin11Debloat => {
                     let other_operations_busy = self.cleanup_busy()
                         || self.security_operation_running()
-                        || self.windows_software_operations_busy();
+                        || self.windows_software_operations_busy_excluding_win11_debloat();
                     self.win11_debloat_panel
                         .show(ui, self.theme, other_operations_busy);
                 }

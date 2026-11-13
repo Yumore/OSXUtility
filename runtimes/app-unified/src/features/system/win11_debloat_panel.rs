@@ -32,6 +32,9 @@ mod win11_debloat_protection;
 #[cfg(windows)]
 #[path = "win11_debloat_removal.rs"]
 mod win11_debloat_removal;
+#[cfg(windows)]
+#[path = "win11_debloat_store.rs"]
+mod win11_debloat_store;
 
 type ImportFileResult = Result<(String, Vec<Win11DebloatConfigCategorySummary>), String>;
 
@@ -105,6 +108,10 @@ enum WorkerMessage {
     AppsRemoved(Vec<app_core::win11_debloat::Win11DebloatAppRemovalResult>),
     #[cfg(windows)]
     InstalledApps(Result<(BTreeSet<usize>, Option<String>), String>),
+    #[cfg(windows)]
+    StoreState(Result<Option<PathBuf>, String>),
+    #[cfg(windows)]
+    StoreAction(Result<win11_debloat_store::StoreActionOutcome, String>),
     ImportFile(ImportFileResult),
     Imported(Result<Win11DebloatProfile, String>),
     Saved(Result<PathBuf, String>),
@@ -162,6 +169,8 @@ pub(super) struct Win11DebloatPanel {
     app_removal: win11_debloat_removal::AppRemoval,
     #[cfg(windows)]
     installed_apps: win11_debloat_inventory::InstalledAppsFilter,
+    #[cfg(windows)]
+    store_workflow: win11_debloat_store::StoreWorkflow,
     history_events: Vec<(String, String, String)>,
     error: Option<String>,
     notice: Option<String>,
@@ -193,6 +202,8 @@ impl Win11DebloatPanel {
             app_removal: win11_debloat_removal::AppRemoval::default(),
             #[cfg(windows)]
             installed_apps: win11_debloat_inventory::InstalledAppsFilter::default(),
+            #[cfg(windows)]
+            store_workflow: win11_debloat_store::StoreWorkflow::default(),
             history_events: Vec::new(),
             error: None,
             notice: None,
@@ -206,6 +217,8 @@ impl Win11DebloatPanel {
                 self.registry_protection.busy()
                     || self.app_removal.running
                     || self.installed_apps.running
+                    || self.store_workflow.state_loading
+                    || self.store_workflow.action_running
             }
             #[cfg(not(windows))]
             {
@@ -239,6 +252,14 @@ impl Win11DebloatPanel {
         self.app_removal.results = None;
     }
 
+    #[cfg(windows)]
+    fn invalidate_store_confirmation(&mut self) {
+        self.store_workflow.apply_confirmed = false;
+        self.store_workflow.apply_confirmation.clear();
+        self.store_workflow.restore_confirmed = false;
+        self.store_workflow.restore_confirmation.clear();
+    }
+
     pub(super) fn refresh_on_entry(&mut self) {
         if self.resources.is_none() && !self.loading {
             self.start_load();
@@ -257,6 +278,8 @@ impl Win11DebloatPanel {
                             self.invalidate_preview();
                             #[cfg(windows)]
                             self.invalidate_app_removal();
+                            #[cfg(windows)]
+                            self.invalidate_store_confirmation();
                             self.error = None;
                             self.notice = Some(
                                 "Win11 Debloat catalog and saved selection loaded.".to_owned(),
@@ -576,6 +599,63 @@ impl Win11DebloatPanel {
                         }
                     }
                 }
+                #[cfg(windows)]
+                WorkerMessage::StoreState(result) => {
+                    self.store_workflow.state_loading = false;
+                    match result {
+                        Ok(path) => {
+                            self.store_workflow.state_loaded = true;
+                            self.store_workflow.state_path = path;
+                            self.store_workflow.state_error = None;
+                        }
+                        Err(error) => {
+                            self.store_workflow.state_loaded = false;
+                            self.store_workflow.state_path = None;
+                            self.store_workflow.state_error = Some(error);
+                        }
+                    }
+                }
+                #[cfg(windows)]
+                WorkerMessage::StoreAction(result) => {
+                    self.store_workflow.action_running = false;
+                    self.invalidate_store_confirmation();
+                    match result {
+                        Ok(win11_debloat_store::StoreActionOutcome::Applied) => {
+                            let message = "Store search suggestions disabled for the current user."
+                                .to_owned();
+                            self.store_workflow.last_action = Some(message.clone());
+                            self.notice = Some(message);
+                            self.error = None;
+                            self.history_events.push((
+                                "Win11 Debloat Store suggestions".to_owned(),
+                                "Apply ACL".to_owned(),
+                                "Applied the current-user Store ACL with protected local restore state.".to_owned(),
+                            ));
+                        }
+                        Ok(win11_debloat_store::StoreActionOutcome::Restored) => {
+                            let message = "Store database ACL restored.".to_owned();
+                            self.store_workflow.last_action = Some(message.clone());
+                            self.notice = Some(message);
+                            self.error = None;
+                            self.history_events.push((
+                                "Win11 Debloat Store suggestions".to_owned(),
+                                "Restore ACL".to_owned(),
+                                "Restored the current-user Store database ACL.".to_owned(),
+                            ));
+                        }
+                        Err(error) => {
+                            self.store_workflow.last_action = None;
+                            self.notice = None;
+                            self.error = Some(error);
+                            self.history_events.push((
+                                "Win11 Debloat Store suggestions".to_owned(),
+                                "ACL action".to_owned(),
+                                "Failed; review the Win11 Debloat page for details.".to_owned(),
+                            ));
+                        }
+                    }
+                    win11_debloat_store::refresh_state(self);
+                }
                 WorkerMessage::ImportFile(result) => {
                     self.transferring = false;
                     match result {
@@ -601,6 +681,8 @@ impl Win11DebloatPanel {
                             self.invalidate_preview();
                             #[cfg(windows)]
                             self.invalidate_app_removal();
+                            #[cfg(windows)]
+                            self.invalidate_store_confirmation();
                             self.notice = Some("Selected configuration categories were imported. Review and save the profile when ready.".to_owned());
                             self.error = None;
                         }
@@ -694,7 +776,7 @@ impl Win11DebloatPanel {
         self.render_system_state_controls(ui, other_operations_busy);
         ui.separator();
         #[cfg(windows)]
-        let section_navigation_enabled = !self.app_removal.running;
+        let section_navigation_enabled = !self.busy();
         #[cfg(not(windows))]
         let section_navigation_enabled = true;
         ui.add_enabled_ui(section_navigation_enabled, |ui| {
@@ -740,6 +822,8 @@ impl Win11DebloatPanel {
                     self.invalidate_preview();
                     #[cfg(windows)]
                     self.invalidate_app_removal();
+                    #[cfg(windows)]
+                    self.invalidate_store_confirmation();
                     self.notice = Some("Catalog defaults are selected as a draft. Save or preview them when ready.".to_owned());
                 }
             }
@@ -934,6 +1018,8 @@ impl Win11DebloatPanel {
             self.invalidate_preview();
             #[cfg(windows)]
             self.invalidate_app_removal();
+            #[cfg(windows)]
+            self.invalidate_store_confirmation();
             self.notice = Some(
                 "Known detected states were copied to the unsaved draft; unknown states were preserved.".to_owned(),
             );
@@ -1102,6 +1188,8 @@ impl Win11DebloatPanel {
             self.invalidate_preview();
             #[cfg(windows)]
             self.invalidate_app_removal();
+            #[cfg(windows)]
+            self.invalidate_store_confirmation();
         }
     }
 
@@ -1115,6 +1203,8 @@ impl Win11DebloatPanel {
         ui.add_enabled_ui(!removal_running, |ui| self.render_app_catalog(ui));
         #[cfg(windows)]
         win11_debloat_removal::render_controls(self, ui, other_operations_busy);
+        #[cfg(windows)]
+        win11_debloat_store::render(self, ui, other_operations_busy);
     }
 
     fn render_app_catalog(&mut self, ui: &mut egui::Ui) {
