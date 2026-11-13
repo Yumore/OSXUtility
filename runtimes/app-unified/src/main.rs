@@ -5582,7 +5582,11 @@ impl eframe::App for UnifiedApp {
             .show(context, |ui| match self.page {
                 Page::Overview => self.show_overview(ui),
                 Page::AndroidHelp => self.show_android_help(ui),
-                Page::AndroidDevices => self.android_device_panel.show(ui, self.theme),
+                Page::AndroidDevices => self.android_device_panel.show(
+                    ui,
+                    self.theme,
+                    self.preferences.language,
+                ),
                 Page::Applications => self.show_applications(ui),
                 Page::Packages => self.show_packages(ui),
                 Page::Security => {

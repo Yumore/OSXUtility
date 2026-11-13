@@ -299,3 +299,9 @@ Finder 默认处理程序仍待迁移：当前 eframe 版本将 winit 事件循�
 - The unified app shell now uses the existing egui + Material-style crate with three theme choices: follow the operating-system theme, light/day, and dark/night. Both Material palettes are registered with egui so system theme changes can take effect while the app is open. Theme and language preferences are saved in a bounded JSON settings file under each platform's user configuration directory; Unix permissions are restricted to the current user.
 - Added simplified Chinese, traditional Chinese, and English language choices. The app shell/navigation and the migrated Kudu dashboard use the shared three-locale dictionary; remaining feature-page strings still need migration. The left navigation is explicitly configured for left alignment.
 - Validation: targeted formatting, whitespace checking, and locked offline `cargo check --locked --offline -p app-unified --jobs 6` passed on macOS. No GUI/system-theme transition, settings persistence, tests, or Windows/Linux target build was performed.
+
+## 2026-11-13 Android device page localization
+
+- Localized the migrated Android device page into simplified Chinese, traditional Chinese, and English, including ADB candidate sources/states, device connection states, status summaries, loading text, and generic error messages. Candidate paths and device serial handling are unchanged; no additional device data is displayed or persisted.
+- The longer Android help guide and copied prompt remain source-language content and still need a language-aware resource pass.
+- Validation: targeted Rust formatting, `git diff --check`, and locked offline `cargo check --locked --offline -p app-unified --jobs 6` passed on macOS. No tests, ADB/device access, GUI, or Windows/Linux target build was performed.
