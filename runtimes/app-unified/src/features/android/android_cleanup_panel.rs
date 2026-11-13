@@ -1,6 +1,7 @@
 use app_core::android_cleanup::{
     AndroidCleanupActionResult, AndroidCleanupComponent, AndroidCleanupComponentKind,
-    AndroidCleanupPlan, AndroidObservedState,
+    AndroidCleanupPlan, AndroidCleanupSkipReason, AndroidCleanupSkippedRecordKind,
+    AndroidObservedState,
 };
 use app_core::cancellation::CancellationToken;
 use app_integration::{
@@ -32,6 +33,8 @@ enum AndroidCleanupJob {
     Scan,
     Preview,
     RestorePreview,
+    #[cfg(windows)]
+    LegacyRestorePreview,
     Apply,
 }
 
@@ -63,16 +66,24 @@ impl AndroidCleanupPanel {
             Ok(AndroidCleanupEvent::Plan(result)) => {
                 self.pending_plan = result.ok();
                 if self.pending_plan.is_none() {
-                    self.action_result = Some(Err(
-                        if self.running_action == Some(AndroidCleanupJob::RestorePreview) {
+                    self.action_result = Some(Err(match self.running_action {
+                        Some(AndroidCleanupJob::RestorePreview) => {
                             "android_error_cleanup_restore_plan".to_owned()
-                        } else {
-                            "android_error_cleanup_plan".to_owned()
-                        },
-                    ));
+                        }
+                        #[cfg(windows)]
+                        Some(AndroidCleanupJob::LegacyRestorePreview) => {
+                            "android_error_cleanup_legacy_restore_plan".to_owned()
+                        }
+                        _ => "android_error_cleanup_plan".to_owned(),
+                    }));
                 }
                 self.plan_is_restore =
                     self.running_action == Some(AndroidCleanupJob::RestorePreview);
+                #[cfg(windows)]
+                {
+                    self.plan_is_restore |=
+                        self.running_action == Some(AndroidCleanupJob::LegacyRestorePreview);
+                }
                 self.confirmed = false;
                 self.pending = None;
                 self.cancellation = None;
@@ -96,6 +107,10 @@ impl AndroidCleanupPanel {
                     Some(AndroidCleanupJob::Preview) => "android_error_cleanup_plan".to_owned(),
                     Some(AndroidCleanupJob::RestorePreview) => {
                         "android_error_cleanup_restore_plan".to_owned()
+                    }
+                    #[cfg(windows)]
+                    Some(AndroidCleanupJob::LegacyRestorePreview) => {
+                        "android_error_cleanup_legacy_restore_plan".to_owned()
                     }
                     Some(AndroidCleanupJob::Apply) => "android_error_cleanup_apply".to_owned(),
                     _ => "android_error_component_scan".to_owned(),
@@ -252,6 +267,45 @@ impl AndroidCleanupPanel {
         self.pending = Some(receiver);
         self.cancellation = Some(cancellation);
         self.running_action = Some(AndroidCleanupJob::RestorePreview);
+        self.pending_plan = None;
+        self.confirmed = false;
+        self.action_result = None;
+        self.plan_is_restore = true;
+    }
+
+    #[cfg(windows)]
+    pub(super) fn start_legacy_restore_preview(
+        &mut self,
+        app_root: PathBuf,
+        candidate: AndroidAdbCandidate,
+        serial: String,
+        selected_path: PathBuf,
+    ) {
+        if self.pending.is_some() {
+            return;
+        }
+        let cancellation = CancellationToken::default();
+        let worker_cancellation = cancellation.clone();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let result =
+                selected_device_session(app_root, candidate.path, serial, &worker_cancellation)
+                    .and_then(|session| {
+                        let provider = AndroidBackupProvider::new();
+                        let source = provider
+                            .read_legacy_suspended_backup(&selected_path, &worker_cancellation)?;
+                        AndroidCleanupScanner.plan_restore_legacy(
+                            &session,
+                            &source,
+                            &worker_cancellation,
+                        )
+                    })
+                    .map_err(|_| "android_error_cleanup_legacy_restore_plan".to_owned());
+            let _ = sender.send(AndroidCleanupEvent::Plan(result));
+        });
+        self.pending = Some(receiver);
+        self.cancellation = Some(cancellation);
+        self.running_action = Some(AndroidCleanupJob::LegacyRestorePreview);
         self.pending_plan = None;
         self.confirmed = false;
         self.action_result = None;
@@ -503,6 +557,10 @@ impl AndroidCleanupPanel {
                         Some(AndroidCleanupJob::RestorePreview) => {
                             "android_cleanup_restore_loading"
                         }
+                        #[cfg(windows)]
+                        Some(AndroidCleanupJob::LegacyRestorePreview) => {
+                            "android_cleanup_legacy_restore_loading"
+                        }
                         Some(AndroidCleanupJob::Apply) => "android_cleanup_apply_loading",
                         _ => "android_cleanup_scan_loading",
                     },
@@ -544,14 +602,24 @@ impl AndroidCleanupPanel {
                     "{}: {backup_id}",
                     crate::language::text(language, "android_cleanup_source_backup")
                 ));
+            } else if plan.unbound_legacy_source {
+                ui.small(crate::language::text(
+                    language,
+                    "android_cleanup_legacy_restore_source",
+                ));
             }
             for warning in &plan.warnings {
-                let message = if warning
-                    == "本系统不支持 MSA 联网限制接口；组件仍可挂起，但联网广告限制未执行。"
-                {
-                    crate::language::text(language, "android_cleanup_msa_unsupported")
-                } else {
-                    warning
+                let message = match warning.as_str() {
+                    "本系统不支持 MSA 联网限制接口；组件仍可挂起，但联网广告限制未执行。" => {
+                        crate::language::text(language, "android_cleanup_msa_unsupported")
+                    }
+                    "旧版 suspended.txt 不含设备绑定；执行前请确认该文件属于当前连接的手机。" => {
+                        crate::language::text(language, "android_cleanup_legacy_restore_unbound")
+                    }
+                    "旧备份未记录 MSA 联网原值；MSA 包已跳过，联网设置不会被修改。" => {
+                        crate::language::text(language, "android_cleanup_legacy_restore_msa")
+                    }
+                    _ => warning,
                 };
                 ui.colored_label(app_material::warning(), message);
             }
@@ -561,6 +629,37 @@ impl AndroidCleanupPanel {
                     crate::language::text(language, "android_cleanup_skipped"),
                     plan.skipped.len()
                 ));
+                egui::ScrollArea::vertical()
+                    .id_salt("android_cleanup_skipped_reasons")
+                    .max_height(120.0)
+                    .show_rows(ui, 20.0, plan.skipped.len(), |ui, rows| {
+                        for index in rows {
+                            let item = &plan.skipped[index];
+                            let name = item
+                                .package_name
+                                .as_deref()
+                                .and_then(|package| component_name_for_package(package, language))
+                                .or_else(|| item.display_name.clone())
+                                .or_else(|| item.package_name.clone())
+                                .or_else(|| {
+                                    item.record_kind.map(|kind| {
+                                        crate::language::text(
+                                            language,
+                                            skipped_record_kind_key(kind),
+                                        )
+                                        .to_owned()
+                                    })
+                                })
+                                .unwrap_or_else(|| {
+                                    crate::language::text(language, "android_cleanup_skipped_other")
+                                        .to_owned()
+                                });
+                            ui.small(format!(
+                                "{name}: {}",
+                                crate::language::text(language, skipped_reason_key(item.reason),)
+                            ));
+                        }
+                    });
             }
             if plan.changes.is_empty() {
                 ui.small(crate::language::text(
@@ -601,7 +700,9 @@ impl AndroidCleanupPanel {
                         &mut self.confirmed,
                         crate::language::text(
                             language,
-                            if self.plan_is_restore {
+                            if plan.unbound_legacy_source {
+                                "android_cleanup_confirm_legacy_restore"
+                            } else if self.plan_is_restore {
                                 "android_cleanup_confirm_restore"
                             } else {
                                 "android_cleanup_confirm"
@@ -656,6 +757,41 @@ fn component_name(
 ) -> String {
     component_name_for_package(&component.package_name, language)
         .unwrap_or_else(|| component.package_name.clone())
+}
+
+fn skipped_reason_key(reason: AndroidCleanupSkipReason) -> &'static str {
+    match reason {
+        AndroidCleanupSkipReason::AlreadySuspended => "android_cleanup_skip_already_suspended",
+        AndroidCleanupSkipReason::Disabled => "android_cleanup_skip_disabled",
+        AndroidCleanupSkipReason::NotInCurrentPolicy => "android_cleanup_skip_not_in_policy",
+        AndroidCleanupSkipReason::NotInstalled => "android_cleanup_skip_not_installed",
+        AndroidCleanupSkipReason::NotTested => "android_cleanup_skip_not_tested",
+        AndroidCleanupSkipReason::ProtectedByPolicy => "android_cleanup_skip_protected",
+        AndroidCleanupSkipReason::BlockedByPolicy => "android_cleanup_skip_blocked",
+        AndroidCleanupSkipReason::AlreadyAtBackupState => "android_cleanup_skip_already_at_backup",
+        AndroidCleanupSkipReason::UnsupportedBackupRecord => {
+            "android_cleanup_skip_unsupported_record"
+        }
+        AndroidCleanupSkipReason::LegacyMsaNetworkStateUnknown => {
+            "android_cleanup_skip_legacy_msa_unknown"
+        }
+    }
+}
+
+fn skipped_record_kind_key(kind: AndroidCleanupSkippedRecordKind) -> &'static str {
+    match kind {
+        AndroidCleanupSkippedRecordKind::UiToggle => "android_cleanup_record_ui_toggle",
+        AndroidCleanupSkippedRecordKind::NotificationChannel => {
+            "android_cleanup_record_notification_channel"
+        }
+        AndroidCleanupSkippedRecordKind::QuickAppService => {
+            "android_cleanup_record_quick_app_service"
+        }
+        AndroidCleanupSkippedRecordKind::GlobalSetting => "android_cleanup_record_global_setting",
+        AndroidCleanupSkippedRecordKind::PackageNetworkAccess => {
+            "android_cleanup_record_package_network"
+        }
+    }
 }
 
 fn component_name_for_package(

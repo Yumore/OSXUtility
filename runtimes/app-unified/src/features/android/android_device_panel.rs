@@ -722,6 +722,15 @@ impl AndroidDevicePanel {
                     AndroidBackupAction::StayAwakeRestorePreview(backup_id) => self
                         .stay_awake_restore_panel
                         .start_preview(self.app_root.clone(), candidate, serial, backup_id),
+                    #[cfg(windows)]
+                    AndroidBackupAction::LegacySuspendedRestorePreview(path) => {
+                        self.cleanup_panel.start_legacy_restore_preview(
+                            self.app_root.clone(),
+                            candidate,
+                            serial,
+                            path,
+                        )
+                    }
                 }
             }
         }

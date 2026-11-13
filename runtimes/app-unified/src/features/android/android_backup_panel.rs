@@ -21,6 +21,8 @@ pub(super) enum AndroidBackupAction {
     Load,
     RestorePreview(String),
     StayAwakeRestorePreview(String),
+    #[cfg(windows)]
+    LegacySuspendedRestorePreview(PathBuf),
 }
 
 struct VerifiedAndroidBackup {
@@ -249,6 +251,30 @@ impl AndroidBackupPanel {
                 }
             }
         });
+        #[cfg(windows)]
+        {
+            if ui
+                .add_enabled(
+                    actions_enabled && self.pending.is_none(),
+                    egui::Button::new(crate::language::text(
+                        language,
+                        "android_component_backup_import_legacy",
+                    )),
+                )
+                .clicked()
+            {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("suspended.txt", &["txt"])
+                    .pick_file()
+                {
+                    action = Some(AndroidBackupAction::LegacySuspendedRestorePreview(path));
+                }
+            }
+            ui.small(crate::language::text(
+                language,
+                "android_component_backup_import_legacy_scope",
+            ));
+        }
         if let Some(running_action) = self.running_action {
             ui.horizontal(|ui| {
                 ui.spinner();
