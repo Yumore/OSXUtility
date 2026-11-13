@@ -5322,7 +5322,11 @@ impl eframe::App for UnifiedApp {
                 || self.security_operation_running()
                 || self.windows_software_operations_busy();
             self.kudu_game_mode_panel
-                .poll(context, game_mode_other_operations_busy);
+                .poll(
+                    context,
+                    game_mode_other_operations_busy,
+                    self.preferences.language,
+                );
             while let Some((action, target, detail)) =
                 self.kudu_game_mode_panel.take_history_event()
             {

@@ -50,7 +50,7 @@ impl UnifiedApp {
                 || self.security_operation_running()
                 || self.windows_software_operations_busy();
             self.kudu_game_mode_panel
-                .show(ui, self.theme, other_operations_busy);
+                .show(ui, self.theme, other_operations_busy, language);
         }
     }
 

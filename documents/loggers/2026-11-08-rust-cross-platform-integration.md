@@ -235,3 +235,6 @@
 
 2026-11-14 Rust 启动项页面三语本地化：统一 egui + app-material 启动项页的 Windows、macOS、Linux 标题、说明、统计、筛选、来源/影响标签、操作按钮、确认说明、启动性能数据和通用操作结果现依共享语言偏好显示简中、繁中或英语。条目名、命令、路径及 provider 动态警告/错误保留原样，启动项扫描、平台选择、确认门槛、系统变更、授权和 Automation 写入流程不变。
 验证：定向 rustfmt、105 个引用键及 10 组动态模板占位符静态核对、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过。未运行测试、GUI、启动项扫描/修改或 Windows/Linux target 构建。
+
+2026-11-14 Rust Windows Game Mode 页面三语本地化：18 项服务、进程、内存、系统与网络选项的名称和说明、分类、自动启用/恢复、进程清单编辑、风险确认、恢复状态、操作摘要及固定配置/快照校验错误现根据共享语言偏好显示简中、繁中或英语。进程名、时间和动态 provider 错误/恢复详情保留原样，Automation 历史继续采用现有稳定英语事件格式；配置结构、进程检测、互斥、快照恢复和 Windows 操作逻辑未变。
+验证：定向 rustfmt、95 个引用键与 6 组模板占位符静态核对、`git diff --check` 与锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过。未运行测试、GUI、Windows 操作或 Windows target 构建。

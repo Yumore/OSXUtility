@@ -4,29 +4,102 @@ use app_core::kudu_game_mode::{
     KuduGameModeProvider, KuduGameModeRestoreResult, KuduGameModeStatus,
 };
 use eframe::egui;
+use std::borrow::Cow;
 use std::sync::{mpsc, Arc};
 use std::thread;
 use std::time::{Duration, Instant};
 
 const OPTIONS: &[(KuduGameModeOptimization, &str, &str)] = &[
-    (KuduGameModeOptimization::ServiceWsearch, "Windows Search", "Temporarily stop and disable the Windows Search service."),
-    (KuduGameModeOptimization::ServiceSysmain, "SysMain", "Temporarily stop and disable the SysMain service."),
-    (KuduGameModeOptimization::ServiceWuauserv, "Windows Update", "Temporarily stop and disable the Windows Update service."),
-    (KuduGameModeOptimization::ServiceSpooler, "Print Spooler", "Temporarily stop and disable the print service."),
-    (KuduGameModeOptimization::ServiceDiagtrack, "Diagnostic tracking", "Temporarily stop and disable Connected User Experiences."),
-    (KuduGameModeOptimization::ProcessKillBrowsers, "Close browsers", "Close Chrome, Firefox, Edge, Opera, Brave, and Vivaldi."),
-    (KuduGameModeOptimization::ProcessKillChat, "Close chat apps", "Close Discord, Slack, Teams, Telegram, WhatsApp, and similar apps."),
-    (KuduGameModeOptimization::ProcessKillUpdaters, "Close software updaters", "Close common software update processes."),
-    (KuduGameModeOptimization::ProcessKillCustom, "Close custom processes", "Close processes matching the custom process names below."),
-    (KuduGameModeOptimization::MemoryClearStandby, "Legacy memory option", "Compatibility option only. The old .NET GC action did not clear the system standby list."),
-    (KuduGameModeOptimization::SystemFocusAssist, "Suppress notifications", "Temporarily suppress Windows banner notifications and save the original setting."),
-    (KuduGameModeOptimization::SystemPowerPlan, "High performance power plan", "Switch to the high performance plan and save the current plan."),
-    (KuduGameModeOptimization::SystemPreventSleep, "Prevent sleep", "Keep the system and display awake while game mode is active."),
-    (KuduGameModeOptimization::SystemDisableGameBar, "Disable Game DVR capture", "Temporarily turn off Game DVR capture settings."),
-    (KuduGameModeOptimization::SystemDisableFseOpt, "Disable full-screen optimizations", "Temporarily adjust Windows full-screen game settings."),
-    (KuduGameModeOptimization::SystemDisableTransparency, "Disable transparency", "Temporarily turn off Windows interface transparency."),
-    (KuduGameModeOptimization::NetworkFlushDns, "Flush DNS cache", "Run ipconfig /flushdns. This action cannot be undone."),
-    (KuduGameModeOptimization::NetworkDisableNagle, "Disable Nagle algorithm", "Temporarily change TCP settings for network interfaces; administrator rights may be required."),
+    (
+        KuduGameModeOptimization::ServiceWsearch,
+        "game_mode_opt_windows_search",
+        "game_mode_desc_windows_search",
+    ),
+    (
+        KuduGameModeOptimization::ServiceSysmain,
+        "game_mode_opt_sysmain",
+        "game_mode_desc_sysmain",
+    ),
+    (
+        KuduGameModeOptimization::ServiceWuauserv,
+        "game_mode_opt_windows_update",
+        "game_mode_desc_windows_update",
+    ),
+    (
+        KuduGameModeOptimization::ServiceSpooler,
+        "game_mode_opt_print_spooler",
+        "game_mode_desc_print_spooler",
+    ),
+    (
+        KuduGameModeOptimization::ServiceDiagtrack,
+        "game_mode_opt_diagnostic_tracking",
+        "game_mode_desc_diagnostic_tracking",
+    ),
+    (
+        KuduGameModeOptimization::ProcessKillBrowsers,
+        "game_mode_opt_close_browsers",
+        "game_mode_desc_close_browsers",
+    ),
+    (
+        KuduGameModeOptimization::ProcessKillChat,
+        "game_mode_opt_close_chat",
+        "game_mode_desc_close_chat",
+    ),
+    (
+        KuduGameModeOptimization::ProcessKillUpdaters,
+        "game_mode_opt_close_updaters",
+        "game_mode_desc_close_updaters",
+    ),
+    (
+        KuduGameModeOptimization::ProcessKillCustom,
+        "game_mode_opt_close_custom",
+        "game_mode_desc_close_custom",
+    ),
+    (
+        KuduGameModeOptimization::MemoryClearStandby,
+        "game_mode_opt_legacy_memory",
+        "game_mode_desc_legacy_memory",
+    ),
+    (
+        KuduGameModeOptimization::SystemFocusAssist,
+        "game_mode_opt_suppress_notifications",
+        "game_mode_desc_suppress_notifications",
+    ),
+    (
+        KuduGameModeOptimization::SystemPowerPlan,
+        "game_mode_opt_high_performance",
+        "game_mode_desc_high_performance",
+    ),
+    (
+        KuduGameModeOptimization::SystemPreventSleep,
+        "game_mode_opt_prevent_sleep",
+        "game_mode_desc_prevent_sleep",
+    ),
+    (
+        KuduGameModeOptimization::SystemDisableGameBar,
+        "game_mode_opt_disable_game_dvr",
+        "game_mode_desc_disable_game_dvr",
+    ),
+    (
+        KuduGameModeOptimization::SystemDisableFseOpt,
+        "game_mode_opt_disable_fullscreen",
+        "game_mode_desc_disable_fullscreen",
+    ),
+    (
+        KuduGameModeOptimization::SystemDisableTransparency,
+        "game_mode_opt_disable_transparency",
+        "game_mode_desc_disable_transparency",
+    ),
+    (
+        KuduGameModeOptimization::NetworkFlushDns,
+        "game_mode_opt_flush_dns",
+        "game_mode_desc_flush_dns",
+    ),
+    (
+        KuduGameModeOptimization::NetworkDisableNagle,
+        "game_mode_opt_disable_nagle",
+        "game_mode_desc_disable_nagle",
+    ),
 ];
 
 type Channel<T> = mpsc::Receiver<Result<T, String>>;
@@ -115,14 +188,19 @@ impl KuduGameModePanel {
         self.history_event.take()
     }
 
-    pub(super) fn poll(&mut self, context: &egui::Context, other_operations_busy: bool) {
+    pub(super) fn poll(
+        &mut self,
+        context: &egui::Context,
+        other_operations_busy: bool,
+        language: crate::language::Language,
+    ) {
         if !self.load_started {
             self.start_load();
         }
 
         if let Some(result) = take_result(
             &mut self.load_receiver,
-            "Game mode settings reader stopped unexpectedly.",
+            game_mode_text(language, "game_mode_reader_stopped"),
         ) {
             self.loading = false;
             match result {
@@ -135,44 +213,47 @@ impl KuduGameModePanel {
                     self.dirty = false;
                     self.error = None;
                 }
-                Err(error) => self.error = Some(error),
+                Err(error) => self.error = Some(game_mode_error(language, &error).into_owned()),
             }
         }
 
         if let Some(result) = take_result(
             &mut self.save_receiver,
-            "Game mode settings writer stopped unexpectedly.",
+            game_mode_text(language, "game_mode_writer_stopped"),
         ) {
             self.saving = false;
             match result {
                 Ok(()) => {
                     self.dirty = false;
                     self.notice =
-                        Some("Game mode settings saved to Kudu configuration.".to_owned());
+                        Some(game_mode_text(language, "game_mode_settings_saved").to_owned());
                     self.error = None;
                 }
-                Err(error) => self.error = Some(error),
+                Err(error) => self.error = Some(game_mode_error(language, &error).into_owned()),
             }
         }
 
         if let Some(result) = take_result(
             &mut self.activate_receiver,
-            "Game mode activation worker stopped unexpectedly.",
+            game_mode_text(language, "game_mode_activation_stopped"),
         ) {
             self.activating = false;
             match result {
                 Ok(result) => {
-                    self.result_summary = Some(format!(
-                        "Activation finished: {} succeeded, {} failed.{}",
-                        result.succeeded,
-                        result.failed,
-                        first_error_suffix(&result.errors),
+                    self.result_summary = Some(game_mode_format(
+                        language,
+                        "game_mode_activation_summary",
+                        &[
+                            ("succeeded", result.succeeded.to_string()),
+                            ("failed", result.failed.to_string()),
+                            ("details", first_error_suffix(language, &result.errors)),
+                        ],
                     ));
                     self.error = (result.succeeded == 0 && result.failed > 0).then(|| {
                         result
                             .errors
                             .first()
-                            .map(|error| error.reason.clone())
+                            .map(|error| game_mode_error(language, &error.reason).into_owned())
                             .unwrap_or_default()
                     });
                     self.notice = None;
@@ -195,7 +276,7 @@ impl KuduGameModePanel {
                     self.refresh_status();
                 }
                 Err(error) => {
-                    self.error = Some(error.clone());
+                    self.error = Some(game_mode_error(language, &error).into_owned());
                     self.pending_auto_game = None;
                     self.detected_game = None;
                     self.history_event = Some((
@@ -209,22 +290,25 @@ impl KuduGameModePanel {
 
         if let Some(result) = take_result(
             &mut self.restore_receiver,
-            "Game mode recovery worker stopped unexpectedly.",
+            game_mode_text(language, "game_mode_recovery_stopped"),
         ) {
             self.restoring = false;
             match result {
                 Ok(result) => {
-                    self.result_summary = Some(format!(
-                        "Recovery finished: {} restored, {} failed.{}",
-                        result.restored,
-                        result.failed,
-                        first_error_suffix(&result.errors),
+                    self.result_summary = Some(game_mode_format(
+                        language,
+                        "game_mode_recovery_summary",
+                        &[
+                            ("restored", result.restored.to_string()),
+                            ("failed", result.failed.to_string()),
+                            ("details", first_error_suffix(language, &result.errors)),
+                        ],
                     ));
                     self.error = (result.failed > 0).then(|| {
                         result
                             .errors
                             .first()
-                            .map(|error| error.reason.clone())
+                            .map(|error| game_mode_error(language, &error.reason).into_owned())
                             .unwrap_or_default()
                     });
                     self.notice = None;
@@ -240,7 +324,7 @@ impl KuduGameModePanel {
                     self.refresh_status();
                 }
                 Err(error) => {
-                    self.error = Some(error.clone());
+                    self.error = Some(game_mode_error(language, &error).into_owned());
                     self.history_event = Some((
                         "Windows game mode recovery failed".to_owned(),
                         "Windows Game Mode".to_owned(),
@@ -252,13 +336,14 @@ impl KuduGameModePanel {
 
         if let Some(result) = take_result(
             &mut self.discard_receiver,
-            "Game mode recovery worker stopped unexpectedly.",
+            game_mode_text(language, "game_mode_discard_stopped"),
         ) {
             self.discarding = false;
             match result {
                 Ok(()) => {
                     self.status = None;
-                    self.notice = Some("Pending recovery snapshot discarded.".to_owned());
+                    self.notice =
+                        Some(game_mode_text(language, "game_mode_snapshot_discarded").to_owned());
                     self.history_event = Some((
                         "Windows game mode recovery discarded".to_owned(),
                         "Windows Game Mode".to_owned(),
@@ -267,7 +352,7 @@ impl KuduGameModePanel {
                     self.refresh_status();
                 }
                 Err(error) => {
-                    self.error = Some(error);
+                    self.error = Some(game_mode_error(language, &error).into_owned());
                     self.history_event = Some((
                         "Windows game mode recovery discard failed".to_owned(),
                         "Windows Game Mode".to_owned(),
@@ -280,21 +365,21 @@ impl KuduGameModePanel {
 
         if let Some(result) = take_result(
             &mut self.detect_receiver,
-            "Game process detector stopped unexpectedly.",
+            game_mode_text(language, "game_mode_detector_stopped"),
         ) {
             match result {
                 Ok(game) => self.handle_detection_result(game, other_operations_busy),
-                Err(error) => self.error = Some(error),
+                Err(error) => self.error = Some(game_mode_error(language, &error).into_owned()),
             }
         }
 
         if let Some(result) = take_result(
             &mut self.status_receiver,
-            "Game mode status reader stopped unexpectedly.",
+            game_mode_text(language, "game_mode_status_reader_stopped"),
         ) {
             match result {
                 Ok(status) => self.status = Some(status),
-                Err(error) => self.error = Some(error),
+                Err(error) => self.error = Some(game_mode_error(language, &error).into_owned()),
             }
         }
 
@@ -321,15 +406,16 @@ impl KuduGameModePanel {
         ui: &mut egui::Ui,
         theme: app_material::ThemeMode,
         other_operations_busy: bool,
+        language: crate::language::Language,
     ) {
         if !self.load_started {
             self.start_load();
         }
         crate::material_card(ui, theme, |ui| {
-            ui.heading("Windows game mode");
-            ui.label("Apply selected Windows optimizations for a game session. Reversible changes are snapshotted first and can be restored here.");
+            ui.heading(game_mode_text(language, "game_mode_title"));
+            ui.label(game_mode_text(language, "game_mode_description"));
             if self.loading {
-                crate::loading(ui, "Loading game mode settings...");
+                crate::loading(ui, game_mode_text(language, "game_mode_loading"));
             }
             if let Some(error) = &self.error {
                 ui.colored_label(app_material::error(), error);
@@ -340,7 +426,7 @@ impl KuduGameModePanel {
             if let Some(summary) = &self.result_summary {
                 ui.strong(summary);
             }
-            self.render_status(ui);
+            self.render_status(ui, language);
             let active = self.status.as_ref().is_some_and(|status| status.active);
             let pending = self
                 .status
@@ -350,14 +436,12 @@ impl KuduGameModePanel {
                 self.config_loaded && !self.busy() && !active && !pending && !other_operations_busy;
             let mut changed = false;
             ui.add_enabled_ui(can_edit, |ui| {
-                ui.collapsing("Services", |ui| {
-                    changed |= render_options(ui, &mut self.config, &OPTIONS[0..5]);
+                ui.collapsing(game_mode_text(language, "game_mode_services"), |ui| {
+                    changed |= render_options(ui, &mut self.config, &OPTIONS[0..5], language);
                 });
-                ui.collapsing("Processes", |ui| {
-                    changed |= render_options(ui, &mut self.config, &OPTIONS[5..9]);
-                    ui.label(
-                        "Process names to close (one per line; commas and semicolons also work)",
-                    );
+                ui.collapsing(game_mode_text(language, "game_mode_processes"), |ui| {
+                    changed |= render_options(ui, &mut self.config, &OPTIONS[5..9], language);
+                    ui.label(game_mode_text(language, "game_mode_process_names"));
                     if ui
                         .add(
                             egui::TextEdit::multiline(&mut self.process_kill_input).desired_rows(2),
@@ -369,29 +453,29 @@ impl KuduGameModePanel {
                         changed = true;
                     }
                 });
-                ui.collapsing("Memory", |ui| {
-                    changed |= render_options(ui, &mut self.config, &OPTIONS[9..10]);
+                ui.collapsing(game_mode_text(language, "game_mode_memory"), |ui| {
+                    changed |= render_options(ui, &mut self.config, &OPTIONS[9..10], language);
                 });
-                ui.collapsing("System", |ui| {
-                    changed |= render_options(ui, &mut self.config, &OPTIONS[10..16]);
+                ui.collapsing(game_mode_text(language, "game_mode_system"), |ui| {
+                    changed |= render_options(ui, &mut self.config, &OPTIONS[10..16], language);
                 });
-                ui.collapsing("Network", |ui| {
-                    changed |= render_options(ui, &mut self.config, &OPTIONS[16..18]);
+                ui.collapsing(game_mode_text(language, "game_mode_network"), |ui| {
+                    changed |= render_options(ui, &mut self.config, &OPTIONS[16..18], language);
                 });
                 ui.separator();
                 changed |= ui
                     .checkbox(
                         &mut self.config.auto_detect,
-                        "Automatically enable when a game process is detected",
+                        game_mode_text(language, "game_mode_auto_activate"),
                     )
                     .changed();
                 changed |= ui
                     .checkbox(
                         &mut self.config.auto_deactivate,
-                        "Restore settings after the game exits",
+                        game_mode_text(language, "game_mode_auto_restore"),
                     )
                     .changed();
-                ui.label("Game process names (one per line; empty uses the built-in list)");
+                ui.label(game_mode_text(language, "game_mode_game_process_names"));
                 if ui
                     .add(egui::TextEdit::multiline(&mut self.game_process_input).desired_rows(2))
                     .changed()
@@ -402,46 +486,49 @@ impl KuduGameModePanel {
             });
             if changed {
                 self.dirty = true;
-                self.notice = Some("Game mode settings have unsaved changes.".to_owned());
+                self.notice =
+                    Some(game_mode_text(language, "game_mode_unsaved_changes").to_owned());
             }
             if self.config.auto_detect {
-                ui.small("Automatic activation can stop selected applications and services without a per-session prompt.");
+                ui.small(game_mode_text(language, "game_mode_automatic_warning"));
             }
             if self
                 .config
                 .enabled_optimizations
                 .contains(&KuduGameModeOptimization::MemoryClearStandby)
             {
-                ui.small("The legacy memory option is retained for configuration compatibility and performs no system memory purge.");
+                ui.small(game_mode_text(language, "game_mode_legacy_memory_warning"));
             }
             ui.horizontal_wrapped(|ui| {
                 if ui
                     .add_enabled(
                         can_edit && !self.saving && self.dirty,
-                        egui::Button::new("Save settings"),
+                        egui::Button::new(game_mode_text(language, "game_mode_save")),
                     )
                     .clicked()
                 {
-                    self.start_save();
+                    self.start_save(language);
                 }
                 if ui
                     .add_enabled(
                         can_edit
                             && !self.activating
                             && !self.config.enabled_optimizations.is_empty(),
-                        egui::Button::new("Enable game mode…"),
+                        egui::Button::new(game_mode_text(language, "game_mode_enable")),
                     )
                     .clicked()
                 {
                     match self.config.validate() {
                         Ok(()) => self.confirm_activation = true,
-                        Err(error) => self.error = Some(error.to_owned()),
+                        Err(error) => {
+                            self.error = Some(game_mode_error(language, error).into_owned())
+                        }
                     }
                 }
                 if ui
                     .add_enabled(
                         active && !self.busy() && !other_operations_busy,
-                        egui::Button::new("Restore settings"),
+                        egui::Button::new(game_mode_text(language, "game_mode_restore")),
                     )
                     .clicked()
                 {
@@ -454,7 +541,7 @@ impl KuduGameModePanel {
                 if ui
                     .add_enabled(
                         pending && !self.busy() && !other_operations_busy,
-                        egui::Button::new("Retry recovery"),
+                        egui::Button::new(game_mode_text(language, "game_mode_retry")),
                     )
                     .clicked()
                 {
@@ -463,14 +550,17 @@ impl KuduGameModePanel {
                 if ui
                     .add_enabled(
                         pending && !self.busy() && !other_operations_busy,
-                        egui::Button::new("Discard recovery snapshot…"),
+                        egui::Button::new(game_mode_text(language, "game_mode_discard")),
                     )
                     .clicked()
                 {
                     self.confirm_discard = true;
                 }
                 if ui
-                    .add_enabled(!self.busy(), egui::Button::new("Reload"))
+                    .add_enabled(
+                        !self.busy(),
+                        egui::Button::new(game_mode_text(language, "game_mode_reload")),
+                    )
                     .clicked()
                 {
                     self.config_loaded = false;
@@ -484,14 +574,28 @@ impl KuduGameModePanel {
                 }
             });
             if self.confirm_activation {
-                egui::Window::new("Confirm game mode")
+                egui::Window::new(game_mode_text(language, "game_mode_confirm_title"))
                     .collapsible(false)
                     .resizable(false)
                     .show(ui.ctx(), |ui| {
-                        ui.label("Selected options may close applications, stop Windows services, and change system settings. Reversible values are saved first; DNS cache flushes and terminated processes cannot be undone.");
+                        ui.label(game_mode_text(language, "game_mode_confirm_description"));
                         ui.horizontal(|ui| {
-                            if ui.button("Review settings").clicked() { self.confirm_activation = false; }
-                            if ui.add_enabled(!other_operations_busy && !self.busy(), egui::Button::new("Confirm and enable")).clicked() {
+                            if ui
+                                .button(game_mode_text(language, "game_mode_review"))
+                                .clicked()
+                            {
+                                self.confirm_activation = false;
+                            }
+                            if ui
+                                .add_enabled(
+                                    !other_operations_busy && !self.busy(),
+                                    egui::Button::new(game_mode_text(
+                                        language,
+                                        "game_mode_confirm_enable",
+                                    )),
+                                )
+                                .clicked()
+                            {
                                 self.confirm_activation = false;
                                 self.start_activation(false);
                             }
@@ -499,14 +603,31 @@ impl KuduGameModePanel {
                     });
             }
             if self.confirm_discard {
-                egui::Window::new("Discard recovery snapshot?")
+                egui::Window::new(game_mode_text(language, "game_mode_discard_title"))
                     .collapsible(false)
                     .resizable(false)
                     .show(ui.ctx(), |ui| {
-                        ui.colored_label(app_material::error(), "This permanently deletes the recovery data. Windows settings may remain changed and become impossible to restore through this app.");
+                        ui.colored_label(
+                            app_material::error(),
+                            game_mode_text(language, "game_mode_discard_warning"),
+                        );
                         ui.horizontal(|ui| {
-                            if ui.button("Keep recovery data").clicked() { self.confirm_discard = false; }
-                            if ui.add_enabled(!other_operations_busy && !self.busy(), egui::Button::new("Discard snapshot")).clicked() {
+                            if ui
+                                .button(game_mode_text(language, "game_mode_keep_recovery"))
+                                .clicked()
+                            {
+                                self.confirm_discard = false;
+                            }
+                            if ui
+                                .add_enabled(
+                                    !other_operations_busy && !self.busy(),
+                                    egui::Button::new(game_mode_text(
+                                        language,
+                                        "game_mode_discard_confirm",
+                                    )),
+                                )
+                                .clicked()
+                            {
                                 self.confirm_discard = false;
                                 self.start_discard();
                             }
@@ -516,28 +637,49 @@ impl KuduGameModePanel {
         });
     }
 
-    fn render_status(&self, ui: &mut egui::Ui) {
+    fn render_status(&self, ui: &mut egui::Ui, language: crate::language::Language) {
         match self.status.as_ref() {
             Some(status) if status.active => {
-                ui.colored_label(app_material::warning(), "Game mode is active");
+                ui.colored_label(
+                    app_material::warning(),
+                    game_mode_text(language, "game_mode_status_active"),
+                );
                 if let Some(time) = &status.activated_at {
-                    ui.small(format!("Started: {time}"));
+                    ui.small(game_mode_format(
+                        language,
+                        "game_mode_started",
+                        &[("value", time.clone())],
+                    ));
                 }
                 if let Some(game) = &self.detected_game {
-                    ui.small(format!("Detected game: {game}"));
+                    ui.small(game_mode_format(
+                        language,
+                        "game_mode_detected_game",
+                        &[("value", game.clone())],
+                    ));
                 }
             }
             Some(status) if status.pending_restore => {
-                ui.colored_label(app_material::warning(), "Some settings still need recovery");
+                ui.colored_label(
+                    app_material::warning(),
+                    game_mode_text(language, "game_mode_status_recovery"),
+                );
                 if let Some(reason) = &status.pending_reason {
-                    ui.small(format!("Recovery status: {reason}"));
+                    ui.small(game_mode_format(
+                        language,
+                        "game_mode_recovery_status",
+                        &[("value", game_mode_error(language, reason).into_owned())],
+                    ));
                 }
             }
             Some(_) => {
-                ui.colored_label(app_material::success(), "Game mode is ready");
+                ui.colored_label(
+                    app_material::success(),
+                    game_mode_text(language, "game_mode_status_ready"),
+                );
             }
             None => {
-                ui.small("Game mode status has not loaded yet.");
+                ui.small(game_mode_text(language, "game_mode_status_loading"));
             }
         }
     }
@@ -568,9 +710,9 @@ impl KuduGameModePanel {
         });
     }
 
-    fn start_save(&mut self) {
+    fn start_save(&mut self, language: crate::language::Language) {
         if let Err(error) = self.config.validate() {
-            self.error = Some(error.to_owned());
+            self.error = Some(game_mode_error(language, error).into_owned());
             return;
         }
         self.saving = true;
@@ -721,13 +863,16 @@ fn render_options(
     ui: &mut egui::Ui,
     config: &mut KuduGameModeConfig,
     options: &[(KuduGameModeOptimization, &str, &str)],
+    language: crate::language::Language,
 ) -> bool {
     let mut changed = false;
-    for (optimization, label, description) in options {
+    for (optimization, label_key, description_key) in options {
+        let label = game_mode_text(language, label_key);
+        let description = game_mode_text(language, description_key);
         let mut selected = config.enabled_optimizations.contains(optimization);
         if ui
-            .checkbox(&mut selected, *label)
-            .on_hover_text(*description)
+            .checkbox(&mut selected, label)
+            .on_hover_text(description)
             .changed()
         {
             if selected {
@@ -739,7 +884,7 @@ fn render_options(
             }
             changed = true;
         }
-        ui.small(*description);
+        ui.small(description);
     }
     changed
 }
@@ -775,8 +920,78 @@ fn persist_config(
         .map(|_| ())
 }
 
-fn first_error_suffix(errors: &[app_core::kudu_game_mode::KuduGameModeRestoreErrorItem]) -> String {
+fn game_mode_text(language: crate::language::Language, key: &str) -> &'static str {
+    crate::language::text(language, key)
+}
+
+fn game_mode_error<'a>(language: crate::language::Language, message: &'a str) -> Cow<'a, str> {
+    let key = match message {
+        "最多允许配置 30 项游戏模式优化。" => "game_mode_error_too_many_options",
+        "游戏模式优化列表不能包含重复项目。" => {
+            "game_mode_error_duplicate_options"
+        }
+        "自定义进程列表最多允许 50 项。" => "game_mode_error_too_many_processes",
+        "进程名称只能包含字母、数字、空格、点、下划线和连字符，长度为 1–100。" => {
+            "game_mode_error_invalid_process_name"
+        }
+        "游戏模式快照时间戳无效。" => "game_mode_error_snapshot_timestamp",
+        "游戏模式快照项目数超出上限。" => "game_mode_error_snapshot_limit",
+        "游戏模式快照包含不允许的服务状态。" => "game_mode_error_snapshot_service",
+        "游戏模式快照包含无效的进程记录。" => "game_mode_error_snapshot_process",
+        "游戏模式快照的电源计划标识无效。" => "game_mode_error_snapshot_power_plan",
+        "游戏模式快照的专注助手状态无效。" => {
+            "game_mode_error_snapshot_focus_assist"
+        }
+        "游戏模式快照包含不允许的网络接口状态。" => {
+            "game_mode_error_snapshot_network"
+        }
+        "游戏模式快照包含不允许的注册表状态。" => {
+            "game_mode_error_snapshot_registry"
+        }
+        "游戏模式快照中的恢复错误超出允许范围。" => {
+            "game_mode_error_snapshot_recovery"
+        }
+        _ => return Cow::Borrowed(message),
+    };
+    Cow::Borrowed(game_mode_text(language, key))
+}
+
+fn game_mode_format(
+    language: crate::language::Language,
+    key: &str,
+    values: &[(&str, String)],
+) -> String {
+    let mut output = String::new();
+    let mut template = game_mode_text(language, key);
+    while let Some(open) = template.find('{') {
+        output.push_str(&template[..open]);
+        let after_open = &template[open + 1..];
+        let Some(close) = after_open.find('}') else {
+            output.push_str(&template[open..]);
+            template = "";
+            break;
+        };
+        let name = &after_open[..close];
+        if let Some((_, value)) = values.iter().find(|(candidate, _)| *candidate == name) {
+            output.push_str(value);
+        } else {
+            output.push_str(&template[open..open + close + 2]);
+        }
+        template = &after_open[close + 1..];
+    }
+    output.push_str(template);
+    output
+}
+
+fn first_error_suffix(
+    language: crate::language::Language,
+    errors: &[app_core::kudu_game_mode::KuduGameModeRestoreErrorItem],
+) -> String {
     errors.first().map_or(String::new(), |error| {
-        format!(" First error: {}", error.reason)
+        game_mode_format(
+            language,
+            "game_mode_first_error",
+            &[("reason", error.reason.clone())],
+        )
     })
 }
