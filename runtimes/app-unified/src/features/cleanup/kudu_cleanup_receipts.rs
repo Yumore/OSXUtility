@@ -23,7 +23,7 @@ type RetryResult = Receiver<
         String,
     >,
 >;
-type ExportResult = Receiver<Result<(), String>>;
+type ExportResult = Receiver<Result<String, String>>;
 
 pub(super) struct KuduCleanupReceiptsPanel {
     cleaner: Arc<app_platform_windows::WindowsKuduSystemCleaner>,
@@ -528,7 +528,8 @@ impl KuduCleanupReceiptsPanel {
         let history = Arc::clone(&self.history);
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(history.export_cleanup_receipt(&id, &path));
+            let result = history.export_cleanup_receipt(&id, &path).map(|()| id);
+            let _ = sender.send(result);
         });
         self.export_receiver = Some(receiver);
         self.error = None;
@@ -572,8 +573,20 @@ impl KuduCleanupReceiptsPanel {
                     self.details = CleanupReceiptDetailsPage::default();
                     self.loaded = true;
                     self.notice = Some("Cleanup receipts cleared.".to_owned());
+                    self.history_events.push((
+                        "Clear Kudu Cleanup Receipts".to_owned(),
+                        "Windows".to_owned(),
+                        "Cleanup receipt index and detail files were cleared.".to_owned(),
+                    ));
                 }
-                Err(error) => self.error = Some(error),
+                Err(error) => {
+                    self.history_events.push((
+                        "Clear Kudu Cleanup Receipts".to_owned(),
+                        "Windows".to_owned(),
+                        format!("Failed to clear cleanup receipts: {error}"),
+                    ));
+                    self.error = Some(error);
+                }
             }
         }
         if let Some(result) = take_result(&mut self.retry_receiver) {
@@ -605,13 +618,34 @@ impl KuduCleanupReceiptsPanel {
                     }
                     self.retry_results.push((execution, receipt));
                 }
-                Err(error) => self.error = Some(error),
+                Err(error) => {
+                    self.history_events.push((
+                        "Kudu Application Cache Cleanup Retry".to_owned(),
+                        "Windows".to_owned(),
+                        format!("Cleanup retry failed: {error}"),
+                    ));
+                    self.error = Some(error);
+                }
             }
         }
         if let Some(result) = take_result(&mut self.export_receiver) {
             match result {
-                Ok(()) => self.notice = Some("Cleanup receipt exported as JSON.".to_owned()),
-                Err(error) => self.error = Some(error),
+                Ok(id) => {
+                    self.history_events.push((
+                        "Export Kudu Cleanup Receipt".to_owned(),
+                        "Windows".to_owned(),
+                        format!("Receipt {id} was exported as JSON."),
+                    ));
+                    self.notice = Some("Cleanup receipt exported as JSON.".to_owned());
+                }
+                Err(error) => {
+                    self.history_events.push((
+                        "Export Kudu Cleanup Receipt".to_owned(),
+                        "Windows".to_owned(),
+                        format!("Cleanup receipt export failed: {error}"),
+                    ));
+                    self.error = Some(error);
+                }
             }
         }
         if self.busy() {
