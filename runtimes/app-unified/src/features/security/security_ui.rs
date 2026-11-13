@@ -30,6 +30,23 @@ impl UnifiedApp {
                     panel.show(ui, firewall_host_busy);
                 });
             }
+            let cve_host_busy = self.security_operation_running()
+                && !self
+                    .windows_cve_scanner_panel
+                    .as_ref()
+                    .is_some_and(crate::windows_cve_scanner::KuduCveScannerPanel::is_busy);
+            let mut request_package_scan = false;
+            if let Some(panel) = self.windows_cve_scanner_panel.as_mut() {
+                material_card(ui, self.theme, |ui| {
+                    ui.heading("Kudu Cloud vulnerability results");
+                    panel.show(ui, self.theme, cve_host_busy);
+                });
+                request_package_scan = panel.take_package_scan_request();
+            }
+            if request_package_scan {
+                self.page = crate::Page::Packages;
+                self.confirm_windows_scan = true;
+            }
         }
         if cfg!(target_os = "macos") {
             ui.heading("BeagleX comprehensive local security audit");
