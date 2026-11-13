@@ -1,7 +1,9 @@
 use app_core::kudu_cloud::{validate_cloud_api_key, KuduCloudConnectionState};
+use app_core::kudu_config::{resolve_settings, KuduSettingsProvider};
 use app_material::ThemeMode;
 use app_platform_windows::WindowsKuduCloudAgent;
 use eframe::egui::{self};
+use serde_json::json;
 use std::sync::{mpsc, Arc};
 use std::thread;
 
@@ -18,6 +20,21 @@ enum CloudAction {
     Unlink,
 }
 
+#[derive(Clone, Copy)]
+enum ThreatMonitorPreference {
+    CloudSharing,
+    LocalNotifications,
+}
+
+impl ThreatMonitorPreference {
+    fn setting_path(self) -> &'static str {
+        match self {
+            Self::CloudSharing => "cloud.shareThreatMonitor",
+            Self::LocalNotifications => "showThreatNotifications",
+        }
+    }
+}
+
 impl CloudActionKind {
     fn label(self) -> &'static str {
         match self {
@@ -30,6 +47,7 @@ impl CloudActionKind {
 
 pub(super) struct WindowsKuduCloudPanel {
     agent: Arc<WindowsKuduCloudAgent>,
+    settings: Arc<dyn KuduSettingsProvider>,
     api_key: String,
     busy: bool,
     active_action: Option<CloudActionKind>,
@@ -37,13 +55,23 @@ pub(super) struct WindowsKuduCloudPanel {
     message: Option<(bool, String)>,
     confirm_unlink: bool,
     history_events: Vec<(String, String, String)>,
+    share_threat_monitor: Option<bool>,
+    show_threat_notifications: Option<bool>,
+    preference_receiver: Option<mpsc::Receiver<Result<(bool, bool), String>>>,
+    preference_save_previous: Option<(ThreatMonitorPreference, bool)>,
+    preference_error: Option<String>,
+    preference_message: Option<(bool, String)>,
 }
 
 impl WindowsKuduCloudPanel {
-    pub(super) fn new(agent: Arc<WindowsKuduCloudAgent>) -> Self {
+    pub(super) fn new(
+        agent: Arc<WindowsKuduCloudAgent>,
+        settings: Arc<dyn KuduSettingsProvider>,
+    ) -> Self {
         let _ = agent.start_if_linked();
-        Self {
+        let mut panel = Self {
             agent,
+            settings,
             api_key: String::new(),
             busy: false,
             active_action: None,
@@ -51,16 +79,25 @@ impl WindowsKuduCloudPanel {
             message: None,
             confirm_unlink: false,
             history_events: Vec::new(),
-        }
+            share_threat_monitor: None,
+            show_threat_notifications: None,
+            preference_receiver: None,
+            preference_save_previous: None,
+            preference_error: None,
+            preference_message: None,
+        };
+        panel.load_threat_monitor_preferences();
+        panel
     }
 
     pub(super) fn is_busy(&self) -> bool {
-        self.busy
+        self.busy || self.preference_save_previous.is_some()
     }
 
     pub(super) fn poll_background(&mut self, context: &egui::Context) {
         self.poll_operation();
-        if self.busy {
+        self.poll_preference();
+        if self.busy || self.preference_receiver.is_some() {
             context.request_repaint_after(std::time::Duration::from_millis(120));
         }
     }
@@ -147,13 +184,83 @@ impl WindowsKuduCloudPanel {
                     message,
                 );
             }
+            ui.separator();
+            ui.strong("Threat-monitor privacy");
+            match (self.share_threat_monitor, self.show_threat_notifications) {
+                (Some(mut share_enabled), Some(mut notifications_enabled)) => {
+                    let can_change = self.preference_receiver.is_none() && !self.busy;
+                    if ui
+                        .add_enabled(
+                            can_change,
+                            egui::Checkbox::new(
+                                &mut share_enabled,
+                                "Enable threat monitoring and share alerts with Kudu Cloud",
+                            ),
+                        )
+                        .changed()
+                    {
+                        self.save_threat_preference(
+                            ThreatMonitorPreference::CloudSharing,
+                            share_enabled,
+                        );
+                    }
+                    ui.small("When enabled and connected, TCP is scanned every 30 seconds and DNS every 60 seconds. Matching remote addresses, ports, process IDs, DNS names and resolved addresses, rule matches, and detection times may be sent to Kudu Cloud. Turning this off stops collection and upload and clears queued alerts.");
+                    if ui
+                        .add_enabled(
+                            can_change,
+                            egui::Checkbox::new(
+                                &mut notifications_enabled,
+                                "Show local ThreatMonitor in-app alerts",
+                            ),
+                        )
+                        .changed()
+                    {
+                        self.save_threat_preference(
+                            ThreatMonitorPreference::LocalNotifications,
+                            notifications_enabled,
+                        );
+                    }
+                    ui.small("Controls only the local, non-modal alerts shown by this app. It does not change Cloud sharing.");
+                }
+                _ if self.preference_receiver.is_some() => {
+                    crate::loading(ui, "Loading threat-monitor preferences...")
+                }
+                _ => {
+                    ui.label("Threat-monitor preferences are unavailable.");
+                }
+            }
+            if self.preference_receiver.is_some() && self.preference_save_previous.is_some() {
+                crate::loading(ui, "Saving threat-monitor preferences...");
+            }
+            if let Some(error) = &self.preference_error {
+                ui.colored_label(app_material::error(), error);
+                if ui
+                    .add_enabled(
+                        self.preference_receiver.is_none() && !self.busy,
+                        egui::Button::new("Reload saved preferences"),
+                    )
+                    .clicked()
+                {
+                    self.load_threat_monitor_preferences();
+                }
+            }
+            if let Some((success, message)) = &self.preference_message {
+                ui.colored_label(
+                    if *success {
+                        app_material::success()
+                    } else {
+                        app_material::error()
+                    },
+                    message,
+                );
+            }
         });
 
         if status.has_saved_key {
             context.request_repaint_after(std::time::Duration::from_secs(5));
         }
         ui.add_space(8.0);
-        ui.small("Threat-monitor upload follows the saved shareThreatMonitor preference and runs only while connected. Breach monitoring reads existing results while linked; email changes and event acknowledgements require user actions.");
+        ui.small("Breach monitoring reads existing results while linked; email changes and event acknowledgements require user actions.");
 
         if self.confirm_unlink {
             let mut open = true;
@@ -203,6 +310,106 @@ impl WindowsKuduCloudPanel {
         });
     }
 
+    fn load_threat_monitor_preferences(&mut self) {
+        if self.preference_receiver.is_some() || self.preference_save_previous.is_some() {
+            return;
+        }
+        self.preference_error = None;
+        self.preference_message = None;
+        let settings = Arc::clone(&self.settings);
+        let (sender, receiver) = mpsc::channel();
+        self.preference_receiver = Some(receiver);
+        thread::spawn(move || {
+            let _ = sender.send(read_threat_monitor_preferences(settings.as_ref()));
+        });
+    }
+
+    fn save_threat_preference(&mut self, preference: ThreatMonitorPreference, enabled: bool) {
+        let previous = match preference {
+            ThreatMonitorPreference::CloudSharing => self.share_threat_monitor,
+            ThreatMonitorPreference::LocalNotifications => self.show_threat_notifications,
+        };
+        let Some(previous) = previous else {
+            return;
+        };
+        if self.preference_receiver.is_some() || self.busy {
+            return;
+        }
+        self.set_threat_preference(preference, enabled);
+        self.preference_save_previous = Some((preference, previous));
+        self.preference_error = None;
+        self.preference_message = None;
+        let settings = Arc::clone(&self.settings);
+        let (sender, receiver) = mpsc::channel();
+        self.preference_receiver = Some(receiver);
+        thread::spawn(move || {
+            let result = settings
+                .update_setting(preference.setting_path(), json!(enabled))
+                .and_then(|config| read_threat_monitor_preferences_from_config(Some(config)));
+            let _ = sender.send(result);
+        });
+    }
+
+    fn poll_preference(&mut self) {
+        let Some(receiver) = self.preference_receiver.as_ref() else {
+            return;
+        };
+        match receiver.try_recv() {
+            Ok(Ok((share_enabled, notifications_enabled))) => {
+                let pending_save = self.preference_save_previous.take();
+                self.share_threat_monitor = Some(share_enabled);
+                self.show_threat_notifications = Some(notifications_enabled);
+                self.preference_error = None;
+                self.preference_message = pending_save.map(|(preference, enabled)| {
+                    let message = match preference {
+                        ThreatMonitorPreference::CloudSharing if enabled => {
+                            "Threat monitoring and Cloud sharing are enabled."
+                        }
+                        ThreatMonitorPreference::CloudSharing => {
+                            "Threat monitoring and Cloud sharing are disabled."
+                        }
+                        ThreatMonitorPreference::LocalNotifications if enabled => {
+                            "Local ThreatMonitor alerts are enabled."
+                        }
+                        ThreatMonitorPreference::LocalNotifications => {
+                            "Local ThreatMonitor alerts are disabled."
+                        }
+                    };
+                    (true, message.to_owned())
+                });
+                self.preference_receiver = None;
+            }
+            Ok(Err(error)) => {
+                if let Some((preference, previous)) = self.preference_save_previous.take() {
+                    self.set_threat_preference(preference, previous);
+                }
+                self.preference_error = Some(error);
+                self.preference_message = None;
+                self.preference_receiver = None;
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                if let Some((preference, previous)) = self.preference_save_previous.take() {
+                    self.set_threat_preference(preference, previous);
+                }
+                self.preference_error = Some(
+                    "The threat-monitor preference operation stopped unexpectedly.".to_owned(),
+                );
+                self.preference_message = None;
+                self.preference_receiver = None;
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+    }
+
+    fn set_threat_preference(&mut self, preference: ThreatMonitorPreference, value: bool) {
+        match preference {
+            ThreatMonitorPreference::CloudSharing => self.share_threat_monitor = Some(value),
+            ThreatMonitorPreference::LocalNotifications => {
+                self.show_threat_notifications = Some(value)
+            }
+        }
+    }
+
     fn poll_operation(&mut self) {
         let Some(receiver) = self.operation_receiver.as_ref() else {
             return;
@@ -248,6 +455,28 @@ impl WindowsKuduCloudPanel {
             Err(mpsc::TryRecvError::Empty) => {}
         }
     }
+}
+
+fn read_threat_monitor_preferences(
+    settings: &dyn KuduSettingsProvider,
+) -> Result<(bool, bool), String> {
+    read_threat_monitor_preferences_from_config(settings.read_config()?)
+}
+
+fn read_threat_monitor_preferences_from_config(
+    config: Option<serde_json::Value>,
+) -> Result<(bool, bool), String> {
+    let settings = resolve_settings(config)?;
+    let cloud_sharing = settings
+        .get("cloud")
+        .and_then(|cloud| cloud.get("shareThreatMonitor"))
+        .and_then(serde_json::Value::as_bool)
+        .ok_or_else(|| "Kudu Cloud threat-sharing preference is unavailable.".to_owned())?;
+    let local_notifications = settings
+        .get("showThreatNotifications")
+        .and_then(serde_json::Value::as_bool)
+        .ok_or_else(|| "Local ThreatMonitor notification preference is unavailable.".to_owned())?;
+    Ok((cloud_sharing, local_notifications))
 }
 
 impl Drop for WindowsKuduCloudPanel {

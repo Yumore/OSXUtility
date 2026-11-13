@@ -697,13 +697,16 @@ impl UnifiedApp {
         #[cfg(not(windows))]
         let windows_privacy_settings_panel = None;
         #[cfg(windows)]
-        let windows_kudu_cloud_agent =
-            std::sync::Arc::new(app_platform_windows::WindowsKuduCloudAgent::new(
-                std::sync::Arc::new(app_platform_windows::WindowsKuduSettingsStore),
-            ));
+        let kudu_settings: std::sync::Arc<dyn app_core::kudu_config::KuduSettingsProvider> =
+            std::sync::Arc::new(app_platform_windows::WindowsKuduSettingsStore);
+        #[cfg(windows)]
+        let windows_kudu_cloud_agent = std::sync::Arc::new(
+            app_platform_windows::WindowsKuduCloudAgent::new(std::sync::Arc::clone(&kudu_settings)),
+        );
         #[cfg(windows)]
         let windows_kudu_cloud_panel = windows_kudu_cloud_panel::WindowsKuduCloudPanel::new(
             std::sync::Arc::clone(&windows_kudu_cloud_agent),
+            std::sync::Arc::clone(&kudu_settings),
         );
         #[cfg(windows)]
         let windows_kudu_threat_monitor_panel =
