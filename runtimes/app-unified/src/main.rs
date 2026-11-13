@@ -32,6 +32,9 @@ mod network_cleanup;
 #[path = "features/cleanup/registry_cleaner.rs"]
 mod registry_cleaner;
 #[cfg_attr(not(windows), allow(dead_code))]
+#[path = "features/storage/disk_analyzer.rs"]
+mod disk_analyzer;
+#[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/cleanup/kudu_history_share_card.rs"]
 mod kudu_history_share_card;
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -483,6 +486,8 @@ struct UnifiedApp {
     #[cfg(windows)]
     kudu_registry_cleaner_panel: registry_cleaner::KuduRegistryCleanerPanel,
     #[cfg(windows)]
+    kudu_disk_analyzer_panel: disk_analyzer::KuduDiskAnalyzerPanel,
+    #[cfg(windows)]
     kudu_history_share_panel: kudu_history_share_panel::KuduHistorySharePanel,
     #[cfg(windows)]
     scheduled_cleanup_panel: scheduled_cleanup_ui::ScheduledCleanupPanel,
@@ -908,6 +913,10 @@ impl UnifiedApp {
             app_space.history_provider(),
         );
         #[cfg(windows)]
+        let kudu_disk_analyzer_panel = disk_analyzer::KuduDiskAnalyzerPanel::new(std::sync::Arc::new(
+            app_platform_windows::WindowsKuduDiskAnalyzer,
+        ));
+        #[cfg(windows)]
         let kudu_history_share_panel = kudu_history_share_panel::KuduHistorySharePanel::default();
         #[cfg(target_os = "macos")]
         let (
@@ -1139,6 +1148,8 @@ impl UnifiedApp {
             kudu_network_cleanup_panel,
             #[cfg(windows)]
             kudu_registry_cleaner_panel,
+            #[cfg(windows)]
+            kudu_disk_analyzer_panel,
             #[cfg(windows)]
             kudu_history_share_panel,
             #[cfg(windows)]
@@ -2316,6 +2327,7 @@ impl UnifiedApp {
                 self.kudu_invalid_shortcuts_panel.is_busy()
                     || self.kudu_network_cleanup_panel.is_busy()
                     || self.kudu_registry_cleaner_panel.is_busy()
+                    || self.kudu_disk_analyzer_panel.is_busy()
             }
             #[cfg(not(windows))]
             {
@@ -2331,6 +2343,7 @@ impl UnifiedApp {
             {
                 self.kudu_network_cleanup_panel.is_busy()
                     || self.kudu_registry_cleaner_panel.is_busy()
+                    || self.kudu_disk_analyzer_panel.is_busy()
             }
             #[cfg(not(windows))]
             {
@@ -2346,6 +2359,7 @@ impl UnifiedApp {
             {
                 self.kudu_invalid_shortcuts_panel.is_busy()
                     || self.kudu_registry_cleaner_panel.is_busy()
+                    || self.kudu_disk_analyzer_panel.is_busy()
             }
             #[cfg(not(windows))]
             {
@@ -2359,6 +2373,15 @@ impl UnifiedApp {
         self.cleanup_busy_excluding_specialized_panels()
             || self.kudu_invalid_shortcuts_panel.is_busy()
             || self.kudu_network_cleanup_panel.is_busy()
+            || self.kudu_disk_analyzer_panel.is_busy()
+    }
+
+    #[cfg(windows)]
+    fn cleanup_busy_excluding_disk_analyzer(&self) -> bool {
+        self.cleanup_busy_excluding_specialized_panels()
+            || self.kudu_invalid_shortcuts_panel.is_busy()
+            || self.kudu_network_cleanup_panel.is_busy()
+            || self.kudu_registry_cleaner_panel.is_busy()
     }
 
     fn cleanup_busy_excluding_specialized_panels(&self) -> bool {
@@ -4576,6 +4599,10 @@ impl eframe::App for UnifiedApp {
         self.update_menu_bar_tray(context);
         #[cfg(windows)]
         {
+            let disk_analyzer_other_operations_busy =
+                self.cleanup_busy_excluding_disk_analyzer() || self.security_operation_running();
+            self.kudu_disk_analyzer_panel
+                .poll(context, disk_analyzer_other_operations_busy);
             self.kudu_registry_cleaner_panel.poll(context);
             while let Some((action, target, detail)) =
                 self.kudu_registry_cleaner_panel.take_history_event()
