@@ -27,6 +27,8 @@ pub(super) enum CleanupTab {
     DownloadsReview,
     #[cfg(windows)]
     StorageHistory,
+    #[cfg(windows)]
+    FileShredder,
 }
 
 impl UnifiedApp {
@@ -43,6 +45,7 @@ impl UnifiedApp {
             CleanupTab::DiskMaintenance => ui.label("Review SSD and NVMe TRIM eligibility. Running TRIM requires explicit confirmation and administrator privileges; HDDs, removable volumes, and recently trimmed volumes are excluded."),
             CleanupTab::DownloadsReview => ui.label("Review regular files in the configured Downloads folder; selected files move to the Recycle Bin only after identity revalidation and exact confirmation."),
             CleanupTab::StorageHistory => ui.label("Track folder size and free-space history, capture snapshots, compare changes, and configure optional daily captures and capacity alerts."),
+            CleanupTab::FileShredder => ui.label("Irreversibly overwrite and remove selected files. Review every path and the storage limitations, then enter the exact confirmation phrase."),
             _ => ui.label(format!("Inspect files in a chosen folder. Empty folders can be moved to {} after confirmation.", crate::cleanup::trash_name())),
         };
         #[cfg(not(windows))]
@@ -126,6 +129,12 @@ impl UnifiedApp {
                 CleanupTab::StorageHistory,
                 "Storage history",
             );
+            #[cfg(windows)]
+            ui.selectable_value(
+                &mut self.cleanup_tab,
+                CleanupTab::FileShredder,
+                "File shredder",
+            );
         });
         ui.add_space(10.0);
         let show_folder_path = self.cleanup_tab != CleanupTab::OrphanedLeftovers;
@@ -139,7 +148,8 @@ impl UnifiedApp {
             && self.cleanup_tab != CleanupTab::DiskAnalyzer
             && self.cleanup_tab != CleanupTab::DiskMaintenance
             && self.cleanup_tab != CleanupTab::DownloadsReview
-            && self.cleanup_tab != CleanupTab::StorageHistory;
+            && self.cleanup_tab != CleanupTab::StorageHistory
+            && self.cleanup_tab != CleanupTab::FileShredder;
         #[cfg(target_os = "macos")]
         let show_folder_path = show_folder_path && self.cleanup_tab != CleanupTab::MacOsCaches;
         if show_folder_path {
@@ -211,6 +221,8 @@ impl UnifiedApp {
             CleanupTab::DownloadsReview => {}
             #[cfg(windows)]
             CleanupTab::StorageHistory => {}
+            #[cfg(windows)]
+            CleanupTab::FileShredder => {}
             #[cfg(target_os = "macos")]
             CleanupTab::MacOsCaches => {}
         });
@@ -316,6 +328,16 @@ impl UnifiedApp {
                     || self.security_operation_running();
                 self.kudu_storage_history_panel
                     .render(ui, self.theme, other_operations_busy);
+            }
+            #[cfg(windows)]
+            CleanupTab::FileShredder => {
+                let other_operations_busy = self.cleanup_busy_excluding_file_shredder()
+                    || self.security_operation_running();
+                self.kudu_file_shredder_panel
+                    .render(ui, self.theme, other_operations_busy);
+                for event in self.kudu_file_shredder_panel.take_history_events() {
+                    self.record_automation_action(&event.action, &event.target, &event.detail);
+                }
             }
             #[cfg(target_os = "macos")]
             CleanupTab::MacOsCaches => {
