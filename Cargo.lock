@@ -165,6 +165,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
+name = "app-android-backup"
+version = "0.1.0"
+dependencies = [
+ "app-core",
+ "serde_json",
+ "windows 0.48.0",
+]
+
+[[package]]
 name = "app-cli"
 version = "0.1.0"
 dependencies = [
@@ -191,6 +200,7 @@ dependencies = [
 name = "app-integration"
 version = "0.1.0"
 dependencies = [
+ "app-android-backup",
  "app-core",
  "app-platform-windows",
  "quick-xml",
@@ -215,6 +225,7 @@ dependencies = [
 name = "app-platform-windows"
 version = "0.1.0"
 dependencies = [
+ "app-android-backup",
  "app-core",
  "getrandom 0.3.4",
  "quick-xml",

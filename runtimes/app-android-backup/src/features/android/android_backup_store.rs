@@ -1,7 +1,10 @@
+use crate::{AndroidBackupSummary, AndroidLegacyBackupDiscovery};
 use app_core::android_backup::{AndroidBackupManifest, MAX_ANDROID_BACKUP_BYTES};
+#[cfg(windows)]
 use app_core::android_cleanup::{
     AndroidLegacySuspendedBackup, MAX_ANDROID_LEGACY_SUSPENDED_BACKUP_BYTES,
 };
+#[cfg(windows)]
 use app_core::android_quickapps::{
     AndroidLegacyQuickAppSettingBackup, MAX_LEGACY_QUICKAPP_BACKUP_BYTES,
 };
@@ -10,10 +13,14 @@ use app_core::operation_id::OperationId;
 use std::path::{Component, Path, PathBuf};
 
 const MAX_BACKUP_FILES: usize = 20_000;
+#[cfg(windows)]
 const MAX_LEGACY_ROOT_ENTRIES: usize = 2_048;
+#[cfg(windows)]
 const MAX_LEGACY_DIRECTORY_ENTRIES: usize = 32;
+#[cfg(windows)]
 const MAX_LEGACY_MODEL_NAME_BYTES: usize = 128;
 
+#[cfg(windows)]
 const LEGACY_BACKUP_FILE_NAMES: [&str; 10] = [
     "info.txt",
     "sys.txt",
@@ -27,29 +34,11 @@ const LEGACY_BACKUP_FILE_NAMES: [&str; 10] = [
     "quickapp-setting.json",
 ];
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct AndroidBackupSummary {
-    pub backup_id: String,
-    pub model: String,
-    pub android_release: String,
-    pub created_at_unix_ms: u64,
-    pub entry_count: usize,
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct AndroidLegacyBackupDiscovery {
-    pub legacy_root_present: bool,
-    pub recognized_backup_directories: usize,
-    pub recognized_regular_files: usize,
-    pub scan_limited: bool,
-}
-
 #[derive(Clone, Copy, Debug, Default)]
-pub struct WindowsAndroidBackupStore;
+pub struct AndroidBackupStore;
 
-impl WindowsAndroidBackupStore {
-    /// Counts recognized legacy AndroidAdCleaner backup directories and ordinary files.
-    /// This deliberately does not open any backup file or make its contents restorable.
+impl AndroidBackupStore {
+    #[cfg(not(windows))]
     pub fn discover_legacy_backups(
         &self,
         cancellation: &app_core::cancellation::CancellationToken,
@@ -59,7 +48,21 @@ impl WindowsAndroidBackupStore {
                 "旧版 Android 备份发现已取消；未读取文件内容。",
             ));
         }
+        Ok(AndroidLegacyBackupDiscovery::default())
+    }
 
+    /// Counts recognized legacy AndroidAdCleaner backup directories and ordinary files.
+    /// This deliberately does not open any backup file or make its contents restorable.
+    #[cfg(windows)]
+    pub fn discover_legacy_backups(
+        &self,
+        cancellation: &app_core::cancellation::CancellationToken,
+    ) -> Result<AndroidLegacyBackupDiscovery, AppError> {
+        if cancellation.is_cancelled() {
+            return Err(AppError::new(
+                "旧版 Android 备份发现已取消；未读取文件内容。",
+            ));
+        }
         let root = legacy_android_backup_directory()?;
         ensure_path_safe(&root)?;
         let root_metadata = match std::fs::symlink_metadata(&root) {
@@ -134,6 +137,7 @@ impl WindowsAndroidBackupStore {
     }
 
     /// Reads one explicitly selected, recognized legacy quick-app backup without modifying it.
+    #[cfg(windows)]
     pub fn read_legacy_quickapp_setting_backup(
         &self,
         selected_path: &Path,
@@ -242,6 +246,7 @@ impl WindowsAndroidBackupStore {
     }
 
     /// Reads one explicitly selected legacy `suspended.txt` without changing the file or device.
+    #[cfg(windows)]
     pub fn read_legacy_suspended_backup(
         &self,
         selected_path: &Path,
@@ -352,14 +357,10 @@ impl WindowsAndroidBackupStore {
         manifest
             .validate()
             .map_err(|message| AppError::new(message).at_stage("验证 Android 备份"))?;
-        let root = android_backup_directory()?;
-        ensure_path_safe(&root)?;
-        std::fs::create_dir_all(&root)
-            .map_err(|error| AppError::new(format!("创建 Android 备份目录失败：{error}")))?;
-        ensure_path_safe(&root)?;
+        let root = create_and_normalize_android_backup_directory()?;
 
         let stage = root.join(format!(".stage-{}", OperationId::new()));
-        std::fs::create_dir(&stage)
+        create_private_directory(&stage)
             .map_err(|error| AppError::new(format!("创建 Android 备份暂存目录失败：{error}")))?;
         let staged_manifest = stage.join("manifest.json");
         let result = write_manifest(&staged_manifest, manifest).and_then(|()| {
@@ -415,7 +416,19 @@ impl WindowsAndroidBackupStore {
         }
         #[cfg(not(windows))]
         {
-            Err(AppError::new("Android 备份文件夹只能在 Windows 上打开。"))
+            #[cfg(target_os = "macos")]
+            let opener = "open";
+            #[cfg(target_os = "linux")]
+            let opener = "xdg-open";
+            #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+            return Err(AppError::new("当前平台不支持打开 Android 备份文件夹。"));
+
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            std::process::Command::new(opener)
+                .arg(&directory)
+                .spawn()
+                .map(|_| ())
+                .map_err(|error| AppError::new(format!("打开 Android 备份文件夹失败：{error}")))
         }
     }
 
@@ -518,6 +531,7 @@ impl WindowsAndroidBackupStore {
     }
 }
 
+#[cfg(windows)]
 fn count_legacy_backup_files(
     directory: &Path,
     cancellation: &app_core::cancellation::CancellationToken,
@@ -584,6 +598,7 @@ fn count_legacy_backup_files(
     Ok(recognized_files)
 }
 
+#[cfg(windows)]
 fn is_legacy_backup_directory_name(name: &str) -> bool {
     let Some(model_and_date) = name.strip_suffix("-gui") else {
         let Some((model_and_date, time)) = name.rsplit_once('-') else {
@@ -601,12 +616,14 @@ fn is_legacy_backup_directory_name(name: &str) -> bool {
     is_safe_legacy_model(model_and_date)
 }
 
+#[cfg(windows)]
 fn is_safe_legacy_model(model: &str) -> bool {
     !model.trim().is_empty()
         && model.len() <= MAX_LEGACY_MODEL_NAME_BYTES
         && model.chars().all(|character| !character.is_control())
 }
 
+#[cfg(windows)]
 fn legacy_android_backup_directory() -> Result<PathBuf, AppError> {
     let roaming_app_data = std::env::var_os("APPDATA")
         .filter(|value| !value.is_empty())
@@ -620,6 +637,7 @@ fn legacy_android_backup_directory() -> Result<PathBuf, AppError> {
     Ok(root)
 }
 
+#[cfg(windows)]
 fn is_reparse_point(metadata: &std::fs::Metadata) -> bool {
     #[cfg(windows)]
     {
@@ -747,17 +765,13 @@ fn write_export_file(destination: &Path, bytes: &[u8]) -> Result<(), AppError> {
         }
     }
 
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(destination)
-        .map_err(|error| {
-            if error.kind() == std::io::ErrorKind::AlreadyExists {
-                AppError::new("目标文件已存在；为保护原文件，未覆盖。")
-            } else {
-                AppError::new(format!("创建 Android 备份导出文件失败：{error}"))
-            }
-        })?;
+    let mut file = open_new_private_file(destination).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::AlreadyExists {
+            AppError::new("目标文件已存在；为保护原文件，未覆盖。")
+        } else {
+            AppError::new(format!("创建 Android 备份导出文件失败：{error}"))
+        }
+    })?;
     let created_metadata = file.metadata().ok();
     let write_result = file
         .write_all(bytes)
@@ -862,10 +876,7 @@ fn write_new_file(path: &Path, bytes: &[u8]) -> Result<(), AppError> {
     use std::io::Write;
 
     ensure_path_safe(path)?;
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
+    let mut file = open_new_private_file(path)
         .map_err(|error| AppError::new(format!("创建 Android 备份清单恢复文件失败：{error}")))?;
     file.write_all(bytes)
         .and_then(|()| file.sync_all())
@@ -873,7 +884,7 @@ fn write_new_file(path: &Path, bytes: &[u8]) -> Result<(), AppError> {
 }
 
 fn android_backup_directory() -> Result<PathBuf, AppError> {
-    let directory = android_local_app_data_directory()?
+    let directory = android_backup_data_base_directory()?
         .join("AntiDefender")
         .join("Android")
         .join("backups");
@@ -889,38 +900,76 @@ fn android_backup_directory() -> Result<PathBuf, AppError> {
     Ok(directory)
 }
 
-fn android_local_app_data_directory() -> Result<PathBuf, AppError> {
-    let local_app_data = std::env::var_os("LOCALAPPDATA")
+fn android_backup_data_base_directory() -> Result<PathBuf, AppError> {
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    {
+        return Err(AppError::new("当前平台不支持保存 Android 备份。"));
+    }
+
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    {
+        #[cfg(windows)]
+        let directory = std::env::var_os("LOCALAPPDATA")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .ok_or_else(|| AppError::new("未设置 LOCALAPPDATA，无法保存 Android 备份。"))?;
+        #[cfg(target_os = "macos")]
+        let directory = home_directory()?
+            .join("Library")
+            .join("Application Support");
+        #[cfg(target_os = "linux")]
+        let directory = match std::env::var_os("XDG_DATA_HOME").filter(|value| !value.is_empty()) {
+            Some(value) => PathBuf::from(value),
+            None => home_directory()?.join(".local").join("share"),
+        };
+
+        if !directory.is_absolute()
+            || directory
+                .components()
+                .any(|component| matches!(component, Component::CurDir | Component::ParentDir))
+        {
+            return Err(AppError::new(
+                "Android 应用数据目录必须是无相对跳转的绝对路径。",
+            ));
+        }
+        Ok(directory)
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn home_directory() -> Result<PathBuf, AppError> {
+    let home = std::env::var_os("HOME")
         .filter(|value| !value.is_empty())
-        .ok_or_else(|| AppError::new("未设置 LOCALAPPDATA，无法保存 Android 备份。"))?;
-    let directory = PathBuf::from(local_app_data);
-    if !directory.is_absolute()
-        || directory
+        .map(PathBuf::from)
+        .ok_or_else(|| AppError::new("未设置 HOME，无法保存 Android 备份。"))?;
+    if !home.is_absolute()
+        || home
             .components()
             .any(|component| matches!(component, Component::CurDir | Component::ParentDir))
     {
-        return Err(AppError::new("LOCALAPPDATA 必须是无相对跳转的绝对路径。"));
+        return Err(AppError::new("HOME 必须是无相对跳转的绝对路径。"));
     }
-    Ok(directory)
+    Ok(home)
 }
 
 fn create_and_normalize_android_backup_directory() -> Result<PathBuf, AppError> {
-    let local_app_data = android_local_app_data_directory()?;
+    let data_base = android_backup_data_base_directory()?;
     let directory = android_backup_directory()?;
     ensure_path_safe(&directory)?;
     std::fs::create_dir_all(&directory)
         .map_err(|error| AppError::new(format!("创建 Android 备份目录失败：{error}")))?;
     ensure_path_safe(&directory)?;
+    set_private_directory_permissions(&directory)?;
 
-    let canonical_local_app_data = std::fs::canonicalize(&local_app_data)
-        .map_err(|error| AppError::new(format!("规范化 LOCALAPPDATA 失败：{error}")))?;
+    let canonical_data_base = std::fs::canonicalize(&data_base)
+        .map_err(|error| AppError::new(format!("规范化 Android 应用数据目录失败：{error}")))?;
     let canonical_directory = std::fs::canonicalize(&directory)
         .map_err(|error| AppError::new(format!("规范化 Android 备份目录失败：{error}")))?;
-    ensure_path_safe(&canonical_local_app_data)?;
+    ensure_path_safe(&canonical_data_base)?;
     ensure_path_safe(&canonical_directory)?;
     let relative = canonical_directory
-        .strip_prefix(&canonical_local_app_data)
-        .map_err(|_| AppError::new("Android 备份目录逃逸出 LOCALAPPDATA；拒绝打开。"))?;
+        .strip_prefix(&canonical_data_base)
+        .map_err(|_| AppError::new("Android 备份目录逃逸出应用数据目录；拒绝打开。"))?;
     let expected_components = ["AntiDefender", "Android", "backups"];
     let relative_components = relative.components().collect::<Vec<_>>();
     let matches_expected_location = relative_components.len() == expected_components.len()
@@ -928,9 +977,16 @@ fn create_and_normalize_android_backup_directory() -> Result<PathBuf, AppError> 
             .iter()
             .zip(expected_components)
             .all(|(component, expected)| match component {
-                Component::Normal(value) => value
-                    .to_str()
-                    .is_some_and(|value| value.eq_ignore_ascii_case(expected)),
+                Component::Normal(value) => value.to_str().is_some_and(|value| {
+                    #[cfg(windows)]
+                    {
+                        value.eq_ignore_ascii_case(expected)
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        value == expected
+                    }
+                }),
                 _ => false,
             });
     if !matches_expected_location {
@@ -961,14 +1017,44 @@ fn write_manifest(path: &Path, manifest: &AndroidBackupManifest) -> Result<(), A
         return Err(AppError::new("Android 备份清单超过大小限制。"));
     }
     ensure_path_safe(path)?;
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
+    let mut file = open_new_private_file(path)
         .map_err(|error| AppError::new(format!("创建 Android 备份清单失败：{error}")))?;
     file.write_all(&bytes)
         .and_then(|()| file.sync_all())
         .map_err(|error| AppError::new(format!("写入 Android 备份清单失败：{error}")))
+}
+
+fn open_new_private_file(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
+fn create_private_directory(path: &Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(path)
+}
+
+fn set_private_directory_permissions(path: &Path) -> Result<(), AppError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
+            .map_err(|error| AppError::new(format!("设置 Android 备份目录权限失败：{error}")))?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
 }
 
 fn ensure_path_safe(path: &Path) -> Result<(), AppError> {

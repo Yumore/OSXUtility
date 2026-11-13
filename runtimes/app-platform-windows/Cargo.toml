@@ -6,6 +6,7 @@ rust-version.workspace = true
 
 [dependencies]
 app-core.workspace = true
+app-android-backup.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 rusqlite.workspace = true

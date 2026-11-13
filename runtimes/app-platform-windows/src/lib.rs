@@ -2,8 +2,6 @@
 mod android_adaptation_drafts;
 #[path = "features/android/android_adb_settings.rs"]
 mod android_adb_settings;
-#[path = "features/android/android_data_directory.rs"]
-mod android_data_directory;
 #[path = "features/android/android_usb_devices.rs"]
 mod android_usb_devices;
 #[path = "features/android/android_usb_driver_installer.rs"]
@@ -256,12 +254,13 @@ pub use android_adaptation_drafts::{
     WindowsAndroidAdaptationDraftStore,
 };
 pub use android_adb_settings::WindowsAndroidAdbSettingsStore;
-pub use android_data_directory::{
-    AndroidBackupSummary, AndroidLegacyBackupDiscovery, WindowsAndroidBackupStore,
-};
 pub use android_usb_devices::{AndroidUsbDevice, AndroidUsbDeviceHealth, WindowsAndroidUsbDevices};
 pub use android_usb_driver_installer::{
     AndroidUsbDriverInstallResult, WindowsAndroidUsbDriverInstaller,
+};
+pub use app_android_backup::{
+    AndroidBackupStore as WindowsAndroidBackupStore, AndroidBackupSummary,
+    AndroidLegacyBackupDiscovery,
 };
 pub use appx_deployment::WindowsAppInstallerBootstrap;
 pub use audit_report::WindowsAuditReportWriter;

@@ -1,11 +1,12 @@
+use app_android_backup::AndroidBackupStore;
+pub use app_android_backup::AndroidBackupSummary;
+pub use app_android_backup::AndroidLegacyBackupDiscovery;
 use app_core::android_backup::{
     android_device_identity_digest, AndroidBackupAvailability, AndroidBackupEntry,
     AndroidBackupGlobalSetting, AndroidBackupManifest,
 };
 use app_core::cancellation::CancellationToken;
 use app_core::error::AppError;
-pub use app_platform_windows::AndroidLegacyBackupDiscovery;
-use app_platform_windows::{AndroidBackupSummary, WindowsAndroidBackupStore};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_MODEL_BYTES: usize = 128;
@@ -20,7 +21,7 @@ pub struct AndroidBackupRequest {
 
 #[derive(Clone, Debug, Default)]
 pub struct AndroidBackupProvider {
-    store: WindowsAndroidBackupStore,
+    store: AndroidBackupStore,
 }
 
 impl AndroidBackupProvider {
@@ -117,6 +118,22 @@ impl AndroidBackupProvider {
 
     pub fn list(&self) -> Result<Vec<AndroidBackupSummary>, AppError> {
         self.store.list()
+    }
+
+    pub fn export_json(
+        &self,
+        backup_id: &str,
+        destination: &std::path::Path,
+    ) -> Result<(), AppError> {
+        self.store.export_json(backup_id, destination)
+    }
+
+    pub fn delete(&self, backup_id: &str) -> Result<(), AppError> {
+        self.store.delete(backup_id)
+    }
+
+    pub fn open_backup_directory(&self) -> Result<(), AppError> {
+        self.store.open_backup_directory()
     }
 
     /// Reports whether the newest valid backup for the current model is bound to this device.

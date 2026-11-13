@@ -4,10 +4,8 @@ mod android_adaptation;
 mod android_adb;
 #[path = "features/android/android_app_update.rs"]
 mod android_app_update;
-#[cfg(windows)]
 #[path = "features/android/android_backup.rs"]
 mod android_backup;
-#[cfg(windows)]
 #[path = "features/android/android_cleanup.rs"]
 mod android_cleanup;
 #[path = "features/android/android_device_session.rs"]
@@ -109,11 +107,10 @@ pub use android_adb::{
     AndroidAdbSource,
 };
 pub use android_app_update::AndroidAppVersionChecker;
-#[cfg(windows)]
 pub use android_backup::{
-    AndroidBackupProvider, AndroidBackupRequest, AndroidLegacyBackupDiscovery,
+    AndroidBackupProvider, AndroidBackupRequest, AndroidBackupSummary,
+    AndroidLegacyBackupDiscovery,
 };
-#[cfg(windows)]
 pub use android_cleanup::AndroidCleanupScanner;
 pub use android_device_session::AndroidDeviceSession;
 pub use android_diagnostics::AndroidDiagnosticsProvider;

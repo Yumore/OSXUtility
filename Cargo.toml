@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "runtimes/app-core",
+    "runtimes/app-android-backup",
     "runtimes/app-platform-windows",
     "runtimes/app-integration",
     "runtimes/app-ui",
@@ -19,6 +20,7 @@ rust-version = "1.95"
 
 [workspace.dependencies]
 app-core = { path = "runtimes/app-core" }
+app-android-backup = { path = "runtimes/app-android-backup" }
 app-platform-windows = { path = "runtimes/app-platform-windows" }
 app-integration = { path = "runtimes/app-integration" }
 app-material = { path = "runtimes/app-material" }
