@@ -379,3 +379,9 @@ Finder 默认处理程序仍待迁移：当前 eframe 版本将 winit 事件循�
 统一 Android Material 页新增显式预览与确认流程。后台按用户选定的 ADB 路径重新验证所选设备，并通过 `AndroidFinalizeProvider.plan_dev_off` 绑定设备身份、读取无线调试、开发者选项和 USB 调试状态；缺少任一可确认状态时不生成计划。执行前 provider 再次核对设备身份和三项预览状态，按无线调试、开发者选项、USB 调试的顺序关闭，前两项失败时沿用 provider 回滚。USB 调试最后写入可能使 ADB 断开；复读失败时只报告“无法确认”，不推断成功。UI 有明确风险提示、复核短语和勾选确认，任务可取消，并把隐私最小化的完成/部分/失败状态写入 Automation。
 
 本次仅迁移旧 Rust `app-ui` 中实际可达的开发者选项关闭流程。`AndroidFinalizeProvider.plan_finish/apply_finish` 在仓库内没有 UI 调用，本次不新增返回桌面的操作；现有 stay-awake 单项恢复继续不发送 HOME。旧 `app-ui` 页面保留，待 Android 工作流和旧备份格式逐项 parity audit 后再决定退役。
+
+## 2026-11-14 Unified Startup localization
+
+- The unified egui + app-material Startup page now localizes its Windows, macOS, and Linux headings, descriptions, scan summaries, filters, source/impact labels, actions, confirmations, boot metrics, and generic operation outcomes in simplified Chinese, traditional Chinese, and English. Item names, commands, paths, and dynamic provider warnings/errors remain verbatim diagnostics.
+- This slice changes presentation only. Startup discovery, platform selection, confirmation gates, launch-item mutations, authorization behavior, and Automation recording remain unchanged. The application baseline still supports system/light/dark themes and left-aligned navigation.
+- Validation: targeted `rustfmt --check`, 105 referenced localization-key and 10 template-placeholder static checks, `git diff --check`, and locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified` passed. No tests, GUI, startup-item scan/mutation, or Windows/Linux target build was performed.

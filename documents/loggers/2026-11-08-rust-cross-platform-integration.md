@@ -232,3 +232,6 @@
 
 2026-11-14 Android 开发者选项与调试关闭迁入统一 Material 页：新增异步预览及显式确认操作，重新核对选中 ADB/设备和无线调试、开发者选项、USB 调试状态，按无线调试→开发者选项→USB 调试顺序关闭；沿用 provider 的设备身份绑定、写后复读与前序设置回滚。USB 调试最后关闭时可能断开 ADB，结果按已确认/部分/未确认展示；取消或失败时提示手机端复查。Automation 只保存完成/部分/失败摘要，不含 serial 或路径。`plan_finish/apply_finish` 当前没有 UI 调用，本次不引入返回 HOME 操作；单项插电常亮恢复仍不发送 HOME。
 验证：Android UI 与语言模块定向 rustfmt、三语键/占位符静态核对、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过。未运行测试、GUI、ADB/Android 设备操作或 Windows/Linux target 构建；旧 `app-ui` 保留供后续 parity audit。
+
+2026-11-14 Rust 启动项页面三语本地化：统一 egui + app-material 启动项页的 Windows、macOS、Linux 标题、说明、统计、筛选、来源/影响标签、操作按钮、确认说明、启动性能数据和通用操作结果现依共享语言偏好显示简中、繁中或英语。条目名、命令、路径及 provider 动态警告/错误保留原样，启动项扫描、平台选择、确认门槛、系统变更、授权和 Automation 写入流程不变。
+验证：定向 rustfmt、105 个引用键及 10 组动态模板占位符静态核对、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过。未运行测试、GUI、启动项扫描/修改或 Windows/Linux target 构建。
