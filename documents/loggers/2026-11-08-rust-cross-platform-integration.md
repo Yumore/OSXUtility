@@ -216,3 +216,7 @@
 
 2026-11-14 Android 固定策略组件挂起预览与执行迁入统一 Rust Material 页：组件扫描结果只允许选择固定策略已验证、当前明确启用的条目；重新复核所选 ADB 路径和设备后生成绑定当前设备的变更计划，展示组件状态、MSA 联网影响、警告及跳过数量。用户必须勾选确认，provider 才会在同一设备会话锁内重新核验计划、先写入可恢复备份，再逐项挂起并复读状态；完成后重新扫描组件。页面支持异步 loading/取消，切换 ADB/设备或离开页面会清空计划并取消任务，所有新提示均支持简中/繁中/英语。旧 Android 面板中的备份恢复预览、通知渠道、快应用和旧备份导入仍待迁移。
 验证：定向 rustfmt、`git diff --check`、38 个组件面板三语键静态核对和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；保留既有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、ADB/Android 设备操作或 Windows/Linux target 构建。
+
+
+2026-11-14 Android 设备绑定组件备份恢复预览迁入统一 Rust Material 页：当前设备核验通过的备份条目提供“预览恢复”，使用所选 ADB 路径再次确认设备，并由 AndroidCleanupScanner.plan_restore 校验备份身份与当前组件状态，展示每项挂起/恢复差异、来源备份及可支持的 MSA 网络状态。执行需明确确认；沿用 apply_plan 在同一设备会话锁中复核计划、先备份手机当前状态、再逐项恢复并复读验证，完成后刷新组件状态。切换设备或离开页面会取消预览/执行并清除计划；按钮、预览、确认、loading 和错误支持简中/繁中/英语。该入口只恢复组件挂起与受支持的 MSA 联网记录，插电常亮等其他清单项会提示跳过；独立插电常亮恢复、旧版 suspended.txt/legacy 备份导入、通知渠道与快应用流程仍待迁移。
+验证：定向 rustfmt、`git diff --check`、组件/备份新 UI 翻译键三语静态核对及锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；保留既有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、ADB/Android 设备恢复或 Windows/Linux target 构建。

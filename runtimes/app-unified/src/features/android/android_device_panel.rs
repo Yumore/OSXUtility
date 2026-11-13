@@ -706,6 +706,9 @@ impl AndroidDevicePanel {
                         self.backup_panel
                             .start_load(self.app_root.clone(), candidate, serial)
                     }
+                    AndroidBackupAction::RestorePreview(backup_id) => self
+                        .cleanup_panel
+                        .start_restore_preview(self.app_root.clone(), candidate, serial, backup_id),
                 }
             }
         }

@@ -20,10 +20,18 @@ enum AndroidCleanupEvent {
     },
 }
 
-#[derive(Clone, Copy, Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq)]
 pub(super) enum AndroidCleanupPanelAction {
     Scan,
     Preview,
+    Apply,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum AndroidCleanupJob {
+    Scan,
+    Preview,
+    RestorePreview,
     Apply,
 }
 
@@ -36,7 +44,8 @@ pub(super) struct AndroidCleanupPanel {
     pending_plan: Option<AndroidCleanupPlan>,
     confirmed: bool,
     action_result: Option<Result<AndroidCleanupActionResult, String>>,
-    running_action: Option<AndroidCleanupPanelAction>,
+    running_action: Option<AndroidCleanupJob>,
+    plan_is_restore: bool,
 }
 
 impl AndroidCleanupPanel {
@@ -54,8 +63,16 @@ impl AndroidCleanupPanel {
             Ok(AndroidCleanupEvent::Plan(result)) => {
                 self.pending_plan = result.ok();
                 if self.pending_plan.is_none() {
-                    self.action_result = Some(Err("android_error_cleanup_plan".to_owned()));
+                    self.action_result = Some(Err(
+                        if self.running_action == Some(AndroidCleanupJob::RestorePreview) {
+                            "android_error_cleanup_restore_plan".to_owned()
+                        } else {
+                            "android_error_cleanup_plan".to_owned()
+                        },
+                    ));
                 }
+                self.plan_is_restore =
+                    self.running_action == Some(AndroidCleanupJob::RestorePreview);
                 self.confirmed = false;
                 self.pending = None;
                 self.cancellation = None;
@@ -69,21 +86,21 @@ impl AndroidCleanupPanel {
                 self.selected_packages.clear();
                 self.pending_plan = None;
                 self.confirmed = false;
+                self.plan_is_restore = false;
                 self.pending = None;
                 self.cancellation = None;
                 self.running_action = None;
             }
             Err(TryRecvError::Disconnected) => {
                 self.action_result = Some(Err(match self.running_action {
-                    Some(AndroidCleanupPanelAction::Preview) => {
-                        "android_error_cleanup_plan".to_owned()
+                    Some(AndroidCleanupJob::Preview) => "android_error_cleanup_plan".to_owned(),
+                    Some(AndroidCleanupJob::RestorePreview) => {
+                        "android_error_cleanup_restore_plan".to_owned()
                     }
-                    Some(AndroidCleanupPanelAction::Apply) => {
-                        "android_error_cleanup_apply".to_owned()
-                    }
+                    Some(AndroidCleanupJob::Apply) => "android_error_cleanup_apply".to_owned(),
                     _ => "android_error_component_scan".to_owned(),
                 }));
-                if self.running_action == Some(AndroidCleanupPanelAction::Scan)
+                if self.running_action == Some(AndroidCleanupJob::Scan)
                     || self.running_action.is_none()
                 {
                     self.result = Some(Err("android_error_component_scan".to_owned()));
@@ -111,6 +128,7 @@ impl AndroidCleanupPanel {
         self.confirmed = false;
         self.action_result = None;
         self.running_action = None;
+        self.plan_is_restore = false;
     }
 
     pub(super) fn is_busy(&self) -> bool {
@@ -161,7 +179,8 @@ impl AndroidCleanupPanel {
         self.pending_plan = None;
         self.confirmed = false;
         self.action_result = None;
-        self.running_action = Some(AndroidCleanupPanelAction::Scan);
+        self.running_action = Some(AndroidCleanupJob::Scan);
+        self.plan_is_restore = false;
     }
 
     pub(super) fn selected_packages(&self) -> Vec<String> {
@@ -196,10 +215,47 @@ impl AndroidCleanupPanel {
         });
         self.pending = Some(receiver);
         self.cancellation = Some(cancellation);
-        self.running_action = Some(AndroidCleanupPanelAction::Preview);
+        self.running_action = Some(AndroidCleanupJob::Preview);
         self.pending_plan = None;
         self.confirmed = false;
         self.action_result = None;
+        self.plan_is_restore = false;
+    }
+
+    pub(super) fn start_restore_preview(
+        &mut self,
+        app_root: PathBuf,
+        candidate: AndroidAdbCandidate,
+        serial: String,
+        backup_id: String,
+    ) {
+        if self.pending.is_some() {
+            return;
+        }
+        let cancellation = CancellationToken::default();
+        let worker_cancellation = cancellation.clone();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let result =
+                selected_device_session(app_root, candidate.path, serial, &worker_cancellation)
+                    .and_then(|session| {
+                        AndroidCleanupScanner.plan_restore(
+                            &session,
+                            &backup_id,
+                            &AndroidBackupProvider::new(),
+                            &worker_cancellation,
+                        )
+                    })
+                    .map_err(|_| "android_error_cleanup_restore_plan".to_owned());
+            let _ = sender.send(AndroidCleanupEvent::Plan(result));
+        });
+        self.pending = Some(receiver);
+        self.cancellation = Some(cancellation);
+        self.running_action = Some(AndroidCleanupJob::RestorePreview);
+        self.pending_plan = None;
+        self.confirmed = false;
+        self.action_result = None;
+        self.plan_is_restore = true;
     }
 
     pub(super) fn start_apply(
@@ -257,7 +313,7 @@ impl AndroidCleanupPanel {
         });
         self.pending = Some(receiver);
         self.cancellation = Some(cancellation);
-        self.running_action = Some(AndroidCleanupPanelAction::Apply);
+        self.running_action = Some(AndroidCleanupJob::Apply);
         self.action_result = None;
     }
 
@@ -389,6 +445,7 @@ impl AndroidCleanupPanel {
             self.pending_plan = None;
             self.confirmed = false;
             self.action_result = None;
+            self.plan_is_restore = false;
         }
         if let Some(result) = &self.action_result {
             match result {
@@ -442,10 +499,11 @@ impl AndroidCleanupPanel {
                 ui.label(crate::language::text(
                     language,
                     match self.running_action {
-                        Some(AndroidCleanupPanelAction::Preview) => {
-                            "android_cleanup_preview_loading"
+                        Some(AndroidCleanupJob::Preview) => "android_cleanup_preview_loading",
+                        Some(AndroidCleanupJob::RestorePreview) => {
+                            "android_cleanup_restore_loading"
                         }
-                        Some(AndroidCleanupPanelAction::Apply) => "android_cleanup_apply_loading",
+                        Some(AndroidCleanupJob::Apply) => "android_cleanup_apply_loading",
                         _ => "android_cleanup_scan_loading",
                     },
                 ));
@@ -475,8 +533,18 @@ impl AndroidCleanupPanel {
             ui.separator();
             ui.strong(crate::language::text(
                 language,
-                "android_cleanup_preview_title",
+                if self.plan_is_restore {
+                    "android_cleanup_restore_preview_title"
+                } else {
+                    "android_cleanup_preview_title"
+                },
             ));
+            if let Some(backup_id) = &plan.source_backup_id {
+                ui.small(format!(
+                    "{}: {backup_id}",
+                    crate::language::text(language, "android_cleanup_source_backup")
+                ));
+            }
             for warning in &plan.warnings {
                 let message = if warning
                     == "本系统不支持 MSA 联网限制接口；组件仍可挂起，但联网广告限制未执行。"
@@ -506,7 +574,14 @@ impl AndroidCleanupPanel {
                     ui.label(format!(
                         "{name} · {} → {}",
                         component_state_label(change.expected_state, language),
-                        crate::language::text(language, "android_cleanup_action_suspend")
+                        crate::language::text(
+                            language,
+                            if change.desired_suspended {
+                                "android_cleanup_action_suspend"
+                            } else {
+                                "android_cleanup_action_resume"
+                            }
+                        )
                     ));
                     if let Some(network) = &change.network_access {
                         ui.small(crate::language::text(
@@ -521,14 +596,30 @@ impl AndroidCleanupPanel {
                 }
             }
             if !plan.changes.is_empty() {
-                ui.checkbox(
-                    &mut self.confirmed,
-                    crate::language::text(language, "android_cleanup_confirm"),
-                );
+                ui.add_enabled_ui(self.pending.is_none(), |ui| {
+                    ui.checkbox(
+                        &mut self.confirmed,
+                        crate::language::text(
+                            language,
+                            if self.plan_is_restore {
+                                "android_cleanup_confirm_restore"
+                            } else {
+                                "android_cleanup_confirm"
+                            },
+                        ),
+                    )
+                });
                 if ui
                     .add_enabled(
                         self.confirmed && scan_enabled && self.pending.is_none(),
-                        egui::Button::new(crate::language::text(language, "android_cleanup_apply")),
+                        egui::Button::new(crate::language::text(
+                            language,
+                            if self.plan_is_restore {
+                                "android_cleanup_apply_restore"
+                            } else {
+                                "android_cleanup_apply"
+                            },
+                        )),
                     )
                     .clicked()
                 {

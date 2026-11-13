@@ -13,8 +13,15 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 const MAX_BACKUPS_TO_VERIFY: usize = 200;
 const MAX_BACKUPS_TO_DISPLAY: usize = 10;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) enum AndroidBackupAction {
+    Create,
+    Load,
+    RestorePreview(String),
+}
+
+#[derive(Clone, Copy)]
+enum AndroidBackupJob {
     Create,
     Load,
 }
@@ -28,7 +35,7 @@ enum AndroidBackupPanelEvent {
 pub(super) struct AndroidBackupPanel {
     pending: Option<Receiver<AndroidBackupPanelEvent>>,
     cancellation: Option<CancellationToken>,
-    running_action: Option<AndroidBackupAction>,
+    running_action: Option<AndroidBackupJob>,
     created: Option<Result<AndroidBackupSummary, String>>,
     listed: Option<Result<(Vec<AndroidBackupSummary>, bool), String>>,
 }
@@ -53,10 +60,10 @@ impl AndroidBackupPanel {
             }
             Err(TryRecvError::Disconnected) => {
                 match self.running_action {
-                    Some(AndroidBackupAction::Create) => {
+                    Some(AndroidBackupJob::Create) => {
                         self.created = Some(Err("android_error_component_backup".to_owned()));
                     }
-                    Some(AndroidBackupAction::Load) => {
+                    Some(AndroidBackupJob::Load) => {
                         self.listed = Some(Err("android_error_component_backup_list".to_owned()));
                     }
                     None => {}
@@ -114,7 +121,7 @@ impl AndroidBackupPanel {
         });
         self.pending = Some(receiver);
         self.cancellation = Some(cancellation);
-        self.running_action = Some(AndroidBackupAction::Create);
+        self.running_action = Some(AndroidBackupJob::Create);
         self.created = None;
         self.listed = None;
     }
@@ -161,7 +168,7 @@ impl AndroidBackupPanel {
         });
         self.pending = Some(receiver);
         self.cancellation = Some(cancellation);
-        self.running_action = Some(AndroidBackupAction::Load);
+        self.running_action = Some(AndroidBackupJob::Load);
         self.created = None;
         self.listed = None;
     }
@@ -181,6 +188,10 @@ impl AndroidBackupPanel {
         ui.small(crate::language::text(
             language,
             "android_component_backup_privacy",
+        ));
+        ui.small(crate::language::text(
+            language,
+            "android_component_backup_restore_scope",
         ));
         let mut action = None;
         ui.horizontal(|ui| {
@@ -223,8 +234,8 @@ impl AndroidBackupPanel {
                 ui.label(crate::language::text(
                     language,
                     match running_action {
-                        AndroidBackupAction::Create => "android_component_backup_creating",
-                        AndroidBackupAction::Load => "android_component_backup_loading",
+                        AndroidBackupJob::Create => "android_component_backup_creating",
+                        AndroidBackupJob::Load => "android_component_backup_loading",
                     },
                 ));
             });
@@ -294,6 +305,20 @@ impl AndroidBackupPanel {
                                         )
                                     ));
                                     ui.monospace(&summary.backup_id);
+                                    if ui
+                                        .add_enabled(
+                                            actions_enabled && self.pending.is_none(),
+                                            egui::Button::new(crate::language::text(
+                                                language,
+                                                "android_component_backup_preview_restore",
+                                            )),
+                                        )
+                                        .clicked()
+                                    {
+                                        action = Some(AndroidBackupAction::RestorePreview(
+                                            summary.backup_id.clone(),
+                                        ));
+                                    }
                                 });
                             }
                         });
