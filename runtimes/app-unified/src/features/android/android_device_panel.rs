@@ -354,6 +354,11 @@ impl AndroidDevicePanel {
         self.usb_panel.take_preflight_history_event()
     }
 
+    #[cfg(windows)]
+    pub(super) fn take_usb_install_history_event(&mut self) -> Option<bool> {
+        self.usb_panel.take_install_history_event()
+    }
+
     pub(super) fn show(
         &mut self,
         ui: &mut egui::Ui,

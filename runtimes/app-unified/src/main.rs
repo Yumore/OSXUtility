@@ -3553,6 +3553,18 @@ impl UnifiedApp {
                 },
             );
         }
+        #[cfg(windows)]
+        if let Some(success) = self.android_device_panel.take_usb_install_history_event() {
+            self.record_automation_action(
+                "Install verified Android USB driver",
+                "Android",
+                if success {
+                    "PnPUtil returned success; rescan device status to confirm the result."
+                } else {
+                    "Installation was cancelled or not confirmed; system changes may be partial, rescan device status."
+                },
+            );
+        }
         if let Some(success) = self.android_device_panel.take_upstream_history_event() {
             self.record_automation_action(
                 "AndroidAdCleaner version check",

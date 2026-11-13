@@ -196,7 +196,7 @@ impl WindowsAndroidUsbDriverInstaller {
                 source.display_name
             ));
         }
-        let current_devices = self.devices.scan()?;
+        let current_devices = self.devices.scan_with_cancellation(cancellation)?;
         let current_device = current_devices
             .iter()
             .find(|current| {
