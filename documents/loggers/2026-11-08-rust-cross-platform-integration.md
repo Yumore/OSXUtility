@@ -117,3 +117,6 @@
 
 2026-11-13 Windows Kudu 网络清理迁入统一 Material Cleanup：复用 `WindowsKuduNetworkCleanup`，进入标签页后后台扫描 DNS/ARP 缓存、已保存 Wi-Fi 配置和 Windows 网络历史，并只读展示 DNS 服务器配置；按用户勾选确认后执行，成功后重新扫描，保留逐项结果。固定 Google/Cloudflare DNS 测试只建立 TCP 53 连接、每端最多 1.5 秒，不发送 DNS 查询、不修改或持久化设置；页面说明删除 Wi-Fi 配置会移除凭据、删除网络历史不可撤销、provider 操作不能取消。Automation 仅记录候选/成功/失败数量，不写入网络名、SSID 或 DNS 服务器。
 验证：共享面板在 macOS `cargo check --locked --offline -p app-unified --jobs 6` 中完成类型检查，针对变更文件 `rustfmt --check` 与 `git diff --check` 通过；release 构建通过；v58 `.app` 两个 Info.plist、deep strict 签名及 x86_64 主/helper Mach-O 校验通过。46 个 Cargo 依赖缺少本地许可文本，包仅供本机预览。Windows provider 与路由仍未 Windows-target 编译或运行；未运行测试、网络清理或 GUI 验收。
+
+2026-11-13 Windows Kudu 注册表清理迁入统一 Material Cleanup：复用 Windows 注册表扫描/修复、Kudu 备份核验、恢复和历史 provider；六类候选展示风险级别，只允许 provider 在扫描时标记为预先可修复的条目参与自动修复。支持扫描/修复取消、分类选择、持久化忽略建议、显式确认、逐项进度和失败详情；取消扫描丢弃部分结果，异常或不完整修复清空旧候选并强制重新扫描。Kudu 历史按类别计数，Automation 仅记录操作摘要，不保存注册表路径和问题文本。
+验证：注册表清理模块和 UI `rustfmt --edition 2021 --check`、`git diff --check`、`cargo check --locked --offline -p app-unified --jobs 6`、`cargo build --release --locked --offline -p app-unified --jobs 6` 通过。v60 `.app` 的主/helper Info.plist、deep strict 签名及 x86_64 主/helper Mach-O 检查通过。46 个 Cargo 依赖缺少本地许可证文件，包仅供本机预览。Mac 主机缺少 Windows Rust target；Windows 专属 provider 接线未完成目标编译或运行，尝试在 macOS 检查 Windows-only crate 只能得到平台标准库/API 不兼容错误，不能作为 Windows 验证。未运行测试、注册表扫描/修改或 GUI 验收。
