@@ -34,6 +34,8 @@ pub(super) struct MacApplicationUninstallPanel {
     skipped: usize,
     selected_app: Option<PathBuf>,
     selected_residuals: BTreeSet<PathBuf>,
+    requested_paths: Option<BTreeSet<PathBuf>>,
+    missing_requested_paths: usize,
     confirming_app: Option<PathBuf>,
     receiver: Option<Receiver<UninstallCommandResult>>,
     error: Option<String>,
@@ -42,6 +44,23 @@ pub(super) struct MacApplicationUninstallPanel {
 }
 
 impl MacApplicationUninstallPanel {
+    pub(super) fn focus_requested_applications(&mut self, paths: Vec<PathBuf>) {
+        let paths = paths.into_iter().collect::<BTreeSet<_>>();
+        if paths.is_empty() {
+            return;
+        }
+        self.requested_paths = Some(paths);
+        self.missing_requested_paths = 0;
+        self.applications.clear();
+        self.selected_app = None;
+        self.selected_residuals.clear();
+        self.confirming_app = None;
+        self.error = None;
+        self.notice = None;
+        self.attempted = true;
+        self.start(UninstallCommand::Refresh);
+    }
+
     pub(super) fn busy(&self) -> bool {
         self.receiver.is_some()
     }
@@ -77,6 +96,19 @@ impl MacApplicationUninstallPanel {
         material_card(ui, theme, |ui| {
             ui.heading(crate::language::text(language, "app_uninstall_title"));
             ui.label(crate::language::text(language, "app_uninstall_intro"));
+            if self.requested_paths.is_some() {
+                ui.label(crate::language::text(
+                    language,
+                    "finder_uninstall_requested",
+                ));
+            }
+            if self.missing_requested_paths > 0 {
+                ui.colored_label(
+                    app_material::warning(),
+                    crate::language::text(language, "finder_uninstall_missing_count")
+                        .replace("{count}", &self.missing_requested_paths.to_string()),
+                );
+            }
             ui.horizontal_wrapped(|ui| {
                 if ui
                     .add_enabled(
@@ -88,6 +120,8 @@ impl MacApplicationUninstallPanel {
                     )
                     .clicked()
                 {
+                    self.requested_paths = None;
+                    self.missing_requested_paths = 0;
                     self.selected_app = None;
                     self.selected_residuals.clear();
                     self.confirming_app = None;
@@ -124,10 +158,12 @@ impl MacApplicationUninstallPanel {
                 );
             }
             if self.applications.is_empty() && !self.busy() && self.error.is_none() {
-                ui.label(crate::language::text(
-                    language,
-                    "app_uninstall_no_supported_apps",
-                ));
+                let message = if self.requested_paths.is_some() {
+                    "finder_uninstall_no_remaining"
+                } else {
+                    "app_uninstall_no_supported_apps"
+                };
+                ui.label(crate::language::text(language, message));
             }
             ui.separator();
             ui.strong(crate::language::text(
@@ -283,7 +319,7 @@ impl MacApplicationUninstallPanel {
         let received = self.receiver.as_ref().map(Receiver::try_recv);
         match received {
             Some(Ok(UninstallCommandResult::Inventory(result))) => {
-                self.apply_inventory_result(result);
+                self.apply_inventory_result(result, true);
                 self.receiver = None;
             }
             Some(Ok(UninstallCommandResult::Uninstall {
@@ -291,7 +327,16 @@ impl MacApplicationUninstallPanel {
                 inventory,
                 app_name,
             })) => {
-                self.apply_inventory_result(inventory);
+                if let (Some(requested_paths), Ok(report)) = (&mut self.requested_paths, &inventory)
+                {
+                    requested_paths.retain(|path| {
+                        report
+                            .applications
+                            .iter()
+                            .any(|application| &application.path == path)
+                    });
+                }
+                self.apply_inventory_result(inventory, false);
                 match outcome {
                     Ok(report) => {
                         let mut detail = format!(
@@ -366,13 +411,37 @@ impl MacApplicationUninstallPanel {
     fn apply_inventory_result(
         &mut self,
         result: Result<macos_app_uninstall::DiscoveryReport, String>,
+        report_missing_finder_request: bool,
     ) {
         match result {
             Ok(report) => {
-                self.applications = report.applications;
+                let requested_count = self.requested_paths.as_ref().map(BTreeSet::len);
+                self.applications = match &self.requested_paths {
+                    Some(requested_paths) => report
+                        .applications
+                        .into_iter()
+                        .filter(|application| requested_paths.contains(&application.path))
+                        .collect(),
+                    None => report.applications,
+                };
                 self.skipped = report.skipped;
                 self.selected_residuals.clear();
                 self.confirming_app = None;
+                if self.requested_paths.is_some() {
+                    self.missing_requested_paths = requested_count
+                        .unwrap_or_default()
+                        .saturating_sub(self.applications.len());
+                    if self.applications.is_empty() {
+                        self.missing_requested_paths = 0;
+                    }
+                    self.selected_app = self.applications.first().map(|app| app.path.clone());
+                    if self.applications.is_empty() && report_missing_finder_request {
+                        self.error = Some(
+                            "Finder-selected applications are no longer in a supported Applications folder."
+                                .to_owned(),
+                        );
+                    }
+                }
                 if self
                     .selected_app
                     .as_ref()
@@ -395,6 +464,9 @@ fn display_version(version: &str, language: crate::language::Language) -> String
 }
 
 fn localized_uninstall_error(language: crate::language::Language, error: &str) -> String {
+    if error == "Finder-selected applications are no longer in a supported Applications folder." {
+        return crate::language::text(language, "finder_uninstall_not_found").to_owned();
+    }
     if error == "The application uninstall operation stopped unexpectedly." {
         crate::language::text(language, "app_uninstall_operation_stopped").to_owned()
     } else {
@@ -481,6 +553,8 @@ impl Default for MacApplicationUninstallPanel {
             skipped: 0,
             selected_app: None,
             selected_residuals: BTreeSet::new(),
+            requested_paths: None,
+            missing_requested_paths: 0,
             confirming_app: None,
             receiver: None,
             error: None,

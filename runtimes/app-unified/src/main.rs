@@ -123,6 +123,9 @@ mod kudu_cleanup_receipts;
 #[path = "features/applications/macos_app_uninstall.rs"]
 mod macos_app_uninstall;
 #[cfg(target_os = "macos")]
+#[path = "features/applications/finder_uninstall.rs"]
+mod finder_uninstall;
+#[cfg(target_os = "macos")]
 #[path = "features/applications/macos_app_uninstall_ui.rs"]
 mod macos_app_uninstall_ui;
 #[cfg(target_os = "macos")]
@@ -5201,6 +5204,14 @@ impl eframe::App for UnifiedApp {
         }
         #[cfg(target_os = "macos")]
         {
+            let finder_application_paths = finder_uninstall::take_application_paths();
+            if !finder_application_paths.is_empty() {
+                self.page = Page::Applications;
+                self.show_uninstall_history = false;
+                self.show_mac_app_uninstall = true;
+                self.mac_app_uninstall_panel
+                    .focus_requested_applications(finder_application_paths);
+            }
             self.poll_sparkle_recovery(context);
             self.poll_sparkle_install(context);
         }
@@ -6019,6 +6030,22 @@ fn run_application() -> eframe::Result<()> {
             .with_min_inner_size([760.0, 500.0]),
         ..Default::default()
     };
+    #[cfg(target_os = "macos")]
+    {
+        let event_loop =
+            winit::event_loop::EventLoop::<eframe::UserEvent>::with_user_event().build()?;
+        let _finder_delegate = finder_uninstall::install_application_delegate()
+            .map_err(|error| eframe::Error::AppCreation(std::io::Error::other(error).into()))?;
+        let mut app = eframe::create_native(
+            "OSXUtility",
+            options,
+            Box::new(|creation_context| Ok(Box::new(UnifiedApp::new(&creation_context.egui_ctx)))),
+            &event_loop,
+        );
+        event_loop.run_app(&mut app)?;
+        return Ok(());
+    }
+    #[cfg(not(target_os = "macos"))]
     eframe::run_native(
         "OSXUtility",
         options,

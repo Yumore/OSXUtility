@@ -73,6 +73,14 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
     <key>LSMinimumSystemVersion</key><string>12.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSAppleEventsUsageDescription</key><string>OSXUtility requests administrator authorization for selected system changes.</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key><string>com.yumore.OSXUtility.uninstall</string>
+            <key>CFBundleURLSchemes</key>
+            <array><string>osxutility</string></array>
+        </dict>
+    </array>
 </dict>
 </plist>
 PLIST
