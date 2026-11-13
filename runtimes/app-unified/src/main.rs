@@ -18,6 +18,8 @@ mod applications_ui;
 mod archives;
 #[path = "features/archives/archives_ui.rs"]
 mod archives_ui;
+#[path = "features/android/android_help_ui.rs"]
+mod android_help_ui;
 #[path = "features/cleanup/cleanup.rs"]
 mod cleanup;
 #[path = "features/cleanup/cleanup_ui.rs"]
@@ -276,6 +278,7 @@ use std::sync::mpsc::{self, Receiver};
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     Overview,
+    AndroidHelp,
     Applications,
     Packages,
     Security,
@@ -5238,6 +5241,13 @@ impl eframe::App for UnifiedApp {
                     navigation_item(
                         ui,
                         &mut self.page,
+                        Page::AndroidHelp,
+                        "Android help",
+                        colors.primary,
+                    );
+                    navigation_item(
+                        ui,
+                        &mut self.page,
                         Page::Applications,
                         "Applications",
                         colors.primary,
@@ -5418,6 +5428,7 @@ impl eframe::App for UnifiedApp {
             )
             .show(context, |ui| match self.page {
                 Page::Overview => self.show_overview(ui),
+                Page::AndroidHelp => self.show_android_help(ui),
                 Page::Applications => self.show_applications(ui),
                 Page::Packages => self.show_packages(ui),
                 Page::Security => {
