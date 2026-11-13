@@ -19,15 +19,24 @@ use app_core::android_status::{
 };
 use app_core::cancellation::CancellationToken;
 use app_integration::{
-    AndroidAdbCandidate, AndroidAdbProvider, AndroidAdbSource, AndroidAppVersionChecker,
-    AndroidDeviceSession, AndroidDiagnosticsProvider,
+    validate_adb_path_with_cancellation, AndroidAdbCandidate, AndroidAdbProvider, AndroidAdbSource,
+    AndroidAppVersionChecker, AndroidDeviceSession, AndroidDiagnosticsProvider,
 };
 use app_material::ThemeMode;
 use eframe::egui;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
+#[cfg(windows)]
+type AndroidAdbSettingsStore = app_platform_windows::WindowsAndroidAdbSettingsStore;
+#[cfg(not(windows))]
+type AndroidAdbSettingsStore = crate::android_adb_settings::AndroidAdbSettingsStore;
+
 enum AndroidDeviceEvent {
+    AdbPathValidated {
+        path: PathBuf,
+        result: Result<String, String>,
+    },
     Candidates(Result<Vec<AndroidAdbCandidate>, String>),
     Devices(Result<AndroidDeviceList, String>),
     Status(Result<AndroidDeviceCheckSummary, String>),
@@ -58,6 +67,11 @@ struct AndroidDeviceRow {
 #[derive(Default)]
 pub(super) struct AndroidDevicePanel {
     app_root: PathBuf,
+    adb_settings_store: AndroidAdbSettingsStore,
+    configured_adb_path: Option<PathBuf>,
+    adb_path_input: String,
+    adb_path_error: Option<String>,
+    adb_path_validated_version: Option<String>,
     candidates: Vec<AndroidAdbCandidate>,
     selected_candidate: Option<usize>,
     selected_device: Option<usize>,
@@ -89,8 +103,21 @@ impl AndroidDevicePanel {
             .ok()
             .and_then(|path| path.parent().map(PathBuf::from))
             .unwrap_or_else(|| PathBuf::from("."));
+        let adb_settings_store = AndroidAdbSettingsStore::default();
+        let (configured_adb_path, adb_path_error) = match adb_settings_store.load() {
+            Ok(path) => (path, None),
+            Err(_) => (None, Some("android_error_adb_settings_invalid".to_owned())),
+        };
+        let adb_path_input = configured_adb_path
+            .as_ref()
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_default();
         Self {
             app_root,
+            adb_settings_store,
+            configured_adb_path,
+            adb_path_input,
+            adb_path_error,
             ..Self::default()
         }
     }
@@ -131,7 +158,27 @@ impl AndroidDevicePanel {
         let Some(receiver) = &self.pending else {
             return;
         };
+        let mut rescan_after_adb_config = false;
         match receiver.try_recv() {
+            Ok(AndroidDeviceEvent::AdbPathValidated { path, result }) => {
+                self.pending = None;
+                self.active_cancellation = None;
+                self.busy_message = None;
+                match result {
+                    Ok(version) => {
+                        self.configured_adb_path = Some(path.clone());
+                        self.adb_path_input = path.to_string_lossy().into_owned();
+                        self.adb_path_error = None;
+                        self.adb_path_validated_version = Some(version);
+                        self.notice = Some(Ok(()));
+                        rescan_after_adb_config = true;
+                    }
+                    Err(error) => {
+                        self.adb_path_error = Some(error);
+                        self.adb_path_validated_version = None;
+                    }
+                }
+            }
             Ok(AndroidDeviceEvent::Candidates(Ok(candidates))) => {
                 self.candidates = candidates;
                 self.selected_candidate = None;
@@ -221,6 +268,9 @@ impl AndroidDevicePanel {
             Err(TryRecvError::Empty) => {
                 context.request_repaint_after(std::time::Duration::from_millis(100))
             }
+        }
+        if rescan_after_adb_config {
+            self.start_candidate_scan();
         }
     }
 
@@ -368,6 +418,8 @@ impl AndroidDevicePanel {
                 }
             }
         }
+
+        self.show_adb_settings(ui, language);
 
         ui.add_space(12.0);
         ui.separator();
@@ -861,16 +913,195 @@ impl AndroidDevicePanel {
         }
     }
 
+    fn show_adb_settings(&mut self, ui: &mut egui::Ui, language: crate::language::Language) {
+        ui.separator();
+        ui.strong(crate::language::text(language, "android_adb_manual_title"));
+        ui.small(crate::language::text(language, "android_adb_manual_scope"));
+        let actions_enabled = self.pending.is_none() && !self.device_task_busy();
+        let mut choose_file = false;
+        let mut choose_folder = false;
+        let mut save = false;
+        let mut clear = false;
+        ui.horizontal_wrapped(|ui| {
+            let response = ui.add_enabled(
+                actions_enabled,
+                egui::TextEdit::singleline(&mut self.adb_path_input)
+                    .desired_width(320.0)
+                    .hint_text(crate::language::text(
+                        language,
+                        "android_adb_manual_path_hint",
+                    )),
+            );
+            if response.changed() {
+                self.adb_path_error = None;
+                self.adb_path_validated_version = None;
+            }
+            choose_file = ui
+                .add_enabled(
+                    actions_enabled,
+                    egui::Button::new(crate::language::text(
+                        language,
+                        "android_adb_manual_choose_file",
+                    )),
+                )
+                .clicked();
+            choose_folder = ui
+                .add_enabled(
+                    actions_enabled,
+                    egui::Button::new(crate::language::text(
+                        language,
+                        "android_adb_manual_choose_folder",
+                    )),
+                )
+                .clicked();
+            save = ui
+                .add_enabled(
+                    actions_enabled,
+                    egui::Button::new(crate::language::text(
+                        language,
+                        "android_adb_manual_validate_save",
+                    )),
+                )
+                .clicked();
+            clear = ui
+                .add_enabled(
+                    actions_enabled
+                        && (self.configured_adb_path.is_some() || self.adb_path_error.is_some()),
+                    egui::Button::new(crate::language::text(language, "android_adb_manual_clear")),
+                )
+                .clicked();
+        });
+        if let Some(path) = &self.configured_adb_path {
+            ui.small(format!(
+                "{}: {}",
+                crate::language::text(language, "android_adb_manual_current"),
+                path.display()
+            ));
+        }
+        if let Some(version) = &self.adb_path_validated_version {
+            ui.small(format!(
+                "{}: {version}",
+                crate::language::text(language, "android_adb_manual_validated")
+            ));
+        }
+        if let Some(error) = &self.adb_path_error {
+            ui.colored_label(
+                app_material::warning(),
+                crate::language::text(language, error),
+            );
+        }
+        if self.busy_message == Some("android_busy_validate_adb_path") {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(crate::language::text(
+                    language,
+                    "android_adb_manual_validating",
+                ));
+            });
+        }
+        if choose_file {
+            #[cfg(windows)]
+            let dialog = rfd::FileDialog::new().add_filter("adb.exe", &["exe"]);
+            #[cfg(not(windows))]
+            let dialog = rfd::FileDialog::new();
+            if let Some(path) = dialog.pick_file() {
+                self.adb_path_input = path.to_string_lossy().into_owned();
+                self.adb_path_error = None;
+                self.adb_path_validated_version = None;
+            }
+        }
+        if choose_folder {
+            if let Some(path) = rfd::FileDialog::new().pick_folder() {
+                self.adb_path_input = path.to_string_lossy().into_owned();
+                self.adb_path_error = None;
+                self.adb_path_validated_version = None;
+            }
+        }
+        if save {
+            self.start_configure_adb_path();
+        }
+        if clear {
+            self.clear_configured_adb_path();
+        }
+    }
+
+    fn start_configure_adb_path(&mut self) {
+        if self.pending.is_some() || self.device_task_busy() {
+            return;
+        }
+        let raw_path = self.adb_path_input.trim();
+        if raw_path.is_empty() {
+            self.adb_path_error = Some("android_error_adb_path_empty".to_owned());
+            return;
+        }
+        let supplied_path = PathBuf::from(raw_path);
+        if !supplied_path.is_absolute() {
+            self.adb_path_error = Some("android_error_adb_path_absolute".to_owned());
+            return;
+        }
+        let adb_path = if supplied_path.is_dir() {
+            supplied_path.join(android_adb_binary_name())
+        } else {
+            supplied_path
+        };
+        let settings_store = self.adb_settings_store;
+        let worker_path = adb_path.clone();
+        let cancellation = CancellationToken::default();
+        let worker_cancellation = cancellation.clone();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let result = validate_adb_path_with_cancellation(&worker_path, &worker_cancellation)
+                .map_err(|_| "android_error_adb_path_validation".to_owned())
+                .and_then(|version| {
+                    if worker_cancellation.is_cancelled() {
+                        return Err("android_error_adb_path_cancelled".to_owned());
+                    }
+                    settings_store
+                        .save(&worker_path)
+                        .map(|()| version)
+                        .map_err(|_| "android_error_adb_settings_write".to_owned())
+                });
+            let _ = sender.send(AndroidDeviceEvent::AdbPathValidated {
+                path: worker_path,
+                result,
+            });
+        });
+        self.pending = Some(receiver);
+        self.active_cancellation = Some(cancellation);
+        self.busy_message = Some("android_busy_validate_adb_path");
+        self.adb_path_error = None;
+        self.adb_path_validated_version = None;
+    }
+
+    fn clear_configured_adb_path(&mut self) {
+        if self.pending.is_some() || self.device_task_busy() {
+            return;
+        }
+        match self.adb_settings_store.clear() {
+            Ok(()) => {
+                self.configured_adb_path = None;
+                self.adb_path_input.clear();
+                self.adb_path_error = None;
+                self.adb_path_validated_version = None;
+                self.start_candidate_scan();
+            }
+            Err(_) => {
+                self.adb_path_error = Some("android_error_adb_settings_write".to_owned());
+            }
+        }
+    }
+
     fn start_candidate_scan(&mut self) {
         if self.pending.is_some() || self.device_task_busy() {
             return;
         }
         let app_root = self.app_root.clone();
+        let configured_adb_path = self.configured_adb_path.clone();
         let cancellation = CancellationToken::default();
         let worker_cancellation = cancellation.clone();
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let result = AndroidAdbProvider::new(app_root, None)
+            let result = AndroidAdbProvider::new(app_root, configured_adb_path)
                 .resolve_candidates_with_cancellation(&worker_cancellation)
                 .map_err(|_| "android_error_scan_cancelled".to_owned());
             let _ = sender.send(AndroidDeviceEvent::Candidates(result));
@@ -1294,6 +1525,17 @@ fn adb_source_label(language: crate::language::Language, source: AndroidAdbSourc
         AndroidAdbSource::ManagedCopy => "android_adb_source_managed",
     };
     crate::language::text(language, key)
+}
+
+fn android_adb_binary_name() -> &'static str {
+    #[cfg(windows)]
+    {
+        "adb.exe"
+    }
+    #[cfg(not(windows))]
+    {
+        "adb"
+    }
 }
 
 fn device_count_label(language: crate::language::Language, count: usize) -> String {

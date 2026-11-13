@@ -20,6 +20,9 @@ mod archives;
 mod archives_ui;
 #[path = "features/android/android_help_ui.rs"]
 mod android_help_ui;
+#[cfg(not(windows))]
+#[path = "features/android/android_adb_settings.rs"]
+mod android_adb_settings;
 #[path = "features/android/android_backup_panel.rs"]
 mod android_backup_panel;
 #[path = "features/android/android_cleanup_panel.rs"]

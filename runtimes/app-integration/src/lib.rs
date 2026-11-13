@@ -100,8 +100,8 @@ mod yara_scan;
 
 pub use android_adaptation::AndroidModelExplorer;
 pub use android_adb::{
-    validate_adb_path, AndroidAdbCandidate, AndroidAdbCommandOutput, AndroidAdbProvider,
-    AndroidAdbSource,
+    validate_adb_path, validate_adb_path_with_cancellation, AndroidAdbCandidate,
+    AndroidAdbCommandOutput, AndroidAdbProvider, AndroidAdbSource,
 };
 pub use android_app_update::AndroidAppVersionChecker;
 pub use android_backup::{

@@ -764,3 +764,15 @@ where
 pub fn validate_adb_path(path: &Path) -> Result<String, AppError> {
     AndroidAdbProvider::validate_adb_path(&ProcessRunner, path)
 }
+
+pub fn validate_adb_path_with_cancellation(
+    path: &Path,
+    cancellation: &CancellationToken,
+) -> Result<String, AppError> {
+    AndroidAdbProvider::validate_adb_path_with_timeout(
+        &ProcessRunner,
+        path,
+        ADB_VERSION_TIMEOUT,
+        cancellation,
+    )
+}
