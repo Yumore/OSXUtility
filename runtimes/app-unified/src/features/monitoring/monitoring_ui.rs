@@ -6,10 +6,11 @@ use crate::service_management;
 
 impl UnifiedApp {
     pub(super) fn show_monitoring(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Monitoring");
-        ui.label("Current CPU, memory, disk, network, and process usage.");
+        let language = self.preferences.language;
+        ui.heading(crate::language::text(language, "monitoring_title"));
+        ui.label(crate::language::text(language, "monitoring_description"));
         #[cfg(target_os = "macos")]
-        self.show_menu_bar_settings(ui);
+        self.show_menu_bar_settings(ui, language);
         if !self.monitor_loaded {
             self.refresh_monitoring();
         }
@@ -29,16 +30,22 @@ impl UnifiedApp {
             manual_refresh = ui
                 .add_enabled(
                     self.pending_monitoring.is_none(),
-                    egui::Button::new("Refresh snapshot"),
+                    egui::Button::new(crate::language::text(language, "refresh_snapshot")),
                 )
                 .clicked();
-            ui.checkbox(&mut self.monitor_auto_refresh, "Refresh every 5 seconds");
+            ui.checkbox(
+                &mut self.monitor_auto_refresh,
+                crate::language::text(language, "refresh_every_five_seconds"),
+            );
         });
         if manual_refresh {
             self.refresh_monitoring();
         }
         if self.pending_monitoring.is_some() {
-            loading(ui, "Sampling system metrics...");
+            loading(
+                ui,
+                crate::language::text(language, "sampling_system_metrics"),
+            );
         }
         if let Some(error) = &self.monitor_error {
             ui.colored_label(app_material::error(), error);
@@ -46,15 +53,26 @@ impl UnifiedApp {
         if let Some(notice) = &self.process_notice {
             match notice {
                 Ok(message) => {
-                    ui.colored_label(app_material::success(), message);
+                    ui.colored_label(
+                        app_material::success(),
+                        crate::language::text(language, "process_action_succeeded"),
+                    );
+                    ui.small(message.as_str());
                 }
                 Err(message) => {
-                    ui.colored_label(app_material::error(), message);
+                    ui.colored_label(
+                        app_material::error(),
+                        localized_process_error(language, message),
+                    );
+                    ui.small(message.as_str());
                 }
             }
         }
         if self.pending_process_termination.is_some() {
-            loading(ui, "Sending process termination request...");
+            loading(
+                ui,
+                crate::language::text(language, "sending_process_termination"),
+            );
         }
         let Some(snapshot) = &self.monitor_snapshot else {
             return;
@@ -62,45 +80,64 @@ impl UnifiedApp {
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.add_space(12.0);
             material_card(ui, self.theme, |ui| {
-                ui.strong(format!("CPU: {:.1}%", snapshot.cpu_percent));
+                ui.strong(format!(
+                    "{}: {:.1}%",
+                    crate::language::text(language, "cpu_usage"),
+                    snapshot.cpu_percent
+                ));
                 ui.label(format!(
-                    "Memory: {:.1} / {:.1} GiB",
+                    "{}: {:.1} / {:.1} GiB",
+                    crate::language::text(language, "memory"),
                     snapshot.used_memory as f64 / 1_073_741_824.0,
                     snapshot.total_memory as f64 / 1_073_741_824.0
                 ));
-                ui.small(format!("{} running processes", snapshot.process_count));
+                ui.small(format!(
+                    "{} {}",
+                    snapshot.process_count,
+                    crate::language::text(language, "running_processes")
+                ));
             });
             ui.add_space(12.0);
             material_card(ui, self.theme, |ui| {
-                ui.strong("Memory breakdown");
+                ui.strong(crate::language::text(language, "memory_breakdown"));
                 ui.horizontal_wrapped(|ui| {
                     ui.label(format!(
-                        "Active: {}",
+                        "{}: {}",
+                        crate::language::text(language, "active_memory"),
                         format_bytes(snapshot.memory_active_bytes)
                     ));
                     ui.label(format!(
-                        "Wired: {}",
+                        "{}: {}",
+                        crate::language::text(language, "wired_memory"),
                         format_bytes(snapshot.memory_wired_bytes)
                     ));
                     ui.label(format!(
-                        "Compressed: {}",
+                        "{}: {}",
+                        crate::language::text(language, "compressed_memory"),
                         format_bytes(snapshot.memory_compressed_bytes)
                     ));
                     ui.label(format!(
-                        "Available: {}",
+                        "{}: {}",
+                        crate::language::text(language, "available_memory"),
                         format_bytes(snapshot.memory_free_bytes)
                     ));
                 });
                 ui.horizontal_wrapped(|ui| {
                     if let Some(pressure) = snapshot.memory_pressure {
-                        ui.label(format!("Pressure: {}", pressure.label()));
+                        ui.label(format!(
+                            "{}: {}",
+                            crate::language::text(language, "memory_pressure"),
+                            localized_pressure(language, pressure.label())
+                        ));
                     }
                     ui.label(format!(
-                        "Swap in: {}/s",
+                        "{}: {}/s",
+                        crate::language::text(language, "swap_in"),
                         format_rate(snapshot.swap_in_bytes_per_second)
                     ));
                     ui.label(format!(
-                        "Swap out: {}/s",
+                        "{}: {}/s",
+                        crate::language::text(language, "swap_out"),
                         format_rate(snapshot.swap_out_bytes_per_second)
                     ));
                 });
@@ -108,15 +145,15 @@ impl UnifiedApp {
             if let Some(battery) = snapshot.battery {
                 ui.add_space(12.0);
                 material_card(ui, self.theme, |ui| {
-                    ui.strong("Battery");
+                    ui.strong(crate::language::text(language, "battery"));
                     ui.horizontal(|ui| {
                         ui.label(format!("{:.0}%", battery.capacity_percent));
                         ui.label(if battery.is_charging {
-                            "Charging"
+                            crate::language::text(language, "charging")
                         } else if battery.is_plugged_in {
-                            "Connected to power"
+                            crate::language::text(language, "connected_to_power")
                         } else {
-                            "On battery"
+                            crate::language::text(language, "on_battery")
                         });
                     });
                     ui.add(
@@ -125,18 +162,24 @@ impl UnifiedApp {
                     );
                     ui.horizontal_wrapped(|ui| {
                         if let Some(health) = battery.health_percent {
-                            ui.label(format!("Health: {health:.0}%"));
+                            ui.label(format!(
+                                "{}: {health:.0}%",
+                                crate::language::text(language, "battery_health")
+                            ));
                         }
                         if let Some(cycles) = battery.cycle_count {
-                            ui.label(format!("Cycle count: {cycles}"));
+                            ui.label(format!(
+                                "{}: {cycles}",
+                                crate::language::text(language, "cycle_count")
+                            ));
                         }
                         if let Some(minutes) = battery.estimated_time_minutes {
                             let hours = minutes / 60;
                             let remaining_minutes = minutes % 60;
                             let label = if battery.is_charging {
-                                "Time to full"
+                                crate::language::text(language, "time_to_full")
                             } else {
-                                "Time remaining"
+                                crate::language::text(language, "time_remaining")
                             };
                             ui.label(format!("{label}: {hours}h {remaining_minutes}m"));
                         }
@@ -145,42 +188,58 @@ impl UnifiedApp {
             }
             ui.add_space(12.0);
             material_card(ui, self.theme, |ui| {
-                ui.strong("CPU details");
-                ui.small(format!("{} logical cores", snapshot.logical_core_count));
+                ui.strong(crate::language::text(language, "cpu_details"));
+                ui.small(format!(
+                    "{}: {}",
+                    crate::language::text(language, "logical_cores"),
+                    snapshot.logical_core_count
+                ));
                 ui.small(
                     snapshot
                         .processor_name
                         .as_deref()
                         .filter(|name| !name.is_empty())
-                        .unwrap_or("Processor name unavailable"),
+                        .unwrap_or(crate::language::text(
+                            language,
+                            "processor_name_unavailable",
+                        )),
                 );
                 ui.horizontal_wrapped(|ui| {
                     ui.label(format!(
-                        "User: {}",
+                        "{}: {}",
+                        crate::language::text(language, "user_cpu"),
                         snapshot
                             .cpu_user_percent
                             .map(|value| format!("{value:.0}%"))
                             .unwrap_or_else(|| "--".to_owned())
                     ));
                     ui.label(format!(
-                        "System: {}",
+                        "{}: {}",
+                        crate::language::text(language, "system_cpu"),
                         snapshot
                             .cpu_system_percent
                             .map(|value| format!("{value:.0}%"))
                             .unwrap_or_else(|| "--".to_owned())
                     ));
                     if let Some(thermal) = snapshot.thermal_condition {
-                        ui.label(format!("Thermal condition: {}", thermal.label()));
+                        ui.label(format!(
+                            "{}: {}",
+                            crate::language::text(language, "thermal_condition"),
+                            localized_thermal(language, thermal.label())
+                        ));
                     }
                 });
                 let load_average = snapshot
                     .load_average
                     .map(|values| format!("{:.2} / {:.2} / {:.2}", values[0], values[1], values[2]))
                     .unwrap_or_else(|| "-- / -- / --".to_owned());
-                ui.label(format!("Load average · 1 / 5 / 15 min: {load_average}"));
+                ui.label(format!(
+                    "{}: {load_average}",
+                    crate::language::text(language, "load_average")
+                ));
                 ui.add_space(8.0);
                 if snapshot.per_core_cpu_percent.is_empty() {
-                    ui.label("Collecting per-core CPU statistics…");
+                    ui.label(crate::language::text(language, "collecting_per_core_cpu"));
                 } else {
                     let column_count = (ui.available_width() / 150.0).floor() as usize;
                     let column_count = column_count.clamp(1, 6);
@@ -191,7 +250,11 @@ impl UnifiedApp {
                             for (index, usage) in snapshot.per_core_cpu_percent.iter().enumerate() {
                                 ui.vertical(|ui| {
                                     ui.horizontal(|ui| {
-                                        ui.small(format!("Core {}", index + 1));
+                                        ui.small(format!(
+                                            "{} {}",
+                                            crate::language::text(language, "core"),
+                                            index + 1
+                                        ));
                                         ui.add_space(4.0);
                                         ui.small(format!("{usage:.0}%"));
                                     });
@@ -213,73 +276,85 @@ impl UnifiedApp {
             {
                 ui.add_space(12.0);
                 material_card(ui, self.theme, |ui| {
-                    ui.strong("Graphics and cooling");
+                    ui.strong(crate::language::text(language, "graphics_and_cooling"));
                     ui.horizontal_wrapped(|ui| {
                         ui.label(format!(
-                            "GPU: {}",
+                            "{}: {}",
+                            crate::language::text(language, "gpu"),
                             snapshot
                                 .gpu_usage_percent
                                 .map(|value| format!("{value:.1}%"))
                                 .unwrap_or_else(|| "--".to_owned())
                         ));
                         ui.label(format!(
-                            "Temperature: {}",
+                            "{}: {}",
+                            crate::language::text(language, "temperature"),
                             snapshot
                                 .temperature_celsius
                                 .map(|value| format!("{value:.0}°C"))
                                 .unwrap_or_else(|| "--".to_owned())
                         ));
                         ui.label(format!(
-                            "Fan: {}",
+                            "{}: {}",
+                            crate::language::text(language, "fan"),
                             snapshot
                                 .fan_speed_rpm
                                 .map(|value| format!("{value:.0} RPM"))
                                 .unwrap_or_else(|| "--".to_owned())
                         ));
                     });
-                    ui.small("Readings depend on values exposed by the graphics driver.");
+                    ui.small(crate::language::text(
+                        language,
+                        "graphics_driver_readings_note",
+                    ));
                 });
             }
             ui.add_space(12.0);
             material_card(ui, self.theme, |ui| {
                 ui.strong(format!(
-                    "Recent CPU usage · last {} readings",
-                    monitoring::RECENT_CPU_HISTORY_LIMIT
+                    "{} · {} {}",
+                    crate::language::text(language, "recent_cpu_usage"),
+                    monitoring::RECENT_CPU_HISTORY_LIMIT,
+                    crate::language::text(language, "readings")
                 ));
                 ui.add_space(8.0);
-                draw_cpu_history(ui, &self.monitor_cpu_history);
+                draw_cpu_history(ui, language, &self.monitor_cpu_history);
             });
             ui.add_space(12.0);
             if !snapshot.disks.is_empty() {
-                ui.heading("Disks");
+                ui.heading(crate::language::text(language, "disks"));
                 for disk in &snapshot.disks {
                     material_card(ui, self.theme, |ui| {
                         ui.strong(&disk.mount);
                         ui.small(format!(
-                            "{:.1} / {:.1} GiB available",
+                            "{:.1} / {:.1} GiB {}",
                             disk.available as f64 / 1_073_741_824.0,
-                            disk.total as f64 / 1_073_741_824.0
+                            disk.total as f64 / 1_073_741_824.0,
+                            crate::language::text(language, "disk_available_capacity")
                         ));
                     });
                     ui.add_space(8.0);
                 }
             }
             if !snapshot.networks.is_empty() {
-                ui.heading("Network interfaces");
-                ui.small("Cumulative traffic reported by the system.");
+                ui.heading(crate::language::text(language, "network_interfaces"));
+                ui.small(crate::language::text(language, "cumulative_system_traffic"));
                 for network in &snapshot.networks {
                     material_card(ui, self.theme, |ui| {
                         ui.strong(&network.name);
                         ui.small(format!(
-                            "Received {:.1} MiB · Sent {:.1} MiB",
+                            "{} {:.1} MiB · {} {:.1} MiB",
+                            crate::language::text(language, "received"),
                             network.received as f64 / 1_048_576.0,
+                            crate::language::text(language, "sent"),
                             network.transmitted as f64 / 1_048_576.0
                         ));
                         if let (Some(receive), Some(transmit)) =
                             (network.receive_rate, network.transmit_rate)
                         {
                             ui.small(format!(
-                                "Rate: ↓ {:.2} MiB/s · ↑ {:.2} MiB/s",
+                                "{}: ↓ {:.2} MiB/s · ↑ {:.2} MiB/s",
+                                crate::language::text(language, "rate"),
                                 receive / 1_048_576.0,
                                 transmit / 1_048_576.0
                             ));
@@ -290,18 +365,19 @@ impl UnifiedApp {
             }
             ui.horizontal(|ui| {
                 ui.heading(format!(
-                    "Top processes by {}",
-                    self.monitor_process_sort.label()
+                    "{} {}",
+                    crate::language::text(language, "top_processes_by"),
+                    localized_process_sort(language, self.monitor_process_sort)
                 ));
                 ui.selectable_value(
                     &mut self.monitor_process_sort,
                     monitoring::ProcessSort::Memory,
-                    "Memory",
+                    crate::language::text(language, "memory"),
                 );
                 ui.selectable_value(
                     &mut self.monitor_process_sort,
                     monitoring::ProcessSort::Cpu,
-                    "CPU",
+                    crate::language::text(language, "cpu_usage"),
                 );
             });
             let processes = match self.monitor_process_sort {
@@ -313,9 +389,12 @@ impl UnifiedApp {
                 material_card(ui, self.theme, |ui| {
                     ui.strong(&process.name);
                     ui.small(format!(
-                        "PID {} · CPU {:.1}% · Memory {:.1} MiB",
+                        "{} {} · {} {:.1}% · {} {:.1} MiB",
+                        crate::language::text(language, "pid"),
                         process.pid,
+                        crate::language::text(language, "cpu_usage"),
                         process.cpu_percent,
+                        crate::language::text(language, "memory"),
                         process.memory as f64 / 1_048_576.0
                     ));
                     if ui
@@ -328,9 +407,9 @@ impl UnifiedApp {
                                     .ok()
                                     .is_some_and(|pid| pid > 1 && pid != std::process::id()),
                             egui::Button::new(if cfg!(windows) {
-                                "Force stop"
+                                crate::language::text(language, "force_stop")
                             } else {
-                                "Terminate"
+                                crate::language::text(language, "terminate")
                             }),
                         )
                         .clicked()
@@ -347,7 +426,7 @@ impl UnifiedApp {
     }
 
     #[cfg(target_os = "macos")]
-    fn show_menu_bar_settings(&mut self, ui: &mut egui::Ui) {
+    fn show_menu_bar_settings(&mut self, ui: &mut egui::Ui, language: crate::language::Language) {
         if let Some(error) = &self.main_app_login_item_error {
             ui.colored_label(app_material::error(), error);
         }
@@ -356,37 +435,35 @@ impl UnifiedApp {
         let mut open_login_items_settings = false;
         let mut refresh_login_item_status = false;
         material_card(ui, self.theme, |ui| {
-            ui.strong("Start OSXUtility at login");
-            ui.small(
-                "This opens the main app when you log in. It is separate from the menu bar helper.",
-            );
+            ui.strong(crate::language::text(language, "start_app_at_login"));
+            ui.small(crate::language::text(language, "main_app_login_item_note"));
             let status = self.main_app_login_item_status;
             let status_text = match status {
                 Some(value) if value == objc2_service_management::SMAppServiceStatus::Enabled => {
-                    "OSXUtility is registered and enabled."
+                    crate::language::text(language, "login_item_enabled")
                 }
                 Some(value)
                     if value == objc2_service_management::SMAppServiceStatus::RequiresApproval =>
                 {
-                    "Approve OSXUtility in System Settings → General → Login Items."
+                    crate::language::text(language, "login_item_requires_approval")
                 }
                 Some(value)
                     if value == objc2_service_management::SMAppServiceStatus::NotRegistered =>
                 {
-                    "OSXUtility will not start when you log in."
+                    crate::language::text(language, "login_item_disabled")
                 }
                 Some(value) if value == objc2_service_management::SMAppServiceStatus::NotFound => {
-                    "macOS cannot register this app from its current bundle."
+                    crate::language::text(language, "login_item_bundle_unavailable")
                 }
                 None if self.pending_main_app_login_item.is_some() => {
                     if self.main_app_login_item_changing {
-                        "Updating login item..."
+                        crate::language::text(language, "updating_login_item")
                     } else {
-                        "Checking login item status..."
+                        crate::language::text(language, "checking_login_item")
                     }
                 }
-                None => "Login item status is unavailable.",
-                Some(_) => "macOS returned an unknown login item status.",
+                None => crate::language::text(language, "login_item_unavailable"),
+                Some(_) => crate::language::text(language, "login_item_unknown"),
             };
             ui.label(status_text);
             ui.horizontal(|ui| {
@@ -398,7 +475,13 @@ impl UnifiedApp {
                 );
                 if status == Some(objc2_service_management::SMAppServiceStatus::RequiresApproval) {
                     if ui
-                        .add_enabled(!busy, egui::Button::new("Open Login Items Settings"))
+                        .add_enabled(
+                            !busy,
+                            egui::Button::new(crate::language::text(
+                                language,
+                                "open_login_items_settings",
+                            )),
+                        )
                         .clicked()
                     {
                         open_login_items_settings = true;
@@ -414,9 +497,9 @@ impl UnifiedApp {
                     .add_enabled(
                         !busy && can_change,
                         egui::Button::new(if registered {
-                            "Remove from login items"
+                            crate::language::text(language, "remove_from_login_items")
                         } else {
-                            "Start at login"
+                            crate::language::text(language, "start_app_at_login")
                         }),
                     )
                     .clicked()
@@ -424,7 +507,10 @@ impl UnifiedApp {
                     login_item_action = Some(!registered);
                 }
                 if ui
-                    .add_enabled(!busy, egui::Button::new("Refresh status"))
+                    .add_enabled(
+                        !busy,
+                        egui::Button::new(crate::language::text(language, "refresh_status")),
+                    )
                     .clicked()
                 {
                     refresh_login_item_status = true;
@@ -445,6 +531,11 @@ impl UnifiedApp {
             ui.colored_label(app_material::error(), error);
         }
         if let Some(notice) = &self.menu_bar_settings_notice {
+            let notice = if notice == "Imported menu bar preferences from the previous macOS app." {
+                crate::language::text(language, "legacy_menu_bar_preferences_imported")
+            } else {
+                notice.as_str()
+            };
             ui.colored_label(app_material::success(), notice);
         }
         if let Some(error) = &self.menu_bar_settings_error {
@@ -458,31 +549,42 @@ impl UnifiedApp {
         let mut changed = false;
         let mut agent_action = None;
         material_card(ui, self.theme, |ui| {
-            ui.strong("Menu bar monitoring");
+            ui.strong(crate::language::text(language, "menu_bar_monitoring"));
             changed |= ui
                 .add_enabled(
                     self.menu_bar_settings_available,
-                    egui::Checkbox::new(&mut updated.enabled, "Show metrics in the menu bar"),
+                    egui::Checkbox::new(
+                        &mut updated.enabled,
+                        crate::language::text(language, "show_menu_bar_metrics"),
+                    ),
                 )
                 .changed();
-            ui.small("The Rust helper can keep monitoring after the main window closes and start when you log in.");
+            ui.small(crate::language::text(language, "menu_bar_helper_note"));
             ui.horizontal(|ui| {
                 let status_text = match self.menu_bar_agent_status {
-                    Some(status) if status.stale => "Installed, but the helper bundle is missing",
-                    Some(status) if status.running => "Running in the background",
-                    Some(status) if status.installed => "Installed for the current user",
-                    Some(_) => "Not installed",
-                    None if self.menu_bar_agent_error.is_some() => "Login item status unavailable",
-                    None => "Checking login item status...",
+                    Some(status) if status.stale => {
+                        crate::language::text(language, "helper_bundle_missing")
+                    }
+                    Some(status) if status.running => {
+                        crate::language::text(language, "running_in_background")
+                    }
+                    Some(status) if status.installed => {
+                        crate::language::text(language, "installed_for_current_user")
+                    }
+                    Some(_) => crate::language::text(language, "not_installed"),
+                    None if self.menu_bar_agent_error.is_some() => {
+                        crate::language::text(language, "login_item_unavailable")
+                    }
+                    None => crate::language::text(language, "checking_login_item"),
                 };
                 ui.small(status_text);
                 let is_installed = self
                     .menu_bar_agent_status
                     .is_some_and(|status| status.installed);
                 let button = if is_installed {
-                    "Remove from login items"
+                    crate::language::text(language, "remove_from_login_items")
                 } else {
-                    "Start at login"
+                    crate::language::text(language, "start_app_at_login")
                 };
                 if ui
                     .add_enabled(
@@ -495,11 +597,12 @@ impl UnifiedApp {
                 }
             });
             ui.separator();
-            for (key, label, supported) in menu_bar_settings::METRICS {
+            for (key, _label, supported) in menu_bar_settings::METRICS {
+                let label = localized_metric_label(language, key);
                 let mut enabled = updated.metrics.contains(*key);
                 let response = ui.add_enabled(
                     self.menu_bar_settings_available && updated.enabled && *supported,
-                    egui::Checkbox::new(&mut enabled, *label),
+                    egui::Checkbox::new(&mut enabled, label),
                 );
                 if response.changed() {
                     changed = true;
@@ -510,7 +613,10 @@ impl UnifiedApp {
                     }
                 }
                 if !supported {
-                    ui.small(format!("{label}: unavailable in the current monitor."));
+                    ui.small(format!(
+                        "{label}: {}",
+                        crate::language::text(language, "metric_unavailable_in_monitor")
+                    ));
                 }
             }
         });
@@ -546,17 +652,41 @@ impl UnifiedApp {
         let Some(process) = self.confirm_process_termination.clone() else {
             return;
         };
+        let language = self.preferences.language;
         let mut open = true;
         let mut confirm = false;
         let mut cancel = false;
-        egui::Window::new("Confirm process action").collapsible(false).resizable(false).open(&mut open).show(context, |ui| {
-            ui.label(format!("{} {} (PID {})?", if cfg!(windows) { "Force stop" } else { "Send a termination signal to" }, process.name, process.pid));
-            ui.label("Unsaved work in this process may be lost. The process identity and owner will be checked again.");
-            ui.horizontal(|ui| {
-                cancel = ui.button("Cancel").clicked();
-                confirm = ui.add_enabled(self.pending_process_termination.is_none(), egui::Button::new("Confirm")).clicked();
+        egui::Window::new(crate::language::text(language, "confirm_process_action"))
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut open)
+            .show(context, |ui| {
+                ui.label(format!(
+                    "{} {} (PID {})?",
+                    if cfg!(windows) {
+                        crate::language::text(language, "force_stop")
+                    } else {
+                        crate::language::text(language, "send_termination_signal")
+                    },
+                    process.name,
+                    process.pid
+                ));
+                ui.label(crate::language::text(
+                    language,
+                    "process_termination_warning",
+                ));
+                ui.horizontal(|ui| {
+                    cancel = ui
+                        .button(crate::language::text(language, "cancel"))
+                        .clicked();
+                    confirm = ui
+                        .add_enabled(
+                            self.pending_process_termination.is_none(),
+                            egui::Button::new(crate::language::text(language, "confirm")),
+                        )
+                        .clicked();
+                });
             });
-        });
         if cancel || !open {
             self.confirm_process_termination = None;
         }
@@ -638,12 +768,85 @@ fn format_rate(bytes_per_second: Option<f64>) -> String {
     }
 }
 
+fn localized_process_sort(
+    language: crate::language::Language,
+    sort: monitoring::ProcessSort,
+) -> &'static str {
+    match sort.label() {
+        "Memory" => crate::language::text(language, "memory"),
+        "CPU" => crate::language::text(language, "cpu_usage"),
+        _ => crate::language::text(language, "unavailable"),
+    }
+}
+
+fn localized_pressure(language: crate::language::Language, label: &str) -> &'static str {
+    let key = match label {
+        "Normal" => "pressure_normal",
+        "Elevated" => "pressure_warning",
+        "Critical" => "pressure_critical",
+        _ => return crate::language::text(language, "unavailable"),
+    };
+    crate::language::text(language, key)
+}
+
+fn localized_thermal(language: crate::language::Language, label: &str) -> &'static str {
+    let key = match label {
+        "Normal" => "thermal_normal",
+        "Fair" => "thermal_fair",
+        "Serious" => "thermal_serious",
+        "Critical" => "thermal_critical",
+        _ => return crate::language::text(language, "unavailable"),
+    };
+    crate::language::text(language, key)
+}
+
+fn localized_metric_label(language: crate::language::Language, key: &str) -> &'static str {
+    let key = match key {
+        "cpu" => "metric_cpu_usage",
+        "gpu" => "metric_gpu_usage",
+        "memory" => "metric_memory_usage",
+        "storage" => "metric_disk_usage",
+        "sensor" => "metric_temperature_sensors",
+        "fan" => "metric_fan_speed",
+        "network" => "metric_network_speed",
+        _ => return crate::language::text(language, "unavailable"),
+    };
+    crate::language::text(language, key)
+}
+
+fn localized_process_error(language: crate::language::Language, error: &str) -> &'static str {
+    let key = match error {
+        "Invalid process ID." => "process_error_invalid_pid",
+        "System and OSXUtility processes cannot be stopped here." => {
+            "process_error_protected_process"
+        }
+        "Could not check the current user." => "process_error_current_user_unavailable",
+        "Process has already exited; refresh the list." => "process_error_already_exited",
+        "Process identity changed; refresh the list before retrying." => {
+            "process_error_identity_changed"
+        }
+        "Only processes owned by the current user can be stopped here." => {
+            "process_error_not_owned"
+        }
+        "The process rejected the termination signal." => "process_error_rejected",
+        "Termination signal is unavailable on this platform." => "process_error_signal_unavailable",
+        "Could not stop the process." => "process_error_stop_failed",
+        "Process termination is unavailable on this platform." => {
+            "process_error_unsupported_platform"
+        }
+        "Process action stopped unexpectedly." => "process_error_unexpected_stop",
+        _ => return crate::language::text(language, "process_action_failed"),
+    };
+    crate::language::text(language, key)
+}
+
 fn draw_cpu_history(
     ui: &mut egui::Ui,
+    language: crate::language::Language,
     points: &std::collections::VecDeque<(std::time::Instant, f32)>,
 ) {
     if points.len() < 2 {
-        ui.label("CPU history appears as the monitor collects readings.");
+        ui.label(crate::language::text(language, "cpu_history_waiting"));
         ui.add_space(86.0);
         return;
     }
@@ -707,14 +910,14 @@ fn draw_cpu_history(
     painter.text(
         egui::Pos2::new(plot.left(), rect.bottom() - 4.0),
         egui::Align2::LEFT_BOTTOM,
-        "Oldest",
+        crate::language::text(language, "oldest"),
         egui::FontId::proportional(10.0),
         palette.text_secondary,
     );
     painter.text(
         egui::Pos2::new(plot.right(), rect.bottom() - 4.0),
         egui::Align2::RIGHT_BOTTOM,
-        "Latest",
+        crate::language::text(language, "latest"),
         egui::FontId::proportional(10.0),
         palette.text_secondary,
     );

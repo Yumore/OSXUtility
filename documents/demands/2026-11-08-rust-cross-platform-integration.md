@@ -297,7 +297,7 @@ Finder 默认处理程序仍待迁移：当前 eframe 版本将 winit 事件循�
 ## 2026-11-13 Unified UI theme and language foundation
 
 - The unified app shell now uses the existing egui + Material-style crate with three theme choices: follow the operating-system theme, light/day, and dark/night. Both Material palettes are registered with egui so system theme changes can take effect while the app is open. Theme and language preferences are saved in a bounded JSON settings file under each platform's user configuration directory; Unix permissions are restricted to the current user.
-- Added simplified Chinese, traditional Chinese, and English language choices. The app shell/navigation and the migrated Kudu dashboard use the shared three-locale dictionary; remaining feature-page strings still need migration. The left navigation is explicitly configured for left alignment.
+- Added simplified Chinese, traditional Chinese, and English language choices. The app shell/navigation, Kudu dashboard, Android device/help pages, and unified Monitoring page use the shared three-locale dictionary; other feature-page strings still need migration. The left navigation is explicitly configured for left alignment.
 - Validation: targeted formatting, whitespace checking, and locked offline `cargo check --locked --offline -p app-unified --jobs 6` passed on macOS. No GUI/system-theme transition, settings persistence, tests, or Windows/Linux target build was performed.
 
 ## 2026-11-13 Android device page localization
@@ -305,3 +305,8 @@ Finder 默认处理程序仍待迁移：当前 eframe 版本将 winit 事件循�
 - Localized the migrated Android device page into simplified Chinese, traditional Chinese, and English, including ADB candidate sources/states, device connection states, status summaries, loading text, and generic error messages. Candidate paths and device serial handling are unchanged; no additional device data is displayed or persisted.
 - Added language-aware local versions of the long Android help guide and copied prompt in simplified Chinese, traditional Chinese, and English. The CLI command examples remain identical across the guide variants, and the prompt retains its privacy and manual-confirmation boundaries in all languages.
 - Validation: targeted Rust formatting, `git diff --check`, and locked offline `cargo check --locked --offline -p app-unified --jobs 6` passed on macOS. No tests, ADB/device access, GUI, or Windows/Linux target build was performed.
+
+## 2026-11-14 Unified Monitoring localization
+
+- Localized fixed Monitoring page labels and states across CPU, memory pressure, battery, per-core usage, graphics/cooling, disks, network, process sorting and confirmation, and macOS login-item/menu-bar controls. Dynamic memory/thermal states and menu-bar metric IDs map through locale-aware display labels; persisted settings keys and operation/confirmation behavior remain unchanged. Dynamic provider diagnostics remain visible below localized status text.
+- Validation: targeted Rust formatting, missing/duplicate dictionary-key checks, `git diff --check`, and locked offline `cargo check --locked --offline -p app-unified --jobs 6` passed on macOS. No tests, GUI/system-theme check, process termination, login-item operation, or Windows/Linux target build was run.
