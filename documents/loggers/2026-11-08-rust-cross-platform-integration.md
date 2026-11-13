@@ -226,3 +226,6 @@
 
 2026-11-14 Windows Android 旧版 suspended.txt 恢复迁入统一 Material 页：Windows 备份面板复用跨平台 rfd 文件选择器；后台仅允许从当前用户 `%APPDATA%/AndroidAdCleaner/backups` 下已识别的普通备份目录读取普通 `suspended.txt`，复核路径/文件身份并遵守 64 KiB 与 128 包上限，原文件不变。`AndroidCleanupScanner::plan_restore_legacy` 仍只将当前固定策略中允许且已挂起的组件列为恢复项；未绑定设备的来源需用户明确确认属于当前手机，MSA 原联网状态未知时跳过并保持联网设置。执行沿用共享 `apply_plan`，复核设备/状态、先保存当前状态备份再恢复并验证。跳过原因、来源/风险提示、loading 和错误支持简中/繁中/英语。此来源目录是 Windows 旧版应用专属，其他平台不显示导入入口。
 验证：本次 Android provider/UI 和语言模块定向 rustfmt、`git diff --check`、24 个新导入/跳过详情翻译键三语静态核对、`cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 通过。输出保留 app-integration Android recovery dead-code 警告和 `block 0.1.6` future-incompatibility 提示；Windows 目标标准库不可用，Windows 条件编译分支未目标编译。未运行测试、GUI、读取本机旧文件或操作 Android 设备；旧 app-ui 的备份盘点、其他类型导入仍待迁入。
+
+2026-11-14 Hosts 页面三语本地化：标题、说明、预览/完整性/应用流程、摘要、冲突列表、确认对话框、常见错误及 macOS/Linux/Windows DNS 结果接入简体中文、繁体中文和英语字典。路径、哈希及底层系统错误保留原始诊断；Hosts 预览复核、管理员确认、备份、原子替换、写后校验和 DNS 刷新行为未改变。
+验证：Hosts UI 与语言字典定向格式检查、翻译键/占位符静态核对、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过。未运行测试、GUI、Hosts 下载/写入或 Windows/Linux target 构建。
