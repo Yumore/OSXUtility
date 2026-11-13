@@ -35,6 +35,9 @@ mod win11_debloat_removal;
 #[cfg(windows)]
 #[path = "win11_debloat_store.rs"]
 mod win11_debloat_store;
+#[cfg(windows)]
+#[path = "win11_debloat_widgets.rs"]
+mod win11_debloat_widgets;
 
 type ImportFileResult = Result<(String, Vec<Win11DebloatConfigCategorySummary>), String>;
 
@@ -112,6 +115,8 @@ enum WorkerMessage {
     StoreState(Result<Option<PathBuf>, String>),
     #[cfg(windows)]
     StoreAction(Result<win11_debloat_store::StoreActionOutcome, String>),
+    #[cfg(windows)]
+    WidgetsRemoved(Result<Vec<app_core::win11_debloat::Win11DebloatAppRemovalResult>, String>),
     ImportFile(ImportFileResult),
     Imported(Result<Win11DebloatProfile, String>),
     Saved(Result<PathBuf, String>),
@@ -171,6 +176,8 @@ pub(super) struct Win11DebloatPanel {
     installed_apps: win11_debloat_inventory::InstalledAppsFilter,
     #[cfg(windows)]
     store_workflow: win11_debloat_store::StoreWorkflow,
+    #[cfg(windows)]
+    widgets_removal: win11_debloat_widgets::WidgetsRemoval,
     history_events: Vec<(String, String, String)>,
     error: Option<String>,
     notice: Option<String>,
@@ -204,6 +211,8 @@ impl Win11DebloatPanel {
             installed_apps: win11_debloat_inventory::InstalledAppsFilter::default(),
             #[cfg(windows)]
             store_workflow: win11_debloat_store::StoreWorkflow::default(),
+            #[cfg(windows)]
+            widgets_removal: win11_debloat_widgets::WidgetsRemoval::default(),
             history_events: Vec::new(),
             error: None,
             notice: None,
@@ -219,6 +228,7 @@ impl Win11DebloatPanel {
                     || self.installed_apps.running
                     || self.store_workflow.state_loading
                     || self.store_workflow.action_running
+                    || self.widgets_removal.running
             }
             #[cfg(not(windows))]
             {
@@ -260,6 +270,13 @@ impl Win11DebloatPanel {
         self.store_workflow.restore_confirmation.clear();
     }
 
+    #[cfg(windows)]
+    fn invalidate_widgets_removal(&mut self) {
+        self.widgets_removal.confirmed = false;
+        self.widgets_removal.confirmation.clear();
+        self.widgets_removal.results = None;
+    }
+
     pub(super) fn refresh_on_entry(&mut self) {
         if self.resources.is_none() && !self.loading {
             self.start_load();
@@ -280,6 +297,8 @@ impl Win11DebloatPanel {
                             self.invalidate_app_removal();
                             #[cfg(windows)]
                             self.invalidate_store_confirmation();
+                            #[cfg(windows)]
+                            self.invalidate_widgets_removal();
                             self.error = None;
                             self.notice = Some(
                                 "Win11 Debloat catalog and saved selection loaded.".to_owned(),
@@ -600,6 +619,67 @@ impl Win11DebloatPanel {
                     }
                 }
                 #[cfg(windows)]
+                WorkerMessage::WidgetsRemoved(result) => {
+                    self.widgets_removal.running = false;
+                    self.widgets_removal.cancellation = None;
+                    self.state_snapshot = None;
+                    match result {
+                        Ok(results) => {
+                            let removed = results
+                                .iter()
+                                .filter(|result| {
+                                    result.status
+                                        == app_core::win11_debloat::Win11DebloatAppRemovalStatus::Removed
+                                })
+                                .count();
+                            let absent = results
+                                .iter()
+                                .filter(|result| {
+                                    result.status
+                                        == app_core::win11_debloat::Win11DebloatAppRemovalStatus::AlreadyAbsent
+                                })
+                                .count();
+                            let failed = results
+                                .iter()
+                                .filter(|result| {
+                                    result.status
+                                        == app_core::win11_debloat::Win11DebloatAppRemovalStatus::Failed
+                                })
+                                .count();
+                            let cancelled = results
+                                .iter()
+                                .filter(|result| {
+                                    result.status
+                                        == app_core::win11_debloat::Win11DebloatAppRemovalStatus::Cancelled
+                                })
+                                .count();
+                            self.widgets_removal.results = Some(results);
+                            self.notice = Some(format!(
+                                "Widgets removal finished: {removed} removed, {absent} already absent, {failed} failed, {cancelled} cancelled or skipped after stop."
+                            ));
+                            self.error = None;
+                            self.history_events.push((
+                                "Win11 Debloat Widgets".to_owned(),
+                                "Remove current-user packages".to_owned(),
+                                format!(
+                                    "Completed for {} package IDs: {removed} removed, {absent} already absent, {failed} failed, {cancelled} cancelled or skipped after stop.",
+                                    self.widgets_removal.results.as_ref().map_or(0, Vec::len)
+                                ),
+                            ));
+                        }
+                        Err(error) => {
+                            self.widgets_removal.results = None;
+                            self.notice = None;
+                            self.error = Some(error);
+                            self.history_events.push((
+                                "Win11 Debloat Widgets".to_owned(),
+                                "Remove current-user packages".to_owned(),
+                                "Failed; review the Win11 Debloat page for details.".to_owned(),
+                            ));
+                        }
+                    }
+                }
+                #[cfg(windows)]
                 WorkerMessage::StoreState(result) => {
                     self.store_workflow.state_loading = false;
                     match result {
@@ -683,6 +763,8 @@ impl Win11DebloatPanel {
                             self.invalidate_app_removal();
                             #[cfg(windows)]
                             self.invalidate_store_confirmation();
+                            #[cfg(windows)]
+                            self.invalidate_widgets_removal();
                             self.notice = Some("Selected configuration categories were imported. Review and save the profile when ready.".to_owned());
                             self.error = None;
                         }
@@ -824,6 +906,8 @@ impl Win11DebloatPanel {
                     self.invalidate_app_removal();
                     #[cfg(windows)]
                     self.invalidate_store_confirmation();
+                    #[cfg(windows)]
+                    self.invalidate_widgets_removal();
                     self.notice = Some("Catalog defaults are selected as a draft. Save or preview them when ready.".to_owned());
                 }
             }
@@ -1020,6 +1104,8 @@ impl Win11DebloatPanel {
             self.invalidate_app_removal();
             #[cfg(windows)]
             self.invalidate_store_confirmation();
+            #[cfg(windows)]
+            self.invalidate_widgets_removal();
             self.notice = Some(
                 "Known detected states were copied to the unsaved draft; unknown states were preserved.".to_owned(),
             );
@@ -1190,6 +1276,8 @@ impl Win11DebloatPanel {
             self.invalidate_app_removal();
             #[cfg(windows)]
             self.invalidate_store_confirmation();
+            #[cfg(windows)]
+            self.invalidate_widgets_removal();
         }
     }
 
@@ -1205,6 +1293,8 @@ impl Win11DebloatPanel {
         win11_debloat_removal::render_controls(self, ui, other_operations_busy);
         #[cfg(windows)]
         win11_debloat_store::render(self, ui, other_operations_busy);
+        #[cfg(windows)]
+        win11_debloat_widgets::render(self, ui, other_operations_busy);
     }
 
     fn render_app_catalog(&mut self, ui: &mut egui::Ui) {
