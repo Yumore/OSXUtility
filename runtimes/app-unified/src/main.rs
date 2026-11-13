@@ -159,6 +159,8 @@ mod startup;
 mod startup_macos;
 #[path = "features/automation/startup_ui.rs"]
 mod startup_ui;
+#[path = "features/security/windows_firewall_audit.rs"]
+mod windows_firewall_audit;
 #[path = "features/packages/windows_updates.rs"]
 mod windows_updates;
 #[path = "features/security/yara_ui.rs"]
@@ -359,6 +361,7 @@ struct UnifiedApp {
     )>,
     pending_windows_package_action: Option<Receiver<Result<String, String>>>,
     windows_update_notice: Option<Result<String, String>>,
+    windows_firewall_audit_panel: Option<windows_firewall_audit::KuduFirewallAuditPanel>,
     #[cfg(windows)]
     windows_uninstaller_panel: windows_uninstaller::KuduUninstallerPanel,
     scan_path: String,
@@ -633,6 +636,13 @@ impl UnifiedApp {
     fn new(context: &egui::Context) -> Self {
         let theme = ThemeMode::Light;
         app_material::apply_theme(context, theme);
+        #[cfg(windows)]
+        let windows_firewall_audit_panel =
+            Some(windows_firewall_audit::KuduFirewallAuditPanel::new(
+                std::sync::Arc::new(app_platform_windows::WindowsKuduFirewallAudit),
+            ));
+        #[cfg(not(windows))]
+        let windows_firewall_audit_panel = None;
         #[cfg(target_os = "macos")]
         let (sparkle_recovery_sender, sparkle_recovery_receiver) = mpsc::channel();
         #[cfg(target_os = "macos")]
@@ -835,6 +845,7 @@ impl UnifiedApp {
             running_windows_package_action: None,
             pending_windows_package_action: None,
             windows_update_notice: None,
+            windows_firewall_audit_panel,
             #[cfg(windows)]
             windows_uninstaller_panel: windows_uninstaller::KuduUninstallerPanel::default(),
             scan_path: String::new(),
@@ -1808,7 +1819,10 @@ impl UnifiedApp {
     }
 
     fn security_operation_running(&self) -> bool {
-        self.defender_operations.is_running()
+        self.windows_firewall_audit_panel
+            .as_ref()
+            .is_some_and(windows_firewall_audit::KuduFirewallAuditPanel::is_busy)
+            || self.defender_operations.is_running()
             || self.yara_operations.is_running()
             || self.definition_update_operations.is_running()
             || self.combined_scan_operations.is_running()
@@ -4153,6 +4167,16 @@ impl eframe::App for UnifiedApp {
         self.update_menu_bar_tray(context);
         #[cfg(windows)]
         {
+            let mut firewall_history_events = Vec::new();
+            if let Some(panel) = self.windows_firewall_audit_panel.as_mut() {
+                panel.poll(context);
+                while let Some(event) = panel.take_history_event() {
+                    firewall_history_events.push(event);
+                }
+            }
+            for (action, target, detail) in firewall_history_events {
+                self.record_automation_action(&action, &target, &detail);
+            }
             self.windows_uninstaller_panel.poll();
             if let Some((action, target, detail)) =
                 self.windows_uninstaller_panel.take_completion_history()
@@ -4273,13 +4297,21 @@ impl eframe::App for UnifiedApp {
                         "Packages",
                         colors.primary,
                     );
-                    navigation_item(
+                    if navigation_item(
                         ui,
                         &mut self.page,
                         Page::Security,
                         "Security",
                         colors.primary,
-                    );
+                    ) {
+                        #[cfg(windows)]
+                        {
+                            let external_busy = self.security_operation_running();
+                            if let Some(panel) = self.windows_firewall_audit_panel.as_mut() {
+                                panel.refresh_on_entry(external_busy);
+                            }
+                        }
+                    }
                     navigation_item(ui, &mut self.page, Page::Cleanup, "Cleanup", colors.primary);
                     navigation_item(
                         ui,
