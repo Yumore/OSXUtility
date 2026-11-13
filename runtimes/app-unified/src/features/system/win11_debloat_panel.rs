@@ -39,6 +39,9 @@ mod win11_debloat_protection;
 #[path = "win11_debloat_removal.rs"]
 mod win11_debloat_removal;
 #[cfg(windows)]
+#[path = "win11_debloat_start_menu.rs"]
+mod win11_debloat_start_menu;
+#[cfg(windows)]
 #[path = "win11_debloat_store.rs"]
 mod win11_debloat_store;
 #[cfg(windows)]
@@ -127,6 +130,8 @@ enum WorkerMessage {
     OptionalFeature(Result<app_integration::Win11DebloatOptionalFeatureResult, String>),
     #[cfg(windows)]
     EdgeRemoved(Result<String, String>),
+    #[cfg(windows)]
+    StartMenuApplied(Result<Vec<app_platform_windows::Win11DebloatStartMenuItemResult>, String>),
     ImportFile(ImportFileResult),
     Imported(Result<Win11DebloatProfile, String>),
     Saved(Result<PathBuf, String>),
@@ -192,6 +197,8 @@ pub(super) struct Win11DebloatPanel {
     optional_feature: win11_debloat_optional_feature::OptionalFeatureWorkflow,
     #[cfg(windows)]
     edge_removal: win11_debloat_edge::EdgeRemoval,
+    #[cfg(windows)]
+    start_menu: win11_debloat_start_menu::StartMenuWorkflow,
     history_events: Vec<(String, String, String)>,
     error: Option<String>,
     notice: Option<String>,
@@ -231,6 +238,8 @@ impl Win11DebloatPanel {
             optional_feature: win11_debloat_optional_feature::OptionalFeatureWorkflow::default(),
             #[cfg(windows)]
             edge_removal: win11_debloat_edge::EdgeRemoval::default(),
+            #[cfg(windows)]
+            start_menu: win11_debloat_start_menu::StartMenuWorkflow::default(),
             history_events: Vec::new(),
             error: None,
             notice: None,
@@ -249,6 +258,7 @@ impl Win11DebloatPanel {
                     || self.widgets_removal.running
                     || self.optional_feature.running
                     || self.edge_removal.running
+                    || self.start_menu.running
             }
             #[cfg(not(windows))]
             {
@@ -281,6 +291,7 @@ impl Win11DebloatPanel {
         self.app_removal.confirmation.clear();
         self.app_removal.results = None;
         self.invalidate_edge_removal();
+        self.invalidate_start_menu();
     }
 
     #[cfg(windows)]
@@ -310,6 +321,14 @@ impl Win11DebloatPanel {
         self.edge_removal.confirmed = false;
         self.edge_removal.confirmation.clear();
         self.edge_removal.result = None;
+    }
+
+    #[cfg(windows)]
+    fn invalidate_start_menu(&mut self) {
+        self.start_menu.confirmed = false;
+        self.start_menu.confirmation.clear();
+        self.start_menu.results = None;
+        self.start_menu.error = None;
     }
 
     pub(super) fn refresh_on_entry(&mut self) {
@@ -798,6 +817,68 @@ impl Win11DebloatPanel {
                                 "Win11 Debloat Microsoft Edge".to_owned(),
                                 "Force remove".to_owned(),
                                 "Failed; review the Win11 Debloat page for details.".to_owned(),
+                            ));
+                        }
+                    }
+                }
+                #[cfg(windows)]
+                WorkerMessage::StartMenuApplied(result) => {
+                    self.start_menu.running = false;
+                    self.state_snapshot = None;
+                    self.start_menu.confirmed = false;
+                    self.start_menu.confirmation.clear();
+                    match result {
+                        Ok(results) => {
+                            let succeeded =
+                                results.iter().filter(|result| result.succeeded).count();
+                            let failed = results.len().saturating_sub(succeeded);
+                            self.start_menu.results = Some(
+                                results
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(index, result)| {
+                                        win11_debloat_start_menu::ProfileOutcome {
+                                            number: index + 1,
+                                            succeeded: result.succeeded,
+                                            backup_created: result.backup.is_some(),
+                                        }
+                                    })
+                                    .collect(),
+                            );
+                            let summary = format!(
+                                "Start Menu operation finished: {succeeded} profile(s) succeeded, {failed} failed."
+                            );
+                            if failed == 0 {
+                                self.start_menu.error = None;
+                                self.notice = Some(summary.clone());
+                                self.error = None;
+                            } else {
+                                self.start_menu.error = Some(
+                                    "Some profiles failed; review the per-profile outcomes below."
+                                        .to_owned(),
+                                );
+                                self.notice = None;
+                                self.error = Some(summary.clone());
+                            }
+                            self.history_events.push((
+                                "Win11 Debloat Start Menu".to_owned(),
+                                "Apply selected layout action".to_owned(),
+                                summary,
+                            ));
+                        }
+                        Err(error) => {
+                            self.start_menu.results = None;
+                            self.start_menu.error = Some(error);
+                            self.notice = None;
+                            self.error = Some(
+                                "Start Menu operation failed; review its result details on this page."
+                                    .to_owned(),
+                            );
+                            self.history_events.push((
+                                "Win11 Debloat Start Menu".to_owned(),
+                                "Apply selected layout action".to_owned(),
+                                "Failed before profile results were returned; review the Win11 Debloat page for details."
+                                    .to_owned(),
                             ));
                         }
                     }
@@ -1416,7 +1497,7 @@ impl Win11DebloatPanel {
         #[cfg(not(windows))]
         let _ = other_operations_busy;
         #[cfg(windows)]
-        let removal_running = self.app_removal.running;
+        let removal_running = self.app_removal.running || self.start_menu.running;
         #[cfg(not(windows))]
         let removal_running = false;
         ui.add_enabled_ui(!removal_running, |ui| self.render_app_catalog(ui));
@@ -1430,6 +1511,8 @@ impl Win11DebloatPanel {
         win11_debloat_optional_feature::render(self, ui, other_operations_busy);
         #[cfg(windows)]
         win11_debloat_edge::render(self, ui, other_operations_busy);
+        #[cfg(windows)]
+        win11_debloat_start_menu::render(self, ui, other_operations_busy);
     }
 
     fn render_app_catalog(&mut self, ui: &mut egui::Ui) {
