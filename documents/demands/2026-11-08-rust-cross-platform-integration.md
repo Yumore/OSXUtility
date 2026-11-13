@@ -303,5 +303,5 @@ Finder 默认处理程序仍待迁移：当前 eframe 版本将 winit 事件循�
 ## 2026-11-13 Android device page localization
 
 - Localized the migrated Android device page into simplified Chinese, traditional Chinese, and English, including ADB candidate sources/states, device connection states, status summaries, loading text, and generic error messages. Candidate paths and device serial handling are unchanged; no additional device data is displayed or persisted.
-- The longer Android help guide and copied prompt remain source-language content and still need a language-aware resource pass.
+- Added language-aware local versions of the long Android help guide and copied prompt in simplified Chinese, traditional Chinese, and English. The CLI command examples remain identical across the guide variants, and the prompt retains its privacy and manual-confirmation boundaries in all languages.
 - Validation: targeted Rust formatting, `git diff --check`, and locked offline `cargo check --locked --offline -p app-unified --jobs 6` passed on macOS. No tests, ADB/device access, GUI, or Windows/Linux target build was performed.

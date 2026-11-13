@@ -1,36 +1,63 @@
 use crate::{material_card, UnifiedApp};
 use eframe::egui;
 
-const HELP_TEXT: &str = include_str!("../../../../../configs/android-cleanad/help.md");
-const PROMPT_TEXT: &str =
+const HELP_TEXT_SIMPLIFIED_CHINESE: &str =
+    include_str!("../../../../../configs/android-cleanad/help.md");
+const HELP_TEXT_TRADITIONAL_CHINESE: &str =
+    include_str!("../../../../../configs/android-cleanad/help.zh-TW.md");
+const HELP_TEXT_ENGLISH: &str = include_str!("../../../../../configs/android-cleanad/help.en.md");
+const PROMPT_TEXT_SIMPLIFIED_CHINESE: &str =
     include_str!("../../../../../configs/android-cleanad/prompts/android-settings-guide.zh-CN.md");
+const PROMPT_TEXT_TRADITIONAL_CHINESE: &str =
+    include_str!("../../../../../configs/android-cleanad/prompts/android-settings-guide.zh-TW.md");
+const PROMPT_TEXT_ENGLISH: &str =
+    include_str!("../../../../../configs/android-cleanad/prompts/android-settings-guide.en.md");
 const ANDROID_ISSUE_TEMPLATE_URL: &str =
     "https://github.com/rddmwmddr/android-ad-cleaner/issues/new/choose";
 
 impl UnifiedApp {
     pub(super) fn show_android_help(&self, ui: &mut egui::Ui) {
+        let language = self.preferences.language;
         egui::ScrollArea::vertical()
             .id_salt("android_help_page")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.heading("Android 使用指引");
-                ui.label("帮助内容和人工设置建议均从本地文件读取；本页不会连接 Android 设备或自动修改手机设置。");
+                ui.heading(crate::language::text(language, "android_help_title"));
+                ui.label(crate::language::text(language, "android_help_disclaimer"));
                 ui.add_space(8.0);
 
-                material_card(ui, self.theme, |ui| render_help_markdown(ui));
+                material_card(ui, self.theme, |ui| {
+                    render_help_markdown(ui, localized_help_text(language))
+                });
                 ui.add_space(8.0);
-                material_card(ui, self.theme, show_connection_guide);
+                material_card(ui, self.theme, |ui| show_connection_guide(ui, language));
                 ui.add_space(8.0);
-                material_card(ui, self.theme, show_local_prompt);
+                material_card(ui, self.theme, |ui| show_local_prompt(ui, language));
                 ui.add_space(8.0);
-                material_card(ui, self.theme, show_feedback_link);
+                material_card(ui, self.theme, |ui| show_feedback_link(ui, language));
             });
     }
 }
 
-fn render_help_markdown(ui: &mut egui::Ui) {
+fn localized_help_text(language: crate::language::Language) -> &'static str {
+    match language {
+        crate::language::Language::SimplifiedChinese => HELP_TEXT_SIMPLIFIED_CHINESE,
+        crate::language::Language::TraditionalChinese => HELP_TEXT_TRADITIONAL_CHINESE,
+        crate::language::Language::English => HELP_TEXT_ENGLISH,
+    }
+}
+
+fn localized_prompt_text(language: crate::language::Language) -> &'static str {
+    match language {
+        crate::language::Language::SimplifiedChinese => PROMPT_TEXT_SIMPLIFIED_CHINESE,
+        crate::language::Language::TraditionalChinese => PROMPT_TEXT_TRADITIONAL_CHINESE,
+        crate::language::Language::English => PROMPT_TEXT_ENGLISH,
+    }
+}
+
+fn render_help_markdown(ui: &mut egui::Ui, help_text: &str) {
     let mut in_code_block = false;
-    for line in HELP_TEXT.lines() {
+    for line in help_text.lines() {
         let line = line.trim_end();
         if line.starts_with("```") {
             in_code_block = !in_code_block;
@@ -54,42 +81,83 @@ fn render_help_markdown(ui: &mut egui::Ui) {
     }
 }
 
-fn show_connection_guide(ui: &mut egui::Ui) {
-    ui.strong("首次连接：开发者选项与 USB 调试");
+fn show_connection_guide(ui: &mut egui::Ui, language: crate::language::Language) {
+    ui.strong(crate::language::text(
+        language,
+        "android_connection_guide_title",
+    ));
     ui.add_space(6.0);
-    ui.label(
-        "以下是常见菜单路径示例；不同品牌、系统版本可能改名或移动入口。请在手机上手动操作，应用不会自动打开设置或替你确认授权。",
+    ui.label(crate::language::text(
+        language,
+        "android_connection_guide_note",
+    ));
+
+    ui.collapsing(
+        crate::language::text(language, "android_enable_developer_mode"),
+        |ui| {
+            ui.label(crate::language::text(
+                language,
+                "android_developer_mode_steps",
+            ));
+            ui.label(crate::language::text(
+                language,
+                "android_developer_mode_paths",
+            ));
+        },
+    );
+    ui.collapsing(
+        crate::language::text(language, "android_enable_usb_debugging"),
+        |ui| {
+            ui.label(crate::language::text(
+                language,
+                "android_usb_debugging_steps",
+            ));
+            ui.label(crate::language::text(
+                language,
+                "android_usb_debugging_extra",
+            ));
+        },
+    );
+    ui.collapsing(
+        crate::language::text(language, "android_connect_and_authorize"),
+        |ui| {
+            ui.label(crate::language::text(language, "android_connect_steps"));
+        },
+    );
+    ui.collapsing(
+        crate::language::text(language, "android_check_connection"),
+        |ui| {
+            ui.label(crate::language::text(
+                language,
+                "android_check_connection_steps",
+            ));
+            ui.label(crate::language::text(
+                language,
+                "android_authorization_troubleshooting",
+            ));
+        },
     );
 
-    ui.collapsing("1. 在手机上启用开发者模式", |ui| {
-        ui.label("先到设置中的“关于手机/关于本机”或品牌对应的版本信息页，再连续点按版本项 7 次。系统要求时输入手机锁屏密码；看到已进入开发者模式提示后继续。");
-        ui.label("常见入口：OPPO / 一加 / realme：设置 → 关于本机 → 版本信息，点“版本号”；小米 / Redmi：设置 → 我的设备 → 全部参数与信息，点“OS 版本”；vivo / iQOO：设置 → 系统管理与升级 → 版本信息，点“软件版本号”；荣耀 / 华为：设置 → 关于手机，点“版本号”。");
-    });
-    ui.collapsing("2. 找到开发者选项并开启 USB 调试", |ui| {
-        ui.label("回到设置，优先使用顶部搜索查找“开发者选项”。常见位置包括：OPPO / 一加 / realme 的“系统与更新”、小米 / Redmi 的“更多设置”、vivo / iQOO 的“系统管理与升级”、荣耀 / 华为的“系统和更新”。打开页面顶部的开发者选项总开关，再在“调试”区域开启“USB 调试”。");
-        ui.label("部分小米 / Redmi 系统在需要电脑点击手机界面时还要求开启“USB 调试（安全设置）”；是否可用和所需条件随系统版本而异。只在确有需要且理解权限影响时开启。");
-    });
-    ui.collapsing("3. 用数据线连接并在手机上授权", |ui| {
-        ui.label("使用支持数据传输的数据线。手机通知栏出现 USB 用途时可选“传输文件”；如果弹出“允许 USB 调试吗？”，请先确认这是你信任的电脑，再在手机弹窗上点“允许”。“始终允许使用这台计算机”只适用于自己的可信电脑。授权弹窗必须由你在手机上确认。");
-    });
-    ui.collapsing("4. 回到 AntiDefender 检查连接", |ui| {
-        ui.label("进入“安卓清理”页，在“ADB 与设备”区域点击“重新检查”。如果有多台设备，请手动选择目标；未授权或不可用的设备不能执行清理与设置变更。若本机没有 ADB，按页面确认项安装固定版本的 Google 官方 Platform-Tools。");
-        ui.label("若显示设备未授权，解锁手机并查看授权弹窗；没有弹窗时可拔插数据线，或在手机开发者选项中撤销 USB 调试授权后重新连接。不要接受陌生电脑的授权请求。");
-    });
-
     ui.add_space(6.0);
-    ui.strong("使用后关闭调试");
-    ui.label("结束操作后，建议在手机开发者选项中关闭 USB 调试和开发者选项。关闭它们不会撤销已完成的手机设置变更。");
+    ui.strong(crate::language::text(language, "android_disable_debugging"));
+    ui.label(crate::language::text(
+        language,
+        "android_disable_debugging_note",
+    ));
 }
 
-fn show_local_prompt(ui: &mut egui::Ui) {
-    ui.strong("Android 设置人工指引模板");
-    ui.label(
-        "这是本地文本模板，不会读取手机、联网或自动发送。分享前请移除设备标识和其他个人信息。",
-    );
+fn show_local_prompt(ui: &mut egui::Ui, language: crate::language::Language) {
+    ui.strong(crate::language::text(
+        language,
+        "android_local_prompt_title",
+    ));
+    ui.label(crate::language::text(language, "android_local_prompt_note"));
 
-    let Some(prompt) = extract_prompt_body(PROMPT_TEXT) else {
-        ui.colored_label(app_material::error(), "本地模板格式无法识别。");
+    let Some(prompt) = extract_prompt_body(localized_prompt_text(language)) else {
+        ui.colored_label(
+            app_material::error(),
+            crate::language::text(language, "android_prompt_invalid"),
+        );
         return;
     };
 
@@ -100,19 +168,20 @@ fn show_local_prompt(ui: &mut egui::Ui) {
             ui.monospace(prompt);
         });
 
-    if ui.button("复制模板到剪贴板").clicked() {
+    if ui
+        .button(crate::language::text(language, "android_copy_prompt"))
+        .clicked()
+    {
         ui.ctx().copy_text(prompt.to_owned());
     }
-    ui.small("只有点击复制后，模板才会写入本机剪贴板；应用不会将其发送到任何服务。");
+    ui.small(crate::language::text(language, "android_copy_prompt_note"));
 }
 
-fn show_feedback_link(ui: &mut egui::Ui) {
-    ui.strong("反馈与问题报告");
-    ui.label(
-        "仅提供 GitHub 问题模板入口；应用不会自动填入、复制或提交内容，也不会附加设备信息或日志。",
-    );
+fn show_feedback_link(ui: &mut egui::Ui, language: crate::language::Language) {
+    ui.strong(crate::language::text(language, "android_feedback_title"));
+    ui.label(crate::language::text(language, "android_feedback_note"));
     ui.hyperlink_to(
-        "打开 AndroidAdCleaner GitHub 问题模板",
+        crate::language::text(language, "android_open_issue_template"),
         ANDROID_ISSUE_TEMPLATE_URL,
     );
 }

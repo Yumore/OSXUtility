@@ -169,8 +169,11 @@
 2026-11-13 统一 UI 主题和语言基线：沿用 egui + `app-material` Material 风格；主题选择支持跟随系统、白天/浅色、黑夜/深色，启动时读取操作系统主题偏好，同时为 Light/Dark 注册两套 Material visuals，以便系统主题切换动态更新。语言支持简体中文、繁体中文和英语；当前三语字典已接入应用顶栏、主导航和 Kudu 控制台，其他功能页文案继续逐步本地化。侧栏导航显式使用左对齐布局。主题/语言偏好保存到 macOS Application Support、Windows APPDATA/LOCALAPPDATA 或 Linux XDG_CONFIG_HOME/用户配置目录，设置文件设 8 KiB 上限并在 Unix 使用当前用户权限。
 验证：`app-material`、用户偏好模块和仪表板模块定向 rustfmt 检查、`git diff --check`、锁定离线 `cargo check --locked --offline -p app-unified --jobs 6` 通过。未运行测试、GUI、操作系统主题变更、持久化 UI 交互或 Windows/Linux target 构建。全仓格式检查的既有差异保持未改。
 
-2026-11-13 Android 设备页三语本地化：ADB 候选来源/可用状态、设备连接状态、读取状态摘要、加载提示和通用错误均改为简体中文/繁体中文/英语字典。未改动候选路径、serial 生命周期或设备操作流程；长篇 Android 帮助指南及复制模板仍为中文，待后续本地化。
+2026-11-13 Android 设备页三语本地化：ADB 候选来源/可用状态、设备连接状态、读取状态摘要、加载提示和通用错误均改为简体中文/繁体中文/英语字典。未改动候选路径、serial 生命周期或设备操作流程；长篇 Android 帮助指南及复制模板随后单独完成三语资源迁移。
 验证：Android 设备页与语言字典定向 rustfmt、`git diff --check`、锁定离线 `cargo check --locked --offline -p app-unified --jobs 6` 通过；保留既有 Android recovery dead-code 和 `block 0.1.6` future-incompatibility warnings。未连接 ADB/设备，未运行测试、GUI 或 Windows/Linux target 构建。
+
+2026-11-13 Android 帮助页与剪贴板模板三语本地化：按当前语言选择简体中文、繁体中文或英语本地 Markdown 资源；连接步骤、隐私提示、反馈入口等 UI 字符串也进入三语字典。复制动作只在用户点击后写入系统剪贴板，复制内容随当前语言切换。CLI 命令代码块跨语言逐字一致；三种人工操作提示均保留非自动联网/设备操作、拒绝敏感信息、逐步确认和不宣称实机验证等约束。
+验证：Android UI/语言模块定向 rustfmt、`git diff --check`、资源结构/代码块一致性检查、锁定离线 `cargo check --locked --offline -p app-unified --jobs 6` 通过。未运行测试、GUI、剪贴板交互、ADB/设备访问或 Windows/Linux target 构建。
 
 2026-11-13 Android ADB 发现与设备列表首片迁入统一 Rust Material UI：`app-integration` 现在跨平台编译 ADB provider 与通用进程执行器，`app-unified` 提供 Android 设备页；ADB 版本候选扫描和 `adb devices -l` 异步执行，用户必须手动选 ADB 候选后才读取设备列表。枚举前会用已选路径重新校验版本，路径变化或候选失效时失败，不会回退到其他候选。Windows 仍使用原系统进程日志和管理副本校验；共用执行器的 SHA-256 校验改为 `sha2` 流式实现，macOS/Linux 不依赖 Windows 平台 crate。候选路径和错误诊断不显示；设备 serial 仅留在当前进程供用户明确选择已授权设备，列表最多投影 256 条脱敏型号/连接状态，不写设备或持久化。
 续迁入只读设备检查：按所选设备与同一 ADB 绝对路径重新枚举并建立严格路径会话，调用 `AndroidDiagnosticsProvider` 读取有限设备属性、锁屏三态、插电常亮值、开发者选项和本地配方匹配。候选扫描与设备操作异步、可取消；离开页面会取消活动任务并清空候选、设备及摘要内存状态，用户更换 ADB/设备选择时旧摘要清除。摘要不含 serial。未迁入完整 status snapshot、组件/通知/备份工作流，未读取页面层级或执行设备写入。
