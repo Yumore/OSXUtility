@@ -21,6 +21,8 @@ pub(super) enum CleanupTab {
     RegistryCleaner,
     #[cfg(windows)]
     DiskAnalyzer,
+    #[cfg(windows)]
+    DiskMaintenance,
 }
 
 impl UnifiedApp {
@@ -34,6 +36,7 @@ impl UnifiedApp {
             CleanupTab::NetworkCleanup => ui.label("Review local DNS/ARP caches, saved Wi-Fi profiles and Windows network history; explicit confirmation is required before changes."),
             CleanupTab::RegistryCleaner => ui.label("Review Windows registry candidates and recommendations; selected fixes require a verified Kudu backup and explicit confirmation."),
             CleanupTab::DiskAnalyzer => ui.label("Read-only analysis of fixed disks, folder sizes, and file-type distribution; the background scan is bounded and cancellable."),
+            CleanupTab::DiskMaintenance => ui.label("Review SSD and NVMe TRIM eligibility. Running TRIM requires explicit confirmation and administrator privileges; HDDs, removable volumes, and recently trimmed volumes are excluded."),
             _ => ui.label(format!("Inspect files in a chosen folder. Empty folders can be moved to {} after confirmation.", crate::cleanup::trash_name())),
         };
         #[cfg(not(windows))]
@@ -99,6 +102,12 @@ impl UnifiedApp {
                 CleanupTab::DiskAnalyzer,
                 "Disk analyzer",
             );
+            #[cfg(windows)]
+            ui.selectable_value(
+                &mut self.cleanup_tab,
+                CleanupTab::DiskMaintenance,
+                "Disk maintenance",
+            );
         });
         ui.add_space(10.0);
         let show_folder_path = self.cleanup_tab != CleanupTab::OrphanedLeftovers;
@@ -109,7 +118,8 @@ impl UnifiedApp {
             && self.cleanup_tab != CleanupTab::InvalidShortcuts
             && self.cleanup_tab != CleanupTab::NetworkCleanup
             && self.cleanup_tab != CleanupTab::RegistryCleaner
-            && self.cleanup_tab != CleanupTab::DiskAnalyzer;
+            && self.cleanup_tab != CleanupTab::DiskAnalyzer
+            && self.cleanup_tab != CleanupTab::DiskMaintenance;
         #[cfg(target_os = "macos")]
         let show_folder_path = show_folder_path && self.cleanup_tab != CleanupTab::MacOsCaches;
         if show_folder_path {
@@ -175,6 +185,8 @@ impl UnifiedApp {
             CleanupTab::RegistryCleaner => {}
             #[cfg(windows)]
             CleanupTab::DiskAnalyzer => {}
+            #[cfg(windows)]
+            CleanupTab::DiskMaintenance => {}
             #[cfg(target_os = "macos")]
             CleanupTab::MacOsCaches => {}
         });
@@ -255,6 +267,13 @@ impl UnifiedApp {
                 let other_operations_busy = self.cleanup_busy_excluding_disk_analyzer()
                     || self.security_operation_running();
                 self.kudu_disk_analyzer_panel
+                    .render(ui, self.theme, other_operations_busy);
+            }
+            #[cfg(windows)]
+            CleanupTab::DiskMaintenance => {
+                let other_operations_busy = self.cleanup_busy_excluding_disk_maintenance()
+                    || self.security_operation_running();
+                self.kudu_disk_maintenance_panel
                     .render(ui, self.theme, other_operations_busy);
             }
             #[cfg(target_os = "macos")]

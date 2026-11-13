@@ -123,3 +123,6 @@
 
 2026-11-13 Windows Kudu 磁盘分析器迁入统一 Material Cleanup：复用现有 Rust provider，自动读取固定磁盘清单并默认分析系统盘；支持固定盘切换、异步目录扫描/取消、最多三层目录树 treemap 钻取，以及按文件扩展名统计。扫描由 provider 限制为 500,000 个目录项或 120 秒，跳过不可访问目录和重解析点；分析全程只读。UI 使用统一 Material 卡片和主题配色，显示磁盘加载/扫描进度并与其他维护操作互斥。
 验证：`rustfmt --edition 2021 --check`、`git diff --check`、锁定离线 macOS `cargo check --locked --offline -p app-unified --jobs 6`、release build、v61 `.app` 打包、主/helper Info.plist、deep strict 签名和 x86_64 Mach-O 检查通过。46 个 Cargo 依赖缺少本地许可证文本，包仅供本机预览。Windows provider 接线未 Windows-target 编译或运行；未运行扫描、测试或 GUI 验收。
+
+2026-11-13 Windows Kudu SSD/NVMe TRIM 面板迁入统一 Material Cleanup：异步读取卷、介质、BitLocker 与 TRIM 状态，支持全部/SSD-NVMe/建议项筛选、逐卷选择、明确确认、逐卷进度/结果及日志查看。每次操作仍由 Windows provider 重新验证固定 SSD/NVMe、TRIM 支持、管理员权限和 24 小时冷却；HDD、可移动盘、介质未知或不可唯一识别的卷不会执行。统一清理互斥锁阻止并行维护；UI 明示 provider TRIM 操作无法取消。
+验证：新模块 `rustfmt --edition 2021 --check`、`git diff --check`、锁定离线 macOS `cargo check --locked --offline -p app-unified --jobs 6` 与 release build 通过；v62 `.app` 主/helper Info.plist、deep strict 签名及 x86_64 Mach-O 检查通过。46 个 Cargo 依赖缺少本地许可文本，包仅供本机预览。Windows provider 接线未 Windows-target 编译或运行；未运行 TRIM、测试或 GUI 验收。
