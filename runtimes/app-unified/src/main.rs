@@ -68,6 +68,9 @@ mod mole;
 #[path = "features/automation/scheduled_cleanup_ui.rs"]
 mod scheduled_cleanup_ui;
 #[cfg_attr(not(windows), allow(dead_code))]
+#[path = "features/system/kudu_context_menu_panel.rs"]
+mod kudu_context_menu_panel;
+#[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/automation/kudu_game_mode_panel.rs"]
 mod kudu_game_mode_panel;
 #[cfg(target_os = "macos")]
@@ -220,6 +223,8 @@ enum Page {
     Screenshots,
     #[cfg(windows)]
     WindowsUninstaller,
+    #[cfg(windows)]
+    WindowsContextMenu,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -405,6 +410,8 @@ struct UnifiedApp {
         windows_kudu_breach_monitor_panel::WindowsKuduBreachMonitorPanel,
     #[cfg(windows)]
     windows_uninstaller_panel: windows_uninstaller::KuduUninstallerPanel,
+    #[cfg(windows)]
+    kudu_context_menu_panel: kudu_context_menu_panel::KuduContextMenuPanel,
     scan_path: String,
     cleanup_path: String,
     cleanup_tab: cleanup_ui::CleanupTab,
@@ -670,6 +677,7 @@ impl UnifiedApp {
                 self.app_space.busy()
                     || self.kudu_cleanup_receipts.busy()
                     || self.scheduled_cleanup_panel.busy()
+                    || self.kudu_context_menu_panel.busy()
                     || self.kudu_game_mode_panel.busy()
             }
             #[cfg(not(windows))]
@@ -713,6 +721,11 @@ impl UnifiedApp {
         #[cfg(windows)]
         let kudu_settings: std::sync::Arc<dyn app_core::kudu_config::KuduSettingsProvider> =
             std::sync::Arc::new(app_platform_windows::WindowsKuduSettingsStore);
+        #[cfg(windows)]
+        let kudu_context_menu_panel = kudu_context_menu_panel::KuduContextMenuPanel::new(
+            std::sync::Arc::new(app_platform_windows::WindowsKuduContextMenuProvider::default()),
+            std::sync::Arc::clone(&kudu_settings),
+        );
         #[cfg(windows)]
         let kudu_game_mode_panel = kudu_game_mode_panel::KuduGameModePanel::new(
             std::sync::Arc::new(app_platform_windows::WindowsKuduGameMode),
@@ -959,6 +972,8 @@ impl UnifiedApp {
             windows_kudu_breach_monitor_panel,
             #[cfg(windows)]
             windows_uninstaller_panel: windows_uninstaller::KuduUninstallerPanel::default(),
+            #[cfg(windows)]
+            kudu_context_menu_panel,
             scan_path: String::new(),
             cleanup_path: cleanup::default_scan_path(),
             cleanup_tab: cleanup_ui::CleanupTab::LargeFiles,
@@ -1946,9 +1961,14 @@ impl UnifiedApp {
         let game_mode_busy = self.kudu_game_mode_panel.busy();
         #[cfg(not(windows))]
         let game_mode_busy = false;
+        #[cfg(windows)]
+        let context_menu_busy = self.kudu_context_menu_panel.busy();
+        #[cfg(not(windows))]
+        let context_menu_busy = false;
         cloud_operation_busy
             || breach_monitor_busy
             || game_mode_busy
+            || context_menu_busy
             || self
                 .windows_firewall_audit_panel
                 .as_ref()
@@ -2117,6 +2137,7 @@ impl UnifiedApp {
                     busy |= self.app_space.busy()
                         || self.kudu_cleanup_receipts.busy()
                         || self.scheduled_cleanup_panel.busy()
+                        || self.kudu_context_menu_panel.busy()
                         || self.kudu_game_mode_panel.busy();
                 }
                 #[cfg(target_os = "macos")]
@@ -4311,6 +4332,16 @@ impl eframe::App for UnifiedApp {
         self.update_menu_bar_tray(context);
         #[cfg(windows)]
         {
+            let context_menu_other_operations_busy = self.cleanup_busy()
+                || self.security_operation_running()
+                || self.windows_software_operations_busy();
+            self.kudu_context_menu_panel
+                .poll(context, context_menu_other_operations_busy);
+            while let Some((action, target, detail)) =
+                self.kudu_context_menu_panel.take_history_event()
+            {
+                self.record_automation_action(&action, &target, &detail);
+            }
             let game_mode_other_operations_busy = self.cleanup_busy()
                 || self.security_operation_running()
                 || self.windows_software_operations_busy();
@@ -4474,6 +4505,16 @@ impl eframe::App for UnifiedApp {
                         self.windows_uninstaller_panel
                             .refresh_on_entry(external_busy);
                     }
+                    #[cfg(windows)]
+                    if navigation_item(
+                        ui,
+                        &mut self.page,
+                        Page::WindowsContextMenu,
+                        "Context menu",
+                        colors.primary,
+                    ) {
+                        self.kudu_context_menu_panel.refresh_on_entry();
+                    }
                     navigation_item(
                         ui,
                         &mut self.page,
@@ -4587,6 +4628,14 @@ impl eframe::App for UnifiedApp {
                 Page::Screenshots => self.show_screenshots(ui),
                 #[cfg(windows)]
                 Page::WindowsUninstaller => self.show_windows_uninstaller_page(ui),
+                #[cfg(windows)]
+                Page::WindowsContextMenu => {
+                    let other_operations_busy = self.cleanup_busy()
+                        || self.security_operation_running()
+                        || self.windows_software_operations_busy();
+                    self.kudu_context_menu_panel
+                        .show(ui, self.theme, other_operations_busy);
+                }
             });
         self.show_port_confirmation(context);
         self.show_mas_confirmation(context);

@@ -68,3 +68,6 @@
 
 - 2026-11-13 Windows Kudu 游戏模式 UI 迁入统一 Automation：复用 `KuduGameModeProvider`、`WindowsKuduGameMode` 和既有 Kudu `gameMode` 配置。Material 卡片保留 18 项服务/进程/内存/系统/网络优化、自定义终止进程与游戏进程名单、自动检测启用及退出恢复；手动启用先展示可能结束进程、停止服务和不可逆 DNS 刷新的确认。沿用原子恢复快照，活动状态可恢复，待恢复状态可重试；放弃快照另有明确风险确认。游戏模式变更与恢复结果进入统一 Automation 历史，历史详情不包含自定义游戏进程名或 provider 错误原文。
 验证：新面板 `rustfmt --check`、`git diff --check`、锁定离线 macOS `cargo check`、release 构建及 v28 `.app` 打包通过；两个 Info.plist、深度严格代码签名和主程序/helper 的 x86_64 Mach-O 架构校验通过。包有 46 个 Cargo 依赖缺少本地许可证文件，仅供本机预览。新面板的 Rust UI/provider trait 接口在 macOS `cargo check` 中完成类型检查；本机 Rust sysroot 只有 `x86_64-apple-darwin`，Windows provider 构造和 `cfg(windows)` 接线未目标编译或运行；未运行 GUI 或测试。
+
+- 2026-11-13 Windows Kudu 右键菜单维护 UI 迁入统一 System 页：复用现有 Rust `KuduContextMenuProvider` 和 Windows provider，保留后台扫描/取消及进度、作用域/来源/状态/关键词筛选、按二进制分组、批量选择、启用/禁用、删除二次确认、管理员重启和 Windows 11 说明偏好。扫描结果取消时只读，操作前继续通过核心契约校验条目和删除确认；统一 Automation 历史只记录动作与成功/失败数量，不包含注册表项名称和 provider 错误原文。页面操作参与清理、安全和软件维护的并发锁。
+验证：新面板 `rustfmt --check`、`git diff --check`、锁定离线 macOS `cargo check` 和 release 构建通过；v29 `.app` 的主/helper Info.plist、深度严格签名和 x86_64 Mach-O 架构校验通过。46 个 Cargo 依赖缺少本地许可证文本，包仅供本机预览。共享 UI/provider trait 在 macOS 类型检查通过；本机 Rust sysroot 只有 `x86_64-apple-darwin`，Windows-only provider 构造和 `cfg(windows)` 接线未目标编译或运行；未运行 GUI 或测试。
