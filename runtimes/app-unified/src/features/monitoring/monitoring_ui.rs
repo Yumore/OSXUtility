@@ -1,6 +1,23 @@
 use crate::{UnifiedApp, loading, material_card, menu_bar_settings, monitoring};
 use eframe::egui;
 
+fn format_uptime(language: crate::language::Language, seconds: u64) -> String {
+    let total_minutes = seconds / 60;
+    let days = total_minutes / (24 * 60);
+    let hours = total_minutes % (24 * 60) / 60;
+    let minutes = total_minutes % 60;
+    let hours_unit = crate::language::text(language, "uptime_hours");
+    let minutes_unit = crate::language::text(language, "uptime_minutes");
+    if days > 0 {
+        format!(
+            "{days}{} {hours}{hours_unit} {minutes}{minutes_unit}",
+            crate::language::text(language, "uptime_days")
+        )
+    } else {
+        format!("{hours}{hours_unit} {minutes}{minutes_unit}")
+    }
+}
+
 #[cfg(target_os = "macos")]
 use crate::service_management;
 
@@ -285,6 +302,56 @@ impl UnifiedApp {
                             }
                         });
                 }
+            });
+            ui.add_space(12.0);
+            material_card(ui, self.theme, |ui| {
+                ui.strong(crate::language::text(language, "system_information"));
+                ui.small(format!(
+                    "{}: {}",
+                    crate::language::text(language, "model"),
+                    snapshot
+                        .system_information
+                        .model_identifier
+                        .as_deref()
+                        .unwrap_or(crate::language::text(language, "unavailable"))
+                ));
+                ui.small(format!(
+                    "{}: {}",
+                    crate::language::text(language, "processor"),
+                    snapshot
+                        .processor_name
+                        .as_deref()
+                        .filter(|name| !name.is_empty())
+                        .unwrap_or(crate::language::text(
+                            language,
+                            "processor_name_unavailable",
+                        ))
+                ));
+                ui.small(format!(
+                    "{}: {}",
+                    crate::language::text(language, "logical_cores"),
+                    snapshot.logical_core_count
+                ));
+                ui.small(format!(
+                    "{}: {}",
+                    crate::language::text(language, "operating_system"),
+                    snapshot
+                        .system_information
+                        .operating_system_version
+                        .as_deref()
+                        .unwrap_or(crate::language::text(language, "unavailable"))
+                ));
+                ui.small(format!(
+                    "{}: {}",
+                    crate::language::text(language, "uptime"),
+                    snapshot
+                        .system_information
+                        .uptime_seconds
+                        .map(|seconds| format_uptime(language, seconds))
+                        .unwrap_or_else(
+                            || crate::language::text(language, "unavailable").to_owned()
+                        )
+                ));
             });
             #[cfg(target_os = "macos")]
             {

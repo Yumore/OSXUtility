@@ -1,6 +1,9 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 use sysinfo::{Disks, MINIMUM_CPU_UPDATE_INTERVAL, Networks, Pid, ProcessesToUpdate, System};
 
+#[cfg(target_os = "macos")]
+use std::ffi::{CStr, CString};
+
 pub const RECENT_CPU_HISTORY_LIMIT: usize = 60;
 const SMART_PROCESS_MIN_MEMORY_BYTES: u64 = 400 * 1_024 * 1_024;
 const SMART_PROCESS_MIN_UPTIME_SECONDS: u64 = 60 * 60;
@@ -75,6 +78,7 @@ pub struct Snapshot {
     pub processes: Vec<ProcessRow>,
     pub processes_by_memory: Vec<ProcessRow>,
     pub smart_kill_candidates: Vec<ProcessRow>,
+    pub system_information: SystemInformation,
     pub disks: Vec<DiskRow>,
     pub networks: Vec<NetworkRow>,
     #[cfg(target_os = "macos")]
@@ -83,6 +87,13 @@ pub struct Snapshot {
     pub temperature_celsius: Option<f64>,
     #[cfg(target_os = "macos")]
     pub fan_speed_rpm: Option<f64>,
+}
+
+#[derive(Clone, Default)]
+pub struct SystemInformation {
+    pub model_identifier: Option<String>,
+    pub operating_system_version: Option<String>,
+    pub uptime_seconds: Option<u64>,
 }
 
 pub struct DiskRow {
@@ -236,6 +247,7 @@ pub fn sample() -> Result<Snapshot, String> {
         processes,
         processes_by_memory,
         smart_kill_candidates,
+        system_information: collect_system_information(),
         disks,
         networks,
         #[cfg(target_os = "macos")]
@@ -329,6 +341,7 @@ pub fn sample_menu_bar(sample_accelerator: bool) -> Result<Snapshot, String> {
         processes: Vec::new(),
         processes_by_memory: Vec::new(),
         smart_kill_candidates: Vec::new(),
+        system_information: SystemInformation::default(),
         disks,
         networks,
         #[cfg(target_os = "macos")]
@@ -338,6 +351,61 @@ pub fn sample_menu_bar(sample_accelerator: bool) -> Result<Snapshot, String> {
         #[cfg(target_os = "macos")]
         fan_speed_rpm: accelerator.fan_speed_rpm,
     })
+}
+
+fn collect_system_information() -> SystemInformation {
+    SystemInformation {
+        model_identifier: model_identifier(),
+        operating_system_version: System::long_os_version()
+            .ok()
+            .filter(|version| !version.trim().is_empty())
+            .or_else(|| System::name().ok().filter(|name| !name.trim().is_empty())),
+        uptime_seconds: System::uptime().ok(),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn model_identifier() -> Option<String> {
+    let name = CString::new("hw.model").ok()?;
+    let mut size = 0_usize;
+    let result = unsafe {
+        libc::sysctlbyname(
+            name.as_ptr(),
+            std::ptr::null_mut(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if result != 0 || size == 0 || size > 512 {
+        return None;
+    }
+
+    let mut buffer = vec![0_u8; size];
+    let result = unsafe {
+        libc::sysctlbyname(
+            name.as_ptr(),
+            buffer.as_mut_ptr().cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if result != 0 || size == 0 || size > buffer.len() {
+        return None;
+    }
+    buffer[size - 1] = 0;
+
+    let value = unsafe { CStr::from_ptr(buffer.as_ptr().cast()) }
+        .to_string_lossy()
+        .trim()
+        .to_owned();
+    (!value.is_empty()).then_some(value)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn model_identifier() -> Option<String> {
+    None
 }
 
 struct CpuDetails {
@@ -494,6 +562,7 @@ mod tests {
             processes: Vec::new(),
             processes_by_memory: Vec::new(),
             smart_kill_candidates: Vec::new(),
+            system_information: super::SystemInformation::default(),
             disks: Vec::new(),
             networks: vec![NetworkRow {
                 name: "eth0".to_owned(),
