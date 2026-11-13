@@ -153,3 +153,6 @@
 
 2026-11-13 Windows C Cleaner Plus 软链接迁入统一 Material Cleanup：复用现有 `CcleanerSoftlinkProvider`，保留本机路径自动分析、固定盘一级目录推荐、手动文件/目录与目标目录选择、链接模式、空间/权限/迁移断点分析、精确短语 `MOVE-CLEANER-SOFTLINK` 确认后的迁移、取消后续迁，并允许用户选取历史记录后输入 `RESTORE-CLEANER-SOFTLINK` 精确确认撤销。迁移与撤销完成/失败后刷新历史；每个异步操作独立消息通道，worker 异常退出会撤销过期确认并在迁移/撤销后重读历史。Automation 只记录状态、模式和数量，不记录路径、文件名或 provider 错误文本。
 验证：共享面板临时解除 Windows cfg 后通过 `cargo check --locked --offline -p app-unified --jobs 6` 类型检查，恢复 cfg 后常规锁定离线 macOS `cargo check`、面板/清理路由定向 `rustfmt --check` 和 `git diff --check` 通过。主机没有 Windows 标准库 target，Windows provider/路由未目标编译或运行；未运行测试、迁移/撤销操作或 GUI 验收。
+
+2026-11-13 Windows C Cleaner Plus 缓存迁移迁入统一 Material Cleanup：复用现有 `CcleanerCacheMigrationProvider` 和同一 `CcleanerSoftlinkProvider`，支持聊天/浏览器/开发/AI/容器预设分类、最小体积、扫描候选、路径/大小/状态/目标预览、候选选择/全选、资源管理器定位和目标根目录选择。批量执行需复核勾选并输入 `MOVE-CCLEANER-CACHE`，异步支持进度、取消和逐项结果；provider 在迁移每项前重新扫描、验证目标并委托软链接服务处理。单项设置会切换到统一软链接页并预填源路径和对应镜像目标父目录；独立确认后才迁移。筛选/目标/候选选择变化清除旧候选或确认；worker 异常会清空可能过期的候选并要求重新扫描。Automation 只记录通用状态及数量，不写缓存路径、目录名或 provider 错误。
+验证：缓存迁移面板和清理路由定向 `rustfmt --check`、`git diff --check`、锁定离线 macOS `cargo check --locked --offline -p app-unified --jobs 6` 通过；临时解除缓存面板的 Windows cfg 后，该共享 UI 模块也通过同一主机 cargo check 类型检查。临时改动已恢复。当前主机没有 Windows Rust 标准库 target，因此 Windows provider 与主路由仍未完成目标编译或运行；未运行测试、缓存扫描/迁移或 GUI 验收。

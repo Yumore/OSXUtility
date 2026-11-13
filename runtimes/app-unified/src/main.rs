@@ -35,6 +35,9 @@ mod ccleaner_download_organizer_panel;
 #[path = "features/cleanup/ccleaner_softlink_panel.rs"]
 mod ccleaner_softlink_panel;
 #[cfg(windows)]
+#[path = "features/cleanup/ccleaner_cache_migration_panel.rs"]
+mod ccleaner_cache_migration_panel;
+#[cfg(windows)]
 #[path = "features/cleanup/invalid_shortcuts.rs"]
 mod invalid_shortcuts;
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -522,6 +525,9 @@ struct UnifiedApp {
     #[cfg(windows)]
     ccleaner_softlink_tab_active: bool,
     #[cfg(windows)]
+    ccleaner_cache_migration_panel:
+        ccleaner_cache_migration_panel::CcleanerCacheMigrationPanel,
+    #[cfg(windows)]
     kudu_leftovers_panel: kudu_leftovers_panel::KuduLeftoversPanel,
     #[cfg(windows)]
     kudu_leftovers_tab_active: bool,
@@ -998,9 +1004,24 @@ impl UnifiedApp {
                 ),
             );
         #[cfg(windows)]
+        let ccleaner_softlink_provider: std::sync::Arc<
+            dyn app_core::ccleaner_softlink::CcleanerSoftlinkProvider,
+        > = std::sync::Arc::new(app_platform_windows::WindowsCcleanerSoftlink);
+        #[cfg(windows)]
         let ccleaner_softlink_panel = ccleaner_softlink_panel::CcleanerSoftlinkPanel::new(
-            std::sync::Arc::new(app_platform_windows::WindowsCcleanerSoftlink),
+            std::sync::Arc::clone(&ccleaner_softlink_provider),
         );
+        #[cfg(windows)]
+        let ccleaner_cache_migration_provider: std::sync::Arc<
+            dyn app_core::ccleaner_cache_migration::CcleanerCacheMigrationProvider,
+        > = std::sync::Arc::new(app_platform_windows::WindowsCcleanerCacheMigration::new(
+            std::sync::Arc::clone(&ccleaner_softlink_provider),
+        ));
+        #[cfg(windows)]
+        let ccleaner_cache_migration_panel =
+            ccleaner_cache_migration_panel::CcleanerCacheMigrationPanel::new(
+                ccleaner_cache_migration_provider,
+            );
         #[cfg(windows)]
         let kudu_leftovers_provider =
             std::sync::Arc::new(app_platform_windows::WindowsKuduLeftoversScanner::default());
@@ -1305,6 +1326,8 @@ impl UnifiedApp {
             ccleaner_softlink_panel,
             #[cfg(windows)]
             ccleaner_softlink_tab_active: false,
+            #[cfg(windows)]
+            ccleaner_cache_migration_panel,
             #[cfg(windows)]
             kudu_leftovers_panel,
             #[cfg(windows)]
@@ -2576,6 +2599,7 @@ impl UnifiedApp {
                     || self.ccleaner_space_usage_panel.is_busy()
                     || self.ccleaner_download_organizer_panel.is_busy()
                     || self.ccleaner_softlink_panel.is_busy()
+                    || self.ccleaner_cache_migration_panel.is_busy()
                     || self.kudu_leftovers_panel.is_busy()
                     || self.kudu_invalid_shortcuts_panel.is_busy()
                     || self.kudu_network_cleanup_panel.is_busy()
@@ -3385,6 +3409,15 @@ impl UnifiedApp {
         {
             self.ccleaner_softlink_panel.poll(context);
             for (action, target, detail) in self.ccleaner_softlink_panel.take_history_events() {
+                self.record_automation_action(&action, &target, &detail);
+            }
+        }
+        #[cfg(windows)]
+        {
+            self.ccleaner_cache_migration_panel.poll(context);
+            for (action, target, detail) in
+                self.ccleaner_cache_migration_panel.take_history_events()
+            {
                 self.record_automation_action(&action, &target, &detail);
             }
         }

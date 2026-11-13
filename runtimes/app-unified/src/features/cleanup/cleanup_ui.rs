@@ -20,6 +20,8 @@ pub(super) enum CleanupTab {
     #[cfg(windows)]
     CcleanerDownloadOrganizer,
     #[cfg(windows)]
+    CcleanerCacheMigration,
+    #[cfg(windows)]
     CcleanerSoftlink,
     #[cfg(windows)]
     KuduLeftovers,
@@ -127,6 +129,7 @@ impl UnifiedApp {
             CleanupTab::CcleanerRuleEstimate => ui.label("Read-only estimate of the current size of C Cleaner Plus cleanup rules."),
             CleanupTab::CcleanerSpaceUsage => ui.label("Analyze large local files and directories before reviewing recycle or deletion actions."),
             CleanupTab::CcleanerDownloadOrganizer => ui.label("Review download candidates by category, size and age. Recycle or permanently delete only after a separate review."),
+            CleanupTab::CcleanerCacheMigration => ui.label("Review common cache presets, size estimates, migration targets and per-item results. Cache migration and soft-link setup have separate confirmations."),
             CleanupTab::CcleanerSoftlink => ui.label("Analyze, relocate and link a folder or file, resume interrupted migrations, or restore a completed migration from its journal."),
             CleanupTab::KuduLeftovers => ui.label("Find folders left by uninstalled software. Review each candidate and confirm before moving it to the Windows Recycle Bin."),
             CleanupTab::CleanupReceipts => ui.label("Review Kudu cleanup receipts, retry eligible failures, and export receipt details."),
@@ -190,6 +193,12 @@ impl UnifiedApp {
                 &mut self.cleanup_tab,
                 CleanupTab::CcleanerDownloadOrganizer,
                 "Download organizer",
+            );
+            #[cfg(windows)]
+            ui.selectable_value(
+                &mut self.cleanup_tab,
+                CleanupTab::CcleanerCacheMigration,
+                "Cache migration",
             );
             #[cfg(windows)]
             ui.selectable_value(
@@ -266,6 +275,7 @@ impl UnifiedApp {
             && self.cleanup_tab != CleanupTab::CcleanerRuleEstimate
             && self.cleanup_tab != CleanupTab::CcleanerSpaceUsage
             && self.cleanup_tab != CleanupTab::CcleanerDownloadOrganizer
+            && self.cleanup_tab != CleanupTab::CcleanerCacheMigration
             && self.cleanup_tab != CleanupTab::CcleanerSoftlink
             && self.cleanup_tab != CleanupTab::KuduLeftovers
             && self.cleanup_tab != CleanupTab::CleanupReceipts
@@ -338,6 +348,8 @@ impl UnifiedApp {
             CleanupTab::CcleanerSpaceUsage => {}
             #[cfg(windows)]
             CleanupTab::CcleanerDownloadOrganizer => {}
+            #[cfg(windows)]
+            CleanupTab::CcleanerCacheMigration => {}
             #[cfg(windows)]
             CleanupTab::CcleanerSoftlink => {}
             #[cfg(windows)]
@@ -417,6 +429,35 @@ impl UnifiedApp {
                 );
                 for (action, target, detail) in self.ccleaner_softlink_panel.take_history_events() {
                     self.record_automation_action(&action, &target, &detail);
+                }
+            }
+            #[cfg(windows)]
+            CleanupTab::CcleanerCacheMigration => {
+                self.ccleaner_cache_migration_panel.show(
+                    ui,
+                    self.theme,
+                    cleanup_busy || self.security_operation_running(),
+                );
+                let action = self.ccleaner_cache_migration_panel.take_action();
+                for (action, target, detail) in
+                    self.ccleaner_cache_migration_panel.take_history_events()
+                {
+                    self.record_automation_action(&action, &target, &detail);
+                }
+                if let Some(
+                    ccleaner_cache_migration_panel::CcleanerCachePanelAction::PrepareSoftlink {
+                        source_path,
+                        destination_parent,
+                        is_directory,
+                    },
+                ) = action
+                {
+                    self.ccleaner_softlink_panel.prepare_from_cache_candidate(
+                        source_path,
+                        destination_parent,
+                        is_directory,
+                    );
+                    self.cleanup_tab = CleanupTab::CcleanerSoftlink;
                 }
             }
             #[cfg(windows)]
