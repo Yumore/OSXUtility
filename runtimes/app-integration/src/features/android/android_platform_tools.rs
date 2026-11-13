@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use zip::ZipArchive;
 
-use crate::android_adb::validate_adb_path;
+use crate::android_adb::validate_adb_path_with_cancellation;
 
 const PINNED_MANIFEST: &str = include_str!("../../../../../configs/android/platform-tools.json");
 const MAX_ARCHIVE_BYTES: u64 = 100 * 1024 * 1024;
@@ -119,7 +119,7 @@ impl AndroidPlatformToolsInstaller {
         if runtime_directory.exists() {
             ensure_safe_directory(&runtime_directory)?;
             verify_required_files(&runtime_directory, &manifest)?;
-            validate_adb_path(&adb_path).map_err(|_| {
+            validate_adb_path_with_cancellation(&adb_path, cancellation).map_err(|_| {
                 AppError::new("已存在的 Platform-Tools 目录不可用；为避免覆盖，安装已停止。")
             })?;
             return Ok(adb_path);
@@ -153,7 +153,7 @@ impl AndroidPlatformToolsInstaller {
 
         let staged_adb = stage_path.join("adb.exe");
         verify_required_files(&stage_path, &manifest)?;
-        validate_adb_path(&staged_adb).map_err(|error| {
+        validate_adb_path_with_cancellation(&staged_adb, cancellation).map_err(|error| {
             AppError::new(format!("Platform-Tools 安装后版本校验失败：{error}"))
         })?;
         if cancellation.is_cancelled() {

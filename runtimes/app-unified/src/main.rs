@@ -29,6 +29,9 @@ mod android_backup_panel;
 mod android_cleanup_panel;
 #[path = "features/android/android_device_panel.rs"]
 mod android_device_panel;
+#[cfg(windows)]
+#[path = "features/android/android_platform_tools_panel.rs"]
+mod android_platform_tools_panel;
 #[path = "features/android/android_notification_panel.rs"]
 mod android_notification_panel;
 #[path = "features/android/android_quickapp_panel.rs"]
@@ -3511,6 +3514,18 @@ impl UnifiedApp {
 
     fn poll_tasks(&mut self, context: &egui::Context) {
         self.android_device_panel.poll(context);
+        #[cfg(windows)]
+        if let Some(success) = self.android_device_panel.take_platform_tools_history_event() {
+            self.record_automation_action(
+                "Install Android Platform-Tools",
+                "Android",
+                if success {
+                    "Completed; verified local files only."
+                } else {
+                    "Failed or cancelled; no device action was performed."
+                },
+            );
+        }
         if let Some(success) = self.android_device_panel.take_upstream_history_event() {
             self.record_automation_action(
                 "AndroidAdCleaner version check",

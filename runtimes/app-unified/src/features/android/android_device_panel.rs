@@ -90,9 +90,12 @@ pub(super) struct AndroidDevicePanel {
     notification_panel: AndroidNotificationPanel,
     quickapp_panel: AndroidQuickAppPanel,
     stay_awake_restore_panel: AndroidStayAwakeRestorePanel,
+    #[cfg(windows)]
+    platform_tools_panel: crate::android_platform_tools_panel::AndroidPlatformToolsPanel,
     ui_scan_result: Option<Result<AndroidUiScanSummary, String>>,
     ui_scan_history_event: Option<(AndroidUiScanOutcome, usize, usize)>,
     ui_scan_running: bool,
+    page_visible: bool,
     notice: Option<Result<(), String>>,
     busy_message: Option<&'static str>,
 }
@@ -112,12 +115,17 @@ impl AndroidDevicePanel {
             .as_ref()
             .map(|path| path.to_string_lossy().into_owned())
             .unwrap_or_default();
+        #[cfg(windows)]
+        let platform_tools_panel =
+            crate::android_platform_tools_panel::AndroidPlatformToolsPanel::new(app_root.clone());
         Self {
             app_root,
             adb_settings_store,
             configured_adb_path,
             adb_path_input,
             adb_path_error,
+            #[cfg(windows)]
+            platform_tools_panel,
             ..Self::default()
         }
     }
@@ -128,6 +136,10 @@ impl AndroidDevicePanel {
         self.notification_panel.poll(context);
         self.quickapp_panel.poll(context);
         self.stay_awake_restore_panel.poll(context);
+        #[cfg(windows)]
+        let platform_tools_installed = self.platform_tools_panel.poll(context);
+        #[cfg(not(windows))]
+        let platform_tools_installed = false;
         if self.quickapp_panel.take_backup_refresh_requested() {
             if let (Some(candidate), Some(serial)) =
                 (self.selected_candidate(), self.selected_serial())
@@ -272,9 +284,13 @@ impl AndroidDevicePanel {
         if rescan_after_adb_config {
             self.start_candidate_scan();
         }
+        if platform_tools_installed && self.page_visible {
+            self.start_candidate_scan();
+        }
     }
 
     pub(super) fn clear_if_inactive(&mut self) {
+        self.page_visible = false;
         if self.ui_scan_running {
             self.ui_scan_history_event = Some((AndroidUiScanOutcome::Failed, 0, 0));
         }
@@ -294,6 +310,8 @@ impl AndroidDevicePanel {
         self.notification_panel.clear();
         self.quickapp_panel.clear();
         self.stay_awake_restore_panel.clear();
+        #[cfg(windows)]
+        self.platform_tools_panel.clear_if_inactive();
         self.candidates.clear();
         self.selected_candidate = None;
         self.notice = None;
@@ -311,12 +329,18 @@ impl AndroidDevicePanel {
         self.ui_scan_history_event.take()
     }
 
+    #[cfg(windows)]
+    pub(super) fn take_platform_tools_history_event(&mut self) -> Option<bool> {
+        self.platform_tools_panel.take_history_event()
+    }
+
     pub(super) fn show(
         &mut self,
         ui: &mut egui::Ui,
         theme: ThemeMode,
         language: crate::language::Language,
     ) {
+        self.page_visible = true;
         egui::ScrollArea::vertical()
             .id_salt("android_devices_page")
             .auto_shrink([false, false])
@@ -420,6 +444,12 @@ impl AndroidDevicePanel {
         }
 
         self.show_adb_settings(ui, language);
+        #[cfg(windows)]
+        {
+            let can_install_platform_tools = self.pending.is_none() && !self.device_task_busy();
+            self.platform_tools_panel
+                .show(ui, language, can_install_platform_tools);
+        }
 
         ui.add_space(12.0);
         ui.separator();
@@ -1330,11 +1360,19 @@ impl AndroidDevicePanel {
     }
 
     fn device_task_busy(&self) -> bool {
-        self.cleanup_panel.is_busy()
+        let panels_busy = self.cleanup_panel.is_busy()
             || self.backup_panel.is_busy()
             || self.notification_panel.is_busy()
             || self.quickapp_panel.is_busy()
-            || self.stay_awake_restore_panel.is_busy()
+            || self.stay_awake_restore_panel.is_busy();
+        #[cfg(windows)]
+        {
+            panels_busy || self.platform_tools_panel.is_busy()
+        }
+        #[cfg(not(windows))]
+        {
+            panels_busy
+        }
     }
 
     fn selected_candidate(&self) -> Option<AndroidAdbCandidate> {
