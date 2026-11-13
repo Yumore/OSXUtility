@@ -26,6 +26,9 @@ mod cleanup_ui;
 #[path = "features/cleanup/invalid_shortcuts.rs"]
 mod invalid_shortcuts;
 #[cfg_attr(not(windows), allow(dead_code))]
+#[path = "features/cleanup/network_cleanup.rs"]
+mod network_cleanup;
+#[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/cleanup/kudu_history_share_card.rs"]
 mod kudu_history_share_card;
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -473,6 +476,8 @@ struct UnifiedApp {
     #[cfg(windows)]
     kudu_invalid_shortcuts_panel: invalid_shortcuts::KuduInvalidShortcutsPanel,
     #[cfg(windows)]
+    kudu_network_cleanup_panel: network_cleanup::KuduNetworkCleanupPanel,
+    #[cfg(windows)]
     kudu_history_share_panel: kudu_history_share_panel::KuduHistorySharePanel,
     #[cfg(windows)]
     scheduled_cleanup_panel: scheduled_cleanup_ui::ScheduledCleanupPanel,
@@ -877,6 +882,10 @@ impl UnifiedApp {
         #[cfg(windows)]
         let kudu_invalid_shortcuts_panel = invalid_shortcuts::KuduInvalidShortcutsPanel::new();
         #[cfg(windows)]
+        let kudu_network_cleanup_panel = network_cleanup::KuduNetworkCleanupPanel::new(
+            std::sync::Arc::new(app_platform_windows::WindowsKuduNetworkCleanup::default()),
+        );
+        #[cfg(windows)]
         let kudu_history_share_panel = kudu_history_share_panel::KuduHistorySharePanel::default();
         #[cfg(target_os = "macos")]
         let (
@@ -1104,6 +1113,8 @@ impl UnifiedApp {
             kudu_cleanup_receipts,
             #[cfg(windows)]
             kudu_invalid_shortcuts_panel,
+            #[cfg(windows)]
+            kudu_network_cleanup_panel,
             #[cfg(windows)]
             kudu_history_share_panel,
             #[cfg(windows)]
@@ -2275,7 +2286,36 @@ impl UnifiedApp {
     }
 
     fn cleanup_busy(&self) -> bool {
-        self.cleanup_busy_excluding_invalid_shortcuts() || {
+        self.cleanup_busy_excluding_specialized_panels() || {
+            #[cfg(windows)]
+            {
+                self.kudu_invalid_shortcuts_panel.is_busy()
+                    || self.kudu_network_cleanup_panel.is_busy()
+            }
+            #[cfg(not(windows))]
+            {
+                false
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    fn cleanup_busy_excluding_invalid_shortcuts(&self) -> bool {
+        self.cleanup_busy_excluding_specialized_panels() || {
+            #[cfg(windows)]
+            {
+                self.kudu_network_cleanup_panel.is_busy()
+            }
+            #[cfg(not(windows))]
+            {
+                false
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    fn cleanup_busy_excluding_network_cleanup(&self) -> bool {
+        self.cleanup_busy_excluding_specialized_panels() || {
             #[cfg(windows)]
             {
                 self.kudu_invalid_shortcuts_panel.is_busy()
@@ -2287,7 +2327,7 @@ impl UnifiedApp {
         }
     }
 
-    fn cleanup_busy_excluding_invalid_shortcuts(&self) -> bool {
+    fn cleanup_busy_excluding_specialized_panels(&self) -> bool {
         self.pending_cleanup_scan.is_some()
             || self.pending_duplicate_scan.is_some()
             || self.pending_empty_folder_scan.is_some()
@@ -4502,6 +4542,12 @@ impl eframe::App for UnifiedApp {
         self.update_menu_bar_tray(context);
         #[cfg(windows)]
         {
+            self.kudu_network_cleanup_panel.poll(context);
+            while let Some((action, target, detail)) =
+                self.kudu_network_cleanup_panel.take_history_event()
+            {
+                self.record_automation_action(&action, &target, &detail);
+            }
             self.kudu_invalid_shortcuts_panel.poll(context);
             while let Some((action, target, detail)) =
                 self.kudu_invalid_shortcuts_panel.take_history_event()

@@ -113,3 +113,7 @@
 
 2026-11-13 Windows 无效快捷方式清理迁入统一 Material Cleanup：使用 `WindowsDriveRoots` 列出固定/可移动本地卷，进入标签页后后台扫描，支持刷新范围、逐项选择、取消扫描及在 Explorer 中定位。隔离要求管理员权限、精确短语 `CLEAN-INVALID-SHORTCUTS`，先重新扫描再由 core 校验候选的完整身份、目标和 SHA-256，最后复用 `WindowsCleanupExecutor` 可还原隔离；操作路径只在本机面板显示，Automation 仅保存数量摘要。
 验证：针对变更文件 `rustfmt --check`、`git diff --check`、`cargo check --locked --offline -p app-unified --jobs 6` 与 `cargo build --release --locked --offline -p app-unified --jobs 6` 通过。`dist/OSXUtility-Unified-Release-2026-11-13-v57.app` 主/helper Info.plist、deep strict 签名及 x86_64 Mach-O 检查通过；46 个 Cargo 依赖缺少本地许可证文件，包仅供本机预览。当前没有 Windows Rust 标准库 target，Windows 条件代码未编译/运行；未运行测试、隔离操作或 GUI 验收。
+
+
+2026-11-13 Windows Kudu 网络清理迁入统一 Material Cleanup：复用 `WindowsKuduNetworkCleanup`，进入标签页后后台扫描 DNS/ARP 缓存、已保存 Wi-Fi 配置和 Windows 网络历史，并只读展示 DNS 服务器配置；按用户勾选确认后执行，成功后重新扫描，保留逐项结果。固定 Google/Cloudflare DNS 测试只建立 TCP 53 连接、每端最多 1.5 秒，不发送 DNS 查询、不修改或持久化设置；页面说明删除 Wi-Fi 配置会移除凭据、删除网络历史不可撤销、provider 操作不能取消。Automation 仅记录候选/成功/失败数量，不写入网络名、SSID 或 DNS 服务器。
+验证：共享面板在 macOS `cargo check --locked --offline -p app-unified --jobs 6` 中完成类型检查，针对变更文件 `rustfmt --check` 与 `git diff --check` 通过；release 构建通过；v58 `.app` 两个 Info.plist、deep strict 签名及 x86_64 主/helper Mach-O 校验通过。46 个 Cargo 依赖缺少本地许可文本，包仅供本机预览。Windows provider 与路由仍未 Windows-target 编译或运行；未运行测试、网络清理或 GUI 验收。
