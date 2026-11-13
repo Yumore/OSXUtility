@@ -270,6 +270,7 @@ fn start(
     panel.app_removal.confirmed = false;
     panel.app_removal.confirmation.clear();
     panel.app_removal.results = None;
+    panel.invalidate_edge_removal();
     panel.preview = None;
     panel.state_snapshot = None;
     panel.error = None;

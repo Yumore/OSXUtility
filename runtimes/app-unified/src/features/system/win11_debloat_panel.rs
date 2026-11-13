@@ -24,6 +24,9 @@ use std::thread;
 use std::time::Duration;
 
 #[cfg(windows)]
+#[path = "win11_debloat_edge.rs"]
+mod win11_debloat_edge;
+#[cfg(windows)]
 #[path = "win11_debloat_inventory.rs"]
 mod win11_debloat_inventory;
 #[cfg(windows)]
@@ -122,6 +125,8 @@ enum WorkerMessage {
     WidgetsRemoved(Result<Vec<app_core::win11_debloat::Win11DebloatAppRemovalResult>, String>),
     #[cfg(windows)]
     OptionalFeature(Result<app_integration::Win11DebloatOptionalFeatureResult, String>),
+    #[cfg(windows)]
+    EdgeRemoved(Result<String, String>),
     ImportFile(ImportFileResult),
     Imported(Result<Win11DebloatProfile, String>),
     Saved(Result<PathBuf, String>),
@@ -185,6 +190,8 @@ pub(super) struct Win11DebloatPanel {
     widgets_removal: win11_debloat_widgets::WidgetsRemoval,
     #[cfg(windows)]
     optional_feature: win11_debloat_optional_feature::OptionalFeatureWorkflow,
+    #[cfg(windows)]
+    edge_removal: win11_debloat_edge::EdgeRemoval,
     history_events: Vec<(String, String, String)>,
     error: Option<String>,
     notice: Option<String>,
@@ -222,6 +229,8 @@ impl Win11DebloatPanel {
             widgets_removal: win11_debloat_widgets::WidgetsRemoval::default(),
             #[cfg(windows)]
             optional_feature: win11_debloat_optional_feature::OptionalFeatureWorkflow::default(),
+            #[cfg(windows)]
+            edge_removal: win11_debloat_edge::EdgeRemoval::default(),
             history_events: Vec::new(),
             error: None,
             notice: None,
@@ -239,6 +248,7 @@ impl Win11DebloatPanel {
                     || self.store_workflow.action_running
                     || self.widgets_removal.running
                     || self.optional_feature.running
+                    || self.edge_removal.running
             }
             #[cfg(not(windows))]
             {
@@ -270,6 +280,7 @@ impl Win11DebloatPanel {
         self.app_removal.confirmed = false;
         self.app_removal.confirmation.clear();
         self.app_removal.results = None;
+        self.invalidate_edge_removal();
     }
 
     #[cfg(windows)]
@@ -292,6 +303,13 @@ impl Win11DebloatPanel {
         self.optional_feature.confirmed = false;
         self.optional_feature.confirmation.clear();
         self.optional_feature.result = None;
+    }
+
+    #[cfg(windows)]
+    fn invalidate_edge_removal(&mut self) {
+        self.edge_removal.confirmed = false;
+        self.edge_removal.confirmation.clear();
+        self.edge_removal.result = None;
     }
 
     pub(super) fn refresh_on_entry(&mut self) {
@@ -574,6 +592,7 @@ impl Win11DebloatPanel {
                     self.app_removal.running = false;
                     self.app_removal.cancellation = None;
                     self.state_snapshot = None;
+                    self.invalidate_edge_removal();
                     let removed = results
                         .iter()
                         .filter(|result| {
@@ -749,6 +768,36 @@ impl Win11DebloatPanel {
                                 "Win11 Debloat optional feature".to_owned(),
                                 "DISM operation".to_owned(),
                                 "Failed before receiving step results; review the Win11 Debloat page for details.".to_owned(),
+                            ));
+                        }
+                    }
+                }
+                #[cfg(windows)]
+                WorkerMessage::EdgeRemoved(result) => {
+                    self.edge_removal.running = false;
+                    match result {
+                        Ok(message) => {
+                            if message.starts_with("Edge 强制卸载完成") {
+                                win11_debloat_edge::apply_force_removal_to_pending_results(self);
+                            }
+                            self.edge_removal.result = Some(message.clone());
+                            self.notice = Some(message);
+                            self.error = None;
+                            self.history_events.push((
+                                "Win11 Debloat Microsoft Edge".to_owned(),
+                                "Force remove".to_owned(),
+                                "Completed; restart Windows to finish applying the system change."
+                                    .to_owned(),
+                            ));
+                        }
+                        Err(error) => {
+                            self.edge_removal.result = None;
+                            self.notice = None;
+                            self.error = Some(error);
+                            self.history_events.push((
+                                "Win11 Debloat Microsoft Edge".to_owned(),
+                                "Force remove".to_owned(),
+                                "Failed; review the Win11 Debloat page for details.".to_owned(),
                             ));
                         }
                     }
@@ -1379,6 +1428,8 @@ impl Win11DebloatPanel {
         win11_debloat_widgets::render(self, ui, other_operations_busy);
         #[cfg(windows)]
         win11_debloat_optional_feature::render(self, ui, other_operations_busy);
+        #[cfg(windows)]
+        win11_debloat_edge::render(self, ui, other_operations_busy);
     }
 
     fn render_app_catalog(&mut self, ui: &mut egui::Ui) {
