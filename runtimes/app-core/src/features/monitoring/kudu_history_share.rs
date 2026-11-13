@@ -1,4 +1,4 @@
-use crate::kudu_history::{HistoryEntryType, ScanHistoryEntry};
+use crate::kudu_history::{CleanupReceipt, HistoryEntryType, ScanHistoryEntry};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -66,6 +66,22 @@ pub fn share_history(entries: &[ScanHistoryEntry]) -> CleanupShareData {
             bytes,
         })
         .collect();
+    data
+}
+
+pub fn share_cleanup_activity(
+    entries: &[ScanHistoryEntry],
+    receipts: &[CleanupReceipt],
+) -> CleanupShareData {
+    let mut data = share_history(entries);
+    for receipt in receipts
+        .iter()
+        .filter(|receipt| receipt.deleted > 0 || receipt.removed_bytes > 0)
+    {
+        data.bytes = data.bytes.saturating_add(receipt.removed_bytes);
+        data.items = data.items.saturating_add(receipt.deleted);
+        data.cleanups = data.cleanups.saturating_add(1);
+    }
     data
 }
 

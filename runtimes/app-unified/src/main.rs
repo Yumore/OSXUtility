@@ -22,6 +22,12 @@ mod archives_ui;
 mod cleanup;
 #[path = "features/cleanup/cleanup_ui.rs"]
 mod cleanup_ui;
+#[cfg_attr(not(windows), allow(dead_code))]
+#[path = "features/cleanup/kudu_history_share_card.rs"]
+mod kudu_history_share_card;
+#[cfg_attr(not(windows), allow(dead_code))]
+#[path = "features/cleanup/kudu_history_share_panel.rs"]
+mod kudu_history_share_panel;
 #[path = "features/security/combined_scan_ui.rs"]
 mod combined_scan_ui;
 #[path = "features/security/community_signatures.rs"]
@@ -404,6 +410,8 @@ struct UnifiedApp {
     #[cfg(windows)]
     kudu_cleanup_receipts: kudu_cleanup_receipts::KuduCleanupReceiptsPanel,
     #[cfg(windows)]
+    kudu_history_share_panel: kudu_history_share_panel::KuduHistorySharePanel,
+    #[cfg(windows)]
     scheduled_cleanup_panel: scheduled_cleanup_ui::ScheduledCleanupPanel,
     #[cfg(target_os = "macos")]
     macos_cache_panel: macos_cache::MacOsCachePanel,
@@ -735,6 +743,8 @@ impl UnifiedApp {
             app_space.cleaner_provider(),
             app_space.history_provider(),
         );
+        #[cfg(windows)]
+        let kudu_history_share_panel = kudu_history_share_panel::KuduHistorySharePanel::default();
         #[cfg(target_os = "macos")]
         let (
             menu_bar_settings,
@@ -945,6 +955,8 @@ impl UnifiedApp {
             app_space,
             #[cfg(windows)]
             kudu_cleanup_receipts,
+            #[cfg(windows)]
+            kudu_history_share_panel,
             #[cfg(windows)]
             scheduled_cleanup_panel: scheduled_cleanup_ui::ScheduledCleanupPanel::default(),
             #[cfg(target_os = "macos")]
@@ -4572,6 +4584,8 @@ impl eframe::App for UnifiedApp {
         self.show_orphan_trash_confirmation(context);
         self.show_large_file_confirmation(context);
         self.show_duplicate_confirmation(context);
+        #[cfg(windows)]
+        self.kudu_history_share_panel.show(context);
         self.show_compression_confirmation(context);
         self.show_screenshot_pinned_viewport(context);
         self.show_automation_confirmation(context);

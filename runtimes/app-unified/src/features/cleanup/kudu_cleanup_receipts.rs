@@ -1,6 +1,8 @@
+use crate::kudu_history_share_panel::KuduHistorySharePanel;
 use app_core::kudu_history::{
     CleanupOutcome, CleanupReceipt, CleanupReceiptDetailsPage, KuduHistoryProvider,
 };
+use app_core::kudu_history_share::{share_cleanup_activity, CleanupShareData};
 use app_core::kudu_system_cleaner::{KuduSystemCleanExecutionResult, KuduSystemCleanerProvider};
 use app_material::ThemeMode;
 use eframe::egui;
@@ -24,6 +26,7 @@ type RetryResult = Receiver<
     >,
 >;
 type ExportResult = Receiver<Result<String, String>>;
+type ShareHistoryLoad = Receiver<Result<CleanupShareData, String>>;
 
 pub(super) struct KuduCleanupReceiptsPanel {
     cleaner: Arc<app_platform_windows::WindowsKuduSystemCleaner>,
@@ -44,6 +47,8 @@ pub(super) struct KuduCleanupReceiptsPanel {
     retry_confirmed: bool,
     error: Option<String>,
     notice: Option<String>,
+    share_history_receiver: Option<ShareHistoryLoad>,
+    share_message: Option<Result<String, String>>,
     history_events: Vec<(String, String, String)>,
     retry_results: Vec<(
         KuduSystemCleanExecutionResult,
@@ -75,6 +80,8 @@ impl KuduCleanupReceiptsPanel {
             retry_confirmed: false,
             error: None,
             notice: None,
+            share_history_receiver: None,
+            share_message: None,
             history_events: Vec::new(),
             retry_results: Vec::new(),
         }
@@ -86,6 +93,7 @@ impl KuduCleanupReceiptsPanel {
             || self.clear_receiver.is_some()
             || self.retry_receiver.is_some()
             || self.export_receiver.is_some()
+            || self.share_history_receiver.is_some()
     }
 
     pub(super) fn invalidate(&mut self) {
@@ -113,8 +121,14 @@ impl KuduCleanupReceiptsPanel {
         }
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, theme: ThemeMode, other_busy: bool) {
-        self.poll(ui.ctx());
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        other_busy: bool,
+        share_panel: &mut KuduHistorySharePanel,
+    ) {
+        self.poll(ui.ctx(), share_panel);
         if !self.loaded && self.load_receiver.is_none() {
             self.start_load();
         }
@@ -130,6 +144,15 @@ impl KuduCleanupReceiptsPanel {
             {
                 self.loaded = false;
                 self.start_load();
+            }
+            if ui
+                .add_enabled(
+                    !self.busy() && !other_busy,
+                    egui::Button::new("Share cleanup history"),
+                )
+                .clicked()
+            {
+                self.start_share_history();
             }
             if ui
                 .add_enabled(
@@ -173,6 +196,12 @@ impl KuduCleanupReceiptsPanel {
         if let Some(notice) = &self.notice {
             ui.colored_label(app_material::success(), notice);
         }
+        if let Some(message) = &self.share_message {
+            match message {
+                Ok(message) => ui.colored_label(app_material::warning(), message),
+                Err(error) => ui.colored_label(app_material::error(), error),
+            };
+        }
         if self.load_receiver.is_some() {
             crate::loading(ui, "Loading cleanup receipts...");
         }
@@ -187,6 +216,9 @@ impl KuduCleanupReceiptsPanel {
         }
         if self.export_receiver.is_some() {
             crate::loading(ui, "Exporting cleanup receipt...");
+        }
+        if self.share_history_receiver.is_some() {
+            crate::loading(ui, "Preparing shareable cleanup history...");
         }
         if self.loaded && self.receipts.is_empty() && self.load_receiver.is_none() {
             ui.label("No cleanup receipts have been recorded.");
@@ -434,6 +466,24 @@ impl KuduCleanupReceiptsPanel {
         });
     }
 
+    fn start_share_history(&mut self) {
+        if self.busy() {
+            return;
+        }
+        let history = Arc::clone(&self.history);
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let result = history.load().and_then(|entries| {
+                history
+                    .load_cleanup_receipts()
+                    .map(|receipts| share_cleanup_activity(&entries, &receipts))
+            });
+            let _ = sender.send(result);
+        });
+        self.share_history_receiver = Some(receiver);
+        self.share_message = None;
+    }
+
     fn start_load(&mut self) {
         if self.load_receiver.is_some() {
             return;
@@ -536,7 +586,23 @@ impl KuduCleanupReceiptsPanel {
         self.notice = None;
     }
 
-    fn poll(&mut self, context: &egui::Context) {
+    fn poll(&mut self, context: &egui::Context, share_panel: &mut KuduHistorySharePanel) {
+        if let Some(result) = take_result(&mut self.share_history_receiver) {
+            match result {
+                Ok(data) if data.can_share() => {
+                    share_panel.open_history(data, context);
+                    self.share_message = None;
+                }
+                Ok(_) => {
+                    self.share_message = Some(Ok(
+                        "No completed cleanup history is available to share.".to_owned(),
+                    ));
+                }
+                Err(error) => {
+                    self.share_message = Some(Err(error));
+                }
+            }
+        }
         if let Some(result) = take_result(&mut self.load_receiver) {
             match result {
                 Ok(receipts) => {

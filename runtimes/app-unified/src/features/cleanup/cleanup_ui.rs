@@ -154,8 +154,12 @@ impl UnifiedApp {
             CleanupTab::CleanupReceipts => {
                 let other_operations_busy =
                     self.app_space.busy() || self.security_operation_running();
-                self.kudu_cleanup_receipts
-                    .show(ui, self.theme, other_operations_busy);
+                self.kudu_cleanup_receipts.show(
+                    ui,
+                    self.theme,
+                    other_operations_busy,
+                    &mut self.kudu_history_share_panel,
+                );
                 while let Some((action, target, detail)) =
                     self.kudu_cleanup_receipts.take_history_event()
                 {
