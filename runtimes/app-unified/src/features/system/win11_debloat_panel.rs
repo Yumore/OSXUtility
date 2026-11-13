@@ -2,11 +2,11 @@ use app_core::win11_debloat::{
     apply_win11_debloat_detected_system_state, build_win11_debloat_registry_preview,
     default_win11_debloat_profile, import_win11_debloat_config_categories,
     parse_win11_debloat_config_profile, search_win11_debloat_app_indices,
-    serialize_win11_debloat_config_categories, set_win11_debloat_feature,
-    summarize_win11_debloat_config_categories, summarize_win11_debloat_profile_categories,
-    Win11DebloatApp, Win11DebloatCatalogProvider, Win11DebloatConfigCategory,
-    Win11DebloatConfigCategorySummary, Win11DebloatProfile, Win11DebloatResources,
-    MAX_WIN11_DEBLOAT_CONFIG_BYTES,
+    selected_win11_debloat_app_ids_for_removal, serialize_win11_debloat_config_categories,
+    set_win11_debloat_feature, summarize_win11_debloat_config_categories,
+    summarize_win11_debloat_profile_categories, Win11DebloatApp, Win11DebloatCatalogProvider,
+    Win11DebloatConfigCategory, Win11DebloatConfigCategorySummary, Win11DebloatProfile,
+    Win11DebloatResources, MAX_WIN11_DEBLOAT_CONFIG_BYTES,
 };
 use app_core::win11_debloat_regfile::{
     Win11DebloatRegistryOperationKind, Win11DebloatRegistryValue,
@@ -26,6 +26,9 @@ use std::time::Duration;
 #[cfg(windows)]
 #[path = "win11_debloat_protection.rs"]
 mod win11_debloat_protection;
+#[cfg(windows)]
+#[path = "win11_debloat_removal.rs"]
+mod win11_debloat_removal;
 
 type ImportFileResult = Result<(String, Vec<Win11DebloatConfigCategorySummary>), String>;
 
@@ -95,6 +98,8 @@ enum WorkerMessage {
     RestorePreview(Result<app_platform_windows::Win11DebloatRegistryRestoreDiff, String>),
     #[cfg(windows)]
     RegistryRestored(Result<app_platform_windows::Win11DebloatRegistryRestoreOutcome, String>),
+    #[cfg(windows)]
+    AppsRemoved(Vec<app_core::win11_debloat::Win11DebloatAppRemovalResult>),
     ImportFile(ImportFileResult),
     Imported(Result<Win11DebloatProfile, String>),
     Saved(Result<PathBuf, String>),
@@ -148,6 +153,8 @@ pub(super) struct Win11DebloatPanel {
     transfer_dialog: Option<TransferDialog>,
     #[cfg(windows)]
     registry_protection: RegistryProtection,
+    #[cfg(windows)]
+    app_removal: win11_debloat_removal::AppRemoval,
     history_events: Vec<(String, String, String)>,
     error: Option<String>,
     notice: Option<String>,
@@ -175,6 +182,8 @@ impl Win11DebloatPanel {
             transfer_dialog: None,
             #[cfg(windows)]
             registry_protection: RegistryProtection::default(),
+            #[cfg(windows)]
+            app_removal: win11_debloat_removal::AppRemoval::default(),
             history_events: Vec::new(),
             error: None,
             notice: None,
@@ -185,7 +194,7 @@ impl Win11DebloatPanel {
         self.loading || self.state_loading || self.previewing || self.transferring || {
             #[cfg(windows)]
             {
-                self.registry_protection.busy()
+                self.registry_protection.busy() || self.app_removal.running
             }
             #[cfg(not(windows))]
             {
@@ -212,6 +221,13 @@ impl Win11DebloatPanel {
         }
     }
 
+    #[cfg(windows)]
+    fn invalidate_app_removal(&mut self) {
+        self.app_removal.confirmed = false;
+        self.app_removal.confirmation.clear();
+        self.app_removal.results = None;
+    }
+
     pub(super) fn refresh_on_entry(&mut self) {
         if self.resources.is_none() && !self.loading {
             self.start_load();
@@ -228,6 +244,8 @@ impl Win11DebloatPanel {
                             self.resources = Some(resources);
                             self.profile = Some(profile);
                             self.invalidate_preview();
+                            #[cfg(windows)]
+                            self.invalidate_app_removal();
                             self.error = None;
                             self.notice = Some(
                                 "Win11 Debloat catalog and saved selection loaded.".to_owned(),
@@ -479,6 +497,56 @@ impl Win11DebloatPanel {
                         }
                     }
                 }
+                #[cfg(windows)]
+                WorkerMessage::AppsRemoved(results) => {
+                    self.app_removal.running = false;
+                    self.app_removal.cancellation = None;
+                    self.state_snapshot = None;
+                    let removed = results
+                        .iter()
+                        .filter(|result| {
+                            result.status
+                                == app_core::win11_debloat::Win11DebloatAppRemovalStatus::Removed
+                        })
+                        .count();
+                    let absent = results
+                        .iter()
+                        .filter(|result| {
+                            result.status
+                                == app_core::win11_debloat::Win11DebloatAppRemovalStatus::AlreadyAbsent
+                        })
+                        .count();
+                    let failed = results
+                        .iter()
+                        .filter(|result| {
+                            result.status
+                                == app_core::win11_debloat::Win11DebloatAppRemovalStatus::Failed
+                        })
+                        .count();
+                    let cancelled = results
+                        .iter()
+                        .filter(|result| {
+                            result.status
+                                == app_core::win11_debloat::Win11DebloatAppRemovalStatus::Cancelled
+                        })
+                        .count();
+                    self.app_removal.results = Some(results);
+                    self.app_removal.confirmed = false;
+                    self.app_removal.confirmation.clear();
+                    self.preview = None;
+                    self.notice = Some(format!(
+                        "Application removal finished: {removed} removed, {absent} already absent, {failed} failed, {cancelled} cancelled or skipped after stop."
+                    ));
+                    self.error = None;
+                    self.history_events.push((
+                        "Win11 Debloat application removal".to_owned(),
+                        "Remove selected applications".to_owned(),
+                        format!(
+                            "Completed for {} selected application IDs: {removed} removed, {absent} already absent, {failed} failed, {cancelled} cancelled or skipped after stop.",
+                            self.app_removal.results.as_ref().map_or(0, Vec::len)
+                        ),
+                    ));
+                }
                 WorkerMessage::ImportFile(result) => {
                     self.transferring = false;
                     match result {
@@ -502,6 +570,8 @@ impl Win11DebloatPanel {
                         Ok(profile) => {
                             self.profile = Some(profile);
                             self.invalidate_preview();
+                            #[cfg(windows)]
+                            self.invalidate_app_removal();
                             self.notice = Some("Selected configuration categories were imported. Review and save the profile when ready.".to_owned());
                             self.error = None;
                         }
@@ -594,21 +664,27 @@ impl Win11DebloatPanel {
         self.render_actions(ui, other_operations_busy);
         self.render_system_state_controls(ui, other_operations_busy);
         ui.separator();
-        ui.horizontal_wrapped(|ui| {
-            for (section, label) in [
-                (Section::Tweaks, "System tweaks"),
-                (Section::Applications, "Applications"),
-                (Section::Deployment, "Deployment"),
-            ] {
-                ui.selectable_value(&mut self.section, section, label);
-            }
+        #[cfg(windows)]
+        let section_navigation_enabled = !self.app_removal.running;
+        #[cfg(not(windows))]
+        let section_navigation_enabled = true;
+        ui.add_enabled_ui(section_navigation_enabled, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for (section, label) in [
+                    (Section::Tweaks, "System tweaks"),
+                    (Section::Applications, "Applications"),
+                    (Section::Deployment, "Deployment"),
+                ] {
+                    ui.selectable_value(&mut self.section, section, label);
+                }
+            });
         });
         ui.separator();
         ui.add_enabled_ui(
             !self.transferring && !self.previewing && !other_operations_busy,
             |ui| match self.section {
                 Section::Tweaks => self.render_tweaks(ui),
-                Section::Applications => self.render_apps(ui),
+                Section::Applications => self.render_apps(ui, other_operations_busy),
                 Section::Deployment => self.render_deployment(ui),
             },
         );
@@ -633,6 +709,8 @@ impl Win11DebloatPanel {
                         &resources.defaults,
                     ));
                     self.invalidate_preview();
+                    #[cfg(windows)]
+                    self.invalidate_app_removal();
                     self.notice = Some("Catalog defaults are selected as a draft. Save or preview them when ready.".to_owned());
                 }
             }
@@ -825,6 +903,8 @@ impl Win11DebloatPanel {
         if updated != *profile {
             self.profile = Some(updated);
             self.invalidate_preview();
+            #[cfg(windows)]
+            self.invalidate_app_removal();
             self.notice = Some(
                 "Known detected states were copied to the unsaved draft; unknown states were preserved.".to_owned(),
             );
@@ -991,19 +1071,35 @@ impl Win11DebloatPanel {
                 }
             }
             self.invalidate_preview();
+            #[cfg(windows)]
+            self.invalidate_app_removal();
         }
     }
 
-    fn render_apps(&mut self, ui: &mut egui::Ui) {
+    fn render_apps(&mut self, ui: &mut egui::Ui, other_operations_busy: bool) {
+        #[cfg(not(windows))]
+        let _ = other_operations_busy;
+        #[cfg(windows)]
+        let removal_running = self.app_removal.running;
+        #[cfg(not(windows))]
+        let removal_running = false;
+        ui.add_enabled_ui(!removal_running, |ui| self.render_app_catalog(ui));
+        #[cfg(windows)]
+        win11_debloat_removal::render_controls(self, ui, other_operations_busy);
+    }
+
+    fn render_app_catalog(&mut self, ui: &mut egui::Ui) {
         let Some(resources) = &self.resources else {
             return;
         };
         let Some(profile) = self.profile.as_ref() else {
             return;
         };
-        let current_selection = profile.selected_app_ids.clone();
+        let current_selection =
+            selected_win11_debloat_app_ids_for_removal(profile, &resources.apps)
+                .unwrap_or_else(|_| profile.selected_app_ids.clone());
         ui.label(format!(
-            "{} application IDs selected",
+            "{} application IDs selected for removal",
             current_selection.len()
         ));
         let mut selection_override = None;
@@ -1046,6 +1142,8 @@ impl Win11DebloatPanel {
             }
             self.preview = None;
             #[cfg(windows)]
+            self.invalidate_app_removal();
+            #[cfg(windows)]
             {
                 self.registry_protection.current_apply_backup = None;
                 self.registry_protection.apply_confirmed = false;
@@ -1061,22 +1159,71 @@ impl Win11DebloatPanel {
         let selected_ids = self
             .profile
             .as_ref()
-            .map(|profile| profile.selected_app_ids.clone())
+            .and_then(|profile| {
+                selected_win11_debloat_app_ids_for_removal(profile, &resources.apps).ok()
+            })
+            .or_else(|| {
+                self.profile
+                    .as_ref()
+                    .map(|profile| profile.selected_app_ids.clone())
+            })
             .unwrap_or_default();
         let mut selection_updates = Vec::new();
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Select all visible").clicked() {
+                selection_updates.extend(
+                    visible
+                        .iter()
+                        .map(|index| (resources.apps.apps[*index].app_ids.clone(), true)),
+                );
+            }
+            if ui.button("Clear visible selection").clicked() {
+                selection_updates.extend(
+                    visible
+                        .iter()
+                        .map(|index| (resources.apps.apps[*index].app_ids.clone(), false)),
+                );
+            }
+        });
         egui::ScrollArea::vertical()
             .id_salt("win11_debloat_app_catalog")
             .max_height(460.0)
             .show(ui, |ui| {
-                for index in visible {
-                    let app: &Win11DebloatApp = &resources.apps.apps[index];
+                for index in &visible {
+                    let app: &Win11DebloatApp = &resources.apps.apps[*index];
                     let selected = app
                         .app_ids
                         .iter()
-                        .all(|app_id| selected_ids.contains(app_id));
+                        .any(|app_id| selected_ids.contains(app_id));
+                    let profile = self.profile.as_ref();
+                    let forced_by_feature = app.app_ids.iter().any(|app_id| {
+                        profile.is_some_and(|profile| {
+                            profile
+                                .feature_states
+                                .get("RemoveGamingApps")
+                                .copied()
+                                .unwrap_or(false)
+                                && app_core::win11_debloat::WIN11_DEBLOAT_GAMING_APP_IDS
+                                    .contains(&app_id.as_str())
+                                || profile
+                                    .feature_states
+                                    .get("RemoveHPApps")
+                                    .copied()
+                                    .unwrap_or(false)
+                                    && app_core::win11_debloat::WIN11_DEBLOAT_HP_APP_IDS
+                                        .contains(&app_id.as_str())
+                        })
+                    });
                     let mut next_selected = selected;
-                    ui.checkbox(&mut next_selected, app.friendly_name.as_str())
-                        .on_hover_text(format!("{}\n{}", app.description, app.app_ids.join(", ")));
+                    ui.add_enabled(
+                        !forced_by_feature,
+                        egui::Checkbox::new(&mut next_selected, app.friendly_name.as_str()),
+                    )
+                    .on_hover_text(format!(
+                        "{}\n{}",
+                        app.description,
+                        app.app_ids.join(", ")
+                    ));
                     if next_selected != selected {
                         selection_updates.push((app.app_ids.clone(), next_selected));
                     }
@@ -1095,6 +1242,8 @@ impl Win11DebloatPanel {
                 }
             }
             self.invalidate_preview();
+            #[cfg(windows)]
+            self.invalidate_app_removal();
         }
     }
 
@@ -1122,8 +1271,9 @@ impl Win11DebloatPanel {
             ui.radio_value(&mut current_user, false, "All users");
             ui.radio_value(&mut current_user, true, "Current user");
         });
-        let mut changed = current_user
+        let scope_changed = current_user
             != (initial_scope == app_core::win11_debloat::Win11DebloatAppRemovalScope::CurrentUser);
+        let mut changed = scope_changed;
         let mut restart = initial_restart;
         changed |= ui
             .checkbox(
@@ -1166,6 +1316,10 @@ impl Win11DebloatPanel {
                 }
             }
             self.invalidate_preview();
+            #[cfg(windows)]
+            if scope_changed {
+                self.invalidate_app_removal();
+            }
         }
         ui.separator();
         ui.label("Choosing a scope or restore point only edits this profile. It does not remove applications or change the registry.");
