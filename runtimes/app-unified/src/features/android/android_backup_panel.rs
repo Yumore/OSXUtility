@@ -2,6 +2,7 @@ use app_core::android_backup::{
     AndroidBackupEntry, AndroidBackupGlobalSetting, AndroidBackupManifest,
 };
 use app_core::android_device::AndroidConnectionState;
+use app_core::android_quickapps::ANDROID_QUICKAPP_SERVICE_SETTING_KEY;
 use app_core::cancellation::CancellationToken;
 use app_core::error::AppError;
 use app_integration::{
@@ -22,6 +23,7 @@ pub(super) enum AndroidBackupAction {
     RestorePreview(String),
     StayAwakeRestorePreview(String),
     NotificationRestorePreview(String),
+    QuickAppRestorePreview(String),
     #[cfg(windows)]
     LegacySuspendedRestorePreview(PathBuf),
 }
@@ -30,6 +32,7 @@ struct VerifiedAndroidBackup {
     summary: AndroidBackupSummary,
     includes_stay_awake: bool,
     includes_notification_channels: bool,
+    includes_quick_app_service: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -184,10 +187,18 @@ impl AndroidBackupPanel {
                                             AndroidBackupEntry::NotificationChannel { .. }
                                         )
                                     });
+                                let includes_quick_app_service = manifest.entries.iter().any(
+                                    |entry| matches!(
+                                        entry,
+                                        AndroidBackupEntry::QuickAppService { setting_key, .. }
+                                            if setting_key == ANDROID_QUICKAPP_SERVICE_SETTING_KEY
+                                    ),
+                                );
                                 verified.push(VerifiedAndroidBackup {
                                     summary: backup,
                                     includes_stay_awake,
                                     includes_notification_channels,
+                                    includes_quick_app_service,
                                 });
                             }
                         }
@@ -410,6 +421,22 @@ impl AndroidBackupPanel {
                                                     summary.backup_id.clone(),
                                                 ),
                                             );
+                                        }
+                                        if backup.includes_quick_app_service
+                                            && ui
+                                                .add_enabled(
+                                                    actions_enabled && self.pending.is_none(),
+                                                    egui::Button::new(crate::language::text(
+                                                        language,
+                                                        "android_quickapp_restore_preview",
+                                                    )),
+                                                )
+                                                .clicked()
+                                        {
+                                            action =
+                                                Some(AndroidBackupAction::QuickAppRestorePreview(
+                                                    summary.backup_id.clone(),
+                                                ));
                                         }
                                     });
                                 });

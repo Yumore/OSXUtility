@@ -7,6 +7,8 @@ use app_core::android_backup::{
 };
 #[cfg(windows)]
 use app_core::android_cleanup::AndroidLegacySuspendedBackup;
+#[cfg(windows)]
+use app_core::android_quickapps::AndroidLegacyQuickAppSettingBackup;
 use app_core::cancellation::CancellationToken;
 use app_core::error::AppError;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -226,6 +228,17 @@ impl AndroidBackupProvider {
     ) -> Result<AndroidLegacySuspendedBackup, AppError> {
         self.store
             .read_legacy_suspended_backup(selected_path, cancellation)
+    }
+
+    #[cfg(windows)]
+    pub fn read_legacy_quickapp_setting_backup(
+        &self,
+        selected_path: &std::path::Path,
+        expected_serial: &str,
+        cancellation: &CancellationToken,
+    ) -> Result<AndroidLegacyQuickAppSettingBackup, AppError> {
+        self.store
+            .read_legacy_quickapp_setting_backup(selected_path, expected_serial, cancellation)
     }
 
     pub fn verify_device(

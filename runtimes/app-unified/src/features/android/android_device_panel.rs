@@ -1,6 +1,7 @@
 use crate::android_backup_panel::{AndroidBackupAction, AndroidBackupPanel};
 use crate::android_cleanup_panel::{AndroidCleanupPanel, AndroidCleanupPanelAction};
 use crate::android_notification_panel::{AndroidNotificationPanel, AndroidNotificationPanelAction};
+use crate::android_quickapp_panel::{AndroidQuickAppPanel, AndroidQuickAppPanelAction};
 use crate::android_stay_awake_restore_panel::{
     AndroidStayAwakeRestorePanel, AndroidStayAwakeRestorePanelAction,
 };
@@ -73,6 +74,7 @@ pub(super) struct AndroidDevicePanel {
     cleanup_panel: AndroidCleanupPanel,
     backup_panel: AndroidBackupPanel,
     notification_panel: AndroidNotificationPanel,
+    quickapp_panel: AndroidQuickAppPanel,
     stay_awake_restore_panel: AndroidStayAwakeRestorePanel,
     ui_scan_result: Option<Result<AndroidUiScanSummary, String>>,
     ui_scan_history_event: Option<(AndroidUiScanOutcome, usize, usize)>,
@@ -97,7 +99,16 @@ impl AndroidDevicePanel {
         self.cleanup_panel.poll(context);
         self.backup_panel.poll(context);
         self.notification_panel.poll(context);
+        self.quickapp_panel.poll(context);
         self.stay_awake_restore_panel.poll(context);
+        if self.quickapp_panel.take_backup_refresh_requested() {
+            if let (Some(candidate), Some(serial)) =
+                (self.selected_candidate(), self.selected_serial())
+            {
+                self.backup_panel
+                    .start_load(self.app_root.clone(), candidate, serial);
+            }
+        }
         match self.upstream_pending.as_ref().map(Receiver::try_recv) {
             Some(Ok(AndroidVersionEvent::Checked(result))) => {
                 self.upstream_history_event = Some(result.is_ok());
@@ -231,6 +242,7 @@ impl AndroidDevicePanel {
         self.cleanup_panel.clear();
         self.backup_panel.clear();
         self.notification_panel.clear();
+        self.quickapp_panel.clear();
         self.stay_awake_restore_panel.clear();
         self.candidates.clear();
         self.selected_candidate = None;
@@ -538,6 +550,7 @@ impl AndroidDevicePanel {
             self.cleanup_panel.clear();
             self.backup_panel.clear();
             self.notification_panel.clear();
+            self.quickapp_panel.clear();
             self.stay_awake_restore_panel.clear();
         }
 
@@ -658,9 +671,15 @@ impl AndroidDevicePanel {
             }
         }
 
-        if let Some(action) =
-            self.cleanup_panel
-                .show(ui, language, can_scan_page && self.pending.is_none())
+        let cleanup_actions_enabled = self.pending.is_none()
+            && can_scan_page
+            && !self.backup_panel.is_busy()
+            && !self.notification_panel.is_busy()
+            && !self.quickapp_panel.is_busy()
+            && !self.stay_awake_restore_panel.is_busy();
+        if let Some(action) = self
+            .cleanup_panel
+            .show(ui, language, cleanup_actions_enabled)
         {
             let candidate = self
                 .selected_candidate
@@ -698,6 +717,7 @@ impl AndroidDevicePanel {
             && can_scan_page
             && !self.cleanup_panel.is_busy()
             && !self.backup_panel.is_busy()
+            && !self.quickapp_panel.is_busy()
             && !self.stay_awake_restore_panel.is_busy();
         if let Some(action) =
             self.notification_panel
@@ -722,6 +742,24 @@ impl AndroidDevicePanel {
             }
         }
 
+        let quickapp_actions_enabled = self.pending.is_none()
+            && can_scan_page
+            && !self.cleanup_panel.is_busy()
+            && !self.backup_panel.is_busy()
+            && !self.notification_panel.is_busy()
+            && !self.stay_awake_restore_panel.is_busy();
+        if let Some(action) = self
+            .quickapp_panel
+            .show(ui, language, quickapp_actions_enabled)
+        {
+            if let (Some(candidate), Some(serial)) =
+                (self.selected_candidate(), self.selected_serial())
+            {
+                self.quickapp_panel
+                    .apply_action(action, self.app_root.clone(), candidate, serial);
+            }
+        }
+
         if let Some(action) = self.backup_panel.show(
             ui,
             language,
@@ -729,6 +767,7 @@ impl AndroidDevicePanel {
                 && self.pending.is_none()
                 && !self.cleanup_panel.is_busy()
                 && !self.notification_panel.is_busy()
+                && !self.quickapp_panel.is_busy()
                 && !self.stay_awake_restore_panel.is_busy(),
         ) {
             let candidate = self
@@ -764,6 +803,14 @@ impl AndroidDevicePanel {
                             serial,
                         )
                     }
+                    AndroidBackupAction::QuickAppRestorePreview(backup_id) => {
+                        self.quickapp_panel.apply_action(
+                            AndroidQuickAppPanelAction::RestorePreview(backup_id),
+                            self.app_root.clone(),
+                            candidate,
+                            serial,
+                        )
+                    }
                     #[cfg(windows)]
                     AndroidBackupAction::LegacySuspendedRestorePreview(path) => {
                         self.cleanup_panel.start_legacy_restore_preview(
@@ -792,6 +839,8 @@ impl AndroidDevicePanel {
             && !self.cleanup_panel.is_busy()
             && !self.backup_panel.is_busy()
             && !self.notification_panel.is_busy();
+        let stay_awake_actions_enabled =
+            stay_awake_actions_enabled && !self.quickapp_panel.is_busy();
         if let Some(AndroidStayAwakeRestorePanelAction::Apply) =
             self.stay_awake_restore_panel
                 .show(ui, language, stay_awake_actions_enabled)
@@ -838,6 +887,7 @@ impl AndroidDevicePanel {
         self.cleanup_panel.clear();
         self.backup_panel.clear();
         self.notification_panel.clear();
+        self.quickapp_panel.clear();
         self.stay_awake_restore_panel.clear();
         self.busy_message = Some("android_busy_scan_adb");
     }
@@ -875,6 +925,7 @@ impl AndroidDevicePanel {
         self.cleanup_panel.clear();
         self.backup_panel.clear();
         self.notification_panel.clear();
+        self.quickapp_panel.clear();
         self.stay_awake_restore_panel.clear();
     }
 
@@ -932,6 +983,7 @@ impl AndroidDevicePanel {
         self.cleanup_panel.clear();
         self.backup_panel.clear();
         self.notification_panel.clear();
+        self.quickapp_panel.clear();
         self.stay_awake_restore_panel.clear();
         self.busy_message = Some("android_busy_read_devices");
     }
@@ -1050,7 +1102,21 @@ impl AndroidDevicePanel {
         self.cleanup_panel.is_busy()
             || self.backup_panel.is_busy()
             || self.notification_panel.is_busy()
+            || self.quickapp_panel.is_busy()
             || self.stay_awake_restore_panel.is_busy()
+    }
+
+    fn selected_candidate(&self) -> Option<AndroidAdbCandidate> {
+        self.selected_candidate
+            .and_then(|index| self.candidates.get(index))
+            .filter(|candidate| candidate.usable)
+            .cloned()
+    }
+
+    fn selected_serial(&self) -> Option<String> {
+        self.selected_device
+            .and_then(|index| self.devices.get(index))
+            .and_then(|device| device.serial.clone())
     }
 }
 

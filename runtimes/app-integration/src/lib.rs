@@ -21,7 +21,6 @@ mod android_page_identity;
 #[cfg(windows)]
 #[path = "features/android/android_platform_tools.rs"]
 mod android_platform_tools;
-#[cfg(windows)]
 #[path = "features/android/android_quickapps.rs"]
 mod android_quickapps;
 #[path = "features/android/android_recipe_catalog.rs"]
@@ -117,7 +116,6 @@ pub use android_notification_channels::AndroidNotificationChannelScanner;
 pub use android_page_identity::AndroidPageIdentityProvider;
 #[cfg(windows)]
 pub use android_platform_tools::{AndroidPlatformToolsInstaller, AndroidPlatformToolsReleaseInfo};
-#[cfg(windows)]
 pub use android_quickapps::AndroidQuickAppServiceProvider;
 pub use android_recipe_catalog::AndroidRecipeCatalogProvider;
 #[cfg(windows)]

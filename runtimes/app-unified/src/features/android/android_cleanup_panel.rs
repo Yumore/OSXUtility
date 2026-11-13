@@ -794,7 +794,7 @@ fn skipped_record_kind_key(kind: AndroidCleanupSkippedRecordKind) -> &'static st
     }
 }
 
-fn component_name_for_package(
+pub(super) fn component_name_for_package(
     package_name: &str,
     language: crate::language::Language,
 ) -> Option<String> {
