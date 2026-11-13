@@ -41,6 +41,12 @@ impl UnifiedApp {
             let other_operations_busy = self.cleanup_busy() || self.security_operation_running();
             self.scheduled_cleanup_panel
                 .show(ui, self.theme, other_operations_busy);
+            ui.add_space(16.0);
+            let other_operations_busy = self.cleanup_busy()
+                || self.security_operation_running()
+                || self.windows_software_operations_busy();
+            self.kudu_game_mode_panel
+                .show(ui, self.theme, other_operations_busy);
         }
     }
 

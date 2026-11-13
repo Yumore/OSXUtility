@@ -67,6 +67,9 @@ mod mole;
 #[cfg(windows)]
 #[path = "features/automation/scheduled_cleanup_ui.rs"]
 mod scheduled_cleanup_ui;
+#[cfg_attr(not(windows), allow(dead_code))]
+#[path = "features/automation/kudu_game_mode_panel.rs"]
+mod kudu_game_mode_panel;
 #[cfg(target_os = "macos")]
 #[path = "features/applications/sparkle_installer.rs"]
 mod sparkle_installer;
@@ -413,6 +416,8 @@ struct UnifiedApp {
     kudu_history_share_panel: kudu_history_share_panel::KuduHistorySharePanel,
     #[cfg(windows)]
     scheduled_cleanup_panel: scheduled_cleanup_ui::ScheduledCleanupPanel,
+    #[cfg(windows)]
+    kudu_game_mode_panel: kudu_game_mode_panel::KuduGameModePanel,
     #[cfg(target_os = "macos")]
     macos_cache_panel: macos_cache::MacOsCachePanel,
     cleanup_minimum_mb: String,
@@ -665,6 +670,7 @@ impl UnifiedApp {
                 self.app_space.busy()
                     || self.kudu_cleanup_receipts.busy()
                     || self.scheduled_cleanup_panel.busy()
+                    || self.kudu_game_mode_panel.busy()
             }
             #[cfg(not(windows))]
             {
@@ -707,6 +713,11 @@ impl UnifiedApp {
         #[cfg(windows)]
         let kudu_settings: std::sync::Arc<dyn app_core::kudu_config::KuduSettingsProvider> =
             std::sync::Arc::new(app_platform_windows::WindowsKuduSettingsStore);
+        #[cfg(windows)]
+        let kudu_game_mode_panel = kudu_game_mode_panel::KuduGameModePanel::new(
+            std::sync::Arc::new(app_platform_windows::WindowsKuduGameMode),
+            std::sync::Arc::clone(&kudu_settings),
+        );
         #[cfg(windows)]
         let windows_kudu_cloud_agent = std::sync::Arc::new(
             app_platform_windows::WindowsKuduCloudAgent::new(std::sync::Arc::clone(&kudu_settings)),
@@ -959,6 +970,8 @@ impl UnifiedApp {
             kudu_history_share_panel,
             #[cfg(windows)]
             scheduled_cleanup_panel: scheduled_cleanup_ui::ScheduledCleanupPanel::default(),
+            #[cfg(windows)]
+            kudu_game_mode_panel,
             #[cfg(target_os = "macos")]
             macos_cache_panel: macos_cache::MacOsCachePanel::default(),
             cleanup_minimum_mb: "100".to_owned(),
@@ -1929,8 +1942,13 @@ impl UnifiedApp {
         let breach_monitor_busy = self.windows_kudu_breach_monitor_panel.is_busy();
         #[cfg(not(windows))]
         let breach_monitor_busy = false;
+        #[cfg(windows)]
+        let game_mode_busy = self.kudu_game_mode_panel.busy();
+        #[cfg(not(windows))]
+        let game_mode_busy = false;
         cloud_operation_busy
             || breach_monitor_busy
+            || game_mode_busy
             || self
                 .windows_firewall_audit_panel
                 .as_ref()
@@ -2098,7 +2116,8 @@ impl UnifiedApp {
                 {
                     busy |= self.app_space.busy()
                         || self.kudu_cleanup_receipts.busy()
-                        || self.scheduled_cleanup_panel.busy();
+                        || self.scheduled_cleanup_panel.busy()
+                        || self.kudu_game_mode_panel.busy();
                 }
                 #[cfg(target_os = "macos")]
                 {
@@ -4292,6 +4311,16 @@ impl eframe::App for UnifiedApp {
         self.update_menu_bar_tray(context);
         #[cfg(windows)]
         {
+            let game_mode_other_operations_busy = self.cleanup_busy()
+                || self.security_operation_running()
+                || self.windows_software_operations_busy();
+            self.kudu_game_mode_panel
+                .poll(context, game_mode_other_operations_busy);
+            while let Some((action, target, detail)) =
+                self.kudu_game_mode_panel.take_history_event()
+            {
+                self.record_automation_action(&action, &target, &detail);
+            }
             let mut firewall_history_events = Vec::new();
             if let Some(panel) = self.windows_firewall_audit_panel.as_mut() {
                 panel.poll(context);
