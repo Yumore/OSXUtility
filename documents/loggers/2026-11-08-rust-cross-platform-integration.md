@@ -74,3 +74,6 @@
 
 - 2026-11-13 Windows 激活状态与已安装许可尝试迁入统一 Material 页：复用 `WindowsActivationProvider`、`WindowsActivation` provider 和 `WindowsActivationService`，后台读取版本/许可通道/授权状态/宽限期；尝试仍需用户明确确认，KMS/GVLK 通道增加组织合法管理确认，可取消命令。沿用进程输出密钥字段遮蔽和限量收集；操作历史只保存通用结果，不写进程输出。页面参与清理、安全和软件维护的应用级操作锁。
 验证：面板及 adapter 文件 `rustfmt --check`、`git diff --check`、锁定离线 macOS `cargo check`、release 构建和 v31 `.app` 打包通过；主/helper Info.plist、深度严格签名与 x86_64 Mach-O 检查通过。46 个 Cargo 依赖缺少本地许可证文本，包仅供本机预览。共享 Material 面板和 provider trait 在 macOS 类型检查通过；Windows-only adapter、provider 构造和 `cfg(windows)` 接线未目标编译或运行；未运行 GUI 或测试。
+
+- 2026-11-13 Windows Kudu 服务管理器迁入统一 Material System 页：复用 `KuduServiceManagerProvider` 与 Windows provider，后台扫描服务及加密恢复记录，保留启动类型/安全级别/类别/状态/搜索筛选、安全推荐项与可见可操作项选择、分批修改确认、逐项结果、恢复状态复核/恢复确认和恢复记录删除确认。扫描不完整时沿用核心校验拒绝修改；服务名称和 provider 错误详情不写入 Automation 历史，历史仅记录操作类型和成功/失败数量。页面加入安全、清理和软件维护互斥锁。
+验证：面板 `rustfmt --check`、`git diff --check`、锁定离线 macOS `cargo check`、release 构建和 v33 `.app` 打包通过；主/helper Info.plist、深度严格签名和 x86_64 Mach-O 检查通过。46 个 Cargo 依赖缺少本地许可证文本，包仅供本机预览。共享面板/provider trait 在 macOS 类型检查通过；Windows provider 构造和 `cfg(windows)` 接线未在本机目标编译或运行；未运行 GUI 或测试。
