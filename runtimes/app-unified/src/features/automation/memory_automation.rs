@@ -90,14 +90,6 @@ pub enum AlertLevel {
 }
 
 impl AlertLevel {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Warning => "Warning",
-            Self::Critical => "Critical",
-            Self::Emergency => "Emergency",
-        }
-    }
-
     fn rank(self) -> u8 {
         match self {
             Self::Warning => 0,

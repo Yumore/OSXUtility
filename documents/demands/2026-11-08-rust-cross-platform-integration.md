@@ -340,3 +340,9 @@ Finder 默认处理程序仍待迁移：当前 eframe 版本将 winit 事件循�
 - The uninstall-history panel now uses the shared language preference for its title, guidance, loading/empty states, actions, availability labels, and operation notices. Known restore-safety reasons and stored residual category names are localized in simplified Chinese, traditional Chinese, and English. Application names, paths, provider diagnostics, and item-level restore failure details remain verbatim; restore validation, destination restrictions, conflict handling, and Trash behavior are unchanged.
 - Automation restore summaries preserve their existing English format and event schema.
 - Validation: targeted Rust formatting, `git diff --check`, and locked offline macOS `cargo check --locked --offline -p app-unified --jobs 6` passed. No tests, GUI, uninstall-history read/forget/restore operation, or Windows/Linux target validation was performed.
+
+## 2026-11-14 Memory Automation localization
+
+- The Rust Automation memory page now localizes threshold settings, the 24-hour memory/process charts and summaries, alert levels/messages, empty states, action headings, and the automatic/manual memory-purge confirmations in all three supported languages. Existing saved alert messages in the exact Rust-generated format are rendered in the selected language without changing the stored JSON shape. Free-form action history and dynamic errors remain verbatim; Windows scheduled-cleanup and game-mode subpanels remain separate localization work.
+- Threshold normalization, persistence, five-second alert sampling, manual confirmation, and macOS authorization flow are unchanged.
+- Validation: targeted Rust formatting, `git diff --check`, and locked offline macOS `cargo check --locked --offline -p app-unified --jobs 6` passed. No tests, GUI, purge action, or Windows/Linux target validation was performed.
