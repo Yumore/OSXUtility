@@ -217,6 +217,12 @@ mod packages_ui;
 mod permission_audit;
 #[path = "features/platform/platform.rs"]
 mod platform;
+#[path = "features/platform/language.rs"]
+mod language;
+#[path = "features/platform/theme_choice.rs"]
+mod theme_choice;
+#[path = "features/platform/user_preferences.rs"]
+mod user_preferences;
 #[path = "features/security/process_visibility.rs"]
 mod process_visibility;
 #[path = "features/security/rootkit_ui.rs"]
@@ -330,7 +336,10 @@ enum PackageSource {
 struct UnifiedApp {
     platform: Platform,
     theme: ThemeMode,
+    preferences: user_preferences::UserPreferences,
+    preferences_error: Option<String>,
     page: Page,
+    overview_mode: overview_ui::OverviewMode,
     search: String,
     applications: Vec<InstalledApp>,
     application_scan_skipped: usize,
@@ -861,8 +870,13 @@ impl UnifiedApp {
     }
 
     fn new(context: &egui::Context) -> Self {
-        let theme = ThemeMode::Light;
-        app_material::apply_theme(context, theme);
+        let (preferences, preferences_error) =
+            match user_preferences::UserPreferences::load() {
+                Ok(preferences) => (preferences, None),
+                Err(error) => (user_preferences::UserPreferences::default(), Some(error)),
+            };
+        app_material::apply_theme_preference(context, preferences.theme.into());
+        let theme = theme_mode(context.theme());
         #[cfg(windows)]
         let windows_firewall_audit_panel =
             Some(windows_firewall_audit::KuduFirewallAuditPanel::new(
@@ -1149,7 +1163,10 @@ impl UnifiedApp {
         let mut app = Self {
             platform: Platform::detect(),
             theme,
+            preferences,
+            preferences_error,
             page: Page::Overview,
+            overview_mode: overview_ui::OverviewMode::Overview,
             search: String::new(),
             applications: Vec::new(),
             application_scan_skipped: 0,
@@ -4995,6 +5012,7 @@ impl UnifiedApp {
 
 impl eframe::App for UnifiedApp {
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
+        self.theme = theme_mode(context.theme());
         if self.page != Page::AndroidDevices {
             self.android_device_panel.clear_if_inactive();
         }
@@ -5224,6 +5242,7 @@ impl eframe::App for UnifiedApp {
         self.maybe_start_scheduled_security_scan();
         self.maybe_start_scheduled_beaglex_scan();
         let colors = palette(self.theme);
+        let previous_preferences = self.preferences;
         egui::TopBottomPanel::top("top_bar")
             .frame(
                 egui::Frame::new()
@@ -5239,24 +5258,74 @@ impl eframe::App for UnifiedApp {
                             .color(colors.primary),
                     );
                     ui.separator();
-                    ui.label("Material workspace");
+                    ui.label(language::text(
+                        self.preferences.language,
+                        "material_workspace",
+                    ));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let label = if self.theme == ThemeMode::Light {
-                            "Dark mode"
-                        } else {
-                            "Light mode"
-                        };
-                        if ui.button(label).clicked() {
-                            self.theme = if self.theme == ThemeMode::Light {
-                                ThemeMode::Dark
-                            } else {
-                                ThemeMode::Light
-                            };
-                            app_material::apply_theme(context, self.theme);
+                        egui::ComboBox::from_id_salt("ui_language")
+                            .selected_text(self.preferences.language.native_label())
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut self.preferences.language,
+                                    language::Language::SimplifiedChinese,
+                                    "简体中文",
+                                );
+                                ui.selectable_value(
+                                    &mut self.preferences.language,
+                                    language::Language::TraditionalChinese,
+                                    "繁體中文",
+                                );
+                                ui.selectable_value(
+                                    &mut self.preferences.language,
+                                    language::Language::English,
+                                    "English",
+                                );
+                            });
+                        ui.label(language::text(self.preferences.language, "language"));
+                        egui::ComboBox::from_id_salt("ui_theme")
+                            .selected_text(theme_preference_label(
+                                self.preferences.language,
+                                self.preferences.theme,
+                            ))
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(
+                                    &mut self.preferences.theme,
+                                    theme_choice::ThemeChoice::System,
+                                    language::text(self.preferences.language, "theme_system"),
+                                );
+                                ui.selectable_value(
+                                    &mut self.preferences.theme,
+                                    theme_choice::ThemeChoice::Light,
+                                    language::text(self.preferences.language, "theme_light"),
+                                );
+                                ui.selectable_value(
+                                    &mut self.preferences.theme,
+                                    theme_choice::ThemeChoice::Dark,
+                                    language::text(self.preferences.language, "theme_dark"),
+                                );
+                            });
+                        ui.label(language::text(self.preferences.language, "theme"));
+                        if let Some(error) = self.preferences_error.as_deref() {
+                            ui.colored_label(
+                                app_material::warning(),
+                                language::text(
+                                    self.preferences.language,
+                                    "preferences_unavailable",
+                                ),
+                            )
+                            .on_hover_text(error);
                         }
                     });
                 });
             });
+        if self.preferences != previous_preferences {
+            if self.preferences.theme != previous_preferences.theme {
+                app_material::apply_theme_preference(context, self.preferences.theme.into());
+                self.theme = theme_mode(context.theme());
+            }
+            self.preferences_error = self.preferences.save().err();
+        }
         egui::SidePanel::left("navigation")
             .exact_width(205.0)
             .frame(
@@ -5268,7 +5337,7 @@ impl eframe::App for UnifiedApp {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     ui.add_space(12.0);
                     ui.label(
-                        RichText::new("WORKSPACE")
+                        RichText::new(language::text(self.preferences.language, "workspace"))
                             .small()
                             .strong()
                             .color(colors.text_secondary),
@@ -5277,6 +5346,7 @@ impl eframe::App for UnifiedApp {
                     navigation_item(
                         ui,
                         &mut self.page,
+                        self.preferences.language,
                         Page::Overview,
                         "Overview",
                         colors.primary,
@@ -5284,6 +5354,7 @@ impl eframe::App for UnifiedApp {
                     navigation_item(
                         ui,
                         &mut self.page,
+                        self.preferences.language,
                         Page::AndroidHelp,
                         "Android help",
                         colors.primary,
@@ -5291,6 +5362,7 @@ impl eframe::App for UnifiedApp {
                     navigation_item(
                         ui,
                         &mut self.page,
+                        self.preferences.language,
                         Page::AndroidDevices,
                         "Android devices",
                         colors.primary,
@@ -5298,6 +5370,7 @@ impl eframe::App for UnifiedApp {
                     navigation_item(
                         ui,
                         &mut self.page,
+                        self.preferences.language,
                         Page::Applications,
                         "Applications",
                         colors.primary,
@@ -5306,6 +5379,7 @@ impl eframe::App for UnifiedApp {
                     if navigation_item(
                         ui,
                         &mut self.page,
+                        self.preferences.language,
                         Page::WindowsUninstaller,
                         "Software uninstaller",
                         colors.primary,
@@ -5318,6 +5392,7 @@ impl eframe::App for UnifiedApp {
                     if navigation_item(
                         ui,
                         &mut self.page,
+                        self.preferences.language,
                         Page::WindowsContextMenu,
                         "Context menu",
                         colors.primary,
@@ -5328,6 +5403,7 @@ impl eframe::App for UnifiedApp {
                     navigation_item(
                         ui,
                         &mut self.page,
+                        self.preferences.language,
                         Page::WindowsActivation,
                         "Windows activation",
                         colors.primary,
@@ -5336,6 +5412,7 @@ impl eframe::App for UnifiedApp {
                     if navigation_item(
                         ui,
                         &mut self.page,
+                        self.preferences.language,
                         Page::WindowsServiceManager,
                         "Service manager",
                         colors.primary,
@@ -5346,6 +5423,7 @@ impl eframe::App for UnifiedApp {
                     if navigation_item(
                         ui,
                         &mut self.page,
+                        self.preferences.language,
                         Page::WindowsRecovery,
                         "Recovery center",
                         colors.primary,
@@ -5356,6 +5434,7 @@ impl eframe::App for UnifiedApp {
                     if navigation_item(
                         ui,
                         &mut self.page,
+                        self.preferences.language,
                         Page::WindowsDriverManager,
                         "Driver manager",
                         colors.primary,
@@ -5366,6 +5445,7 @@ impl eframe::App for UnifiedApp {
                     if navigation_item(
                         ui,
                         &mut self.page,
+                        self.preferences.language,
                         Page::WindowsDebloater,
                         "App debloater",
                         colors.primary,
@@ -5376,6 +5456,7 @@ impl eframe::App for UnifiedApp {
                     if navigation_item(
                         ui,
                         &mut self.page,
+                        self.preferences.language,
                         Page::WindowsWin11Debloat,
                         "Win11 Debloat",
                         colors.primary,
@@ -5385,6 +5466,7 @@ impl eframe::App for UnifiedApp {
                     navigation_item(
                         ui,
                         &mut self.page,
+                        self.preferences.language,
                         Page::Packages,
                         "Packages",
                         colors.primary,
@@ -5408,6 +5490,7 @@ impl eframe::App for UnifiedApp {
                     if navigation_item(
                         ui,
                         &mut self.page,
+                        self.preferences.language,
                         Page::Security,
                         &security_label,
                         colors.primary,
@@ -5424,10 +5507,18 @@ impl eframe::App for UnifiedApp {
                             }
                         }
                     }
-                    navigation_item(ui, &mut self.page, Page::Cleanup, "Cleanup", colors.primary);
                     navigation_item(
                         ui,
                         &mut self.page,
+                        self.preferences.language,
+                        Page::Cleanup,
+                        "Cleanup",
+                        colors.primary,
+                    );
+                    navigation_item(
+                        ui,
+                        &mut self.page,
+                        self.preferences.language,
                         Page::Monitoring,
                         "Monitoring",
                         colors.primary,
@@ -5435,6 +5526,7 @@ impl eframe::App for UnifiedApp {
                     navigation_item(
                         ui,
                         &mut self.page,
+                        self.preferences.language,
                         Page::Automation,
                         "Automation",
                         colors.primary,
@@ -5442,14 +5534,23 @@ impl eframe::App for UnifiedApp {
                     navigation_item(
                         ui,
                         &mut self.page,
+                        self.preferences.language,
                         Page::Startup,
                         "Startup items",
                         colors.primary,
                     );
-                    navigation_item(ui, &mut self.page, Page::Hosts, "Hosts", colors.primary);
                     navigation_item(
                         ui,
                         &mut self.page,
+                        self.preferences.language,
+                        Page::Hosts,
+                        "Hosts",
+                        colors.primary,
+                    );
+                    navigation_item(
+                        ui,
+                        &mut self.page,
+                        self.preferences.language,
                         Page::Archives,
                         "Archives",
                         colors.primary,
@@ -5457,6 +5558,7 @@ impl eframe::App for UnifiedApp {
                     navigation_item(
                         ui,
                         &mut self.page,
+                        self.preferences.language,
                         Page::Downloads,
                         "Downloads",
                         colors.primary,
@@ -5464,6 +5566,7 @@ impl eframe::App for UnifiedApp {
                     navigation_item(
                         ui,
                         &mut self.page,
+                        self.preferences.language,
                         Page::Screenshots,
                         "Screenshots",
                         colors.primary,
@@ -5622,28 +5725,55 @@ impl eframe::App for UnifiedApp {
 fn navigation_item(
     ui: &mut egui::Ui,
     selected: &mut Page,
+    language: language::Language,
     page: Page,
     label: &str,
     primary: Color32,
 ) -> bool {
     let active = *selected == page;
+    let label = language::navigation_label(language, label);
     let text = if active {
         RichText::new(label).strong().color(primary)
     } else {
         RichText::new(label)
     };
-    if ui
-        .add_sized(
-            [ui.available_width(), 40.0],
-            egui::Button::selectable(active, text),
+    let clicked = ui
+        .scope_builder(
+            egui::UiBuilder::new().layout(egui::Layout::top_down(egui::Align::Min)),
+            |ui| {
+                ui.add_sized(
+                    [ui.available_width(), 40.0],
+                    egui::Button::selectable(active, text),
+                )
+            },
         )
-        .clicked()
-    {
+        .inner
+        .clicked();
+    if clicked {
         let changed = *selected != page;
         *selected = page;
         return changed;
     }
     false
+}
+
+fn theme_mode(theme: egui::Theme) -> ThemeMode {
+    match theme {
+        egui::Theme::Light => ThemeMode::Light,
+        egui::Theme::Dark => ThemeMode::Dark,
+    }
+}
+
+fn theme_preference_label(
+    language: language::Language,
+    preference: theme_choice::ThemeChoice,
+) -> &'static str {
+    let key = match preference {
+        theme_choice::ThemeChoice::System => "theme_system",
+        theme_choice::ThemeChoice::Light => "theme_light",
+        theme_choice::ThemeChoice::Dark => "theme_dark",
+    };
+    language::text(language, key)
 }
 
 fn material_card(ui: &mut egui::Ui, mode: ThemeMode, content: impl FnOnce(&mut egui::Ui)) {

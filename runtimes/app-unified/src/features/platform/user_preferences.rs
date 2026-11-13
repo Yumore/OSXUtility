@@ -1,0 +1,140 @@
+use crate::language::Language;
+use crate::theme_choice::ThemeChoice;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use tempfile::Builder;
+
+const MAX_PREFERENCES_BYTES: u64 = 8 * 1024;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct UserPreferences {
+    pub(crate) theme: ThemeChoice,
+    pub(crate) language: Language,
+}
+
+impl Default for UserPreferences {
+    fn default() -> Self {
+        Self {
+            theme: ThemeChoice::System,
+            language: Language::detect(),
+        }
+    }
+}
+
+impl UserPreferences {
+    pub(crate) fn load() -> Result<Self, String> {
+        let path = preferences_path()?;
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Self::default())
+            }
+            Err(error) => return Err(format!("Could not inspect UI preferences: {error}")),
+        };
+        if metadata.file_type().is_symlink() || !metadata.is_file() {
+            return Err("UI preferences must be stored in a regular file.".to_owned());
+        }
+        if metadata.len() > MAX_PREFERENCES_BYTES {
+            return Err("UI preferences exceed the 8 KiB safety limit.".to_owned());
+        }
+        let bytes =
+            fs::read(&path).map_err(|error| format!("Could not read UI preferences: {error}"))?;
+        serde_json::from_slice(&bytes)
+            .map_err(|error| format!("UI preferences are invalid: {error}"))
+    }
+
+    pub(crate) fn save(self) -> Result<(), String> {
+        let path = preferences_path()?;
+        let parent = path
+            .parent()
+            .ok_or_else(|| "The UI preferences directory is unavailable.".to_owned())?;
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("Could not create UI preferences directory: {error}"))?;
+        validate_directory(parent)?;
+        if let Ok(metadata) = fs::symlink_metadata(&path) {
+            if metadata.file_type().is_symlink() || !metadata.is_file() {
+                return Err("UI preferences destination is not a regular file.".to_owned());
+            }
+        }
+        let bytes = serde_json::to_vec(&self)
+            .map_err(|error| format!("Could not encode UI preferences: {error}"))?;
+        if bytes.len() as u64 > MAX_PREFERENCES_BYTES {
+            return Err("UI preferences exceed the 8 KiB safety limit.".to_owned());
+        }
+        let mut temporary = Builder::new()
+            .prefix(".ui-preferences-")
+            .tempfile_in(parent)
+            .map_err(|error| format!("Could not create UI preferences state: {error}"))?;
+        temporary
+            .write_all(&bytes)
+            .and_then(|()| temporary.as_file().sync_all())
+            .map_err(|error| format!("Could not write UI preferences: {error}"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            temporary
+                .as_file()
+                .set_permissions(fs::Permissions::from_mode(0o600))
+                .map_err(|error| format!("Could not secure UI preferences: {error}"))?;
+        }
+        temporary
+            .persist(&path)
+            .map_err(|error| format!("Could not replace UI preferences: {}", error.error))?;
+        Ok(())
+    }
+}
+
+fn preferences_path() -> Result<PathBuf, String> {
+    #[cfg(target_os = "macos")]
+    {
+        return Ok(
+            home_directory()?.join("Library/Application Support/OSXUtility/ui-preferences.json")
+        );
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let root = std::env::var_os("APPDATA")
+            .or_else(|| std::env::var_os("LOCALAPPDATA"))
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .ok_or("The user config directory is unavailable.")?;
+        return Ok(root.join("OSXUtility/ui-preferences.json"));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Some(path) = std::env::var_os("XDG_CONFIG_HOME") {
+            let path = PathBuf::from(path);
+            if path.is_absolute() {
+                return Ok(path.join("osxutility/ui-preferences.json"));
+            }
+        }
+        return Ok(home_directory()?.join(".config/osxutility/ui-preferences.json"));
+    }
+    #[allow(unreachable_code)]
+    Err("UI preferences are unavailable on this platform.".to_owned())
+}
+
+fn home_directory() -> Result<PathBuf, String> {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .ok_or_else(|| "The current user's home directory is unavailable.".to_owned())
+}
+
+fn validate_directory(path: &Path) -> Result<(), String> {
+    let metadata = fs::symlink_metadata(path)
+        .map_err(|error| format!("Could not inspect UI preferences directory: {error}"))?;
+    if metadata.file_type().is_symlink() || !metadata.is_dir() {
+        return Err("UI preferences directory is not a regular directory.".to_owned());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))
+            .map_err(|error| format!("Could not secure UI preferences directory: {error}"))?;
+    }
+    Ok(())
+}

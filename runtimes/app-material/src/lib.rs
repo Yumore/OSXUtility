@@ -1,5 +1,8 @@
 use eframe::egui::{self, Color32, CornerRadius, FontFamily, FontId, Stroke, TextStyle, Visuals};
 
+mod theme_preference;
+pub use theme_preference::ThemePreference;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ThemeMode {
     Light,
@@ -44,10 +47,29 @@ pub fn palette(mode: ThemeMode) -> Palette {
 }
 
 pub fn apply_material_theme(context: &egui::Context) {
-    apply_theme(context, ThemeMode::Light);
+    apply_theme_preference(context, ThemePreference::System);
 }
 
 pub fn apply_theme(context: &egui::Context, mode: ThemeMode) {
+    let preference = match mode {
+        ThemeMode::Light => ThemePreference::Light,
+        ThemeMode::Dark => ThemePreference::Dark,
+    };
+    apply_theme_preference(context, preference);
+}
+
+pub fn apply_theme_preference(context: &egui::Context, preference: ThemePreference) {
+    apply_theme_mode(context, ThemeMode::Light);
+    apply_theme_mode(context, ThemeMode::Dark);
+    let preference = match preference {
+        ThemePreference::System => egui::ThemePreference::System,
+        ThemePreference::Light => egui::ThemePreference::Light,
+        ThemePreference::Dark => egui::ThemePreference::Dark,
+    };
+    context.set_theme(preference);
+}
+
+fn apply_theme_mode(context: &egui::Context, mode: ThemeMode) {
     let colors = palette(mode);
     let mut visuals = if mode == ThemeMode::Dark {
         Visuals::dark()
@@ -74,17 +96,21 @@ pub fn apply_theme(context: &egui::Context, mode: ThemeMode) {
     visuals.widgets.active.corner_radius = CornerRadius::same(12);
     visuals.selection.bg_fill = colors.primary_container;
     visuals.selection.stroke = Stroke::new(1.0_f32, colors.primary);
-    context.set_visuals(visuals);
+    let theme = match mode {
+        ThemeMode::Light => egui::Theme::Light,
+        ThemeMode::Dark => egui::Theme::Dark,
+    };
+    context.set_visuals_of(theme, visuals);
 
-    let mut style = (*context.style()).clone();
-    style.spacing.item_spacing = egui::vec2(12.0, 10.0);
-    style.spacing.button_padding = egui::vec2(14.0, 8.0);
-    style.spacing.window_margin = egui::Margin::same(20);
-    style.text_styles.insert(
-        TextStyle::Heading,
-        FontId::new(24.0, FontFamily::Proportional),
-    );
-    context.set_style(style);
+    context.style_mut_of(theme, |style| {
+        style.spacing.item_spacing = egui::vec2(12.0, 10.0);
+        style.spacing.button_padding = egui::vec2(14.0, 8.0);
+        style.spacing.window_margin = egui::Margin::same(20);
+        style.text_styles.insert(
+            TextStyle::Heading,
+            FontId::new(24.0, FontFamily::Proportional),
+        );
+    });
 }
 
 // Compatibility helpers for the existing Windows panels.
