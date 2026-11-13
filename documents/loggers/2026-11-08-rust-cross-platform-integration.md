@@ -159,3 +159,6 @@
 
 2026-11-13 Android 使用指引迁入统一 Material 主导航：复用仓库本地 Android 帮助与设置模板，提供 Markdown 帮助渲染、分步 USB 调试连接说明、人工模板复制和用户主动打开 GitHub 问题模板入口。页面不连接 Android、不收集设备数据、不自动填表或提交问题，也不执行手机设置变更。
 验证：新面板定向 `rustfmt --check --edition 2021`、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline -p app-unified --jobs 6` 通过。未构建 release 包、未运行 GUI、未连接 Android 设备或执行手机操作。
+
+2026-11-13 Windows Kudu Malware Protection 面板迁入统一 Rust Security Material 页：保留扫描、隔离区、哈希允许列表、手动 YARA 规则更新、进度/取消和逐项确认；Windows 扫描器与隔离动作继续共用同一个 `WindowsMalwareActionProvider`，由进程内摘要授权登记器连接扫描发现与后续处置。恢复和文件动作仍交由既有 provider 执行路径、哈希、隔离清单检查。Automation 仅写通用动作及结果计数，不记录路径、检测名称、哈希或错误详情。
+验证：新面板定向 Rust 2021 格式检查、`git diff --check` 与锁定离线 `cargo check --locked --offline -p app-unified --jobs 6` 通过；macOS 主机构建检查也类型检查了共享 UI。当前 Rust sysroot 仅含 macOS 标准库，Windows provider/路由未 Windows-target 编译或运行。未运行测试、规则更新、扫描、隔离/恢复、release 构建或 GUI。Kudu 完整扫描覆盖声明仍为 false，旧 `app-ui` 实现暂留待全工程 parity audit。

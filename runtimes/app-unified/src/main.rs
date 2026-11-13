@@ -78,6 +78,9 @@ mod defender;
 mod defender_ui;
 #[path = "features/security/definition_update_ui.rs"]
 mod definition_update_ui;
+#[cfg_attr(not(windows), allow(dead_code))]
+#[path = "features/security/kudu_malware_quarantine_panel.rs"]
+mod kudu_malware_quarantine_panel;
 #[path = "features/downloads/download_notifications.rs"]
 mod download_notifications;
 #[path = "features/downloads/downloads.rs"]
@@ -489,6 +492,11 @@ struct UnifiedApp {
     #[cfg(windows)]
     windows_kudu_breach_monitor_panel:
         windows_kudu_breach_monitor_panel::WindowsKuduBreachMonitorPanel,
+    #[cfg(windows)]
+    kudu_malware_quarantine_panel:
+        Option<kudu_malware_quarantine_panel::KuduMalwareQuarantinePanel>,
+    #[cfg(windows)]
+    kudu_malware_quarantine_error: Option<String>,
     #[cfg(windows)]
     windows_uninstaller_panel: windows_uninstaller::KuduUninstallerPanel,
     #[cfg(windows)]
@@ -958,6 +966,12 @@ impl UnifiedApp {
                     ),
                 ),
             );
+        #[cfg(windows)]
+        let (kudu_malware_quarantine_panel, kudu_malware_quarantine_error) =
+            match kudu_malware_quarantine_panel::create_windows_panel() {
+                Ok(panel) => (Some(panel), None),
+                Err(error) => (None, Some(error)),
+            };
         #[cfg(target_os = "macos")]
         let (sparkle_recovery_sender, sparkle_recovery_receiver) = mpsc::channel();
         #[cfg(target_os = "macos")]
@@ -1292,6 +1306,10 @@ impl UnifiedApp {
             windows_kudu_threat_monitor_panel,
             #[cfg(windows)]
             windows_kudu_breach_monitor_panel,
+            #[cfg(windows)]
+            kudu_malware_quarantine_panel,
+            #[cfg(windows)]
+            kudu_malware_quarantine_error,
             #[cfg(windows)]
             windows_uninstaller_panel: windows_uninstaller::KuduUninstallerPanel::default(),
             #[cfg(windows)]
@@ -2401,6 +2419,13 @@ impl UnifiedApp {
         #[cfg(not(windows))]
         let breach_monitor_busy = false;
         #[cfg(windows)]
+        let kudu_malware_busy = self
+            .kudu_malware_quarantine_panel
+            .as_ref()
+            .is_some_and(kudu_malware_quarantine_panel::KuduMalwareQuarantinePanel::is_busy);
+        #[cfg(not(windows))]
+        let kudu_malware_busy = false;
+        #[cfg(windows)]
         let game_mode_busy = self.kudu_game_mode_panel.busy();
         #[cfg(not(windows))]
         let game_mode_busy = false;
@@ -2434,6 +2459,7 @@ impl UnifiedApp {
         let win11_debloat_busy = false;
         cloud_operation_busy
             || breach_monitor_busy
+            || kudu_malware_busy
             || game_mode_busy
             || context_menu_busy
             || activation_busy
@@ -5131,6 +5157,14 @@ impl eframe::App for UnifiedApp {
             self.windows_kudu_breach_monitor_panel
                 .sync_cloud_status(&cloud_status);
             self.windows_kudu_breach_monitor_panel.poll(context);
+            let mut malware_history_events = Vec::new();
+            if let Some(panel) = self.kudu_malware_quarantine_panel.as_mut() {
+                panel.poll(context);
+                malware_history_events = panel.take_history_events();
+            }
+            for (action, target, detail) in malware_history_events {
+                self.record_automation_action(&action, &target, &detail);
+            }
             let mut cloud_history_events = Vec::new();
             while let Some(event) = self.windows_kudu_cloud_panel.take_history_event() {
                 cloud_history_events.push(event);
@@ -5434,7 +5468,34 @@ impl eframe::App for UnifiedApp {
                 Page::Security => {
                     egui::ScrollArea::vertical()
                         .id_salt("security_page_content")
-                        .show(ui, |ui| self.show_security(ui));
+                        .show(ui, |ui| {
+                            self.show_security(ui);
+                            #[cfg(windows)]
+                            {
+                                let panel_busy = self
+                                    .kudu_malware_quarantine_panel
+                                    .as_ref()
+                                    .is_some_and(
+                                        kudu_malware_quarantine_panel::KuduMalwareQuarantinePanel::is_busy,
+                                    );
+                                let host_busy = self.security_operation_running() && !panel_busy;
+                                if let Some(panel) =
+                                    self.kudu_malware_quarantine_panel.as_mut()
+                                {
+                                    material_card(ui, self.theme, |ui| {
+                                        ui.heading("Kudu Malware Protection");
+                                        panel.show(ui, host_busy);
+                                    });
+                                } else if let Some(error) =
+                                    self.kudu_malware_quarantine_error.as_deref()
+                                {
+                                    material_card(ui, self.theme, |ui| {
+                                        ui.heading("Kudu Malware Protection");
+                                        ui.colored_label(app_material::error(), error);
+                                    });
+                                }
+                            }
+                        });
                 }
                 Page::Cleanup => self.show_cleanup(ui),
                 Page::Monitoring => self.show_monitoring(ui),
