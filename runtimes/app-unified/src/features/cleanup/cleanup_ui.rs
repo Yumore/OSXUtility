@@ -20,6 +20,8 @@ pub(super) enum CleanupTab {
     #[cfg(windows)]
     CcleanerDownloadOrganizer,
     #[cfg(windows)]
+    CcleanerSoftlink,
+    #[cfg(windows)]
     KuduLeftovers,
     #[cfg(windows)]
     CleanupReceipts,
@@ -103,11 +105,29 @@ impl UnifiedApp {
                 .clear_entry_scan_pending();
         }
         #[cfg(windows)]
+        if self.cleanup_tab == CleanupTab::CcleanerSoftlink {
+            if !self.ccleaner_softlink_tab_active {
+                if !self.ccleaner_softlink_panel.is_busy()
+                    && !self.cleanup_busy()
+                    && !self.security_operation_running()
+                {
+                    self.ccleaner_softlink_panel
+                        .analyze_existing_paths_on_entry();
+                }
+                self.ccleaner_softlink_panel.refresh_history_on_entry();
+                self.ccleaner_softlink_tab_active = true;
+            }
+        } else {
+            self.ccleaner_softlink_tab_active = false;
+            self.ccleaner_softlink_panel.clear_entry_analysis_pending();
+        }
+        #[cfg(windows)]
         match self.cleanup_tab {
             CleanupTab::ApplicationCaches => ui.label("Review installed applications and Windows cache rules before moving selected items to the Recycle Bin."),
             CleanupTab::CcleanerRuleEstimate => ui.label("Read-only estimate of the current size of C Cleaner Plus cleanup rules."),
             CleanupTab::CcleanerSpaceUsage => ui.label("Analyze large local files and directories before reviewing recycle or deletion actions."),
             CleanupTab::CcleanerDownloadOrganizer => ui.label("Review download candidates by category, size and age. Recycle or permanently delete only after a separate review."),
+            CleanupTab::CcleanerSoftlink => ui.label("Analyze, relocate and link a folder or file, resume interrupted migrations, or restore a completed migration from its journal."),
             CleanupTab::KuduLeftovers => ui.label("Find folders left by uninstalled software. Review each candidate and confirm before moving it to the Windows Recycle Bin."),
             CleanupTab::CleanupReceipts => ui.label("Review Kudu cleanup receipts, retry eligible failures, and export receipt details."),
             CleanupTab::InvalidShortcuts => ui.label("Scan local fixed and removable drives for broken Windows shortcuts, then move reviewed items into recoverable quarantine."),
@@ -170,6 +190,12 @@ impl UnifiedApp {
                 &mut self.cleanup_tab,
                 CleanupTab::CcleanerDownloadOrganizer,
                 "Download organizer",
+            );
+            #[cfg(windows)]
+            ui.selectable_value(
+                &mut self.cleanup_tab,
+                CleanupTab::CcleanerSoftlink,
+                "Cache migration / links",
             );
             #[cfg(windows)]
             ui.selectable_value(
@@ -240,6 +266,7 @@ impl UnifiedApp {
             && self.cleanup_tab != CleanupTab::CcleanerRuleEstimate
             && self.cleanup_tab != CleanupTab::CcleanerSpaceUsage
             && self.cleanup_tab != CleanupTab::CcleanerDownloadOrganizer
+            && self.cleanup_tab != CleanupTab::CcleanerSoftlink
             && self.cleanup_tab != CleanupTab::KuduLeftovers
             && self.cleanup_tab != CleanupTab::CleanupReceipts
             && self.cleanup_tab != CleanupTab::InvalidShortcuts
@@ -312,6 +339,8 @@ impl UnifiedApp {
             #[cfg(windows)]
             CleanupTab::CcleanerDownloadOrganizer => {}
             #[cfg(windows)]
+            CleanupTab::CcleanerSoftlink => {}
+            #[cfg(windows)]
             CleanupTab::KuduLeftovers => {}
             #[cfg(windows)]
             CleanupTab::CleanupReceipts => {}
@@ -376,6 +405,17 @@ impl UnifiedApp {
                 for (action, target, detail) in
                     self.ccleaner_download_organizer_panel.take_history_events()
                 {
+                    self.record_automation_action(&action, &target, &detail);
+                }
+            }
+            #[cfg(windows)]
+            CleanupTab::CcleanerSoftlink => {
+                self.ccleaner_softlink_panel.show(
+                    ui,
+                    self.theme,
+                    cleanup_busy || self.security_operation_running(),
+                );
+                for (action, target, detail) in self.ccleaner_softlink_panel.take_history_events() {
                     self.record_automation_action(&action, &target, &detail);
                 }
             }

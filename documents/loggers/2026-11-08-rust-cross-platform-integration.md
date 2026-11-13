@@ -150,3 +150,6 @@
 
 2026-11-13 Windows C Cleaner Plus 下载整理迁入统一 Material Cleanup：复用 `WindowsCCleanerDownloadOrganizer`，进入标签页后只对已存在的本机下载目录尝试自动扫描；可手动选目录，设置最小大小/年龄和是否包含文件夹，按 9 类分类、大小/年龄排序、名称/路径筛选并分页查看最多 500 个顶层候选。支持定位候选、逐项选择和候选复核；移入回收站与永久删除分别要求 provider 定义的精确确认短语，provider 再验扫描会话及候选文件身份。扫描/删除/定位异步执行并显示进度；扫描输入和确认锁定期间的清理模式，删除结果后刷新，删除失败或 worker 异常时丢弃旧候选并重新扫描。Automation 只写模式/数量/状态，不含路径、名称或 provider 错误文本。
 验证：新面板与清理路由 `rustfmt --check`、`git diff --check`、锁定离线 macOS `cargo check --locked --offline -p app-unified --jobs 6` 通过。当前 MacPorts Rust 安装没有 `x86_64-pc-windows-gnu` 标准库，Windows 条件 UI/provider 接线未目标编译或运行；未运行测试、下载目录扫描/清理或 GUI 验收。
+
+2026-11-13 Windows C Cleaner Plus 软链接迁入统一 Material Cleanup：复用现有 `CcleanerSoftlinkProvider`，保留本机路径自动分析、固定盘一级目录推荐、手动文件/目录与目标目录选择、链接模式、空间/权限/迁移断点分析、精确短语 `MOVE-CLEANER-SOFTLINK` 确认后的迁移、取消后续迁，并允许用户选取历史记录后输入 `RESTORE-CLEANER-SOFTLINK` 精确确认撤销。迁移与撤销完成/失败后刷新历史；每个异步操作独立消息通道，worker 异常退出会撤销过期确认并在迁移/撤销后重读历史。Automation 只记录状态、模式和数量，不记录路径、文件名或 provider 错误文本。
+验证：共享面板临时解除 Windows cfg 后通过 `cargo check --locked --offline -p app-unified --jobs 6` 类型检查，恢复 cfg 后常规锁定离线 macOS `cargo check`、面板/清理路由定向 `rustfmt --check` 和 `git diff --check` 通过。主机没有 Windows 标准库 target，Windows provider/路由未目标编译或运行；未运行测试、迁移/撤销操作或 GUI 验收。
