@@ -241,3 +241,9 @@
 
 2026-11-14 Rust Windows 计划清理面板三语本地化：表单、触发器/星期标签、清理功能、删除方式、旧任务迁移复核、任务/日志摘要、通用操作通知及固定表单错误支持简中/繁中/英语；任务名称、调度器状态与动态结果、路径、文件名和日志内容保留原样，Automation 历史继续保存稳定英文事件格式。仅本地化展示层，授权短语、任务配置、CLI/provider 调用、确认门槛和调度行为均未改变。
 验证：定向 rustfmt、66 个引用键与动态模板占位符三语静态核对及 `git diff --check` 通过；锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过。计划清理面板受 `cfg(windows)` 保护，本机没有 Windows Rust target，因此该面板未进行 Windows 类型检查；未运行测试、GUI、任务计划程序操作或清理任务。
+
+## 2026-11-14 Unified RAR reader
+
+- The Rust Archives page now previews and extracts single-volume, non-encrypted RAR files through `rars` 0.12.4. Parse headers are capped at 200,002 entries and 16 MiB; output and decoder resources retain explicit size/workspace limits. Extraction revalidates entries and paths, rejects duplicate or unsafe names, symlinks/redirections and special filesystem metadata, creates files exclusively, reports progress, and passes cancellation to the reader.
+- Encrypted, split, and multi-volume archives are rejected. Legacy names that cannot be represented safely as Unicode are rejected instead of guessed. The three-language archive description and failure messages were updated. `rars` is Apache-2.0 with writer/parallel/recovery/encryption features disabled; its source and license are recorded in `LICENSES/ThirdPartyNotices.md` and `LICENSES/third-party/`.
+- Targeted Rust formatting, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified` passed. No tests, archive extraction, GUI, or Windows/Linux target/runtime validation was run.

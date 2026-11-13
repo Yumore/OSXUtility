@@ -525,6 +525,42 @@ fn localized_archive_message(language: crate::language::Language, message: &str)
             "archives_error_extract_preview_changed",
         ),
         (
+            "Multi-volume RAR archives are not supported.",
+            "archives_error_rar_multivolume",
+        ),
+        (
+            "Split-volume RAR entries are not supported.",
+            "archives_error_rar_split_volume",
+        ),
+        (
+            "Encrypted RAR entries are not supported.",
+            "archives_error_rar_encrypted",
+        ),
+        (
+            "RAR entry filename cannot be represented safely as Unicode.",
+            "archives_error_rar_name_encoding",
+        ),
+        (
+            "RAR archive contents changed since preview.",
+            "archives_error_rar_changed",
+        ),
+        (
+            "RAR archive contains a directory with unexpected data.",
+            "archives_error_rar_directory_data",
+        ),
+        (
+            "Archive has too many entries.",
+            "archives_error_entry_limit",
+        ),
+        (
+            "Archive expands beyond the 100 GiB limit.",
+            "archives_error_size_limit",
+        ),
+        (
+            "RAR archive entries changed since preview.",
+            "archives_error_rar_changed",
+        ),
+        (
             "Compression input changed since preview; preview it again.",
             "archives_error_compress_preview_changed",
         ),
@@ -592,6 +628,34 @@ fn localized_archive_message(language: crate::language::Language, message: &str)
         (
             "Could not open the output folder: ",
             "archives_error_open_output_folder_prefix",
+        ),
+        (
+            "RAR archive contains a link or redirection: ",
+            "archives_error_rar_link",
+        ),
+        (
+            "RAR archive contains a special filesystem entry: ",
+            "archives_error_rar_special",
+        ),
+        (
+            "RAR entry has an unsafe path: ",
+            "archives_error_entry_unsafe_prefix",
+        ),
+        (
+            "Archive contains a duplicate path: ",
+            "archives_error_duplicate_entry_prefix",
+        ),
+        (
+            "Could not decode RAR entry name: ",
+            "archives_error_decode_rar_name_prefix",
+        ),
+        (
+            "Could not read RAR archive: ",
+            "archives_error_read_rar_prefix",
+        ),
+        (
+            "Could not extract RAR archive: ",
+            "archives_error_extract_rar_prefix",
         ),
         (
             "Archive extraction cancelled. Partial output may remain in ",

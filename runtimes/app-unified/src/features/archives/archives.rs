@@ -8,6 +8,9 @@ use hadris_iso::file::EntryType as IsoEntryType;
 use hadris_iso::read::{DirEntry as IsoDirEntry, IsoImage};
 use lz4_flex::frame::FrameDecoder;
 use lzma_rust2::{Action as LzipAction, LzipStream, Status as LzipStatus, XzReader};
+use rars::{
+    ArchiveReadOptions as RarReadOptions, ArchiveReader as RarArchiveReader, ReadCancellation,
+};
 use sevenz_rust2::{
     ArchiveEntry as SevenZipEntry, ArchiveReader as SevenZipReader, Error as SevenZipError,
     Password as SevenZipPassword,
@@ -18,7 +21,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Mutex,
 };
 use std::time::Instant;
@@ -30,6 +33,9 @@ const MAX_ENTRIES: usize = 100_000;
 const MAX_COMPRESSION_INPUTS: usize = 256;
 const MAX_EXPANDED_BYTES: u64 = 100 * 1024 * 1024 * 1024;
 const MAX_CODEC_MEMORY_KIB: u32 = 256 * 1024;
+const MAX_RAR_HEADER_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_RAR_BUFFERED_DECODE_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_RAR_READER_WORKSPACE_BYTES: u64 = MAX_CODEC_MEMORY_KIB as u64 * 1024;
 const CODEC_INPUT_BUFFER_SIZE: usize = 32 * 1024;
 const ISO_SECTOR_SIZE: u64 = 2048;
 const MAX_ISO_PATH_TABLE_BYTES: u32 = 1024 * 1024;
@@ -293,6 +299,7 @@ pub fn set_extraction_parent(preview: &mut ArchivePreview, parent: &Path) -> Res
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum ArchiveFormat {
     Zip,
+    Rar,
     Tar,
     TarGz,
     TarBz2,
@@ -774,7 +781,7 @@ fn preview_with_cancel(
         .map_err(|error| format!("Could not open archive: {error}"))?;
     if !source.is_file() {
         return Err(
-            "Choose an existing ZIP, JAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, or TAR.SZ file."
+            "Choose an existing ZIP, JAR, RAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, or TAR.SZ file."
                 .to_owned(),
         );
     }
@@ -796,6 +803,8 @@ fn preview_with_cancel(
         ArchiveFormat::TarSnappy
     } else if lowercase.ends_with(".7z") {
         ArchiveFormat::SevenZip
+    } else if lowercase.ends_with(".rar") {
+        ArchiveFormat::Rar
     } else if lowercase.ends_with(".iso") {
         ArchiveFormat::Iso
     } else if lowercase.ends_with(".tar.gz") || lowercase.ends_with(".tgz") {
@@ -827,12 +836,13 @@ fn preview_with_cancel(
         ArchiveFormat::Zip
     } else {
         return Err(
-            "Only ZIP, JAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, and TAR.SZ archives are supported."
+            "Only ZIP, JAR, RAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, and TAR.SZ archives are supported."
                 .to_owned(),
         );
     };
     match format {
         ArchiveFormat::Zip => preview_zip(source, cancel),
+        ArchiveFormat::Rar => preview_rar(source, cancel),
         ArchiveFormat::SevenZip => preview_sevenz(source, cancel),
         ArchiveFormat::Iso => preview_iso(source, cancel),
         ArchiveFormat::Tar
@@ -1069,6 +1079,223 @@ fn preview_sevenz(
         entries,
         declared_bytes,
         format: ArchiveFormat::SevenZip,
+    })
+}
+
+struct RarCancellationBridge {
+    cancellation: ReadCancellation,
+    stop: ReadCancellation,
+    watcher: Option<std::thread::JoinHandle<()>>,
+}
+
+impl RarCancellationBridge {
+    fn new(cancel: Option<&CancellationToken>) -> Self {
+        let cancellation = ReadCancellation::new();
+        let stop = ReadCancellation::new();
+        let watcher = cancel.map(|cancel| {
+            let app_cancel = cancel.clone();
+            let rar_cancel = cancellation.clone();
+            let stop_watcher = stop.clone();
+            std::thread::spawn(move || {
+                while !stop_watcher.is_cancelled() {
+                    if app_cancel.is_cancelled() {
+                        rar_cancel.cancel();
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+            })
+        });
+        Self {
+            cancellation,
+            stop,
+            watcher,
+        }
+    }
+
+    fn parse_options(&self) -> RarReadOptions<'_> {
+        RarReadOptions::new()
+            .with_cancellation(&self.cancellation)
+            .with_max_header_count(MAX_ENTRIES as u64 * 2 + 2)
+            .with_max_header_bytes(MAX_RAR_HEADER_BYTES)
+    }
+
+    fn extraction_options(&self) -> RarReadOptions<'_> {
+        self.parse_options()
+            .with_max_member_output_bytes(MAX_EXPANDED_BYTES)
+            .with_max_total_output_bytes(MAX_EXPANDED_BYTES)
+            .with_max_reader_workspace_bytes(MAX_RAR_READER_WORKSPACE_BYTES)
+            .with_rar50_dictionary_size_limit(MAX_RAR_READER_WORKSPACE_BYTES)
+            .with_rar50_buffered_decode_limit(MAX_RAR_BUFFERED_DECODE_BYTES)
+    }
+}
+
+impl Drop for RarCancellationBridge {
+    fn drop(&mut self) {
+        self.stop.cancel();
+        if let Some(watcher) = self.watcher.take() {
+            let _ = watcher.join();
+        }
+    }
+}
+
+fn read_rar_archive(
+    source: &Path,
+    bridge: &RarCancellationBridge,
+) -> Result<rars::Archive, String> {
+    RarArchiveReader::read_path_with_options(source, bridge.parse_options())
+        .map_err(|error| format!("Could not read RAR archive: {error}"))
+}
+
+fn rar_archive_is_multivolume(archive: &rars::Archive) -> bool {
+    match archive {
+        rars::Archive::Rar13(archive) => archive.main.is_volume(),
+        rars::Archive::Rar15To40(archive) => archive.main.is_volume(),
+        rars::Archive::Rar50Plus(archive) => archive.main.is_volume(),
+        _ => true,
+    }
+}
+
+fn rar_member_name(member: &rars::ArchiveMember) -> Result<Vec<u8>, String> {
+    let decoded = member
+        .decoded_name(None)
+        .map_err(|error| format!("Could not decode RAR entry name: {error}"))?;
+    let bytes = if member.meta.family == rars::ArchiveFamily::Rar50Plus
+        && member.meta.attr_source() == rars::AttrSource::Unix
+    {
+        rars::filename::decode_rar50(&decoded).into_owned()
+    } else {
+        decoded.into_owned()
+    };
+    Ok(bytes)
+}
+
+fn rar_extracted_name(
+    family: rars::ArchiveFamily,
+    entry: &rars::ExtractedEntryMeta,
+) -> Result<Vec<u8>, String> {
+    let decoded = rars::filename::decoded_name(&entry.name, entry.name_is_unicode, None)
+        .map_err(|error| format!("Could not decode RAR entry name: {error}"))?;
+    let bytes = if family == rars::ArchiveFamily::Rar50Plus
+        && entry.attr_source == rars::AttrSource::Unix
+    {
+        rars::filename::decode_rar50(&decoded).into_owned()
+    } else {
+        decoded.into_owned()
+    };
+    Ok(bytes)
+}
+
+fn safe_rar_attributes(source: rars::AttrSource, attributes: u64, directory: bool) -> bool {
+    match source {
+        rars::AttrSource::Dos => attributes & 0x0400 == 0,
+        rars::AttrSource::Unix => {
+            let file_type = attributes & 0o170000;
+            file_type == 0 || file_type == if directory { 0o040000 } else { 0o100000 }
+        }
+        rars::AttrSource::Unknown => attributes == 0,
+        _ => false,
+    }
+}
+
+fn safe_rar_path(name: &[u8], directory: bool) -> Result<PathBuf, String> {
+    let name = std::str::from_utf8(name)
+        .map_err(|_| "RAR entry filename cannot be represented safely as Unicode.")?;
+    if name.is_empty() || name.contains(['\\', ':', '\0']) || name.starts_with('/') {
+        return Err(format!("RAR entry has an unsafe path: {name}"));
+    }
+    let trimmed = if directory {
+        name.trim_end_matches('/')
+    } else {
+        name
+    };
+    let mut relative = PathBuf::new();
+    for component in trimmed.split('/') {
+        if component.is_empty()
+            || component == "."
+            || component == ".."
+            || component.ends_with([' ', '.'])
+            || is_reserved_windows_component(component)
+        {
+            return Err(format!("RAR entry has an unsafe path: {name}"));
+        }
+        relative.push(component);
+    }
+    if relative.as_os_str().is_empty() {
+        return Err("RAR entry has an empty path.".to_owned());
+    }
+    Ok(relative)
+}
+
+fn rar_archive_entries(
+    archive: &rars::Archive,
+    cancel: Option<&CancellationToken>,
+) -> Result<(Vec<String>, u64), String> {
+    if rar_archive_is_multivolume(archive) {
+        return Err("Multi-volume RAR archives are not supported.".to_owned());
+    }
+    let mut entries = Vec::new();
+    let mut names = BTreeSet::new();
+    let mut declared_bytes = 0_u64;
+    for member in archive.members() {
+        check_cancelled(cancel)?;
+        let meta = &member.meta;
+        if meta.is_redirection {
+            return Err(format!(
+                "RAR archive contains a link or redirection: {}",
+                member.meta.name_lossy()
+            ));
+        }
+        if meta.is_encrypted {
+            return Err("Encrypted RAR entries are not supported.".to_owned());
+        }
+        if meta.is_split_before || meta.is_split_after {
+            return Err("Split-volume RAR entries are not supported.".to_owned());
+        }
+        if meta.is_directory && meta.unpacked_size != 0 {
+            return Err("RAR archive contains a directory with unexpected data.".to_owned());
+        }
+        if !safe_rar_attributes(meta.attr_source(), meta.file_attr, meta.is_directory) {
+            return Err(format!(
+                "RAR archive contains a special filesystem entry: {}",
+                member.meta.name_lossy()
+            ));
+        }
+        if entries.len() >= MAX_ENTRIES {
+            return Err("Archive has too many entries.".to_owned());
+        }
+        let name = rar_member_name(&member)?;
+        let relative = safe_rar_path(&name, meta.is_directory)?;
+        let display_name = relative.to_string_lossy().into_owned();
+        let key = display_name.to_lowercase();
+        if !names.insert(key) {
+            return Err(format!("Archive contains a duplicate path: {display_name}"));
+        }
+        if !meta.is_directory {
+            declared_bytes = declared_bytes
+                .checked_add(meta.unpacked_size)
+                .filter(|total| *total <= MAX_EXPANDED_BYTES)
+                .ok_or("Archive expands beyond the 100 GiB limit.")?;
+        }
+        entries.push(display_name);
+    }
+    Ok((entries, declared_bytes))
+}
+
+fn preview_rar(
+    source: PathBuf,
+    cancel: Option<&CancellationToken>,
+) -> Result<ArchivePreview, String> {
+    let bridge = RarCancellationBridge::new(cancel);
+    let archive = read_rar_archive(&source, &bridge)?;
+    check_cancelled(cancel)?;
+    let (entries, declared_bytes) = rar_archive_entries(&archive, cancel)?;
+    Ok(ArchivePreview {
+        output_dir: extraction_folder(&source, ArchiveFormat::Rar)?,
+        source,
+        entries,
+        declared_bytes,
+        format: ArchiveFormat::Rar,
     })
 }
 
@@ -1677,6 +1904,7 @@ fn extraction_folder_base_name(source: &Path, format: ArchiveFormat) -> String {
         .unwrap_or("Archive");
     let suffix_len = match format {
         ArchiveFormat::Zip => 4,
+        ArchiveFormat::Rar => 4,
         ArchiveFormat::SevenZip => 3,
         ArchiveFormat::Iso => 4,
         ArchiveFormat::Tar => 4,
@@ -1823,6 +2051,9 @@ pub fn extract_with_progress(
 }
 
 fn extract_into(prepared: &ArchivePreview, progress: &mut ProgressTracker) -> Result<(), String> {
+    if prepared.format == ArchiveFormat::Rar {
+        return extract_rar_into(prepared, progress);
+    }
     if prepared.format == ArchiveFormat::SevenZip {
         return extract_sevenz_into(prepared, progress);
     }
@@ -1979,6 +2210,153 @@ fn extract_iso_into(
         || written != declared_bytes
     {
         return Err("ISO image contents changed since preview.".to_owned());
+    }
+    Ok(())
+}
+
+struct RarProgressWriter {
+    file: File,
+    shared: SharedProgress,
+    cancel: CancellationToken,
+    total: u64,
+    completed: Arc<AtomicU64>,
+    message: String,
+    last_publish: Instant,
+}
+
+impl RarProgressWriter {
+    fn publish(&mut self) {
+        let completed = self.completed.load(Ordering::Relaxed).min(self.total);
+        let mut progress = self
+            .shared
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        progress.fraction = if self.total == 0 {
+            None
+        } else {
+            Some((completed as f64 / self.total as f64).min(0.99) as f32)
+        };
+        progress.message.clone_from(&self.message);
+        self.last_publish = Instant::now();
+    }
+}
+
+impl Write for RarProgressWriter {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        if self.cancel.is_cancelled() {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "cancelled by user",
+            ));
+        }
+        if buffer.is_empty() {
+            return Ok(0);
+        }
+        let completed = self.completed.load(Ordering::Relaxed);
+        let available = MAX_EXPANDED_BYTES.saturating_sub(completed);
+        if available == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "RAR archive exceeded 100 GiB.",
+            ));
+        }
+        let allowed = available.min(buffer.len() as u64) as usize;
+        let written = self.file.write(&buffer[..allowed])?;
+        self.completed.fetch_add(written as u64, Ordering::Relaxed);
+        if self.last_publish.elapsed().as_millis() >= 150
+            || self.completed.load(Ordering::Relaxed) >= self.total
+        {
+            self.publish();
+        }
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+
+fn rar_callback_error(message: impl Into<String>) -> rars::Error {
+    io::Error::new(io::ErrorKind::Other, message.into()).into()
+}
+
+fn extract_rar_into(
+    prepared: &ArchivePreview,
+    progress: &mut ProgressTracker,
+) -> Result<(), String> {
+    let bridge = RarCancellationBridge::new(Some(&progress.cancel));
+    let archive = read_rar_archive(&prepared.source, &bridge)?;
+    let (entries, declared_bytes) = rar_archive_entries(&archive, Some(&progress.cancel))?;
+    if entries != prepared.entries || declared_bytes != prepared.declared_bytes {
+        return Err("RAR archive contents changed since preview.".to_owned());
+    }
+    let expected: BTreeSet<String> = entries.iter().map(|name| name.to_lowercase()).collect();
+    let mut seen = BTreeSet::new();
+    let mut entry_count = 0_usize;
+    let completed = Arc::new(AtomicU64::new(0));
+    let shared = progress.shared.clone();
+    let cancel = progress.cancel.clone();
+    let family = archive.family();
+    archive
+        .extract_to_with_options(bridge.extraction_options(), |entry| {
+            progress
+                .check_cancelled()
+                .map_err(|error| rar_callback_error(error.to_string()))?;
+            if entry_count >= MAX_ENTRIES {
+                return Err(rar_callback_error("Archive has too many entries."));
+            }
+            let name = rar_extracted_name(family, entry).map_err(rar_callback_error)?;
+            let relative = safe_rar_path(&name, entry.is_directory).map_err(rar_callback_error)?;
+            let display_name = relative.to_string_lossy().into_owned();
+            if !safe_rar_attributes(entry.attr_source, entry.file_attr, entry.is_directory) {
+                return Err(rar_callback_error(format!(
+                    "RAR archive contains a special filesystem entry: {display_name}"
+                )));
+            }
+            let key = display_name.to_lowercase();
+            if !expected.contains(&key) || !seen.insert(key) {
+                return Err(rar_callback_error(
+                    "RAR archive entries changed since preview.".to_owned(),
+                ));
+            }
+            entry_count += 1;
+            let output = prepared.output_dir.join(relative);
+            if entry.is_directory {
+                progress.set_message(format!("Creating {}", output.display()));
+                fs::create_dir_all(&output).map_err(|error| {
+                    rar_callback_error(format!("Could not create {}: {error}", output.display()))
+                })?;
+                return Ok(Box::new(io::sink()) as Box<dyn Write>);
+            }
+            progress.set_message(format!("Extracting {}", output.display()));
+            if let Some(parent) = output.parent() {
+                fs::create_dir_all(parent).map_err(|error| {
+                    rar_callback_error(format!("Could not create {}: {error}", parent.display()))
+                })?;
+            }
+            let file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&output)
+                .map_err(|error| {
+                    rar_callback_error(format!("Could not create {}: {error}", output.display()))
+                })?;
+            Ok(Box::new(RarProgressWriter {
+                file,
+                shared: shared.clone(),
+                cancel: cancel.clone(),
+                total: prepared.declared_bytes,
+                completed: completed.clone(),
+                message: format!("Extracting {}", output.display()),
+                last_publish: Instant::now(),
+            }) as Box<dyn Write>)
+        })
+        .map_err(|error| format!("Could not extract RAR archive: {error}"))?;
+    if entry_count != entries.len()
+        || seen.len() != expected.len()
+        || completed.load(Ordering::Relaxed) != prepared.declared_bytes
+    {
+        return Err("RAR archive contents changed since preview.".to_owned());
     }
     Ok(())
 }
