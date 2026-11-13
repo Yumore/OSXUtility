@@ -229,3 +229,6 @@
 
 2026-11-14 Hosts 页面三语本地化：标题、说明、预览/完整性/应用流程、摘要、冲突列表、确认对话框、常见错误及 macOS/Linux/Windows DNS 结果接入简体中文、繁体中文和英语字典。路径、哈希及底层系统错误保留原始诊断；Hosts 预览复核、管理员确认、备份、原子替换、写后校验和 DNS 刷新行为未改变。
 验证：Hosts UI 与语言字典定向格式检查、翻译键/占位符静态核对、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过。未运行测试、GUI、Hosts 下载/写入或 Windows/Linux target 构建。
+
+2026-11-14 Android 开发者选项与调试关闭迁入统一 Material 页：新增异步预览及显式确认操作，重新核对选中 ADB/设备和无线调试、开发者选项、USB 调试状态，按无线调试→开发者选项→USB 调试顺序关闭；沿用 provider 的设备身份绑定、写后复读与前序设置回滚。USB 调试最后关闭时可能断开 ADB，结果按已确认/部分/未确认展示；取消或失败时提示手机端复查。Automation 只保存完成/部分/失败摘要，不含 serial 或路径。`plan_finish/apply_finish` 当前没有 UI 调用，本次不引入返回 HOME 操作；单项插电常亮恢复仍不发送 HOME。
+验证：Android UI 与语言模块定向 rustfmt、三语键/占位符静态核对、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过。未运行测试、GUI、ADB/Android 设备操作或 Windows/Linux target 构建；旧 `app-ui` 保留供后续 parity audit。

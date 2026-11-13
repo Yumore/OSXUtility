@@ -1,5 +1,8 @@
 use crate::android_backup_panel::{AndroidBackupAction, AndroidBackupPanel};
 use crate::android_cleanup_panel::{AndroidCleanupPanel, AndroidCleanupPanelAction};
+use crate::android_developer_shutdown_panel::{
+    AndroidDeveloperShutdownAction, AndroidDeveloperShutdownPanel,
+};
 use crate::android_notification_panel::{AndroidNotificationPanel, AndroidNotificationPanelAction};
 use crate::android_quickapp_panel::{AndroidQuickAppPanel, AndroidQuickAppPanelAction};
 use crate::android_stay_awake_restore_panel::{
@@ -90,6 +93,7 @@ pub(super) struct AndroidDevicePanel {
     notification_panel: AndroidNotificationPanel,
     quickapp_panel: AndroidQuickAppPanel,
     stay_awake_restore_panel: AndroidStayAwakeRestorePanel,
+    developer_shutdown_panel: AndroidDeveloperShutdownPanel,
     #[cfg(windows)]
     platform_tools_panel: crate::android_platform_tools_panel::AndroidPlatformToolsPanel,
     #[cfg(windows)]
@@ -142,6 +146,7 @@ impl AndroidDevicePanel {
         self.notification_panel.poll(context);
         self.quickapp_panel.poll(context);
         self.stay_awake_restore_panel.poll(context);
+        self.developer_shutdown_panel.poll(context);
         #[cfg(windows)]
         let platform_tools_installed = self.platform_tools_panel.poll(context);
         #[cfg(not(windows))]
@@ -318,6 +323,7 @@ impl AndroidDevicePanel {
         self.notification_panel.clear();
         self.quickapp_panel.clear();
         self.stay_awake_restore_panel.clear();
+        self.developer_shutdown_panel.clear();
         #[cfg(windows)]
         self.platform_tools_panel.clear_if_inactive();
         #[cfg(windows)]
@@ -337,6 +343,12 @@ impl AndroidDevicePanel {
         &mut self,
     ) -> Option<(AndroidUiScanOutcome, usize, usize)> {
         self.ui_scan_history_event.take()
+    }
+
+    pub(super) fn take_developer_shutdown_history_event(
+        &mut self,
+    ) -> Option<crate::android_developer_shutdown_panel::AndroidDeveloperShutdownOutcome> {
+        self.developer_shutdown_panel.take_history_event()
     }
 
     #[cfg(windows)]
@@ -663,6 +675,7 @@ impl AndroidDevicePanel {
             self.notification_panel.clear();
             self.quickapp_panel.clear();
             self.stay_awake_restore_panel.clear();
+            self.developer_shutdown_panel.clear();
         }
 
         if let Some(result) = &self.device_check {
@@ -787,7 +800,8 @@ impl AndroidDevicePanel {
             && !self.backup_panel.is_busy()
             && !self.notification_panel.is_busy()
             && !self.quickapp_panel.is_busy()
-            && !self.stay_awake_restore_panel.is_busy();
+            && !self.stay_awake_restore_panel.is_busy()
+            && !self.developer_shutdown_panel.is_busy();
         if let Some(action) = self
             .cleanup_panel
             .show(ui, language, cleanup_actions_enabled)
@@ -829,7 +843,8 @@ impl AndroidDevicePanel {
             && !self.cleanup_panel.is_busy()
             && !self.backup_panel.is_busy()
             && !self.quickapp_panel.is_busy()
-            && !self.stay_awake_restore_panel.is_busy();
+            && !self.stay_awake_restore_panel.is_busy()
+            && !self.developer_shutdown_panel.is_busy();
         if let Some(action) =
             self.notification_panel
                 .show(ui, language, notification_actions_enabled)
@@ -858,7 +873,8 @@ impl AndroidDevicePanel {
             && !self.cleanup_panel.is_busy()
             && !self.backup_panel.is_busy()
             && !self.notification_panel.is_busy()
-            && !self.stay_awake_restore_panel.is_busy();
+            && !self.stay_awake_restore_panel.is_busy()
+            && !self.developer_shutdown_panel.is_busy();
         if let Some(action) = self
             .quickapp_panel
             .show(ui, language, quickapp_actions_enabled)
@@ -879,7 +895,8 @@ impl AndroidDevicePanel {
                 && !self.cleanup_panel.is_busy()
                 && !self.notification_panel.is_busy()
                 && !self.quickapp_panel.is_busy()
-                && !self.stay_awake_restore_panel.is_busy(),
+                && !self.stay_awake_restore_panel.is_busy()
+                && !self.developer_shutdown_panel.is_busy(),
         ) {
             let candidate = self
                 .selected_candidate
@@ -968,6 +985,36 @@ impl AndroidDevicePanel {
             if let (Some(candidate), Some(serial)) = (candidate, serial) {
                 self.stay_awake_restore_panel
                     .start_apply(self.app_root.clone(), candidate, serial);
+            }
+        }
+
+        let developer_shutdown_actions_enabled = self.pending.is_none()
+            && self.selected_candidate().is_some()
+            && self.selected_serial().is_some()
+            && !self.cleanup_panel.is_busy()
+            && !self.backup_panel.is_busy()
+            && !self.notification_panel.is_busy()
+            && !self.quickapp_panel.is_busy()
+            && !self.stay_awake_restore_panel.is_busy();
+        #[cfg(windows)]
+        let developer_shutdown_actions_enabled = developer_shutdown_actions_enabled
+            && !self.platform_tools_panel.is_busy()
+            && !self.usb_panel.is_busy();
+        if let Some(action) =
+            self.developer_shutdown_panel
+                .show(ui, language, developer_shutdown_actions_enabled)
+        {
+            if let (Some(candidate), Some(serial)) =
+                (self.selected_candidate(), self.selected_serial())
+            {
+                match action {
+                    AndroidDeveloperShutdownAction::Preview => self
+                        .developer_shutdown_panel
+                        .start_preview(self.app_root.clone(), candidate, serial),
+                    AndroidDeveloperShutdownAction::Apply => self
+                        .developer_shutdown_panel
+                        .start_apply(self.app_root.clone(), candidate, serial),
+                }
             }
         }
     }
@@ -1179,6 +1226,7 @@ impl AndroidDevicePanel {
         self.notification_panel.clear();
         self.quickapp_panel.clear();
         self.stay_awake_restore_panel.clear();
+        self.developer_shutdown_panel.clear();
         self.busy_message = Some("android_busy_scan_adb");
     }
 
@@ -1217,6 +1265,7 @@ impl AndroidDevicePanel {
         self.notification_panel.clear();
         self.quickapp_panel.clear();
         self.stay_awake_restore_panel.clear();
+        self.developer_shutdown_panel.clear();
     }
 
     fn start_device_scan(&mut self) {
@@ -1275,6 +1324,7 @@ impl AndroidDevicePanel {
         self.notification_panel.clear();
         self.quickapp_panel.clear();
         self.stay_awake_restore_panel.clear();
+        self.developer_shutdown_panel.clear();
         self.busy_message = Some("android_busy_read_devices");
     }
 
@@ -1393,7 +1443,8 @@ impl AndroidDevicePanel {
             || self.backup_panel.is_busy()
             || self.notification_panel.is_busy()
             || self.quickapp_panel.is_busy()
-            || self.stay_awake_restore_panel.is_busy();
+            || self.stay_awake_restore_panel.is_busy()
+            || self.developer_shutdown_panel.is_busy();
         #[cfg(windows)]
         {
             panels_busy || self.platform_tools_panel.is_busy() || self.usb_panel.is_busy()

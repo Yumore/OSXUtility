@@ -27,6 +27,8 @@ mod android_adb_settings;
 mod android_backup_panel;
 #[path = "features/android/android_cleanup_panel.rs"]
 mod android_cleanup_panel;
+#[path = "features/android/android_developer_shutdown_panel.rs"]
+mod android_developer_shutdown_panel;
 #[path = "features/android/android_device_panel.rs"]
 mod android_device_panel;
 #[cfg(windows)]
@@ -3591,6 +3593,27 @@ impl UnifiedApp {
                 }
             };
             self.record_automation_action("Android current-page toggle scan", "Android", &detail);
+        }
+        if let Some(outcome) = self
+            .android_device_panel
+            .take_developer_shutdown_history_event()
+        {
+            let detail = match outcome {
+                android_developer_shutdown_panel::AndroidDeveloperShutdownOutcome::Complete => {
+                    "Completed; all reported debugging settings were disabled."
+                }
+                android_developer_shutdown_panel::AndroidDeveloperShutdownOutcome::Partial => {
+                    "Partial; USB debugging state was not fully confirmed. Check the phone."
+                }
+                android_developer_shutdown_panel::AndroidDeveloperShutdownOutcome::Failed => {
+                    "Failed or cancelled; some debugging settings may have changed. Check the phone."
+                }
+            };
+            self.record_automation_action(
+                "Close Android developer options and debugging",
+                "Android",
+                detail,
+            );
         }
         #[cfg(windows)]
         self.ccleaner_rule_estimate_panel.poll(context);
