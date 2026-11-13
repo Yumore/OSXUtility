@@ -23,16 +23,90 @@ use std::sync::{mpsc, Arc};
 use std::thread;
 use std::time::Duration;
 
+#[cfg(windows)]
+#[path = "win11_debloat_protection.rs"]
+mod win11_debloat_protection;
+
 type ImportFileResult = Result<(String, Vec<Win11DebloatConfigCategorySummary>), String>;
+
+#[cfg(windows)]
+#[derive(Default)]
+struct RegistryProtection {
+    backup_running: bool,
+    listing_running: bool,
+    listing_loaded: bool,
+    backup_entries: Vec<app_platform_windows::Win11DebloatBackupListEntry>,
+    current_apply_backup: Option<PathBuf>,
+    inspection_running: bool,
+    inspection: Option<(
+        PathBuf,
+        app_core::win11_debloat_backup::Win11DebloatRegistryBackup,
+    )>,
+    delete_target: Option<PathBuf>,
+    delete_confirmed: bool,
+    delete_confirmation: String,
+    delete_running: bool,
+    apply_confirmed: bool,
+    apply_confirmation: String,
+    apply_running: bool,
+    restore_preview_running: bool,
+    restore_preview: Option<app_platform_windows::Win11DebloatRegistryRestoreDiff>,
+    restore_confirmed: bool,
+    restore_confirmation: String,
+    restore_running: bool,
+}
+
+#[cfg(windows)]
+impl RegistryProtection {
+    fn busy(&self) -> bool {
+        self.backup_running
+            || self.listing_running
+            || self.inspection_running
+            || self.delete_running
+            || self.apply_running
+            || self.restore_preview_running
+            || self.restore_running
+    }
+}
 
 enum WorkerMessage {
     Loaded(Result<(Win11DebloatResources, Win11DebloatProfile), String>),
     SystemState(Result<app_core::win11_debloat::Win11DebloatSystemStateSnapshot, String>),
     Preview(Result<Vec<app_core::win11_debloat::Win11DebloatPlannedRegistryOperation>, String>),
+    #[cfg(windows)]
+    BackupCreated(Result<(PathBuf, usize), String>),
+    #[cfg(windows)]
+    BackupList(Result<Vec<app_platform_windows::Win11DebloatBackupListEntry>, String>),
+    #[cfg(windows)]
+    BackupInspected(
+        Result<
+            (
+                PathBuf,
+                app_core::win11_debloat_backup::Win11DebloatRegistryBackup,
+            ),
+            String,
+        >,
+    ),
+    #[cfg(windows)]
+    BackupDeleted(Result<PathBuf, String>),
+    #[cfg(windows)]
+    RegistryApplied(Result<RegistryApplySummary, String>),
+    #[cfg(windows)]
+    RestorePreview(Result<app_platform_windows::Win11DebloatRegistryRestoreDiff, String>),
+    #[cfg(windows)]
+    RegistryRestored(Result<app_platform_windows::Win11DebloatRegistryRestoreOutcome, String>),
     ImportFile(ImportFileResult),
     Imported(Result<Win11DebloatProfile, String>),
     Saved(Result<PathBuf, String>),
     Exported(Result<PathBuf, String>),
+}
+
+#[cfg(windows)]
+struct RegistryApplySummary {
+    operation_count: usize,
+    restore_point_created: bool,
+    telemetry_selected: bool,
+    explorer_restart_error: Option<String>,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -72,6 +146,9 @@ pub(super) struct Win11DebloatPanel {
     preview: Option<Vec<app_core::win11_debloat::Win11DebloatPlannedRegistryOperation>>,
     state_snapshot: Option<app_core::win11_debloat::Win11DebloatSystemStateSnapshot>,
     transfer_dialog: Option<TransferDialog>,
+    #[cfg(windows)]
+    registry_protection: RegistryProtection,
+    history_events: Vec<(String, String, String)>,
     error: Option<String>,
     notice: Option<String>,
 }
@@ -96,13 +173,43 @@ impl Win11DebloatPanel {
             preview: None,
             state_snapshot: None,
             transfer_dialog: None,
+            #[cfg(windows)]
+            registry_protection: RegistryProtection::default(),
+            history_events: Vec::new(),
             error: None,
             notice: None,
         }
     }
 
     pub(super) fn busy(&self) -> bool {
-        self.loading || self.state_loading || self.previewing || self.transferring
+        self.loading || self.state_loading || self.previewing || self.transferring || {
+            #[cfg(windows)]
+            {
+                self.registry_protection.busy()
+            }
+            #[cfg(not(windows))]
+            {
+                false
+            }
+        }
+    }
+
+    pub(super) fn take_history_event(&mut self) -> Option<(String, String, String)> {
+        if self.history_events.is_empty() {
+            None
+        } else {
+            Some(self.history_events.remove(0))
+        }
+    }
+
+    fn invalidate_preview(&mut self) {
+        self.preview = None;
+        #[cfg(windows)]
+        {
+            self.registry_protection.current_apply_backup = None;
+            self.registry_protection.apply_confirmed = false;
+            self.registry_protection.apply_confirmation.clear();
+        }
     }
 
     pub(super) fn refresh_on_entry(&mut self) {
@@ -120,7 +227,7 @@ impl Win11DebloatPanel {
                         Ok((resources, profile)) => {
                             self.resources = Some(resources);
                             self.profile = Some(profile);
-                            self.preview = None;
+                            self.invalidate_preview();
                             self.error = None;
                             self.notice = Some(
                                 "Win11 Debloat catalog and saved selection loaded.".to_owned(),
@@ -153,6 +260,225 @@ impl Win11DebloatPanel {
                         Err(error) => self.error = Some(error),
                     }
                 }
+                #[cfg(windows)]
+                WorkerMessage::BackupCreated(result) => {
+                    self.registry_protection.backup_running = false;
+                    match result {
+                        Ok((path, feature_count)) => {
+                            self.registry_protection.current_apply_backup = Some(path.clone());
+                            self.registry_protection.apply_confirmed = false;
+                            self.registry_protection.apply_confirmation.clear();
+                            self.notice = Some(format!(
+                                "Protected registry backup created for {feature_count} features."
+                            ));
+                            self.error = None;
+                            self.history_events.push((
+                                "Win11 Debloat registry backup".to_owned(),
+                                "Create".to_owned(),
+                                format!("Saved a backup for {feature_count} features."),
+                            ));
+                            win11_debloat_protection::start_backup_listing(self);
+                        }
+                        Err(error) => {
+                            self.history_events.push((
+                                "Win11 Debloat registry backup".to_owned(),
+                                "Create".to_owned(),
+                                "Failed; review the Win11 Debloat page for details.".to_owned(),
+                            ));
+                            self.error = Some(error);
+                        }
+                    }
+                }
+                #[cfg(windows)]
+                WorkerMessage::BackupList(result) => {
+                    self.registry_protection.listing_running = false;
+                    self.registry_protection.listing_loaded = true;
+                    match result {
+                        Ok(entries) => {
+                            self.registry_protection.backup_entries = entries;
+                            self.notice =
+                                Some("Local Win11 Debloat backup list refreshed.".to_owned());
+                            self.error = None;
+                        }
+                        Err(error) => self.error = Some(error),
+                    }
+                }
+                #[cfg(windows)]
+                WorkerMessage::BackupInspected(result) => {
+                    self.registry_protection.inspection_running = false;
+                    match result {
+                        Ok(inspection) => {
+                            self.registry_protection.inspection = Some(inspection);
+                            self.registry_protection.restore_preview = None;
+                            self.registry_protection.restore_confirmed = false;
+                            self.registry_protection.restore_confirmation.clear();
+                            self.notice = Some("Backup structure and feature allowlist validated. No registry values were changed.".to_owned());
+                            self.error = None;
+                        }
+                        Err(error) => self.error = Some(error),
+                    }
+                }
+                #[cfg(windows)]
+                WorkerMessage::BackupDeleted(result) => {
+                    self.registry_protection.delete_running = false;
+                    match result {
+                        Ok(path) => {
+                            self.registry_protection
+                                .backup_entries
+                                .retain(|entry| entry.path != path);
+                            if self.registry_protection.current_apply_backup.as_ref() == Some(&path)
+                            {
+                                self.registry_protection.current_apply_backup = None;
+                                self.registry_protection.apply_confirmed = false;
+                                self.registry_protection.apply_confirmation.clear();
+                            }
+                            if self
+                                .registry_protection
+                                .inspection
+                                .as_ref()
+                                .is_some_and(|(inspected_path, _)| inspected_path == &path)
+                            {
+                                self.registry_protection.inspection = None;
+                                self.registry_protection.restore_preview = None;
+                                self.registry_protection.restore_confirmed = false;
+                                self.registry_protection.restore_confirmation.clear();
+                            }
+                            self.registry_protection.delete_target = None;
+                            self.registry_protection.delete_confirmed = false;
+                            self.registry_protection.delete_confirmation.clear();
+                            self.notice = Some("Backup file permanently deleted. System settings were not changed.".to_owned());
+                            self.error = None;
+                            self.history_events.push((
+                                "Win11 Debloat registry backup".to_owned(),
+                                "Delete".to_owned(),
+                                "Deleted a local backup file.".to_owned(),
+                            ));
+                        }
+                        Err(error) => {
+                            self.history_events.push((
+                                "Win11 Debloat registry backup".to_owned(),
+                                "Delete".to_owned(),
+                                "Failed; review the Win11 Debloat page for details.".to_owned(),
+                            ));
+                            self.error = Some(error);
+                        }
+                    }
+                }
+                #[cfg(windows)]
+                WorkerMessage::RegistryApplied(result) => {
+                    self.registry_protection.apply_running = false;
+                    self.state_snapshot = None;
+                    match result {
+                        Ok(summary) => {
+                            let explorer_restart_failed = summary.explorer_restart_error.is_some();
+                            self.preview = None;
+                            self.state_snapshot = None;
+                            self.registry_protection.current_apply_backup = None;
+                            self.registry_protection.apply_confirmed = false;
+                            self.registry_protection.apply_confirmation.clear();
+                            let mut message = if summary.operation_count == 0 {
+                                "System restore point created.".to_owned()
+                            } else if summary.telemetry_selected {
+                                format!(
+                                    "Applied {} registry operations and the selected telemetry task changes; the pre-change state is saved in the local backup.",
+                                    summary.operation_count
+                                )
+                            } else {
+                                format!(
+                                    "Applied {} registry operations; the pre-change state is saved in the local backup.",
+                                    summary.operation_count
+                                )
+                            };
+                            if let Some(error) = summary.explorer_restart_error {
+                                message.push_str(&format!(" Registry changes succeeded, but Explorer restart failed: {error}"));
+                                self.error = Some(message);
+                                self.notice = None;
+                            } else {
+                                if summary.restore_point_created {
+                                    message.push_str(" A system restore point was also created.");
+                                }
+                                self.notice = Some(message);
+                                self.error = None;
+                            }
+                            self.history_events.push((
+                                "Win11 Debloat registry apply".to_owned(),
+                                "Apply".to_owned(),
+                                if explorer_restart_failed {
+                                    "Registry changes completed; Explorer restart failed."
+                                        .to_owned()
+                                } else {
+                                    "Completed successfully.".to_owned()
+                                },
+                            ));
+                        }
+                        Err(error) => {
+                            self.preview = None;
+                            self.registry_protection.apply_confirmed = false;
+                            self.registry_protection.apply_confirmation.clear();
+                            self.error = Some(format!(
+                                "{error} The apply may have changed system state; inspect the saved backup and read system state before retrying."
+                            ));
+                            self.notice = None;
+                            self.history_events.push((
+                                "Win11 Debloat registry apply".to_owned(),
+                                "Apply".to_owned(),
+                                "Failed; review the Win11 Debloat page for details.".to_owned(),
+                            ));
+                        }
+                    }
+                }
+                #[cfg(windows)]
+                WorkerMessage::RestorePreview(result) => {
+                    self.registry_protection.restore_preview_running = false;
+                    match result {
+                        Ok(diff) => {
+                            self.registry_protection.restore_preview = Some(diff);
+                            self.notice = Some("Restore difference preview is ready. No registry values were changed.".to_owned());
+                            self.error = None;
+                        }
+                        Err(error) => {
+                            self.registry_protection.restore_preview = None;
+                            self.error = Some(error);
+                        }
+                    }
+                }
+                #[cfg(windows)]
+                WorkerMessage::RegistryRestored(result) => {
+                    self.registry_protection.restore_running = false;
+                    self.state_snapshot = None;
+                    match result {
+                        Ok(outcome) => {
+                            self.preview = None;
+                            self.state_snapshot = None;
+                            self.registry_protection.current_apply_backup = None;
+                            self.registry_protection.restore_preview = None;
+                            self.registry_protection.restore_confirmed = false;
+                            self.registry_protection.restore_confirmation.clear();
+                            self.notice =
+                                Some(win11_debloat_protection::describe_restore_outcome(&outcome));
+                            self.error = None;
+                            self.history_events.push((
+                                "Win11 Debloat registry restore".to_owned(),
+                                "Restore".to_owned(),
+                                "Completed successfully.".to_owned(),
+                            ));
+                        }
+                        Err(error) => {
+                            self.registry_protection.restore_preview = None;
+                            self.registry_protection.restore_confirmed = false;
+                            self.registry_protection.restore_confirmation.clear();
+                            self.error = Some(format!(
+                                "{error} Restore did not complete cleanly; inspect the backup and read system state before trying again."
+                            ));
+                            self.notice = None;
+                            self.history_events.push((
+                                "Win11 Debloat registry restore".to_owned(),
+                                "Restore".to_owned(),
+                                "Failed; review the Win11 Debloat page for details.".to_owned(),
+                            ));
+                        }
+                    }
+                }
                 WorkerMessage::ImportFile(result) => {
                     self.transferring = false;
                     match result {
@@ -175,7 +501,7 @@ impl Win11DebloatPanel {
                     match result {
                         Ok(profile) => {
                             self.profile = Some(profile);
-                            self.preview = None;
+                            self.invalidate_preview();
                             self.notice = Some("Selected configuration categories were imported. Review and save the profile when ready.".to_owned());
                             self.error = None;
                         }
@@ -265,7 +591,7 @@ impl Win11DebloatPanel {
             resources.catalog.ui_groups.len(),
             resources.apps.presets.len()
         ));
-        self.render_actions(ui);
+        self.render_actions(ui, other_operations_busy);
         self.render_system_state_controls(ui, other_operations_busy);
         ui.separator();
         ui.horizontal_wrapped(|ui| {
@@ -278,39 +604,72 @@ impl Win11DebloatPanel {
             }
         });
         ui.separator();
-        ui.add_enabled_ui(!self.transferring && !self.previewing, |ui| {
-            match self.section {
+        ui.add_enabled_ui(
+            !self.transferring && !self.previewing && !other_operations_busy,
+            |ui| match self.section {
                 Section::Tweaks => self.render_tweaks(ui),
                 Section::Applications => self.render_apps(ui),
                 Section::Deployment => self.render_deployment(ui),
-            }
-        });
+            },
+        );
         self.render_preview(ui);
+        #[cfg(windows)]
+        self.render_protected_registry_controls(ui, other_operations_busy);
     }
 
-    fn render_actions(&mut self, ui: &mut egui::Ui) {
+    fn render_actions(&mut self, ui: &mut egui::Ui, other_operations_busy: bool) {
         ui.horizontal_wrapped(|ui| {
-            if ui.add_enabled(!self.busy(), egui::Button::new("Restore catalog defaults")).clicked() {
+            if ui
+                .add_enabled(
+                    !self.busy() && !other_operations_busy,
+                    egui::Button::new("Restore catalog defaults"),
+                )
+                .clicked()
+            {
                 if let Some(resources) = &self.resources {
                     self.profile = Some(default_win11_debloat_profile(
                         &resources.catalog,
                         &resources.apps,
                         &resources.defaults,
                     ));
-                    self.preview = None;
+                    self.invalidate_preview();
                     self.notice = Some("Catalog defaults are selected as a draft. Save or preview them when ready.".to_owned());
                 }
             }
-            if ui.add_enabled(!self.busy(), egui::Button::new("Save selection")).clicked() {
+            if ui
+                .add_enabled(
+                    !self.busy() && !other_operations_busy,
+                    egui::Button::new("Save selection"),
+                )
+                .clicked()
+            {
                 self.start_save();
             }
-            if ui.add_enabled(!self.busy(), egui::Button::new("Import configuration")).clicked() {
+            if ui
+                .add_enabled(
+                    !self.busy() && !other_operations_busy,
+                    egui::Button::new("Import configuration"),
+                )
+                .clicked()
+            {
                 self.begin_import();
             }
-            if ui.add_enabled(!self.busy(), egui::Button::new("Export configuration")).clicked() {
+            if ui
+                .add_enabled(
+                    !self.busy() && !other_operations_busy,
+                    egui::Button::new("Export configuration"),
+                )
+                .clicked()
+            {
                 self.begin_export();
             }
-            if ui.add_enabled(!self.busy(), egui::Button::new("Build registry preview")).clicked() {
+            if ui
+                .add_enabled(
+                    !self.busy() && !other_operations_busy,
+                    egui::Button::new("Build registry preview"),
+                )
+                .clicked()
+            {
                 self.start_preview();
             }
             if self.previewing {
@@ -465,7 +824,7 @@ impl Win11DebloatPanel {
             apply_win11_debloat_detected_system_state(profile, &resources.catalog, snapshot);
         if updated != *profile {
             self.profile = Some(updated);
-            self.preview = None;
+            self.invalidate_preview();
             self.notice = Some(
                 "Known detected states were copied to the unsaved draft; unknown states were preserved.".to_owned(),
             );
@@ -631,7 +990,7 @@ impl Win11DebloatPanel {
                     }
                 }
             }
-            self.preview = None;
+            self.invalidate_preview();
         }
     }
 
@@ -686,6 +1045,12 @@ impl Win11DebloatPanel {
                 profile.selected_app_ids = selection;
             }
             self.preview = None;
+            #[cfg(windows)]
+            {
+                self.registry_protection.current_apply_backup = None;
+                self.registry_protection.apply_confirmed = false;
+                self.registry_protection.apply_confirmation.clear();
+            }
         }
         ui.horizontal(|ui| {
             ui.label("Search");
@@ -729,7 +1094,7 @@ impl Win11DebloatPanel {
                     }
                 }
             }
-            self.preview = None;
+            self.invalidate_preview();
         }
     }
 
@@ -800,7 +1165,7 @@ impl Win11DebloatPanel {
                     }
                 }
             }
-            self.preview = None;
+            self.invalidate_preview();
         }
         ui.separator();
         ui.label("Choosing a scope or restore point only edits this profile. It does not remove applications or change the registry.");
@@ -876,11 +1241,11 @@ impl Win11DebloatPanel {
         let (Some(resources), Some(profile)) = (&self.resources, &self.profile) else {
             return;
         };
-        self.preview = None;
-        self.previewing = true;
-        self.error = None;
         let resources = resources.clone();
         let profile = profile.clone();
+        self.invalidate_preview();
+        self.previewing = true;
+        self.error = None;
         let sender = self.sender.clone();
         thread::spawn(move || {
             let result = build_win11_debloat_registry_preview(

@@ -91,3 +91,6 @@
 
 - 2026-11-13 Win11 Debloat 系统状态读取：新增 app-core 三态状态快照和 provider contract；Windows provider 后台逐项读取注册表功能，并单独读取 Widgets、Store 搜索建议、Sandbox、WSL 特殊状态。统一页显示 Applied/Not applied/Unknown 与 draft 差异；用户可显式将已知状态复制到未保存方案，未知状态和状态冲突组保持原选择。状态查询不写注册表，草稿变更不自动保存，且会清除旧 preview。
 验证：相关 Rust 文件 `rustfmt --check`、`git diff --check`、锁定离线 macOS `cargo check` 与 release build 通过；`dist/OSXUtility-Unified-Release-2026-11-13-v45.app` 的主/helper Info.plist、深度严格签名和 x86_64 Mach-O 检查通过。46 个 Cargo 依赖缺少本地许可证文本，包仅供本机预览。当前主机缺少 Windows Rust target，因此 Windows 注册表 provider、路由和特殊 API 未 target-compile 或运行。未运行测试或 GUI。
+
+- 2026-11-13 Win11 Debloat 受保护注册表备份/应用/恢复迁入统一 Material 页：复用现有 Windows provider；支持后台创建与管理本机备份、结构和 FeatureId 白名单检查、备份删除二次确认、只读恢复差异、恢复前重算差异、受保护注册表 Apply、Windows 还原点请求和可选 Explorer 重启。Apply 要求同一预览的 CurrentUser 备份且 FeatureId 集合完全匹配；provider 应用前再捕获系统回滚快照。Apply/Restore/备份删除分别要求勾选和完整确认短语；Apply/Restore 后清除系统状态快照。敏感路径不写入 Automation 历史，维护操作纳入统一忙碌锁。
+验证：面板/provider 适配文件 `rustfmt --check`、`git diff --check`、锁定离线 macOS `cargo check --locked --offline -p app-unified --jobs 6`、release 构建通过；`dist/OSXUtility-Unified-Release-2026-11-13-v46.app` 主/helper Info.plist、深度严格签名与 x86_64 Mach-O 检查通过。46 个 Cargo 依赖缺少本地许可证文本，包仅供本机预览。主机无 Windows Rust target，新增 Windows 条件 UI 和 provider 操作未 target-compile 或运行；未运行测试或 GUI。

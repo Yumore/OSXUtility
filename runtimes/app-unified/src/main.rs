@@ -4509,6 +4509,11 @@ impl eframe::App for UnifiedApp {
                 self.record_automation_action(&action, &target, &detail);
             }
             self.win11_debloat_panel.poll(context);
+            while let Some((action, target, detail)) =
+                self.win11_debloat_panel.take_history_event()
+            {
+                self.record_automation_action(&action, &target, &detail);
+            }
             self.windows_activation_panel.poll(context);
             while let Some((action, target, detail)) =
                 self.windows_activation_panel.take_history_event()
