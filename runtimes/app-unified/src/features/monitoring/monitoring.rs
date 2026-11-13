@@ -1,6 +1,10 @@
-use sysinfo::{Disks, Networks, Pid, ProcessesToUpdate, System, MINIMUM_CPU_UPDATE_INTERVAL};
+use std::time::{SystemTime, UNIX_EPOCH};
+use sysinfo::{Disks, MINIMUM_CPU_UPDATE_INTERVAL, Networks, Pid, ProcessesToUpdate, System};
 
 pub const RECENT_CPU_HISTORY_LIMIT: usize = 60;
+const SMART_PROCESS_MIN_MEMORY_BYTES: u64 = 400 * 1_024 * 1_024;
+const SMART_PROCESS_MIN_UPTIME_SECONDS: u64 = 60 * 60;
+const SMART_PROCESS_MAX_CPU_PERCENT: f32 = 2.0;
 
 #[path = "battery.rs"]
 pub(crate) mod battery;
@@ -70,6 +74,7 @@ pub struct Snapshot {
     pub process_count: usize,
     pub processes: Vec<ProcessRow>,
     pub processes_by_memory: Vec<ProcessRow>,
+    pub smart_kill_candidates: Vec<ProcessRow>,
     pub disks: Vec<DiskRow>,
     pub networks: Vec<NetworkRow>,
     #[cfg(target_os = "macos")]
@@ -126,6 +131,30 @@ pub fn sample() -> Result<Snapshot, String> {
         })
         .collect::<Vec<_>>();
     let process_count = all_processes.len();
+    let now_seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let current_process_id = std::process::id();
+    let mut smart_kill_candidates = all_processes
+        .iter()
+        .filter(|process| {
+            process.owned_by_current_user
+                && process
+                    .pid
+                    .parse::<u32>()
+                    .is_ok_and(|pid| pid > 1 && pid != current_process_id)
+                && process.start_time > 0
+                && now_seconds.saturating_sub(process.start_time)
+                    >= SMART_PROCESS_MIN_UPTIME_SECONDS
+                && process.memory >= SMART_PROCESS_MIN_MEMORY_BYTES
+                && process.cpu_percent.is_finite()
+                && (0.0..SMART_PROCESS_MAX_CPU_PERCENT).contains(&process.cpu_percent)
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    smart_kill_candidates.sort_by(|left, right| right.memory.cmp(&left.memory));
+    smart_kill_candidates.truncate(5);
     all_processes.sort_by(|left, right| {
         right
             .cpu_percent
@@ -206,6 +235,7 @@ pub fn sample() -> Result<Snapshot, String> {
         process_count,
         processes,
         processes_by_memory,
+        smart_kill_candidates,
         disks,
         networks,
         #[cfg(target_os = "macos")]
@@ -298,6 +328,7 @@ pub fn sample_menu_bar(sample_accelerator: bool) -> Result<Snapshot, String> {
         process_count: 0,
         processes: Vec::new(),
         processes_by_memory: Vec::new(),
+        smart_kill_candidates: Vec::new(),
         disks,
         networks,
         #[cfg(target_os = "macos")]
@@ -436,7 +467,7 @@ pub fn apply_network_rates(current: &mut Snapshot, previous: &Snapshot, elapsed_
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_network_rates, NetworkRow, Snapshot};
+    use super::{NetworkRow, Snapshot, apply_network_rates};
 
     fn snapshot(received: u64, transmitted: u64) -> Snapshot {
         Snapshot {
@@ -462,6 +493,7 @@ mod tests {
             process_count: 0,
             processes: Vec::new(),
             processes_by_memory: Vec::new(),
+            smart_kill_candidates: Vec::new(),
             disks: Vec::new(),
             networks: vec![NetworkRow {
                 name: "eth0".to_owned(),
@@ -496,7 +528,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn terminates_only_the_matching_child_process() {
-        use super::{terminate, ProcessRow};
+        use super::{ProcessRow, terminate};
         use std::process::Command;
         use sysinfo::{Pid, System};
         let mut child = Command::new("sleep").arg("20").spawn().unwrap();

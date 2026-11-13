@@ -433,6 +433,52 @@ impl UnifiedApp {
                 });
                 ui.add_space(8.0);
             }
+            ui.add_space(12.0);
+            material_card(ui, self.theme, |ui| {
+                ui.strong(crate::language::text(language, "smart_process_suggestions"));
+                if snapshot.smart_kill_candidates.is_empty() {
+                    ui.small(crate::language::text(
+                        language,
+                        "smart_process_suggestions_empty",
+                    ));
+                } else {
+                    for process in &snapshot.smart_kill_candidates {
+                        ui.horizontal(|ui| {
+                            ui.vertical(|ui| {
+                                ui.strong(&process.name);
+                                ui.small(format!(
+                                    "{} {} · {:.0} MiB · {:.1}% {}",
+                                    crate::language::text(language, "pid"),
+                                    process.pid,
+                                    process.memory as f64 / 1_048_576.0,
+                                    process.cpu_percent,
+                                    crate::language::text(language, "cpu_usage")
+                                ));
+                            });
+                            if ui
+                                .add_enabled(
+                                    self.pending_process_termination.is_none()
+                                        && process.pid.parse::<u32>().ok().is_some_and(|pid| {
+                                            pid > 1 && pid != std::process::id()
+                                        }),
+                                    egui::Button::new(crate::language::text(
+                                        language,
+                                        "smart_process_stop",
+                                    )),
+                                )
+                                .clicked()
+                            {
+                                selected_process = Some(process.clone());
+                            }
+                        });
+                        ui.separator();
+                    }
+                }
+                ui.small(crate::language::text(
+                    language,
+                    "smart_process_suggestions_note",
+                ));
+            });
             if let Some(process) = selected_process {
                 self.confirm_process_termination = Some(process);
             }
