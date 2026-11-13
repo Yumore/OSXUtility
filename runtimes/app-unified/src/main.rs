@@ -211,6 +211,8 @@ mod monitoring_ui;
 mod network_processes;
 #[path = "features/platform/overview_ui.rs"]
 mod overview_ui;
+#[path = "features/platform/kudu_dashboard_counts.rs"]
+mod kudu_dashboard_counts;
 #[path = "features/packages/packages_ui.rs"]
 mod packages_ui;
 #[path = "features/security/permission_audit.rs"]
@@ -340,6 +342,8 @@ struct UnifiedApp {
     preferences_error: Option<String>,
     page: Page,
     overview_mode: overview_ui::OverviewMode,
+    dashboard_counts: Option<kudu_dashboard_counts::DashboardCounts>,
+    pending_dashboard_counts: Option<Receiver<kudu_dashboard_counts::DashboardCounts>>,
     search: String,
     applications: Vec<InstalledApp>,
     application_scan_skipped: usize,
@@ -1167,6 +1171,8 @@ impl UnifiedApp {
             preferences_error,
             page: Page::Overview,
             overview_mode: overview_ui::OverviewMode::Overview,
+            dashboard_counts: None,
+            pending_dashboard_counts: None,
             search: String::new(),
             applications: Vec::new(),
             application_scan_skipped: 0,
@@ -1880,6 +1886,45 @@ impl UnifiedApp {
             let _ = sender.send(monitoring::sample());
         });
         self.pending_monitoring = Some(receiver);
+    }
+
+    fn refresh_dashboard_counts(&mut self) {
+        if self.pending_dashboard_counts.is_some() {
+            return;
+        }
+        #[cfg(windows)]
+        let history_provider: Option<
+            std::sync::Arc<dyn app_core::kudu_history::KuduHistoryProvider>,
+        > = Some(self.app_space.history_provider());
+        #[cfg(not(windows))]
+        let history_provider = None;
+
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(kudu_dashboard_counts::collect(history_provider));
+        });
+        self.pending_dashboard_counts = Some(receiver);
+    }
+
+    fn poll_dashboard_counts(&mut self, context: &egui::Context) {
+        let result = self
+            .pending_dashboard_counts
+            .as_ref()
+            .map(|receiver| receiver.try_recv());
+        match result {
+            Some(Ok(counts)) => {
+                self.dashboard_counts = Some(counts);
+                self.pending_dashboard_counts = None;
+            }
+            Some(Err(mpsc::TryRecvError::Empty)) => {
+                context.request_repaint_after(std::time::Duration::from_millis(100));
+            }
+            Some(Err(mpsc::TryRecvError::Disconnected)) => {
+                self.dashboard_counts = Some(kudu_dashboard_counts::DashboardCounts::default());
+                self.pending_dashboard_counts = None;
+            }
+            None => {}
+        }
     }
 
     #[cfg(target_os = "macos")]

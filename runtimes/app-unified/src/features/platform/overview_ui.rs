@@ -29,6 +29,9 @@ impl UnifiedApp {
                 .clicked();
             if entered_dashboard {
                 self.overview_mode = OverviewMode::KuduDashboard;
+                if self.dashboard_counts.is_none() && self.pending_dashboard_counts.is_none() {
+                    self.refresh_dashboard_counts();
+                }
                 if self.monitor_snapshot.is_none() && self.pending_monitoring.is_none() {
                     self.refresh_monitoring();
                 }
@@ -77,6 +80,7 @@ impl UnifiedApp {
     }
 
     fn show_kudu_dashboard(&mut self, ui: &mut egui::Ui) {
+        self.poll_dashboard_counts(ui.ctx());
         let language = self.preferences.language;
         ui.heading(crate::language::text(language, "kudu_dashboard"));
         ui.label(crate::language::text(language, "read_only_dashboard"));
@@ -99,6 +103,16 @@ impl UnifiedApp {
                 .clicked()
             {
                 self.refresh_defender_status();
+            }
+            if ui
+                .add_enabled(
+                    self.pending_dashboard_counts.is_none(),
+                    egui::Button::new(crate::language::text(language, "refresh_dashboard_counts")),
+                )
+                .clicked()
+            {
+                self.dashboard_counts = None;
+                self.refresh_dashboard_counts();
             }
         });
         ui.add_space(8.0);
@@ -183,6 +197,65 @@ impl UnifiedApp {
 
         ui.add_space(8.0);
         show_defender_status(ui, self.theme, language, self.defender_status.as_ref());
+
+        ui.add_space(12.0);
+        ui.heading(crate::language::text(language, "dashboard_activity"));
+        let counts = self.dashboard_counts.as_ref();
+        let loading = counts.is_none() && self.pending_dashboard_counts.is_some();
+        if loading {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(crate::language::text(language, "loading_dashboard_counts"));
+            });
+        }
+        let value = |value: Option<String>| {
+            if loading {
+                Some(crate::language::text(language, "loading_dashboard_counts").to_owned())
+            } else {
+                value
+            }
+        };
+        ui.columns(4, |columns| {
+            show_metric_card(
+                &mut columns[0],
+                self.theme,
+                language,
+                crate::language::text(language, "startup_attention"),
+                value(
+                    counts
+                        .and_then(|counts| counts.startup_attention.map(|count| count.to_string())),
+                ),
+                None,
+            );
+            show_metric_card(
+                &mut columns[1],
+                self.theme,
+                language,
+                crate::language::text(language, "lifetime_items_cleaned"),
+                value(counts.and_then(|counts| {
+                    counts.lifetime_items_cleaned.map(|count| count.to_string())
+                })),
+                None,
+            );
+            show_metric_card(
+                &mut columns[2],
+                self.theme,
+                language,
+                crate::language::text(language, "lifetime_space_saved"),
+                value(counts.and_then(|counts| counts.lifetime_space_saved.map(format_bytes))),
+                None,
+            );
+            show_metric_card(
+                &mut columns[3],
+                self.theme,
+                language,
+                crate::language::text(language, "lifetime_scans"),
+                value(
+                    counts.and_then(|counts| counts.lifetime_scans.map(|count| count.to_string())),
+                ),
+                None,
+            );
+        });
     }
 }
 
