@@ -21,6 +21,13 @@ enum UninstallCommandResult {
     },
 }
 
+struct UninstallNotice {
+    warning: bool,
+    app_name: String,
+    moved_items: usize,
+    failed_items: usize,
+}
+
 pub(super) struct MacApplicationUninstallPanel {
     attempted: bool,
     applications: Vec<ManagedApplication>,
@@ -30,7 +37,7 @@ pub(super) struct MacApplicationUninstallPanel {
     confirming_app: Option<PathBuf>,
     receiver: Option<Receiver<UninstallCommandResult>>,
     error: Option<String>,
-    notice: Option<(bool, String)>,
+    notice: Option<UninstallNotice>,
     history_events: Vec<(String, String, String)>,
 }
 
@@ -47,7 +54,13 @@ impl MacApplicationUninstallPanel {
         }
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, theme: ThemeMode, other_busy: bool) {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        other_busy: bool,
+        language: crate::language::Language,
+    ) {
         if !self.attempted {
             self.start(UninstallCommand::Refresh);
             self.attempted = true;
@@ -62,11 +75,17 @@ impl MacApplicationUninstallPanel {
         let mut selection_changes = Vec::new();
         let mut start_uninstall = None;
         material_card(ui, theme, |ui| {
-            ui.heading("Review application removal");
-            ui.label("Review user Library items before removal. Exact signed App Group matches require a single owner; Team ID-only paths are lower-confidence candidates and need extra review.");
+            ui.heading(crate::language::text(language, "app_uninstall_title"));
+            ui.label(crate::language::text(language, "app_uninstall_intro"));
             ui.horizontal_wrapped(|ui| {
                 if ui
-                    .add_enabled(!self.busy(), egui::Button::new("Refresh app inventory"))
+                    .add_enabled(
+                        !self.busy(),
+                        egui::Button::new(crate::language::text(
+                            language,
+                            "app_uninstall_refresh_inventory",
+                        )),
+                    )
                     .clicked()
                 {
                     self.selected_app = None;
@@ -75,32 +94,46 @@ impl MacApplicationUninstallPanel {
                     self.start(UninstallCommand::Refresh);
                 }
                 if self.busy() {
-                    crate::loading(ui, "Scanning application bundles and known leftovers...");
+                    crate::loading(
+                        ui,
+                        crate::language::text(language, "app_uninstall_scanning"),
+                    );
                 }
                 ui.label(format!(
-                    "{} apps · {} incomplete or skipped item(s)",
+                    "{}: {} · {}: {}",
+                    crate::language::text(language, "app_uninstall_applications"),
                     self.applications.len(),
+                    crate::language::text(language, "app_uninstall_incomplete_items"),
                     self.skipped
                 ));
             });
             if let Some(error) = &self.error {
-                ui.colored_label(app_material::error(), error);
-            }
-            if let Some((warning, notice)) = &self.notice {
                 ui.colored_label(
-                    if *warning {
+                    app_material::error(),
+                    localized_uninstall_error(language, error),
+                );
+            }
+            if let Some(notice) = &self.notice {
+                ui.colored_label(
+                    if notice.warning {
                         app_material::warning()
                     } else {
                         app_material::success()
                     },
-                    notice,
+                    format_uninstall_notice(language, notice),
                 );
             }
             if self.applications.is_empty() && !self.busy() && self.error.is_none() {
-                ui.label("No supported non-system application bundles were found in /Applications or ~/Applications.");
+                ui.label(crate::language::text(
+                    language,
+                    "app_uninstall_no_supported_apps",
+                ));
             }
             ui.separator();
-            ui.strong("Supported applications");
+            ui.strong(crate::language::text(
+                language,
+                "app_uninstall_supported_apps",
+            ));
             egui::ScrollArea::vertical()
                 .id_salt("unified_macos_uninstall_applications")
                 .max_height(220.0)
@@ -112,9 +145,13 @@ impl MacApplicationUninstallPanel {
                                 egui::Button::selectable(
                                     self.selected_app.as_ref() == Some(&application.path),
                                     format!(
-                                        "{} · {} · {} possible leftover(s)",
+                                        "{} · {} · {}: {}",
                                         application.name,
-                                        display_version(&application.version),
+                                        display_version(&application.version, language),
+                                        crate::language::text(
+                                            language,
+                                            "app_uninstall_possible_leftovers",
+                                        ),
                                         application.residuals.len()
                                     ),
                                 ),
@@ -131,21 +168,24 @@ impl MacApplicationUninstallPanel {
                     ui.vertical(|ui| {
                         ui.strong(&application.name);
                         ui.label(format!(
-                            "{} · Version {} · {}",
+                            "{} · {} {} · {}",
                             application.bundle_identifier,
-                            display_version(&application.version),
+                            crate::language::text(language, "apps_version"),
+                            display_version(&application.version, language),
                             format_bytes(application.size_bytes)
                         ));
                         ui.small(application.path.display().to_string());
                     });
                 });
                 if application.residuals.is_empty() {
-                    ui.small(
-                        "No known matching leftovers were found under the scanned Library paths.",
-                    );
+                    ui.small(crate::language::text(
+                        language,
+                        "app_uninstall_no_leftovers",
+                    ));
                 } else {
                     ui.strong(format!(
-                        "Review {} possible leftover(s)",
+                        "{}: {}",
+                        crate::language::text(language, "app_uninstall_review_leftovers"),
                         application.residuals.len()
                     ));
                     egui::ScrollArea::vertical()
@@ -159,7 +199,7 @@ impl MacApplicationUninstallPanel {
                                         &mut checked,
                                         format!(
                                             "{} · {}",
-                                            residual.name,
+                                            localized_residual_text(language, &residual.name),
                                             format_bytes(residual.size_bytes)
                                         ),
                                     )
@@ -168,39 +208,49 @@ impl MacApplicationUninstallPanel {
                                     selection_changes.push((residual.path.clone(), checked));
                                 }
                                 ui.small(residual.path.display().to_string());
-                                ui.small(&residual.explanation);
+                                ui.small(localized_residual_text(language, &residual.explanation));
                                 ui.add_space(5.0);
                             }
                         });
                 }
                 ui.label(format!(
-                    "Selected leftovers: {}",
+                    "{}: {}",
+                    crate::language::text(language, "app_uninstall_selected_leftovers"),
                     self.selected_residuals.len()
                 ));
                 if self.confirming_app.as_ref() == Some(&application.path) {
                     ui.colored_label(
                         app_material::warning(),
-                        "The selected app and checked leftovers will move to this user's Trash. Support, preference, and sandbox data may contain personal files.",
+                        crate::language::text(language, "app_uninstall_warning"),
                     );
                     ui.horizontal(|ui| {
                         if ui
                             .add_enabled(
                                 !self.busy() && !other_busy,
-                                egui::Button::new("Confirm and move to Trash"),
+                                egui::Button::new(crate::language::text(
+                                    language,
+                                    "app_uninstall_confirm_trash",
+                                )),
                             )
                             .clicked()
                         {
                             start_uninstall =
                                 Some((application.clone(), self.selected_residuals.clone()));
                         }
-                        if ui.button("Cancel").clicked() {
+                        if ui
+                            .button(crate::language::text(language, "app_uninstall_cancel"))
+                            .clicked()
+                        {
                             self.confirming_app = None;
                         }
                     });
                 } else if ui
                     .add_enabled(
                         !self.busy() && !other_busy,
-                        egui::Button::new("Review and uninstall to Trash…"),
+                        egui::Button::new(crate::language::text(
+                            language,
+                            "app_uninstall_review_trash",
+                        )),
                     )
                     .clicked()
                 {
@@ -258,14 +308,12 @@ impl MacApplicationUninstallPanel {
                                 report.failures.len() - 10
                             ));
                         }
-                        self.notice = Some((
-                            !report.failures.is_empty(),
-                            format!(
-                                "Uninstall of {app_name}: {} item(s) moved; {} item(s) skipped or failed.",
-                                report.moved_items,
-                                report.failures.len()
-                            ),
-                        ));
+                        self.notice = Some(UninstallNotice {
+                            warning: !report.failures.is_empty(),
+                            app_name: app_name.clone(),
+                            moved_items: report.moved_items,
+                            failed_items: report.failures.len(),
+                        });
                         self.history_events.push((
                             "Uninstall application".to_owned(),
                             app_name,
@@ -338,12 +386,76 @@ impl MacApplicationUninstallPanel {
     }
 }
 
-fn display_version(version: &str) -> &str {
+fn display_version(version: &str, language: crate::language::Language) -> String {
     if version.is_empty() {
-        "Unknown"
+        crate::language::text(language, "apps_unknown_version").to_owned()
     } else {
-        version
+        version.to_owned()
     }
+}
+
+fn localized_uninstall_error(language: crate::language::Language, error: &str) -> String {
+    if error == "The application uninstall operation stopped unexpectedly." {
+        crate::language::text(language, "app_uninstall_operation_stopped").to_owned()
+    } else {
+        error.to_owned()
+    }
+}
+
+fn format_uninstall_notice(
+    language: crate::language::Language,
+    notice: &UninstallNotice,
+) -> String {
+    crate::language::text(language, "app_uninstall_result_template")
+        .replace("{moved}", &notice.moved_items.to_string())
+        .replace("{failed}", &notice.failed_items.to_string())
+        .replace("{app}", &notice.app_name)
+}
+
+fn localized_residual_text(language: crate::language::Language, value: &str) -> String {
+    let key = match value {
+        "Application cache" => "app_uninstall_residual_cache",
+        "Application logs" => "app_uninstall_residual_logs",
+        "Application support data" => "app_uninstall_residual_support",
+        "App sandbox container" => "app_uninstall_residual_sandbox",
+        "Application preferences" => "app_uninstall_residual_preferences",
+        "Application scripts" => "app_uninstall_residual_scripts",
+        "HTTP storage" => "app_uninstall_residual_http",
+        "WebKit data" => "app_uninstall_residual_webkit",
+        "Launch agent" => "app_uninstall_residual_launch_agent",
+        "Saved application state" => "app_uninstall_residual_saved_state",
+        "Application cookies" => "app_uninstall_residual_cookies",
+        "Application preferences (by host)" => "app_uninstall_residual_preferences_by_host",
+        "Application support data (app name)" => "app_uninstall_residual_support_by_name",
+        "Application logs (app name)" => "app_uninstall_residual_logs_by_name",
+        "Possible App Group data" => "app_uninstall_residual_possible_group",
+        "App Group data" => "app_uninstall_residual_group",
+        "Matched by bundle ID; cache files are usually recreatable." => {
+            "app_uninstall_reason_cache"
+        }
+        "Matched by bundle ID; logs may help diagnose problems." => "app_uninstall_reason_logs",
+        "Matched by bundle ID; review for user-created data." => "app_uninstall_reason_user_data",
+        "Matched by bundle ID; may contain documents or other user data." => {
+            "app_uninstall_reason_documents"
+        }
+        "Matched by bundle ID; contains application settings." => "app_uninstall_reason_settings",
+        "Matched by bundle ID; review before removing." => "app_uninstall_reason_review",
+        "Matched by bundle ID; check whether this background task is still needed." => {
+            "app_uninstall_reason_background_task"
+        }
+        "Matched by bundle ID; stores the previous window state." => {
+            "app_uninstall_reason_previous_state"
+        }
+        "Matched by the exact app name; review before removing." => "app_uninstall_reason_app_name",
+        "Matched by the developer Team ID only; verify that this app owns the data." => {
+            "app_uninstall_reason_team_id"
+        }
+        "Matched by the app's signed App Group entitlement; review for shared or user data." => {
+            "app_uninstall_reason_signed_group"
+        }
+        _ => return value.to_owned(),
+    };
+    crate::language::text(language, key).to_owned()
 }
 
 fn format_bytes(bytes: u64) -> String {

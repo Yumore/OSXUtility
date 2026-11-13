@@ -32,7 +32,7 @@ impl UnifiedApp {
                 || self.security_operation_running()
                 || self.windows_software_operations_busy();
             self.mac_app_uninstall_panel
-                .show(ui, self.theme, other_busy);
+                .show(ui, self.theme, other_busy, language);
             return;
         }
         #[cfg(target_os = "macos")]
