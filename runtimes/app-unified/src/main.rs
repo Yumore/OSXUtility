@@ -103,6 +103,9 @@ mod kudu_recovery_panel;
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/system/kudu_driver_manager_panel.rs"]
 mod kudu_driver_manager_panel;
+#[cfg_attr(not(windows), allow(dead_code))]
+#[path = "features/system/kudu_debloater_panel.rs"]
+mod kudu_debloater_panel;
 #[path = "features/archives/zstd_reader.rs"]
 mod zstd_reader;
 #[rustfmt::skip]
@@ -251,6 +254,8 @@ enum Page {
     WindowsRecovery,
     #[cfg(windows)]
     WindowsDriverManager,
+    #[cfg(windows)]
+    WindowsDebloater,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -446,6 +451,8 @@ struct UnifiedApp {
     kudu_recovery_panel: kudu_recovery_panel::KuduRecoveryPanel,
     #[cfg(windows)]
     kudu_driver_manager_panel: kudu_driver_manager_panel::KuduDriverManagerPanel,
+    #[cfg(windows)]
+    kudu_debloater_panel: kudu_debloater_panel::KuduDebloaterPanel,
     scan_path: String,
     cleanup_path: String,
     cleanup_tab: cleanup_ui::CleanupTab,
@@ -716,6 +723,7 @@ impl UnifiedApp {
                     || self.kudu_service_manager_panel.busy()
                     || self.kudu_recovery_panel.busy()
                     || self.kudu_driver_manager_panel.busy()
+                    || self.kudu_debloater_panel.busy()
                     || self.kudu_game_mode_panel.busy()
             }
             #[cfg(not(windows))]
@@ -790,6 +798,11 @@ impl UnifiedApp {
                 kudu_driver_backup_root,
             )),
             kudu_driver_backup_root_error,
+        );
+        #[cfg(windows)]
+        let kudu_debloater_panel = kudu_debloater_panel::KuduDebloaterPanel::new(
+            std::sync::Arc::new(app_platform_windows::WindowsKuduDebloater),
+            std::sync::Arc::new(app_platform_windows::WindowsKuduHistory::default()),
         );
         #[cfg(windows)]
         let kudu_game_mode_panel = kudu_game_mode_panel::KuduGameModePanel::new(
@@ -1047,6 +1060,8 @@ impl UnifiedApp {
             kudu_recovery_panel,
             #[cfg(windows)]
             kudu_driver_manager_panel,
+            #[cfg(windows)]
+            kudu_debloater_panel,
             scan_path: String::new(),
             cleanup_path: cleanup::default_scan_path(),
             cleanup_tab: cleanup_ui::CleanupTab::LargeFiles,
@@ -2054,6 +2069,10 @@ impl UnifiedApp {
         let driver_manager_busy = self.kudu_driver_manager_panel.busy();
         #[cfg(not(windows))]
         let driver_manager_busy = false;
+        #[cfg(windows)]
+        let debloater_busy = self.kudu_debloater_panel.busy();
+        #[cfg(not(windows))]
+        let debloater_busy = false;
         cloud_operation_busy
             || breach_monitor_busy
             || game_mode_busy
@@ -2062,6 +2081,7 @@ impl UnifiedApp {
             || service_manager_busy
             || recovery_busy
             || driver_manager_busy
+            || debloater_busy
             || self
                 .windows_firewall_audit_panel
                 .as_ref()
@@ -4459,6 +4479,16 @@ impl eframe::App for UnifiedApp {
             {
                 self.record_automation_action(&action, &target, &detail);
             }
+            let debloater_other_operations_busy = self.cleanup_busy()
+                || self.security_operation_running()
+                || self.windows_software_operations_busy();
+            self.kudu_debloater_panel
+                .poll(context, debloater_other_operations_busy);
+            while let Some((action, target, detail)) =
+                self.kudu_debloater_panel.take_history_event()
+            {
+                self.record_automation_action(&action, &target, &detail);
+            }
             self.windows_activation_panel.poll(context);
             while let Some((action, target, detail)) =
                 self.windows_activation_panel.take_history_event()
@@ -4686,6 +4716,16 @@ impl eframe::App for UnifiedApp {
                     ) {
                         self.kudu_driver_manager_panel.refresh_on_entry();
                     }
+                    #[cfg(windows)]
+                    if navigation_item(
+                        ui,
+                        &mut self.page,
+                        Page::WindowsDebloater,
+                        "App debloater",
+                        colors.primary,
+                    ) {
+                        self.kudu_debloater_panel.refresh_on_entry();
+                    }
                     navigation_item(
                         ui,
                         &mut self.page,
@@ -4837,6 +4877,14 @@ impl eframe::App for UnifiedApp {
                         || self.security_operation_running()
                         || self.windows_software_operations_busy();
                     self.kudu_driver_manager_panel
+                        .show(ui, self.theme, other_operations_busy);
+                }
+                #[cfg(windows)]
+                Page::WindowsDebloater => {
+                    let other_operations_busy = self.cleanup_busy()
+                        || self.security_operation_running()
+                        || self.windows_software_operations_busy();
+                    self.kudu_debloater_panel
                         .show(ui, self.theme, other_operations_busy);
                 }
             });
