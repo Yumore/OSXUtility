@@ -41,6 +41,9 @@ app-platform-windows.workspace = true
 app-integration.workspace = true
 windows.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation.workspace = true
 core-foundation-sys.workspace = true

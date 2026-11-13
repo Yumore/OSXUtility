@@ -2,8 +2,12 @@ use sysinfo::{Disks, Networks, Pid, ProcessesToUpdate, System, MINIMUM_CPU_UPDAT
 
 pub const RECENT_CPU_HISTORY_LIMIT: usize = 60;
 
+#[path = "battery.rs"]
+pub(crate) mod battery;
 #[path = "cpu_breakdown.rs"]
 mod cpu_breakdown;
+#[path = "memory_details.rs"]
+pub(crate) mod memory_details;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ThermalCondition {
@@ -40,6 +44,14 @@ pub struct Snapshot {
     pub used_memory: u64,
     pub total_memory: u64,
     pub used_swap: u64,
+    pub battery: Option<battery::BatteryStatus>,
+    pub memory_active_bytes: Option<u64>,
+    pub memory_wired_bytes: Option<u64>,
+    pub memory_compressed_bytes: Option<u64>,
+    pub memory_free_bytes: Option<u64>,
+    pub memory_pressure: Option<memory_details::MemoryPressure>,
+    pub swap_in_bytes_per_second: Option<f64>,
+    pub swap_out_bytes_per_second: Option<f64>,
     pub process_count: usize,
     pub processes: Vec<ProcessRow>,
     pub disks: Vec<DiskRow>,
@@ -147,6 +159,7 @@ pub fn sample() -> Result<Snapshot, String> {
     let accelerator = macos_accelerator::sample();
     let cpu_details = cpu_details(&system);
     let cpu_breakdown = cpu_breakdown::sample();
+    let memory_details = memory_details::sample(system.total_memory(), system.used_memory());
     Ok(Snapshot {
         cpu_percent: system.global_cpu_usage(),
         cpu_user_percent: cpu_breakdown.user_percent,
@@ -159,6 +172,14 @@ pub fn sample() -> Result<Snapshot, String> {
         used_memory: system.used_memory(),
         total_memory: system.total_memory(),
         used_swap: system.used_swap(),
+        battery: battery::sample(),
+        memory_active_bytes: memory_details.active_bytes,
+        memory_wired_bytes: memory_details.wired_bytes,
+        memory_compressed_bytes: memory_details.compressed_bytes,
+        memory_free_bytes: memory_details.free_bytes,
+        memory_pressure: memory_details.pressure,
+        swap_in_bytes_per_second: memory_details.swap_in_bytes_per_second,
+        swap_out_bytes_per_second: memory_details.swap_out_bytes_per_second,
         process_count,
         processes,
         disks,
@@ -228,6 +249,7 @@ pub fn sample_menu_bar(sample_accelerator: bool) -> Result<Snapshot, String> {
     let _ = sample_accelerator;
     let cpu_details = cpu_details(&system);
     let cpu_breakdown = cpu_breakdown::sample();
+    let memory_details = memory_details::sample(system.total_memory(), system.used_memory());
 
     Ok(Snapshot {
         cpu_percent: system.global_cpu_usage(),
@@ -241,6 +263,14 @@ pub fn sample_menu_bar(sample_accelerator: bool) -> Result<Snapshot, String> {
         used_memory: system.used_memory(),
         total_memory: system.total_memory(),
         used_swap: system.used_swap(),
+        battery: battery::sample(),
+        memory_active_bytes: memory_details.active_bytes,
+        memory_wired_bytes: memory_details.wired_bytes,
+        memory_compressed_bytes: memory_details.compressed_bytes,
+        memory_free_bytes: memory_details.free_bytes,
+        memory_pressure: memory_details.pressure,
+        swap_in_bytes_per_second: memory_details.swap_in_bytes_per_second,
+        swap_out_bytes_per_second: memory_details.swap_out_bytes_per_second,
         process_count: 0,
         processes: Vec::new(),
         disks,
@@ -396,6 +426,14 @@ mod tests {
             used_memory: 0,
             total_memory: 0,
             used_swap: 0,
+            battery: None,
+            memory_active_bytes: None,
+            memory_wired_bytes: None,
+            memory_compressed_bytes: None,
+            memory_free_bytes: None,
+            memory_pressure: None,
+            swap_in_bytes_per_second: None,
+            swap_out_bytes_per_second: None,
             process_count: 0,
             processes: Vec::new(),
             disks: Vec::new(),

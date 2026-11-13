@@ -69,6 +69,79 @@ impl UnifiedApp {
             });
             ui.add_space(12.0);
             material_card(ui, self.theme, |ui| {
+                ui.strong("Memory breakdown");
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(format!(
+                        "Active: {}",
+                        format_bytes(snapshot.memory_active_bytes)
+                    ));
+                    ui.label(format!(
+                        "Wired: {}",
+                        format_bytes(snapshot.memory_wired_bytes)
+                    ));
+                    ui.label(format!(
+                        "Compressed: {}",
+                        format_bytes(snapshot.memory_compressed_bytes)
+                    ));
+                    ui.label(format!(
+                        "Available: {}",
+                        format_bytes(snapshot.memory_free_bytes)
+                    ));
+                });
+                ui.horizontal_wrapped(|ui| {
+                    if let Some(pressure) = snapshot.memory_pressure {
+                        ui.label(format!("Pressure: {}", pressure.label()));
+                    }
+                    ui.label(format!(
+                        "Swap in: {}/s",
+                        format_rate(snapshot.swap_in_bytes_per_second)
+                    ));
+                    ui.label(format!(
+                        "Swap out: {}/s",
+                        format_rate(snapshot.swap_out_bytes_per_second)
+                    ));
+                });
+            });
+            if let Some(battery) = snapshot.battery {
+                ui.add_space(12.0);
+                material_card(ui, self.theme, |ui| {
+                    ui.strong("Battery");
+                    ui.horizontal(|ui| {
+                        ui.label(format!("{:.0}%", battery.capacity_percent));
+                        ui.label(if battery.is_charging {
+                            "Charging"
+                        } else if battery.is_plugged_in {
+                            "Connected to power"
+                        } else {
+                            "On battery"
+                        });
+                    });
+                    ui.add(
+                        egui::ProgressBar::new((battery.capacity_percent / 100.0) as f32)
+                            .desired_width(ui.available_width()),
+                    );
+                    ui.horizontal_wrapped(|ui| {
+                        if let Some(health) = battery.health_percent {
+                            ui.label(format!("Health: {health:.0}%"));
+                        }
+                        if let Some(cycles) = battery.cycle_count {
+                            ui.label(format!("Cycle count: {cycles}"));
+                        }
+                        if let Some(minutes) = battery.estimated_time_minutes {
+                            let hours = minutes / 60;
+                            let remaining_minutes = minutes % 60;
+                            let label = if battery.is_charging {
+                                "Time to full"
+                            } else {
+                                "Time remaining"
+                            };
+                            ui.label(format!("{label}: {hours}h {remaining_minutes}m"));
+                        }
+                    });
+                });
+            }
+            ui.add_space(12.0);
+            material_card(ui, self.theme, |ui| {
                 ui.strong("CPU details");
                 ui.small(format!("{} logical cores", snapshot.logical_core_count));
                 ui.small(
@@ -419,6 +492,34 @@ impl UnifiedApp {
                 context.request_repaint_after(std::time::Duration::from_millis(100))
             }
         }
+    }
+}
+
+fn format_bytes(bytes: Option<u64>) -> String {
+    let Some(bytes) = bytes else {
+        return "--".to_owned();
+    };
+    const GIB: f64 = 1_073_741_824.0;
+    const MIB: f64 = 1_048_576.0;
+    if bytes >= 1_073_741_824 {
+        format!("{:.2} GiB", bytes as f64 / GIB)
+    } else if bytes >= 1_048_576 {
+        format!("{:.1} MiB", bytes as f64 / MIB)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+fn format_rate(bytes_per_second: Option<f64>) -> String {
+    let Some(bytes_per_second) = bytes_per_second.filter(|value| value.is_finite()) else {
+        return "--".to_owned();
+    };
+    if bytes_per_second >= 1_048_576.0 {
+        format!("{:.1} MiB", bytes_per_second / 1_048_576.0)
+    } else if bytes_per_second >= 1024.0 {
+        format!("{:.1} KiB", bytes_per_second / 1024.0)
+    } else {
+        format!("{bytes_per_second:.0} B")
     }
 }
 
