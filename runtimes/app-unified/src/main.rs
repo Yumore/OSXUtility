@@ -97,6 +97,9 @@ mod windows_uninstaller;
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/system/kudu_service_manager_panel.rs"]
 mod kudu_service_manager_panel;
+#[cfg_attr(not(windows), allow(dead_code))]
+#[path = "features/system/kudu_recovery_panel.rs"]
+mod kudu_recovery_panel;
 #[path = "features/archives/zstd_reader.rs"]
 mod zstd_reader;
 #[rustfmt::skip]
@@ -241,6 +244,8 @@ enum Page {
     WindowsActivation,
     #[cfg(windows)]
     WindowsServiceManager,
+    #[cfg(windows)]
+    WindowsRecovery,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -432,6 +437,8 @@ struct UnifiedApp {
     windows_activation_panel: windows_activation_panel::WindowsActivationPanel,
     #[cfg(windows)]
     kudu_service_manager_panel: kudu_service_manager_panel::KuduServiceManagerPanel,
+    #[cfg(windows)]
+    kudu_recovery_panel: kudu_recovery_panel::KuduRecoveryPanel,
     scan_path: String,
     cleanup_path: String,
     cleanup_tab: cleanup_ui::CleanupTab,
@@ -700,6 +707,7 @@ impl UnifiedApp {
                     || self.kudu_context_menu_panel.busy()
                     || self.windows_activation_panel.is_busy()
                     || self.kudu_service_manager_panel.busy()
+                    || self.kudu_recovery_panel.busy()
                     || self.kudu_game_mode_panel.busy()
             }
             #[cfg(not(windows))]
@@ -755,6 +763,11 @@ impl UnifiedApp {
         #[cfg(windows)]
         let kudu_service_manager_panel = kudu_service_manager_panel::KuduServiceManagerPanel::new(
             std::sync::Arc::new(app_platform_windows::WindowsKuduServiceManager),
+        );
+        #[cfg(windows)]
+        let kudu_recovery_panel = kudu_recovery_panel::KuduRecoveryPanel::new(
+            std::sync::Arc::new(app_platform_windows::WindowsKuduRecovery),
+            std::sync::Arc::new(app_platform_windows::WindowsKuduRegistryBackup),
         );
         #[cfg(windows)]
         let kudu_game_mode_panel = kudu_game_mode_panel::KuduGameModePanel::new(
@@ -1008,6 +1021,8 @@ impl UnifiedApp {
             windows_activation_panel,
             #[cfg(windows)]
             kudu_service_manager_panel,
+            #[cfg(windows)]
+            kudu_recovery_panel,
             scan_path: String::new(),
             cleanup_path: cleanup::default_scan_path(),
             cleanup_tab: cleanup_ui::CleanupTab::LargeFiles,
@@ -2007,12 +2022,17 @@ impl UnifiedApp {
         let service_manager_busy = self.kudu_service_manager_panel.busy();
         #[cfg(not(windows))]
         let service_manager_busy = false;
+        #[cfg(windows)]
+        let recovery_busy = self.kudu_recovery_panel.busy();
+        #[cfg(not(windows))]
+        let recovery_busy = false;
         cloud_operation_busy
             || breach_monitor_busy
             || game_mode_busy
             || context_menu_busy
             || activation_busy
             || service_manager_busy
+            || recovery_busy
             || self
                 .windows_firewall_audit_panel
                 .as_ref()
@@ -2184,6 +2204,7 @@ impl UnifiedApp {
                         || self.kudu_context_menu_panel.busy()
                         || self.windows_activation_panel.is_busy()
                         || self.kudu_service_manager_panel.busy()
+                        || self.kudu_recovery_panel.busy()
                         || self.kudu_game_mode_panel.busy();
                 }
                 #[cfg(target_os = "macos")]
@@ -4388,6 +4409,16 @@ impl eframe::App for UnifiedApp {
             {
                 self.record_automation_action(&action, &target, &detail);
             }
+            let recovery_other_operations_busy = self.cleanup_busy()
+                || self.security_operation_running()
+                || self.windows_software_operations_busy();
+            self.kudu_recovery_panel
+                .poll(context, recovery_other_operations_busy);
+            while let Some((action, target, detail)) =
+                self.kudu_recovery_panel.take_history_event()
+            {
+                self.record_automation_action(&action, &target, &detail);
+            }
             self.windows_activation_panel.poll(context);
             while let Some((action, target, detail)) =
                 self.windows_activation_panel.take_history_event()
@@ -4595,6 +4626,16 @@ impl eframe::App for UnifiedApp {
                     ) {
                         self.kudu_service_manager_panel.refresh_on_entry();
                     }
+                    #[cfg(windows)]
+                    if navigation_item(
+                        ui,
+                        &mut self.page,
+                        Page::WindowsRecovery,
+                        "Recovery center",
+                        colors.primary,
+                    ) {
+                        self.kudu_recovery_panel.refresh_on_entry();
+                    }
                     navigation_item(
                         ui,
                         &mut self.page,
@@ -4730,6 +4771,14 @@ impl eframe::App for UnifiedApp {
                         || self.security_operation_running()
                         || self.windows_software_operations_busy();
                     self.kudu_service_manager_panel
+                        .show(ui, self.theme, other_operations_busy);
+                }
+                #[cfg(windows)]
+                Page::WindowsRecovery => {
+                    let other_operations_busy = self.cleanup_busy()
+                        || self.security_operation_running()
+                        || self.windows_software_operations_busy();
+                    self.kudu_recovery_panel
                         .show(ui, self.theme, other_operations_busy);
                 }
             });

@@ -77,3 +77,6 @@
 
 - 2026-11-13 Windows Kudu 服务管理器迁入统一 Material System 页：复用 `KuduServiceManagerProvider` 与 Windows provider，后台扫描服务及加密恢复记录，保留启动类型/安全级别/类别/状态/搜索筛选、安全推荐项与可见可操作项选择、分批修改确认、逐项结果、恢复状态复核/恢复确认和恢复记录删除确认。扫描不完整时沿用核心校验拒绝修改；服务名称和 provider 错误详情不写入 Automation 历史，历史仅记录操作类型和成功/失败数量。页面加入安全、清理和软件维护互斥锁。
 验证：面板 `rustfmt --check`、`git diff --check`、锁定离线 macOS `cargo check`、release 构建和 v33 `.app` 打包通过；主/helper Info.plist、深度严格签名和 x86_64 Mach-O 检查通过。46 个 Cargo 依赖缺少本地许可证文本，包仅供本机预览。共享面板/provider trait 在 macOS 类型检查通过；Windows provider 构造和 `cfg(windows)` 接线未在本机目标编译或运行；未运行 GUI 或测试。
+
+- 2026-11-13 Windows Kudu 恢复中心迁入统一 Material System 页：复用 `KuduRecoveryProvider` 与 `KuduRegistryBackupProvider`，异步分页展示系统变更记录、明示不可读记录并需二次确认删除；恢复时 provider 按当前值检查冲突，保留较新系统状态；密封注册表备份提供可恢复性/管理员提示、还原前快照、定位与原子 JSON 导出。恢复记录、备份清单和操作接入 app-wide poll、Automation 历史及清理/安全/软件操作锁；游戏模式恢复沿用已迁入 Automation 的实现，避免重复。
+验证：新面板 `rustfmt --edition 2021 --check`、`git diff --check`、锁定离线 macOS `cargo check --locked --offline -p app-unified -j 6`、release 构建通过；`dist/OSXUtility-Unified-Release-2026-11-13-v34.app` 的两个 Info.plist、主/helper 深度严格签名和 x86_64 Mach-O 检查通过。46 个 Cargo 依赖缺少本地许可证文本，包仅供本机预览。Windows-only provider 构造及路由因本机未安装 Windows Rust target 未完成目标编译或运行验证；未运行测试或 GUI。
