@@ -92,6 +92,8 @@ pub(super) struct AndroidDevicePanel {
     stay_awake_restore_panel: AndroidStayAwakeRestorePanel,
     #[cfg(windows)]
     platform_tools_panel: crate::android_platform_tools_panel::AndroidPlatformToolsPanel,
+    #[cfg(windows)]
+    usb_panel: crate::android_usb_panel::AndroidUsbPanel,
     ui_scan_result: Option<Result<AndroidUiScanSummary, String>>,
     ui_scan_history_event: Option<(AndroidUiScanOutcome, usize, usize)>,
     ui_scan_running: bool,
@@ -118,6 +120,8 @@ impl AndroidDevicePanel {
         #[cfg(windows)]
         let platform_tools_panel =
             crate::android_platform_tools_panel::AndroidPlatformToolsPanel::new(app_root.clone());
+        #[cfg(windows)]
+        let usb_panel = crate::android_usb_panel::AndroidUsbPanel::default();
         Self {
             app_root,
             adb_settings_store,
@@ -126,6 +130,8 @@ impl AndroidDevicePanel {
             adb_path_error,
             #[cfg(windows)]
             platform_tools_panel,
+            #[cfg(windows)]
+            usb_panel,
             ..Self::default()
         }
     }
@@ -140,6 +146,8 @@ impl AndroidDevicePanel {
         let platform_tools_installed = self.platform_tools_panel.poll(context);
         #[cfg(not(windows))]
         let platform_tools_installed = false;
+        #[cfg(windows)]
+        self.usb_panel.poll(context);
         if self.quickapp_panel.take_backup_refresh_requested() {
             if let (Some(candidate), Some(serial)) =
                 (self.selected_candidate(), self.selected_serial())
@@ -312,6 +320,8 @@ impl AndroidDevicePanel {
         self.stay_awake_restore_panel.clear();
         #[cfg(windows)]
         self.platform_tools_panel.clear_if_inactive();
+        #[cfg(windows)]
+        self.usb_panel.clear_if_inactive();
         self.candidates.clear();
         self.selected_candidate = None;
         self.notice = None;
@@ -332,6 +342,11 @@ impl AndroidDevicePanel {
     #[cfg(windows)]
     pub(super) fn take_platform_tools_history_event(&mut self) -> Option<bool> {
         self.platform_tools_panel.take_history_event()
+    }
+
+    #[cfg(windows)]
+    pub(super) fn take_usb_history_event(&mut self) -> Option<bool> {
+        self.usb_panel.take_history_event()
     }
 
     pub(super) fn show(
@@ -449,7 +464,11 @@ impl AndroidDevicePanel {
             let can_install_platform_tools = self.pending.is_none() && !self.device_task_busy();
             self.platform_tools_panel
                 .show(ui, language, can_install_platform_tools);
+            let can_scan_usb = self.pending.is_none() && !self.device_task_busy();
+            self.usb_panel.show(ui, language, can_scan_usb);
         }
+        #[cfg(not(windows))]
+        ui.small(crate::language::text(language, "android_usb_windows_only"));
 
         ui.add_space(12.0);
         ui.separator();
@@ -1367,7 +1386,7 @@ impl AndroidDevicePanel {
             || self.stay_awake_restore_panel.is_busy();
         #[cfg(windows)]
         {
-            panels_busy || self.platform_tools_panel.is_busy()
+            panels_busy || self.platform_tools_panel.is_busy() || self.usb_panel.is_busy()
         }
         #[cfg(not(windows))]
         {

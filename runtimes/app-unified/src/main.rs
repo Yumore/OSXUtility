@@ -32,6 +32,9 @@ mod android_device_panel;
 #[cfg(windows)]
 #[path = "features/android/android_platform_tools_panel.rs"]
 mod android_platform_tools_panel;
+#[cfg(windows)]
+#[path = "features/android/android_usb_panel.rs"]
+mod android_usb_panel;
 #[path = "features/android/android_notification_panel.rs"]
 mod android_notification_panel;
 #[path = "features/android/android_quickapp_panel.rs"]
@@ -3523,6 +3526,18 @@ impl UnifiedApp {
                     "Completed; verified local files only."
                 } else {
                     "Failed or cancelled; no device action was performed."
+                },
+            );
+        }
+        #[cfg(windows)]
+        if let Some(success) = self.android_device_panel.take_usb_history_event() {
+            self.record_automation_action(
+                "Scan Android USB devices",
+                "Android",
+                if success {
+                    "Completed; hardware identifiers were not retained."
+                } else {
+                    "Failed or cancelled."
                 },
             );
         }

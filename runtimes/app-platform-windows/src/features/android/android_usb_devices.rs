@@ -1,3 +1,4 @@
+use app_core::cancellation::CancellationToken;
 use serde::Deserialize;
 use std::fmt;
 
@@ -110,19 +111,29 @@ pub struct WindowsAndroidUsbDevices;
 
 impl WindowsAndroidUsbDevices {
     pub fn scan(&self) -> Result<Vec<AndroidUsbDevice>, String> {
+        self.scan_with_cancellation(&CancellationToken::default())
+    }
+
+    pub fn scan_with_cancellation(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<Vec<AndroidUsbDevice>, String> {
         #[cfg(windows)]
         {
-            scan_present_android_usb_devices()
+            scan_present_android_usb_devices(cancellation)
         }
         #[cfg(not(windows))]
         {
+            let _ = cancellation;
             Err("Android USB 设备检测仅支持 Windows。".to_owned())
         }
     }
 }
 
 #[cfg(windows)]
-fn scan_present_android_usb_devices() -> Result<Vec<AndroidUsbDevice>, String> {
+fn scan_present_android_usb_devices(
+    cancellation: &CancellationToken,
+) -> Result<Vec<AndroidUsbDevice>, String> {
     use windows::core::PCWSTR;
     use windows::Win32::Devices::DeviceAndDriverInstallation::{
         CM_Get_DevNode_Status, SetupDiEnumDeviceInfo, SetupDiGetClassDevsW, DIGCF_ALLCLASSES,
@@ -131,6 +142,9 @@ fn scan_present_android_usb_devices() -> Result<Vec<AndroidUsbDevice>, String> {
     };
     use windows::Win32::Foundation::{GetLastError, ERROR_NO_MORE_ITEMS, HWND};
 
+    if cancellation.is_cancelled() {
+        return Err("Android USB 设备扫描已取消。".to_owned());
+    }
     let sources = driver_sources()?;
     let usb_enumerator = "USB\0".encode_utf16().collect::<Vec<_>>();
     let device_set = unsafe {
@@ -146,6 +160,9 @@ fn scan_present_android_usb_devices() -> Result<Vec<AndroidUsbDevice>, String> {
     let mut devices = Vec::new();
     let mut enumeration_complete = false;
     for index in 0..MAX_USB_DEVICES {
+        if cancellation.is_cancelled() {
+            return Err("Android USB 设备扫描已取消。".to_owned());
+        }
         let mut info = SP_DEVINFO_DATA {
             cbSize: std::mem::size_of::<SP_DEVINFO_DATA>() as u32,
             ..Default::default()
@@ -225,6 +242,9 @@ fn scan_present_android_usb_devices() -> Result<Vec<AndroidUsbDevice>, String> {
     }
     if !enumeration_complete {
         return Err("当前 PnP 设备数量达到安全上限；未返回可能不完整的列表。".to_owned());
+    }
+    if cancellation.is_cancelled() {
+        return Err("Android USB 设备扫描已取消。".to_owned());
     }
     Ok(devices)
 }
