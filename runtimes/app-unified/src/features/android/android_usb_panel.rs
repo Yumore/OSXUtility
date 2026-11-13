@@ -1,6 +1,8 @@
 use app_core::cancellation::CancellationToken;
+use app_platform_windows::WindowsAndroidUsbDriverInstaller;
 use app_platform_windows::{AndroidUsbDevice, AndroidUsbDeviceHealth, WindowsAndroidUsbDevices};
 use eframe::egui;
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 const MAX_VISIBLE_DEVICES: usize = 128;
@@ -8,20 +10,42 @@ const MAX_VISIBLE_DEVICES: usize = 128;
 #[derive(Default)]
 pub(crate) struct AndroidUsbPanel {
     provider: WindowsAndroidUsbDevices,
+    driver_installer: Option<WindowsAndroidUsbDriverInstaller>,
     devices: Vec<AndroidUsbDevice>,
     selected_device: Option<usize>,
     pending: Option<Receiver<(u64, Result<Vec<AndroidUsbDevice>, &'static str>)>>,
-    cancellation: Option<CancellationToken>,
+    scan_cancellation: Option<CancellationToken>,
+    preflight_pending: Option<Receiver<(u64, String, Result<PathBuf, &'static str>)>>,
+    preflight_cancellation: Option<CancellationToken>,
+    pending_preflight_identity: Option<(u64, String)>,
     page_visible: bool,
     scan_generation: u64,
     pending_scan_generation: Option<u64>,
+    preflight_generation: u64,
+    verified_inf_path: Option<PathBuf>,
     scanned: bool,
     error_key: Option<&'static str>,
+    preflight_error_key: Option<&'static str>,
     history_event: Option<bool>,
+    preflight_history_event: Option<bool>,
 }
 
 impl AndroidUsbPanel {
+    pub(crate) fn new(app_root: PathBuf) -> Self {
+        Self {
+            driver_installer: Some(WindowsAndroidUsbDriverInstaller::new(
+                app_root.join("downloads"),
+            )),
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn poll(&mut self, context: &egui::Context) {
+        self.poll_scan(context);
+        self.poll_preflight(context);
+    }
+
+    fn poll_scan(&mut self, context: &egui::Context) {
         match self.pending.as_ref().map(Receiver::try_recv) {
             Some(Ok((generation, result))) => {
                 self.history_event = Some(result.is_ok());
@@ -42,7 +66,7 @@ impl AndroidUsbPanel {
                     }
                 }
                 self.pending = None;
-                self.cancellation = None;
+                self.scan_cancellation = None;
                 self.pending_scan_generation = None;
             }
             Some(Err(TryRecvError::Disconnected)) => {
@@ -54,8 +78,55 @@ impl AndroidUsbPanel {
                     self.error_key = Some("android_error_usb_scan");
                 }
                 self.pending = None;
-                self.cancellation = None;
+                self.scan_cancellation = None;
                 self.pending_scan_generation = None;
+            }
+            Some(Err(TryRecvError::Empty)) => {
+                context.request_repaint_after(std::time::Duration::from_millis(100));
+            }
+            None => {}
+        }
+    }
+
+    fn poll_preflight(&mut self, context: &egui::Context) {
+        let selected_instance_id = self.selected_device().map(|device| device.instance_id);
+        match self.preflight_pending.as_ref().map(Receiver::try_recv) {
+            Some(Ok((generation, instance_id, result))) => {
+                self.preflight_history_event = Some(result.is_ok());
+                if self.page_visible
+                    && generation == self.preflight_generation
+                    && selected_instance_id.as_deref() == Some(instance_id.as_str())
+                {
+                    match result {
+                        Ok(path) => {
+                            self.verified_inf_path = Some(path);
+                            self.preflight_error_key = None;
+                        }
+                        Err(error_key) => {
+                            self.verified_inf_path = None;
+                            self.preflight_error_key = Some(error_key);
+                        }
+                    }
+                }
+                self.preflight_pending = None;
+                self.preflight_cancellation = None;
+                self.pending_preflight_identity = None;
+            }
+            Some(Err(TryRecvError::Disconnected)) => {
+                self.preflight_history_event = Some(false);
+                let pending_matches_page = self.pending_preflight_identity.as_ref().is_some_and(
+                    |(generation, identity)| {
+                        *generation == self.preflight_generation
+                            && selected_instance_id.as_deref() == Some(identity.as_str())
+                    },
+                );
+                if self.page_visible && pending_matches_page {
+                    self.preflight_error_key = Some("android_error_usb_preflight_stopped");
+                    self.verified_inf_path = None;
+                }
+                self.preflight_pending = None;
+                self.preflight_cancellation = None;
+                self.pending_preflight_identity = None;
             }
             Some(Err(TryRecvError::Empty)) => {
                 context.request_repaint_after(std::time::Duration::from_millis(100));
@@ -67,28 +138,38 @@ impl AndroidUsbPanel {
     pub(crate) fn clear_if_inactive(&mut self) {
         self.page_visible = false;
         self.scan_generation = self.scan_generation.wrapping_add(1);
-        if let Some(cancellation) = &self.cancellation {
+        self.preflight_generation = self.preflight_generation.wrapping_add(1);
+        if let Some(cancellation) = &self.scan_cancellation {
+            cancellation.cancel();
+        }
+        if let Some(cancellation) = &self.preflight_cancellation {
             cancellation.cancel();
         }
         self.devices.clear();
         self.selected_device = None;
         self.scanned = false;
         self.error_key = None;
+        self.verified_inf_path = None;
+        self.preflight_error_key = None;
     }
 
     pub(crate) fn is_busy(&self) -> bool {
-        self.pending.is_some()
+        self.pending.is_some() || self.preflight_pending.is_some()
     }
 
     pub(crate) fn take_history_event(&mut self) -> Option<bool> {
         self.history_event.take()
     }
 
+    pub(crate) fn take_preflight_history_event(&mut self) -> Option<bool> {
+        self.preflight_history_event.take()
+    }
+
     pub(crate) fn show(
         &mut self,
         ui: &mut egui::Ui,
         language: crate::language::Language,
-        can_scan: bool,
+        can_operate: bool,
     ) {
         self.page_visible = true;
         ui.separator();
@@ -97,21 +178,21 @@ impl AndroidUsbPanel {
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(
-                    can_scan && !self.is_busy(),
+                    can_operate && !self.is_busy(),
                     egui::Button::new(crate::language::text(language, "android_usb_scan")),
                 )
                 .clicked()
             {
                 self.start_scan();
             }
-            if self.is_busy() {
+            if self.pending.is_some() {
                 ui.spinner();
                 ui.label(crate::language::text(language, "android_usb_scanning"));
                 if ui
                     .button(crate::language::text(language, "android_cancel_task"))
                     .clicked()
                 {
-                    if let Some(cancellation) = &self.cancellation {
+                    if let Some(cancellation) = &self.scan_cancellation {
                         cancellation.cancel();
                     }
                 }
@@ -127,21 +208,29 @@ impl AndroidUsbPanel {
             ui.label(crate::language::text(language, "android_usb_empty"));
         }
 
+        let previous_selection = self.selected_device;
         let visible_count = self.devices.len().min(MAX_VISIBLE_DEVICES);
-        for index in 0..visible_count {
-            let device = &self.devices[index];
-            let label = format!(
-                "{} {} · {} · {}",
-                device.vendor_name,
-                index + 1,
-                health_label(language, &device.health),
-                if device.adb_interface_present {
-                    crate::language::text(language, "android_usb_adb_present")
-                } else {
-                    crate::language::text(language, "android_usb_adb_missing")
-                }
-            );
-            ui.selectable_value(&mut self.selected_device, Some(index), label);
+        ui.add_enabled_ui(!self.is_busy(), |ui| {
+            for index in 0..visible_count {
+                let device = &self.devices[index];
+                let label = format!(
+                    "{} {} · {} · {}",
+                    device.vendor_name,
+                    index + 1,
+                    health_label(language, &device.health),
+                    if device.adb_interface_present {
+                        crate::language::text(language, "android_usb_adb_present")
+                    } else {
+                        crate::language::text(language, "android_usb_adb_missing")
+                    }
+                );
+                ui.selectable_value(&mut self.selected_device, Some(index), label);
+            }
+        });
+        if previous_selection != self.selected_device {
+            self.preflight_generation = self.preflight_generation.wrapping_add(1);
+            self.verified_inf_path = None;
+            self.preflight_error_key = None;
         }
         if self.devices.len() > MAX_VISIBLE_DEVICES {
             ui.small(crate::language::text(language, "android_usb_list_capped"));
@@ -173,6 +262,53 @@ impl AndroidUsbPanel {
                 },
             ));
             ui.small(connection_hint(language, device));
+            if device.vendor_id.eq_ignore_ascii_case("18D1") && device.installation_supported {
+                ui.small(crate::language::text(
+                    language,
+                    "android_usb_google_preflight_scope",
+                ));
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(
+                            can_operate && !self.is_busy() && self.verified_inf_path.is_none(),
+                            egui::Button::new(crate::language::text(
+                                language,
+                                "android_usb_google_preflight",
+                            )),
+                        )
+                        .clicked()
+                    {
+                        self.start_google_preflight(device.clone());
+                    }
+                    if self.preflight_pending.is_some() {
+                        ui.spinner();
+                        ui.label(crate::language::text(
+                            language,
+                            "android_usb_google_preflight_running",
+                        ));
+                        if ui
+                            .button(crate::language::text(language, "android_cancel_task"))
+                            .clicked()
+                        {
+                            if let Some(cancellation) = &self.preflight_cancellation {
+                                cancellation.cancel();
+                            }
+                        }
+                    }
+                });
+            }
+            if self.verified_inf_path.is_some() {
+                ui.colored_label(
+                    app_material::success(),
+                    crate::language::text(language, "android_usb_google_preflight_passed"),
+                );
+            }
+            if let Some(error_key) = self.preflight_error_key {
+                ui.colored_label(
+                    app_material::warning(),
+                    crate::language::text(language, error_key),
+                );
+            }
         }
     }
 
@@ -189,6 +325,7 @@ impl AndroidUsbPanel {
         let provider = self.provider;
         self.scan_generation = self.scan_generation.wrapping_add(1);
         let generation = self.scan_generation;
+        self.preflight_generation = self.preflight_generation.wrapping_add(1);
         let cancellation = CancellationToken::default();
         let worker_cancellation = cancellation.clone();
         let (sender, receiver) = mpsc::channel();
@@ -208,9 +345,49 @@ impl AndroidUsbPanel {
         self.selected_device = None;
         self.scanned = false;
         self.error_key = None;
+        self.verified_inf_path = None;
+        self.preflight_error_key = None;
         self.pending = Some(receiver);
-        self.cancellation = Some(cancellation);
+        self.scan_cancellation = Some(cancellation);
         self.pending_scan_generation = Some(generation);
+    }
+
+    fn start_google_preflight(&mut self, device: AndroidUsbDevice) {
+        if self.is_busy()
+            || !device.vendor_id.eq_ignore_ascii_case("18D1")
+            || !device.installation_supported
+        {
+            return;
+        }
+        let Some(installer) = self.driver_installer.clone() else {
+            self.preflight_error_key = Some("android_error_usb_preflight_unavailable");
+            return;
+        };
+        self.preflight_generation = self.preflight_generation.wrapping_add(1);
+        let generation = self.preflight_generation;
+        let instance_id = device.instance_id.clone();
+        let cancellation = CancellationToken::default();
+        let worker_cancellation = cancellation.clone();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let result = installer
+                .download_google_official_package(&device, &worker_cancellation)
+                .map_err(|_| {
+                    if worker_cancellation.is_cancelled() {
+                        "android_error_usb_preflight_cancelled"
+                    } else {
+                        "android_error_usb_preflight_failed"
+                    }
+                });
+            let _ = sender.send((generation, instance_id, result));
+        });
+        self.preflight_pending = Some(receiver);
+        self.preflight_cancellation = Some(cancellation);
+        self.pending_preflight_identity = self
+            .selected_device()
+            .map(|selected| (generation, selected.instance_id));
+        self.verified_inf_path = None;
+        self.preflight_error_key = None;
     }
 }
 

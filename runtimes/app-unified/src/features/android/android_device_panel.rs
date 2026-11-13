@@ -121,7 +121,7 @@ impl AndroidDevicePanel {
         let platform_tools_panel =
             crate::android_platform_tools_panel::AndroidPlatformToolsPanel::new(app_root.clone());
         #[cfg(windows)]
-        let usb_panel = crate::android_usb_panel::AndroidUsbPanel::default();
+        let usb_panel = crate::android_usb_panel::AndroidUsbPanel::new(app_root.clone());
         Self {
             app_root,
             adb_settings_store,
@@ -347,6 +347,11 @@ impl AndroidDevicePanel {
     #[cfg(windows)]
     pub(super) fn take_usb_history_event(&mut self) -> Option<bool> {
         self.usb_panel.take_history_event()
+    }
+
+    #[cfg(windows)]
+    pub(super) fn take_usb_preflight_history_event(&mut self) -> Option<bool> {
+        self.usb_panel.take_preflight_history_event()
     }
 
     pub(super) fn show(

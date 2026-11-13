@@ -93,7 +93,7 @@ impl WindowsAndroidUsbDriverInstaller {
         let source = google_driver_source()?;
         let current_device = self
             .devices
-            .scan()?
+            .scan_with_cancellation(cancellation)?
             .into_iter()
             .find(|current| {
                 current.instance_id == device.instance_id

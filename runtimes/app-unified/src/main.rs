@@ -3541,6 +3541,18 @@ impl UnifiedApp {
                 },
             );
         }
+        #[cfg(windows)]
+        if let Some(success) = self.android_device_panel.take_usb_preflight_history_event() {
+            self.record_automation_action(
+                "Preflight Google Android USB driver",
+                "Android",
+                if success {
+                    "Package staged and signature/device checks passed; driver not installed."
+                } else {
+                    "Failed or cancelled; no driver was installed."
+                },
+            );
+        }
         if let Some(success) = self.android_device_panel.take_upstream_history_event() {
             self.record_automation_action(
                 "AndroidAdCleaner version check",
