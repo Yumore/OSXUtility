@@ -1,4 +1,6 @@
-use app_core::android_backup::{android_device_identity_digest, AndroidBackupEntry};
+use app_core::android_backup::{
+    android_device_identity_digest, AndroidBackupEntry, AndroidBackupManifest,
+};
 use app_core::android_cleanup::{
     AndroidBlockedPackageSummary, AndroidCleanupActionResult, AndroidCleanupChange,
     AndroidCleanupComponent, AndroidCleanupComponentKind, AndroidCleanupNetworkChange,
@@ -11,7 +13,8 @@ use app_core::error::AppError;
 use serde::Deserialize;
 use std::collections::HashSet;
 
-const PACKAGE_POLICY: &str = include_str!("../../../../../configs/android-cleanad/package-policy.json");
+const PACKAGE_POLICY: &str =
+    include_str!("../../../../../configs/android-cleanad/package-policy.json");
 const MAX_POLICY_COMPONENTS: usize = 128;
 const MAX_PACKAGE_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
 const MSA_PACKAGES: [&str; 2] = ["com.miui.systemAdSolution", "com.miui.msa.global"];
@@ -125,6 +128,47 @@ impl AndroidCleanupScanner {
         }
         let policy = load_policy()?;
         session.with_exclusive(|session| scan_components_locked(session, &policy, cancellation))
+    }
+
+    /// Reads the fixed-policy component states and writes their backup while retaining the same
+    /// device-session lock, so another app operation cannot change those states between capture
+    /// and local backup creation.
+    pub fn create_component_backup(
+        &self,
+        session: &super::AndroidDeviceSession,
+        backup_provider: &super::AndroidBackupProvider,
+        cancellation: &CancellationToken,
+    ) -> Result<AndroidBackupManifest, AppError> {
+        if cancellation.is_cancelled() {
+            return Err(AppError::new("Android 组件备份已取消；未创建备份。"));
+        }
+        let policy = load_policy()?;
+        session.with_exclusive(|session| {
+            let components = scan_components_locked(session, &policy, cancellation)?;
+            if cancellation.is_cancelled() {
+                return Err(AppError::new("Android 组件备份已取消；未创建备份。"));
+            }
+            let entries = components
+                .into_iter()
+                .filter(|component| {
+                    component.suspension_supported
+                        && matches!(
+                            component.state,
+                            AndroidObservedState::Enabled | AndroidObservedState::Suspended
+                        )
+                })
+                .map(|component| AndroidBackupEntry::PackageSuspension {
+                    package_name: component.package_name,
+                    suspended: component.state == AndroidObservedState::Suspended,
+                })
+                .collect::<Vec<_>>();
+            if entries.is_empty() {
+                return Err(AppError::new(
+                    "没有可备份的固定策略组件状态；未创建空备份。",
+                ));
+            }
+            backup_provider.create_locked_with_cancellation(session, entries, cancellation)
+        })
     }
 
     /// Reads suspension state only for the fixed packages blocked by the bundled policy.

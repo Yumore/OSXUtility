@@ -8,6 +8,7 @@ use app_core::android_cleanup::{
 use app_core::android_quickapps::{
     AndroidLegacyQuickAppSettingBackup, MAX_LEGACY_QUICKAPP_BACKUP_BYTES,
 };
+use app_core::cancellation::CancellationToken;
 use app_core::error::AppError;
 use app_core::operation_id::OperationId;
 use std::path::{Component, Path, PathBuf};
@@ -491,6 +492,16 @@ impl AndroidBackupStore {
     }
 
     pub fn list(&self) -> Result<Vec<AndroidBackupSummary>, AppError> {
+        self.list_with_cancellation(&CancellationToken::default())
+    }
+
+    pub fn list_with_cancellation(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<Vec<AndroidBackupSummary>, AppError> {
+        if cancellation.is_cancelled() {
+            return Err(AppError::new("Android 备份列表读取已取消。"));
+        }
         let root = android_backup_directory()?;
         ensure_path_safe(&root)?;
         let entries = match std::fs::read_dir(&root) {
@@ -500,6 +511,9 @@ impl AndroidBackupStore {
         };
         let mut summaries = Vec::new();
         for (count, entry) in entries.enumerate() {
+            if cancellation.is_cancelled() {
+                return Err(AppError::new("Android 备份列表读取已取消。"));
+            }
             if count >= MAX_BACKUP_FILES {
                 return Err(AppError::new("Android 备份数量超过扫描上限。"));
             }
@@ -510,6 +524,9 @@ impl AndroidBackupStore {
             };
             if validate_backup_id(&backup_id).is_err() {
                 continue;
+            }
+            if cancellation.is_cancelled() {
+                return Err(AppError::new("Android 备份列表读取已取消。"));
             }
             if let Ok(manifest) = self.inspect(&backup_id) {
                 summaries.push(AndroidBackupSummary {

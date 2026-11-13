@@ -38,7 +38,9 @@ impl AndroidBackupProvider {
         if cancellation.is_cancelled() {
             return Err(AppError::new("Android 备份已取消。"));
         }
-        session.with_exclusive(|session| self.create_locked(session, request.entries))
+        session.with_exclusive(|session| {
+            self.create_locked_with_cancellation(session, request.entries, cancellation)
+        })
     }
 
     /// Adds supported Xiaomi MSA package-level network states to a read-only backup preview.
@@ -55,8 +57,20 @@ impl AndroidBackupProvider {
     pub(crate) fn create_locked(
         &self,
         session: &super::AndroidDeviceSession,
-        mut entries: Vec<AndroidBackupEntry>,
+        entries: Vec<AndroidBackupEntry>,
     ) -> Result<AndroidBackupManifest, AppError> {
+        self.create_locked_with_cancellation(session, entries, &CancellationToken::default())
+    }
+
+    pub(crate) fn create_locked_with_cancellation(
+        &self,
+        session: &super::AndroidDeviceSession,
+        mut entries: Vec<AndroidBackupEntry>,
+        cancellation: &CancellationToken,
+    ) -> Result<AndroidBackupManifest, AppError> {
+        if cancellation.is_cancelled() {
+            return Err(AppError::new("Android 备份已取消；未创建备份。"));
+        }
         if entries.iter().any(|entry| {
             matches!(
                 entry,
@@ -80,8 +94,14 @@ impl AndroidBackupProvider {
             });
         }
         let _ = capture_msa_network_state(session, &mut entries)?;
+        if cancellation.is_cancelled() {
+            return Err(AppError::new("Android 备份已取消；未创建备份。"));
+        }
         let model = read_property(session, "ro.product.model")?;
         let android_release = read_android_release(session)?;
+        if cancellation.is_cancelled() {
+            return Err(AppError::new("Android 备份已取消；未创建备份。"));
+        }
         if model.trim().is_empty()
             || model.len() > MAX_MODEL_BYTES
             || android_release.trim().is_empty()
@@ -108,6 +128,9 @@ impl AndroidBackupProvider {
             created_at_unix_ms,
             entries,
         };
+        if cancellation.is_cancelled() {
+            return Err(AppError::new("Android 备份已取消；未创建备份。"));
+        }
         self.store.create(&manifest)?;
         Ok(manifest)
     }
@@ -118,6 +141,13 @@ impl AndroidBackupProvider {
 
     pub fn list(&self) -> Result<Vec<AndroidBackupSummary>, AppError> {
         self.store.list()
+    }
+
+    pub fn list_with_cancellation(
+        &self,
+        cancellation: &CancellationToken,
+    ) -> Result<Vec<AndroidBackupSummary>, AppError> {
+        self.store.list_with_cancellation(cancellation)
     }
 
     pub fn export_json(

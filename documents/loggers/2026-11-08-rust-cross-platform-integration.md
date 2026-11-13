@@ -208,3 +208,7 @@
 
 2026-11-14 Android 固定策略组件扫描迁入统一 Material 页：新增独立 AndroidCleanupPanel，只在用户点击后用已选 ADB 候选路径复核同一台授权设备，再调用 AndroidCleanupScanner 读取内置策略中已安装组件的挂起与运行状态。扫描只读，不显示清单外包，不提供勾选或设备写入；未通过挂起验证的组件明确标为仅查看。页面显示加载/取消和有界列表，切换设备、ADB 候选或离开页面会取消并清除结果；固定组件名、类别、状态支持简中/繁中/英语。
 验证：Android Cleanup/Device UI 与语言字典定向 rustfmt、git diff --check、锁定离线 cargo check --locked --offline --jobs 6 -p app-unified 在 macOS 通过；仅保留既有 Android recovery dead-code 与 block 0.1.6 future-incompatibility 警告。未运行测试、GUI、ADB/Android 设备或组件操作，Windows/Linux target 未验证。
+
+
+2026-11-14 Android 组件状态备份面板迁入统一 Rust Material 页：新增异步创建与读取入口，均在操作前按精确 ADB 候选路径重新核对所选授权设备。创建流程在同一设备会话锁内读取固定策略中已验证组件的启用/挂起状态并写入本地清单，跳过未知或未验证状态；列表只核验最近 200 个本机记录的设备身份，仅显示当前设备匹配项，最多展示 10 条，不披露其他设备备份。扫描、列表和创建都有 loading/取消/通用错误状态；切换设备/ADB 候选或离开页面时取消并清空，且与其他设备操作串行。面板标签支持简体中文、繁体中文和英语。
+验证：定向 rustfmt、`git diff --check`、14 个备份界面三语键静态核对和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；检查保留既有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。备份目录枚举支持取消并受现有 20,000 项上限约束。未运行测试、GUI、ADB/Android 设备操作或 Windows/Linux target 构建。
