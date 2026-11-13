@@ -24,6 +24,9 @@ use std::thread;
 use std::time::Duration;
 
 #[cfg(windows)]
+#[path = "win11_debloat_inventory.rs"]
+mod win11_debloat_inventory;
+#[cfg(windows)]
 #[path = "win11_debloat_protection.rs"]
 mod win11_debloat_protection;
 #[cfg(windows)]
@@ -100,6 +103,8 @@ enum WorkerMessage {
     RegistryRestored(Result<app_platform_windows::Win11DebloatRegistryRestoreOutcome, String>),
     #[cfg(windows)]
     AppsRemoved(Vec<app_core::win11_debloat::Win11DebloatAppRemovalResult>),
+    #[cfg(windows)]
+    InstalledApps(Result<(BTreeSet<usize>, Option<String>), String>),
     ImportFile(ImportFileResult),
     Imported(Result<Win11DebloatProfile, String>),
     Saved(Result<PathBuf, String>),
@@ -155,6 +160,8 @@ pub(super) struct Win11DebloatPanel {
     registry_protection: RegistryProtection,
     #[cfg(windows)]
     app_removal: win11_debloat_removal::AppRemoval,
+    #[cfg(windows)]
+    installed_apps: win11_debloat_inventory::InstalledAppsFilter,
     history_events: Vec<(String, String, String)>,
     error: Option<String>,
     notice: Option<String>,
@@ -184,6 +191,8 @@ impl Win11DebloatPanel {
             registry_protection: RegistryProtection::default(),
             #[cfg(windows)]
             app_removal: win11_debloat_removal::AppRemoval::default(),
+            #[cfg(windows)]
+            installed_apps: win11_debloat_inventory::InstalledAppsFilter::default(),
             history_events: Vec::new(),
             error: None,
             notice: None,
@@ -194,7 +203,9 @@ impl Win11DebloatPanel {
         self.loading || self.state_loading || self.previewing || self.transferring || {
             #[cfg(windows)]
             {
-                self.registry_protection.busy() || self.app_removal.running
+                self.registry_protection.busy()
+                    || self.app_removal.running
+                    || self.installed_apps.running
             }
             #[cfg(not(windows))]
             {
@@ -546,6 +557,24 @@ impl Win11DebloatPanel {
                             self.app_removal.results.as_ref().map_or(0, Vec::len)
                         ),
                     ));
+                }
+                #[cfg(windows)]
+                WorkerMessage::InstalledApps(result) => {
+                    self.installed_apps.running = false;
+                    match result {
+                        Ok((indices, warning)) => {
+                            self.installed_apps.indices = Some(indices);
+                            self.installed_apps.warning = warning;
+                            self.installed_apps.error = None;
+                        }
+                        Err(error) => {
+                            self.installed_apps.enabled = false;
+                            self.installed_apps.indices = None;
+                            self.installed_apps.error = Some(format!(
+                                "Could not build the current-user installed-app list; showing all catalog apps: {error}"
+                            ));
+                        }
+                    }
                 }
                 WorkerMessage::ImportFile(result) => {
                     self.transferring = false;
@@ -1089,6 +1118,8 @@ impl Win11DebloatPanel {
     }
 
     fn render_app_catalog(&mut self, ui: &mut egui::Ui) {
+        #[cfg(windows)]
+        win11_debloat_inventory::render_filter(self, ui);
         let Some(resources) = &self.resources else {
             return;
         };
@@ -1155,7 +1186,22 @@ impl Win11DebloatPanel {
             ui.text_edit_singleline(&mut self.app_search);
         });
         let query = self.app_search.clone();
-        let visible = search_win11_debloat_app_indices(&resources.apps, &query);
+        let searched = search_win11_debloat_app_indices(&resources.apps, &query);
+        #[cfg(windows)]
+        let visible = if self.installed_apps.enabled {
+            if let Some(installed) = &self.installed_apps.indices {
+                searched
+                    .into_iter()
+                    .filter(|index| installed.contains(index))
+                    .collect::<Vec<_>>()
+            } else {
+                searched
+            }
+        } else {
+            searched
+        };
+        #[cfg(not(windows))]
+        let visible = searched;
         let selected_ids = self
             .profile
             .as_ref()
@@ -1169,6 +1215,44 @@ impl Win11DebloatPanel {
             })
             .unwrap_or_default();
         let mut selection_updates = Vec::new();
+        let total_selected_apps = resources
+            .apps
+            .apps
+            .iter()
+            .filter(|app| {
+                app.app_ids
+                    .iter()
+                    .any(|app_id| selected_ids.contains(app_id))
+            })
+            .count();
+        let visible_selected_apps = visible
+            .iter()
+            .filter(|index| {
+                resources.apps.apps[**index]
+                    .app_ids
+                    .iter()
+                    .any(|app_id| selected_ids.contains(app_id))
+            })
+            .count();
+        #[cfg(windows)]
+        let installed_filter_enabled = self.installed_apps.enabled;
+        #[cfg(not(windows))]
+        let installed_filter_enabled = false;
+        if installed_filter_enabled || !query.trim().is_empty() {
+            let hidden_selected = total_selected_apps.saturating_sub(visible_selected_apps);
+            ui.label(format!(
+                "{} applications visible; filtering does not change the selection.",
+                visible.len()
+            ));
+            if hidden_selected > 0 {
+                ui.colored_label(
+                    app_material::warning(),
+                    format!(
+                        "{hidden_selected} selected applications are hidden by the current filters and remain in the removal list."
+                    ),
+                );
+            }
+        }
         ui.horizontal_wrapped(|ui| {
             if ui.button("Select all visible").clicked() {
                 selection_updates.extend(
