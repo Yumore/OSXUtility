@@ -26,6 +26,8 @@ mod android_backup_panel;
 mod android_cleanup_panel;
 #[path = "features/android/android_device_panel.rs"]
 mod android_device_panel;
+#[path = "features/android/android_notification_panel.rs"]
+mod android_notification_panel;
 #[path = "features/android/android_stay_awake_restore_panel.rs"]
 mod android_stay_awake_restore_panel;
 #[path = "features/cleanup/cleanup.rs"]

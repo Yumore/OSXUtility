@@ -14,7 +14,6 @@ mod android_device_session;
 mod android_diagnostics;
 #[path = "features/android/android_finalize.rs"]
 mod android_finalize;
-#[cfg(windows)]
 #[path = "features/android/android_notification_channels.rs"]
 mod android_notification_channels;
 #[path = "features/android/android_page_identity.rs"]
@@ -114,7 +113,6 @@ pub use android_cleanup::AndroidCleanupScanner;
 pub use android_device_session::AndroidDeviceSession;
 pub use android_diagnostics::AndroidDiagnosticsProvider;
 pub use android_finalize::AndroidFinalizeProvider;
-#[cfg(windows)]
 pub use android_notification_channels::AndroidNotificationChannelScanner;
 pub use android_page_identity::AndroidPageIdentityProvider;
 #[cfg(windows)]

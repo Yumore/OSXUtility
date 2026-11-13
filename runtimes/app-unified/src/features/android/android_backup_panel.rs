@@ -21,6 +21,7 @@ pub(super) enum AndroidBackupAction {
     Load,
     RestorePreview(String),
     StayAwakeRestorePreview(String),
+    NotificationRestorePreview(String),
     #[cfg(windows)]
     LegacySuspendedRestorePreview(PathBuf),
 }
@@ -28,6 +29,7 @@ pub(super) enum AndroidBackupAction {
 struct VerifiedAndroidBackup {
     summary: AndroidBackupSummary,
     includes_stay_awake: bool,
+    includes_notification_channels: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -175,9 +177,17 @@ impl AndroidBackupPanel {
                                         }
                                     )
                                 });
+                                let includes_notification_channels =
+                                    manifest.entries.iter().any(|entry| {
+                                        matches!(
+                                            entry,
+                                            AndroidBackupEntry::NotificationChannel { .. }
+                                        )
+                                    });
                                 verified.push(VerifiedAndroidBackup {
                                     summary: backup,
                                     includes_stay_awake,
+                                    includes_notification_channels,
                                 });
                             }
                         }
@@ -383,6 +393,23 @@ impl AndroidBackupPanel {
                                                 Some(AndroidBackupAction::StayAwakeRestorePreview(
                                                     summary.backup_id.clone(),
                                                 ));
+                                        }
+                                        if backup.includes_notification_channels
+                                            && ui
+                                                .add_enabled(
+                                                    actions_enabled && self.pending.is_none(),
+                                                    egui::Button::new(crate::language::text(
+                                                        language,
+                                                        "android_notification_restore_preview",
+                                                    )),
+                                                )
+                                                .clicked()
+                                        {
+                                            action = Some(
+                                                AndroidBackupAction::NotificationRestorePreview(
+                                                    summary.backup_id.clone(),
+                                                ),
+                                            );
                                         }
                                     });
                                 });
