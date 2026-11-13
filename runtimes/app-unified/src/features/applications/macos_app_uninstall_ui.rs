@@ -412,7 +412,7 @@ fn format_uninstall_notice(
         .replace("{app}", &notice.app_name)
 }
 
-fn localized_residual_text(language: crate::language::Language, value: &str) -> String {
+pub(crate) fn localized_residual_text(language: crate::language::Language, value: &str) -> String {
     let key = match value {
         "Application cache" => "app_uninstall_residual_cache",
         "Application logs" => "app_uninstall_residual_logs",

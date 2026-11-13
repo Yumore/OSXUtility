@@ -184,8 +184,11 @@
 2026-11-14 系统信息卡迁入 Rust Monitoring：新增 Mac `hw.model` 型号读取，系统版本和运行时间通过共享 `sysinfo` 采样；处理器名称与逻辑核心数复用已有 Rust snapshot。Material 卡片和运行时间单位均支持简中、繁中、英语。UI 基线仍为 egui + `app-material`，支持跟随系统/白天/黑夜主题；侧栏使用 `Layout::top_down(Align::Min)` 明确左对齐。
 验证：变更文件定向 rustfmt、`git diff --check`、锁定离线 `cargo check --locked --offline -p app-unified --jobs 6` 通过；输出保留既有 Android recovery dead-code 和 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、主题切换、系统信息实时读取或 Windows/Linux target 编译。
 
-2026-11-14 已安装应用页、集合选择器和 macOS 移除审核面板三语文案：标题、返回/刷新/移除入口、筛选、扫描与更新加载状态、Sparkle/Homebrew Cask 检查结果、版本/来源、集合操作、残留类别/原因、移入废纸篓前的警告和结果计数均读取简中/繁中/英语文案；应用枚举、集合保存、残留复核和确认后的废纸篓操作逻辑不变。集合/应用名称、路径、版本及 provider 诊断仍原样显示；macOS 卸载历史面板继续留在本地化清单。
+2026-11-14 已安装应用页、集合选择器和 macOS 移除审核面板三语文案：标题、返回/刷新/移除入口、筛选、扫描与更新加载状态、Sparkle/Homebrew Cask 检查结果、版本/来源、集合操作、残留类别/原因、移入废纸篓前的警告和结果计数均读取简中/繁中/英语文案；应用枚举、集合保存、残留复核和确认后的废纸篓操作逻辑不变。集合/应用名称、路径、版本及 provider 诊断仍原样显示；macOS 卸载历史面板随后完成单独三语本地化。
 验证：三个 applications UI 源文件定向 rustfmt、`git diff --check`、锁定离线 macOS `cargo check --locked --offline -p app-unified --jobs 6` 通过；既有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility warnings 不变。未运行测试、GUI、真实卸载、软件更新或 Windows/Linux target 构建。
+
+2026-11-14 macOS 最近卸载历史面板三语本地化：标题、说明、刷新/加载/空态、忘记历史、可用项目还原、废纸篓可用状态、未知版本回退及操作结果提示根据当前语言显示。已知固定 Trash/目标安全原因和历史中保存的固定残留类别名复用统一字典翻译；应用名、原始路径和动态系统/provider 错误继续原样显示。成功/部分成功通知由结构化数据格式化，自动化历史事件维持原有英文摘要格式。恢复范围、所有权检查、路径约束、冲突不覆盖与管理员授权边界未更改。
+验证：卸载历史、Applications UI 和复用的 residual 文案 helper 定向 rustfmt、`git diff --check`、锁定离线 `cargo check --locked --offline -p app-unified --jobs 6` 通过；保留既有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility warnings。未读取/忘记/恢复真实记录，未运行测试、GUI或 Windows/Linux target 构建。
 
 2026-11-13 Android ADB 发现与设备列表首片迁入统一 Rust Material UI：`app-integration` 现在跨平台编译 ADB provider 与通用进程执行器，`app-unified` 提供 Android 设备页；ADB 版本候选扫描和 `adb devices -l` 异步执行，用户必须手动选 ADB 候选后才读取设备列表。枚举前会用已选路径重新校验版本，路径变化或候选失效时失败，不会回退到其他候选。Windows 仍使用原系统进程日志和管理副本校验；共用执行器的 SHA-256 校验改为 `sha2` 流式实现，macOS/Linux 不依赖 Windows 平台 crate。候选路径和错误诊断不显示；设备 serial 仅留在当前进程供用户明确选择已授权设备，列表最多投影 256 条脱敏型号/连接状态，不写设备或持久化。
 续迁入只读设备检查：按所选设备与同一 ADB 绝对路径重新枚举并建立严格路径会话，调用 `AndroidDiagnosticsProvider` 读取有限设备属性、锁屏三态、插电常亮值、开发者选项和本地配方匹配。候选扫描与设备操作异步、可取消；离开页面会取消活动任务并清空候选、设备及摘要内存状态，用户更换 ADB/设备选择时旧摘要清除。摘要不含 serial。未迁入完整 status snapshot、组件/通知/备份工作流，未读取页面层级或执行设备写入。

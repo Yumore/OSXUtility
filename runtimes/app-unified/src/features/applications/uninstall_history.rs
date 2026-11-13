@@ -59,8 +59,20 @@ enum HistoryCommandResult {
     Updated {
         records: Vec<UninstallRecord>,
         availability: HashMap<String, HashMap<String, ItemAvailability>>,
-        notice: String,
+        notice: HistoryNotice,
         event: Option<(String, String, String)>,
+    },
+}
+
+#[derive(Clone)]
+enum HistoryNotice {
+    Forgotten {
+        app_name: String,
+    },
+    Restored {
+        app_name: String,
+        restored_items: usize,
+        failed_items: usize,
     },
 }
 
@@ -76,7 +88,7 @@ pub(super) struct UninstallHistoryPanel {
     availability: HashMap<String, HashMap<String, ItemAvailability>>,
     receiver: Option<Receiver<Result<HistoryCommandResult, String>>>,
     error: Option<String>,
-    notice: Option<String>,
+    notice: Option<HistoryNotice>,
     history_events: Vec<(String, String, String)>,
 }
 
@@ -98,32 +110,50 @@ impl UninstallHistoryPanel {
         self.start(HistoryCommand::Refresh);
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, theme: ThemeMode, other_busy: bool) {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        other_busy: bool,
+        language: crate::language::Language,
+    ) {
         if !self.attempted {
             self.refresh();
         }
         material_card(ui, theme, |ui| {
-            ui.heading("Recently uninstalled");
-            ui.label("Review apps and related files moved to Trash by OSXUtility. Restore only when the original destination is still safe.");
+            ui.heading(crate::language::text(language, "uninstall_history_title"));
+            ui.label(crate::language::text(language, "uninstall_history_intro"));
             ui.horizontal(|ui| {
                 if ui
-                    .add_enabled(!self.busy(), egui::Button::new("Refresh history"))
+                    .add_enabled(
+                        !self.busy(),
+                        egui::Button::new(crate::language::text(
+                            language,
+                            "uninstall_history_refresh",
+                        )),
+                    )
                     .clicked()
                 {
                     self.start(HistoryCommand::Refresh);
                 }
                 if self.busy() {
-                    crate::loading(ui, "Loading uninstall history...");
+                    crate::loading(
+                        ui,
+                        crate::language::text(language, "uninstall_history_loading"),
+                    );
                 }
             });
             if let Some(error) = &self.error {
                 ui.colored_label(app_material::error(), error);
             }
             if let Some(notice) = &self.notice {
-                ui.colored_label(app_material::success(), notice);
+                ui.colored_label(
+                    app_material::success(),
+                    format_history_notice(language, notice),
+                );
             }
             if self.records.is_empty() && !self.busy() && self.error.is_none() {
-                ui.label("No OSXUtility uninstall history was found.");
+                ui.label(crate::language::text(language, "uninstall_history_empty"));
             }
 
             let mut selected = None;
@@ -137,9 +167,13 @@ impl UninstallHistoryPanel {
                                 ui.vertical(|ui| {
                                     ui.strong(&record.application_name);
                                     ui.small(format!(
-                                        "{} · Version {} · {}",
+                                        "{} · {} {} · {}",
                                         record.bundle_identifier,
-                                        display_text(&record.application_version),
+                                        crate::language::text(language, "apps_version"),
+                                        display_text(
+                                            &record.application_version,
+                                            crate::language::text(language, "apps_unknown_version"),
+                                        ),
                                         format_date(record.uninstalled_at),
                                     ));
                                 });
@@ -149,7 +183,10 @@ impl UninstallHistoryPanel {
                                         if ui
                                             .add_enabled(
                                                 !self.busy() && !other_busy,
-                                                egui::Button::new("Forget history"),
+                                                egui::Button::new(crate::language::text(
+                                                    language,
+                                                    "uninstall_history_forget",
+                                                )),
                                             )
                                             .clicked()
                                         {
@@ -172,7 +209,10 @@ impl UninstallHistoryPanel {
                                                                 status.is_available
                                                             })
                                                     }),
-                                                egui::Button::new("Restore available items"),
+                                                egui::Button::new(crate::language::text(
+                                                    language,
+                                                    "uninstall_history_restore_available",
+                                                )),
                                             )
                                             .clicked()
                                         {
@@ -188,7 +228,12 @@ impl UninstallHistoryPanel {
                             for item in &record.items {
                                 ui.horizontal(|ui| {
                                     ui.vertical(|ui| {
-                                        ui.label(&item.display_name);
+                                        ui.label(
+                                            crate::macos_app_uninstall_ui::localized_residual_text(
+                                                language,
+                                                &item.display_name,
+                                            ),
+                                        );
                                         ui.small(item.original_path.clone());
                                     });
                                     ui.with_layout(
@@ -201,14 +246,23 @@ impl UninstallHistoryPanel {
                                             Some(status) if status.is_available => {
                                                 ui.colored_label(
                                                     app_material::success(),
-                                                    "Available in Trash",
+                                                    crate::language::text(
+                                                        language,
+                                                        "uninstall_history_available",
+                                                    ),
                                                 );
                                             }
                                             Some(status) => {
-                                                ui.small(&status.explanation);
+                                                ui.small(localized_availability_reason(
+                                                    language,
+                                                    &status.explanation,
+                                                ));
                                             }
                                             None => {
-                                                ui.small("Availability has not been checked.");
+                                                ui.small(crate::language::text(
+                                                    language,
+                                                    "uninstall_history_not_checked",
+                                                ));
                                             }
                                         },
                                     );
@@ -224,7 +278,7 @@ impl UninstallHistoryPanel {
         });
     }
 
-    pub(super) fn poll(&mut self, context: &egui::Context) {
+    pub(super) fn poll(&mut self, context: &egui::Context, language: crate::language::Language) {
         let result = self.receiver.as_ref().map(Receiver::try_recv);
         match result {
             Some(Ok(Ok(HistoryCommandResult::Loaded {
@@ -256,8 +310,10 @@ impl UninstallHistoryPanel {
                 self.receiver = None;
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
-                self.error =
-                    Some("The uninstall history operation stopped unexpectedly.".to_owned());
+                self.error = Some(
+                    crate::language::text(language, "uninstall_history_operation_stopped")
+                        .to_owned(),
+                );
                 self.receiver = None;
             }
             Some(Err(mpsc::TryRecvError::Empty)) => {
@@ -286,7 +342,9 @@ impl UninstallHistoryPanel {
                             HistoryCommandResult::Updated {
                                 records,
                                 availability,
-                                notice: format!("Forgot uninstall history for {name}."),
+                                notice: HistoryNotice::Forgotten {
+                                    app_name: name.clone(),
+                                },
                                 event: Some((
                                     "Forget uninstall history".to_owned(),
                                     name,
@@ -323,7 +381,7 @@ impl UninstallHistoryPanel {
 
 #[derive(Clone)]
 struct RestoreReport {
-    notice: String,
+    notice: HistoryNotice,
     detail: String,
 }
 
@@ -462,19 +520,22 @@ fn restore_record(record_id: &str) -> Result<RestoreReport, String> {
             Err(error) => failures.push(format!("{}: {error}", item.display_name)),
         }
     }
-    let notice = if failures.is_empty() {
-        format!(
-            "Restored {restored} item(s) for {}.",
-            record.application_name
-        )
+    let app_name = record.application_name;
+    let notice = HistoryNotice::Restored {
+        app_name: app_name.clone(),
+        restored_items: restored,
+        failed_items: failures.len(),
+    };
+    let mut detail = if failures.is_empty() {
+        format!("Restored {restored} item(s) for {app_name}.")
     } else {
         format!(
-            "Restored {restored} item(s) for {}. {} item(s) remain unavailable or failed.",
-            record.application_name,
+            "Restored {} item(s) for {}. {} item(s) remain unavailable or failed.",
+            restored,
+            app_name,
             failures.len()
         )
     };
-    let mut detail = notice.clone();
     for failure in failures.iter().take(10) {
         detail.push_str("\n");
         detail.push_str(failure);
@@ -851,12 +912,95 @@ fn civil_from_days(days_since_epoch: i64) -> (i64, u32, u32) {
     (year, month as u32, day as u32)
 }
 
-fn display_text(value: &str) -> &str {
+fn display_text<'a>(value: &'a str, fallback: &'a str) -> &'a str {
     if value.is_empty() {
-        "Unknown"
+        fallback
     } else {
         value
     }
+}
+
+fn format_history_notice(language: crate::language::Language, notice: &HistoryNotice) -> String {
+    let (key, app_name, restored_items, failed_items) = match notice {
+        HistoryNotice::Forgotten { app_name } => {
+            ("uninstall_history_forgotten", app_name, None, None)
+        }
+        HistoryNotice::Restored {
+            app_name,
+            restored_items,
+            failed_items,
+        } => (
+            if *failed_items == 0 {
+                "uninstall_history_restored"
+            } else {
+                "uninstall_history_restored_partial"
+            },
+            app_name,
+            Some(*restored_items),
+            Some(*failed_items),
+        ),
+    };
+    let mut message = crate::language::text(language, key).to_owned();
+    if let Some(restored_items) = restored_items {
+        message = message.replace("{restored}", &restored_items.to_string());
+    }
+    if let Some(failed_items) = failed_items {
+        message = message.replace("{failed}", &failed_items.to_string());
+    }
+    message.replace("{app}", app_name)
+}
+
+fn localized_availability_reason(language: crate::language::Language, reason: &str) -> String {
+    let key = match reason {
+        "No Trash location was recorded for this item." => "uninstall_history_reason_no_trash_path",
+        "The recorded paths are invalid." => "uninstall_history_reason_invalid_paths",
+        "The item is no longer in Trash." => "uninstall_history_reason_not_in_trash",
+        "The Trash item is not a regular file or directory." => {
+            "uninstall_history_reason_not_regular"
+        }
+        "The recorded Trash path has no parent." => "uninstall_history_reason_trash_parent",
+        "The recorded Trash path has no file name." => {
+            "uninstall_history_reason_trash_filename"
+        }
+        "The recorded Trash directory is unavailable." => {
+            "uninstall_history_reason_trash_unavailable"
+        }
+        "The recorded Trash directory is owned by another user." => {
+            "uninstall_history_reason_trash_other_owner"
+        }
+        "The item is outside this user's Trash." => "uninstall_history_reason_outside_trash",
+        "The original destination has no parent." => "uninstall_history_reason_dest_parent",
+        "The original destination folder is unavailable." => {
+            "uninstall_history_reason_dest_unavailable"
+        }
+        "The original destination has no file name." => {
+            "uninstall_history_reason_dest_filename"
+        }
+        "The original destination already exists." => "uninstall_history_reason_dest_exists",
+        "The application restore path is not an .app bundle." => {
+            "uninstall_history_reason_app_extension"
+        }
+        "Applications can only be restored directly into /Applications or this user's Applications folder." => {
+            "uninstall_history_reason_app_destination"
+        }
+        "This user's Library folder is unavailable." => {
+            "uninstall_history_reason_library_unavailable"
+        }
+        "Application leftovers can only be restored within this user's Library." => {
+            "uninstall_history_reason_leftover_destination"
+        }
+        "The original destination appeared during restore; nothing was overwritten." => {
+            "uninstall_history_reason_conflict"
+        }
+        "Restore requires permissions this application cannot safely request for this destination." => {
+            "uninstall_history_reason_auth_required"
+        }
+        "Restore did not complete; the Trash item was kept." => {
+            "uninstall_history_reason_incomplete"
+        }
+        _ => return reason.to_owned(),
+    };
+    crate::language::text(language, key).to_owned()
 }
 
 fn shell_quote(value: &str) -> String {

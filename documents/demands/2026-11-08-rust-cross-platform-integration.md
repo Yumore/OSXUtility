@@ -333,5 +333,10 @@ Finder 默认处理程序仍待迁移：当前 eframe 版本将 winit 事件循�
 ## 2026-11-14 Installed applications page localization
 
 - The unified installed-applications page, collection selector, and macOS removal-review panel now resolve titles, navigation buttons, refresh/search/loading copy, scan counts, Sparkle and Homebrew Cask update controls/reports, collection controls, app metadata, residual categories/reasons, confirmation copy, and result counts in simplified Chinese, traditional Chinese, and English. Known platform source labels and fixed validation messages use the selected language; paths, collection/app names, versions, residual paths, and provider errors remain verbatim. Discovery, collection storage, review selection, and confirmation-gated Trash operations are unchanged.
-- The macOS uninstall-history panel still has its own copy and remains part of the localization backlog.
 - Validation: the three changed application UI source files passed targeted rustfmt, `git diff --check`, and locked offline macOS `cargo check --locked --offline -p app-unified --jobs 6`. No tests, GUI, package update/uninstall operation, or Windows/Linux target validation was run.
+
+## 2026-11-14 macOS uninstall history localization
+
+- The uninstall-history panel now uses the shared language preference for its title, guidance, loading/empty states, actions, availability labels, and operation notices. Known restore-safety reasons and stored residual category names are localized in simplified Chinese, traditional Chinese, and English. Application names, paths, provider diagnostics, and item-level restore failure details remain verbatim; restore validation, destination restrictions, conflict handling, and Trash behavior are unchanged.
+- Automation restore summaries preserve their existing English format and event schema.
+- Validation: targeted Rust formatting, `git diff --check`, and locked offline macOS `cargo check --locked --offline -p app-unified --jobs 6` passed. No tests, GUI, uninstall-history read/forget/restore operation, or Windows/Linux target validation was performed.

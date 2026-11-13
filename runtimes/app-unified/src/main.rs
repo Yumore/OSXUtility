@@ -5286,7 +5286,8 @@ impl eframe::App for UnifiedApp {
             {
                 self.record_automation_action(&action, &target, &detail);
             }
-            self.uninstall_history_panel.poll(context);
+            self.uninstall_history_panel
+                .poll(context, self.preferences.language);
             while let Some((action, target, detail)) =
                 self.uninstall_history_panel.take_history_event()
             {

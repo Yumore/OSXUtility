@@ -1,6 +1,6 @@
 #[cfg(target_os = "macos")]
 use crate::homebrew::{BrewAction, Operation as BrewOperation, PackageKind};
-use crate::{UnifiedApp, loading, material_card, sparkle_installer};
+use crate::{loading, material_card, sparkle_installer, UnifiedApp};
 use eframe::egui;
 
 fn localized_application_source(language: crate::language::Language, source: &str) -> String {
@@ -50,7 +50,7 @@ impl UnifiedApp {
                 || self.security_operation_running()
                 || self.windows_software_operations_busy();
             self.uninstall_history_panel
-                .show(ui, self.theme, other_busy);
+                .show(ui, self.theme, other_busy, language);
             return;
         }
         ui.horizontal(|ui| {
