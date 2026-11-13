@@ -1,13 +1,31 @@
 #[cfg(target_os = "macos")]
 use crate::homebrew::{BrewAction, Operation as BrewOperation, PackageKind};
-use crate::{loading, material_card, sparkle_installer, UnifiedApp};
+use crate::{UnifiedApp, loading, material_card, sparkle_installer};
 use eframe::egui;
+
+fn localized_application_source(language: crate::language::Language, source: &str) -> String {
+    let key = match source {
+        "MacPorts application" => "apps_source_macports_application",
+        "Application bundle" => "apps_source_application_bundle",
+        "Desktop entry" => "apps_source_desktop_entry",
+        "Windows registry" => "apps_source_windows_registry",
+        _ => return source.to_owned(),
+    };
+    crate::language::text(language, key).to_owned()
+}
 
 impl UnifiedApp {
     pub(super) fn show_applications(&mut self, ui: &mut egui::Ui) {
+        let language = self.preferences.language;
         #[cfg(target_os = "macos")]
         if self.show_mac_app_uninstall {
-            if ui.button("← Installed applications").clicked() {
+            if ui
+                .button(format!(
+                    "← {}",
+                    crate::language::text(language, "apps_installed_title")
+                ))
+                .clicked()
+            {
                 self.show_mac_app_uninstall = false;
             }
             let other_busy = self.cleanup_busy()
@@ -19,7 +37,13 @@ impl UnifiedApp {
         }
         #[cfg(target_os = "macos")]
         if self.show_uninstall_history {
-            if ui.button("← Installed applications").clicked() {
+            if ui
+                .button(format!(
+                    "← {}",
+                    crate::language::text(language, "apps_installed_title")
+                ))
+                .clicked()
+            {
                 self.show_uninstall_history = false;
             }
             let other_busy = self.cleanup_busy()
@@ -30,25 +54,34 @@ impl UnifiedApp {
             return;
         }
         ui.horizontal(|ui| {
-            ui.heading("Installed applications");
+            ui.heading(crate::language::text(language, "apps_installed_title"));
             let mut refresh_enabled = self.pending_scan.is_none();
             #[cfg(target_os = "macos")]
             {
                 refresh_enabled &= !self.sparkle_update_busy();
             }
             if ui
-                .add_enabled(refresh_enabled, egui::Button::new("Refresh"))
+                .add_enabled(
+                    refresh_enabled,
+                    egui::Button::new(crate::language::text(language, "apps_refresh")),
+                )
                 .clicked()
             {
                 self.refresh_applications();
             }
             #[cfg(target_os = "macos")]
-            if ui.button("Recently Uninstalled").clicked() {
+            if ui
+                .button(crate::language::text(language, "apps_recently_uninstalled"))
+                .clicked()
+            {
                 self.show_uninstall_history = true;
                 self.uninstall_history_panel.refresh();
             }
             #[cfg(target_os = "macos")]
-            if ui.button("Review App Removal").clicked() {
+            if ui
+                .button(crate::language::text(language, "apps_review_removal"))
+                .clicked()
+            {
                 self.show_mac_app_uninstall = true;
             }
             #[cfg(target_os = "macos")]
@@ -60,9 +93,9 @@ impl UnifiedApp {
                             .iter()
                             .any(|app| app.sparkle_feed_url.is_some()),
                     egui::Button::new(if self.pending_sparkle_check.is_some() {
-                        "Checking Sparkle updates…"
+                        crate::language::text(language, "apps_checking_sparkle_updates")
                     } else {
-                        "Check Sparkle updates"
+                        crate::language::text(language, "apps_check_sparkle_updates")
                     }),
                 )
                 .clicked()
@@ -76,9 +109,9 @@ impl UnifiedApp {
                         && crate::platform::homebrew_executable().is_some()
                         && !self.applications.is_empty(),
                     egui::Button::new(if self.pending_homebrew_cask_update.is_some() {
-                        "Checking Homebrew Cask updates…"
+                        crate::language::text(language, "apps_checking_homebrew_cask_updates")
                     } else {
-                        "Check Homebrew Cask updates"
+                        crate::language::text(language, "apps_check_homebrew_cask_updates")
                     }),
                 )
                 .clicked()
@@ -86,35 +119,49 @@ impl UnifiedApp {
                 self.check_homebrew_cask_updates();
             }
         });
-        self.application_collections_panel.show(ui, self.theme);
-        ui.add(egui::TextEdit::singleline(&mut self.search).hint_text("Filter applications"));
+        self.application_collections_panel
+            .show(ui, self.theme, language);
+        ui.add(
+            egui::TextEdit::singleline(&mut self.search)
+                .hint_text(crate::language::text(language, "apps_filter_hint")),
+        );
         if self.pending_scan.is_some() && self.applications.is_empty() {
-            loading(ui, "Scanning applications...");
+            loading(ui, crate::language::text(language, "apps_scanning"));
             return;
         }
         if self.pending_scan.is_some() {
-            loading(ui, "Refreshing applications...");
+            loading(ui, crate::language::text(language, "apps_refreshing"));
         }
         if self.application_scan_skipped > 0 {
             ui.colored_label(
                 app_material::warning(),
                 format!(
-                    "{} application entries could not be fully inspected.",
+                    "{}: {}",
+                    crate::language::text(language, "apps_uninspected_entries"),
                     self.application_scan_skipped
                 ),
             );
         }
         #[cfg(target_os = "macos")]
         if self.pending_sparkle_recovery.is_some() {
-            loading(ui, "Recovering interrupted application updates...");
+            loading(
+                ui,
+                crate::language::text(language, "apps_recovering_sparkle_updates"),
+            );
         }
         #[cfg(target_os = "macos")]
         if self.pending_sparkle_check.is_some() {
-            loading(ui, "Checking signed Sparkle appcast feeds...");
+            loading(
+                ui,
+                crate::language::text(language, "apps_checking_signed_feeds"),
+            );
         }
         #[cfg(target_os = "macos")]
         if self.pending_homebrew_cask_update.is_some() {
-            loading(ui, "Checking installed Homebrew Cask applications...");
+            loading(
+                ui,
+                crate::language::text(language, "apps_checking_installed_casks"),
+            );
         }
         #[cfg(target_os = "macos")]
         if self.pending_sparkle_install.is_some() {
@@ -122,7 +169,10 @@ impl UnifiedApp {
                 ui,
                 self.sparkle_install_message
                     .as_deref()
-                    .unwrap_or("Installing signed application update..."),
+                    .unwrap_or(crate::language::text(
+                        language,
+                        "apps_installing_signed_update",
+                    )),
             );
         }
         #[cfg(target_os = "macos")]
@@ -150,11 +200,17 @@ impl UnifiedApp {
         #[cfg(target_os = "macos")]
         if let Some(report) = self.sparkle_check_report.clone() {
             ui.label(format!(
-                "Sparkle feeds: {} checked · {} current · {} updates · {} failed · {} skipped",
+                "{} · {}: {} · {}: {} · {}: {} · {}: {} · {}: {}",
+                crate::language::text(language, "apps_sparkle_feeds"),
+                crate::language::text(language, "apps_checked"),
                 report.checked,
+                crate::language::text(language, "apps_current"),
                 report.current,
+                crate::language::text(language, "apps_updates"),
                 report.updates.len(),
+                crate::language::text(language, "apps_failed"),
                 report.failed,
+                crate::language::text(language, "apps_skipped"),
                 report.skipped
             ));
             for error in &report.errors {
@@ -185,17 +241,26 @@ impl UnifiedApp {
                         if ui
                             .add_enabled(
                                 !self.sparkle_update_busy(),
-                                egui::Button::new("Install signed update"),
+                                egui::Button::new(crate::language::text(
+                                    language,
+                                    "apps_install_signed_update",
+                                )),
                             )
                             .clicked()
                         {
                             self.install_sparkle_update(update.clone());
                         }
                         if let Some(url) = &update.update_url {
-                            ui.hyperlink_to("Open vendor update page", url);
+                            ui.hyperlink_to(
+                                crate::language::text(language, "apps_open_vendor_update_page"),
+                                url,
+                            );
                         }
                     } else if let Some(url) = &update.update_url {
-                        ui.hyperlink_to("Open HTTPS update page", url);
+                        ui.hyperlink_to(
+                            crate::language::text(language, "apps_open_https_update_page"),
+                            url,
+                        );
                     }
                 });
             }
@@ -203,10 +268,15 @@ impl UnifiedApp {
         #[cfg(target_os = "macos")]
         if let Some(report) = self.homebrew_cask_update_report.clone() {
             ui.label(format!(
-                "Homebrew Casks: {} matched · {} current · {} updates · {} failed",
+                "{} · {}: {} · {}: {} · {}: {} · {}: {}",
+                crate::language::text(language, "apps_homebrew_casks"),
+                crate::language::text(language, "apps_matched"),
                 report.checked,
+                crate::language::text(language, "apps_current"),
                 report.current,
+                crate::language::text(language, "apps_updates"),
                 report.updates.len(),
+                crate::language::text(language, "apps_failed"),
                 report.failed
             ));
             for error in &report.errors {
@@ -216,13 +286,14 @@ impl UnifiedApp {
                 material_card(ui, self.theme, |ui| {
                     ui.strong(&update.app.name);
                     ui.label(format!(
-                        "{} → {} · Cask {}",
+                        "{} → {} · {} {}",
                         if update.installed_version.is_empty() {
-                            "Unknown version"
+                            crate::language::text(language, "apps_unknown_version")
                         } else {
                             &update.installed_version
                         },
                         update.latest_version,
+                        crate::language::text(language, "apps_cask"),
                         update.token
                     ));
                     if let Ok(operation) =
@@ -231,7 +302,10 @@ impl UnifiedApp {
                         if ui
                             .add_enabled(
                                 !self.sparkle_update_busy(),
-                                egui::Button::new("Upgrade Cask"),
+                                egui::Button::new(crate::language::text(
+                                    language,
+                                    "apps_upgrade_cask",
+                                )),
                             )
                             .clicked()
                         {
@@ -239,7 +313,7 @@ impl UnifiedApp {
                         }
                     }
                     if let Some(url) = &update.homepage {
-                        ui.hyperlink_to("Cask homepage", url);
+                        ui.hyperlink_to(crate::language::text(language, "apps_cask_homepage"), url);
                     }
                 });
                 ui.add_space(8.0);
@@ -267,7 +341,7 @@ impl UnifiedApp {
             .collect::<Vec<_>>();
         ui.add_space(8.0);
         if visible_applications.is_empty() && self.pending_scan.is_none() {
-            ui.label("No applications match this collection and filter.");
+            ui.label(crate::language::text(language, "apps_no_match"));
         }
         egui::ScrollArea::vertical().show(ui, |ui| {
             for app in &visible_applications {
@@ -276,27 +350,44 @@ impl UnifiedApp {
                         ui.vertical(|ui| {
                             ui.strong(&app.name);
                             if !app.version.is_empty() {
-                                ui.label(format!("Version {}", app.version));
+                                ui.label(format!(
+                                    "{} {}",
+                                    crate::language::text(language, "apps_version"),
+                                    app.version
+                                ));
                             }
                             if let Some(build_version) = &app.build_version {
                                 if !build_version.is_empty() && build_version != &app.version {
-                                    ui.small(format!("Build {build_version}"));
+                                    ui.small(format!(
+                                        "{} {build_version}",
+                                        crate::language::text(language, "apps_build")
+                                    ));
                                 }
                             }
-                            ui.small(format!("{} · {}", app.source, app.location));
+                            ui.small(format!(
+                                "{} · {}",
+                                localized_application_source(language, app.source),
+                                app.location
+                            ));
                             if let Some(port_name) = &app.port_name {
-                                ui.small(format!("MacPorts package {port_name}"));
+                                ui.small(format!(
+                                    "{} {port_name}",
+                                    crate::language::text(language, "apps_macports_package")
+                                ));
                             }
                             if app.has_app_store_receipt {
-                                ui.small("App Store receipt detected");
+                                ui.small(crate::language::text(language, "apps_app_store_receipt"));
                             }
                             if app.sparkle_feed_url.is_some() {
-                                ui.small("Sparkle update feed configured");
+                                ui.small(crate::language::text(
+                                    language,
+                                    "apps_sparkle_feed_configured",
+                                ));
                             }
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             self.application_collections_panel
-                                .show_application_menu(ui, app);
+                                .show_application_menu(ui, app, language);
                         });
                     });
                 });

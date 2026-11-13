@@ -184,6 +184,9 @@
 2026-11-14 系统信息卡迁入 Rust Monitoring：新增 Mac `hw.model` 型号读取，系统版本和运行时间通过共享 `sysinfo` 采样；处理器名称与逻辑核心数复用已有 Rust snapshot。Material 卡片和运行时间单位均支持简中、繁中、英语。UI 基线仍为 egui + `app-material`，支持跟随系统/白天/黑夜主题；侧栏使用 `Layout::top_down(Align::Min)` 明确左对齐。
 验证：变更文件定向 rustfmt、`git diff --check`、锁定离线 `cargo check --locked --offline -p app-unified --jobs 6` 通过；输出保留既有 Android recovery dead-code 和 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、主题切换、系统信息实时读取或 Windows/Linux target 编译。
 
+2026-11-14 已安装应用页与集合选择器三语文案：标题、返回/刷新/移除入口、筛选、扫描与更新加载状态、Sparkle/Homebrew Cask 检查结果、版本/来源及集合创建/筛选/菜单固定文案改从简中/繁中/英语字典读取，应用枚举、集合保存、更新及安装流程不变。集合名、应用名、路径、版本、provider 错误及安装输出保留原值；macOS 嵌套移除与卸载历史面板继续留在本地化清单。
+验证：两个 applications UI 源文件定向 rustfmt、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline -p app-unified --jobs 6` 通过，既有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility warnings 不变。未运行测试、GUI、软件更新/安装操作或 Windows/Linux target 构建。
+
 2026-11-13 Android ADB 发现与设备列表首片迁入统一 Rust Material UI：`app-integration` 现在跨平台编译 ADB provider 与通用进程执行器，`app-unified` 提供 Android 设备页；ADB 版本候选扫描和 `adb devices -l` 异步执行，用户必须手动选 ADB 候选后才读取设备列表。枚举前会用已选路径重新校验版本，路径变化或候选失效时失败，不会回退到其他候选。Windows 仍使用原系统进程日志和管理副本校验；共用执行器的 SHA-256 校验改为 `sha2` 流式实现，macOS/Linux 不依赖 Windows 平台 crate。候选路径和错误诊断不显示；设备 serial 仅留在当前进程供用户明确选择已授权设备，列表最多投影 256 条脱敏型号/连接状态，不写设备或持久化。
 续迁入只读设备检查：按所选设备与同一 ADB 绝对路径重新枚举并建立严格路径会话，调用 `AndroidDiagnosticsProvider` 读取有限设备属性、锁屏三态、插电常亮值、开发者选项和本地配方匹配。候选扫描与设备操作异步、可取消；离开页面会取消活动任务并清空候选、设备及摘要内存状态，用户更换 ADB/设备选择时旧摘要清除。摘要不含 serial。未迁入完整 status snapshot、组件/通知/备份工作流，未读取页面层级或执行设备写入。
 验证：锁定离线 `cargo check --jobs 6 -p app-integration` 与 `cargo check --locked --offline -p app-unified --jobs 6` 通过；新 Android 面板、ADB provider 和进程执行器定向格式化，`git diff --check` 通过。检查输出保留了仅被 Windows Android 回滚路径使用的恢复辅助方法 dead-code 警告；当前主机只有 macOS Rust target，未验证 Windows/Linux 目标、真实 ADB/设备、GUI、测试或 release 包。Android 主界面仍未达到功能 parity，旧 `app-ui` 入口继续保留。

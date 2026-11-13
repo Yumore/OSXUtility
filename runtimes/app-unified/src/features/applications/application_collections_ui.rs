@@ -70,42 +70,60 @@ impl ApplicationCollectionsPanel {
         }
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, theme: ThemeMode) {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: crate::language::Language,
+    ) {
         if !self.attempted {
             self.load();
         }
         material_card(ui, theme, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.heading("Application collections");
+                ui.heading(crate::language::text(language, "app_collections_title"));
                 if ui
                     .add_enabled(
                         self.loaded && !self.read_only,
-                        egui::Button::new("New collection"),
+                        egui::Button::new(crate::language::text(language, "app_collections_new")),
                     )
                     .clicked()
                 {
                     self.open_create_dialog(None);
                 }
                 if self.receiver.is_some() {
-                    crate::loading(ui, "Loading collections...");
+                    crate::loading(
+                        ui,
+                        crate::language::text(language, "app_collections_loading"),
+                    );
                 }
             });
             if let Some(error) = &self.error {
-                ui.colored_label(app_material::error(), error);
+                ui.colored_label(
+                    app_material::error(),
+                    localized_collection_message(language, error),
+                );
             }
             if let Some(notice) = &self.notice {
-                ui.colored_label(app_material::success(), notice);
+                ui.colored_label(
+                    app_material::success(),
+                    localized_collection_message(language, notice),
+                );
             }
-            ui.small(
-                "Collections organize the application list. They do not change installed software.",
-            );
+            ui.small(crate::language::text(
+                language,
+                "app_collections_description",
+            ));
             if self.loaded && !self.read_only {
                 let mut selected_id = None;
                 let mut action = None;
                 ui.horizontal_wrapped(|ui| {
                     let selected_all = self.selected_collection_id.is_none();
                     if ui
-                        .selectable_label(selected_all, "All applications")
+                        .selectable_label(
+                            selected_all,
+                            crate::language::text(language, "app_collections_all"),
+                        )
                         .clicked()
                     {
                         selected_id = Some(None);
@@ -119,7 +137,10 @@ impl ApplicationCollectionsPanel {
                             selected_id = Some(Some(collection.id.clone()));
                         }
                         response.context_menu(|ui| {
-                            if ui.button("Delete collection").clicked() {
+                            if ui
+                                .button(crate::language::text(language, "app_collections_delete"))
+                                .clicked()
+                            {
                                 action = Some(CollectionAction::Delete(collection.id.clone()));
                                 ui.close();
                             }
@@ -134,7 +155,7 @@ impl ApplicationCollectionsPanel {
                 }
             }
         });
-        self.show_create_dialog(ui.ctx());
+        self.show_create_dialog(ui.ctx(), language);
     }
 
     pub(super) fn app_is_visible(&self, application: &InstalledApp) -> bool {
@@ -153,45 +174,73 @@ impl ApplicationCollectionsPanel {
             .is_some_and(|key| collection.application_keys.contains(key))
     }
 
-    pub(super) fn show_application_menu(&mut self, ui: &mut egui::Ui, application: &InstalledApp) {
+    pub(super) fn show_application_menu(
+        &mut self,
+        ui: &mut egui::Ui,
+        application: &InstalledApp,
+        language: crate::language::Language,
+    ) {
         if !self.loaded || self.read_only {
-            ui.add_enabled(false, egui::Button::new("Collections"));
+            ui.add_enabled(
+                false,
+                egui::Button::new(crate::language::text(language, "app_collections_button")),
+            );
             return;
         }
         let Some(key) = application.collection_key().map(str::to_owned) else {
-            ui.add_enabled(false, egui::Button::new("Collections"));
+            ui.add_enabled(
+                false,
+                egui::Button::new(crate::language::text(language, "app_collections_button")),
+            );
             return;
         };
         let mut action = None;
-        ui.menu_button("Collections", |ui| {
-            if self.collections.is_empty() {
-                ui.label("Create a collection to organize apps.");
-            } else {
-                for collection in &self.collections {
-                    let contains = collection.application_keys.contains(&key);
-                    if ui
-                        .button(if contains {
-                            format!("Remove from {}", collection.name)
-                        } else {
-                            format!("Add to {}", collection.name)
-                        })
-                        .clicked()
-                    {
-                        action = Some(if contains {
-                            CollectionAction::Remove(collection.id.clone())
-                        } else {
-                            CollectionAction::Add(collection.id.clone())
-                        });
-                        ui.close();
+        ui.menu_button(
+            crate::language::text(language, "app_collections_button"),
+            |ui| {
+                if self.collections.is_empty() {
+                    ui.label(crate::language::text(language, "app_collections_empty"));
+                } else {
+                    for collection in &self.collections {
+                        let contains = collection.application_keys.contains(&key);
+                        if ui
+                            .button(if contains {
+                                format!(
+                                    "{} {}",
+                                    crate::language::text(language, "app_collections_remove_from"),
+                                    collection.name
+                                )
+                            } else {
+                                format!(
+                                    "{} {}",
+                                    crate::language::text(language, "app_collections_add_to"),
+                                    collection.name
+                                )
+                            })
+                            .clicked()
+                        {
+                            action = Some(if contains {
+                                CollectionAction::Remove(collection.id.clone())
+                            } else {
+                                CollectionAction::Add(collection.id.clone())
+                            });
+                            ui.close();
+                        }
                     }
+                    ui.separator();
                 }
-                ui.separator();
-            }
-            if ui.button("New collection for this app…").clicked() {
-                self.open_create_dialog(Some(key.clone()));
-                ui.close();
-            }
-        });
+                if ui
+                    .button(crate::language::text(
+                        language,
+                        "app_collections_create_for_app",
+                    ))
+                    .clicked()
+                {
+                    self.open_create_dialog(Some(key.clone()));
+                    ui.close();
+                }
+            },
+        );
         if let Some(action) = action {
             self.apply_action(action, &key);
         }
@@ -219,34 +268,49 @@ impl ApplicationCollectionsPanel {
         self.create_dialog = true;
     }
 
-    fn show_create_dialog(&mut self, context: &egui::Context) {
+    fn show_create_dialog(&mut self, context: &egui::Context, language: crate::language::Language) {
         if !self.create_dialog {
             return;
         }
         let mut create = false;
         let mut cancel = false;
-        egui::Window::new("New application collection")
-            .id(egui::Id::new("application_collection_create"))
-            .collapsible(false)
-            .resizable(false)
-            .show(context, |ui| {
-                ui.label("Choose a name for this collection.");
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.new_collection_name)
-                        .hint_text("Collection name"),
+        egui::Window::new(crate::language::text(
+            language,
+            "app_collections_dialog_title",
+        ))
+        .id(egui::Id::new("application_collection_create"))
+        .collapsible(false)
+        .resizable(false)
+        .show(context, |ui| {
+            ui.label(crate::language::text(
+                language,
+                "app_collections_choose_name",
+            ));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.new_collection_name)
+                    .hint_text(crate::language::text(language, "app_collections_name_hint")),
+            );
+            if let Some(error) = &self.create_error {
+                ui.colored_label(
+                    app_material::error(),
+                    localized_collection_message(language, error),
                 );
-                if let Some(error) = &self.create_error {
-                    ui.colored_label(app_material::error(), error);
+            }
+            ui.horizontal(|ui| {
+                if ui
+                    .button(crate::language::text(language, "app_collections_create"))
+                    .clicked()
+                {
+                    create = true;
                 }
-                ui.horizontal(|ui| {
-                    if ui.button("Create").clicked() {
-                        create = true;
-                    }
-                    if ui.button("Cancel").clicked() {
-                        cancel = true;
-                    }
-                });
+                if ui
+                    .button(crate::language::text(language, "app_collections_cancel"))
+                    .clicked()
+                {
+                    cancel = true;
+                }
             });
+        });
         if cancel {
             self.create_dialog = false;
             self.pending_application_keys.clear();
@@ -393,6 +457,33 @@ impl ApplicationCollectionsPanel {
             Ok(()) => self.error = None,
             Err(error) => self.error = Some(error),
         }
+    }
+}
+
+fn localized_collection_message(language: crate::language::Language, message: &str) -> String {
+    for (prefix, key) in [
+        ("Created collection ", "app_collections_created"),
+        ("Updated collection ", "app_collections_updated"),
+    ] {
+        if let Some(name) = message
+            .strip_prefix(prefix)
+            .and_then(|text| text.strip_suffix('.'))
+        {
+            return format!("{} {name}.", crate::language::text(language, key));
+        }
+    }
+
+    match message {
+        "Application collection loading stopped unexpectedly." => {
+            crate::language::text(language, "app_collections_load_stopped").to_owned()
+        }
+        "Enter a collection name of at most 256 bytes." => {
+            crate::language::text(language, "app_collections_invalid_name").to_owned()
+        }
+        "A collection with this name already exists." => {
+            crate::language::text(language, "app_collections_duplicate_name").to_owned()
+        }
+        _ => message.to_owned(),
     }
 }
 
