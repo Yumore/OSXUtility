@@ -164,6 +164,8 @@ mod windows_cve_scanner;
 #[cfg(windows)]
 #[path = "features/security/windows_cve_scanner_provider.rs"]
 mod windows_cve_scanner_provider;
+#[path = "features/security/windows_app_privacy_panel.rs"]
+mod windows_app_privacy_panel;
 #[path = "features/security/windows_firewall_audit.rs"]
 mod windows_firewall_audit;
 #[path = "features/packages/windows_updates.rs"]
@@ -368,6 +370,7 @@ struct UnifiedApp {
     windows_update_notice: Option<Result<String, String>>,
     windows_firewall_audit_panel: Option<windows_firewall_audit::KuduFirewallAuditPanel>,
     windows_cve_scanner_panel: Option<windows_cve_scanner::KuduCveScannerPanel>,
+    windows_app_privacy_panel: Option<windows_app_privacy_panel::WindowsAppPrivacyPanel>,
     #[cfg(windows)]
     windows_uninstaller_panel: windows_uninstaller::KuduUninstallerPanel,
     scan_path: String,
@@ -657,6 +660,14 @@ impl UnifiedApp {
         ));
         #[cfg(not(windows))]
         let windows_cve_scanner_panel = None;
+        #[cfg(windows)]
+        let windows_app_privacy_panel = Some(
+            windows_app_privacy_panel::WindowsAppPrivacyPanel::new(std::sync::Arc::new(
+                app_platform_windows::WindowsKuduAppPrivacy,
+            )),
+        );
+        #[cfg(not(windows))]
+        let windows_app_privacy_panel = None;
         #[cfg(target_os = "macos")]
         let (sparkle_recovery_sender, sparkle_recovery_receiver) = mpsc::channel();
         #[cfg(target_os = "macos")]
@@ -861,6 +872,7 @@ impl UnifiedApp {
             windows_update_notice: None,
             windows_firewall_audit_panel,
             windows_cve_scanner_panel,
+            windows_app_privacy_panel,
             #[cfg(windows)]
             windows_uninstaller_panel: windows_uninstaller::KuduUninstallerPanel::default(),
             scan_path: String::new(),
@@ -1841,6 +1853,10 @@ impl UnifiedApp {
                 .windows_cve_scanner_panel
                 .as_ref()
                 .is_some_and(windows_cve_scanner::KuduCveScannerPanel::is_busy)
+            || self
+                .windows_app_privacy_panel
+                .as_ref()
+                .is_some_and(windows_app_privacy_panel::WindowsAppPrivacyPanel::is_busy)
             || self.defender_operations.is_running()
             || self.yara_operations.is_running()
             || self.definition_update_operations.is_running()
@@ -4194,6 +4210,9 @@ impl eframe::App for UnifiedApp {
                 }
             }
             if let Some(panel) = self.windows_cve_scanner_panel.as_mut() {
+                panel.poll(context);
+            }
+            if let Some(panel) = self.windows_app_privacy_panel.as_mut() {
                 panel.poll(context);
             }
             for (action, target, detail) in firewall_history_events {
