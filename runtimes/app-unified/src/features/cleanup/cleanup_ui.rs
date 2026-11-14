@@ -748,8 +748,12 @@ impl UnifiedApp {
             #[cfg(target_os = "macos")]
             CleanupTab::MacOsCaches => {
                 let other_operations_busy = cleanup_busy || self.security_operation_running();
-                self.macos_cache_panel
-                    .show(ui, self.theme, other_operations_busy);
+                self.macos_cache_panel.show(
+                    ui,
+                    self.theme,
+                    self.preferences.language,
+                    other_operations_busy,
+                );
                 while let Some((action, target, detail)) =
                     self.macos_cache_panel.take_history_event()
                 {

@@ -1,3 +1,4 @@
+use crate::language::Language;
 use app_material::ThemeMode;
 use eframe::egui;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -5,6 +6,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant, SystemTime};
+
+#[path = "macos_cache/mole_summary.rs"]
+mod mole_summary;
+#[path = "macos_cache/trash_notice.rs"]
+mod trash_notice;
+
+use mole_summary::MoleSummary;
+use trash_notice::TrashNotice;
 
 const MAX_SCAN_ENTRIES: usize = 200_000;
 const MAX_CANDIDATES: usize = 20_000;
@@ -290,7 +299,7 @@ pub(super) struct ScanReport {
     pub(super) skipped: usize,
     pub(super) truncated: bool,
     pub(super) elapsed_ms: u64,
-    pub(super) mole_summary: Option<Result<String, String>>,
+    mole_summary: Option<Result<MoleSummary, String>>,
     pub(super) mole_output: Option<String>,
     entries_scanned: usize,
 }
@@ -312,7 +321,7 @@ pub(super) struct MacOsCachePanel {
     file_type: String,
     selected: HashSet<PathBuf>,
     confirmation_open: bool,
-    notice: Option<Result<String, String>>,
+    notice: Option<TrashNotice>,
     error: Option<String>,
     history_events: Vec<(String, String, String)>,
 }
@@ -350,15 +359,22 @@ impl MacOsCachePanel {
         }
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, theme: ThemeMode, other_busy: bool) {
-        self.poll(ui.ctx());
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: Language,
+        other_busy: bool,
+    ) {
+        self.poll(ui.ctx(), language);
         let busy = self.busy();
-        ui.label("Scan local cache rules and Mole's dry-run preview. If Mole is missing, this scan installs the official pinned CLI under ~/.local/bin. Review file paths and risk notes before moving selected files to Trash.");
+        let text = |key| crate::language::text(language, key);
+        ui.label(text("macos_cache_description"));
         ui.horizontal(|ui| {
             let label = if self.report.is_some() {
-                "Rescan rules + Mole"
+                text("macos_cache_rescan")
             } else {
-                "Scan rules + Mole"
+                text("macos_cache_scan")
             };
             if ui
                 .add_enabled(!self.busy() && !other_busy, egui::Button::new(label))
@@ -369,7 +385,10 @@ impl MacOsCachePanel {
             if ui
                 .add_enabled(
                     !self.busy() && !self.selected.is_empty() && !other_busy,
-                    egui::Button::new(format!("Move {} selected to Trash…", self.selected.len())),
+                    egui::Button::new(
+                        text("macos_cache_move_selected")
+                            .replace("{count}", &self.selected.len().to_string()),
+                    ),
                 )
                 .clicked()
             {
@@ -378,7 +397,7 @@ impl MacOsCachePanel {
             if ui
                 .add_enabled(
                     !self.busy() && !self.selected.is_empty(),
-                    egui::Button::new("Clear selection"),
+                    egui::Button::new(text("macos_cache_clear_selection")),
                 )
                 .clicked()
             {
@@ -386,45 +405,62 @@ impl MacOsCachePanel {
             }
         });
         if self.scan_receiver.is_some() {
-            crate::loading(
-                ui,
-                if self.scan_progress.is_empty() {
-                    "Scanning macOS cache rules..."
-                } else {
-                    &self.scan_progress
-                },
-            );
+            let progress = if self.scan_progress.is_empty() {
+                text("macos_cache_progress_scanning").to_owned()
+            } else {
+                localized_progress(language, &self.scan_progress)
+            };
+            crate::loading(ui, &progress);
         }
         if self.trash_receiver.is_some() {
-            crate::loading(ui, "Rechecking selected files and moving them to Trash...");
+            crate::loading(ui, text("macos_cache_moving"));
         }
         if let Some(error) = &self.error {
-            ui.colored_label(app_material::error(), error);
+            ui.colored_label(app_material::error(), localized_error(language, error));
         }
         if let Some(notice) = &self.notice {
-            match notice {
-                Ok(message) => {
-                    ui.colored_label(app_material::success(), message);
-                }
-                Err(message) => {
-                    ui.colored_label(app_material::warning(), message);
-                }
+            if notice.failures.is_empty() {
+                ui.colored_label(
+                    app_material::success(),
+                    text("macos_cache_move_complete")
+                        .replace("{count}", &notice.moved.to_string())
+                        .replace("{size}", &format_bytes(notice.bytes_moved)),
+                );
+            } else {
+                ui.colored_label(
+                    app_material::warning(),
+                    text("macos_cache_move_partial")
+                        .replace("{count}", &notice.moved.to_string())
+                        .replace("{size}", &format_bytes(notice.bytes_moved))
+                        .replace("{failed}", &notice.failures.len().to_string())
+                        .replace("{reasons}", &notice.failures.join("; ")),
+                );
             }
         }
         let Some(report) = self.report.as_ref() else {
             if !busy {
-                ui.label("Run a scan to review cache candidates.");
+                ui.label(text("macos_cache_scan_prompt"));
             }
-            self.show_confirmation(ui.ctx(), other_busy);
+            self.show_confirmation(ui.ctx(), language, other_busy);
             return;
         };
         if let Some(summary) = &report.mole_summary {
             match summary {
-                Ok(message) => {
-                    ui.colored_label(app_material::success(), message);
+                Ok(summary) => {
+                    ui.colored_label(
+                        app_material::success(),
+                        text("macos_cache_mole_summary")
+                            .replace("{version}", &summary.version)
+                            .replace("{path}", &summary.executable.display().to_string())
+                            .replace("{paths}", &summary.preview_paths.to_string())
+                            .replace("{files}", &summary.files_added.to_string()),
+                    );
                 }
-                Err(message) => {
-                    ui.colored_label(app_material::warning(), message);
+                Err(detail) => {
+                    ui.colored_label(
+                        app_material::warning(),
+                        text("macos_cache_mole_unavailable").replace("{detail}", detail),
+                    );
                 }
             }
         }
@@ -433,7 +469,7 @@ impl MacOsCachePanel {
             .as_deref()
             .filter(|output| !output.is_empty())
         {
-            egui::CollapsingHeader::new("Mole scan output")
+            egui::CollapsingHeader::new(text("macos_cache_mole_output"))
                 .default_open(false)
                 .show(ui, |ui| {
                     egui::ScrollArea::vertical()
@@ -442,21 +478,20 @@ impl MacOsCachePanel {
                 });
         }
         ui.horizontal_wrapped(|ui| {
-            ui.label(format!(
-                "Scanned {} ms · {} files · showing up to {}",
-                report.elapsed_ms, report.total_candidates, MAX_VISIBLE_CANDIDATES
-            ));
+            ui.label(
+                text("macos_cache_scan_summary")
+                    .replace("{elapsed}", &report.elapsed_ms.to_string())
+                    .replace("{count}", &report.total_candidates.to_string())
+                    .replace("{limit}", &MAX_VISIBLE_CANDIDATES.to_string()),
+            );
             if report.skipped > 0 {
                 ui.colored_label(
                     app_material::warning(),
-                    format!("{} entries could not be checked.", report.skipped),
+                    text("macos_cache_skipped").replace("{count}", &report.skipped.to_string()),
                 );
             }
             if report.truncated {
-                ui.colored_label(
-                    app_material::warning(),
-                    "The scan reached a safety limit; some items may not be listed.",
-                );
+                ui.colored_label(app_material::warning(), text("macos_cache_truncated"));
             }
         });
         let categories = report
@@ -472,30 +507,46 @@ impl MacOsCachePanel {
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.filter)
-                    .hint_text("Search file or folder")
+                    .hint_text(text("macos_cache_search"))
                     .desired_width(240.0),
             );
             egui::ComboBox::from_id_salt("unified_macos_cache_category")
-                .selected_text(&self.category)
+                .selected_text(if self.category == "All categories" {
+                    text("macos_cache_all_categories")
+                } else {
+                    localized_category(language, &self.category)
+                })
                 .show_ui(ui, |ui| {
                     ui.selectable_value(
                         &mut self.category,
                         "All categories".to_owned(),
-                        "All categories",
+                        text("macos_cache_all_categories"),
                     );
                     for category in &categories {
-                        ui.selectable_value(&mut self.category, (*category).to_owned(), *category);
+                        ui.selectable_value(
+                            &mut self.category,
+                            (*category).to_owned(),
+                            localized_category(language, category),
+                        );
                     }
                 });
             egui::ComboBox::from_id_salt("unified_macos_cache_file_type")
-                .selected_text(&self.file_type)
+                .selected_text(if self.file_type == "All types" {
+                    text("macos_cache_all_types")
+                } else {
+                    localized_file_type(language, &self.file_type)
+                })
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.file_type, "All types".to_owned(), "All types");
+                    ui.selectable_value(
+                        &mut self.file_type,
+                        "All types".to_owned(),
+                        text("macos_cache_all_types"),
+                    );
                     for file_type in &file_types {
                         ui.selectable_value(
                             &mut self.file_type,
                             (*file_type).to_owned(),
-                            *file_type,
+                            localized_file_type(language, file_type),
                         );
                     }
                 });
@@ -524,67 +575,97 @@ impl MacOsCachePanel {
             if ui
                 .add_enabled(
                     !visible.is_empty() && !busy && !other_busy,
-                    egui::Button::new("Select visible"),
+                    egui::Button::new(text("macos_cache_select_visible")),
                 )
                 .clicked()
             {
                 self.selected
                     .extend(visible.iter().map(|item| item.path.clone()));
             }
-            ui.label(format!(
-                "{} visible · {} selected · {} selected size",
-                visible.len(),
-                selected_count,
-                format_bytes(selected_size)
-            ));
+            ui.label(
+                text("macos_cache_selection_summary")
+                    .replace("{visible}", &visible.len().to_string())
+                    .replace("{selected}", &selected_count.to_string())
+                    .replace("{size}", &format_bytes(selected_size)),
+            );
             if !needle.is_empty()
                 || self.category != "All categories"
                 || self.file_type != "All types"
             {
-                ui.small(format!(
-                    "Filtered preview size {}",
-                    format_bytes(visible_bytes)
-                ));
+                ui.small(
+                    text("macos_cache_filtered_size")
+                        .replace("{size}", &format_bytes(visible_bytes)),
+                );
             }
         });
         let mut selection_changes = Vec::new();
-        egui::ScrollArea::vertical().max_height(460.0).show(ui, |ui| {
-            for item in &visible {
-                crate::material_card(ui, theme, |ui| {
-                    ui.horizontal(|ui| {
-                        let mut checked = self.selected.contains(&item.path);
-                        if ui.add_enabled(!busy && !other_busy, egui::Checkbox::new(&mut checked, "")).changed() {
-                            selection_changes.push((item.path.clone(), checked));
-                        }
-                        ui.vertical(|ui| {
-                            ui.horizontal_wrapped(|ui| {
-                                ui.strong(&item.name);
-                                ui.label(format!(
-                                    "{} · {} · {}",
-                                    item.file_type,
-                                    format_bytes(item.size_bytes),
-                                    safety_label(item.safety)
-                                ));
-                            });
-                            ui.small(item.path.display().to_string());
-                            ui.small(format!("{} · rules: {} · sources: {}", item.categories.join(", "), item.rules.join(", "), item.modules.join(", ")));
-                            for caution in &item.cautions {
-                                ui.colored_label(app_material::warning(), *caution);
+        egui::ScrollArea::vertical()
+            .max_height(460.0)
+            .show(ui, |ui| {
+                for item in &visible {
+                    crate::material_card(ui, theme, |ui| {
+                        ui.horizontal(|ui| {
+                            let mut checked = self.selected.contains(&item.path);
+                            if ui
+                                .add_enabled(
+                                    !busy && !other_busy,
+                                    egui::Checkbox::new(&mut checked, ""),
+                                )
+                                .changed()
+                            {
+                                selection_changes.push((item.path.clone(), checked));
                             }
+                            ui.vertical(|ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.strong(&item.name);
+                                    ui.label(
+                                        text("macos_cache_item_summary")
+                                            .replace(
+                                                "{type}",
+                                                localized_file_type(language, &item.file_type),
+                                            )
+                                            .replace("{size}", &format_bytes(item.size_bytes))
+                                            .replace(
+                                                "{safety}",
+                                                safety_label(language, item.safety),
+                                            ),
+                                    );
+                                });
+                                ui.small(item.path.display().to_string());
+                                ui.small(
+                                    text("macos_cache_item_sources")
+                                        .replace(
+                                            "{categories}",
+                                            &localized_categories(language, &item.categories),
+                                        )
+                                        .replace("{rules}", &localized_rules(language, &item.rules))
+                                        .replace("{sources}", &item.modules.join(", ")),
+                                );
+                                for caution in &item.cautions {
+                                    ui.colored_label(
+                                        app_material::warning(),
+                                        localized_caution(language, caution),
+                                    );
+                                }
+                            });
                         });
                     });
-                });
-                ui.add_space(6.0);
-            }
-            if report.candidates.len() > MAX_VISIBLE_CANDIDATES {
-                ui.colored_label(app_material::warning(), format!("Showing the first {MAX_VISIBLE_CANDIDATES} of {} candidates; narrow the filter to review others.", report.candidates.len()));
-            }
-            if report.candidates.is_empty() {
-                ui.label("No cache candidates were found for the supported rules.");
-            } else if visible.is_empty() {
-                ui.label("No files match this filter.");
-            }
-        });
+                    ui.add_space(6.0);
+                }
+                if report.candidates.len() > MAX_VISIBLE_CANDIDATES {
+                    ui.colored_label(
+                        app_material::warning(),
+                        text("macos_cache_more_candidates")
+                            .replace("{limit}", &MAX_VISIBLE_CANDIDATES.to_string())
+                            .replace("{total}", &report.candidates.len().to_string()),
+                    );
+                }
+                if report.candidates.is_empty() {
+                    ui.label(text("macos_cache_no_candidates"));
+                } else if visible.is_empty() {
+                    ui.label(text("macos_cache_no_matches"));
+                }
+            });
         for (path, checked) in selection_changes {
             if checked {
                 self.selected.insert(path);
@@ -592,10 +673,10 @@ impl MacOsCachePanel {
                 self.selected.remove(&path);
             }
         }
-        self.show_confirmation(ui.ctx(), other_busy);
+        self.show_confirmation(ui.ctx(), language, other_busy);
     }
 
-    fn show_confirmation(&mut self, context: &egui::Context, other_busy: bool) {
+    fn show_confirmation(&mut self, context: &egui::Context, language: Language, other_busy: bool) {
         if !self.confirmation_open {
             return;
         }
@@ -607,18 +688,39 @@ impl MacOsCachePanel {
             .unwrap_or_default();
         let mut open = true;
         let mut confirm = false;
-        egui::Window::new("Move selected cache files to Trash")
+        egui::Window::new(crate::language::text(language, "macos_cache_confirm_title"))
             .collapsible(false)
             .resizable(false)
             .open(&mut open)
             .show(context, |ui| {
-                ui.label(format!("{} files · {}", paths.len(), format_bytes(size)));
-                ui.colored_label(app_material::warning(), "Only selected files are moved. Each file is checked again for path, type, size, and modification time before it is sent to Trash.");
+                ui.label(
+                    crate::language::text(language, "macos_cache_confirm_summary")
+                        .replace("{count}", &paths.len().to_string())
+                        .replace("{size}", &format_bytes(size)),
+                );
+                ui.colored_label(
+                    app_material::warning(),
+                    crate::language::text(language, "macos_cache_confirm_warning"),
+                );
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(!paths.is_empty() && !self.busy() && !other_busy, egui::Button::new("Confirm move to Trash")).clicked() {
+                    if ui
+                        .add_enabled(
+                            !paths.is_empty() && !self.busy() && !other_busy,
+                            egui::Button::new(crate::language::text(
+                                language,
+                                "macos_cache_confirm_move",
+                            )),
+                        )
+                        .clicked()
+                    {
                         confirm = true;
                     }
-                    if ui.button("Cancel").clicked() { self.confirmation_open = false; }
+                    if ui
+                        .button(crate::language::text(language, "macos_cache_cancel"))
+                        .clicked()
+                    {
+                        self.confirmation_open = false;
+                    }
                 });
             });
         if !open {
@@ -643,7 +745,7 @@ impl MacOsCachePanel {
         });
         self.scan_receiver = Some(receiver);
         self.scan_progress_receiver = Some(progress_receiver);
-        self.scan_progress = "Scanning macOS cache rules...".to_owned();
+        self.scan_progress.clear();
         self.selected.clear();
         self.error = None;
         self.notice = None;
@@ -667,7 +769,7 @@ impl MacOsCachePanel {
         self.notice = None;
     }
 
-    fn poll(&mut self, context: &egui::Context) {
+    fn poll(&mut self, context: &egui::Context, language: Language) {
         if let Some(receiver) = &self.scan_progress_receiver {
             while let Ok(progress) = receiver.try_recv() {
                 self.scan_progress = progress;
@@ -696,24 +798,18 @@ impl MacOsCachePanel {
                         self.selected.remove(path);
                     }
                     self.history_events.push((
-                        "macOS Cache Cleanup".to_owned(),
+                        crate::language::text(language, "macos_cache_history_action").to_owned(),
                         "macOS".to_owned(),
-                        format!("Moved {} selected cache files to Trash (about {} bytes); {} files failed.", result.moved.len(), result.bytes_moved, result.failures.len()),
+                        crate::language::text(language, "macos_cache_history_summary")
+                            .replace("{moved}", &result.moved.len().to_string())
+                            .replace("{bytes}", &result.bytes_moved.to_string())
+                            .replace("{failed}", &result.failures.len().to_string()),
                     ));
-                    if result.failures.is_empty() {
-                        self.notice = Some(Ok(format!(
-                            "Moved {} files to Trash (about {}).",
-                            result.moved.len(),
-                            format_bytes(result.bytes_moved)
-                        )));
-                    } else {
-                        self.notice = Some(Err(format!(
-                            "Moved {} files to Trash; {} failed: {}",
-                            result.moved.len(),
-                            result.failures.len(),
-                            result.failures.join("; ")
-                        )));
-                    }
+                    self.notice = Some(TrashNotice {
+                        moved: result.moved.len(),
+                        bytes_moved: result.bytes_moved,
+                        failures: result.failures,
+                    });
                 }
                 Err(error) => self.error = Some(error),
             }
@@ -744,19 +840,16 @@ fn scan(mut progress: impl FnMut(&str)) -> Result<ScanReport, String> {
                 let started = Instant::now();
                 scan_mole_paths(&mole_scan.paths, &home, &mut report, started);
                 let added = report.candidates.len().saturating_sub(before);
-                report.mole_summary = Some(Ok(format!(
-                    "Mole {} at {} · {} preview path(s) · {} file(s) added",
-                    mole_scan.version,
-                    mole_scan.executable.display(),
-                    mole_scan.paths.len(),
-                    added
-                )));
+                report.mole_summary = Some(Ok(MoleSummary {
+                    version: mole_scan.version,
+                    executable: mole_scan.executable,
+                    preview_paths: mole_scan.paths.len(),
+                    files_added: added,
+                }));
                 report.mole_output = Some(mole_scan.output);
             }
             Err(error) => {
-                report.mole_summary = Some(Err(format!(
-                    "Mole preview is unavailable; local cache rules are still shown. {error}"
-                )));
+                report.mole_summary = Some(Err(error));
             }
         }
         report.total_candidates = report.candidates.len();
@@ -1240,12 +1333,146 @@ fn insert_unique(values: &mut Vec<&'static str>, value: &'static str) {
     }
 }
 
-fn safety_label(safety: u8) -> &'static str {
+fn safety_label(language: Language, safety: u8) -> &'static str {
     match safety {
-        0 => "Safe cache",
-        1 => "Review first",
-        _ => "Manual review",
+        0 => crate::language::text(language, "macos_cache_safety_safe"),
+        1 => crate::language::text(language, "macos_cache_safety_review"),
+        _ => crate::language::text(language, "macos_cache_safety_manual"),
     }
+}
+
+fn localized_category<'a>(language: Language, category: &'a str) -> &'a str {
+    let key = match category {
+        "Application Cache" => "macos_cache_category_application",
+        "Logs" => "macos_cache_category_logs",
+        "Developer Cache" => "macos_cache_category_developer",
+        "Package Cache" => "macos_cache_category_package",
+        "Browser Cache" => "macos_cache_category_browser",
+        "Mole Preview" => "macos_cache_category_mole",
+        _ => return category,
+    };
+    crate::language::text(language, key)
+}
+
+fn localized_categories(language: Language, categories: &[&'static str]) -> String {
+    let separator = crate::language::text(language, "cleanup_receipts_category_separator");
+    categories
+        .iter()
+        .map(|category| localized_category(language, category))
+        .collect::<Vec<_>>()
+        .join(separator)
+}
+
+fn localized_file_type<'a>(language: Language, file_type: &'a str) -> &'a str {
+    if file_type == "No extension" {
+        crate::language::text(language, "macos_cache_no_extension")
+    } else {
+        file_type
+    }
+}
+
+fn localized_rules(language: Language, rules: &[&'static str]) -> String {
+    let separator = crate::language::text(language, "cleanup_receipts_category_separator");
+    rules
+        .iter()
+        .map(|rule| localized_rule(language, rule))
+        .collect::<Vec<_>>()
+        .join(separator)
+}
+
+fn localized_rule<'a>(language: Language, rule: &'a str) -> &'a str {
+    let key = match rule {
+        "Mole dry-run preview" => "macos_cache_rule_mole",
+        "User application caches" => "macos_cache_rule_user",
+        "Application logs" => "macos_cache_rule_logs",
+        "Xcode DerivedData" => "macos_cache_rule_xcode_derived",
+        "Xcode Simulator caches" => "macos_cache_rule_simulator",
+        "Xcode Archives" => "macos_cache_rule_xcode_archives",
+        "Homebrew download cache" => "macos_cache_rule_homebrew",
+        "Chrome cache" => "macos_cache_rule_chrome",
+        "Chrome profile cache" => "macos_cache_rule_chrome_profile",
+        "Safari cache" => "macos_cache_rule_safari",
+        "Firefox HTTP cache" => "macos_cache_rule_firefox",
+        "Edge cache" => "macos_cache_rule_edge",
+        "Brave cache" => "macos_cache_rule_brave",
+        "Arc cache" => "macos_cache_rule_arc",
+        "Swift Package Manager cache" => "macos_cache_rule_swiftpm",
+        "CocoaPods cache" => "macos_cache_rule_cocoapods",
+        "npm package cache" => "macos_cache_rule_npm",
+        "Yarn cache" => "macos_cache_rule_yarn",
+        "pnpm package store" => "macos_cache_rule_pnpm",
+        "Gradle dependency cache" => "macos_cache_rule_gradle",
+        "Maven dependency cache" => "macos_cache_rule_maven",
+        "pip download cache" => "macos_cache_rule_pip",
+        "uv download cache" => "macos_cache_rule_uv",
+        "Cargo registry download cache" => "macos_cache_rule_cargo",
+        "JetBrains application caches" => "macos_cache_rule_jetbrains",
+        "Visual Studio Code cache" => "macos_cache_rule_vscode",
+        "Docker Desktop logs" => "macos_cache_rule_docker_logs",
+        _ => return rule,
+    };
+    crate::language::text(language, key)
+}
+
+fn localized_caution<'a>(language: Language, caution: &'a str) -> &'a str {
+    let key = match caution {
+        "Mole identified this path. Review it carefully before cleanup." => {
+            "macos_cache_caution_mole"
+        }
+        "Quit the related app first. Cache files may be in use." => "macos_cache_caution_app",
+        "Logs can help diagnose app problems." => "macos_cache_caution_logs",
+        "Quit Xcode and Simulator before cleanup." => "macos_cache_caution_xcode",
+        "Archives may contain release builds and debug symbols." => "macos_cache_caution_archives",
+        "Close Chrome first. Profile data is kept outside this cache folder." => {
+            "macos_cache_caution_chrome"
+        }
+        "Packages will be downloaded again when needed." => "macos_cache_caution_redownload",
+        "Dependencies will be downloaded again when needed." => "macos_cache_caution_dependencies",
+        "Close JetBrains applications first." => "macos_cache_caution_jetbrains",
+        "Logs can help diagnose Docker problems." => "macos_cache_caution_docker",
+        _ => return caution,
+    };
+    crate::language::text(language, key)
+}
+
+fn localized_progress(language: Language, progress: &str) -> String {
+    let key = match progress {
+        "Scanning macOS cache rules..." => "macos_cache_progress_scanning",
+        "Checking Mole installation..." => "macos_cache_progress_checking_mole",
+        "Checking for Mole..." => "macos_cache_progress_mole_check",
+        "Downloading the pinned Mole installer..." => "macos_cache_progress_mole_download",
+        "Running Mole clean --dry-run..." => "macos_cache_progress_mole_run",
+        "Mole preview loaded; merging its paths into the review list..." => {
+            "macos_cache_progress_mole_loaded"
+        }
+        "Installing Mole in the current user account..." => "macos_cache_progress_mole_install",
+        "Mole installer completed; checking the installed command..." => {
+            "macos_cache_progress_mole_verify"
+        }
+        _ => return progress.to_owned(),
+    };
+    crate::language::text(language, key).to_owned()
+}
+
+fn localized_error(language: Language, error: &str) -> String {
+    let key = match error {
+        "macOS cache rules are only available on macOS." => "macos_cache_error_mac_only",
+        "The current user's home directory is not available." => {
+            "macos_cache_error_home_unavailable"
+        }
+        "Cache scan exceeded 30 seconds. Try again later." => "macos_cache_error_timeout",
+        "The background macOS cache task stopped unexpectedly." => {
+            "macos_cache_error_worker_stopped"
+        }
+        _ => {
+            if let Some(detail) = error.strip_prefix("Could not resolve the home directory: ") {
+                return crate::language::text(language, "macos_cache_error_home_resolve")
+                    .replace("{detail}", detail);
+            }
+            return error.to_owned();
+        }
+    };
+    crate::language::text(language, key).to_owned()
 }
 
 fn format_bytes(bytes: u64) -> String {
