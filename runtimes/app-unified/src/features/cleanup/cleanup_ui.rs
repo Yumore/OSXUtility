@@ -14,6 +14,8 @@ pub(super) enum CleanupTab {
     #[cfg(windows)]
     ApplicationCaches,
     #[cfg(windows)]
+    WindowsClear,
+    #[cfg(windows)]
     JustCleanCDrive,
     #[cfg(windows)]
     CcleanerRuleEstimate,
@@ -150,6 +152,10 @@ impl UnifiedApp {
                 self.preferences.language,
                 "cleanup_overview_application_caches",
             )),
+            CleanupTab::WindowsClear => ui.label(crate::language::text(
+                self.preferences.language,
+                "cleanup_overview_windows_clear",
+            )),
             CleanupTab::JustCleanCDrive => ui.label(crate::language::text(
                 self.preferences.language,
                 "just_clean_cdrive_description",
@@ -284,6 +290,12 @@ impl UnifiedApp {
             #[cfg(windows)]
             ui.selectable_value(
                 &mut self.cleanup_tab,
+                CleanupTab::WindowsClear,
+                crate::language::text(self.preferences.language, "cleanup_tab_windows_clear"),
+            );
+            #[cfg(windows)]
+            ui.selectable_value(
+                &mut self.cleanup_tab,
                 CleanupTab::JustCleanCDrive,
                 crate::language::text(self.preferences.language, "just_clean_cdrive_tab"),
             );
@@ -392,6 +404,7 @@ impl UnifiedApp {
         #[cfg(windows)]
         let show_folder_path = show_folder_path
             && self.cleanup_tab != CleanupTab::ApplicationCaches
+            && self.cleanup_tab != CleanupTab::WindowsClear
             && self.cleanup_tab != CleanupTab::JustCleanCDrive
             && self.cleanup_tab != CleanupTab::CcleanerRuleEstimate
             && self.cleanup_tab != CleanupTab::CcleanerSpaceUsage
@@ -502,6 +515,8 @@ impl UnifiedApp {
             #[cfg(windows)]
             CleanupTab::ApplicationCaches => {}
             #[cfg(windows)]
+            CleanupTab::WindowsClear => {}
+            #[cfg(windows)]
             CleanupTab::JustCleanCDrive => {}
             #[cfg(windows)]
             CleanupTab::CcleanerRuleEstimate => {}
@@ -557,6 +572,17 @@ impl UnifiedApp {
                     self.windows_uninstaller_panel.set_search(name);
                     self.page = super::Page::WindowsUninstaller;
                 }
+            }
+            #[cfg(windows)]
+            CleanupTab::WindowsClear => {
+                let other_operations_busy = self.cleanup_busy_excluding_windows_clear()
+                    || self.security_operation_running_excluding_windows_clear();
+                self.windows_clear_panel.show(
+                    ui,
+                    self.theme,
+                    self.preferences.language,
+                    other_operations_busy,
+                );
             }
             #[cfg(windows)]
             CleanupTab::JustCleanCDrive => {
@@ -754,13 +780,12 @@ impl UnifiedApp {
             CleanupTab::DownloadsReview => {
                 let other_operations_busy = self.cleanup_busy_excluding_downloads_review()
                     || self.security_operation_running();
-                self.kudu_downloads_review_panel
-                    .render(
-                        ui,
-                        self.theme,
-                        self.preferences.language,
-                        other_operations_busy,
-                    );
+                self.kudu_downloads_review_panel.render(
+                    ui,
+                    self.theme,
+                    self.preferences.language,
+                    other_operations_busy,
+                );
                 for event in self
                     .kudu_downloads_review_panel
                     .take_history_events(self.preferences.language)

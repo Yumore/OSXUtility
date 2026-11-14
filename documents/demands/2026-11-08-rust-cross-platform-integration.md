@@ -29,7 +29,7 @@ cargo check --manifest-path Cargo.toml -p app-unified
 cargo build --manifest-path Cargo.toml -p app-unified -p finder-uninstall-extension
 ```
 
-Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、MinGW `windres` 和独立运行资源。Rust 统一入口已接入部分 Windows 清理、安全、卸载、启动项和计划任务功能；无效 `.lnk`、Windows 网络清理和 Kudu 注册表清理现已进入统一 Material 清理页；其它 AntiDefender 功能及其独立运行时仍待逐项迁入。
+Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、MinGW `windres` 和独立运行资源。Rust 统一入口已接入部分 Windows 清理、安全、卸载、启动项和计划任务功能；无效 `.lnk`、Windows 网络清理、Kudu 注册表清理及 WindowsClear 大目录迁移现已进入统一 Material 清理页；其它 AntiDefender 功能及其独立运行时仍待逐项迁入。
 
 ## 迁移边界与后续工作
 
@@ -613,3 +613,10 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 
 - 统一侧边栏新增 Activity 入口，显示最多 40 条最新持久化操作摘要、目标、详情和时间，并保留 Automation 页面原有记录。
 - 页面固定文案支持简中、繁中和英语；当 Automation 状态读取失败时显示现有错误信息。该入口当前复用统一版已记录的操作历史，不代表旧版所有后台任务都已接入统一的实时任务事件中心；功能对照仍需继续。
+
+## 2026-11-15 WindowsClear 页面迁入统一 Cleanup
+
+- WindowsClear 现以 Windows 专属 Rust Material 子标签接入统一 Cleanup，复用 `app-core::windows_clear` 与已有 `app-platform-windows` 扫描、迁移、设置及进程 provider。保留可编辑来源、并发复制设置、10% 一级目录候选筛选、扫描不完整状态、占用进程预览/受保护进程屏蔽、重新核验身份后结束进程树、迁移暂停/当前目录完成后停止、明确说明同路径覆盖及失败时目标部分更新风险的合并警告、精确迁移确认、历史单项/批次还原及精确删除确认。更改待结束进程选择会清除之前的处置确认。
+- 扫描、迁移、还原、锁定扫描和进程处置均后台运行并参与 Cleanup/Security/Windows 软件操作互斥；操作状态在切换页面时仍持续轮询。候选或目标变化会清除相关过期确认；迁移期间的历史刷新会排队等待初次读取结束。
+- 固定 UI 与错误框架支持简中、繁中和英语。原 `app-ui` 页面与 Windows 发行入口在整体功能对齐前继续保留。
+- 验证：59 个面板词条及 2 个 Cleanup 子标签/概览词条的三语值与占位符静态审计通过；定向 `rustfmt`、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified` 通过。另在临时去除模块平台 gate 并替换 Windows provider 构造器后，对面板 UI/状态逻辑完成 macOS 主机类型检查。该检查不覆盖 Windows provider 构造、`cfg(windows)` 子标签路由或 Windows API；本机没有 `rustup`/Windows target，未运行测试、Windows 构建、GUI或真实迁移/还原。

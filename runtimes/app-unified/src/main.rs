@@ -47,6 +47,9 @@ mod android_stay_awake_restore_panel;
 mod cleanup;
 #[path = "features/cleanup/cleanup_ui.rs"]
 mod cleanup_ui;
+#[cfg(windows)]
+#[path = "features/cleanup/windows_clear_panel.rs"]
+mod windows_clear_panel;
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/cleanup/ccleaner_rule_estimate_panel.rs"]
 mod ccleaner_rule_estimate_panel;
@@ -651,6 +654,8 @@ struct UnifiedApp {
     #[cfg(windows)]
     app_space: app_space::AppSpacePanel,
     #[cfg(windows)]
+    windows_clear_panel: windows_clear_panel::WindowsClearPanel,
+    #[cfg(windows)]
     ccleaner_rule_estimate_panel: ccleaner_rule_estimate_panel::CcleanerRuleEstimatePanel,
     #[cfg(windows)]
     ccleaner_rule_estimate_tab_active: bool,
@@ -990,6 +995,19 @@ impl UnifiedApp {
     }
 
     pub(crate) fn windows_software_operations_busy(&self) -> bool {
+        self.windows_software_operations_busy_excluding_windows_clear() || {
+            #[cfg(windows)]
+            {
+                self.win11_debloat_panel.busy() || self.windows_clear_panel.is_busy()
+            }
+            #[cfg(not(windows))]
+            {
+                false
+            }
+        }
+    }
+
+    fn windows_software_operations_busy_excluding_windows_clear(&self) -> bool {
         self.windows_software_operations_busy_excluding_win11_debloat() || {
             #[cfg(windows)]
             {
@@ -1207,6 +1225,8 @@ impl UnifiedApp {
         });
         #[cfg(windows)]
         let app_space = app_space::AppSpacePanel::default();
+        #[cfg(windows)]
+        let windows_clear_panel = windows_clear_panel::WindowsClearPanel::new();
         #[cfg(windows)]
         let kudu_schedule_host_busy =
             std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -1672,6 +1692,8 @@ impl UnifiedApp {
             cleanup_tab: cleanup_ui::CleanupTab::LargeFiles,
             #[cfg(windows)]
             app_space,
+            #[cfg(windows)]
+            windows_clear_panel,
             #[cfg(windows)]
             ccleaner_rule_estimate_panel,
             #[cfg(windows)]
@@ -2824,6 +2846,19 @@ impl UnifiedApp {
     }
 
     fn security_operation_running(&self) -> bool {
+        self.security_operation_running_excluding_windows_clear() || {
+            #[cfg(windows)]
+            {
+                self.windows_clear_panel.is_busy()
+            }
+            #[cfg(not(windows))]
+            {
+                false
+            }
+        }
+    }
+
+    fn security_operation_running_excluding_windows_clear(&self) -> bool {
         #[cfg(windows)]
         let process_management_busy = self.process_management_panel.is_running()
             || (self.page == Page::ProcessManagement
@@ -3230,6 +3265,19 @@ impl UnifiedApp {
     }
 
     fn cleanup_busy_excluding_specialized_panels(&self) -> bool {
+        self.cleanup_busy_excluding_windows_clear_base() || {
+            #[cfg(windows)]
+            {
+                self.windows_clear_panel.is_busy()
+            }
+            #[cfg(not(windows))]
+            {
+                false
+            }
+        }
+    }
+
+    fn cleanup_busy_excluding_windows_clear_base(&self) -> bool {
         self.pending_cleanup_scan.is_some()
             || self.pending_duplicate_scan.is_some()
             || self.pending_empty_folder_scan.is_some()
@@ -3264,6 +3312,28 @@ impl UnifiedApp {
                 }
                 busy
             }
+    }
+
+    #[cfg(windows)]
+    fn cleanup_busy_excluding_windows_clear(&self) -> bool {
+        self.cleanup_busy_excluding_windows_clear_base()
+            || self.kudu_schedule_execution_busy()
+            || self.ccleaner_rule_estimate_panel.is_busy()
+            || self.ccleaner_space_usage_panel.is_busy()
+            || self.ccleaner_download_organizer_panel.is_busy()
+            || self.ccleaner_softlink_panel.is_busy()
+            || self.ccleaner_cache_migration_panel.is_busy()
+            || self.just_clean_c_drive_panel.is_busy()
+            || self.kudu_leftovers_panel.is_busy()
+            || self.kudu_invalid_shortcuts_panel.is_busy()
+            || self.kudu_network_cleanup_panel.is_busy()
+            || self.kudu_registry_cleaner_panel.is_busy()
+            || self.kudu_disk_analyzer_panel.is_busy()
+            || self.kudu_disk_maintenance_panel.is_busy()
+            || self.kudu_disk_repair_panel.is_busy()
+            || self.kudu_storage_history_panel.is_busy()
+            || self.kudu_file_shredder_panel.is_busy()
+            || self.kudu_downloads_review_panel.is_busy()
     }
 
     fn refresh_ports(&mut self) {
@@ -5743,6 +5813,8 @@ impl eframe::App for UnifiedApp {
         self.poll_tasks(context);
         #[cfg(windows)]
         {
+            self.windows_clear_panel
+                .poll(context, self.preferences.language);
             self.kudu_schedules_panel
                 .poll(context, self.preferences.language);
             let schedule_host_busy = self.schedule_host_busy();
