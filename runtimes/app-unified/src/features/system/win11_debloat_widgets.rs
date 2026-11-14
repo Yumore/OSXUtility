@@ -18,6 +18,7 @@ pub(super) fn render(
     panel: &mut Win11DebloatPanel,
     ui: &mut egui::Ui,
     other_operations_busy: bool,
+    language: crate::language::Language,
 ) {
     let enabled = panel
         .profile
@@ -32,40 +33,51 @@ pub(super) fn render(
     let mut stop_requested = false;
 
     ui.separator();
-    ui.heading("Widgets components");
+    ui.heading(crate::language::text(language, "win11_widgets_heading"));
     if enabled {
         ui.colored_label(
             app_material::warning(),
-            format!(
-                "DisableWidgets removes these current-user AppX packages as a separate action: {}. Registry Apply does not remove them, and registry backups cannot restore removed packages.",
-                app_core::win11_debloat::WIN11_DEBLOAT_WIDGET_APP_IDS.join(", ")
+            crate::language::text_with_values(
+                language,
+                "win11_widgets_enabled_detail",
+                &[(
+                    "ids",
+                    app_core::win11_debloat::WIN11_DEBLOAT_WIDGET_APP_IDS.join(", "),
+                )],
             ),
         );
     } else {
-        ui.label(
-            "Select DisableWidgets in the profile before removing its current-user AppX packages.",
-        );
+        ui.label(crate::language::text(
+            language,
+            "win11_widgets_select_feature",
+        ));
     }
 
     if running {
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.label("Removing current-user Widgets packages…");
+            ui.label(crate::language::text(language, "win11_widgets_removing"));
         });
         ui.colored_label(
             app_material::warning(),
-            "Stop skips later package requests where possible; an AppX operation already started by Windows may still finish.",
+            crate::language::text(language, "win11_widgets_stop_warning"),
         );
-        if ui.button("Stop remaining Widgets requests").clicked() {
+        if ui
+            .button(crate::language::text(language, "win11_widgets_stop_button"))
+            .clicked()
+        {
             stop_requested = true;
         }
     } else if enabled {
         ui.checkbox(
             &mut panel.widgets_removal.confirmed,
-            "I confirm removing the current user's Widgets Experience, Web Experience Pack, and Widgets Platform Runtime.",
+            crate::language::text(language, "win11_widgets_confirm"),
         );
         ui.horizontal_wrapped(|ui| {
-            ui.label("Widgets confirmation phrase:");
+            ui.label(crate::language::text(
+                language,
+                "win11_widgets_confirmation_phrase",
+            ));
             ui.add(
                 egui::TextEdit::singleline(&mut panel.widgets_removal.confirmation)
                     .desired_width(310.0)
@@ -77,7 +89,10 @@ pub(super) fn render(
                         && panel.widgets_removal.confirmation
                             == WIN11_DEBLOAT_WIDGETS_REMOVE_CONFIRMATION
                         && operation_available,
-                    egui::Button::new("Remove current-user Widgets components"),
+                    egui::Button::new(crate::language::text(
+                        language,
+                        "win11_widgets_remove_button",
+                    )),
                 )
                 .clicked();
         });
@@ -100,8 +115,15 @@ pub(super) fn render(
             .iter()
             .filter(|result| result.status == Win11DebloatAppRemovalStatus::Cancelled)
             .count();
-        ui.label(format!(
-            "Widgets removal results · {removed} removed · {absent} already absent · {failed} failed · {cancelled} cancelled or skipped"
+        ui.label(crate::language::text_with_values(
+            language,
+            "win11_widgets_results",
+            &[
+                ("removed", removed.to_string()),
+                ("absent", absent.to_string()),
+                ("failed", failed.to_string()),
+                ("cancelled", cancelled.to_string()),
+            ],
         ));
         egui::ScrollArea::vertical()
             .id_salt("win11_debloat_widgets_removal_results")
@@ -117,10 +139,30 @@ pub(super) fn render(
                     ui.colored_label(
                         color,
                         format!(
-                            "{} · {} · {} packages · {}",
+                            "{} · {} · {} · {}",
                             result.app_id,
-                            result.status.as_str(),
-                            result.removed_packages,
+                            crate::language::text(
+                                language,
+                                match result.status {
+                                    Win11DebloatAppRemovalStatus::Removed => {
+                                        "win11_widgets_status_removed"
+                                    }
+                                    Win11DebloatAppRemovalStatus::AlreadyAbsent => {
+                                        "win11_widgets_status_absent"
+                                    }
+                                    Win11DebloatAppRemovalStatus::Failed => {
+                                        "win11_widgets_status_failed"
+                                    }
+                                    Win11DebloatAppRemovalStatus::Cancelled => {
+                                        "win11_widgets_status_cancelled"
+                                    }
+                                },
+                            ),
+                            crate::language::text_with_values(
+                                language,
+                                "win11_widgets_package_count",
+                                &[("count", result.removed_packages.to_string())],
+                            ),
                             result.message
                         ),
                     );
@@ -132,17 +174,19 @@ pub(super) fn render(
         if let Some(cancellation) = &panel.widgets_removal.cancellation {
             cancellation.cancel();
         }
-        panel.notice = Some(
-            "Stop requested; an AppX package operation already started by Windows may still finish."
-                .to_owned(),
-        );
+        panel.notice =
+            Some(crate::language::text(language, "win11_widgets_stop_requested").to_owned());
     }
     if start_requested {
-        start(panel, other_operations_busy);
+        start(panel, other_operations_busy, language);
     }
 }
 
-fn start(panel: &mut Win11DebloatPanel, other_operations_busy: bool) {
+fn start(
+    panel: &mut Win11DebloatPanel,
+    other_operations_busy: bool,
+    language: crate::language::Language,
+) {
     if panel.widgets_removal.running || panel.busy() || other_operations_busy {
         return;
     }
@@ -153,9 +197,8 @@ fn start(panel: &mut Win11DebloatPanel, other_operations_busy: bool) {
         .copied()
         .unwrap_or(false);
     if !enabled {
-        panel.error = Some(
-            "Select DisableWidgets in the profile before removing Widgets packages.".to_owned(),
-        );
+        panel.error =
+            Some(crate::language::text(language, "win11_widgets_select_feature_error").to_owned());
         return;
     }
     if !panel.widgets_removal.confirmed
@@ -177,7 +220,9 @@ fn start(panel: &mut Win11DebloatPanel, other_operations_busy: bool) {
                 &worker_cancellation,
             )
         }))
-        .unwrap_or_else(|_| Err("The Widgets removal worker exited unexpectedly.".to_owned()));
+        .unwrap_or_else(|_| {
+            Err(crate::language::text(language, "win11_widgets_worker_stopped").to_owned())
+        });
         let _ = sender.send(WorkerMessage::WidgetsRemoved(result));
     });
 

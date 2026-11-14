@@ -799,16 +799,39 @@ impl Win11DebloatPanel {
                                 })
                                 .count();
                             self.widgets_removal.results = Some(results);
-                            self.notice = Some(format!(
-                                "Widgets removal finished: {removed} removed, {absent} already absent, {failed} failed, {cancelled} cancelled or skipped after stop."
+                            self.notice = Some(crate::language::text_with_values(
+                                language,
+                                "win11_widgets_notice_finished",
+                                &[
+                                    ("removed", removed.to_string()),
+                                    ("absent", absent.to_string()),
+                                    ("failed", failed.to_string()),
+                                    ("cancelled", cancelled.to_string()),
+                                ],
                             ));
                             self.error = None;
                             self.history_events.push((
-                                "Win11 Debloat Widgets".to_owned(),
-                                "Remove current-user packages".to_owned(),
-                                format!(
-                                    "Completed for {} package IDs: {removed} removed, {absent} already absent, {failed} failed, {cancelled} cancelled or skipped after stop.",
-                                    self.widgets_removal.results.as_ref().map_or(0, Vec::len)
+                                crate::language::text(language, "win11_widgets_history_title")
+                                    .to_owned(),
+                                crate::language::text(language, "win11_widgets_history_action")
+                                    .to_owned(),
+                                crate::language::text_with_values(
+                                    language,
+                                    "win11_widgets_history_summary",
+                                    &[
+                                        (
+                                            "count",
+                                            self.widgets_removal
+                                                .results
+                                                .as_ref()
+                                                .map_or(0, Vec::len)
+                                                .to_string(),
+                                        ),
+                                        ("removed", removed.to_string()),
+                                        ("absent", absent.to_string()),
+                                        ("failed", failed.to_string()),
+                                        ("cancelled", cancelled.to_string()),
+                                    ],
                                 ),
                             ));
                         }
@@ -817,9 +840,12 @@ impl Win11DebloatPanel {
                             self.notice = None;
                             self.error = Some(error);
                             self.history_events.push((
-                                "Win11 Debloat Widgets".to_owned(),
-                                "Remove current-user packages".to_owned(),
-                                "Failed; review the Win11 Debloat page for details.".to_owned(),
+                                crate::language::text(language, "win11_widgets_history_title")
+                                    .to_owned(),
+                                crate::language::text(language, "win11_widgets_history_action")
+                                    .to_owned(),
+                                crate::language::text(language, "win11_widgets_history_failed")
+                                    .to_owned(),
                             ));
                         }
                     }
@@ -1778,7 +1804,7 @@ impl Win11DebloatPanel {
         #[cfg(windows)]
         win11_debloat_store::render(self, ui, other_operations_busy, language);
         #[cfg(windows)]
-        win11_debloat_widgets::render(self, ui, other_operations_busy);
+        win11_debloat_widgets::render(self, ui, other_operations_busy, language);
         #[cfg(windows)]
         win11_debloat_optional_feature::render(self, ui, other_operations_busy, language);
         #[cfg(windows)]
