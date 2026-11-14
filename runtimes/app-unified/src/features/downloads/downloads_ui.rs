@@ -65,7 +65,7 @@ impl UnifiedApp {
                 )
                 .clicked()
             {
-                self.refresh_downloads();
+                self.refresh_downloads(true);
             }
             if self.download_engine.is_some() {
                 ui.label(crate::language::text(language, "downloads_engine_running"));
@@ -360,21 +360,38 @@ impl UnifiedApp {
             return;
         }
         self.download_error = None;
+        let mut activity = self.begin_download_activity(
+            "activity_task_download_engine",
+            "activity_task_download_engine_stage",
+        );
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(downloads::start(&path));
+            let result = downloads::start(&path);
+            finish_download_activity(&mut activity, language, &result);
+            let _ = sender.send(result);
         });
         self.pending_download_start = Some(receiver);
     }
 
-    fn refresh_downloads(&mut self) {
+    fn refresh_downloads(&mut self, report_activity: bool) {
         let Some(engine) = &self.download_engine else {
             return;
         };
         let endpoint = engine.endpoint();
+        let language = self.preferences.language;
+        let activity = report_activity.then(|| {
+            self.begin_download_activity(
+                "activity_task_download_refresh",
+                "activity_task_download_refresh_stage",
+            )
+        });
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(endpoint.tasks());
+            let result = endpoint.tasks();
+            if let Some(mut activity) = activity {
+                finish_download_activity(&mut activity, language, &result);
+            }
+            let _ = sender.send(result);
         });
         self.pending_download_refresh = Some(receiver);
         self.download_last_refresh = Some(Instant::now());
@@ -387,13 +404,18 @@ impl UnifiedApp {
         let endpoint = engine.endpoint();
         let link = self.download_link.trim().to_owned();
         let directory = PathBuf::from(&self.download_directory);
+        let language = self.preferences.language;
+        let mut activity = self.begin_download_activity(
+            "activity_task_download_add",
+            "activity_task_download_add_stage",
+        );
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(
-                endpoint
-                    .add_link(&link, &directory)
-                    .map(|gid| format!("Download added: {gid}")),
-            );
+            let result = endpoint
+                .add_link(&link, &directory)
+                .map(|gid| format!("Download added: {gid}"));
+            finish_download_activity(&mut activity, language, &result);
+            let _ = sender.send(result);
         });
         self.pending_download_operation = Some(receiver);
         self.download_notice = None;
@@ -406,13 +428,18 @@ impl UnifiedApp {
         let endpoint = engine.endpoint();
         let path = PathBuf::from(self.download_torrent_path.trim());
         let directory = PathBuf::from(&self.download_directory);
+        let language = self.preferences.language;
+        let mut activity = self.begin_download_activity(
+            "activity_task_download_add",
+            "activity_task_download_add_stage",
+        );
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(
-                endpoint
-                    .add_torrent(&path, &directory)
-                    .map(|gid| format!("Torrent added: {gid}")),
-            );
+            let result = endpoint
+                .add_torrent(&path, &directory)
+                .map(|gid| format!("Torrent added: {gid}"));
+            finish_download_activity(&mut activity, language, &result);
+            let _ = sender.send(result);
         });
         self.pending_download_operation = Some(receiver);
         self.download_notice = None;
@@ -423,11 +450,17 @@ impl UnifiedApp {
             return;
         };
         let endpoint = engine.endpoint();
+        let language = self.preferences.language;
+        let mut activity = self.begin_download_activity(
+            "activity_task_download_update",
+            "activity_task_download_update_stage",
+        );
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let result = endpoint
                 .task_action(&task, action)
                 .map(|()| format!("Task updated: {}", task.name));
+            finish_download_activity(&mut activity, language, &result);
             let _ = sender.send(result);
         });
         self.pending_download_operation = Some(receiver);
@@ -440,7 +473,7 @@ impl UnifiedApp {
                 Ok(Ok(engine)) => {
                     self.download_engine = Some(engine);
                     self.pending_download_start = None;
-                    self.refresh_downloads();
+                    self.refresh_downloads(false);
                 }
                 Ok(Err(error)) => {
                     self.download_error = Some(error);
@@ -507,7 +540,7 @@ impl UnifiedApp {
                     }
                     self.download_notice = Some(Ok(message));
                     self.pending_download_operation = None;
-                    self.refresh_downloads();
+                    self.refresh_downloads(false);
                 }
                 Ok(Err(error)) => {
                     self.download_notice = Some(Err(error));
@@ -533,9 +566,42 @@ impl UnifiedApp {
                 .download_last_refresh
                 .is_none_or(|at| at.elapsed() >= Duration::from_secs(1))
         {
-            self.refresh_downloads();
+            self.refresh_downloads(false);
         }
     }
+
+    fn begin_download_activity(
+        &self,
+        title_key: &str,
+        stage_key: &str,
+    ) -> crate::activity_task_reporter::ActivityTaskReporter {
+        let language = self.preferences.language;
+        let mut activity = self.activity_task_handle.begin(
+            crate::language::text(language, title_key),
+            crate::language::text(language, "nav_downloads"),
+        );
+        activity.progress(crate::language::text(language, stage_key), None, None, "");
+        activity
+    }
+}
+
+fn finish_download_activity<T>(
+    activity: &mut crate::activity_task_reporter::ActivityTaskReporter,
+    language: crate::language::Language,
+    result: &Result<T, String>,
+) {
+    let (status, summary_key) = if result.is_ok() {
+        (
+            app_core::status::OperationStatus::Success,
+            "activity_task_status_success",
+        )
+    } else {
+        (
+            app_core::status::OperationStatus::Failure,
+            "activity_task_status_failure",
+        )
+    };
+    activity.finish(status, crate::language::text(language, summary_key));
 }
 
 fn download_status_label(language: crate::language::Language, status: &str) -> String {
