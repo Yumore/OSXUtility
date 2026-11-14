@@ -400,34 +400,59 @@ impl UnifiedApp {
         let show_folder_path = show_folder_path && self.cleanup_tab != CleanupTab::MacOsCaches;
         if show_folder_path {
             ui.horizontal(|ui| {
-                ui.label("Folder");
+                ui.label(crate::language::text(
+                    self.preferences.language,
+                    "cleanup_folder_label",
+                ));
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.cleanup_path)
-                        .hint_text("Absolute folder path"),
+                    egui::TextEdit::singleline(&mut self.cleanup_path).hint_text(
+                        crate::language::text(
+                            self.preferences.language,
+                            "cleanup_folder_path_hint",
+                        ),
+                    ),
                 );
             });
         }
         let cleanup_busy = self.cleanup_busy();
         ui.horizontal(|ui| match self.cleanup_tab {
             CleanupTab::LargeFiles => {
-                ui.label("Minimum size (MiB)");
+                ui.label(crate::language::text(
+                    self.preferences.language,
+                    "cleanup_minimum_size_mib",
+                ));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.cleanup_minimum_mb).desired_width(100.0),
                 );
                 if ui
-                    .add_enabled(!cleanup_busy, egui::Button::new("Scan large files"))
+                    .add_enabled(
+                        !cleanup_busy,
+                        egui::Button::new(crate::language::text(
+                            self.preferences.language,
+                            "cleanup_scan_large_files",
+                        )),
+                    )
                     .clicked()
                 {
                     self.start_large_file_scan();
                 }
             }
             CleanupTab::Duplicates => {
-                ui.label("Minimum size (MiB)");
+                ui.label(crate::language::text(
+                    self.preferences.language,
+                    "cleanup_minimum_size_mib",
+                ));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.duplicate_minimum_mb).desired_width(100.0),
                 );
                 if ui
-                    .add_enabled(!cleanup_busy, egui::Button::new("Find duplicates"))
+                    .add_enabled(
+                        !cleanup_busy,
+                        egui::Button::new(crate::language::text(
+                            self.preferences.language,
+                            "cleanup_find_duplicates",
+                        )),
+                    )
                     .clicked()
                 {
                     self.start_duplicate_scan();
@@ -435,7 +460,13 @@ impl UnifiedApp {
             }
             CleanupTab::EmptyFolders => {
                 if ui
-                    .add_enabled(!cleanup_busy, egui::Button::new("Find empty folders"))
+                    .add_enabled(
+                        !cleanup_busy,
+                        egui::Button::new(crate::language::text(
+                            self.preferences.language,
+                            "cleanup_find_empty_folders",
+                        )),
+                    )
                     .clicked()
                 {
                     self.start_empty_folder_scan();
@@ -443,7 +474,13 @@ impl UnifiedApp {
             }
             CleanupTab::OrphanedLeftovers => {
                 if ui
-                    .add_enabled(!cleanup_busy, egui::Button::new("Scan macOS leftovers"))
+                    .add_enabled(
+                        !cleanup_busy,
+                        egui::Button::new(crate::language::text(
+                            self.preferences.language,
+                            "cleanup_scan_macos_leftovers",
+                        )),
+                    )
                     .clicked()
                 {
                     self.start_orphan_scan();
@@ -838,12 +875,22 @@ impl UnifiedApp {
 
     fn show_empty_folders(&mut self, ui: &mut egui::Ui) {
         if self.pending_empty_folder_scan.is_some() {
-            loading(ui, "Scanning empty folders...");
+            loading(
+                ui,
+                crate::language::text(
+                    self.preferences.language,
+                    "cleanup_loading_scan_empty_folders",
+                ),
+            );
         }
         if self.pending_empty_folder_trash.is_some() {
             loading(
                 ui,
-                &format!("Moving empty folder to {}...", crate::cleanup::trash_name()),
+                &crate::language::text(
+                    self.preferences.language,
+                    "cleanup_loading_move_empty_folder_to_trash",
+                )
+                .replace("{trash}", crate::cleanup::trash_name()),
             );
         }
         if let Some(error) = &self.empty_folder_error {
@@ -863,18 +910,25 @@ impl UnifiedApp {
             return;
         };
         ui.add_space(12.0);
-        ui.label(format!("{} empty folders", report.total_count));
+        ui.label(
+            crate::language::text(self.preferences.language, "cleanup_empty_folder_summary")
+                .replace("{count}", &report.total_count.to_string()),
+        );
         if report.skipped_directories > 0 {
             ui.colored_label(
                 app_material::warning(),
-                format!(
-                    "{} unreadable entries or folders skipped",
-                    report.skipped_directories
-                ),
+                crate::language::text(
+                    self.preferences.language,
+                    "cleanup_unreadable_items_warning",
+                )
+                .replace("{count}", &report.skipped_directories.to_string()),
             );
         }
         if report.folders.len() < report.total_count {
-            ui.small(format!("Showing first {} folders", report.folders.len()));
+            ui.small(
+                crate::language::text(self.preferences.language, "cleanup_showing_first_folders")
+                    .replace("{count}", &report.folders.len().to_string()),
+            );
         }
         let mut selected = None;
         let busy = self.cleanup_busy();
@@ -886,10 +940,13 @@ impl UnifiedApp {
                     if ui
                         .add_enabled(
                             !busy,
-                            egui::Button::new(format!(
-                                "Move to {}...",
-                                crate::cleanup::trash_name()
-                            )),
+                            egui::Button::new(
+                                crate::language::text(
+                                    self.preferences.language,
+                                    "cleanup_action_review_move_to_trash",
+                                )
+                                .replace("{trash}", crate::cleanup::trash_name()),
+                            ),
                         )
                         .clicked()
                     {
@@ -910,27 +967,42 @@ impl UnifiedApp {
         };
         let mut open = true;
         let mut confirm = false;
-        egui::Window::new(format!(
-            "Move empty folder to {}",
-            crate::cleanup::trash_name()
-        ))
+        egui::Window::new(
+            crate::language::text(self.preferences.language, "cleanup_move_empty_folder_title")
+                .replace("{trash}", crate::cleanup::trash_name()),
+        )
         .collapsible(false)
         .resizable(false)
         .open(&mut open)
         .show(context, |ui| {
             ui.label(folder.display().to_string());
-            ui.label(format!(
-                "The folder will be checked again before it is moved to {}.",
-                crate::cleanup::trash_name()
-            ));
+            ui.label(
+                crate::language::text(
+                    self.preferences.language,
+                    "cleanup_recheck_folder_before_trash",
+                )
+                .replace("{trash}", crate::cleanup::trash_name()),
+            );
             ui.horizontal(|ui| {
-                if ui.button("Cancel").clicked() {
+                if ui
+                    .button(crate::language::text(
+                        self.preferences.language,
+                        "cleanup_action_cancel",
+                    ))
+                    .clicked()
+                {
                     self.confirm_empty_folder_trash = None;
                 }
                 confirm = ui
                     .add_enabled(
                         !self.cleanup_busy(),
-                        egui::Button::new(format!("Move to {}", crate::cleanup::trash_name())),
+                        egui::Button::new(
+                            crate::language::text(
+                                self.preferences.language,
+                                "cleanup_action_move_to_trash",
+                            )
+                            .replace("{trash}", crate::cleanup::trash_name()),
+                        ),
                     )
                     .clicked();
             });
@@ -946,12 +1018,22 @@ impl UnifiedApp {
 
     fn show_large_files(&mut self, ui: &mut egui::Ui) {
         if self.pending_cleanup_scan.is_some() {
-            loading(ui, "Scanning large files...");
+            loading(
+                ui,
+                crate::language::text(
+                    self.preferences.language,
+                    "cleanup_loading_scan_large_files",
+                ),
+            );
         }
         if self.pending_large_file_trash.is_some() {
             loading(
                 ui,
-                &format!("Moving file to {}...", crate::cleanup::trash_name()),
+                &crate::language::text(
+                    self.preferences.language,
+                    "cleanup_loading_move_file_to_trash",
+                )
+                .replace("{trash}", crate::cleanup::trash_name()),
             );
         }
         if let Some(error) = &self.cleanup_error {
@@ -976,18 +1058,27 @@ impl UnifiedApp {
         } else {
             (report.matching_bytes as f64 / 1_048_576.0, "MiB")
         };
-        ui.label(format!(
-            "{} matching files · {total:.1} {unit} total",
-            report.matching_count
-        ));
+        ui.label(
+            crate::language::text(self.preferences.language, "cleanup_large_files_summary")
+                .replace("{count}", &report.matching_count.to_string())
+                .replace("{total}", &format!("{total:.1}"))
+                .replace("{unit}", unit),
+        );
         if report.skipped_directories > 0 {
             ui.colored_label(
                 app_material::warning(),
-                format!("{} unreadable folders skipped", report.skipped_directories),
+                crate::language::text(
+                    self.preferences.language,
+                    "cleanup_unreadable_folders_warning",
+                )
+                .replace("{count}", &report.skipped_directories.to_string()),
             );
         }
         if report.files.len() < report.matching_count {
-            ui.label(format!("Showing the {} largest files", report.files.len()));
+            ui.label(
+                crate::language::text(self.preferences.language, "cleanup_showing_largest_files")
+                    .replace("{count}", &report.files.len().to_string()),
+            );
         }
         let mut selected = None;
         let busy = self.cleanup_busy();
@@ -1003,19 +1094,23 @@ impl UnifiedApp {
                     if ui
                         .add_enabled(
                             !busy && file.modified.is_some(),
-                            egui::Button::new(format!(
-                                "Move to {}...",
-                                crate::cleanup::trash_name()
-                            )),
+                            egui::Button::new(
+                                crate::language::text(
+                                    self.preferences.language,
+                                    "cleanup_action_review_move_to_trash",
+                                )
+                                .replace("{trash}", crate::cleanup::trash_name()),
+                            ),
                         )
                         .clicked()
                     {
                         selected = Some(file.clone());
                     }
                     if file.modified.is_none() {
-                        ui.small(
-                            "Modification time unavailable; this file cannot be moved safely.",
-                        );
+                        ui.small(crate::language::text(
+                            self.preferences.language,
+                            "cleanup_file_mtime_unavailable",
+                        ));
                     }
                 });
                 ui.add_space(8.0);
@@ -1032,10 +1127,10 @@ impl UnifiedApp {
         };
         let mut open = true;
         let mut confirm = false;
-        egui::Window::new(format!(
-            "Move large file to {}",
-            crate::cleanup::trash_name()
-        ))
+        egui::Window::new(
+            crate::language::text(self.preferences.language, "cleanup_move_large_file_title")
+                .replace("{trash}", crate::cleanup::trash_name()),
+        )
         .collapsible(false)
         .resizable(false)
         .open(&mut open)
@@ -1045,15 +1140,30 @@ impl UnifiedApp {
                 file.size as f64 / 1_048_576.0,
                 file.path.display()
             ));
-            ui.label("The file path, size and modification time will be checked again.");
+            ui.label(crate::language::text(
+                self.preferences.language,
+                "cleanup_recheck_file_before_trash",
+            ));
             ui.horizontal(|ui| {
-                if ui.button("Cancel").clicked() {
+                if ui
+                    .button(crate::language::text(
+                        self.preferences.language,
+                        "cleanup_action_cancel",
+                    ))
+                    .clicked()
+                {
                     self.confirm_large_file_trash = None;
                 }
                 confirm = ui
                     .add_enabled(
                         !self.cleanup_busy(),
-                        egui::Button::new(format!("Move to {}", crate::cleanup::trash_name())),
+                        egui::Button::new(
+                            crate::language::text(
+                                self.preferences.language,
+                                "cleanup_action_move_to_trash",
+                            )
+                            .replace("{trash}", crate::cleanup::trash_name()),
+                        ),
                     )
                     .clicked();
             });
@@ -1069,15 +1179,22 @@ impl UnifiedApp {
 
     fn show_duplicates(&mut self, ui: &mut egui::Ui) {
         if self.pending_duplicate_scan.is_some() {
-            loading(ui, "Hashing duplicate candidates...");
+            loading(
+                ui,
+                crate::language::text(
+                    self.preferences.language,
+                    "cleanup_loading_hash_duplicate_candidates",
+                ),
+            );
         }
         if self.pending_duplicate_trash.is_some() {
             loading(
                 ui,
-                &format!(
-                    "Checking duplicate copies and moving one to {}...",
-                    crate::cleanup::trash_name()
-                ),
+                &crate::language::text(
+                    self.preferences.language,
+                    "cleanup_loading_move_duplicate_to_trash",
+                )
+                .replace("{trash}", crate::cleanup::trash_name()),
             );
         }
         if let Some(error) = &self.duplicate_error {
@@ -1097,29 +1214,36 @@ impl UnifiedApp {
             return;
         };
         ui.add_space(12.0);
-        ui.label(format!(
-            "{} duplicate {} among {} matching files",
-            report.total_groups,
-            if report.total_groups == 1 {
-                "group"
-            } else {
-                "groups"
-            },
-            report.scanned_files
-        ));
+        let summary = if report.total_groups == 1 {
+            crate::language::text(
+                self.preferences.language,
+                "cleanup_duplicate_groups_summary_one",
+            )
+            .replace("{files}", &report.scanned_files.to_string())
+        } else {
+            crate::language::text(
+                self.preferences.language,
+                "cleanup_duplicate_groups_summary_many",
+            )
+            .replace("{groups}", &report.total_groups.to_string())
+            .replace("{files}", &report.scanned_files.to_string())
+        };
+        ui.label(summary);
         if report.groups.len() < report.total_groups {
-            ui.label(format!(
-                "Showing the {} largest groups",
-                report.groups.len()
-            ));
+            ui.label(
+                crate::language::text(
+                    self.preferences.language,
+                    "cleanup_showing_largest_duplicate_groups",
+                )
+                .replace("{count}", &report.groups.len().to_string()),
+            );
         }
         if report.skipped_directories > 0 || report.hash_failures > 0 {
             ui.colored_label(
                 app_material::warning(),
-                format!(
-                    "{} unreadable folders · {} files could not be hashed",
-                    report.skipped_directories, report.hash_failures
-                ),
+                crate::language::text(self.preferences.language, "cleanup_duplicate_scan_warning")
+                    .replace("{folders}", &report.skipped_directories.to_string())
+                    .replace("{files}", &report.hash_failures.to_string()),
             );
         }
         let mut selected = None;
@@ -1127,23 +1251,36 @@ impl UnifiedApp {
         egui::ScrollArea::vertical().show(ui, |ui| {
             for group in &report.groups {
                 material_card(ui, self.theme, |ui| {
-                    ui.strong(format!(
-                        "{} copies · {:.1} MiB potentially reclaimable",
-                        group.files.len(),
-                        group.reclaimable_bytes as f64 / 1_048_576.0
-                    ));
+                    ui.strong(
+                        crate::language::text(
+                            self.preferences.language,
+                            "cleanup_duplicate_group_heading",
+                        )
+                        .replace("{copies}", &group.files.len().to_string())
+                        .replace(
+                            "{size}",
+                            &format!("{:.1}", group.reclaimable_bytes as f64 / 1_048_576.0),
+                        ),
+                    );
                     if let Some(keeper) = group.files.first() {
-                        ui.small(format!("Keep: {}", keeper.path.display()));
+                        ui.small(format!(
+                            "{}: {}",
+                            crate::language::text(self.preferences.language, "cleanup_label_keep"),
+                            keeper.path.display()
+                        ));
                         for file in group.files.iter().skip(1) {
                             ui.horizontal(|ui| {
                                 ui.small(file.path.display().to_string());
                                 if ui
                                     .add_enabled(
                                         !busy,
-                                        egui::Button::new(format!(
-                                            "Move to {}...",
-                                            crate::cleanup::trash_name()
-                                        )),
+                                        egui::Button::new(
+                                            crate::language::text(
+                                                self.preferences.language,
+                                                "cleanup_action_review_move_to_trash",
+                                            )
+                                            .replace("{trash}", crate::cleanup::trash_name()),
+                                        ),
                                     )
                                     .clicked()
                                 {
@@ -1172,29 +1309,49 @@ impl UnifiedApp {
         };
         let mut open = true;
         let mut confirm = false;
-        egui::Window::new(format!(
-            "Move duplicate to {}",
-            crate::cleanup::trash_name()
-        ))
+        egui::Window::new(
+            crate::language::text(self.preferences.language, "cleanup_move_duplicate_title")
+                .replace("{trash}", crate::cleanup::trash_name()),
+        )
         .collapsible(false)
         .resizable(false)
         .open(&mut open)
         .show(context, |ui| {
-            ui.label(format!("Keep: {}", keeper.display()));
             ui.label(format!(
-                "Move: {} ({:.1} MiB)",
+                "{}: {}",
+                crate::language::text(self.preferences.language, "cleanup_label_keep"),
+                keeper.display()
+            ));
+            ui.label(format!(
+                "{}: {} ({:.1} MiB)",
+                crate::language::text(self.preferences.language, "cleanup_label_move_candidate",),
                 candidate.display(),
                 size as f64 / 1_048_576.0
             ));
-            ui.label("Both files must still match the scanned content before moving.");
+            ui.label(crate::language::text(
+                self.preferences.language,
+                "cleanup_duplicate_recheck_before_trash",
+            ));
             ui.horizontal(|ui| {
-                if ui.button("Cancel").clicked() {
+                if ui
+                    .button(crate::language::text(
+                        self.preferences.language,
+                        "cleanup_action_cancel",
+                    ))
+                    .clicked()
+                {
                     self.confirm_duplicate_trash = None;
                 }
                 confirm = ui
                     .add_enabled(
                         !self.cleanup_busy(),
-                        egui::Button::new(format!("Move to {}", crate::cleanup::trash_name())),
+                        egui::Button::new(
+                            crate::language::text(
+                                self.preferences.language,
+                                "cleanup_action_move_to_trash",
+                            )
+                            .replace("{trash}", crate::cleanup::trash_name()),
+                        ),
                     )
                     .clicked();
             });
