@@ -96,11 +96,10 @@ impl UnifiedApp {
             self.archive_notice = None;
             self.confirm_archive_extract = false;
         }
-        if self
-            .archive_path
-            .trim()
-            .to_ascii_lowercase()
-            .ends_with(".rar")
+        let archive_path_lowercase = self.archive_path.trim().to_ascii_lowercase();
+        if [".rar", ".zip", ".zipx", ".jar"]
+            .iter()
+            .any(|extension| archive_path_lowercase.ends_with(extension))
         {
             ui.small(crate::language::text(language, "archives_password_label"));
             let password_changed = ui
@@ -163,6 +162,12 @@ impl UnifiedApp {
         let Some(preview) = &self.archive_preview else {
             return;
         };
+        if preview.has_zip_aes_encryption() {
+            ui.colored_label(
+                app_material::warning(),
+                crate::language::text(language, "archives_zip_aes_security_notice"),
+            );
+        }
         if preview.requires_password && self.archive_password.is_empty() {
             ui.colored_label(
                 app_material::warning(),
@@ -668,8 +673,20 @@ fn localized_archive_message(language: crate::language::Language, message: &str)
             "archives_error_aar_missing_preview",
         ),
         (
-            "Encrypted ZIP entries are not supported.",
-            "archives_error_zip_encrypted",
+            "ZIP archive requires a password.",
+            "archives_error_zip_password_required",
+        ),
+        (
+            "ZIP AES entry has no payload to authenticate.",
+            "archives_error_zip_aes_empty_payload",
+        ),
+        (
+            "ZIP password is incorrect or archive data is corrupt.",
+            "archives_error_zip_password_incorrect",
+        ),
+        (
+            "ZIP entry uses unsupported legacy ZipCrypto encryption.",
+            "archives_error_zip_legacy_crypto",
         ),
         (
             "ZIP entry uses an unsupported compression method.",

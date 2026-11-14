@@ -46,7 +46,7 @@ sha2 = "=0.10.9"
 sysinfo = "=0.40.1"
 libc = "=0.2.191"
 mach2 = "=0.6.0"
-zip = { version = "=2.4.2", default-features = false, features = ["bzip2", "deflate", "deflate64", "lzma", "zstd"] }
+zip = { version = "=2.4.2", default-features = false, features = ["aes-crypto", "bzip2", "deflate", "deflate64", "lzma", "zstd"] }
 tar = { version = "=0.4.46", default-features = false }
 flate2 = "=1.1.10"
 bzip2 = "=0.6.1"

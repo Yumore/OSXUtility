@@ -48,6 +48,123 @@ const MAX_ISO_PATH_BYTES: usize = 4096;
 const MAX_ISO_COMPONENT_UTF16_UNITS: usize = 255;
 const MAX_ISO_DIRECTORY_DEPTH: usize = 256;
 const MAX_ISO_MANIFEST_BYTES: usize = 16 * 1024 * 1024;
+const ZIP_STAGING_FILE_ATTEMPTS: usize = 128;
+const ZIP_AES_FIXED_OVERHEAD_BYTES: u64 = 12;
+
+static NEXT_ZIP_STAGING_FILE_ID: AtomicU64 = AtomicU64::new(1);
+
+struct StagedZipOutput {
+    directory: PathBuf,
+    path: PathBuf,
+    file: Option<File>,
+}
+
+fn create_private_temp_directory(path: &Path) -> io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(path)
+}
+
+fn create_private_exclusive_file(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
+impl StagedZipOutput {
+    fn create() -> Result<Self, String> {
+        let temp_dir = std::env::temp_dir();
+        for _ in 0..ZIP_STAGING_FILE_ATTEMPTS {
+            let id = NEXT_ZIP_STAGING_FILE_ID.fetch_add(1, Ordering::Relaxed);
+            let directory =
+                temp_dir.join(format!(".osxutility-zip-aes-{}-{id}", std::process::id()));
+            match create_private_temp_directory(&directory) {
+                Ok(()) => {
+                    let path = directory.join("output.tmp");
+                    match create_private_exclusive_file(&path) {
+                        Ok(file) => {
+                            return Ok(Self {
+                                directory,
+                                path,
+                                file: Some(file),
+                            });
+                        }
+                        Err(error) => {
+                            let _ = fs::remove_dir(&directory);
+                            return Err(format!(
+                                "Could not create temporary ZIP output {}: {error}",
+                                path.display()
+                            ));
+                        }
+                    }
+                }
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => {
+                    return Err(format!(
+                        "Could not create private temporary ZIP directory {}: {error}",
+                        directory.display()
+                    ));
+                }
+            }
+        }
+        Err("Could not reserve a private temporary ZIP output directory.".to_owned())
+    }
+
+    fn file_mut(&mut self) -> &mut File {
+        self.file.as_mut().expect("staged ZIP output file is open")
+    }
+
+    fn publish(mut self, output: &Path) -> Result<(), String> {
+        drop(self.file.take());
+        match fs::hard_link(&self.path, output) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Err(format!(
+                "Could not create {}: output already exists.",
+                output.display()
+            )),
+            Err(_) => {
+                let mut source = File::open(&self.path)
+                    .map_err(|error| format!("Could not reopen temporary ZIP output: {error}"))?;
+                let mut destination = create_private_exclusive_file(output)
+                    .map_err(|error| format!("Could not create {}: {error}", output.display()))?;
+                if let Err(error) = io::copy(&mut source, &mut destination) {
+                    drop(destination);
+                    let _ = fs::remove_file(output);
+                    return Err(format!(
+                        "Could not publish authenticated ZIP output {}: {error}",
+                        output.display()
+                    ));
+                }
+                if let Err(error) = destination.flush() {
+                    drop(destination);
+                    let _ = fs::remove_file(output);
+                    return Err(format!(
+                        "Could not flush authenticated ZIP output {}: {error}",
+                        output.display()
+                    ));
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+impl Drop for StagedZipOutput {
+    fn drop(&mut self) {
+        drop(self.file.take());
+        let _ = fs::remove_file(&self.path);
+        let _ = fs::remove_dir(&self.directory);
+    }
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct TaskProgress {
@@ -277,6 +394,12 @@ pub struct ArchivePreview {
     format: ArchiveFormat,
     wim: Option<wim::Plan>,
     apple_archive: Option<apple_archive::Plan>,
+}
+
+impl ArchivePreview {
+    pub fn has_zip_aes_encryption(&self) -> bool {
+        self.requires_password && self.format == ArchiveFormat::Zip
+    }
 }
 
 pub fn set_extraction_parent(preview: &mut ArchivePreview, parent: &Path) -> Result<(), String> {
@@ -1877,19 +2000,28 @@ fn preview_zip(
     let mut entries = Vec::with_capacity(archive.len());
     let mut names = BTreeSet::new();
     let mut declared_bytes = 0_u64;
+    let mut requires_password = false;
     for index in 0..archive.len() {
         check_cancelled(cancel)?;
+        let aes_info = archive
+            .get_aes_verification_key_and_salt(index)
+            .map_err(|error| zip_entry_error_message(error, None))?;
         let raw_entry = archive
             .by_index_raw(index)
             .map_err(|error| zip_entry_error_message(error, None))?;
-        if raw_entry.encrypted() {
-            return Err("Encrypted ZIP entries are not supported.".to_owned());
+        let encrypted = raw_entry.encrypted();
+        if encrypted
+            && aes_info
+                .as_ref()
+                .is_some_and(|info| zip_aes_payload_is_empty(info, raw_entry.compressed_size()))
+        {
+            return Err("ZIP AES entry has no payload to authenticate.".to_owned());
         }
-        drop(raw_entry);
-        let entry = archive
-            .by_index(index)
-            .map_err(|error| zip_entry_error_message(error, None))?;
-        let relative = safe_entry_path(&entry)?;
+        let aes_encrypted = aes_info.is_some();
+        if encrypted && !aes_encrypted {
+            return Err("ZIP entry uses unsupported legacy ZipCrypto encryption.".to_owned());
+        }
+        let relative = safe_entry_path(&raw_entry)?;
         let key = relative.to_string_lossy().to_lowercase();
         if !names.insert(key) {
             return Err(format!(
@@ -1897,9 +2029,27 @@ fn preview_zip(
                 relative.display()
             ));
         }
-        if !entry.is_dir() {
+        let is_dir = raw_entry.is_dir();
+        let size = raw_entry.size();
+        drop(raw_entry);
+        if encrypted {
+            requires_password = true;
+            match archive.by_index(index) {
+                Err(zip::result::ZipError::InvalidPassword) => {}
+                Err(zip::result::ZipError::UnsupportedArchive(message))
+                    if message == zip::result::ZipError::PASSWORD_REQUIRED => {}
+                Err(error) => return Err(zip_entry_error_message(error, None)),
+                Ok(entry) => drop(entry),
+            }
+        } else {
+            let entry = archive
+                .by_index(index)
+                .map_err(|error| zip_entry_error_message(error, None))?;
+            drop(entry);
+        }
+        if !is_dir {
             declared_bytes = declared_bytes
-                .checked_add(entry.size())
+                .checked_add(size)
                 .filter(|total| *total <= MAX_EXPANDED_BYTES)
                 .ok_or("Archive expands beyond the 100 GiB limit.")?;
         }
@@ -1911,11 +2061,16 @@ fn preview_zip(
         output_dir,
         entries,
         declared_bytes,
-        requires_password: false,
+        requires_password,
         format: ArchiveFormat::Zip,
         wim: None,
         apple_archive: None,
     })
+}
+
+fn zip_aes_payload_is_empty(info: &zip::read::AesInfo, compressed_size: u64) -> bool {
+    let minimum_size = (info.salt.len() as u64).saturating_add(ZIP_AES_FIXED_OVERHEAD_BYTES);
+    compressed_size <= minimum_size
 }
 
 fn zip_entry_error_message(error: zip::result::ZipError, entry_index: Option<usize>) -> String {
@@ -1925,8 +2080,13 @@ fn zip_entry_error_message(error: zip::result::ZipError, entry_index: Option<usi
         {
             "ZIP entry uses an unsupported compression method.".to_owned()
         }
+        zip::result::ZipError::UnsupportedArchive(message)
+            if message == zip::result::ZipError::PASSWORD_REQUIRED =>
+        {
+            "ZIP archive requires a password.".to_owned()
+        }
         zip::result::ZipError::InvalidPassword => {
-            "Encrypted ZIP entries are not supported.".to_owned()
+            "ZIP password is incorrect or archive data is corrupt.".to_owned()
         }
         error => match entry_index {
             Some(index) => format!("Could not read ZIP entry: {error} (entry {index})"),
@@ -2203,10 +2363,10 @@ pub fn extract_with_password_progress(
 fn extract_into(
     prepared: &ArchivePreview,
     progress: &mut ProgressTracker,
-    rar_password: Option<&[u8]>,
+    archive_password: Option<&[u8]>,
 ) -> Result<(), String> {
     if prepared.format == ArchiveFormat::Rar {
-        return extract_rar_into(prepared, progress, rar_password);
+        return extract_rar_into(prepared, progress, archive_password);
     }
     if prepared.format == ArchiveFormat::SevenZip {
         return extract_sevenz_into(prepared, progress);
@@ -2240,6 +2400,14 @@ fn extract_into(
     if prepared.format != ArchiveFormat::Zip {
         return extract_tar_into(prepared, progress);
     }
+    extract_zip_into(prepared, progress, archive_password)
+}
+
+fn extract_zip_into(
+    prepared: &ArchivePreview,
+    progress: &mut ProgressTracker,
+    password: Option<&[u8]>,
+) -> Result<(), String> {
     let file = File::open(&prepared.source)
         .map_err(|error| format!("Could not reopen archive: {error}"))?;
     let mut archive =
@@ -2249,16 +2417,35 @@ fn extract_into(
         progress
             .check_cancelled()
             .map_err(|error| format!("Could not continue extraction: {error}"))?;
+        let aes_info = archive
+            .get_aes_verification_key_and_salt(index)
+            .map_err(|error| zip_entry_error_message(error, Some(index)))?;
         let raw_entry = archive
             .by_index_raw(index)
             .map_err(|error| zip_entry_error_message(error, Some(index)))?;
-        if raw_entry.encrypted() {
-            return Err("Encrypted ZIP entries are not supported.".to_owned());
+        let encrypted = raw_entry.encrypted();
+        if encrypted
+            && aes_info
+                .as_ref()
+                .is_some_and(|info| zip_aes_payload_is_empty(info, raw_entry.compressed_size()))
+        {
+            return Err("ZIP AES entry has no payload to authenticate.".to_owned());
+        }
+        let aes_encrypted = aes_info.is_some();
+        if encrypted && !aes_encrypted {
+            return Err("ZIP entry uses unsupported legacy ZipCrypto encryption.".to_owned());
         }
         drop(raw_entry);
-        let entry = archive
-            .by_index(index)
-            .map_err(|error| zip_entry_error_message(error, Some(index)))?;
+        let entry = if encrypted {
+            let password = password.ok_or("ZIP archive requires a password.")?;
+            archive
+                .by_index_decrypt(index, password)
+                .map_err(|error| zip_entry_error_message(error, Some(index)))?
+        } else {
+            archive
+                .by_index(index)
+                .map_err(|error| zip_entry_error_message(error, Some(index)))?
+        };
         let relative = safe_entry_path(&entry)?;
         let output = prepared.output_dir.join(relative);
         if entry.is_dir() {
@@ -2271,24 +2458,58 @@ fn extract_into(
                 fs::create_dir_all(parent)
                     .map_err(|error| format!("Could not create {}: {error}", parent.display()))?;
             }
-            let mut destination = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&output)
-                .map_err(|error| format!("Could not create {}: {error}", output.display()))?;
+            let mut staged_output = if encrypted {
+                Some(StagedZipOutput::create()?)
+            } else {
+                None
+            };
+            let mut destination_file = if encrypted {
+                None
+            } else {
+                Some(
+                    OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(&output)
+                        .map_err(|error| {
+                            format!("Could not create {}: {error}", output.display())
+                        })?,
+                )
+            };
             let available = MAX_EXPANDED_BYTES.saturating_sub(written);
             let source = entry.take(available + 1);
             let mut source = ProgressReader {
                 reader: source,
                 progress,
             };
-            let copied = io::copy(&mut source, &mut destination)
-                .map_err(|error| format!("Could not extract {}: {error}", output.display()))?;
+            let destination = match (&mut staged_output, &mut destination_file) {
+                (Some(staged), _) => staged.file_mut(),
+                (_, Some(destination)) => destination,
+                _ => unreachable!("ZIP output must have either a staged or direct file"),
+            };
+            let copied = io::copy(&mut source, destination).map_err(|error| {
+                if encrypted
+                    && matches!(
+                        error.kind(),
+                        io::ErrorKind::InvalidData | io::ErrorKind::UnexpectedEof
+                    )
+                {
+                    "ZIP password is incorrect or archive data is corrupt.".to_owned()
+                } else {
+                    format!("Could not extract {}: {error}", output.display())
+                }
+            })?;
             written = written
                 .checked_add(copied)
                 .ok_or("Archive expansion counter overflowed.")?;
             if written > MAX_EXPANDED_BYTES {
                 return Err("Archive exceeded 100 GiB.".to_owned());
+            }
+            if let Some(mut staged_output) = staged_output {
+                staged_output.file_mut().flush().map_err(|error| {
+                    format!("Could not flush authenticated ZIP output: {error}")
+                })?;
+                staged_output.publish(&output)?;
             }
         }
     }

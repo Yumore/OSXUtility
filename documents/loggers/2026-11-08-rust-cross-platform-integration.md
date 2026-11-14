@@ -390,3 +390,5 @@
 
 2026-11-14 Finder Sync 管理入口迁入 Rust：Applications 页新增 `⋯` 溢出菜单项，调用 `FIFinderSyncController.showExtensionManagementInterface()` 打开 macOS Finder 扩展管理界面；仅 macOS 构建包含该项，固定标签支持简中/繁中/英语。该入口补齐已打包 Rust Finder Sync 扩展的用户启用路径，不改变扩展菜单、URL 校验或卸载审阅行为。
 验证：锁定离线 `cargo check --jobs 6 -p app-unified`、定向 `rustfmt --check`、三语键静态检查及 `git diff --check` 通过；保留既有 Android dead-code 和 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、Finder 设置或扩展启用验收，Windows/Linux 未编译本次 macOS-only 入口。
+
+2026-11-14 ZIP/ZIPX AES 读取迁入 Rust：为 ZIP/JAR/ZIPX 启用 `zip` 2.4.2 `aes-crypto`，支持 WinZip AES 并明确拒绝旧式 ZipCrypto；复用零化密码状态。加密条目写入系统临时目录下的私有独占子目录（Unix 目录 `0700`、文件 `0600`），读到 EOF 且末尾认证成功后才创建并发布目标文件，防止失败校验留下未认证明文。零长度 AES 密文因该版本 reader 不验证末尾 HMAC 而拒绝解压。Material Archives 以简中/繁中/英语显示密码风险提示，说明上游解密 API 未经正确性审查且密码可能泄露；新增 AES 依赖及许可证来源已记录。macOS 锁定离线 `cargo check`、定向格式、locale 静态核对和 `git diff --check` 通过；未运行测试、加密样例或 GUI。Windows/Linux 目标检查未能执行：本机 sysroot 只有 macOS standard library，缺少 Linux `core`，且 `rustup` 不可用。未进行 Windows/Linux 编译或运行验收。

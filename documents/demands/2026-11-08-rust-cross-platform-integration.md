@@ -420,7 +420,7 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 
 ## 2026-11-14 Unified ZIPX common-codec reader
 
-- The Rust Archives page accepts `.zipx` through the existing `zip` 2.4.2 MIT reader and supports unencrypted stored/Deflate entries plus BZIP2, Deflate64, LZMA, and Zstandard entries. These codecs are enabled through the crate's explicit Cargo features; AES decryption and methods not implemented by this reader, including vendor-specific methods, remain unsupported and are reported as such.
+- The Rust Archives page accepts `.zipx` through the existing `zip` 2.4.2 MIT reader and supports stored/Deflate entries plus BZIP2, Deflate64, LZMA, and Zstandard entries. These codecs are enabled through explicit Cargo features. WinZip AES entries can be decrypted with a transient password; legacy ZipCrypto and methods not implemented by this reader, including vendor-specific methods, remain unsupported and are reported as such.
 - ZIPX inherits ZIP's path traversal and duplicate-name rejection, 100 GiB expanded-size ceiling, cancellation, exclusive output creation, preview revalidation, and extraction into a new directory. `.zipx` output folder naming strips the full extension. The Rust macOS package declares a ZIPX UTI so Finder file-open routing can use the existing bounded queue.
 - The archive reader remains zip-rs 2.4.2 / MIT; no upstream source changes. Activated codec dependencies, versions, and licenses are listed in `LICENSES/ThirdPartyNotices.md`. Supported feature flags are documented in [zip 2.4.2 features](https://docs.rs/crate/zip/2.4.2/features), and WinZip describes ZIPX as ZIP-format extensions with advanced compression methods in its [ZIPX overview](https://kb.winzip.com/en/130326).
 - Validation: targeted `rustfmt --check`, macOS package `bash -n` and generated plist validation, six ZIPX-related keys with three locale values each, `git diff --check`, and locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified` passed. No tests, ZIPX sample, GUI/Finder open, or Windows/Linux target build/runtime check was performed.
@@ -579,6 +579,13 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - 统一 Archives 页新增 `.wim` 和 `.esd` 预览、解压，使用 `burnout-wim` 3.4.1 的 Rust XPRESS、LZX、LZMS 解码。归档内每个镜像分别写入 `Image-{序号}-{镜像名}` 子目录，保留多镜像内容；单卷/单文件、最多 64 镜像、100,000 条目、100 GiB 解压总量。
 - 解码前检查资源偏移、分块表、分块大小及展开边界；元数据解析前预扫描条目数、路径深度和累计路径长度，限制解析器的内存放大。拒绝跨卷资源、重解析点、命名备用数据流、危险/重复路径及文件/目录路径冲突。错误和说明遵循共享 egui + app-material、简体/繁体/英语约束。macOS bundle 增加 WIM/ESD UTI 和 Finder 路由。
 - 依赖与 MIT 许可已记录。锁定离线 macOS `cargo check --offline --jobs 6 -p app-unified` 通过；没有执行测试或实际 WIM/ESD 样例，也未完成 Windows/Linux 目标、GUI 或 Finder 验收。多卷、重解析点及命名备用数据流继续列为不支持的格式差异。
+
+## 2026-11-14 ZIP/ZIPX AES 加密条目读取
+
+- 统一 Archives 页为 ZIP/ZIPX/JAR 启用 `zip` 2.4.2 的 `aes-crypto`，支持 WinZip AES 解密；旧式 ZipCrypto 和多磁盘归档仍明确拒绝。密码复用现有 `Zeroizing<String>` 状态，不写入配置或 Automation 历史。ZIP AES 功能及依赖见 [`zip 2.4.2` feature flags](https://docs.rs/crate/zip/2.4.2/features) 和 [`ZipArchive::by_index_decrypt`](https://docs.rs/zip/2.4.2/zip/read/struct.ZipArchive.html#method.by_index_decrypt)。
+- AES 解密输出先写入系统临时目录下的私有独占子目录；Unix 目录/文件权限分别为 `0700`/`0600`。完整读取到 EOF 并完成末尾认证后，才创建最终文件并发布；认证或读取失败时临时明文文件由清理器移除。因 `zip` 2.4.2 对零长度 AES 密文不执行末尾 HMAC 检查，预览会拒绝无加密载荷的 AES 条目。界面在 AES 密码框附近明确显示上游 caveat：该 API 的加密实现未经过正确性审查，密码可能泄露；错误和格式说明支持简中/繁中/英语。
+- 相关依赖及版本、许可证和上游仓库已记录于 `LICENSES/ThirdPartyNotices.md`；Cargo license collector 会将这些 crate 自带的许可证文件收入 macOS app bundle。未修改上游源代码。
+- 验证：定向 `rustfmt --check`、全部新增/引用的三语键检查、`git diff --check` 和锁定离线 macOS `cargo check` 通过。未运行测试、加密样例、GUI、Windows/Linux 目标编译或运行。AES 密码实现仍受上游未审查警告约束；LRZIP、RAR/WIM 多卷和未实现 ZIPX codec 仍未迁移。
 
 
 ## 2026-11-14 Rust Apple Archive 读取与解压
