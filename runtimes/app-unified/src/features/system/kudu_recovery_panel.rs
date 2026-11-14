@@ -1,6 +1,6 @@
 use app_core::kudu_recovery::{
-    KuduRecoveryEntry, KuduRecoveryListing, KuduRecoveryProvider, KuduRecoveryTarget,
-    KUDU_RECOVERY_PAGE_SIZE,
+    KUDU_RECOVERY_PAGE_SIZE, KuduRecoveryEntry, KuduRecoveryListing, KuduRecoveryProvider,
+    KuduRecoveryTarget,
 };
 use app_core::kudu_registry_backup::{
     KuduRegistryBackupProvider, RegistryBackup, RegistryBackupBlock, RegistryBackupSource,
@@ -10,7 +10,7 @@ use eframe::egui;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{mpsc, Arc};
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -104,10 +104,15 @@ impl KuduRecoveryPanel {
         }
     }
 
-    pub(super) fn poll(&mut self, context: &egui::Context, other_operations_busy: bool) {
-        self.poll_listing();
-        self.poll_registry_list();
-        self.poll_operation();
+    pub(super) fn poll(
+        &mut self,
+        context: &egui::Context,
+        other_operations_busy: bool,
+        language: crate::language::Language,
+    ) {
+        self.poll_listing(language);
+        self.poll_registry_list(language);
+        self.poll_operation(language);
         if !other_operations_busy && !self.busy() {
             if self.listing_requested {
                 self.listing_requested = false;
@@ -127,6 +132,7 @@ impl KuduRecoveryPanel {
         ui: &mut egui::Ui,
         theme: app_material::ThemeMode,
         other_operations_busy: bool,
+        language: crate::language::Language,
     ) {
         if !self.listing_loaded && self.listing_receiver.is_none() {
             self.listing_requested = true;
@@ -136,13 +142,16 @@ impl KuduRecoveryPanel {
             .id_salt("unified_kudu_recovery_page")
             .show(ui, |ui| {
                 crate::material_card(ui, theme, |ui| {
-                    ui.heading("Kudu recovery center");
-                    ui.label("Review recorded Windows system changes and sealed registry backups. Restore actions verify that the current value has not changed unexpectedly.");
+                    ui.heading(recovery_text(language, "recovery_title"));
+                    ui.label(recovery_text(language, "recovery_description"));
                     ui.horizontal_wrapped(|ui| {
                         if ui
                             .add_enabled(
                                 !self.busy() && !other_operations_busy,
-                                egui::Button::new("Refresh recovery records"),
+                                egui::Button::new(recovery_text(
+                                    language,
+                                    "recovery_refresh_records",
+                                )),
                             )
                             .clicked()
                         {
@@ -152,14 +161,16 @@ impl KuduRecoveryPanel {
                         }
                         if ui
                             .add_enabled(
-                                self.listing.as_ref().is_some_and(|listing| listing.total > 0)
+                                self.listing
+                                    .as_ref()
+                                    .is_some_and(|listing| listing.total > 0)
                                     && !self.busy()
                                     && !other_operations_busy,
-                                egui::Button::new("Export JSON…"),
+                                egui::Button::new(recovery_text(language, "recovery_export_json")),
                             )
                             .clicked()
                         {
-                            self.choose_export_path();
+                            self.choose_export_path(language);
                         }
                     });
                     if let Some(error) = &self.error {
@@ -175,11 +186,11 @@ impl KuduRecoveryPanel {
                             message,
                         );
                     }
-                    self.render_registry_backups(ui, theme, other_operations_busy);
-                    self.render_recovery_entries(ui, theme, other_operations_busy);
+                    self.render_registry_backups(ui, theme, other_operations_busy, language);
+                    self.render_recovery_entries(ui, theme, other_operations_busy, language);
                 });
             });
-        self.render_confirmations(ui.ctx(), theme, other_operations_busy);
+        self.render_confirmations(ui.ctx(), theme, other_operations_busy, language);
     }
 
     fn start_listing(&mut self) {
@@ -209,7 +220,7 @@ impl KuduRecoveryPanel {
         self.registry_receiver = Some(receiver);
     }
 
-    fn poll_listing(&mut self) {
+    fn poll_listing(&mut self, language: crate::language::Language) {
         let Some(receiver) = self.listing_receiver.as_ref() else {
             return;
         };
@@ -227,14 +238,14 @@ impl KuduRecoveryPanel {
             }
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.listing_loaded = true;
-                self.error = Some("Kudu recovery reader stopped unexpectedly.".to_owned());
+                self.error = Some(recovery_text(language, "recovery_error_reader").to_owned());
                 self.listing_receiver = None;
             }
             Err(mpsc::TryRecvError::Empty) => {}
         }
     }
 
-    fn poll_registry_list(&mut self) {
+    fn poll_registry_list(&mut self, language: crate::language::Language) {
         let Some(receiver) = self.registry_receiver.as_ref() else {
             return;
         };
@@ -253,29 +264,29 @@ impl KuduRecoveryPanel {
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.registry_loaded = false;
                 self.registry_error =
-                    Some("Registry backup reader stopped unexpectedly.".to_owned());
+                    Some(recovery_text(language, "recovery_error_registry_reader").to_owned());
                 self.registry_receiver = None;
             }
             Err(mpsc::TryRecvError::Empty) => {}
         }
     }
 
-    fn poll_operation(&mut self) {
+    fn poll_operation(&mut self, language: crate::language::Language) {
         let Some(receiver) = self.operation_receiver.as_ref() else {
             return;
         };
         match receiver.try_recv() {
             Ok(operation) => {
-                self.finish_operation(operation);
+                self.finish_operation(operation, language);
                 self.operation_receiver = None;
             }
             Err(mpsc::TryRecvError::Disconnected) => {
-                self.error = Some("Kudu recovery operation stopped unexpectedly.".to_owned());
+                self.error =
+                    Some(recovery_text(language, "recovery_error_operation_worker").to_owned());
                 self.history_events.push((
-                    "Kudu recovery operation failed".to_owned(),
-                    "Kudu Recovery".to_owned(),
-                    "The operation worker stopped unexpectedly; record details were omitted."
-                        .to_owned(),
+                    recovery_text(language, "recovery_history_failed").to_owned(),
+                    recovery_text(language, "recovery_title").to_owned(),
+                    recovery_text(language, "recovery_error_operation_worker").to_owned(),
                 ));
                 self.operation_receiver = None;
             }
@@ -283,31 +294,35 @@ impl KuduRecoveryPanel {
         }
     }
 
-    fn finish_operation(&mut self, operation: RecoveryOperationResult) {
+    fn finish_operation(
+        &mut self,
+        operation: RecoveryOperationResult,
+        language: crate::language::Language,
+    ) {
         match operation {
             RecoveryOperationResult::RestoreEntry(Ok(entry)) => {
                 let conflict = entry.status == "conflict";
                 self.message_warning = conflict;
                 self.message = Some(if conflict {
-                    "A newer value was detected. The system setting was left unchanged.".to_owned()
+                    recovery_text(language, "recovery_notice_conflict").to_owned()
                 } else if entry.status == "restored" {
-                    "The original system setting was restored and verified.".to_owned()
+                    recovery_text(language, "recovery_notice_restored").to_owned()
                 } else {
-                    format!("Recovery completed with status: {}.", entry.status)
+                    recovery_text(language, "recovery_notice_completed_status")
+                        .replace("{status}", status_label(language, &entry.status))
                 });
                 self.error = None;
                 self.history_events.push((
                     if conflict {
-                        "Kudu recovery conflict".to_owned()
+                        recovery_text(language, "recovery_history_conflict").to_owned()
                     } else {
-                        "Kudu recovery restore".to_owned()
+                        recovery_text(language, "recovery_history_restore").to_owned()
                     },
-                    "Kudu Recovery".to_owned(),
+                    recovery_text(language, "recovery_title").to_owned(),
                     if conflict {
-                        "The current value differed from the recorded states; no restore was applied."
-                            .to_owned()
+                        recovery_text(language, "recovery_history_conflict_detail").to_owned()
                     } else {
-                        "A recorded setting was restored; record contents were omitted.".to_owned()
+                        recovery_text(language, "recovery_history_restore_detail").to_owned()
                     },
                 ));
                 self.offset = 0;
@@ -316,16 +331,17 @@ impl KuduRecoveryPanel {
             }
             RecoveryOperationResult::RestoreEntry(Err(error)) => {
                 self.error = Some(error);
-                self.push_failure_history("Kudu recovery restore failed");
+                self.push_failure_history(language, "recovery_history_restore_failed");
             }
             RecoveryOperationResult::RemoveEntry(Ok(())) => {
-                self.message = Some("The recovery record was deleted.".to_owned());
+                self.message =
+                    Some(recovery_text(language, "recovery_notice_record_deleted").to_owned());
                 self.message_warning = false;
                 self.error = None;
                 self.history_events.push((
-                    "Kudu recovery record deleted".to_owned(),
-                    "Kudu Recovery".to_owned(),
-                    "A recovery record was removed; record identifiers were omitted.".to_owned(),
+                    recovery_text(language, "recovery_history_record_deleted").to_owned(),
+                    recovery_text(language, "recovery_title").to_owned(),
+                    recovery_text(language, "recovery_history_record_deleted_detail").to_owned(),
                 ));
                 self.offset = 0;
                 self.listing = None;
@@ -333,15 +349,13 @@ impl KuduRecoveryPanel {
             }
             RecoveryOperationResult::RemoveEntry(Err(error)) => {
                 self.error = Some(error);
-                self.push_failure_history("Kudu recovery record deletion failed");
+                self.push_failure_history(language, "recovery_history_delete_failed");
             }
             RecoveryOperationResult::RegistryRestore(Ok(result)) => {
                 self.message = Some(match result.pre_restore_backup {
-                    Some(snapshot) => format!(
-                        "The registry backup was restored. A sealed pre-restore snapshot was saved at {snapshot}."
-                    ),
-                    None => "The registry backup was restored; no pre-restore snapshot was needed."
-                        .to_owned(),
+                    Some(snapshot) => recovery_text(language, "recovery_notice_registry_snapshot")
+                        .replace("{snapshot}", &snapshot),
+                    None => recovery_text(language, "recovery_notice_registry_restored").to_owned(),
                 });
                 self.message_warning = false;
                 self.registry_error = None;
@@ -349,18 +363,18 @@ impl KuduRecoveryPanel {
                 self.registry_loaded = false;
                 self.registry_requested = true;
                 self.history_events.push((
-                    "Kudu registry backup restored".to_owned(),
-                    "Kudu Recovery".to_owned(),
-                    "A validated registry backup was restored; backup paths and registry keys were omitted."
-                        .to_owned(),
+                    recovery_text(language, "recovery_history_registry_restored").to_owned(),
+                    recovery_text(language, "recovery_title").to_owned(),
+                    recovery_text(language, "recovery_history_registry_restored_detail").to_owned(),
                 ));
             }
             RecoveryOperationResult::RegistryRestore(Err(error)) => {
                 self.registry_error = Some(error);
-                self.push_failure_history("Kudu registry backup restore failed");
+                self.push_failure_history(language, "recovery_history_registry_restore_failed");
             }
             RecoveryOperationResult::RegistryReveal(Ok(())) => {
-                self.message = Some("The selected backup was opened in File Explorer.".to_owned());
+                self.message =
+                    Some(recovery_text(language, "recovery_notice_backup_revealed").to_owned());
                 self.message_warning = false;
                 self.registry_error = None;
             }
@@ -368,7 +382,9 @@ impl KuduRecoveryPanel {
                 self.registry_error = Some(error);
             }
             RecoveryOperationResult::RegistryOpenFolder(Ok(())) => {
-                self.message = Some("The registry backup folder was opened.".to_owned());
+                self.message = Some(
+                    recovery_text(language, "recovery_notice_backup_folder_opened").to_owned(),
+                );
                 self.message_warning = false;
                 self.registry_error = None;
             }
@@ -376,28 +392,27 @@ impl KuduRecoveryPanel {
                 self.registry_error = Some(error);
             }
             RecoveryOperationResult::Export(Ok(())) => {
-                self.message = Some("Recovery history was exported.".to_owned());
+                self.message = Some(recovery_text(language, "recovery_notice_exported").to_owned());
                 self.message_warning = false;
                 self.error = None;
                 self.history_events.push((
-                    "Kudu recovery history exported".to_owned(),
-                    "Kudu Recovery".to_owned(),
-                    "Recovery history was exported to the user-selected destination.".to_owned(),
+                    recovery_text(language, "recovery_history_exported").to_owned(),
+                    recovery_text(language, "recovery_title").to_owned(),
+                    recovery_text(language, "recovery_history_exported_detail").to_owned(),
                 ));
             }
             RecoveryOperationResult::Export(Err(error)) => {
                 self.error = Some(error);
-                self.push_failure_history("Kudu recovery history export failed");
+                self.push_failure_history(language, "recovery_history_export_failed");
             }
         }
     }
 
-    fn push_failure_history(&mut self, action: &str) {
+    fn push_failure_history(&mut self, language: crate::language::Language, action_key: &str) {
         self.history_events.push((
-            action.to_owned(),
-            "Kudu Recovery".to_owned(),
-            "The operation failed; record identifiers and provider details were omitted."
-                .to_owned(),
+            recovery_text(language, action_key).to_owned(),
+            recovery_text(language, "recovery_title").to_owned(),
+            recovery_text(language, "recovery_history_failed_detail").to_owned(),
         ));
     }
 
@@ -406,12 +421,16 @@ impl KuduRecoveryPanel {
         ui: &mut egui::Ui,
         theme: app_material::ThemeMode,
         other_operations_busy: bool,
+        language: crate::language::Language,
     ) {
         let is_elevated = self.registry_backup_provider.is_elevated();
         let backups = self.registry_backups.clone();
         crate::material_card(ui, theme, |ui| {
-            ui.heading("Sealed registry backups");
-            ui.label("Only targeted Kudu backups that pass integrity sealing and registry path validation can be restored. The provider saves a sealed snapshot before restoring.");
+            ui.heading(recovery_text(language, "recovery_registry_backups_title"));
+            ui.label(recovery_text(
+                language,
+                "recovery_registry_backups_description",
+            ));
             if let Some(error) = &self.registry_error {
                 ui.colored_label(app_material::error(), error);
             }
@@ -419,7 +438,7 @@ impl KuduRecoveryPanel {
                 if ui
                     .add_enabled(
                         !self.busy() && !other_operations_busy,
-                        egui::Button::new("Refresh backup list"),
+                        egui::Button::new(recovery_text(language, "recovery_refresh_backup_list")),
                     )
                     .clicked()
                 {
@@ -430,7 +449,7 @@ impl KuduRecoveryPanel {
                 if ui
                     .add_enabled(
                         !self.busy() && !other_operations_busy,
-                        egui::Button::new("Open backup folder"),
+                        egui::Button::new(recovery_text(language, "recovery_open_backup_folder")),
                     )
                     .clicked()
                 {
@@ -438,17 +457,26 @@ impl KuduRecoveryPanel {
                 }
             });
             if self.registry_receiver.is_some() || self.registry_requested {
-                crate::loading(ui, "Loading registry backups...");
+                crate::loading(
+                    ui,
+                    recovery_text(language, "recovery_loading_registry_backups"),
+                );
             }
             if let Some(backups) = backups {
                 if backups.is_empty() {
-                    ui.label("No Kudu registry backups are available.");
+                    ui.label(recovery_text(language, "recovery_no_registry_backups"));
                 }
                 for backup in &backups {
-                    self.render_registry_backup(ui, backup, is_elevated, other_operations_busy);
+                    self.render_registry_backup(
+                        ui,
+                        backup,
+                        is_elevated,
+                        other_operations_busy,
+                        language,
+                    );
                 }
             } else if !self.registry_loaded && self.registry_error.is_none() {
-                ui.label("Registry backup inventory will load in the background.");
+                ui.label(recovery_text(language, "recovery_registry_background_load"));
             }
         });
     }
@@ -459,23 +487,24 @@ impl KuduRecoveryPanel {
         backup: &RegistryBackup,
         is_elevated: bool,
         other_operations_busy: bool,
+        language: crate::language::Language,
     ) {
         ui.separator();
         ui.horizontal_wrapped(|ui| {
             ui.strong(&backup.name);
-            ui.small(format!(
-                "{} · {} · {} bytes",
-                registry_source_label(backup.source),
-                backup.modified_at,
-                backup.size
-            ));
+            ui.small(
+                recovery_text(language, "recovery_registry_backup_summary")
+                    .replace("{source}", registry_source_label(language, backup.source))
+                    .replace("{modified}", &backup.modified_at)
+                    .replace("{bytes}", &backup.size.to_string()),
+            );
             if backup.restorable
                 && ui
                     .add_enabled(
                         !self.busy()
                             && !other_operations_busy
                             && (!backup.requires_admin || is_elevated),
-                        egui::Button::new("Restore…"),
+                        egui::Button::new(recovery_text(language, "recovery_restore_ellipsis")),
                     )
                     .clicked()
             {
@@ -484,7 +513,7 @@ impl KuduRecoveryPanel {
             if ui
                 .add_enabled(
                     !self.busy() && !other_operations_busy,
-                    egui::Button::new("Reveal"),
+                    egui::Button::new(recovery_text(language, "recovery_reveal")),
                 )
                 .clicked()
             {
@@ -494,19 +523,22 @@ impl KuduRecoveryPanel {
         if !backup.keys.is_empty() {
             ui.monospace(backup.keys.join("\n"));
             if backup.key_count > backup.keys.len() {
-                ui.small(format!(
-                    "{} additional keys are not shown",
-                    backup.key_count - backup.keys.len()
+                ui.small(recovery_text(language, "recovery_additional_keys").replace(
+                    "{count}",
+                    &(backup.key_count - backup.keys.len()).to_string(),
                 ));
             }
         }
         if let Some(blocked) = backup.blocked {
-            ui.colored_label(app_material::warning(), registry_block_label(blocked));
+            ui.colored_label(
+                app_material::warning(),
+                registry_block_label(language, blocked),
+            );
         }
         if backup.restorable && backup.requires_admin && !is_elevated {
             ui.colored_label(
                 app_material::warning(),
-                "Restoring this backup requires administrator rights.",
+                recovery_text(language, "recovery_admin_required"),
             );
         }
     }
@@ -516,35 +548,42 @@ impl KuduRecoveryPanel {
         ui: &mut egui::Ui,
         theme: app_material::ThemeMode,
         other_operations_busy: bool,
+        language: crate::language::Language,
     ) {
         ui.separator();
-        ui.heading("System change records");
-        ui.label("Supported records include registry DWORDs, scheduled tasks, and service settings. Conflicting newer values are preserved.");
+        ui.heading(recovery_text(language, "recovery_system_records_title"));
+        ui.label(recovery_text(
+            language,
+            "recovery_system_records_description",
+        ));
         if self.listing_receiver.is_some() || self.listing_requested {
-            crate::loading(ui, "Loading recovery records...");
+            crate::loading(ui, recovery_text(language, "recovery_loading_records"));
         }
         let Some(listing) = self.listing.clone() else {
             return;
         };
-        ui.label(format!(
-            "{} records · {} readable on this page · {} unreadable or unverified",
-            listing.total,
-            listing.entries.len(),
-            listing.unreadable_ids.len()
-        ));
+        ui.label(
+            recovery_text(language, "recovery_listing_summary")
+                .replace("{total}", &listing.total.to_string())
+                .replace("{readable}", &listing.entries.len().to_string())
+                .replace("{unreadable}", &listing.unreadable_ids.len().to_string()),
+        );
         if listing.total == 0 {
-            ui.label("No Kudu recovery records were found.");
+            ui.label(recovery_text(language, "recovery_no_records"));
         }
         if !listing.unreadable_ids.is_empty() {
             crate::material_card(ui, theme, |ui| {
-                ui.label("These records could not be decrypted or validated. Their identifiers remain visible; they are never removed automatically.");
+                ui.label(recovery_text(language, "recovery_unreadable_description"));
                 for id in &listing.unreadable_ids {
                     ui.horizontal_wrapped(|ui| {
                         ui.monospace(id);
                         if ui
                             .add_enabled(
                                 !self.busy() && !other_operations_busy,
-                                egui::Button::new("Delete unreadable record…"),
+                                egui::Button::new(recovery_text(
+                                    language,
+                                    "recovery_delete_unreadable_ellipsis",
+                                )),
                             )
                             .clicked()
                         {
@@ -555,14 +594,14 @@ impl KuduRecoveryPanel {
             });
         }
         for entry in &listing.entries {
-            self.render_entry(ui, theme, entry, other_operations_busy);
+            self.render_entry(ui, theme, entry, other_operations_busy, language);
         }
         if listing.total > 0 {
             ui.horizontal_wrapped(|ui| {
                 if ui
                     .add_enabled(
                         !self.busy() && !other_operations_busy && self.offset > 0,
-                        egui::Button::new("Previous page"),
+                        egui::Button::new(recovery_text(language, "recovery_previous_page")),
                     )
                     .clicked()
                 {
@@ -575,13 +614,18 @@ impl KuduRecoveryPanel {
                     .offset
                     .saturating_add(KUDU_RECOVERY_PAGE_SIZE)
                     .min(listing.total);
-                ui.label(format!("{from}–{to} / {}", listing.total));
+                ui.label(
+                    recovery_text(language, "recovery_page_range")
+                        .replace("{from}", &from.to_string())
+                        .replace("{to}", &to.to_string())
+                        .replace("{total}", &listing.total.to_string()),
+                );
                 if ui
                     .add_enabled(
                         !self.busy()
                             && !other_operations_busy
                             && self.offset.saturating_add(KUDU_RECOVERY_PAGE_SIZE) < listing.total,
-                        egui::Button::new("Next page"),
+                        egui::Button::new(recovery_text(language, "recovery_next_page")),
                     )
                     .clicked()
                 {
@@ -599,24 +643,26 @@ impl KuduRecoveryPanel {
         theme: app_material::ThemeMode,
         entry: &KuduRecoveryEntry,
         other_operations_busy: bool,
+        language: crate::language::Language,
     ) {
         crate::material_card(ui, theme, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.strong(&entry.label);
                 ui.label(format!(
                     "{} · {}",
-                    source_label(&entry.source),
-                    status_label(&entry.status)
+                    source_label(language, &entry.source),
+                    status_label(language, &entry.status)
                 ));
             });
-            ui.small(format!(
-                "Created: {} · Updated: {}",
-                entry.created_at, entry.updated_at
-            ));
-            ui.monospace(target_label(&entry.target));
+            ui.small(
+                recovery_text(language, "recovery_created_updated")
+                    .replace("{created}", &entry.created_at)
+                    .replace("{updated}", &entry.updated_at),
+            );
+            ui.monospace(target_label(language, &entry.target));
             ui.columns(2, |columns| {
-                render_value(&mut columns[0], "Before", &entry.before);
-                render_value(&mut columns[1], "After", &entry.after);
+                render_value(&mut columns[0], language, "recovery_before", &entry.before);
+                render_value(&mut columns[1], language, "recovery_after", &entry.after);
             });
             if let Some(error) = &entry.error {
                 ui.colored_label(app_material::error(), error);
@@ -626,7 +672,10 @@ impl KuduRecoveryPanel {
                     && ui
                         .add_enabled(
                             !self.busy() && !other_operations_busy,
-                            egui::Button::new("Restore setting…"),
+                            egui::Button::new(recovery_text(
+                                language,
+                                "recovery_restore_setting_ellipsis",
+                            )),
                         )
                         .clicked()
                 {
@@ -636,7 +685,10 @@ impl KuduRecoveryPanel {
                     && ui
                         .add_enabled(
                             !self.busy() && !other_operations_busy,
-                            egui::Button::new("Delete record…"),
+                            egui::Button::new(recovery_text(
+                                language,
+                                "recovery_delete_record_ellipsis",
+                            )),
                         )
                         .clicked()
                 {
@@ -651,26 +703,50 @@ impl KuduRecoveryPanel {
         context: &egui::Context,
         theme: app_material::ThemeMode,
         other_operations_busy: bool,
+        language: crate::language::Language,
     ) {
         if let Some((id, unreadable)) = self.remove_confirmation.clone() {
             let mut open = true;
             let mut confirm = false;
             let mut cancel = false;
-            egui::Window::new(if unreadable { "Confirm unreadable record deletion" } else { "Confirm recovery record deletion" })
-                .id(egui::Id::new("unified_kudu_recovery_remove_confirmation"))
-                .open(&mut open)
-                .collapsible(false)
-                .resizable(false)
-                .show(context, |ui| {
-                    crate::material_card(ui, theme, |ui| {
-                        ui.monospace(&id);
-                        ui.colored_label(app_material::warning(), "Deleting this record permanently removes its restore data. It will not be removed automatically.");
-                        ui.horizontal(|ui| {
-                            if ui.add_enabled(!self.busy() && !other_operations_busy, egui::Button::new("Confirm deletion")).clicked() { confirm = true; }
-                            if ui.button("Cancel").clicked() { cancel = true; }
-                        });
+            egui::Window::new(if unreadable {
+                recovery_text(language, "recovery_confirm_unreadable_delete_title")
+            } else {
+                recovery_text(language, "recovery_confirm_delete_title")
+            })
+            .id(egui::Id::new("unified_kudu_recovery_remove_confirmation"))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .show(context, |ui| {
+                crate::material_card(ui, theme, |ui| {
+                    ui.monospace(&id);
+                    ui.colored_label(
+                        app_material::warning(),
+                        recovery_text(language, "recovery_confirm_delete_body"),
+                    );
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(
+                                !self.busy() && !other_operations_busy,
+                                egui::Button::new(recovery_text(
+                                    language,
+                                    "recovery_confirm_delete",
+                                )),
+                            )
+                            .clicked()
+                        {
+                            confirm = true;
+                        }
+                        if ui
+                            .button(recovery_text(language, "recovery_cancel"))
+                            .clicked()
+                        {
+                            cancel = true;
+                        }
                     });
                 });
+            });
             if !open || cancel {
                 self.remove_confirmation = None;
             } else if confirm {
@@ -683,22 +759,44 @@ impl KuduRecoveryPanel {
             let mut open = true;
             let mut confirm = false;
             let mut cancel = false;
-            egui::Window::new("Confirm system setting recovery")
-                .id(egui::Id::new("unified_kudu_recovery_restore_confirmation"))
-                .open(&mut open)
-                .collapsible(false)
-                .resizable(false)
-                .show(context, |ui| {
-                    crate::material_card(ui, theme, |ui| {
-                        ui.label(&entry.label);
-                        ui.monospace(target_label(&entry.target));
-                        ui.label("The original value is written only if the current value still matches the recorded change. A newer external value is preserved and reported as a conflict.");
-                        ui.horizontal(|ui| {
-                            if ui.add_enabled(!self.busy() && !other_operations_busy, egui::Button::new("Confirm restore")).clicked() { confirm = true; }
-                            if ui.button("Cancel").clicked() { cancel = true; }
-                        });
+            egui::Window::new(recovery_text(
+                language,
+                "recovery_confirm_system_restore_title",
+            ))
+            .id(egui::Id::new("unified_kudu_recovery_restore_confirmation"))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .show(context, |ui| {
+                crate::material_card(ui, theme, |ui| {
+                    ui.label(&entry.label);
+                    ui.monospace(target_label(language, &entry.target));
+                    ui.label(recovery_text(
+                        language,
+                        "recovery_confirm_system_restore_body",
+                    ));
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(
+                                !self.busy() && !other_operations_busy,
+                                egui::Button::new(recovery_text(
+                                    language,
+                                    "recovery_confirm_restore",
+                                )),
+                            )
+                            .clicked()
+                        {
+                            confirm = true;
+                        }
+                        if ui
+                            .button(recovery_text(language, "recovery_cancel"))
+                            .clicked()
+                        {
+                            cancel = true;
+                        }
                     });
                 });
+            });
             if !open || cancel {
                 self.restore_confirmation = None;
             } else if confirm {
@@ -711,23 +809,56 @@ impl KuduRecoveryPanel {
             let mut open = true;
             let mut confirm = false;
             let mut cancel = false;
-            egui::Window::new("Confirm registry backup restore")
-                .id(egui::Id::new("unified_registry_backup_restore_confirmation"))
-                .open(&mut open)
-                .collapsible(false)
-                .resizable(false)
-                .show(context, |ui| {
-                    crate::material_card(ui, theme, |ui| {
-                        ui.monospace(&backup.name);
-                        ui.label("This writes registry settings from the selected backup. The provider first saves the current state; integrity, format, and path checks must all pass before import.");
-                        for key in &backup.keys { ui.monospace(key); }
-                        if backup.key_count > backup.keys.len() { ui.small(format!("{} additional keys are not shown", backup.key_count - backup.keys.len())); }
-                        ui.horizontal(|ui| {
-                            if ui.add_enabled(!self.busy() && !other_operations_busy && self.registry_backup_provider.is_elevated(), egui::Button::new("Restore and save snapshot")).clicked() { confirm = true; }
-                            if ui.button("Cancel").clicked() { cancel = true; }
-                        });
+            egui::Window::new(recovery_text(
+                language,
+                "recovery_confirm_registry_restore_title",
+            ))
+            .id(egui::Id::new(
+                "unified_registry_backup_restore_confirmation",
+            ))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .show(context, |ui| {
+                crate::material_card(ui, theme, |ui| {
+                    ui.monospace(&backup.name);
+                    ui.label(recovery_text(
+                        language,
+                        "recovery_confirm_registry_restore_body",
+                    ));
+                    for key in &backup.keys {
+                        ui.monospace(key);
+                    }
+                    if backup.key_count > backup.keys.len() {
+                        ui.small(recovery_text(language, "recovery_additional_keys").replace(
+                            "{count}",
+                            &(backup.key_count - backup.keys.len()).to_string(),
+                        ));
+                    }
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(
+                                !self.busy()
+                                    && !other_operations_busy
+                                    && self.registry_backup_provider.is_elevated(),
+                                egui::Button::new(recovery_text(
+                                    language,
+                                    "recovery_restore_save_snapshot",
+                                )),
+                            )
+                            .clicked()
+                        {
+                            confirm = true;
+                        }
+                        if ui
+                            .button(recovery_text(language, "recovery_cancel"))
+                            .clicked()
+                        {
+                            cancel = true;
+                        }
                     });
                 });
+            });
             if !open || cancel {
                 self.registry_restore_confirmation = None;
             } else if confirm {
@@ -737,17 +868,17 @@ impl KuduRecoveryPanel {
         }
     }
 
-    fn choose_export_path(&mut self) {
+    fn choose_export_path(&mut self, language: crate::language::Language) {
         let destination = rfd::FileDialog::new()
             .set_file_name("kudu-recovery-history.json")
-            .add_filter("JSON", &["json"])
+            .add_filter(recovery_text(language, "recovery_json_filter"), &["json"])
             .save_file();
         if let Some(destination) = destination {
-            self.start_export(destination);
+            self.start_export(destination, language);
         }
     }
 
-    fn start_export(&mut self, destination: PathBuf) {
+    fn start_export(&mut self, destination: PathBuf, language: crate::language::Language) {
         if self.busy() {
             return;
         }
@@ -759,7 +890,7 @@ impl KuduRecoveryPanel {
             let result = provider
                 .list_all()
                 .and_then(|entries| serde_json::to_vec_pretty(&entries).map_err(|e| e.to_string()))
-                .and_then(|bytes| write_export_atomically(&destination, &bytes));
+                .and_then(|bytes| write_export_atomically(&destination, &bytes, language));
             let _ = sender.send(RecoveryOperationResult::Export(result));
         });
         self.operation_receiver = Some(receiver);
@@ -826,30 +957,38 @@ impl KuduRecoveryPanel {
     }
 }
 
-fn write_export_atomically(destination: &Path, bytes: &[u8]) -> Result<(), String> {
+fn write_export_atomically(
+    destination: &Path,
+    bytes: &[u8],
+    language: crate::language::Language,
+) -> Result<(), String> {
     if !destination.is_absolute() {
-        return Err("Export path must be absolute.".to_owned());
+        return Err(recovery_text(language, "recovery_error_export_absolute_path").to_owned());
     }
     let parent = destination
         .parent()
-        .ok_or_else(|| "Export destination has no parent directory.".to_owned())?;
+        .ok_or_else(|| recovery_text(language, "recovery_error_export_parent").to_owned())?;
     match fs::symlink_metadata(destination) {
         Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
-            return Err(
-                "Export destination must be a regular file, not a link or directory.".to_owned(),
-            );
+            return Err(recovery_text(language, "recovery_error_export_regular_file").to_owned());
         }
         Ok(_) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(format!("Could not inspect export destination: {error}")),
+        Err(error) => {
+            return Err(recovery_text(language, "recovery_error_export_inspect")
+                .replace("{error}", &error.to_string()));
+        }
     }
     let file_name = destination
         .file_name()
-        .ok_or_else(|| "Export destination has no file name.".to_owned())?
+        .ok_or_else(|| recovery_text(language, "recovery_error_export_filename").to_owned())?
         .to_string_lossy();
     let timestamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|error| format!("Could not read system time: {error}"))?
+        .map_err(|error| {
+            recovery_text(language, "recovery_error_export_time")
+                .replace("{error}", &error.to_string())
+        })?
         .as_nanos();
     let mut last_error = None;
     for attempt in 0..3 {
@@ -862,13 +1001,20 @@ fn write_export_atomically(destination: &Path, bytes: &[u8]) -> Result<(), Strin
                 .write(true)
                 .create_new(true)
                 .open(&temporary)
-                .map_err(|error| format!("Could not create temporary export: {error}"))?;
-            file.write_all(bytes)
-                .map_err(|error| format!("Could not write recovery export: {error}"))?;
-            file.sync_all()
-                .map_err(|error| format!("Could not sync recovery export: {error}"))?;
+                .map_err(|error| {
+                    recovery_text(language, "recovery_error_export_create")
+                        .replace("{error}", &error.to_string())
+                })?;
+            file.write_all(bytes).map_err(|error| {
+                recovery_text(language, "recovery_error_export_write")
+                    .replace("{error}", &error.to_string())
+            })?;
+            file.sync_all().map_err(|error| {
+                recovery_text(language, "recovery_error_export_sync")
+                    .replace("{error}", &error.to_string())
+            })?;
             drop(file);
-            replace_export_file(&temporary, destination)
+            replace_export_file(&temporary, destination, language)
         })();
         match result {
             Ok(()) => return Ok(()),
@@ -878,16 +1024,20 @@ fn write_export_atomically(destination: &Path, bytes: &[u8]) -> Result<(), Strin
             }
         }
     }
-    Err(last_error.unwrap_or_else(|| "Could not export recovery history.".to_owned()))
+    Err(last_error.unwrap_or_else(|| recovery_text(language, "recovery_error_export").to_owned()))
 }
 
 #[cfg(windows)]
-fn replace_export_file(temporary: &Path, destination: &Path) -> Result<(), String> {
+fn replace_export_file(
+    temporary: &Path,
+    destination: &Path,
+    language: crate::language::Language,
+) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
-    use windows::core::PCWSTR;
     use windows::Win32::Storage::FileSystem::{
-        MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+        MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
     };
+    use windows::core::PCWSTR;
     let source = temporary
         .as_os_str()
         .encode_wide()
@@ -908,84 +1058,111 @@ fn replace_export_file(temporary: &Path, destination: &Path) -> Result<(), Strin
     if moved.as_bool() {
         Ok(())
     } else {
-        Err(format!(
-            "Could not replace recovery export: {}",
-            std::io::Error::last_os_error()
-        ))
+        Err(recovery_text(language, "recovery_error_export_replace")
+            .replace("{error}", &std::io::Error::last_os_error().to_string()))
     }
 }
 
 #[cfg(not(windows))]
-fn replace_export_file(temporary: &Path, destination: &Path) -> Result<(), String> {
-    fs::rename(temporary, destination)
-        .map_err(|error| format!("Could not replace recovery export: {error}"))
+fn replace_export_file(
+    temporary: &Path,
+    destination: &Path,
+    language: crate::language::Language,
+) -> Result<(), String> {
+    fs::rename(temporary, destination).map_err(|error| {
+        recovery_text(language, "recovery_error_export_replace")
+            .replace("{error}", &error.to_string())
+    })
 }
 
-fn render_value(ui: &mut egui::Ui, label: &str, value: &serde_json::Value) {
-    ui.label(egui::RichText::new(label).strong());
+fn recovery_text(language: crate::language::Language, key: &str) -> &'static str {
+    crate::language::text(language, key)
+}
+
+fn render_value(
+    ui: &mut egui::Ui,
+    language: crate::language::Language,
+    label_key: &str,
+    value: &serde_json::Value,
+) {
+    ui.label(egui::RichText::new(recovery_text(language, label_key)).strong());
     let text = if value.is_null() {
-        "(not present)".to_owned()
+        recovery_text(language, "recovery_value_not_present").to_owned()
     } else {
         serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
     };
     ui.add(egui::Label::new(text).wrap());
 }
 
-fn target_label(target: &KuduRecoveryTarget) -> String {
+fn target_label(language: crate::language::Language, target: &KuduRecoveryTarget) -> String {
     match target {
         KuduRecoveryTarget::RegistryDword { key, name } => format!("{key} / {name}"),
-        KuduRecoveryTarget::TaskEnabled { name } => format!("Scheduled task: {name}"),
-        KuduRecoveryTarget::ServiceStart { name } => format!("Service: {name}"),
+        KuduRecoveryTarget::TaskEnabled { name } => {
+            recovery_text(language, "recovery_target_task").replace("{name}", name)
+        }
+        KuduRecoveryTarget::ServiceStart { name } => {
+            recovery_text(language, "recovery_target_service").replace("{name}", name)
+        }
     }
 }
 
-fn source_label(source: &str) -> &'static str {
+fn source_label<'a>(language: crate::language::Language, source: &'a str) -> &'a str {
     match source {
-        "privacy" => "Privacy settings",
-        "services" => "Service manager",
-        "registry" => "Registry",
-        _ => "Unknown source",
+        "privacy" => recovery_text(language, "recovery_source_privacy"),
+        "services" => recovery_text(language, "recovery_source_services"),
+        "registry" => recovery_text(language, "recovery_source_registry"),
+        "" => recovery_text(language, "recovery_source_unknown"),
+        _ => source,
     }
 }
 
-fn status_label(status: &str) -> &'static str {
+fn status_label<'a>(language: crate::language::Language, status: &'a str) -> &'a str {
     match status {
-        "pending" => "Pending",
-        "ready" => "Ready to restore",
-        "restored" => "Restored",
-        "failed" => "Operation failed",
-        "conflict" => "Conflict",
-        _ => "Unknown",
+        "pending" => recovery_text(language, "recovery_status_pending"),
+        "ready" => recovery_text(language, "recovery_status_ready"),
+        "restored" => recovery_text(language, "recovery_status_restored"),
+        "failed" => recovery_text(language, "recovery_status_failed"),
+        "conflict" => recovery_text(language, "recovery_status_conflict"),
+        "" => recovery_text(language, "recovery_status_unknown"),
+        _ => status,
     }
 }
 
-fn registry_source_label(source: RegistryBackupSource) -> &'static str {
+fn registry_source_label(
+    language: crate::language::Language,
+    source: RegistryBackupSource,
+) -> &'static str {
     match source {
-        RegistryBackupSource::Registry => "Registry maintenance",
-        RegistryBackupSource::ContextMenu => "Context menu",
-        RegistryBackupSource::PrivacyTraces => "Privacy traces",
-        RegistryBackupSource::PreRestore => "Pre-restore snapshot",
+        RegistryBackupSource::Registry => {
+            recovery_text(language, "recovery_registry_source_registry")
+        }
+        RegistryBackupSource::ContextMenu => {
+            recovery_text(language, "recovery_registry_source_context_menu")
+        }
+        RegistryBackupSource::PrivacyTraces => {
+            recovery_text(language, "recovery_registry_source_privacy")
+        }
+        RegistryBackupSource::PreRestore => {
+            recovery_text(language, "recovery_registry_source_pre_restore")
+        }
     }
 }
 
-fn registry_block_label(blocked: RegistryBackupBlock) -> &'static str {
+fn registry_block_label(
+    language: crate::language::Language,
+    blocked: RegistryBackupBlock,
+) -> &'static str {
     match blocked {
-        RegistryBackupBlock::FullExport => "Full-branch export; targeted restore is disabled.",
-        RegistryBackupBlock::TooLarge => "Backup exceeds the safe processing size limit.",
-        RegistryBackupBlock::Format => "Unsupported file format.",
-        RegistryBackupBlock::Deletion => {
-            "The backup contains deletion entries that could not be verified safely."
-        }
+        RegistryBackupBlock::FullExport => recovery_text(language, "recovery_block_full_export"),
+        RegistryBackupBlock::TooLarge => recovery_text(language, "recovery_block_too_large"),
+        RegistryBackupBlock::Format => recovery_text(language, "recovery_block_format"),
+        RegistryBackupBlock::Deletion => recovery_text(language, "recovery_block_deletion"),
         RegistryBackupBlock::ForbiddenKey => {
-            "The backup contains a registry path outside the allowed scope."
+            recovery_text(language, "recovery_block_forbidden_key")
         }
-        RegistryBackupBlock::Empty => "The backup contains no registry entries.",
-        RegistryBackupBlock::Unreadable => "The backup could not be read.",
-        RegistryBackupBlock::Unverified => {
-            "Integrity seal is missing or does not match; restore is blocked."
-        }
-        RegistryBackupBlock::ClassesRoot => {
-            "HKCR is a merged view and cannot be safely mapped to an original registry branch."
-        }
+        RegistryBackupBlock::Empty => recovery_text(language, "recovery_block_empty"),
+        RegistryBackupBlock::Unreadable => recovery_text(language, "recovery_block_unreadable"),
+        RegistryBackupBlock::Unverified => recovery_text(language, "recovery_block_unverified"),
+        RegistryBackupBlock::ClassesRoot => recovery_text(language, "recovery_block_classes_root"),
     }
 }
