@@ -1,4 +1,4 @@
-use crate::{UnifiedApp, loading, material_card, menu_bar_settings, monitoring};
+use crate::{loading, material_card, menu_bar_settings, monitoring, UnifiedApp};
 use eframe::egui;
 
 fn format_uptime(language: crate::language::Language, seconds: u64) -> String {
@@ -24,6 +24,7 @@ use crate::service_management;
 impl UnifiedApp {
     pub(super) fn show_monitoring(&mut self, ui: &mut egui::Ui) {
         let language = self.preferences.language;
+        let process_termination_allowed = !self.security_operation_running();
         ui.heading(crate::language::text(language, "monitoring_title"));
         ui.label(crate::language::text(language, "monitoring_description"));
         let overlay_changed = ui.checkbox(
@@ -480,7 +481,8 @@ impl UnifiedApp {
                     ));
                     if ui
                         .add_enabled(
-                            process.owned_by_current_user
+                            process_termination_allowed
+                                && process.owned_by_current_user
                                 && self.pending_process_termination.is_none()
                                 && process
                                     .pid
@@ -525,6 +527,7 @@ impl UnifiedApp {
                             if ui
                                 .add_enabled(
                                     self.pending_process_termination.is_none()
+                                        && process_termination_allowed
                                         && process.pid.parse::<u32>().ok().is_some_and(|pid| {
                                             pid > 1 && pid != std::process::id()
                                         }),

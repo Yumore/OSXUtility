@@ -236,6 +236,9 @@ mod monitoring;
 mod desktop_overlay;
 #[path = "features/monitoring/monitoring_ui.rs"]
 mod monitoring_ui;
+#[cfg_attr(not(windows), allow(dead_code))]
+#[path = "features/monitoring/process_management_ui.rs"]
+mod process_management_ui;
 #[path = "features/security/network_processes.rs"]
 mod network_processes;
 #[path = "features/platform/overview_ui.rs"]
@@ -327,6 +330,8 @@ enum Page {
     Security,
     Cleanup,
     Monitoring,
+    #[cfg(windows)]
+    ProcessManagement,
     Automation,
     Startup,
     Hosts,
@@ -674,6 +679,8 @@ struct UnifiedApp {
     monitor_process_sort: monitoring::ProcessSort,
     monitor_last_refresh: Option<std::time::Instant>,
     pending_monitoring: Option<Receiver<Result<monitoring::Snapshot, String>>>,
+    #[cfg(windows)]
+    process_management_panel: process_management_ui::ProcessManagementPanel,
     #[cfg(target_os = "macos")]
     menu_bar_tray_attempted: bool,
     #[cfg(target_os = "macos")]
@@ -1500,6 +1507,11 @@ impl UnifiedApp {
             monitor_process_sort: monitoring::ProcessSort::Memory,
             monitor_last_refresh: None,
             pending_monitoring: None,
+            #[cfg(windows)]
+            process_management_panel: process_management_ui::ProcessManagementPanel::new(
+                std::sync::Arc::new(app_platform_windows::WindowsProcessProvider),
+                std::sync::Arc::new(app_platform_windows::WindowsOpenResourceSearcher),
+            ),
             #[cfg(target_os = "macos")]
             menu_bar_tray_attempted: false,
             #[cfg(target_os = "macos")]
@@ -2515,6 +2527,18 @@ impl UnifiedApp {
 
     fn security_operation_running(&self) -> bool {
         #[cfg(windows)]
+        let process_management_busy = self.process_management_panel.is_running()
+            || (self.page == Page::ProcessManagement
+                && self
+                    .process_management_panel
+                    .has_pending_confirmation());
+        #[cfg(not(windows))]
+        let process_management_busy = false;
+        self.security_operation_running_excluding_process_management() || process_management_busy
+    }
+
+    fn security_operation_running_excluding_process_management(&self) -> bool {
+        #[cfg(windows)]
         let cloud_operation_busy = self.windows_kudu_cloud_panel.is_busy();
         #[cfg(not(windows))]
         let cloud_operation_busy = false;
@@ -2606,6 +2630,8 @@ impl UnifiedApp {
             || self.pending_community_signature_update.is_some()
             || self.pending_quarantine.is_some()
             || self.confirm_quarantine.is_some()
+            || (self.page == Page::Monitoring && self.confirm_process_termination.is_some())
+            || self.pending_process_termination.is_some()
             || self.windows_software_operations_busy()
     }
 
@@ -3666,6 +3692,11 @@ impl UnifiedApp {
         self.poll_downloads(context);
         self.poll_linux_operation(context);
         self.poll_process_termination(context);
+        #[cfg(windows)]
+        {
+            let language = self.preferences.language;
+            self.process_management_panel.poll(context, language);
+        }
         if let Some(receiver) = &self.pending_monitoring {
             match receiver.try_recv() {
                 Ok(Ok(mut snapshot)) => {
@@ -5746,6 +5777,15 @@ impl eframe::App for UnifiedApp {
                         "Monitoring",
                         colors.primary,
                     );
+                    #[cfg(windows)]
+                    navigation_item(
+                        ui,
+                        &mut self.page,
+                        self.preferences.language,
+                        Page::ProcessManagement,
+                        "Process management",
+                        colors.primary,
+                    );
                     navigation_item(
                         ui,
                         &mut self.page,
@@ -5796,6 +5836,13 @@ impl eframe::App for UnifiedApp {
                     );
                 });
             });
+        if self.page != Page::Monitoring {
+            self.confirm_process_termination = None;
+        }
+        #[cfg(windows)]
+        if self.page != Page::ProcessManagement {
+            self.process_management_panel.cancel_pending_confirmation();
+        }
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
@@ -5846,6 +5893,17 @@ impl eframe::App for UnifiedApp {
                 }
                 Page::Cleanup => self.show_cleanup(ui),
                 Page::Monitoring => self.show_monitoring(ui),
+                #[cfg(windows)]
+                Page::ProcessManagement => {
+                    let theme = self.theme;
+                    let language = self.preferences.language;
+                    let other_operations_busy = self.cleanup_busy()
+                        || self.security_operation_running_excluding_process_management();
+                    let panel = &mut self.process_management_panel;
+                    material_card(ui, theme, |ui| {
+                        panel.show(ui, theme, language, other_operations_busy)
+                    });
+                }
                 Page::Automation => self.show_automation(ui),
                 Page::Startup => self.show_startup(ui),
                 Page::Hosts => self.show_hosts(ui),
