@@ -17,6 +17,7 @@ pub(super) fn render(
     panel: &mut Win11DebloatPanel,
     ui: &mut egui::Ui,
     other_operations_busy: bool,
+    language: crate::language::Language,
 ) {
     let pending = edge_removal_pending(panel);
     let feature_selected = panel
@@ -33,28 +34,31 @@ pub(super) fn render(
     let operation_available = !other_operations_busy && !panel.busy();
     let mut start_requested = false;
     ui.separator();
-    ui.heading("Force remove Microsoft Edge");
+    ui.heading(crate::language::text(language, "win11_edge_heading"));
     ui.colored_label(
         app_material::error(),
-        "This removes system-level Edge and may affect Windows features and apps that depend on Edge WebView. The Windows provider must create a system restore point successfully before it starts. Registry backups cannot undo this operation; restart Windows after completion.",
+        crate::language::text(language, "win11_edge_impact_warning"),
     );
     if pending {
-        ui.label("WinGet removal was verified as unsuccessful; the provider will now run its fixed Edge uninstaller flow.");
+        ui.label(crate::language::text(language, "win11_edge_pending_notice"));
     } else {
-        ui.label("ForceRemoveEdge is selected in the profile. Use this only after reviewing the system-level impact and preparing a recovery plan.");
+        ui.label(crate::language::text(language, "win11_edge_profile_notice"));
     }
     if running {
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.label("Creating a system restore point and removing Microsoft Edge…");
+            ui.label(crate::language::text(language, "win11_edge_running"));
         });
     } else {
         ui.checkbox(
             &mut panel.edge_removal.confirmed,
-            "I confirm permanently removing system-level Microsoft Edge and accept the possible Windows and application impact.",
+            crate::language::text(language, "win11_edge_confirm"),
         );
         ui.horizontal_wrapped(|ui| {
-            ui.label("Edge confirmation phrase:");
+            ui.label(crate::language::text(
+                language,
+                "win11_edge_confirmation_phrase",
+            ));
             ui.add(
                 egui::TextEdit::singleline(&mut panel.edge_removal.confirmation)
                     .desired_width(330.0)
@@ -66,7 +70,7 @@ pub(super) fn render(
                         && panel.edge_removal.confirmed
                         && panel.edge_removal.confirmation
                             == app_platform_windows::WIN11_DEBLOAT_EDGE_REMOVE_CONFIRMATION,
-                    egui::Button::new("Force remove Microsoft Edge"),
+                    egui::Button::new(crate::language::text(language, "win11_edge_button")),
                 )
                 .clicked();
         });
@@ -75,7 +79,7 @@ pub(super) fn render(
         ui.colored_label(app_material::warning(), result);
     }
     if start_requested {
-        start(panel, other_operations_busy);
+        start(panel, other_operations_busy, language);
     }
 }
 
@@ -87,7 +91,11 @@ pub(super) fn edge_removal_pending(panel: &Win11DebloatPanel) -> bool {
         .is_some_and(|results| win11_debloat_edge_force_remove_pending(results))
 }
 
-fn start(panel: &mut Win11DebloatPanel, other_operations_busy: bool) {
+fn start(
+    panel: &mut Win11DebloatPanel,
+    other_operations_busy: bool,
+    language: crate::language::Language,
+) {
     if panel.edge_removal.running || panel.busy() || other_operations_busy {
         return;
     }
@@ -98,9 +106,8 @@ fn start(panel: &mut Win11DebloatPanel, other_operations_busy: bool) {
         .copied()
         .unwrap_or(false);
     if !feature_selected && !edge_removal_pending(panel) {
-        panel.error = Some(
-            "ForceRemoveEdge must be selected or a failed Edge WinGet removal must be verified before force removal.".to_owned(),
-        );
+        panel.error =
+            Some(crate::language::text(language, "win11_edge_missing_prerequisite").to_owned());
         return;
     }
     if !panel.edge_removal.confirmed
@@ -113,13 +120,12 @@ fn start(panel: &mut Win11DebloatPanel, other_operations_busy: bool) {
     let confirmation = panel.edge_removal.confirmation.clone();
     let sender = panel.sender.clone();
     thread::spawn(move || {
+        let worker_failed = crate::language::text(language, "win11_edge_worker_failed").to_owned();
         let result = catch_unwind(AssertUnwindSafe(|| {
             app_platform_windows::force_remove_microsoft_edge(true, &confirmation)
                 .map_err(|error| error.to_string())
         }))
-        .unwrap_or_else(|_| {
-            Err("The Microsoft Edge removal worker exited unexpectedly.".to_owned())
-        });
+        .unwrap_or_else(|_| Err(worker_failed));
         let _ = sender.send(WorkerMessage::EdgeRemoved(result));
     });
 
@@ -133,7 +139,10 @@ fn start(panel: &mut Win11DebloatPanel, other_operations_busy: bool) {
     panel.notice = None;
 }
 
-pub(super) fn apply_force_removal_to_pending_results(panel: &mut Win11DebloatPanel) {
+pub(super) fn apply_force_removal_to_pending_results(
+    panel: &mut Win11DebloatPanel,
+    language: crate::language::Language,
+) {
     let Some(results) = panel.app_removal.results.as_mut() else {
         return;
     };
@@ -146,7 +155,6 @@ pub(super) fn apply_force_removal_to_pending_results(panel: &mut Win11DebloatPan
         result.status = Win11DebloatAppRemovalStatus::Removed;
         result.removed_packages = 1;
         result.message =
-            "WinGet removal failed; the user confirmed the separate Edge force-removal flow."
-                .to_owned();
+            crate::language::text(language, "win11_edge_pending_result_message").to_owned();
     }
 }

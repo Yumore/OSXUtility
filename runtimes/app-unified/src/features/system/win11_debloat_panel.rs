@@ -997,15 +997,19 @@ impl Win11DebloatPanel {
                     match result {
                         Ok(message) => {
                             if message.starts_with("Edge 强制卸载完成") {
-                                win11_debloat_edge::apply_force_removal_to_pending_results(self);
+                                win11_debloat_edge::apply_force_removal_to_pending_results(
+                                    self, language,
+                                );
                             }
                             self.edge_removal.result = Some(message.clone());
                             self.notice = Some(message);
                             self.error = None;
                             self.history_events.push((
-                                "Win11 Debloat Microsoft Edge".to_owned(),
-                                "Force remove".to_owned(),
-                                "Completed; restart Windows to finish applying the system change."
+                                crate::language::text(language, "win11_edge_history_title")
+                                    .to_owned(),
+                                crate::language::text(language, "win11_edge_history_action")
+                                    .to_owned(),
+                                crate::language::text(language, "win11_edge_history_success")
                                     .to_owned(),
                             ));
                         }
@@ -1014,9 +1018,12 @@ impl Win11DebloatPanel {
                             self.notice = None;
                             self.error = Some(error);
                             self.history_events.push((
-                                "Win11 Debloat Microsoft Edge".to_owned(),
-                                "Force remove".to_owned(),
-                                "Failed; review the Win11 Debloat page for details.".to_owned(),
+                                crate::language::text(language, "win11_edge_history_title")
+                                    .to_owned(),
+                                crate::language::text(language, "win11_edge_history_action")
+                                    .to_owned(),
+                                crate::language::text(language, "win11_edge_history_failed")
+                                    .to_owned(),
                             ));
                         }
                     }
@@ -1829,7 +1836,7 @@ impl Win11DebloatPanel {
         #[cfg(windows)]
         win11_debloat_optional_feature::render(self, ui, other_operations_busy, language);
         #[cfg(windows)]
-        win11_debloat_edge::render(self, ui, other_operations_busy);
+        win11_debloat_edge::render(self, ui, other_operations_busy, language);
         #[cfg(windows)]
         win11_debloat_start_menu::render(self, ui, other_operations_busy);
     }
