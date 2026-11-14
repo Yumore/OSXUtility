@@ -65,7 +65,7 @@ impl KuduFileShredderPanel {
         std::mem::take(&mut self.history_events)
     }
 
-    pub(super) fn poll(&mut self, context: &egui::Context) {
+    pub(super) fn poll(&mut self, context: &egui::Context, language: crate::language::Language) {
         let scan_result = self
             .scan_receiver
             .as_ref()
@@ -74,35 +74,45 @@ impl KuduFileShredderPanel {
             Some(Ok(Ok(result))) => {
                 self.scan_receiver = None;
                 self.scan_running = false;
-                let detail = format!(
-                    "Found {} selected items and {} files; skipped {} items.",
-                    result.entries.len(),
-                    result
-                        .entries
-                        .iter()
-                        .map(|entry| entry.file_count)
-                        .sum::<usize>(),
-                    result.skipped
+                let detail = file_shredder_text(
+                    language,
+                    "file_shredder_history_scan_complete",
+                    &[
+                        ("items", result.entries.len().to_string()),
+                        (
+                            "files",
+                            result
+                                .entries
+                                .iter()
+                                .map(|entry| entry.file_count)
+                                .sum::<usize>()
+                                .to_string(),
+                        ),
+                        ("skipped", result.skipped.to_string()),
+                    ],
                 );
                 self.scan = Some(result);
-                self.record_history("Scan File Shredder Candidates", detail);
+                self.record_history(language, "file_shredder_action_scan", detail);
             }
             Some(Ok(Err(error))) => {
                 self.scan_receiver = None;
                 self.scan_running = false;
                 self.error = Some(error.clone());
                 self.record_history(
-                    "Scan File Shredder Candidates",
-                    "Scan failed; see the page for details.".to_owned(),
+                    language,
+                    "file_shredder_action_scan",
+                    crate::language::text(language, "file_shredder_history_scan_failed").to_owned(),
                 );
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
                 self.scan_receiver = None;
                 self.scan_running = false;
-                self.error = Some("文件粉碎扫描任务意外退出。".to_owned());
+                self.error = Some("File shredder scan worker exited unexpectedly.".to_owned());
                 self.record_history(
-                    "Scan File Shredder Candidates",
-                    "Scan worker exited unexpectedly.".to_owned(),
+                    language,
+                    "file_shredder_action_scan",
+                    crate::language::text(language, "file_shredder_history_scan_worker_exited")
+                        .to_owned(),
                 );
             }
             Some(Err(mpsc::TryRecvError::Empty)) | None => {}
@@ -120,16 +130,22 @@ impl KuduFileShredderPanel {
                 self.confirmation.clear();
                 self.selected.clear();
                 self.scan = None;
-                self.record_history(
-                    "Shred Selected Files",
-                    format!(
-                        "Completed {} files; {} failed; {} bytes overwritten{}.",
-                        result.shredded_files,
-                        result.failed_files,
-                        result.bytes_overwritten,
-                        if result.cancelled { "; cancelled" } else { "" }
-                    ),
+                let cancelled = if result.cancelled {
+                    crate::language::text(language, "file_shredder_cancelled_suffix")
+                } else {
+                    ""
+                };
+                let detail = file_shredder_text(
+                    language,
+                    "file_shredder_history_shred_complete",
+                    &[
+                        ("files", result.shredded_files.to_string()),
+                        ("failed", result.failed_files.to_string()),
+                        ("bytes", result.bytes_overwritten.to_string()),
+                        ("cancelled", cancelled.to_owned()),
+                    ],
                 );
+                self.record_history(language, "file_shredder_action_shred", detail);
                 self.result = Some(result);
             }
             Some(Ok(Err(error))) => {
@@ -141,21 +157,28 @@ impl KuduFileShredderPanel {
                 self.selected.clear();
                 self.scan = None;
                 self.record_history(
-                    "Shred Selected Files",
-                    "Operation failed; see the page for details.".to_owned(),
+                    language,
+                    "file_shredder_action_shred",
+                    crate::language::text(language, "file_shredder_history_operation_failed")
+                        .to_owned(),
                 );
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
                 self.result_receiver = None;
                 self.running = false;
-                self.error = Some("文件粉碎任务意外退出。".to_owned());
+                self.error = Some("File shredder operation worker exited unexpectedly.".to_owned());
                 self.confirmed = false;
                 self.confirmation.clear();
                 self.selected.clear();
                 self.scan = None;
                 self.record_history(
-                    "Shred Selected Files",
-                    "Worker exited unexpectedly.".to_owned(),
+                    language,
+                    "file_shredder_action_shred",
+                    crate::language::text(
+                        language,
+                        "file_shredder_history_operation_worker_exited",
+                    )
+                    .to_owned(),
                 );
             }
             Some(Err(mpsc::TryRecvError::Empty)) | None => {}
@@ -166,23 +189,41 @@ impl KuduFileShredderPanel {
         }
     }
 
-    pub(super) fn render(&mut self, ui: &mut egui::Ui, theme: ThemeMode, host_busy: bool) {
-        self.show_contents(ui, theme, host_busy);
+    pub(super) fn render(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: crate::language::Language,
+        host_busy: bool,
+    ) {
+        self.show_contents(ui, theme, language, host_busy);
     }
 
-    fn show_contents(&mut self, ui: &mut egui::Ui, theme: ThemeMode, host_busy: bool) {
+    fn show_contents(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: crate::language::Language,
+        host_busy: bool,
+    ) {
         let busy = host_busy || self.is_busy();
         crate::material_card(ui, theme, |ui| {
             ui.colored_label(
                 app_material::warning(),
-                "Irreversible operation: ordinary files are overwritten with random data and zeroes, then removed. Only empty directories with verified identities are removed. Cancellation can leave the current file partially overwritten. SSDs, copy-on-write filesystems, snapshots, cloud sync, and storage firmware may retain copies, so forensic erasure is not guaranteed. Do not select files you need to keep.",
+                crate::language::text(language, "file_shredder_warning"),
             );
-            ui.weak("Limits: 100 selected paths, 100,000 ordinary files, and 50 directory levels per scan. Links, hard-linked files, protected system locations, and reparse points are skipped.");
+            ui.weak(crate::language::text(language, "file_shredder_limits"));
         });
         crate::material_card(ui, theme, |ui| {
             ui.horizontal_wrapped(|ui| {
                 if ui
-                    .add_enabled(!busy, egui::Button::new("Choose files…"))
+                    .add_enabled(
+                        !busy,
+                        egui::Button::new(crate::language::text(
+                            language,
+                            "file_shredder_choose_files",
+                        )),
+                    )
                     .clicked()
                 {
                     if let Some(paths) = rfd::FileDialog::new().pick_files() {
@@ -190,7 +231,13 @@ impl KuduFileShredderPanel {
                     }
                 }
                 if ui
-                    .add_enabled(!busy, egui::Button::new("Choose folders…"))
+                    .add_enabled(
+                        !busy,
+                        egui::Button::new(crate::language::text(
+                            language,
+                            "file_shredder_choose_folders",
+                        )),
+                    )
                     .clicked()
                 {
                     if let Some(paths) = rfd::FileDialog::new().pick_folders() {
@@ -198,7 +245,10 @@ impl KuduFileShredderPanel {
                     }
                 }
                 if ui
-                    .add_enabled(self.is_busy(), egui::Button::new("Cancel"))
+                    .add_enabled(
+                        self.is_busy(),
+                        egui::Button::new(crate::language::text(language, "file_shredder_cancel")),
+                    )
                     .clicked()
                 {
                     self.cancel();
@@ -211,20 +261,30 @@ impl KuduFileShredderPanel {
                 let progress = self.progress.lock().ok().and_then(|value| value.clone());
                 if let Some(progress) = progress {
                     ui.horizontal_wrapped(|ui| {
-                        let progress_unit = if self.running { "files" } else { "paths" };
+                        let progress_unit = crate::language::text(
+                            language,
+                            if self.running {
+                                "file_shredder_progress_files"
+                            } else {
+                                "file_shredder_progress_paths"
+                            },
+                        );
                         ui.spinner();
                         ui.label(if self.running {
-                            "Overwriting and removing selected files…"
+                            crate::language::text(language, "file_shredder_progress_shredding")
                         } else {
-                            "Scanning selected paths…"
+                            crate::language::text(language, "file_shredder_progress_scanning")
                         });
-                        ui.label(format!(
-                            "{} / {} {} · {} / {} bytes",
-                            progress.files_completed,
-                            progress.total_files,
-                            progress_unit,
-                            progress.bytes_completed,
-                            progress.total_bytes
+                        ui.label(file_shredder_text(
+                            language,
+                            "file_shredder_progress_summary",
+                            &[
+                                ("completed", progress.files_completed.to_string()),
+                                ("total", progress.total_files.to_string()),
+                                ("unit", progress_unit.to_owned()),
+                                ("bytes_completed", progress.bytes_completed.to_string()),
+                                ("bytes_total", progress.total_bytes.to_string()),
+                            ],
                         ));
                     });
                     if progress.total_files > 0 {
@@ -241,7 +301,10 @@ impl KuduFileShredderPanel {
                 } else {
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.label("Preparing file operation…");
+                        ui.label(crate::language::text(
+                            language,
+                            "file_shredder_progress_preparing",
+                        ));
                     });
                 }
             });
@@ -249,22 +312,33 @@ impl KuduFileShredderPanel {
 
         if let Some(error) = &self.error {
             crate::material_card(ui, theme, |ui| {
-                ui.colored_label(app_material::error(), error);
+                ui.colored_label(
+                    app_material::error(),
+                    localized_file_shredder_message(language, error),
+                );
             });
         }
         if let Some(scan) = self.scan.clone() {
             crate::material_card(ui, theme, |ui| {
-                self.show_scan(ui, scan, host_busy);
+                self.show_scan(ui, scan, language, host_busy);
             });
         }
         if let Some(result) = &self.result {
             crate::material_card(ui, theme, |ui| {
-                ui.label(format!(
-                    "Result: {} files completed, {} failed; {} bytes overwritten{}.",
-                    result.shredded_files,
-                    result.failed_files,
-                    result.bytes_overwritten,
-                    if result.cancelled { "; cancelled" } else { "" }
+                let cancelled = if result.cancelled {
+                    crate::language::text(language, "file_shredder_cancelled_suffix")
+                } else {
+                    ""
+                };
+                ui.label(file_shredder_text(
+                    language,
+                    "file_shredder_result_summary",
+                    &[
+                        ("files", result.shredded_files.to_string()),
+                        ("failed", result.failed_files.to_string()),
+                        ("bytes", result.bytes_overwritten.to_string()),
+                        ("cancelled", cancelled.to_owned()),
+                    ],
                 ));
                 for error in result.errors.iter().take(100) {
                     ui.colored_label(
@@ -273,30 +347,50 @@ impl KuduFileShredderPanel {
                     );
                 }
                 if result.errors.len() > 100 {
-                    ui.weak(format!(
-                        "Showing 100 of {} error details.",
-                        result.errors.len()
+                    ui.weak(file_shredder_text(
+                        language,
+                        "file_shredder_error_details_limit",
+                        &[
+                            ("shown", "100".to_owned()),
+                            ("total", result.errors.len().to_string()),
+                        ],
                     ));
                 }
             });
         }
     }
 
-    fn show_scan(&mut self, ui: &mut egui::Ui, scan: KuduShredScanResult, host_busy: bool) {
+    fn show_scan(
+        &mut self,
+        ui: &mut egui::Ui,
+        scan: KuduShredScanResult,
+        language: crate::language::Language,
+        host_busy: bool,
+    ) {
         let busy = host_busy || self.is_busy();
-        ui.label(format!(
-            "Found {} selected items and {} ordinary files{}. Skipped {} items.",
-            scan.entries.len(),
-            scan.entries
-                .iter()
-                .map(|entry| entry.file_count)
-                .sum::<usize>(),
-            if scan.depth_limited {
-                " (directory depth limit reached)"
-            } else {
-                ""
-            },
-            scan.skipped
+        ui.label(file_shredder_text(
+            language,
+            "file_shredder_scan_summary",
+            &[
+                ("items", scan.entries.len().to_string()),
+                (
+                    "files",
+                    scan.entries
+                        .iter()
+                        .map(|entry| entry.file_count)
+                        .sum::<usize>()
+                        .to_string(),
+                ),
+                (
+                    "depth",
+                    if scan.depth_limited {
+                        crate::language::text(language, "file_shredder_depth_limited").to_owned()
+                    } else {
+                        String::new()
+                    },
+                ),
+                ("skipped", scan.skipped.to_string()),
+            ],
         ));
         for entry in &scan.entries {
             let mut selected = self.selected.contains(&entry.id);
@@ -307,12 +401,29 @@ impl KuduFileShredderPanel {
                     can_select,
                     egui::Checkbox::new(
                         &mut selected,
-                        format!(
-                            "{} · {} · {} files · {:.2} MB",
-                            entry.name,
-                            if entry.is_directory { "folder" } else { "file" },
-                            entry.file_count,
-                            entry.size_bytes as f64 / 1_048_576.0
+                        file_shredder_text(
+                            language,
+                            "file_shredder_entry_summary",
+                            &[
+                                ("name", entry.name.clone()),
+                                (
+                                    "kind",
+                                    crate::language::text(
+                                        language,
+                                        if entry.is_directory {
+                                            "file_shredder_kind_folder"
+                                        } else {
+                                            "file_shredder_kind_file"
+                                        },
+                                    )
+                                    .to_owned(),
+                                ),
+                                ("files", entry.file_count.to_string()),
+                                (
+                                    "size",
+                                    format!("{:.2}", entry.size_bytes as f64 / 1_048_576.0),
+                                ),
+                            ],
                         ),
                     ),
                 )
@@ -332,10 +443,14 @@ impl KuduFileShredderPanel {
             ui.add_enabled_ui(!busy, |ui| {
                 ui.checkbox(
                     &mut self.confirmed,
-                    "I reviewed every path and accept that this is irreversible",
+                    crate::language::text(language, "file_shredder_review_confirmation"),
                 );
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(format!("Type {KUDU_FILE_SHREDDER_CONFIRMATION}"));
+                    ui.label(file_shredder_text(
+                        language,
+                        "file_shredder_type_confirmation",
+                        &[("phrase", KUDU_FILE_SHREDDER_CONFIRMATION.to_owned())],
+                    ));
                     ui.add(
                         TextEdit::singleline(&mut self.confirmation)
                             .desired_width(260.0)
@@ -349,7 +464,10 @@ impl KuduFileShredderPanel {
                         !busy
                             && self.confirmed
                             && self.confirmation == KUDU_FILE_SHREDDER_CONFIRMATION,
-                        egui::Button::new("Shred selected items"),
+                        egui::Button::new(crate::language::text(
+                            language,
+                            "file_shredder_shred_selected",
+                        )),
                     )
                     .clicked()
                 {
@@ -440,11 +558,54 @@ impl KuduFileShredderPanel {
         }
     }
 
-    fn record_history(&mut self, action: &str, detail: String) {
+    fn record_history(
+        &mut self,
+        language: crate::language::Language,
+        action_key: &str,
+        detail: String,
+    ) {
         self.history_events.push(FileShredderHistoryEvent {
-            action: action.to_owned(),
-            target: "Selected paths".to_owned(),
+            action: crate::language::text(language, action_key).to_owned(),
+            target: crate::language::text(language, "file_shredder_target").to_owned(),
             detail,
         });
     }
+}
+
+fn localized_file_shredder_message(language: crate::language::Language, message: &str) -> String {
+    let key = match message {
+        "File shredder scan worker exited unexpectedly." => "file_shredder_error_scan_worker",
+        "File shredder operation worker exited unexpectedly." => {
+            "file_shredder_error_operation_worker"
+        }
+        _ => return message.to_owned(),
+    };
+    crate::language::text(language, key).to_owned()
+}
+
+fn file_shredder_text(
+    language: crate::language::Language,
+    key: &str,
+    values: &[(&str, String)],
+) -> String {
+    let template = crate::language::text(language, key);
+    let mut rendered = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        rendered.push_str(&rest[..open]);
+        rest = &rest[open..];
+        let Some(close) = rest.find('}') else {
+            rendered.push_str(rest);
+            return rendered;
+        };
+        let name = &rest[1..close];
+        if let Some((_, replacement)) = values.iter().find(|(candidate, _)| *candidate == name) {
+            rendered.push_str(replacement);
+        } else {
+            rendered.push_str(&rest[..=close]);
+        }
+        rest = &rest[close + 1..];
+    }
+    rendered.push_str(rest);
+    rendered
 }

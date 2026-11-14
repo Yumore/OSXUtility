@@ -130,6 +130,8 @@
 
 2026-11-14 Windows Kudu 存储历史三语本地化：统一 Cleanup 导航、文件夹/提醒设置、快照状态、分页、对比、导出、删除确认及进度/结果支持简中/繁中/英语；操作摘要在入 Automation 历史前按当前语言本地化且只写通用类别/计数，路径、时间戳和 provider 诊断保持动态数据。验证：定向 rustfmt、93 个文案键三语/占位符审计、git diff --check 和锁定离线 macOS cargo check --jobs 6 -p app-unified 通过；未运行测试、真实存储扫描/删除、Windows 目标编译或 GUI 验收。
 
+2026-11-14 Windows Kudu 文件粉碎页三语本地化：统一 Cleanup 导航摘要、风险与限制说明、选择/取消控件、扫描/覆写进度、扫描/操作结果、路径复核勾选、错误项上限及 Automation 动作/摘要现支持简中/繁中/英语。精确确认短语保持原值，路径、文件名、逐项失败原因作为动态诊断数据，Automation 只记录类型和计数。扫描/覆写/取消/失败清理状态与 provider 身份复核未改变。验证：35 个引用文案键三语和占位符审计、定向 rustfmt、git diff --check 及锁定离线 macOS cargo check --jobs 6 -p app-unified 通过；未运行测试、文件扫描或覆写、Windows 目标编译或 GUI 验收。
+
 2026-11-13 Windows Kudu SSD/NVMe TRIM 面板迁入统一 Material Cleanup：异步读取卷、介质、BitLocker 与 TRIM 状态，支持全部/SSD-NVMe/建议项筛选、逐卷选择、明确确认、逐卷进度/结果及日志查看。每次操作仍由 Windows provider 重新验证固定 SSD/NVMe、TRIM 支持、管理员权限和 24 小时冷却；HDD、可移动盘、介质未知或不可唯一识别的卷不会执行。统一清理互斥锁阻止并行维护；UI 明示 provider TRIM 操作无法取消。
 验证：新模块 `rustfmt --edition 2021 --check`、`git diff --check`、锁定离线 macOS `cargo check --locked --offline -p app-unified --jobs 6` 与 release build 通过；v62 `.app` 主/helper Info.plist、deep strict 签名及 x86_64 Mach-O 检查通过。46 个 Cargo 依赖缺少本地许可文本，包仅供本机预览。Windows provider 接线未 Windows-target 编译或运行；未运行 TRIM、测试或 GUI 验收。
 

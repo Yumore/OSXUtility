@@ -160,7 +160,7 @@ impl UnifiedApp {
             CleanupTab::DiskMaintenance => ui.label(crate::language::text(self.preferences.language, "cleanup_disk_maintenance_overview")),
             CleanupTab::DownloadsReview => ui.label("Review regular files in the configured Downloads folder; selected files move to the Recycle Bin only after identity revalidation and exact confirmation."),
             CleanupTab::StorageHistory => ui.label(crate::language::text(self.preferences.language, "storage_history_overview")),
-            CleanupTab::FileShredder => ui.label("Irreversibly overwrite and remove selected files. Review every path and the storage limitations, then enter the exact confirmation phrase."),
+            CleanupTab::FileShredder => ui.label(crate::language::text(self.preferences.language, "file_shredder_overview")),
             _ => ui.label(format!("Inspect files in a chosen folder. Empty folders can be moved to {} after confirmation.", crate::cleanup::trash_name())),
         };
         #[cfg(not(windows))]
@@ -290,7 +290,7 @@ impl UnifiedApp {
             ui.selectable_value(
                 &mut self.cleanup_tab,
                 CleanupTab::FileShredder,
-                "File shredder",
+                crate::language::text(self.preferences.language, "file_shredder_tab"),
             );
         });
         ui.add_space(10.0);
@@ -608,8 +608,12 @@ impl UnifiedApp {
             CleanupTab::FileShredder => {
                 let other_operations_busy = self.cleanup_busy_excluding_file_shredder()
                     || self.security_operation_running();
-                self.kudu_file_shredder_panel
-                    .render(ui, self.theme, other_operations_busy);
+                self.kudu_file_shredder_panel.render(
+                    ui,
+                    self.theme,
+                    self.preferences.language,
+                    other_operations_busy,
+                );
                 for event in self.kudu_file_shredder_panel.take_history_events() {
                     self.record_automation_action(&event.action, &event.target, &event.detail);
                 }

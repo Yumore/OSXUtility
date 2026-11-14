@@ -5375,7 +5375,8 @@ impl eframe::App for UnifiedApp {
             for event in self.kudu_storage_history_panel.take_history_events() {
                 self.record_automation_action(&event.action, &event.target, &event.detail);
             }
-            self.kudu_file_shredder_panel.poll(context);
+            self.kudu_file_shredder_panel
+                .poll(context, self.preferences.language);
             for event in self.kudu_file_shredder_panel.take_history_events() {
                 self.record_automation_action(&event.action, &event.target, &event.detail);
             }
