@@ -48,8 +48,9 @@ impl UnifiedApp {
         }
     }
 
-    fn show_system_overview(&self, ui: &mut egui::Ui) {
+    fn show_system_overview(&mut self, ui: &mut egui::Ui) {
         let language = self.preferences.language;
+        let theme = self.theme;
         ui.heading(crate::language::text(language, "system_overview"));
         ui.label(format!(
             "{} · {} {}",
@@ -76,6 +77,10 @@ impl UnifiedApp {
                 });
             });
             ui.add_space(8.0);
+        }
+        if let Some(panel) = &mut self.windows_system_audit_panel {
+            let context = ui.ctx().clone();
+            panel.show(ui, &context, language, theme);
         }
     }
 

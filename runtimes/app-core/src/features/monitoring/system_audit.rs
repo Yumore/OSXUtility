@@ -315,7 +315,7 @@ fn optional_days(days: Option<u32>) -> String {
         .unwrap_or_else(|| "未知".to_owned())
 }
 
-fn redact_user_profile_path(path: &str) -> String {
+pub fn redact_user_profile_path(path: &str) -> String {
     let profile_redacted = std::env::var("USERPROFILE")
         .ok()
         .map(|profile| redact_path_with_profile(path, &profile))

@@ -287,6 +287,9 @@ mod high_resource_process_ui;
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/monitoring/process_management_ui.rs"]
 mod process_management_ui;
+#[cfg_attr(not(windows), allow(dead_code))]
+#[path = "features/monitoring/system_audit_panel.rs"]
+mod system_audit_panel;
 #[path = "features/security/network_processes.rs"]
 mod network_processes;
 #[path = "features/platform/overview_ui.rs"]
@@ -449,6 +452,7 @@ struct UnifiedApp {
     preferences_error: Option<String>,
     page: Page,
     overview_mode: overview_ui::OverviewMode,
+    windows_system_audit_panel: Option<system_audit_panel::SystemAuditPanel>,
     dashboard_counts: Option<kudu_dashboard_counts::DashboardCounts>,
     pending_dashboard_counts: Option<Receiver<kudu_dashboard_counts::DashboardCounts>>,
     search: String,
@@ -1090,6 +1094,19 @@ impl UnifiedApp {
         let (activity_task_center, activity_task_handle) =
             activity_task_center::ActivityTaskCenter::new();
         #[cfg(windows)]
+        let windows_system_audit_panel = Some(system_audit_panel::SystemAuditPanel::new(
+            std::sync::Arc::new(app_platform_windows::WindowsPlatform),
+            std::sync::Arc::new(app_platform_windows::WindowsSystemMetrics),
+            std::sync::Arc::new(app_platform_windows::WindowsDefenderStatus),
+            std::sync::Arc::new(app_platform_windows::WindowsVersion),
+            std::sync::Arc::new(app_platform_windows::WindowsInstalledApplications),
+            std::sync::Arc::new(app_platform_windows::WindowsCleanupAudit),
+            std::sync::Arc::new(app_platform_windows::WindowsAuditReportWriter),
+            activity_task_handle.clone(),
+        ));
+        #[cfg(not(windows))]
+        let windows_system_audit_panel = None;
+        #[cfg(windows)]
         let windows_firewall_audit_panel =
             Some(windows_firewall_audit::KuduFirewallAuditPanel::new(
                 std::sync::Arc::new(app_platform_windows::WindowsKuduFirewallAudit),
@@ -1507,6 +1524,7 @@ impl UnifiedApp {
             preferences_error,
             page: Page::Overview,
             overview_mode: overview_ui::OverviewMode::Overview,
+            windows_system_audit_panel,
             dashboard_counts: None,
             pending_dashboard_counts: None,
             search: String::new(),
