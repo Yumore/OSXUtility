@@ -1,18 +1,23 @@
-use objc2_app_kit_legacy::{NSApplication, NSApplicationDelegate};
+use objc2_app_kit_legacy::{NSApplication, NSApplicationDelegate, NSApplicationDelegateReply};
 use objc2_foundation_legacy::{
-    MainThreadMarker, NSArray, NSNotification, NSObject, NSObjectProtocol, NSURL,
+    MainThreadMarker, NSArray, NSNotification, NSObject, NSObjectProtocol, NSString, NSURL,
 };
 use objc2_legacy::rc::Retained;
-use objc2_legacy::runtime::ProtocolObject;
+use objc2_legacy::runtime::{Bool, ProtocolObject};
 use objc2_legacy::{declare_class, msg_send_id, mutability, ClassType, DeclaredClass};
 use std::collections::BTreeSet;
 use std::path::{Component, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 const MAX_PATHS_PER_REQUEST: usize = 32;
 const MAX_QUEUED_PATHS: usize = 64;
+const MAX_QUEUED_ARCHIVE_PATHS: usize = 16;
+const MAX_URLS_PER_EVENT: usize = 16;
 
 static REQUESTED_APPLICATION_PATHS: OnceLock<Mutex<Vec<PathBuf>>> = OnceLock::new();
+static REQUESTED_ARCHIVE_PATHS: OnceLock<Mutex<Vec<PathBuf>>> = OnceLock::new();
+static ARCHIVE_OPEN_REQUEST_PENDING: AtomicBool = AtomicBool::new(false);
 
 declare_class!(
     pub(super) struct FinderApplicationDelegate;
@@ -53,7 +58,8 @@ declare_class!(
         #[method(application:openURLs:)]
         fn application_open_urls(&self, application: &NSApplication, urls: &NSArray<NSURL>) {
             let mut requested = BTreeSet::new();
-            for url in urls.iter().take(4) {
+            let mut requested_archives = Vec::new();
+            for url in urls.iter().take(MAX_URLS_PER_EVENT) {
                 // SAFETY: AppKit supplies a valid NSURL instance in this callback.
                 let Some(text) = (unsafe { url.absoluteString() })
                     .map(|value| value.to_string())
@@ -62,24 +68,73 @@ declare_class!(
                 };
                 if let Some(paths) = parse_uninstall_request(&text) {
                     requested.extend(paths);
+                } else if let Some(path) = archive_path_from_url(&text) {
+                    requested_archives.push(path);
                 }
-            }
-            if requested.is_empty() {
-                return;
             }
 
-            let queue = REQUESTED_APPLICATION_PATHS.get_or_init(|| Mutex::new(Vec::new()));
-            let mut queue = queue.lock().unwrap_or_else(|error| error.into_inner());
-            for path in requested {
-                if queue.len() >= MAX_QUEUED_PATHS {
-                    break;
-                }
-                if !queue.contains(&path) {
-                    queue.push(path);
+            let mut accepted = false;
+            if !requested.is_empty() {
+                let queue = REQUESTED_APPLICATION_PATHS.get_or_init(|| Mutex::new(Vec::new()));
+                let mut queue = queue.lock().unwrap_or_else(|error| error.into_inner());
+                for path in requested {
+                    if queue.len() >= MAX_QUEUED_PATHS {
+                        break;
+                    }
+                    if !queue.contains(&path) {
+                        queue.push(path);
+                        accepted = true;
+                    }
                 }
             }
-            #[allow(deprecated)]
-            application.activateIgnoringOtherApps(true);
+            if !requested_archives.is_empty() {
+                accepted |= enqueue_archive_paths(requested_archives.into_iter());
+            }
+            if accepted {
+                #[allow(deprecated)]
+                application.activateIgnoringOtherApps(true);
+            }
+        }
+
+        #[method(application:openFile:)]
+        fn application_open_file(&self, sender: &NSApplication, filename: &NSString) -> Bool {
+            let path = PathBuf::from(filename.to_string());
+            if !crate::archives::supports_archive_path(&path) {
+                return Bool::NO;
+            }
+            let accepted = enqueue_archive_paths(std::iter::once(path));
+            if accepted {
+                #[allow(deprecated)]
+                sender.activateIgnoringOtherApps(true);
+            }
+            Bool::new(accepted)
+        }
+
+        #[method(application:openFiles:)]
+        fn application_open_files(&self, sender: &NSApplication, filenames: &NSArray<NSString>) {
+            let paths = filenames
+                .iter()
+                .take(MAX_QUEUED_ARCHIVE_PATHS + 1)
+                .map(|filename| PathBuf::from(filename.to_string()))
+                .collect::<Vec<_>>();
+            let accepted = !paths.is_empty()
+                && paths.len() <= MAX_QUEUED_ARCHIVE_PATHS
+                && paths
+                    .iter()
+                    .all(|path| crate::archives::supports_archive_path(path))
+                && enqueue_archive_paths(paths.into_iter());
+            // SAFETY: AppKit requires an explicit reply after `openFiles:`.
+            unsafe {
+                sender.replyToOpenOrPrint(if accepted {
+                    NSApplicationDelegateReply::Success
+                } else {
+                    NSApplicationDelegateReply::Failure
+                });
+            }
+            if accepted {
+                #[allow(deprecated)]
+                sender.activateIgnoringOtherApps(true);
+            }
         }
     }
 );
@@ -113,6 +168,70 @@ pub(super) fn take_application_paths() -> Vec<PathBuf> {
     };
     let mut queue = queue.lock().unwrap_or_else(|error| error.into_inner());
     std::mem::take(&mut *queue)
+}
+
+pub(super) fn take_next_archive_path() -> Option<PathBuf> {
+    let queue = REQUESTED_ARCHIVE_PATHS.get()?;
+    let mut queue = queue.lock().unwrap_or_else(|error| error.into_inner());
+    if queue.is_empty() {
+        None
+    } else {
+        Some(queue.remove(0))
+    }
+}
+
+pub(crate) fn pending_archive_paths_count() -> usize {
+    let Some(queue) = REQUESTED_ARCHIVE_PATHS.get() else {
+        return 0;
+    };
+    let queue = queue.lock().unwrap_or_else(|error| error.into_inner());
+    queue.len()
+}
+
+pub(super) fn take_archive_open_request() -> bool {
+    ARCHIVE_OPEN_REQUEST_PENDING.swap(false, Ordering::AcqRel)
+}
+
+fn enqueue_archive_paths(paths: impl IntoIterator<Item = PathBuf>) -> bool {
+    let mut requested = Vec::new();
+    for path in paths {
+        if crate::archives::supports_archive_path(&path) && !requested.contains(&path) {
+            requested.push(path);
+        }
+    }
+    if requested.is_empty() {
+        return false;
+    }
+    let queue = REQUESTED_ARCHIVE_PATHS.get_or_init(|| Mutex::new(Vec::new()));
+    let mut queue = queue.lock().unwrap_or_else(|error| error.into_inner());
+    let new_paths = requested
+        .into_iter()
+        .filter(|path| !queue.contains(path))
+        .collect::<Vec<_>>();
+    if queue.len().saturating_add(new_paths.len()) > MAX_QUEUED_ARCHIVE_PATHS {
+        return false;
+    }
+    queue.extend(new_paths);
+    ARCHIVE_OPEN_REQUEST_PENDING.store(true, Ordering::Release);
+    true
+}
+
+fn archive_path_from_url(value: &str) -> Option<PathBuf> {
+    if value.len() > 32_768 {
+        return None;
+    }
+    let url = url::Url::parse(value).ok()?;
+    if url.scheme() != "file"
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+    {
+        return None;
+    }
+    let path = url.to_file_path().ok()?;
+    crate::archives::supports_archive_path(&path).then_some(path)
 }
 
 fn parse_uninstall_request(value: &str) -> Option<Vec<PathBuf>> {

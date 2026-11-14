@@ -772,6 +772,63 @@ pub fn preview(path: &str) -> Result<ArchivePreview, String> {
     preview_with_cancel(path, None)
 }
 
+pub(crate) fn supports_archive_path(path: &Path) -> bool {
+    archive_format(path).is_some()
+}
+
+fn archive_format(path: &Path) -> Option<ArchiveFormat> {
+    let lowercase = path.file_name()?.to_str()?.to_ascii_lowercase();
+    Some(
+        if lowercase.ends_with(".tar.xz") || lowercase.ends_with(".txz") {
+            ArchiveFormat::TarXz
+        } else if lowercase.ends_with(".tar.zstd")
+            || lowercase.ends_with(".tar.zst")
+            || lowercase.ends_with(".tzst")
+        {
+            ArchiveFormat::TarZstd
+        } else if lowercase.ends_with(".tar.brotli") || lowercase.ends_with(".tar.br") {
+            ArchiveFormat::TarBrotli
+        } else if lowercase.ends_with(".tar.snappy") || lowercase.ends_with(".tar.sz") {
+            ArchiveFormat::TarSnappy
+        } else if lowercase.ends_with(".7z") {
+            ArchiveFormat::SevenZip
+        } else if lowercase.ends_with(".rar") {
+            ArchiveFormat::Rar
+        } else if lowercase.ends_with(".iso") {
+            ArchiveFormat::Iso
+        } else if lowercase.ends_with(".tar.gz") || lowercase.ends_with(".tgz") {
+            ArchiveFormat::TarGz
+        } else if lowercase.ends_with(".tar.bz2")
+            || lowercase.ends_with(".tbz")
+            || lowercase.ends_with(".tbz2")
+        {
+            ArchiveFormat::TarBz2
+        } else if lowercase.ends_with(".tar") {
+            ArchiveFormat::Tar
+        } else if lowercase.ends_with(".xz") {
+            ArchiveFormat::Xz
+        } else if lowercase.ends_with(".lzip") || lowercase.ends_with(".lz") {
+            ArchiveFormat::Lzip
+        } else if lowercase.ends_with(".lz4") {
+            ArchiveFormat::Lz4
+        } else if lowercase.ends_with(".zstd") || lowercase.ends_with(".zst") {
+            ArchiveFormat::Zstd
+        } else if lowercase.ends_with(".brotli") || lowercase.ends_with(".br") {
+            ArchiveFormat::Brotli
+        } else if lowercase.ends_with(".snappy") || lowercase.ends_with(".sz") {
+            ArchiveFormat::Snappy
+        } else if lowercase.ends_with(".gzip") || lowercase.ends_with(".gz") {
+            ArchiveFormat::Gzip
+        } else if lowercase.ends_with(".bzip2") || lowercase.ends_with(".bz2") {
+            ArchiveFormat::Bzip2
+        } else if lowercase.ends_with(".zip") || lowercase.ends_with(".jar") {
+            ArchiveFormat::Zip
+        } else {
+            return None;
+        },
+    )
+}
+
 fn preview_with_cancel(
     path: &str,
     cancel: Option<&CancellationToken>,
@@ -785,61 +842,10 @@ fn preview_with_cancel(
                 .to_owned(),
         );
     }
-    let filename = source
-        .file_name()
-        .and_then(|value| value.to_str())
-        .unwrap_or_default();
-    let lowercase = filename.to_ascii_lowercase();
-    let format = if lowercase.ends_with(".tar.xz") || lowercase.ends_with(".txz") {
-        ArchiveFormat::TarXz
-    } else if lowercase.ends_with(".tar.zstd")
-        || lowercase.ends_with(".tar.zst")
-        || lowercase.ends_with(".tzst")
-    {
-        ArchiveFormat::TarZstd
-    } else if lowercase.ends_with(".tar.brotli") || lowercase.ends_with(".tar.br") {
-        ArchiveFormat::TarBrotli
-    } else if lowercase.ends_with(".tar.snappy") || lowercase.ends_with(".tar.sz") {
-        ArchiveFormat::TarSnappy
-    } else if lowercase.ends_with(".7z") {
-        ArchiveFormat::SevenZip
-    } else if lowercase.ends_with(".rar") {
-        ArchiveFormat::Rar
-    } else if lowercase.ends_with(".iso") {
-        ArchiveFormat::Iso
-    } else if lowercase.ends_with(".tar.gz") || lowercase.ends_with(".tgz") {
-        ArchiveFormat::TarGz
-    } else if lowercase.ends_with(".tar.bz2")
-        || lowercase.ends_with(".tbz")
-        || lowercase.ends_with(".tbz2")
-    {
-        ArchiveFormat::TarBz2
-    } else if lowercase.ends_with(".tar") {
-        ArchiveFormat::Tar
-    } else if lowercase.ends_with(".xz") {
-        ArchiveFormat::Xz
-    } else if lowercase.ends_with(".lzip") || lowercase.ends_with(".lz") {
-        ArchiveFormat::Lzip
-    } else if lowercase.ends_with(".lz4") {
-        ArchiveFormat::Lz4
-    } else if lowercase.ends_with(".zstd") || lowercase.ends_with(".zst") {
-        ArchiveFormat::Zstd
-    } else if lowercase.ends_with(".brotli") || lowercase.ends_with(".br") {
-        ArchiveFormat::Brotli
-    } else if lowercase.ends_with(".snappy") || lowercase.ends_with(".sz") {
-        ArchiveFormat::Snappy
-    } else if lowercase.ends_with(".gzip") || lowercase.ends_with(".gz") {
-        ArchiveFormat::Gzip
-    } else if lowercase.ends_with(".bzip2") || lowercase.ends_with(".bz2") {
-        ArchiveFormat::Bzip2
-    } else if lowercase.ends_with(".zip") || lowercase.ends_with(".jar") {
-        ArchiveFormat::Zip
-    } else {
-        return Err(
-            "Only ZIP, JAR, RAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, and TAR.SZ archives are supported."
-                .to_owned(),
-        );
-    };
+    let format = archive_format(&source).ok_or_else(|| {
+        "Only ZIP, JAR, RAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, and TAR.SZ archives are supported."
+            .to_owned()
+    })?;
     match format {
         ArchiveFormat::Zip => preview_zip(source, cancel),
         ArchiveFormat::Rar => preview_rar(source, cancel),

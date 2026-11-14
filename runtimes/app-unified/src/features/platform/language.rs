@@ -901,6 +901,8 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "archives_error_extract_parent_changed" => ["解压目标的父文件夹在预览后发生变化。", "解壓目標的父資料夾在預覽後已變更。", "Extraction folder parent changed since preview."],
         "archives_error_output_folder_changed" => ["压缩包输出文件夹在预览后发生变化。", "封存檔輸出資料夾在預覽後已變更。", "Archive output folder changed since preview."],
         "archives_error_extract_target_exists" => ["解压目标文件夹已存在，请重新预览。", "解壓目標資料夾已存在，請重新預覽。", "Extraction folder already exists; preview again."],
+        "archives_pending_finder_files" => ["Finder 中还有 {} 个归档等待打开。", "Finder 中還有 {} 個封存檔等待開啟。", "{} more archives from Finder are waiting to open."],
+        "archives_open_next_finder_file" => ["打开下一个", "開啟下一個", "Open next"],
         "archives_error_output_exists" => ["压缩包输出文件已存在，请选择其他名称。", "封存檔輸出檔案已存在，請選擇其他名稱。", "Archive output already exists; choose another name."],
         "archives_error_choose_existing_extract_folder" => ["请选择现有的解压父文件夹。", "請選擇現有的解壓父資料夾。", "Choose an existing extraction folder."],
         "archives_error_choose_existing_output_folder" => ["请选择现有的输出文件夹。", "請選擇現有的輸出資料夾。", "Choose an existing output folder."],

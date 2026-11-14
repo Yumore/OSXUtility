@@ -815,6 +815,8 @@ struct UnifiedApp {
     hosts_notice: Option<Result<String, String>>,
     confirm_hosts_apply: bool,
     archive_path: String,
+    #[cfg(target_os = "macos")]
+    open_finder_archive_when_idle: bool,
     archive_preview: Option<archives::ArchivePreview>,
     pending_archive_preview: Option<Receiver<Result<archives::ArchivePreview, String>>>,
     pending_archive_extract: Option<Receiver<Result<String, String>>>,
@@ -1631,6 +1633,8 @@ impl UnifiedApp {
             hosts_notice: None,
             confirm_hosts_apply: false,
             archive_path: String::new(),
+            #[cfg(target_os = "macos")]
+            open_finder_archive_when_idle: false,
             archive_preview: None,
             pending_archive_preview: None,
             pending_archive_extract: None,
@@ -5120,6 +5124,10 @@ impl UnifiedApp {
                 Ok(result) => {
                     if result.is_ok() {
                         self.archive_preview = None;
+                        #[cfg(target_os = "macos")]
+                        if finder_uninstall::pending_archive_paths_count() > 0 {
+                            self.open_finder_archive_when_idle = true;
+                        }
                     }
                     self.archive_notice = Some(result);
                     self.pending_archive_extract = None;
@@ -5136,6 +5144,20 @@ impl UnifiedApp {
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))
                 }
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if self.open_finder_archive_when_idle
+            && self.pending_archive_preview.is_none()
+            && self.pending_archive_extract.is_none()
+        {
+            self.open_finder_archive_when_idle = false;
+            if let Some(path) = finder_uninstall::take_next_archive_path() {
+                self.archive_path = path.to_string_lossy().into_owned();
+                self.archive_preview = None;
+                self.archive_notice = None;
+                self.confirm_archive_extract = false;
+                self.inspect_archive();
             }
         }
         if let Some(receiver) = &self.pending_compression_preview {
@@ -5211,6 +5233,11 @@ impl eframe::App for UnifiedApp {
                 self.show_mac_app_uninstall = true;
                 self.mac_app_uninstall_panel
                     .focus_requested_applications(finder_application_paths);
+            }
+            if finder_uninstall::take_archive_open_request() {
+                self.open_finder_archive_when_idle = true;
+                self.page = Page::Archives;
+                self.archive_tab = archives_ui::ArchiveTab::Extract;
             }
             self.poll_sparkle_recovery(context);
             self.poll_sparkle_install(context);

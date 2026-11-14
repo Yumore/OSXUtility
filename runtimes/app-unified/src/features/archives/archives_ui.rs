@@ -36,6 +36,30 @@ impl UnifiedApp {
             language,
             "archives_extract_description",
         ));
+        #[cfg(target_os = "macos")]
+        let pending_finder_archives = crate::finder_uninstall::pending_archive_paths_count();
+        #[cfg(target_os = "macos")]
+        if pending_finder_archives > 0 {
+            ui.horizontal(|ui| {
+                ui.label(
+                    crate::language::text(language, "archives_pending_finder_files")
+                        .replace("{}", &pending_finder_archives.to_string()),
+                );
+                if ui
+                    .add_enabled(
+                        self.pending_archive_preview.is_none()
+                            && self.pending_archive_extract.is_none(),
+                        egui::Button::new(crate::language::text(
+                            language,
+                            "archives_open_next_finder_file",
+                        )),
+                    )
+                    .clicked()
+                {
+                    self.open_finder_archive_when_idle = true;
+                }
+            });
+        }
         let mut archive_path_changed = false;
         ui.horizontal(|ui| {
             if ui

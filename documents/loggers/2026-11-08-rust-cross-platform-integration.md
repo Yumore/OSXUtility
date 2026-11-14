@@ -256,3 +256,6 @@
 
 2026-11-14 Rust 下载系统通知偏好：统一 egui 顶栏增加下载完成/失败通知开关，随现有 UI 偏好原子写入设置文件，并提供简中/繁中/英语标签和说明。旧设置文件未包含该字段时默认开启，保持此前通知行为；关闭时只跳过桌面通知队列，下载事件历史和刷新逻辑不变。统一通知中心和其他通知来源尚未迁移。
 验证：锁定离线 `cargo check --jobs 6 -p app-unified`、Release build、`.app` 打包和嵌套签名验证、`git diff --check` 通过。全包 rustfmt 检查发现 `main.rs`、语言表和下载 UI 中已有大量格式差异，本次没有重排无关代码；未运行测试或通知 UI 验收。
+
+2026-11-14 Rust Archive Finder 文件打开：Rust macOS `.app` 按统一归档解析器支持范围声明 Launch Services 文档类型，ISO 使用 Alternate rank；补充 XZ 与 TAR Brotli/Snappy 复合扩展 UTI，不注册仍未迁移的 LRZIP、ZIPX、Apple Archive 或 WIM。AppKit `application:openFile:` 和 `application:openFiles:` 接受对应归档文件，最多 16 个去重路径按请求顺序共用一个队列；Rust Material Archives 页显示队列数量，可手动打开下一项，成功解压后自动切换到下一项。打开文件只触发预览，不自动解压；原 `osxutility://` 卸载 URL 路由保留。
+验证：定向 `rustfmt --check`（Finder delegate、归档解析及 Archives UI/语言表）、`bash -n scripts/package_unified_macos.sh`、`git diff --check`、锁定离线 `cargo check --jobs 6 -p app-unified`、Release build 和 macOS `.app` 打包通过。主程序和 Finder 扩展均为 x86_64；19 个归档/ISO UTI、11 个 imported UTI 声明通过 plist 内容检查；主 `.app`、Finder `.appex` 和菜单栏 helper 的嵌套签名验证通过。`main.rs` 全文件 rustfmt 检查仍会报告本次区域以外的历史格式差异，未做全文件重排。未运行测试、Finder 回调、Launch Services 实际分派、预览/解压 UI 或 Windows/Linux 目标构建。license collector 报告 46 个依赖缺少本地许可证文件，此 bundle 仅供本地预览。
