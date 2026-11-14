@@ -45,7 +45,7 @@ try {
         'Lint' { Invoke-Cargo @('clippy', '--workspace', '--all-targets', '--locked', '--', '-D', 'warnings') }
         'Test' { Invoke-Cargo @('test', '--workspace', '--locked', '--', '--test-threads=4') }
         'Build' { Invoke-Cargo @('build', '--workspace', '--locked', '--jobs', '4') }
-        'Release' { Invoke-Cargo @('build', '-p', 'app-ui', '-p', 'app-cli', '--bins', '--locked', '--jobs', '4', '--release') }
+        'Release' { Invoke-Cargo @('build', '-p', 'app-unified', '-p', 'app-cli', '--bins', '--locked', '--jobs', '4', '--release') }
         'ReleaseTool' { Invoke-Cargo @('build', '-p', 'app-cli', '--bin', 'antidefender-release', '--locked', '--jobs', '4', '--release') }
         default {
             Invoke-Cargo @('fmt', '--all', '--', '--check')

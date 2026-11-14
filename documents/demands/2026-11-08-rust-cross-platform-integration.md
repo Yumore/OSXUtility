@@ -2,12 +2,12 @@
 
 ## 目标
 
-在同一 Rust 界面中提供 macOS、Windows、Linux 共用的导航与功能契约；编译时只链接目标系统的适配器，运行时检查可选工具和服务。迁移完成前保留原有 macOS SwiftUI 程序和 Windows AntiDefender 程序的可用入口。
+在同一 Rust 界面中提供 macOS、Windows、Linux 共用的导航与功能契约；编译时只链接目标系统的适配器，运行时检查可选工具和服务。迁移期间保留旧 macOS SwiftUI 与 Rust `app-ui` 源码作为对照；Windows 正式 GUI 入口由统一版 `app-unified` 提供。
 
 ## 来源与目录
 
 - AntiDefender 来源：本机 `~/workspace/Library/AntiDefender`，其 Git 配置指向 `https://github.com/Yumore/AntiDefender.git`。本机 `refs/heads/main` 文本为 `40576fd95d87743feaa6370464a3ad1f7fb3680d`；源目录缺少 Git object 数据库，故不能以此证明工作树与该提交完全一致。以本次导入的文件快照为准。
-- `runtimes/app-core`、`app-integration`、`app-platform-windows`、`app-ui`、`app-cli` 保留 AntiDefender Rust 源码及既有 Windows 入口；`scripts` 和 `documents` 一并迁入；`configs`、`assets`、`licenses` 和 Win11Debloat 配置及注册表资源提供编译/运行所需数据。
+- `runtimes/app-core`、`app-integration`、`app-platform-windows`、`app-unified`、`app-cli` 保留 Rust 业务实现；Windows Release GUI 入口使用 `app-unified`，旧 `app-ui` 暂留作功能对照与 Android 兼容性审查；`scripts` 和 `documents` 一并迁入；`configs`、`assets`、`licenses` 和 Win11Debloat 配置及注册表资源提供编译/运行所需数据。
 - 原工程的本机运行时、ClamAV/YARA 数据库、下载文件、输出报告、发行包及已编译 `.exe` 已迁入根目录。它们是本地运行/发行材料，不能当作 Rust 统一入口的跨平台资源。第三方来源、版本及许可证记录见 `LICENSES/ThirdPartyNotices.md`。原工程说明归档于 `documents/demands/2026-11-08-antidefender-source-readme.md`。
 
 ## 当前可运行切片
@@ -29,7 +29,7 @@ cargo check --manifest-path Cargo.toml -p app-unified
 cargo build --manifest-path Cargo.toml -p app-unified -p finder-uninstall-extension
 ```
 
-Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、MinGW `windres` 和独立运行资源。Rust 统一入口已接入部分 Windows 清理、安全、卸载、启动项和计划任务功能；无效 `.lnk`、Windows 网络清理、Kudu 注册表清理及 WindowsClear 大目录迁移现已进入统一 Material 清理页；其它 AntiDefender 功能及其独立运行时仍待逐项迁入。
+Windows Release 现在构建 `app-unified` 与 `app-cli`；统一 GUI 继续使用稳定部署名 `AntiDefender.exe`，并由 MinGW `windres` 嵌入产品图标。旧 `app-ui` 不再作为 Release GUI 编译目标，暂留源码供功能对照与尚未完成的 Android 旧数据兼容性审查。统一入口按系统编译目标接入 Windows 清理、安全、卸载、启动项、计划任务和系统维护页面；此切换在 macOS 主机无法完成 Windows 目标构建或 UI 运行验证。
 
 ## 迁移边界与后续工作
 
@@ -674,3 +674,9 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - Search shares its existing cancellation token with Activity. High-resource scans use a shared token for directory previews and forward Activity cancellation to the scanner's existing `cancel()` API while sampling. Process termination and confirmed remediation remain non-cancellable because their providers expose no cancellation handle; existing confirmations, identity checks, and protected-process handling are unchanged.
 - Activity summaries contain counts only and exclude search terms, process names, paths, persistence-reference locations, and provider diagnostics. Remediation summaries report terminated processes, removed references/directories, and failed steps.
 - Validation: 16 process-management task keys have three translations with matching placeholders; targeted Rust formatting, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified` passed. The cross-platform panel modules were type-checked by this host build; Windows-only routing, concrete providers, and runtime behavior remain unverified. No tests or process operations were run.
+
+## 2026-11-15 Windows Release GUI entry
+
+- `BuildRust.ps1 -Action Release` and the Rust deployment orchestrator now compile `app-unified` with `app-cli`; the deployer still publishes the GUI as `AntiDefender.exe`. The unified Windows window title, release subsystem setting, and MinGW `windres` icon resource are configured in `app-unified`.
+- The legacy `app-ui` crate remains available for source comparison and Android old-data compatibility review, but is no longer the Windows Release GUI target.
+- Validation: locked offline macOS `cargo check -p app-unified` passed; `cargo build --release -p app-unified -p finder-uninstall-extension` passed and produced both binaries. `cargo check -p app-unified -p app-cli` was also attempted, but the host build failed inside `app-platform-windows` on existing Windows-only APIs and a duplicate host-visible function; it does not validate the Windows target. This machine has no `x86_64-pc-windows-gnu` Rust target. Windows Release compilation, deployment, GUI behavior, and tests remain unverified.

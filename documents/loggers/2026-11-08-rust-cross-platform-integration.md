@@ -1,5 +1,7 @@
 # 2026-11-15 Rust 跨平台整合记录
 
+- Windows Rust Release GUI 构建入口已由 `app-ui` 切换到 `app-unified`，部署文件仍命名为 `AntiDefender.exe`；统一版窗口标题按目标平台显示 `AntiDefender` 或 `OSXUtility`，Windows 构建通过 MinGW `windres` 嵌入 AntiDefender 图标。旧 `app-ui` 暂留作迁移对照，不再参与正式 Release GUI 构建。macOS 锁定离线 `cargo check -p app-unified` 与 Release 构建（含 Finder 扩展）通过，生成的主程序为 15 MiB；`app-cli` host 检查被已有 `app-platform-windows` Windows-only 条件代码错误阻断。macOS 本机不具备 Windows Rust target，Windows Release 构建和运行未验证。
+
 - 从本机 AntiDefender 工作树迁入五个 Rust crate、Cargo 锁文件、配置、图标、许可证、脚本、需求文档与 Win11Debloat 运行资源；逐目录 `diff -qr` 确认五个 crate 与来源一致。本机下载、病毒库、已编译程序、发行包和运行报告也已在根目录保留。
 - 新增 `app-unified` 共用 egui 入口。编译目标决定平台适配分支，运行时探测可选工具；应用列表与单文件 ClamAV 扫描在后台线程执行。
 - macOS 主机 `cargo check -p app-unified --locked` 与 `cargo build -p app-unified --locked` 均通过。编译器仅提示上游依赖 `block 0.1.6` 未来版本兼容警告。

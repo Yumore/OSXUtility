@@ -9,7 +9,7 @@ use std::process::{Command, ExitStatus};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const TARGET_TRIPLE: &str = "x86_64-pc-windows-gnu";
-const RELEASE_BINARY_NAMES: [&str; 2] = ["antidefender.exe", "antidefender-cli.exe"];
+const RELEASE_BINARY_NAMES: [&str; 2] = ["osxutility-unified.exe", "antidefender-cli.exe"];
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 pub(super) fn run(arguments: impl IntoIterator<Item = OsString>) -> Result<(), String> {
@@ -386,6 +386,7 @@ fn is_excluded_manifest_path(path: &str) -> bool {
                     | "app-integration"
                     | "app-platform-windows"
                     | "app-ui"
+                    | "app-unified"
                     | "powershell"
                     | "materialskin"
             )
@@ -594,9 +595,9 @@ fn compile_release_binaries(root: &Path) -> Result<(), String> {
         .arg(&cargo_config)
         .arg("build")
         .arg("--package")
-        .arg("app-ui")
+        .arg("app-unified")
         .arg("--bin")
-        .arg("antidefender")
+        .arg("osxutility-unified")
         .arg("--package")
         .arg("app-cli")
         .arg("--bin")
@@ -1563,7 +1564,7 @@ mod tests {
                 .join("cargo-target")
                 .join("x86_64-pc-windows-gnu")
                 .join("release")
-                .join("antidefender.exe");
+                .join("osxutility-unified.exe");
             let launcher_directory = outputs.join("launcher");
             fs::create_dir_all(&transaction).unwrap();
             fs::create_dir_all(gui_source.parent().unwrap()).unwrap();

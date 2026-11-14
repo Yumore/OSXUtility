@@ -1,3 +1,5 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 #[cfg(target_os = "macos")]
 #[path = "features/applications/app_group_ownership.rs"]
 mod app_group_ownership;
@@ -7349,6 +7351,11 @@ fn main() {
 }
 
 fn run_application() -> eframe::Result<()> {
+    let application_title = if cfg!(windows) {
+        "AntiDefender"
+    } else {
+        "OSXUtility"
+    };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1120.0, 720.0])
@@ -7362,7 +7369,7 @@ fn run_application() -> eframe::Result<()> {
         let _finder_delegate = finder_uninstall::install_application_delegate()
             .map_err(|error| eframe::Error::AppCreation(std::io::Error::other(error).into()))?;
         let mut app = eframe::create_native(
-            "OSXUtility",
+            application_title,
             options,
             Box::new(|creation_context| Ok(Box::new(UnifiedApp::new(&creation_context.egui_ctx)))),
             &event_loop,
@@ -7372,7 +7379,7 @@ fn run_application() -> eframe::Result<()> {
     }
     #[cfg(not(target_os = "macos"))]
     eframe::run_native(
-        "OSXUtility",
+        application_title,
         options,
         Box::new(|creation_context| Ok(Box::new(UnifiedApp::new(&creation_context.egui_ctx)))),
     )
