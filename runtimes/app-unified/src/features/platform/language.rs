@@ -1515,6 +1515,23 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "activity_title" => ["最近任务", "最近任務", "Recent activity"],
         "activity_description" => ["查看已记录的操作摘要和时间；各功能页提供详细运行状态。", "檢視已記錄的操作摘要與時間；各功能頁提供詳細執行狀態。", "Review recorded operation summaries and times; feature pages provide detailed run status."],
         "activity_empty" => ["暂无已记录的操作。", "目前沒有已記錄的操作。", "No recorded operations yet."],
+        "activity_tasks_title" => ["运行中和最近完成的任务", "執行中與最近完成的任務", "Running and recently completed tasks"],
+        "activity_tasks_empty" => ["暂无运行中或最近完成的任务。", "目前沒有執行中或最近完成的任務。", "No running or recently completed tasks."],
+        "activity_task_running" => ["运行中", "執行中", "Running"],
+        "activity_task_status_success" => ["成功", "成功", "Succeeded"],
+        "activity_task_status_preview" => ["预览完成", "預覽完成", "Previewed"],
+        "activity_task_status_partial" => ["部分完成", "部分完成", "Partially completed"],
+        "activity_task_status_skipped" => ["已跳过", "已略過", "Skipped"],
+        "activity_task_status_failure" => ["失败", "失敗", "Failed"],
+        "activity_task_status_cancelled" => ["已取消", "已取消", "Cancelled"],
+        "activity_task_status_unknown" => ["结果待确认", "結果待確認", "Outcome pending confirmation"],
+        "activity_task_stage" => ["阶段", "階段", "Stage"],
+        "activity_task_progress" => ["进度 {completed}/{total}", "進度 {completed}/{total}", "Progress {completed}/{total}"],
+        "activity_task_elapsed_seconds" => ["用时 {seconds} 秒", "耗時 {seconds} 秒", "Elapsed {seconds} sec"],
+        "activity_task_elapsed_minutes" => ["用时 {minutes} 分 {seconds} 秒", "耗時 {minutes} 分 {seconds} 秒", "Elapsed {minutes} min {seconds} sec"],
+        "activity_task_applications_scan" => ["扫描已安装应用", "掃描已安裝應用程式", "Scan installed applications"],
+        "activity_task_applications_scan_stage" => ["读取应用信息", "讀取應用程式資訊", "Reading application details"],
+        "activity_task_applications_scan_result" => ["发现 {count} 个应用，跳过 {skipped} 项。", "發現 {count} 個應用程式，略過 {skipped} 項。", "Found {count} applications; skipped {skipped} entries."],
         "nav_android_help" => ["Android 帮助", "Android 說明", "Android help"],
         "nav_android_devices" => ["Android 设备", "Android 裝置", "Android devices"],
         "nav_applications" => ["应用程序", "應用程式", "Applications"],
@@ -6287,6 +6304,20 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "windows_clear_title" => ["WindowsClear 大目录迁移", "WindowsClear 大型目錄遷移", "WindowsClear large folder migration"],
         "cleanup_tab_windows_clear" => ["WindowsClear 迁移", "WindowsClear 遷移", "WindowsClear migration"],
         "cleanup_overview_windows_clear" => ["扫描并迁移过大的应用目录；迁移前可检查占用进程，历史记录支持还原。", "掃描並遷移過大的應用程式目錄；遷移前可檢查占用處理程序，記錄支援還原。", "Scan and migrate oversized application folders, inspect locking processes first, and restore from migration history."],
+        "windows_clear_task_scan" => ["扫描大目录候选", "掃描大型目錄候選", "Scan large-folder candidates"],
+        "windows_clear_task_scan_stage" => ["扫描一级目录", "掃描第一層目錄", "Scanning first-level folders"],
+        "windows_clear_task_lock_scan" => ["检查目录占用进程", "檢查目錄占用處理程序", "Inspect folder-locking processes"],
+        "windows_clear_task_lock_scan_stage" => ["检查所选目录", "檢查所選目錄", "Inspecting selected folders"],
+        "windows_clear_task_stop_processes" => ["结束所选进程树", "結束所選處理程序樹", "Stop selected process trees"],
+        "windows_clear_task_stop_processes_stage" => ["重新核验进程身份并处置", "重新核驗處理程序身分並處置", "Revalidating process identities and stopping"],
+        "windows_clear_task_migrate" => ["迁移所选目录", "遷移所選目錄", "Migrate selected folders"],
+        "windows_clear_task_migration_stage" => ["复制并校验文件", "複製並驗證檔案", "Copying and verifying files"],
+        "windows_clear_task_restore" => ["还原迁移目录", "還原遷移目錄", "Restore migrated folder"],
+        "windows_clear_task_restore_batch" => ["批次还原迁移目录", "批次還原遷移目錄", "Restore migration batch"],
+        "windows_clear_task_restore_stage" => ["校验历史并还原目录", "驗證記錄並還原目錄", "Validating history and restoring folders"],
+        "windows_clear_task_outcomes" => ["成功 {succeeded} 项，失败 {failed} 项。", "成功 {succeeded} 項，失敗 {failed} 項。", "Succeeded: {succeeded}; failed: {failed}."],
+        "windows_clear_task_process_result" => ["结束 {stopped} 个进程树，失败 {failed} 个。", "已結束 {stopped} 個處理程序樹，失敗 {failed} 個。", "Stopped {stopped} process trees; failed: {failed}."],
+        "windows_clear_task_cancelled_summary" => ["操作已取消。", "操作已取消。", "Operation cancelled."],
         "windows_clear_description" => ["扫描 AppData、Program Files 与 ProgramData 中超过同一来源总量 10% 的一级目录候选。", "掃描 AppData、Program Files 與 ProgramData 中超過同一來源總量 10% 的第一層目錄候選。", "Scan first-level AppData, Program Files, and ProgramData folders larger than 10% of their source total."],
         "windows_clear_safety" => ["扫描会跳过重解析点且不修改文件。迁移前复核源目录、目标盘与 SHA-256 清单；仅在副本校验、Junction 创建和历史写入成功后清理源目录。", "掃描會略過重新解析點且不修改檔案。遷移前會複核來源目錄、目標磁碟與 SHA-256 清單；僅在副本驗證、Junction 建立及歷史寫入成功後清理來源目錄。", "Scanning skips reparse points and does not modify files. Migration rechecks the source, target drive, and SHA-256 manifest; source cleanup follows only after copy verification, Junction creation, and history write succeed."],
         "windows_clear_sources" => ["扫描来源", "掃描來源", "Scan sources"],
@@ -6473,7 +6504,6 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
     values[index]
 }
 
-#[cfg(windows)]
 pub(crate) fn text_with_values(language: Language, key: &str, values: &[(&str, String)]) -> String {
     let template = text(language, key);
     let mut rendered = String::with_capacity(template.len());

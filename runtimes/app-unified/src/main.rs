@@ -252,6 +252,14 @@ mod macports_source;
 mod malware_markers;
 #[path = "features/automation/memory_automation.rs"]
 mod memory_automation;
+#[path = "features/automation/activity_task_handle.rs"]
+mod activity_task_handle;
+#[path = "features/automation/activity_task_center.rs"]
+mod activity_task_center;
+#[path = "features/automation/activity_task_reporter.rs"]
+mod activity_task_reporter;
+#[path = "features/automation/activity_task_snapshot.rs"]
+mod activity_task_snapshot;
 #[path = "features/automation/memory_automation_ui.rs"]
 mod memory_automation_ui;
 #[path = "features/automation/activity_ui.rs"]
@@ -821,6 +829,8 @@ struct UnifiedApp {
     pending_process_termination: Option<Receiver<Result<String, String>>>,
     process_notice: Option<Result<String, String>>,
     automation: memory_automation::State,
+    activity_task_center: activity_task_center::ActivityTaskCenter,
+    activity_task_handle: activity_task_handle::ActivityTaskHandle,
     automation_last_saved: std::time::Instant,
     automation_notice: Option<String>,
     automation_process_name: String,
@@ -1071,6 +1081,8 @@ impl UnifiedApp {
             };
         app_material::apply_theme_preference(context, preferences.theme.into());
         let theme = theme_mode(context.theme());
+        let (activity_task_center, activity_task_handle) =
+            activity_task_center::ActivityTaskCenter::new();
         #[cfg(windows)]
         let windows_firewall_audit_panel =
             Some(windows_firewall_audit::KuduFirewallAuditPanel::new(
@@ -1226,7 +1238,8 @@ impl UnifiedApp {
         #[cfg(windows)]
         let app_space = app_space::AppSpacePanel::default();
         #[cfg(windows)]
-        let windows_clear_panel = windows_clear_panel::WindowsClearPanel::new();
+        let windows_clear_panel =
+            windows_clear_panel::WindowsClearPanel::new(activity_task_handle.clone());
         #[cfg(windows)]
         let kudu_schedule_host_busy =
             std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -1864,6 +1877,8 @@ impl UnifiedApp {
             pending_process_termination: None,
             process_notice: None,
             automation: memory_automation::State::default(),
+            activity_task_center,
+            activity_task_handle,
             automation_last_saved: std::time::Instant::now(),
             automation_notice: None,
             automation_process_name: String::new(),
@@ -2028,8 +2043,37 @@ impl UnifiedApp {
             self.sparkle_check_report = None;
         }
         let (sender, receiver) = mpsc::channel();
+        let language_id = self.preferences.language;
+        let mut task = self.activity_task_handle.begin(
+            language::text(language_id, "activity_task_applications_scan"),
+            language::text(language_id, "nav_applications"),
+            false,
+        );
+        task.progress(
+            language::text(language_id, "activity_task_applications_scan_stage"),
+            None,
+            None,
+            "",
+        );
         std::thread::spawn(move || {
-            let _ = sender.send(applications::scan());
+            let report = applications::scan();
+            let summary = language::text_with_values(
+                language_id,
+                "activity_task_applications_scan_result",
+                &[
+                    ("count", report.applications.len().to_string()),
+                    ("skipped", report.skipped.to_string()),
+                ],
+            );
+            task.finish(
+                if report.skipped == 0 {
+                    app_core::status::OperationStatus::Success
+                } else {
+                    app_core::status::OperationStatus::Partial
+                },
+                summary,
+            );
+            let _ = sender.send(report);
         });
         self.pending_scan = Some(receiver);
     }
@@ -3984,6 +4028,10 @@ impl UnifiedApp {
     }
 
     fn poll_tasks(&mut self, context: &egui::Context) {
+        self.activity_task_center.poll();
+        if self.activity_task_center.has_running_tasks() {
+            context.request_repaint_after(std::time::Duration::from_millis(250));
+        }
         self.android_device_panel.poll(context);
         #[cfg(windows)]
         if let Some(success) = self.android_device_panel.take_platform_tools_history_event() {

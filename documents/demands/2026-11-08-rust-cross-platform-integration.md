@@ -620,3 +620,9 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - 扫描、迁移、还原、锁定扫描和进程处置均后台运行并参与 Cleanup/Security/Windows 软件操作互斥；操作状态在切换页面时仍持续轮询。候选或目标变化会清除相关过期确认；迁移期间的历史刷新会排队等待初次读取结束。
 - 固定 UI 与错误框架支持简中、繁中和英语。原 `app-ui` 页面与 Windows 发行入口在整体功能对齐前继续保留。
 - 验证：59 个面板词条及 2 个 Cleanup 子标签/概览词条的三语值与占位符静态审计通过；定向 `rustfmt`、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified` 通过。另在临时去除模块平台 gate 并替换 Windows provider 构造器后，对面板 UI/状态逻辑完成 macOS 主机类型检查。该检查不覆盖 Windows provider 构造、`cfg(windows)` 子标签路由或 Windows API；本机没有 `rustup`/Windows target，未运行测试、Windows 构建、GUI或真实迁移/还原。
+
+## 2026-11-15 Activity 任务事件流首批接入
+
+- `app-unified` 新增基于 `app-core::event::TaskEvent` 的共享任务中心，在主循环接收开始、进度、完成和失败事件，刷新运行时长并保留最多 100 条本次会话内的完成快照；Activity 页展示最多 40 条任务，同时保留原有持久化用户操作历史。
+- 跨平台已安装应用扫描及 WindowsClear 的候选扫描、目录占用检查、进程树处置、迁移、单项/批次还原现已上报任务事件；迁移进度按复制字节更新并限制重复事件频率。新增任务状态、阶段、耗时及摘要文案支持简中、繁中和英语。其余统一页面的后台操作尚未逐项接入；任务快照目前仅保留在当前进程会话中。
+- 验证：31 个任务文案键的三语值和占位符静态审计、定向 `rustfmt`、`git diff --check`、锁定离线 macOS `cargo check --jobs 6 -p app-unified` 通过。另临时解除 WindowsClear 面板平台门控并替换 provider 构造，完成该面板和任务事件接线的宿主类型检查；此检查不验证 Windows provider 或 Windows API。未运行测试、GUI或真实系统操作。

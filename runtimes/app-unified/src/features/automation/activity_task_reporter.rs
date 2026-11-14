@@ -1,0 +1,100 @@
+use app_core::error::AppError;
+use app_core::event::{ProgressUpdate, TaskEvent};
+use app_core::operation_id::OperationId;
+use app_core::result::OperationResult;
+use app_core::status::OperationStatus;
+use std::sync::mpsc::Sender;
+use std::time::Instant;
+
+use app_core::background_task::TaskMetadata;
+
+pub(crate) struct ActivityTaskReporter {
+    metadata: TaskMetadata,
+    sender: Sender<(OperationId, TaskEvent)>,
+    terminal_sent: bool,
+    last_progress_key: Option<(String, Option<u64>)>,
+    last_progress_at: Instant,
+}
+
+impl ActivityTaskReporter {
+    pub(super) fn new(metadata: TaskMetadata, sender: Sender<(OperationId, TaskEvent)>) -> Self {
+        Self {
+            metadata,
+            sender,
+            terminal_sent: false,
+            last_progress_key: None,
+            last_progress_at: Instant::now(),
+        }
+    }
+
+    pub(crate) fn progress(
+        &mut self,
+        stage: impl Into<String>,
+        completed: Option<u64>,
+        total: Option<u64>,
+        message: impl Into<String>,
+    ) {
+        let stage = stage.into();
+        let message = message.into();
+        let percentage = total.filter(|total| *total > 0).map(|total| {
+            (((completed.unwrap_or_default() as u128 * 100) / total as u128).min(100)) as u64
+        });
+        let key = (stage.clone(), percentage);
+        let now = Instant::now();
+        if self.last_progress_key.as_ref() == Some(&key)
+            && now.duration_since(self.last_progress_at).as_millis() < 300
+        {
+            return;
+        }
+        self.last_progress_key = Some(key);
+        self.last_progress_at = now;
+        let _ = self.sender.send((
+            self.metadata.id.clone(),
+            TaskEvent::Progress(ProgressUpdate {
+                operation_id: self.metadata.id.clone(),
+                stage,
+                completed: completed.unwrap_or_default(),
+                total,
+                message,
+            }),
+        ));
+    }
+
+    pub(crate) fn finish(&mut self, status: OperationStatus, summary: impl Into<String>) {
+        self.finish_inner(status, summary.into());
+    }
+
+    fn finish_inner(&mut self, status: OperationStatus, summary: String) {
+        if self.terminal_sent {
+            return;
+        }
+        self.terminal_sent = true;
+        let _ = self.sender.send((
+            self.metadata.id.clone(),
+            TaskEvent::Completed(OperationResult {
+                operation_id: self.metadata.id.clone(),
+                status,
+                summary,
+                details: Vec::new(),
+            }),
+        ));
+    }
+}
+
+impl Drop for ActivityTaskReporter {
+    fn drop(&mut self) {
+        if !self.terminal_sent {
+            let error = AppError {
+                operation_id: Some(self.metadata.id.clone()),
+                stage: None,
+                message: String::new(),
+                native_code: None,
+                process_exit_code: None,
+            };
+            let _ = self
+                .sender
+                .send((self.metadata.id.clone(), TaskEvent::Failed(error)));
+            self.terminal_sent = true;
+        }
+    }
+}

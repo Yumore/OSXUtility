@@ -1,3 +1,4 @@
+use crate::activity_task_handle::ActivityTaskHandle;
 use crate::{language, material_card};
 use app_core::cancellation::CancellationToken;
 use app_core::pause_token::PauseToken;
@@ -5,6 +6,7 @@ use app_core::process_management::{
     build_process_management_snapshot, stop_selected_process_trees, OpenResourceSearcher,
     ProcessManagementEnvironment, ProcessManagementProvider, ProcessManagementRow,
 };
+use app_core::status::OperationStatus;
 use app_core::windows_clear::{
     self, WindowsClearCandidate, WindowsClearCopySettings, WindowsClearMigrationBatchResult,
     WindowsClearMigrationExecutor, WindowsClearMigrationProgress, WindowsClearMigrationRecord,
@@ -39,6 +41,7 @@ struct LockScan {
 pub(super) struct WindowsClearPanel {
     scanner: Arc<dyn WindowsClearScanner>,
     migration: Arc<dyn WindowsClearMigrationExecutor>,
+    activity_tasks: ActivityTaskHandle,
     settings: Arc<dyn WindowsClearSettingsProvider>,
     process_provider: Arc<dyn ProcessManagementProvider>,
     resource_searcher: Arc<dyn OpenResourceSearcher>,
@@ -90,13 +93,14 @@ pub(super) struct WindowsClearPanel {
 }
 
 impl WindowsClearPanel {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(activity_tasks: ActivityTaskHandle) -> Self {
         Self::with_providers(
             Arc::new(app_platform_windows::WindowsClearFolderScanner),
             Arc::new(app_platform_windows::WindowsClearMigration),
             Arc::new(app_platform_windows::WindowsClearSettings),
             Arc::new(app_platform_windows::WindowsProcessProvider),
             Arc::new(app_platform_windows::WindowsOpenResourceSearcher),
+            activity_tasks,
         )
     }
 
@@ -106,6 +110,7 @@ impl WindowsClearPanel {
         settings: Arc<dyn WindowsClearSettingsProvider>,
         process_provider: Arc<dyn ProcessManagementProvider>,
         resource_searcher: Arc<dyn OpenResourceSearcher>,
+        activity_tasks: ActivityTaskHandle,
     ) -> Self {
         let (history_sender, history_receiver) = mpsc::channel();
         let history_provider = Arc::clone(&migration);
@@ -119,6 +124,7 @@ impl WindowsClearPanel {
         Self {
             scanner,
             migration,
+            activity_tasks,
             settings,
             process_provider,
             resource_searcher,
@@ -462,7 +468,7 @@ impl WindowsClearPanel {
                 )
                 .clicked()
             {
-                self.start_scan();
+                self.start_scan(language_id);
             }
             if self.scan_busy {
                 crate::loading(ui, text(language_id, "windows_clear_scanning"));
@@ -745,7 +751,7 @@ impl WindowsClearPanel {
                 )
                 .clicked()
             {
-                self.start_migration();
+                self.start_migration(language_id);
             }
         });
         if self.migration_busy {
@@ -968,10 +974,15 @@ impl WindowsClearPanel {
                     .insert(batch_key.clone(), batch_phrase.clone());
             }
             if do_restore {
-                self.start_restore(record.id.clone(), restore_confirmed, restore_phrase);
+                self.start_restore(
+                    record.id.clone(),
+                    restore_confirmed,
+                    restore_phrase,
+                    language_id,
+                );
             }
             if do_batch {
-                self.start_restore_batch(anchor_id, batch_confirmed, batch_phrase);
+                self.start_restore_batch(anchor_id, batch_confirmed, batch_phrase, language_id);
             }
             if do_remove {
                 self.remove_history(
@@ -984,18 +995,50 @@ impl WindowsClearPanel {
         }
     }
 
-    fn start_scan(&mut self) {
+    fn start_scan(&mut self, language_id: language::Language) {
         if self.is_busy() {
             return;
         }
         let scanner = Arc::clone(&self.scanner);
         let sources = self.sources.clone();
+        let mut task = self.activity_tasks.begin(
+            text(language_id, "windows_clear_task_scan"),
+            text(language_id, "nav_cleanup"),
+            false,
+        );
+        task.progress(
+            text(language_id, "windows_clear_task_scan_stage"),
+            None,
+            None,
+            "",
+        );
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(
-                windows_clear::scan_windows_clear_folders(scanner.as_ref(), &sources)
-                    .map_err(|error| error.to_string()),
-            );
+            let result = windows_clear::scan_windows_clear_folders(scanner.as_ref(), &sources)
+                .map_err(|error| error.to_string());
+            match &result {
+                Ok(scan) => {
+                    let summary = language::text_with_values(
+                        language_id,
+                        "windows_clear_scan_summary",
+                        &[
+                            ("directories", scan.scanned_directory_count.to_string()),
+                            ("candidates", scan.candidates.len().to_string()),
+                            ("incomplete", scan.incomplete_parent_paths.len().to_string()),
+                        ],
+                    );
+                    task.finish(
+                        if scan.incomplete_parent_paths.is_empty() && scan.scan_errors.is_empty() {
+                            OperationStatus::Success
+                        } else {
+                            OperationStatus::Partial
+                        },
+                        summary,
+                    );
+                }
+                Err(error) => task.finish(OperationStatus::Failure, detail(language_id, error)),
+            }
+            let _ = sender.send(result);
         });
         self.scan_receiver = Some(receiver);
         self.scan_busy = true;
@@ -1028,7 +1071,7 @@ impl WindowsClearPanel {
             .unwrap_or_default()
     }
 
-    fn start_migration(&mut self) {
+    fn start_migration(&mut self, language_id: language::Language) {
         if self.is_busy() {
             return;
         }
@@ -1057,6 +1100,19 @@ impl WindowsClearPanel {
         self.migration_progress = Arc::clone(&progress);
         let executor = Arc::clone(&self.migration);
         let copy_settings = self.copy_settings;
+        let mut task = self.activity_tasks.begin(
+            text(language_id, "windows_clear_task_migrate"),
+            text(language_id, "nav_cleanup"),
+            true,
+        );
+        task.progress(
+            text(language_id, "windows_clear_task_migration_stage"),
+            Some(0),
+            Some(total_bytes),
+            "",
+        );
+        let task = Arc::new(Mutex::new(task));
+        let progress_task = Arc::clone(&task);
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let result = windows_clear::run_windows_clear_migrations_cancellable(
@@ -1071,13 +1127,52 @@ impl WindowsClearPanel {
                     pause: &pause,
                     copy_settings,
                 },
-                |update| {
+                move |update| {
+                    if let Ok(mut task) = progress_task.lock() {
+                        task.progress(
+                            text(language_id, "windows_clear_task_migration_stage"),
+                            Some(update.copied_bytes),
+                            Some(update.total_bytes),
+                            update.current_name.clone().unwrap_or_default(),
+                        );
+                    }
                     if let Ok(mut current) = progress.lock() {
                         *current = update;
                     }
                 },
             )
             .map_err(|error| error.to_string());
+            match &result {
+                Ok(batch) => {
+                    let succeeded = batch.outcomes.iter().filter(|item| item.succeeded).count();
+                    let failed = batch.outcomes.len().saturating_sub(succeeded);
+                    let summary = language::text_with_values(
+                        language_id,
+                        "windows_clear_task_outcomes",
+                        &[
+                            ("succeeded", succeeded.to_string()),
+                            ("failed", failed.to_string()),
+                        ],
+                    );
+                    let status = if batch.cancelled {
+                        OperationStatus::Cancelled
+                    } else if failed == 0 {
+                        OperationStatus::Success
+                    } else if succeeded > 0 {
+                        OperationStatus::Partial
+                    } else {
+                        OperationStatus::Failure
+                    };
+                    if let Ok(mut task) = task.lock() {
+                        task.finish(status, summary);
+                    }
+                }
+                Err(error) => {
+                    if let Ok(mut task) = task.lock() {
+                        task.finish(OperationStatus::Failure, detail(language_id, error));
+                    }
+                }
+            }
             let _ = sender.send(result);
         });
         self.migration_receiver = Some(receiver);
@@ -1104,12 +1199,29 @@ impl WindowsClearPanel {
         self.history_error = None;
     }
 
-    fn start_restore(&mut self, record_id: String, confirmed: bool, phrase: String) {
+    fn start_restore(
+        &mut self,
+        record_id: String,
+        confirmed: bool,
+        phrase: String,
+        language_id: language::Language,
+    ) {
         if self.is_busy() {
             return;
         }
         let executor = Arc::clone(&self.migration);
         let settings = self.copy_settings;
+        let mut task = self.activity_tasks.begin(
+            text(language_id, "windows_clear_task_restore"),
+            text(language_id, "nav_cleanup"),
+            false,
+        );
+        task.progress(
+            text(language_id, "windows_clear_task_restore_stage"),
+            None,
+            None,
+            "",
+        );
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let result = windows_clear::run_windows_clear_restore(
@@ -1127,6 +1239,31 @@ impl WindowsClearPanel {
                 }],
             })
             .map_err(|error| error.to_string());
+            match &result {
+                Ok(batch) => {
+                    let succeeded = batch.outcomes.iter().filter(|item| item.succeeded).count();
+                    let failed = batch.outcomes.len().saturating_sub(succeeded);
+                    let summary = language::text_with_values(
+                        language_id,
+                        "windows_clear_task_outcomes",
+                        &[
+                            ("succeeded", succeeded.to_string()),
+                            ("failed", failed.to_string()),
+                        ],
+                    );
+                    task.finish(
+                        if failed == 0 {
+                            OperationStatus::Success
+                        } else if succeeded > 0 {
+                            OperationStatus::Partial
+                        } else {
+                            OperationStatus::Failure
+                        },
+                        summary,
+                    );
+                }
+                Err(error) => task.finish(OperationStatus::Failure, detail(language_id, error)),
+            }
             let _ = sender.send(result);
         });
         self.restore_receiver = Some(receiver);
@@ -1134,12 +1271,29 @@ impl WindowsClearPanel {
         self.restore_result = None;
     }
 
-    fn start_restore_batch(&mut self, anchor_id: String, confirmed: bool, phrase: String) {
+    fn start_restore_batch(
+        &mut self,
+        anchor_id: String,
+        confirmed: bool,
+        phrase: String,
+        language_id: language::Language,
+    ) {
         if self.is_busy() {
             return;
         }
         let executor = Arc::clone(&self.migration);
         let settings = self.copy_settings;
+        let mut task = self.activity_tasks.begin(
+            text(language_id, "windows_clear_task_restore_batch"),
+            text(language_id, "nav_cleanup"),
+            false,
+        );
+        task.progress(
+            text(language_id, "windows_clear_task_restore_stage"),
+            None,
+            None,
+            "",
+        );
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let result = windows_clear::run_windows_clear_restore_batch(
@@ -1150,6 +1304,31 @@ impl WindowsClearPanel {
                 &phrase,
             )
             .map_err(|error| error.to_string());
+            match &result {
+                Ok(batch) => {
+                    let succeeded = batch.outcomes.iter().filter(|item| item.succeeded).count();
+                    let failed = batch.outcomes.len().saturating_sub(succeeded);
+                    let summary = language::text_with_values(
+                        language_id,
+                        "windows_clear_task_outcomes",
+                        &[
+                            ("succeeded", succeeded.to_string()),
+                            ("failed", failed.to_string()),
+                        ],
+                    );
+                    task.finish(
+                        if failed == 0 {
+                            OperationStatus::Success
+                        } else if succeeded > 0 {
+                            OperationStatus::Partial
+                        } else {
+                            OperationStatus::Failure
+                        },
+                        summary,
+                    );
+                }
+                Err(error) => task.finish(OperationStatus::Failure, detail(language_id, error)),
+            }
             let _ = sender.send(result);
         });
         self.restore_receiver = Some(receiver);
@@ -1203,6 +1382,18 @@ impl WindowsClearPanel {
         let cancellation = CancellationToken::default();
         self.lock_scan_cancellation = cancellation.clone();
         let worker_cancellation = cancellation;
+        let mut task = self.activity_tasks.begin(
+            text(language_id, "windows_clear_task_lock_scan"),
+            text(language_id, "nav_cleanup"),
+            true,
+        );
+        let candidate_total = candidates.len() as u64;
+        task.progress(
+            text(language_id, "windows_clear_task_lock_scan_stage"),
+            Some(0),
+            Some(candidate_total),
+            "",
+        );
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let result = (|| {
@@ -1227,7 +1418,7 @@ impl WindowsClearPanel {
                 let mut paths = BTreeMap::<u32, BTreeSet<String>>::new();
                 let mut errors = Vec::new();
                 let mut skipped = BTreeSet::new();
-                for candidate in &candidates {
+                for (index, candidate) in candidates.iter().enumerate() {
                     if worker_cancellation.is_cancelled() {
                         return Err("WindowsClear lock scan cancelled.".to_owned());
                     }
@@ -1251,6 +1442,12 @@ impl WindowsClearPanel {
                         }
                         Err(error) => errors.push(format!("{}: {error}", candidate.path)),
                     }
+                    task.progress(
+                        text(language_id, "windows_clear_task_lock_scan_stage"),
+                        Some((index + 1) as u64),
+                        Some(candidate_total),
+                        candidate.label.clone(),
+                    );
                 }
                 let locking = paths
                     .into_iter()
@@ -1268,6 +1465,36 @@ impl WindowsClearPanel {
                     candidate_count: candidates.len(),
                 })
             })();
+            if worker_cancellation.is_cancelled() {
+                task.finish(
+                    OperationStatus::Cancelled,
+                    text(language_id, "windows_clear_task_cancelled_summary"),
+                );
+            } else {
+                match &result {
+                    Ok(scan) => {
+                        let summary = language::text_with_values(
+                            language_id,
+                            "windows_clear_lock_summary",
+                            &[
+                                ("directories", scan.candidate_count.to_string()),
+                                ("processes", scan.processes.len().to_string()),
+                                ("errors", scan.scan_errors.len().to_string()),
+                                ("skipped", scan.skipped_process_ids.len().to_string()),
+                            ],
+                        );
+                        task.finish(
+                            if scan.scan_errors.is_empty() && scan.skipped_process_ids.is_empty() {
+                                OperationStatus::Success
+                            } else {
+                                OperationStatus::Partial
+                            },
+                            summary,
+                        );
+                    }
+                    Err(error) => task.finish(OperationStatus::Failure, detail(language_id, error)),
+                }
+            }
             let _ = sender.send(result);
         });
         self.lock_scan_receiver = Some(receiver);
@@ -1305,12 +1532,47 @@ impl WindowsClearPanel {
             return;
         }
         let provider = Arc::clone(&self.process_provider);
+        let mut task = self.activity_tasks.begin(
+            text(language_id, "windows_clear_task_stop_processes"),
+            text(language_id, "nav_cleanup"),
+            false,
+        );
+        task.progress(
+            text(language_id, "windows_clear_task_stop_processes_stage"),
+            None,
+            None,
+            "",
+        );
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(
-                stop_selected_process_trees(provider.as_ref(), &selected)
-                    .map_err(|error| error.to_string()),
-            );
+            let result = stop_selected_process_trees(provider.as_ref(), &selected);
+            match &result {
+                Ok(report) => {
+                    let summary = language::text_with_values(
+                        language_id,
+                        "windows_clear_task_process_result",
+                        &[
+                            ("stopped", report.stopped_count.to_string()),
+                            ("failed", report.failed_count.to_string()),
+                        ],
+                    );
+                    task.finish(
+                        if report.failed_count == 0 {
+                            OperationStatus::Success
+                        } else if report.stopped_count > 0 {
+                            OperationStatus::Partial
+                        } else {
+                            OperationStatus::Failure
+                        },
+                        summary,
+                    );
+                }
+                Err(error) => task.finish(
+                    OperationStatus::Failure,
+                    detail(language_id, &error.to_string()),
+                ),
+            }
+            let _ = sender.send(result.map_err(|error| error.to_string()));
         });
         self.lock_stop_receiver = Some(receiver);
         self.lock_stop_busy = true;
