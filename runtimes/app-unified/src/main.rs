@@ -237,6 +237,9 @@ mod desktop_overlay;
 #[path = "features/monitoring/monitoring_ui.rs"]
 mod monitoring_ui;
 #[cfg_attr(not(windows), allow(dead_code))]
+#[path = "features/monitoring/high_resource_process_ui.rs"]
+mod high_resource_process_ui;
+#[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/monitoring/process_management_ui.rs"]
 mod process_management_ui;
 #[path = "features/security/network_processes.rs"]
@@ -1511,6 +1514,10 @@ impl UnifiedApp {
             process_management_panel: process_management_ui::ProcessManagementPanel::new(
                 std::sync::Arc::new(app_platform_windows::WindowsProcessProvider),
                 std::sync::Arc::new(app_platform_windows::WindowsOpenResourceSearcher),
+                std::sync::Arc::new(
+                    app_platform_windows::WindowsHighResourceProcessScanner::default(),
+                ),
+                std::sync::Arc::new(app_platform_windows::WindowsProcessRemediationProvider),
             ),
             #[cfg(target_os = "macos")]
             menu_bar_tray_attempted: false,
@@ -3696,6 +3703,9 @@ impl UnifiedApp {
         {
             let language = self.preferences.language;
             self.process_management_panel.poll(context, language);
+            for (action, target, detail) in self.process_management_panel.take_history_events() {
+                self.record_automation_action(&action, &target, &detail);
+            }
         }
         if let Some(receiver) = &self.pending_monitoring {
             match receiver.try_recv() {
@@ -5897,11 +5907,12 @@ impl eframe::App for UnifiedApp {
                 Page::ProcessManagement => {
                     let theme = self.theme;
                     let language = self.preferences.language;
+                    let elevated = app_platform_windows::windows_is_elevated();
                     let other_operations_busy = self.cleanup_busy()
                         || self.security_operation_running_excluding_process_management();
                     let panel = &mut self.process_management_panel;
                     material_card(ui, theme, |ui| {
-                        panel.show(ui, theme, language, other_operations_busy)
+                        panel.show(ui, theme, language, other_operations_busy, elevated)
                     });
                 }
                 Page::Automation => self.show_automation(ui),

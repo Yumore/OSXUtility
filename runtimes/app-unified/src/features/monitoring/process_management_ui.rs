@@ -1,3 +1,4 @@
+use super::high_resource_process_ui::HighResourceProcessPanel;
 use app_core::cancellation::CancellationToken;
 use app_core::process_management::{
     build_process_management_snapshot, search_process_management, stop_selected_process_trees,
@@ -16,6 +17,8 @@ use std::time::{Duration, Instant};
 pub(super) struct ProcessManagementPanel {
     provider: Arc<dyn ProcessManagementProvider>,
     resource_searcher: Arc<dyn OpenResourceSearcher>,
+    high_resource: HighResourceProcessPanel,
+    tab: ProcessManagementTab,
     keyword: String,
     rows: Vec<ProcessManagementRow>,
     resources: Vec<OpenResourceMatch>,
@@ -32,14 +35,29 @@ pub(super) struct ProcessManagementPanel {
     stop_result: Option<StopProcessTreeResult>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum ProcessManagementTab {
+    OpenResources,
+    HighResource,
+}
+
 impl ProcessManagementPanel {
     pub(super) fn new(
         provider: Arc<dyn ProcessManagementProvider>,
         resource_searcher: Arc<dyn OpenResourceSearcher>,
+        high_resource_scanner: Arc<dyn app_core::high_resource_process::HighResourceProcessScanner>,
+        process_remediation: Arc<dyn app_core::high_resource_process::ProcessRemediationProvider>,
     ) -> Self {
+        let tool_root = provider.tool_root();
         Self {
             provider,
             resource_searcher,
+            high_resource: HighResourceProcessPanel::new(
+                high_resource_scanner,
+                process_remediation,
+                tool_root,
+            ),
+            tab: ProcessManagementTab::OpenResources,
             keyword: String::new(),
             rows: Vec::new(),
             resources: Vec::new(),
@@ -58,20 +76,26 @@ impl ProcessManagementPanel {
     }
 
     pub(super) fn is_running(&self) -> bool {
-        self.search_running || self.stop_running
+        self.search_running || self.stop_running || self.high_resource.is_running()
     }
 
     pub(super) fn has_pending_confirmation(&self) -> bool {
-        self.stop_confirmation_pending
+        self.stop_confirmation_pending || self.high_resource.has_pending_confirmation()
     }
 
     pub(super) fn cancel_pending_confirmation(&mut self) {
         self.stop_confirmation_pending = false;
+        self.high_resource.cancel_pending_confirmation();
     }
 
     pub(super) fn poll(&mut self, context: &egui::Context, language: crate::language::Language) {
         self.poll_search(context, language);
         self.poll_stop(context, language);
+        self.high_resource.poll(context, language);
+    }
+
+    pub(super) fn take_history_events(&mut self) -> Vec<(String, String, String)> {
+        self.high_resource.take_history_events()
     }
 
     pub(super) fn show(
@@ -80,8 +104,34 @@ impl ProcessManagementPanel {
         theme: ThemeMode,
         language: crate::language::Language,
         other_operations_busy: bool,
+        elevated: bool,
     ) {
         let text = |key| crate::language::text(language, key);
+
+        let tabs_enabled = !self.is_running() && !self.has_pending_confirmation();
+        ui.horizontal(|ui| {
+            ui.add_enabled_ui(tabs_enabled, |ui| {
+                ui.selectable_value(
+                    &mut self.tab,
+                    ProcessManagementTab::OpenResources,
+                    text("process_management_tab_open_resources"),
+                );
+                ui.selectable_value(
+                    &mut self.tab,
+                    ProcessManagementTab::HighResource,
+                    text("process_management_tab_high_resource"),
+                );
+            });
+        });
+        if self.tab == ProcessManagementTab::HighResource {
+            let other_operations_busy = other_operations_busy
+                || self.search_running
+                || self.stop_running
+                || self.stop_confirmation_pending;
+            self.high_resource
+                .show(ui, theme, language, other_operations_busy, elevated);
+            return;
+        }
 
         ui.heading(text("process_management_title"));
         ui.label(text("process_management_description"));
@@ -98,7 +148,9 @@ impl ProcessManagementPanel {
             let can_search = !other_operations_busy
                 && !self.search_running
                 && !self.stop_running
-                && !self.stop_confirmation_pending;
+                && !self.stop_confirmation_pending
+                && !self.high_resource.is_running()
+                && !self.high_resource.has_pending_confirmation();
             let search_clicked = ui
                 .add_enabled(
                     can_search,
@@ -125,6 +177,8 @@ impl ProcessManagementPanel {
                         && !self.search_running
                         && !self.stop_running
                         && !self.stop_confirmation_pending
+                        && !self.high_resource.is_running()
+                        && !self.high_resource.has_pending_confirmation()
                         && !self.selected_process_ids.is_empty(),
                     egui::Button::new(text("process_management_stop_selected")),
                 )
@@ -197,7 +251,9 @@ impl ProcessManagementPanel {
         let rows = &self.rows;
         let resources = &self.resources;
         let selected_process_ids = &mut self.selected_process_ids;
-        let stop_running = self.stop_running;
+        let stop_running = self.stop_running
+            || self.high_resource.is_running()
+            || self.high_resource.has_pending_confirmation();
         egui::ScrollArea::vertical()
             .id_salt("process_management_results")
             .max_height(480.0)

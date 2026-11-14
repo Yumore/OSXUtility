@@ -301,7 +301,8 @@ pub use drive_roots::WindowsDriveRoots;
 pub use duplicate_file_scan::WindowsDuplicateFileScanner;
 pub use empty_directory_cleanup::WindowsEmptyDirectoryManager;
 pub use high_resource_process::{
-    WindowsHighResourceProcessScanner, WindowsProcessProvider, WindowsProcessRemediationProvider,
+    windows_is_elevated, WindowsHighResourceProcessScanner, WindowsProcessProvider,
+    WindowsProcessRemediationProvider,
 };
 pub use hosts_update::{
     download_https_to_writer_with_options, download_kudu_yara_rule_bundle,

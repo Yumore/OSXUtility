@@ -12,6 +12,10 @@ use std::sync::{Arc, Mutex};
 
 const MAX_DIRECTORY_PREVIEW_ITEMS: usize = 100_000;
 
+pub fn windows_is_elevated() -> bool {
+    crate::win11_debloat_start_menu::is_elevated()
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WindowsProcessRemediationProvider;
 
