@@ -111,6 +111,7 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
             <key>LSItemContentTypes</key>
             <array>
                 <string>public.zip-archive</string>
+                <string>com.yumore.osxutility.archive.zipx</string>
                 <string>com.sun.java-archive</string>
                 <string>org.7-zip.7-zip-archive</string>
                 <string>com.rarlab.rar-archive</string>
@@ -140,6 +141,13 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
     </array>
     <key>UTImportedTypeDeclarations</key>
     <array>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.yumore.osxutility.archive.zipx</string>
+            <key>UTTypeDescription</key><string>ZIPX Archive</string>
+            <key>UTTypeConformsTo</key><array><string>public.zip-archive</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>zipx</string></array></dict>
+        </dict>
         <dict>
             <key>UTTypeIdentifier</key><string>org.tukaani.xz-archive</string>
             <key>UTTypeDescription</key><string>XZ Archive</string>

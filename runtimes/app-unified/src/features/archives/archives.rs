@@ -827,7 +827,10 @@ fn archive_format(path: &Path) -> Option<ArchiveFormat> {
             ArchiveFormat::Gzip
         } else if lowercase.ends_with(".bzip2") || lowercase.ends_with(".bz2") {
             ArchiveFormat::Bzip2
-        } else if lowercase.ends_with(".zip") || lowercase.ends_with(".jar") {
+        } else if lowercase.ends_with(".zipx")
+            || lowercase.ends_with(".zip")
+            || lowercase.ends_with(".jar")
+        {
             ArchiveFormat::Zip
         } else {
             return None;
@@ -845,12 +848,12 @@ fn preview_with_cancel_and_password(
         .map_err(|error| format!("Could not open archive: {error}"))?;
     if !source.is_file() {
         return Err(
-            "Choose an existing ZIP, JAR, RAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, or TAR.SZ file."
+                "Choose an existing ZIP, ZIPX, JAR, RAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, or TAR.SZ file."
                 .to_owned(),
         );
     }
     let format = archive_format(&source).ok_or_else(|| {
-        "Only ZIP, JAR, RAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, and TAR.SZ archives are supported."
+        "Only ZIP, ZIPX, JAR, RAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, and TAR.SZ archives are supported."
             .to_owned()
     })?;
     match format {
@@ -1829,9 +1832,16 @@ fn preview_zip(
     let mut declared_bytes = 0_u64;
     for index in 0..archive.len() {
         check_cancelled(cancel)?;
+        let raw_entry = archive
+            .by_index_raw(index)
+            .map_err(|error| zip_entry_error_message(error, None))?;
+        if raw_entry.encrypted() {
+            return Err("Encrypted ZIP entries are not supported.".to_owned());
+        }
+        drop(raw_entry);
         let entry = archive
             .by_index(index)
-            .map_err(|error| format!("Could not read ZIP entry: {error}"))?;
+            .map_err(|error| zip_entry_error_message(error, None))?;
         let relative = safe_entry_path(&entry)?;
         let key = relative.to_string_lossy().to_lowercase();
         if !names.insert(key) {
@@ -1857,6 +1867,23 @@ fn preview_zip(
         requires_password: false,
         format: ArchiveFormat::Zip,
     })
+}
+
+fn zip_entry_error_message(error: zip::result::ZipError, entry_index: Option<usize>) -> String {
+    match error {
+        zip::result::ZipError::UnsupportedArchive(message)
+            if message.contains("Compression method not supported") =>
+        {
+            "ZIP entry uses an unsupported compression method.".to_owned()
+        }
+        zip::result::ZipError::InvalidPassword => {
+            "Encrypted ZIP entries are not supported.".to_owned()
+        }
+        error => match entry_index {
+            Some(index) => format!("Could not read ZIP entry: {error} (entry {index})"),
+            None => format!("Could not read ZIP entry: {error}"),
+        },
+    }
 }
 
 fn preview_tar(
@@ -1947,6 +1974,7 @@ fn extraction_folder_base_name(source: &Path, format: ArchiveFormat) -> String {
         .and_then(|value| value.to_str())
         .unwrap_or("Archive");
     let suffix_len = match format {
+        ArchiveFormat::Zip if filename.to_ascii_lowercase().ends_with(".zipx") => 5,
         ArchiveFormat::Zip => 4,
         ArchiveFormat::Rar => 4,
         ArchiveFormat::SevenZip => 3,
@@ -2155,9 +2183,16 @@ fn extract_into(
         progress
             .check_cancelled()
             .map_err(|error| format!("Could not continue extraction: {error}"))?;
+        let raw_entry = archive
+            .by_index_raw(index)
+            .map_err(|error| zip_entry_error_message(error, Some(index)))?;
+        if raw_entry.encrypted() {
+            return Err("Encrypted ZIP entries are not supported.".to_owned());
+        }
+        drop(raw_entry);
         let entry = archive
             .by_index(index)
-            .map_err(|error| format!("Could not read ZIP entry {index}: {error}"))?;
+            .map_err(|error| zip_entry_error_message(error, Some(index)))?;
         let relative = safe_entry_path(&entry)?;
         let output = prepared.output_dir.join(relative);
         if entry.is_dir() {

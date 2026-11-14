@@ -596,6 +596,22 @@ fn localized_archive_message(language: crate::language::Language, message: &str)
             "archives_error_rar_password_incorrect",
         ),
         (
+            "Choose an existing ZIP, ZIPX, JAR, RAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, or TAR.SZ file.",
+            "archives_error_choose_supported_archive",
+        ),
+        (
+            "Only ZIP, ZIPX, JAR, RAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, and TAR.SZ archives are supported.",
+            "archives_error_unsupported_archive_format",
+        ),
+        (
+            "Encrypted ZIP entries are not supported.",
+            "archives_error_zip_encrypted",
+        ),
+        (
+            "ZIP entry uses an unsupported compression method.",
+            "archives_error_zip_method",
+        ),
+        (
             "RAR entry filename cannot be represented safely as Unicode.",
             "archives_error_rar_name_encoding",
         ),
@@ -711,6 +727,10 @@ fn localized_archive_message(language: crate::language::Language, message: &str)
         (
             "Could not read RAR archive: ",
             "archives_error_read_rar_prefix",
+        ),
+        (
+            "Could not read ZIP entry: ",
+            "archives_error_read_zip_entry_prefix",
         ),
         (
             "Could not extract RAR archive: ",

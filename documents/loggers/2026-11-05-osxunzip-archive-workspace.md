@@ -55,6 +55,12 @@
 - 70 个 Archives 文案引用键均在三种语言中唯一匹配定义；定向 `rustfmt --check`、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified` 通过。未运行测试、GUI、实际文件选择器或归档操作；Windows/Linux 目标未编译或运行。
 - 全工程 Rust 迁移与剩余页面本地化仍在进行。
 
+## Rust ZIPX 常见算法支持（2026-11-14）
+
+- Unified Archives 页增加 `.zipx` 识别和安全预览/解压入口；`zip` 2.4.2 reader 启用 BZIP2、Deflate64、LZMA 和 Zstandard 解码。AES 加密及未启用/厂商专用算法明确不支持；单卷 ZIP 路径校验、重名拒绝、展开大小、取消和独占新目录行为继续沿用。
+- macOS Rust package 注册 ZIPX UTI 和 Finder 文件打开扩展名；简中、繁中、英语说明列出支持的 ZIPX 条目算法。zip-rs 来源、版本和许可证不变且未修改上游源码；启用 codec 的依赖版本与许可证已列入 `LICENSES/ThirdPartyNotices.md`。
+- 本次定向 `rustfmt --check`、锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified`、打包脚本 `bash -n` 与生成 plist 校验、6 个 ZIPX 相关键各含 3 个语言值和 `git diff --check` 均通过。未运行测试、ZIPX 样例、Finder/GUI 或 Windows/Linux 目标构建。
+
 ## 2026-11-13 Swift 主应用登录项设置迁入 Rust
 - 统一 Monitoring 页现在通过 `SMAppService.mainAppService()` 显示主应用登录项状态，并支持注册、移除、审批跳转和手动刷新；此服务与菜单栏监控 helper 分开，所有状态读取和修改均在后台线程完成。
 - Runtime class check 将旧版 macOS 显示为 API 不可用；对 `RequiresApproval` 状态提供系统设置入口。复核后增加刷新按钮，避免用户从系统设置返回时继续看到旧授权状态。
