@@ -976,7 +976,10 @@ impl Win11DebloatPanel {
                             self.invalidate_widgets_removal();
                             #[cfg(windows)]
                             self.invalidate_optional_feature();
-                            self.notice = Some("Selected configuration categories were imported. Review and save the profile when ready.".to_owned());
+                            self.notice = Some(
+                                crate::language::text(language, "win11_transfer_imported_notice")
+                                    .to_owned(),
+                            );
                             self.error = None;
                         }
                         Err(error) => self.error = Some(error),
@@ -986,10 +989,10 @@ impl Win11DebloatPanel {
                     self.transferring = false;
                     match result {
                         Ok(path) => {
-                            self.notice = Some(format!(
-                                "Saved the current selection to {}.",
-                                path.display()
-                            ));
+                            self.notice = Some(
+                                crate::language::text(language, "win11_transfer_saved_notice")
+                                    .replace("{path}", &path.display().to_string()),
+                            );
                             self.error = None;
                         }
                         Err(error) => self.error = Some(error),
@@ -999,8 +1002,10 @@ impl Win11DebloatPanel {
                     self.transferring = false;
                     match result {
                         Ok(path) => {
-                            self.notice =
-                                Some(format!("Configuration exported to {}.", path.display()));
+                            self.notice = Some(
+                                crate::language::text(language, "win11_transfer_exported_notice")
+                                    .replace("{path}", &path.display().to_string()),
+                            );
                             self.error = None;
                         }
                         Err(error) => self.error = Some(error),
@@ -1030,7 +1035,7 @@ impl Win11DebloatPanel {
                     self.render_page(ui, other_operations_busy, language)
                 });
             });
-        self.show_transfer_dialog(ui.ctx());
+        self.show_transfer_dialog(ui.ctx(), language);
     }
 
     fn render_page(
@@ -1173,7 +1178,7 @@ impl Win11DebloatPanel {
                 )
                 .clicked()
             {
-                self.begin_import();
+                self.begin_import(language);
             }
             if ui
                 .add_enabled(
@@ -2058,12 +2063,15 @@ impl Win11DebloatPanel {
         });
     }
 
-    fn begin_import(&mut self) {
+    fn begin_import(&mut self, language: crate::language::Language) {
         let Some(resources) = self.resources.as_ref() else {
             return;
         };
         let Some(path) = rfd::FileDialog::new()
-            .add_filter("Win11 Debloat JSON", &["json"])
+            .add_filter(
+                crate::language::text(language, "win11_transfer_file_filter"),
+                &["json"],
+            )
             .pick_file()
         else {
             return;
@@ -2097,13 +2105,17 @@ impl Win11DebloatPanel {
         });
     }
 
-    fn show_transfer_dialog(&mut self, context: &egui::Context) {
+    fn show_transfer_dialog(
+        &mut self,
+        context: &egui::Context,
+        language: crate::language::Language,
+    ) {
         let Some(mut dialog) = self.transfer_dialog.take() else {
             return;
         };
         let title = match dialog.mode {
-            TransferMode::Import => "Import configuration categories",
-            TransferMode::Export => "Export configuration categories",
+            TransferMode::Import => crate::language::text(language, "win11_transfer_import_title"),
+            TransferMode::Export => crate::language::text(language, "win11_transfer_export_title"),
         };
         let mut open = true;
         let mut confirm = false;
@@ -2115,24 +2127,35 @@ impl Win11DebloatPanel {
             .show(context, |ui| {
                 ui.label(match dialog.mode {
                     TransferMode::Import => {
-                        "Choose which validated categories to merge into the current profile."
+                        crate::language::text(language, "win11_transfer_import_description")
                     }
                     TransferMode::Export => {
-                        "Choose which categories to write to a Win11 Debloat JSON file."
+                        crate::language::text(language, "win11_transfer_export_description")
                     }
                 });
                 for (index, summary) in dialog.summaries.iter().enumerate() {
-                    let detail = format!("{} · {}", summary.category.label(), summary.detail);
+                    let detail = format!(
+                        "{} · {}",
+                        config_category_label(summary.category, language),
+                        summary.detail
+                    );
                     ui.checkbox(&mut dialog.selected[index], detail);
                 }
                 ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
+                    if ui
+                        .button(crate::language::text(language, "win11_transfer_cancel"))
+                        .clicked()
+                    {
                         cancelled = true;
                     }
                     if ui
                         .button(match dialog.mode {
-                            TransferMode::Import => "Merge selected categories",
-                            TransferMode::Export => "Choose export file",
+                            TransferMode::Import => {
+                                crate::language::text(language, "win11_transfer_import_confirm")
+                            }
+                            TransferMode::Export => {
+                                crate::language::text(language, "win11_transfer_export_confirm")
+                            }
                         })
                         .clicked()
                     {
@@ -2152,7 +2175,7 @@ impl Win11DebloatPanel {
                 .collect::<Vec<_>>();
             let mode = dialog.mode;
             let json = dialog.import_json.take();
-            self.finish_transfer(mode, selected, json);
+            self.finish_transfer(mode, selected, json, language);
         } else if open {
             self.transfer_dialog = Some(dialog);
         }
@@ -2163,9 +2186,12 @@ impl Win11DebloatPanel {
         mode: TransferMode,
         categories: Vec<Win11DebloatConfigCategory>,
         import_json: Option<String>,
+        language: crate::language::Language,
     ) {
         if categories.is_empty() {
-            self.error = Some("Select at least one configuration category.".to_owned());
+            self.error = Some(
+                crate::language::text(language, "win11_transfer_error_no_category").to_owned(),
+            );
             return;
         }
         let (Some(resources), Some(profile)) = (&self.resources, &self.profile) else {
@@ -2174,8 +2200,10 @@ impl Win11DebloatPanel {
         match mode {
             TransferMode::Import => {
                 let Some(json) = import_json else {
-                    self.error =
-                        Some("The selected configuration file is no longer available.".to_owned());
+                    self.error = Some(
+                        crate::language::text(language, "win11_transfer_error_file_unavailable")
+                            .to_owned(),
+                    );
                     return;
                 };
                 let resources = resources.clone();
@@ -2197,7 +2225,10 @@ impl Win11DebloatPanel {
             }
             TransferMode::Export => {
                 let Some(path) = rfd::FileDialog::new()
-                    .add_filter("Win11 Debloat JSON", &["json"])
+                    .add_filter(
+                        crate::language::text(language, "win11_transfer_file_filter"),
+                        &["json"],
+                    )
                     .set_file_name("Win11DebloatConfig.json")
                     .save_file()
                 else {
@@ -2223,6 +2254,23 @@ impl Win11DebloatPanel {
                     let _ = sender.send(WorkerMessage::Exported(result));
                 });
             }
+        }
+    }
+}
+
+fn config_category_label(
+    category: Win11DebloatConfigCategory,
+    language: crate::language::Language,
+) -> &'static str {
+    match category {
+        Win11DebloatConfigCategory::Applications => {
+            crate::language::text(language, "win11_transfer_category_apps")
+        }
+        Win11DebloatConfigCategory::SystemTweaks => {
+            crate::language::text(language, "win11_transfer_category_tweaks")
+        }
+        Win11DebloatConfigCategory::DeploymentSettings => {
+            crate::language::text(language, "win11_transfer_category_deployment")
         }
     }
 }
