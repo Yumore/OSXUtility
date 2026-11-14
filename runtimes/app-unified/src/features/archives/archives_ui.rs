@@ -596,12 +596,76 @@ fn localized_archive_message(language: crate::language::Language, message: &str)
             "archives_error_rar_password_incorrect",
         ),
         (
-            "Choose an existing ZIP, ZIPX, JAR, RAR, WIM, ESD, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, or TAR.SZ file.",
+            "Choose an existing ZIP, ZIPX, JAR, RAR, WIM, ESD, AAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, or TAR.SZ file.",
             "archives_error_choose_supported_archive",
         ),
         (
-            "Only ZIP, ZIPX, JAR, RAR, WIM, ESD, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, and TAR.SZ archives are supported.",
+            "Only ZIP, ZIPX, JAR, RAR, WIM, ESD, AAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, and TAR.SZ archives are supported.",
             "archives_error_unsupported_archive_format",
+        ),
+        (
+            "Apple Archive extraction is available only on macOS.",
+            "archives_error_aar_macos_only",
+        ),
+        (
+            "Apple Archive support is unavailable on this macOS version.",
+            "archives_error_aar_runtime_unavailable",
+        ),
+        (
+            "Could not open Apple Archive input stream.",
+            "archives_error_aar_open_stream",
+        ),
+        (
+            "Could not decode Apple Archive compression.",
+            "archives_error_aar_decode",
+        ),
+        (
+            "Apple Archive stream is closed.",
+            "archives_error_aar_stream_closed",
+        ),
+        (
+            "Apple Archive stream returned an invalid header.",
+            "archives_error_aar_header",
+        ),
+        (
+            "Apple Archive source path contains a NUL byte.",
+            "archives_error_aar_source_path",
+        ),
+        (
+            "Apple Archive contains an unsafe path.",
+            "archives_error_aar_unsafe_path",
+        ),
+        (
+            "Apple Archive stream is invalid or unsupported.",
+            "archives_error_aar_stream",
+        ),
+        (
+            "Apple Archive contents changed since preview.",
+            "archives_error_aar_changed",
+        ),
+        (
+            "Apple Archive contains a link or special file.",
+            "archives_error_aar_link",
+        ),
+        (
+            "Apple Archive format contains an unsupported entry.",
+            "archives_error_aar_entry",
+        ),
+        (
+            "Apple Archive exceeds the safety limit.",
+            "archives_error_aar_limit",
+        ),
+        (
+            "Apple Archive contains conflicting file and directory paths.",
+            "archives_error_aar_path_conflict",
+        ),
+        (
+            "Could not write Apple Archive output file.",
+            "archives_error_aar_write",
+        ),
+        (
+            "Apple Archive preview data is missing; preview the archive again.",
+            "archives_error_aar_missing_preview",
         ),
         (
             "Encrypted ZIP entries are not supported.",
@@ -775,6 +839,34 @@ fn localized_archive_message(language: crate::language::Language, message: &str)
         (
             "WIM archive contains a duplicate path: ",
             "archives_error_wim_duplicate_path_prefix",
+        ),
+        (
+            "Apple Archive contains an unsafe path: ",
+            "archives_error_aar_unsafe_path_prefix",
+        ),
+        (
+            "Apple Archive contains a duplicate path: ",
+            "archives_error_aar_duplicate_path_prefix",
+        ),
+        (
+            "Could not create Apple Archive output file: ",
+            "archives_error_aar_create_file_prefix",
+        ),
+        (
+            "Could not flush Apple Archive output file: ",
+            "archives_error_aar_flush_prefix",
+        ),
+        (
+            "Could not inspect Apple Archive output directory: ",
+            "archives_error_aar_inspect_directory_prefix",
+        ),
+        (
+            "Apple Archive output path is not a directory: ",
+            "archives_error_aar_not_directory_prefix",
+        ),
+        (
+            "Could not create Apple Archive output directory: ",
+            "archives_error_aar_create_directory_prefix",
         ),
         (
             "WIM extraction path is not a directory: ",

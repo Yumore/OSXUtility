@@ -116,6 +116,7 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
                 <string>org.7-zip.7-zip-archive</string>
                 <string>com.rarlab.rar-archive</string>
                 <string>com.yumore.osxutility.archive.wim</string>
+                <string>com.apple.archive</string>
                 <string>public.tar-archive</string>
                 <string>org.gnu.gnu-zip-archive</string>
                 <string>org.gnu.gnu-zip-tar-archive</string>

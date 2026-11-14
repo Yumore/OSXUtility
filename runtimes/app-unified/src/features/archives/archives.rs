@@ -29,6 +29,8 @@ use zip::write::SimpleFileOptions;
 use zip::ZipArchive;
 use zip::ZipWriter;
 
+#[path = "apple_archive.rs"]
+mod apple_archive;
 #[path = "wim.rs"]
 mod wim;
 
@@ -274,6 +276,7 @@ pub struct ArchivePreview {
     pub requires_password: bool,
     format: ArchiveFormat,
     wim: Option<wim::Plan>,
+    apple_archive: Option<apple_archive::Plan>,
 }
 
 pub fn set_extraction_parent(preview: &mut ArchivePreview, parent: &Path) -> Result<(), String> {
@@ -323,6 +326,7 @@ enum ArchiveFormat {
     SevenZip,
     Iso,
     Wim,
+    AppleArchive,
 }
 
 #[derive(Clone)]
@@ -807,6 +811,8 @@ fn archive_format(path: &Path) -> Option<ArchiveFormat> {
             ArchiveFormat::Rar
         } else if lowercase.ends_with(".wim") || lowercase.ends_with(".esd") {
             ArchiveFormat::Wim
+        } else if lowercase.ends_with(".aar") {
+            ArchiveFormat::AppleArchive
         } else if lowercase.ends_with(".iso") {
             ArchiveFormat::Iso
         } else if lowercase.ends_with(".tar.gz") || lowercase.ends_with(".tgz") {
@@ -855,12 +861,12 @@ fn preview_with_cancel_and_password(
         .map_err(|error| format!("Could not open archive: {error}"))?;
     if !source.is_file() {
         return Err(
-                "Choose an existing ZIP, ZIPX, JAR, RAR, WIM, ESD, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, or TAR.SZ file."
+                "Choose an existing ZIP, ZIPX, JAR, RAR, WIM, ESD, AAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, or TAR.SZ file."
                 .to_owned(),
         );
     }
     let format = archive_format(&source).ok_or_else(|| {
-        "Only ZIP, ZIPX, JAR, RAR, WIM, ESD, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, and TAR.SZ archives are supported."
+        "Only ZIP, ZIPX, JAR, RAR, WIM, ESD, AAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, and TAR.SZ archives are supported."
             .to_owned()
     })?;
     match format {
@@ -879,6 +885,20 @@ fn preview_with_cancel_and_password(
                 requires_password: false,
                 format: ArchiveFormat::Wim,
                 wim: Some(wim),
+                apple_archive: None,
+            })
+        }
+        ArchiveFormat::AppleArchive => {
+            let (apple_archive, entries, declared_bytes) = apple_archive::preview(&source, cancel)?;
+            Ok(ArchivePreview {
+                output_dir: extraction_folder(&source, ArchiveFormat::AppleArchive)?,
+                source,
+                entries,
+                declared_bytes,
+                requires_password: false,
+                format: ArchiveFormat::AppleArchive,
+                wim: None,
+                apple_archive: Some(apple_archive),
             })
         }
         ArchiveFormat::Iso => preview_iso(source, cancel),
@@ -1118,6 +1138,7 @@ fn preview_sevenz(
         requires_password: false,
         format: ArchiveFormat::SevenZip,
         wim: None,
+        apple_archive: None,
     })
 }
 
@@ -1360,6 +1381,7 @@ fn preview_rar(
         requires_password,
         format: ArchiveFormat::Rar,
         wim: None,
+        apple_archive: None,
     })
 }
 
@@ -1376,6 +1398,7 @@ fn preview_iso(
         requires_password: false,
         format: ArchiveFormat::Iso,
         wim: None,
+        apple_archive: None,
     })
 }
 
@@ -1641,6 +1664,7 @@ fn preview_single_stream<R: Read>(
         requires_password: false,
         format,
         wim: None,
+        apple_archive: None,
     })
 }
 
@@ -1890,6 +1914,7 @@ fn preview_zip(
         requires_password: false,
         format: ArchiveFormat::Zip,
         wim: None,
+        apple_archive: None,
     })
 }
 
@@ -1959,6 +1984,7 @@ fn preview_tar(
         requires_password: false,
         format,
         wim: None,
+        apple_archive: None,
     })
 }
 
@@ -2005,6 +2031,7 @@ fn extraction_folder_base_name(source: &Path, format: ArchiveFormat) -> String {
         ArchiveFormat::SevenZip => 3,
         ArchiveFormat::Wim if filename.to_ascii_lowercase().ends_with(".esd") => 4,
         ArchiveFormat::Wim => 4,
+        ArchiveFormat::AppleArchive => 4,
         ArchiveFormat::Iso => 4,
         ArchiveFormat::Tar => 4,
         ArchiveFormat::TarXz if filename.to_ascii_lowercase().ends_with(".tar.xz") => 7,
@@ -2121,6 +2148,7 @@ pub fn extract_with_password_progress(
         || current.declared_bytes != prepared.declared_bytes
         || current.requires_password != prepared.requires_password
         || current.wim != prepared.wim
+        || current.apple_archive != prepared.apple_archive
     {
         return Err("Archive contents changed since preview; preview it again.".to_owned());
     }
@@ -2188,6 +2216,13 @@ fn extract_into(
     }
     if prepared.format == ArchiveFormat::Wim {
         return wim::extract(prepared, progress);
+    }
+    if prepared.format == ArchiveFormat::AppleArchive {
+        let plan = prepared
+            .apple_archive
+            .as_ref()
+            .ok_or("Apple Archive preview data is missing; preview the archive again.")?;
+        return apple_archive::extract(&prepared.source, &prepared.output_dir, plan, progress);
     }
     if matches!(
         prepared.format,

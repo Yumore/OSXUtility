@@ -72,3 +72,11 @@
 - 统一 Monitoring 页现在通过 `SMAppService.mainAppService()` 显示主应用登录项状态，并支持注册、移除、审批跳转和手动刷新；此服务与菜单栏监控 helper 分开，所有状态读取和修改均在后台线程完成。
 - Runtime class check 将旧版 macOS 显示为 API 不可用；对 `RequiresApproval` 状态提供系统设置入口。复核后增加刷新按钮，避免用户从系统设置返回时继续看到旧授权状态。
 - `rustfmt` 定向格式化、`git diff --check` 与锁定离线 macOS `cargo check` 通过。未运行测试、真实登录项操作、打包 App/UI 或 Windows/Linux 验证。
+
+
+## Rust Apple Archive 读取与解压（2026-11-14）
+
+- `.aar` 已接入统一 Rust Archives 页。macOS 运行时动态加载系统 Apple Archive stream API；其他平台或系统库/符号不可用时显示三语提示。macOS bundle 将 `.aar` 路由到统一预览队列。
+- 解析/解压采用有界分块流，不将归档或文件内容整体读入内存；复核预览计划、响应取消、限制条目、单条/累计路径、元数据和展开大小，拒绝链接、特殊条目及跨平台不安全路径。只写普通文件和目录。
+- 系统 API 声明参考 [Apple Archive framework](https://developer.apple.com/documentation/applearchive) 与 [Apple Archive stream functions](https://developer.apple.com/documentation/applearchive/apple-archive-functions/)。运行时检测使用 `dlopen` / `dlsym`，可用能力以当前系统实际导出符号为准。
+- 验证：锁定离线 macOS `cargo check --jobs 6`、定向 `rustfmt --check`、打包脚本 `bash -n`、两份内嵌 plist 解析及 `.aar` document type 检查、23 个三语键引用和 `git diff --check` 通过；运行时确认全部 15 个所需 dylib 符号可加载。未运行测试、真实 `.aar` 样例或 GUI/Finder，也未编译 Windows/Linux 目标。
