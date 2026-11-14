@@ -17,8 +17,7 @@ mod ccleaner_softlink_panel;
 mod ccleaner_space_usage_panel;
 #[path = "features/shared/cjk_font.rs"]
 mod cjk_font;
-#[path = "features/shared/engine_preferences.rs"]
-mod engine_preferences;
+pub(crate) use app_core::kudu_engine_preferences as engine_preferences;
 #[path = "features/shared/engine_settings_panel.rs"]
 mod engine_settings_panel;
 #[path = "features/shared/font_settings_panel.rs"]
@@ -73,7 +72,7 @@ mod kudu_privacy_shield_panel;
 mod kudu_recovery_panel;
 #[path = "features/cleanup/kudu_registry_cleaner_panel.rs"]
 mod kudu_registry_cleaner_panel;
-#[path = "features/automation/kudu_schedule_runner.rs"]
+#[path = "../../app-unified/src/features/automation/kudu_schedule_runner.rs"]
 mod kudu_schedule_runner;
 #[path = "features/automation/kudu_schedules_panel.rs"]
 mod kudu_schedules_panel;

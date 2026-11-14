@@ -680,3 +680,9 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - `BuildRust.ps1 -Action Release` and the Rust deployment orchestrator now compile `app-unified` with `app-cli`; the deployer still publishes the GUI as `AntiDefender.exe`. The unified Windows window title, release subsystem setting, and MinGW `windres` icon resource are configured in `app-unified`.
 - The legacy `app-ui` crate remains available for source comparison and Android old-data compatibility review, but is no longer the Windows Release GUI target.
 - Validation: locked offline macOS `cargo check -p app-unified` passed; `cargo build --release -p app-unified -p finder-uninstall-extension` passed and produced both binaries. `cargo check -p app-unified -p app-cli` was also attempted, but the host build failed inside `app-platform-windows` on existing Windows-only APIs and a duplicate host-visible function; it does not validate the Windows target. This machine has no `x86_64-pc-windows-gnu` Rust target. Windows Release compilation, deployment, GUI behavior, and tests remain unverified.
+
+## 2026-11-15 Unified source ownership cleanup
+
+- Moved the Kudu engine-preference model from the legacy UI crate into `app-core`; both UI crates now consume the same core contract.
+- Moved the Kudu schedule runner's canonical Rust source into `app-unified`; the legacy `app-ui` crate references that same file for source compatibility. `app-unified` no longer imports any source file from `app-ui`.
+- Validation: targeted formatting, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified` passed. Windows-only schedule-provider wiring and the legacy Windows crate are not compiled on this host; no tests or schedule operations were run.

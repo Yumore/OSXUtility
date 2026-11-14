@@ -1,5 +1,5 @@
-use app_core::kudu_config::KuduSettingsProvider;
-use app_core::kudu_software_updater::SoftwarePackageManager;
+use crate::kudu_config::{resolve_settings_for_locale, KuduSettingsProvider};
+use crate::kudu_software_updater::SoftwarePackageManager;
 use serde_json::{json, Value};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -56,10 +56,7 @@ impl Default for EnginePreferences {
 impl EnginePreferences {
     pub fn load(provider: &dyn KuduSettingsProvider) -> Result<Self, String> {
         let locale = provider.system_locale();
-        let settings = app_core::kudu_config::resolve_settings_for_locale(
-            provider.read_config()?,
-            locale.as_deref(),
-        )?;
+        let settings = resolve_settings_for_locale(provider.read_config()?, locale.as_deref())?;
         let defaults = settings.get("engineDefaults").and_then(Value::as_object);
         let scan_default = defaults
             .and_then(|defaults| defaults.get("scan"))
@@ -90,13 +87,14 @@ impl EnginePreferences {
     }
 
     pub fn scan_order(self) -> Vec<ScanEngine> {
-        self.scan_default.map_or_else(
-            || ScanEngine::ALL.to_vec(),
-            |engine| vec![engine],
-        )
+        self.scan_default
+            .map_or_else(|| ScanEngine::ALL.to_vec(), |engine| vec![engine])
     }
 
-    pub fn software_order(self, supported: &[SoftwarePackageManager]) -> Vec<SoftwarePackageManager> {
+    pub fn software_order(
+        self,
+        supported: &[SoftwarePackageManager],
+    ) -> Vec<SoftwarePackageManager> {
         match self.software_default {
             Some(manager) if supported.contains(&manager) => vec![manager],
             Some(_) => Vec::new(),

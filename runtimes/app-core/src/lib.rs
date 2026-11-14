@@ -128,6 +128,8 @@ pub mod kudu_driver_manager;
 pub mod kudu_duplicates;
 #[path = "features/storage/kudu_empty_folders.rs"]
 pub mod kudu_empty_folders;
+#[path = "features/shared/kudu_engine_preferences.rs"]
+pub mod kudu_engine_preferences;
 #[path = "features/storage/kudu_file_shredder.rs"]
 pub mod kudu_file_shredder;
 #[path = "features/security/kudu_firewall_audit.rs"]

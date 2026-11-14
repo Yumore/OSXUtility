@@ -152,7 +152,7 @@ mod scheduled_cleanup_ui;
 #[path = "features/automation/kudu_schedules_panel.rs"]
 mod kudu_schedules_panel;
 #[cfg(windows)]
-#[path = "../../app-ui/src/features/automation/kudu_schedule_runner.rs"]
+#[path = "features/automation/kudu_schedule_runner.rs"]
 mod kudu_schedule_runner;
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/system/kudu_context_menu_panel.rs"]
@@ -222,10 +222,7 @@ mod user_data_migration_panel;
 mod software_move_panel;
 #[path = "features/archives/zstd_reader.rs"]
 mod zstd_reader;
-#[rustfmt::skip]
-#[cfg_attr(not(windows), allow(dead_code))]
-#[path = "../../app-ui/src/features/shared/engine_preferences.rs"]
-mod engine_preferences;
+pub(crate) use app_core::kudu_engine_preferences as engine_preferences;
 #[path = "features/security/engine_settings_ui.rs"]
 mod engine_settings_ui;
 #[path = "features/packages/homebrew.rs"]
