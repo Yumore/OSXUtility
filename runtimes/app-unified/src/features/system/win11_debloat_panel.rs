@@ -1058,26 +1058,35 @@ impl Win11DebloatPanel {
                     self.invalidate_store_confirmation();
                     match result {
                         Ok(win11_debloat_store::StoreActionOutcome::Applied) => {
-                            let message = "Store search suggestions disabled for the current user."
-                                .to_owned();
+                            let message =
+                                crate::language::text(language, "win11_store_applied_notice")
+                                    .to_owned();
                             self.store_workflow.last_action = Some(message.clone());
                             self.notice = Some(message);
                             self.error = None;
                             self.history_events.push((
-                                "Win11 Debloat Store suggestions".to_owned(),
-                                "Apply ACL".to_owned(),
-                                "Applied the current-user Store ACL with protected local restore state.".to_owned(),
+                                crate::language::text(language, "win11_store_history_title")
+                                    .to_owned(),
+                                crate::language::text(language, "win11_store_history_apply")
+                                    .to_owned(),
+                                crate::language::text(language, "win11_store_history_applied")
+                                    .to_owned(),
                             ));
                         }
                         Ok(win11_debloat_store::StoreActionOutcome::Restored) => {
-                            let message = "Store database ACL restored.".to_owned();
+                            let message =
+                                crate::language::text(language, "win11_store_restored_notice")
+                                    .to_owned();
                             self.store_workflow.last_action = Some(message.clone());
                             self.notice = Some(message);
                             self.error = None;
                             self.history_events.push((
-                                "Win11 Debloat Store suggestions".to_owned(),
-                                "Restore ACL".to_owned(),
-                                "Restored the current-user Store database ACL.".to_owned(),
+                                crate::language::text(language, "win11_store_history_title")
+                                    .to_owned(),
+                                crate::language::text(language, "win11_store_history_restore")
+                                    .to_owned(),
+                                crate::language::text(language, "win11_store_history_restored")
+                                    .to_owned(),
                             ));
                         }
                         Err(error) => {
@@ -1085,13 +1094,16 @@ impl Win11DebloatPanel {
                             self.notice = None;
                             self.error = Some(error);
                             self.history_events.push((
-                                "Win11 Debloat Store suggestions".to_owned(),
-                                "ACL action".to_owned(),
-                                "Failed; review the Win11 Debloat page for details.".to_owned(),
+                                crate::language::text(language, "win11_store_history_title")
+                                    .to_owned(),
+                                crate::language::text(language, "win11_store_history_action")
+                                    .to_owned(),
+                                crate::language::text(language, "win11_store_history_failed")
+                                    .to_owned(),
                             ));
                         }
                     }
-                    win11_debloat_store::refresh_state(self);
+                    win11_debloat_store::refresh_state(self, language);
                 }
                 WorkerMessage::ImportFile(result) => {
                     self.transferring = false;
@@ -1764,7 +1776,7 @@ impl Win11DebloatPanel {
         #[cfg(windows)]
         win11_debloat_removal::render_controls(self, ui, other_operations_busy);
         #[cfg(windows)]
-        win11_debloat_store::render(self, ui, other_operations_busy);
+        win11_debloat_store::render(self, ui, other_operations_busy, language);
         #[cfg(windows)]
         win11_debloat_widgets::render(self, ui, other_operations_busy);
         #[cfg(windows)]

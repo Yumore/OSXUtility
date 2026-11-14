@@ -25,6 +25,7 @@ pub(super) fn render(
     panel: &mut Win11DebloatPanel,
     ui: &mut egui::Ui,
     other_operations_busy: bool,
+    language: crate::language::Language,
 ) {
     let mut inspect_requested = false;
     if !panel.store_workflow.initialized && panel.profile.is_some() {
@@ -50,18 +51,18 @@ pub(super) fn render(
     let mut restore_requested = false;
 
     ui.separator();
-    egui::CollapsingHeader::new("Store search suggestions ACL")
+    egui::CollapsingHeader::new(crate::language::text(language, "win11_store_heading"))
         .default_open(true)
         .show(ui, |ui| {
             ui.colored_label(
                 app_material::warning(),
-                "This changes the current user's Microsoft Store store.db DACL by adding an Everyone deny-full-control ACE. It may affect Store access. Apply saves the original ACL first; restore refuses to overwrite ACL changes made by another program.",
+                crate::language::text(language, "win11_store_warning"),
             );
             ui.horizontal_wrapped(|ui| {
                 if ui
                     .add_enabled(
                         refresh_available && !action_running,
-                        egui::Button::new("Refresh Store ACL restore state"),
+                        egui::Button::new(crate::language::text(language, "win11_store_refresh")),
                     )
                     .clicked()
                 {
@@ -69,25 +70,32 @@ pub(super) fn render(
                 }
                 if state_loading {
                     ui.spinner();
-                    ui.label("Validating the local Store ACL restore state…");
+                    ui.label(crate::language::text(language, "win11_store_validating"));
                 }
                 if action_running {
                     ui.spinner();
-                    ui.label("Applying or restoring the Store database ACL…");
+                    ui.label(crate::language::text(language, "win11_store_action_running"));
                 }
             });
             if let Some(error) = &state_error {
                 ui.colored_label(app_material::error(), error);
             } else if state_loaded {
                 if let Some(path) = &state_path {
-                    ui.label(format!("Validated restore state: {}", path.display()));
+                    ui.label(crate::language::text_with_values(
+                        language,
+                        "win11_store_validated_path",
+                        &[("path", path.display().to_string())],
+                    ));
                     ui.add_enabled_ui(operation_available, |ui| {
                         ui.checkbox(
                             &mut panel.store_workflow.restore_confirmed,
-                            "I confirm restoring the Store database ACL to its saved pre-apply state.",
+                            crate::language::text(language, "win11_store_confirm_restore"),
                         );
                         ui.horizontal_wrapped(|ui| {
-                            ui.label("Restore confirmation phrase:");
+                            ui.label(crate::language::text(
+                                language,
+                                "win11_store_confirmation_phrase_restore",
+                            ));
                             ui.add(
                                 egui::TextEdit::singleline(
                                     &mut panel.store_workflow.restore_confirmation,
@@ -102,20 +110,26 @@ pub(super) fn render(
                                     panel.store_workflow.restore_confirmed
                                         && panel.store_workflow.restore_confirmation
                                             == app_platform_windows::WIN11_DEBLOAT_STORE_SUGGESTIONS_RESTORE_CONFIRMATION,
-                                    egui::Button::new("Restore saved Store ACL"),
+                                    egui::Button::new(crate::language::text(
+                                        language,
+                                        "win11_store_restore_button",
+                                    )),
                                 )
                                 .clicked();
                         });
                     });
                 } else if feature_selected {
-                    ui.label("No Store ACL restore state exists. The selected profile feature is ready for an explicit apply.");
+                    ui.label(crate::language::text(language, "win11_store_no_state_ready"));
                     ui.add_enabled_ui(operation_available, |ui| {
                         ui.checkbox(
                             &mut panel.store_workflow.apply_confirmed,
-                            "I confirm changing the current user's Store database ACL and saving a restore state.",
+                            crate::language::text(language, "win11_store_confirm_apply"),
                         );
                         ui.horizontal_wrapped(|ui| {
-                            ui.label("Apply confirmation phrase:");
+                            ui.label(crate::language::text(
+                                language,
+                                "win11_store_confirmation_phrase_apply",
+                            ));
                             ui.add(
                                 egui::TextEdit::singleline(
                                     &mut panel.store_workflow.apply_confirmation,
@@ -130,16 +144,25 @@ pub(super) fn render(
                                     panel.store_workflow.apply_confirmed
                                         && panel.store_workflow.apply_confirmation
                                             == app_platform_windows::WIN11_DEBLOAT_STORE_SUGGESTIONS_APPLY_CONFIRMATION,
-                                    egui::Button::new("Disable current-user Store suggestions"),
+                                    egui::Button::new(crate::language::text(
+                                        language,
+                                        "win11_store_apply_button",
+                                    )),
                                 )
                                 .clicked();
                         });
                     });
                 } else {
-                    ui.label("No ACL restore state exists. Select DisableStoreSearchSuggestions in the profile before applying this operation.");
+                    ui.label(crate::language::text(
+                        language,
+                        "win11_store_no_state_select_feature",
+                    ));
                 }
             } else if !state_loading {
-                ui.label("Store ACL actions stay disabled until the local restore state has been validated.");
+                ui.label(crate::language::text(
+                    language,
+                    "win11_store_disabled_until_validated",
+                ));
             }
             if let Some(message) = &panel.store_workflow.last_action {
                 ui.colored_label(app_material::success(), message);
@@ -147,16 +170,16 @@ pub(super) fn render(
         });
 
     if inspect_requested {
-        refresh_state(panel);
+        refresh_state(panel, language);
     }
     if apply_requested {
-        start_action(panel, false, other_operations_busy);
+        start_action(panel, false, other_operations_busy, language);
     } else if restore_requested {
-        start_action(panel, true, other_operations_busy);
+        start_action(panel, true, other_operations_busy, language);
     }
 }
 
-pub(super) fn refresh_state(panel: &mut Win11DebloatPanel) {
+pub(super) fn refresh_state(panel: &mut Win11DebloatPanel, language: crate::language::Language) {
     if panel.store_workflow.state_loading || panel.store_workflow.action_running {
         return;
     }
@@ -170,16 +193,22 @@ pub(super) fn refresh_state(panel: &mut Win11DebloatPanel) {
             app_platform_windows::inspect_win11_debloat_store_suggestions_state()
         }))
         .unwrap_or_else(|_| {
-            Err(app_core::error::AppError::new(
-                "Store restore-state inspection worker exited unexpectedly.",
-            ))
+            Err(app_core::error::AppError::new(crate::language::text(
+                language,
+                "win11_store_inspection_worker_stopped",
+            )))
         })
         .map_err(|error| error.to_string());
         let _ = sender.send(WorkerMessage::StoreState(result));
     });
 }
 
-fn start_action(panel: &mut Win11DebloatPanel, restore: bool, other_operations_busy: bool) {
+fn start_action(
+    panel: &mut Win11DebloatPanel,
+    restore: bool,
+    other_operations_busy: bool,
+    language: crate::language::Language,
+) {
     if panel.store_workflow.action_running
         || panel.store_workflow.state_loading
         || !panel.store_workflow.state_loaded
@@ -205,7 +234,7 @@ fn start_action(panel: &mut Win11DebloatPanel, restore: bool, other_operations_b
             .unwrap_or(false);
         if !feature_selected {
             panel.error = Some(
-                "Select DisableStoreSearchSuggestions in the profile before applying the Store ACL operation.".to_owned(),
+                crate::language::text(language, "win11_store_select_feature_error").to_owned(),
             );
             return;
         }
@@ -246,7 +275,9 @@ fn start_action(panel: &mut Win11DebloatPanel, restore: bool, other_operations_b
             }
             .map_err(|error| error.to_string())
         }))
-        .unwrap_or_else(|_| Err("The Store ACL action worker exited unexpectedly.".to_owned()));
+        .unwrap_or_else(|_| {
+            Err(crate::language::text(language, "win11_store_action_worker_stopped").to_owned())
+        });
         let _ = sender.send(WorkerMessage::StoreAction(result));
     });
 
