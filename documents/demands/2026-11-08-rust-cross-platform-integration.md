@@ -1,4 +1,4 @@
-# 2026-11-14 Rust 跨平台整合 OSXUtility 与 AntiDefender
+# 2026-11-15 Rust 跨平台整合 OSXUtility 与 AntiDefender
 
 ## 目标
 
@@ -601,3 +601,9 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - 统一 Archives 页新增 macOS 专属“设为默认打开应用”操作，通过 `NSWorkspace.setDefaultApplicationAtURL` 逐项请求当前 Rust 已支持、且 bundle 已声明的 22 种归档 UTI；检测并跳过已由当前 app 处理的类型，逐项等待系统回调；未识别的 UTI 记为失败后继续，macOS 拒绝某项时停止后续确认并显示该格式。ISO 仍使用 alternate role，不加入默认处理程序列表。Windows/Linux 不显示该入口。
 - 固定操作文案支持简体中文、繁体中文、英语；进度与结果只包含格式名称和计数。没有改动归档解析、解压、文件打开队列或默认类型声明。
 - 验证与限制见同日 Rust integration logger；实际 macOS 系统确认、Launch Services 结果和 Finder 分派仍需在设备上验收。全工程 Rust 迁移仍在进行。
+
+## 2026-11-15 Windows Kudu 计划任务迁入统一 Automation
+
+- 统一 Automation 页接入旧 Kudu 本地计划存储、Windows 条件调度器和原工作流运行器。保留 10 项上限、9 类旧版可选任务、每周/每日/每月预设、清理子类别范围、AC/空闲/游戏模式/时间窗口/磁盘空间条件、错过运行策略、自动应用警告、启停/复制/编辑/删除/确认立即运行及运行状态刷新。计划仍仅在主程序进程运行时执行，且只使用已有 Windows provider 执行任务。
+- 调度工作参与 Cleanup、安全、软件与系统操作锁；保存和运行请求在后台完成。新增面板使用 app-material 卡片，并将固定 UI、状态和执行器消息映射到简中/繁中/英语，动态名称与 provider 诊断保留原始数据。旧 runner 源码由统一入口直接复用，避免复制两份任务执行业务逻辑。
+- 验证：新增面板定向 rustfmt、计划页面 112 个词典引用的三语/占位符静态审计、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过。本机没有 Windows 标准库目标，因此 Windows 专属面板、路由和 provider 绑定未由本次 Cargo 检查覆盖；未运行测试、GUI、计划配置写入或实际维护任务。全工程 Rust 迁移仍在进行，Windows 发布入口仍需待整体功能对齐后再切换。

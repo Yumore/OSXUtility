@@ -143,6 +143,12 @@ mod mole;
 #[cfg(windows)]
 #[path = "features/automation/scheduled_cleanup_ui.rs"]
 mod scheduled_cleanup_ui;
+#[cfg(windows)]
+#[path = "features/automation/kudu_schedules_panel.rs"]
+mod kudu_schedules_panel;
+#[cfg(windows)]
+#[path = "../../app-ui/src/features/automation/kudu_schedule_runner.rs"]
+mod kudu_schedule_runner;
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/system/kudu_context_menu_panel.rs"]
 mod kudu_context_menu_panel;
@@ -694,6 +700,16 @@ struct UnifiedApp {
     #[cfg(windows)]
     scheduled_cleanup_panel: scheduled_cleanup_ui::ScheduledCleanupPanel,
     #[cfg(windows)]
+    kudu_schedules_panel: kudu_schedules_panel::KuduSchedulesPanel,
+    #[cfg(windows)]
+    kudu_schedule_runner: kudu_schedule_runner::KuduScheduleRunner,
+    #[cfg(windows)]
+    kudu_schedule_runtime: std::sync::Arc<app_platform_windows::WindowsKuduScheduleRuntimeProvider>,
+    #[cfg(windows)]
+    kudu_schedule_host_busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    #[cfg(windows)]
+    kudu_schedule_host_generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    #[cfg(windows)]
     kudu_game_mode_panel: kudu_game_mode_panel::KuduGameModePanel,
     #[cfg(target_os = "macos")]
     macos_cache_panel: macos_cache::MacOsCachePanel,
@@ -984,6 +1000,11 @@ impl UnifiedApp {
     }
 
     fn windows_software_operations_busy_excluding_win11_debloat(&self) -> bool {
+        self.windows_software_operations_busy_excluding_schedule()
+            || self.kudu_schedule_execution_busy()
+    }
+
+    fn windows_software_operations_busy_excluding_schedule(&self) -> bool {
         self.windows_package_operations_busy() || self.windows_uninstaller_operations_busy() || {
             #[cfg(windows)]
             {
@@ -1007,6 +1028,17 @@ impl UnifiedApp {
             {
                 false
             }
+        }
+    }
+
+    fn kudu_schedule_execution_busy(&self) -> bool {
+        #[cfg(windows)]
+        {
+            self.kudu_schedule_runner.is_busy() || self.kudu_schedule_runtime.has_active_run()
+        }
+        #[cfg(not(windows))]
+        {
+            false
         }
     }
 
@@ -1090,7 +1122,7 @@ impl UnifiedApp {
         let kudu_driver_manager_panel = kudu_driver_manager_panel::KuduDriverManagerPanel::new(
             std::sync::Arc::new(app_platform_windows::WindowsKuduDriverManager::new(
                 std::sync::Arc::clone(&kudu_settings),
-                kudu_driver_backup_root,
+                kudu_driver_backup_root.clone(),
             )),
             kudu_driver_backup_root_error,
         );
@@ -1173,8 +1205,86 @@ impl UnifiedApp {
         #[cfg(windows)]
         let app_space = app_space::AppSpacePanel::default();
         #[cfg(windows)]
+        let kudu_schedule_host_busy =
+            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        #[cfg(windows)]
+        let kudu_schedule_host_generation =
+            std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        #[cfg(windows)]
+        let schedule_store: std::sync::Arc<dyn app_core::kudu_schedule::KuduScheduleStore> =
+            std::sync::Arc::new(app_platform_windows::WindowsKuduScheduleStore::new(
+                std::sync::Arc::clone(&kudu_settings),
+            ));
+        #[cfg(windows)]
+        let schedule_busy_signal = std::sync::Arc::clone(&kudu_schedule_host_busy);
+        #[cfg(windows)]
+        let schedule_generation_signal = std::sync::Arc::clone(&kudu_schedule_host_generation);
+        #[cfg(windows)]
+        let schedule_environment = std::sync::Arc::new(
+            app_platform_windows::WindowsKuduScheduleEnvironment::new(
+                std::sync::Arc::new(app_platform_windows::WindowsKuduGameMode),
+                std::sync::Arc::new(move || {
+                    schedule_busy_signal.load(std::sync::atomic::Ordering::Acquire)
+                }),
+                std::sync::Arc::new(move || {
+                    schedule_generation_signal.load(std::sync::atomic::Ordering::Acquire)
+                }),
+            ),
+        );
+        #[cfg(windows)]
+        let kudu_schedule_runtime = std::sync::Arc::new(
+            app_platform_windows::WindowsKuduScheduleRuntimeProvider::new(
+                std::sync::Arc::clone(&schedule_store),
+                std::sync::Arc::new(app_platform_windows::WindowsKuduScheduleClock),
+                schedule_environment,
+            ),
+        );
+        #[cfg(windows)]
+        let schedule_start_error = kudu_schedule_runtime.start().err();
+        #[cfg(windows)]
+        let kudu_schedules_panel = kudu_schedules_panel::KuduSchedulesPanel::new(
+            schedule_store,
+            std::sync::Arc::clone(&kudu_schedule_runtime),
+            schedule_start_error,
+        );
+        #[cfg(windows)]
+        let schedule_registry_cleaner: std::sync::Arc<
+            dyn app_core::kudu_registry_cleaner::KuduRegistryCleanerProvider,
+        > = std::sync::Arc::new(
+            app_platform_windows::WindowsKuduRegistryCleaner::with_stores(
+                std::sync::Arc::clone(&registry_backup_provider),
+                std::sync::Arc::clone(&recovery_provider),
+            ),
+        );
+        #[cfg(windows)]
+        let schedule_driver_manager: std::sync::Arc<
+            dyn app_core::kudu_driver_manager::KuduDriverManagerProvider,
+        > = std::sync::Arc::new(app_platform_windows::WindowsKuduDriverManager::new(
+            std::sync::Arc::clone(&kudu_settings),
+            kudu_driver_backup_root,
+        ));
+        #[cfg(windows)]
+        let schedule_software_updater: std::sync::Arc<
+            dyn app_core::kudu_software_updater::KuduSoftwareUpdaterProvider,
+        > = std::sync::Arc::new(app_platform_windows::WindowsKuduSoftwareUpdater::default());
+        #[cfg(windows)]
+        let kudu_schedule_runner = kudu_schedule_runner::KuduScheduleRunner::new(
+            kudu_schedule_runner::KuduScheduleRunnerServices {
+                runtime: std::sync::Arc::clone(&kudu_schedule_runtime),
+                system_cleaner: app_space.cleaner_provider(),
+                registry_cleaner: schedule_registry_cleaner,
+                recycle_bin: std::sync::Arc::new(
+                    app_platform_windows::WindowsKuduRecycleBinProvider,
+                ),
+                driver_manager: schedule_driver_manager,
+                software_updater: std::sync::Arc::clone(&schedule_software_updater),
+                settings: std::sync::Arc::clone(&kudu_settings),
+                history: app_space.history_provider(),
+            },
+        );
+        #[cfg(windows)]
         let windows_software_updater_panel = Some(software_updater::SoftwareUpdaterPanel::new(
-            std::sync::Arc::new(app_platform_windows::WindowsKuduSoftwareUpdater::default()),
+            std::sync::Arc::clone(&schedule_software_updater),
             std::sync::Arc::clone(&kudu_settings),
         ));
         #[cfg(not(windows))]
@@ -1609,6 +1719,16 @@ impl UnifiedApp {
             kudu_history_share_panel,
             #[cfg(windows)]
             scheduled_cleanup_panel: scheduled_cleanup_ui::ScheduledCleanupPanel::default(),
+            #[cfg(windows)]
+            kudu_schedules_panel,
+            #[cfg(windows)]
+            kudu_schedule_runner,
+            #[cfg(windows)]
+            kudu_schedule_runtime,
+            #[cfg(windows)]
+            kudu_schedule_host_busy,
+            #[cfg(windows)]
+            kudu_schedule_host_generation,
             #[cfg(windows)]
             kudu_game_mode_panel,
             #[cfg(target_os = "macos")]
@@ -2713,6 +2833,11 @@ impl UnifiedApp {
     }
 
     fn security_operation_running_excluding_process_management(&self) -> bool {
+        self.security_operation_running_excluding_schedule()
+            || self.kudu_schedule_execution_busy()
+    }
+
+    fn security_operation_running_excluding_schedule(&self) -> bool {
         #[cfg(windows)]
         let cloud_operation_busy = self.windows_kudu_cloud_panel.is_busy();
         #[cfg(not(windows))]
@@ -2807,7 +2932,7 @@ impl UnifiedApp {
             || self.confirm_quarantine.is_some()
             || (self.page == Page::Monitoring && self.confirm_process_termination.is_some())
             || self.pending_process_termination.is_some()
-            || self.windows_software_operations_busy()
+            || self.windows_software_operations_busy_excluding_schedule()
     }
 
     fn start_duplicate_scan(&mut self) {
@@ -2926,6 +3051,10 @@ impl UnifiedApp {
     }
 
     fn cleanup_busy(&self) -> bool {
+        self.cleanup_busy_excluding_schedule() || self.kudu_schedule_execution_busy()
+    }
+
+    fn cleanup_busy_excluding_schedule(&self) -> bool {
         self.cleanup_busy_excluding_specialized_panels() || {
             #[cfg(windows)]
             {
@@ -2951,6 +3080,17 @@ impl UnifiedApp {
                 false
             }
         }
+    }
+
+    #[cfg(windows)]
+    fn schedule_host_busy(&self) -> bool {
+        self.cleanup_busy_excluding_schedule()
+            || self.security_operation_running_excluding_schedule()
+            || self.process_management_panel.is_running()
+            || (self.page == Page::ProcessManagement
+                && self.process_management_panel.has_pending_confirmation())
+            || self.windows_software_operations_busy_excluding_schedule()
+            || self.win11_debloat_panel.busy()
     }
 
     #[cfg(windows)]
@@ -5598,6 +5738,22 @@ impl eframe::App for UnifiedApp {
         }
         context.request_repaint_after(std::time::Duration::from_millis(500));
         self.poll_tasks(context);
+        #[cfg(windows)]
+        {
+            self.kudu_schedules_panel
+                .poll(context, self.preferences.language);
+            let schedule_host_busy = self.schedule_host_busy();
+            let was_busy = self
+                .kudu_schedule_host_busy
+                .swap(schedule_host_busy, std::sync::atomic::Ordering::AcqRel);
+            if was_busy && !schedule_host_busy {
+                self.kudu_schedule_host_generation
+                    .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+            }
+            self.kudu_schedule_runner.poll(context, schedule_host_busy);
+            self.kudu_schedules_panel
+                .append_runner_messages(self.kudu_schedule_runner.take_log_messages());
+        }
         #[cfg(target_os = "macos")]
         self.update_menu_bar_tray(context);
         #[cfg(windows)]
@@ -6393,7 +6549,22 @@ impl eframe::App for UnifiedApp {
                         panel.show(ui, theme, language, other_operations_busy, elevated)
                     });
                 }
-                Page::Automation => self.show_automation(ui),
+                Page::Automation => {
+                    self.show_automation(ui);
+                    #[cfg(windows)]
+                    {
+                        ui.add_space(18.0);
+                        let other_busy = self.schedule_host_busy()
+                            || self.kudu_schedule_runner.is_busy()
+                            || self.kudu_schedule_runtime.has_active_run();
+                        self.kudu_schedules_panel.show(
+                            ui,
+                            self.theme,
+                            self.preferences.language,
+                            other_busy,
+                        );
+                    }
+                }
                 Page::Startup => self.show_startup(ui),
                 Page::Hosts => self.show_hosts(ui),
                 Page::Archives => self.show_archives(ui),
@@ -6578,6 +6749,11 @@ impl eframe::App for UnifiedApp {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.persist_automation();
+        #[cfg(windows)]
+        {
+            self.kudu_schedule_runner.cancel_active();
+            let _ = self.kudu_schedule_runtime.stop();
+        }
     }
 }
 
