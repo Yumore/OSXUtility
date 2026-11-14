@@ -1,4 +1,4 @@
-use crate::material_card;
+use crate::{language::Language, material_card};
 use app_core::cancellation::CancellationToken;
 use app_core::ccleaner_space_usage::{
     CCleanerSpaceUsageProvider, SpaceCandidate, SpaceDeleteMode, SpaceDeleteProgress,
@@ -33,6 +33,13 @@ enum RowAction {
     Reveal(String),
 }
 
+enum DeleteReportLine {
+    Recycled(String),
+    Deleted(String),
+    Failed(String, String, bool),
+    Cancelled,
+}
+
 /// Material panel for C Cleaner Plus top-level disk-usage analysis.
 /// The result list is a read-only preview; actions require selection, a second review,
 /// a mode-specific phrase, and backend identity/path/safety checks.
@@ -54,7 +61,7 @@ pub(super) struct CCleanerSpaceUsagePanel {
     active_operation: Option<ActiveOperation>,
     entry_scan_pending: bool,
     delete_result: Option<SpaceDeleteResult>,
-    delete_report: Vec<String>,
+    delete_report: Vec<DeleteReportLine>,
     error: Option<String>,
     notice: Option<String>,
 }
@@ -117,24 +124,28 @@ impl CCleanerSpaceUsagePanel {
         }
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, theme: ThemeMode, host_busy: bool) {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: Language,
+        host_busy: bool,
+    ) {
         self.poll(ui.ctx());
-        material_card(ui, theme, |ui| self.show_contents(ui, host_busy));
+        material_card(ui, theme, |ui| self.show_contents(ui, language, host_busy));
     }
 
-    fn show_contents(&mut self, ui: &mut egui::Ui, host_busy: bool) {
-        ui.label("Scan top-level files and directories on selected local drives or in a chosen directory; directory sizes are calculated recursively. The default minimum is 100 MiB, with at most 200 results.");
-        ui.label("Scanning is read-only and candidates start unselected. Cleanup is limited to complete scans of supported files or directories whose identity can be revalidated. Hard links, read-only files, reparse points and protected paths fail closed.");
-        ui.colored_label(
-            app_material::warning(),
-            "Recycle Bin operations use the Windows Shell path API and revalidate identities before acting; a narrow path-replacement race remains. Permanent deletion uses revalidated file or directory handles. A node failure stops the operation, reports partial changes, and requires a rescan.",
-        );
+    fn show_contents(&mut self, ui: &mut egui::Ui, language: Language, host_busy: bool) {
+        let text = |key| crate::language::text(language, key);
+        ui.label(text("space_usage_intro"));
+        ui.label(text("space_usage_scan_note"));
+        ui.colored_label(app_material::warning(), text("space_usage_recycle_risk"));
         ui.add_space(8.0);
 
         let editing_enabled = !host_busy && !self.is_busy() && !self.pending_confirmation;
         let mut scan_options_changed = false;
         ui.horizontal_wrapped(|ui| {
-            ui.label("Drives");
+            ui.label(text("space_usage_drives"));
             for root in self.available_roots.clone() {
                 let mut checked = self.selected_roots.contains(&root);
                 if ui
@@ -154,19 +165,20 @@ impl CCleanerSpaceUsagePanel {
             }
         });
         ui.horizontal_wrapped(|ui| {
-            ui.label("Custom directory");
+            ui.label(text("space_usage_custom_directory"));
             scan_options_changed |= ui
                 .add_enabled(
                     editing_enabled,
                     TextEdit::singleline(&mut self.custom_root)
                         .desired_width(280.0)
-                        .hint_text(
-                            "Choose or enter a directory; this takes priority over drive selection",
-                        ),
+                        .hint_text(text("space_usage_custom_directory_hint")),
                 )
                 .changed();
             if ui
-                .add_enabled(editing_enabled, egui::Button::new("Choose…"))
+                .add_enabled(
+                    editing_enabled,
+                    egui::Button::new(text("space_usage_choose")),
+                )
                 .clicked()
             {
                 if let Some(path) = rfd::FileDialog::new().pick_folder() {
@@ -176,7 +188,7 @@ impl CCleanerSpaceUsagePanel {
             }
         });
         ui.horizontal(|ui| {
-            ui.label("Minimum size (MiB)");
+            ui.label(text("space_usage_minimum_size"));
             scan_options_changed |= ui
                 .add_enabled(
                     editing_enabled,
@@ -190,37 +202,41 @@ impl CCleanerSpaceUsagePanel {
         self.try_start_entry_scan(host_busy);
         match self.active_operation {
             Some(ActiveOperation::Scan) => {
-                crate::loading(ui, "Scanning disk space candidates...");
+                crate::loading(ui, text("space_usage_loading_scan"));
                 if let Some(progress) = self.scan_progress.lock().ok().and_then(|slot| slot.clone())
                 {
-                    ui.small(format!(
-                        "{} · {} entries scanned · {} candidates",
-                        progress.current_root, progress.scanned_entries, progress.candidates_found
-                    ));
+                    ui.small(
+                        text("space_usage_scan_progress")
+                            .replace("{path}", &progress.current_root)
+                            .replace("{scanned}", &progress.scanned_entries.to_string())
+                            .replace("{candidates}", &progress.candidates_found.to_string()),
+                    );
                 }
             }
             Some(ActiveOperation::Delete) => {
-                crate::loading(ui, "Processing selected candidates...");
+                crate::loading(ui, text("space_usage_loading_delete"));
                 if let Some(progress) = self
                     .delete_progress
                     .lock()
                     .ok()
                     .and_then(|slot| slot.clone())
                 {
-                    ui.small(format!(
-                        "{}/{} · {}",
-                        progress.completed, progress.total, progress.current_path
-                    ));
+                    ui.small(
+                        text("space_usage_delete_progress")
+                            .replace("{completed}", &progress.completed.to_string())
+                            .replace("{total}", &progress.total.to_string())
+                            .replace("{path}", &progress.current_path),
+                    );
                 }
             }
-            Some(ActiveOperation::Reveal) => crate::loading(ui, "Opening the selected location..."),
+            Some(ActiveOperation::Reveal) => crate::loading(ui, text("space_usage_loading_reveal")),
             None => {}
         }
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(
                     !host_busy && !self.is_busy(),
-                    egui::Button::new("Scan again"),
+                    egui::Button::new(text("space_usage_scan_again")),
                 )
                 .clicked()
             {
@@ -230,7 +246,7 @@ impl CCleanerSpaceUsagePanel {
                 .add_enabled(
                     self.active_operation == Some(ActiveOperation::Scan)
                         || self.active_operation == Some(ActiveOperation::Delete),
-                    egui::Button::new("Stop"),
+                    egui::Button::new(text("space_usage_stop")),
                 )
                 .clicked()
             {
@@ -239,69 +255,87 @@ impl CCleanerSpaceUsagePanel {
             }
         });
         if let Some(error) = &self.error {
-            ui.colored_label(app_material::error(), error);
+            ui.colored_label(
+                app_material::error(),
+                localize_space_message(language, error),
+            );
         }
         if let Some(notice) = &self.notice {
-            ui.colored_label(app_material::primary(), notice);
+            ui.colored_label(
+                app_material::primary(),
+                localize_space_message(language, notice),
+            );
         }
         if !self.delete_report.is_empty() {
             ui.group(|ui| {
-                ui.label(RichText::new("Previous cleanup result").strong());
+                ui.label(RichText::new(text("space_usage_previous_result")).strong());
                 egui::ScrollArea::vertical()
                     .max_height(180.0)
                     .show(ui, |ui| {
                         for line in &self.delete_report {
-                            ui.label(line);
+                            ui.label(render_delete_report_line(language, line));
                         }
                     });
             });
         }
         if let Some(result) = self.result.clone() {
-            self.render_scan_result(ui, result, host_busy || self.pending_confirmation);
+            self.render_scan_result(ui, result, language, host_busy || self.pending_confirmation);
         } else if self.active_operation != Some(ActiveOperation::Scan) {
-            ui.label("Opening this tab scans local drives automatically. Cleanup requires item-by-item selection and a second confirmation.");
+            ui.label(text("space_usage_no_results"));
         }
         if self.pending_confirmation {
-            self.render_confirmation(ui, host_busy);
+            self.render_confirmation(ui, language, host_busy);
         }
     }
 
-    fn render_scan_result(&mut self, ui: &mut egui::Ui, result: SpaceScanResult, host_busy: bool) {
+    fn render_scan_result(
+        &mut self,
+        ui: &mut egui::Ui,
+        result: SpaceScanResult,
+        language: Language,
+        host_busy: bool,
+    ) {
+        let text = |key| crate::language::text(language, key);
         ui.group(|ui| {
-            ui.label(format!(
-                "{} · {} entries scanned · {} skipped{}",
-                result.message,
-                result.scanned_entries,
-                result.skipped_entries,
-                if result.limited {
-                    " · scan limit reached"
-                } else {
-                    ""
-                }
-            ));
+            ui.label(
+                text("space_usage_scan_summary")
+                    .replace(
+                        "{notice}",
+                        &localize_space_message(language, &result.message),
+                    )
+                    .replace("{scanned}", &result.scanned_entries.to_string())
+                    .replace("{skipped}", &result.skipped_entries.to_string())
+                    .replace(
+                        "{limited}",
+                        text(if result.limited {
+                            "space_usage_limit_reached"
+                        } else {
+                            "space_usage_limit_not_reached"
+                        }),
+                    ),
+            );
             if result.cancelled {
-                ui.colored_label(
-                    app_material::warning(),
-                    "Scan stopped; these results may be incomplete.",
-                );
+                ui.colored_label(app_material::warning(), text("space_usage_scan_partial"));
             }
             for issue in result.errors.iter().take(8) {
                 ui.colored_label(
                     app_material::warning(),
-                    format!("Partial scan failure: {} · {}", issue.path, issue.message),
+                    text("space_usage_scan_issue")
+                        .replace("{path}", &issue.path)
+                        .replace("{detail}", &issue.message),
                 );
             }
             if result.errors_truncated > 0 {
-                ui.label(format!(
-                    "{} additional scan errors are hidden.",
-                    result.errors_truncated
-                ));
+                ui.label(
+                    text("space_usage_more_errors")
+                        .replace("{count}", &result.errors_truncated.to_string()),
+                );
             }
             ui.horizontal(|ui| {
                 if ui
                     .add_enabled(
                         !host_busy && !self.is_busy(),
-                        egui::Button::new("Select all actionable"),
+                        egui::Button::new(text("space_usage_select_all")),
                     )
                     .clicked()
                 {
@@ -316,49 +350,52 @@ impl CCleanerSpaceUsagePanel {
                 if ui
                     .add_enabled(
                         !host_busy && !self.is_busy(),
-                        egui::Button::new("Clear selection"),
+                        egui::Button::new(text("space_usage_clear_selection")),
                     )
                     .clicked()
                 {
                     self.selected.clear();
                     self.confirmation.clear();
                 }
-                ui.label(format!("{} selected", self.selected.len()));
+                ui.label(
+                    text("space_usage_selected_count")
+                        .replace("{count}", &self.selected.len().to_string()),
+                );
             });
             egui::ScrollArea::vertical()
                 .max_height(360.0)
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.strong("Select");
-                        ui.strong("Type / name");
-                        ui.strong("Size");
-                        ui.strong("Root share");
-                        ui.strong("Action");
+                        ui.strong(text("space_usage_column_select"));
+                        ui.strong(text("space_usage_column_item"));
+                        ui.strong(text("space_usage_column_size"));
+                        ui.strong(text("space_usage_column_share"));
+                        ui.strong(text("space_usage_column_action"));
                     });
                     for candidate in &result.candidates {
                         if let RowAction::Reveal(id) =
-                            self.render_candidate_row(ui, candidate, host_busy)
+                            self.render_candidate_row(ui, language, candidate, host_busy)
                         {
                             self.start_reveal(result.scan_id.clone(), id);
                         }
                     }
                 });
             ui.horizontal(|ui| {
-                ui.label("Action mode");
+                ui.label(text("space_usage_action_mode"));
                 let previous = self.mode;
                 ui.add_enabled_ui(!host_busy && !self.is_busy(), |ui| {
                     egui::ComboBox::from_id_salt("ccleaner_space_delete_mode")
-                        .selected_text(delete_mode_label(self.mode))
+                        .selected_text(delete_mode_label(language, self.mode))
                         .show_ui(ui, |ui| {
                             ui.selectable_value(
                                 &mut self.mode,
                                 SpaceDeleteMode::Recycle,
-                                "Move to Recycle Bin",
+                                text("space_usage_mode_recycle"),
                             );
                             ui.selectable_value(
                                 &mut self.mode,
                                 SpaceDeleteMode::Permanent,
-                                "Delete permanently",
+                                text("space_usage_mode_permanent"),
                             );
                         });
                 });
@@ -369,7 +406,7 @@ impl CCleanerSpaceUsagePanel {
                 if ui
                     .add_enabled(
                         !host_busy && !self.is_busy() && !self.selected.is_empty(),
-                        egui::Button::new("Review selected items"),
+                        egui::Button::new(text("space_usage_review_selected")),
                     )
                     .clicked()
                 {
@@ -385,9 +422,11 @@ impl CCleanerSpaceUsagePanel {
     fn render_candidate_row(
         &mut self,
         ui: &mut egui::Ui,
+        language: Language,
         candidate: &SpaceCandidate,
         host_busy: bool,
     ) -> RowAction {
+        let text = |key| crate::language::text(language, key);
         let mut reveal = false;
         ui.group(|ui| {
             ui.horizontal_wrapped(|ui| {
@@ -411,27 +450,33 @@ impl CCleanerSpaceUsagePanel {
                     }
                     self.confirmation.clear();
                 }
-                ui.colored_label(app_material::primary(), kind_label(candidate.kind));
+                ui.colored_label(
+                    app_material::primary(),
+                    kind_label(language, candidate.kind),
+                );
                 ui.label(RichText::new(&candidate.name).strong());
                 ui.label(format_size(candidate.size_bytes));
                 ui.label(format!("{:.1}%", candidate.percent_of_root));
                 if ui
-                    .add_enabled(!host_busy && !self.is_busy(), egui::Button::new("Reveal"))
+                    .add_enabled(
+                        !host_busy && !self.is_busy(),
+                        egui::Button::new(text("space_usage_reveal")),
+                    )
                     .clicked()
                 {
                     reveal = true;
                 }
             });
-            ui.label(format!("Path: {}", candidate.path));
+            ui.label(text("space_usage_path").replace("{path}", &candidate.path));
             if !candidate.actionable {
                 ui.colored_label(
                     app_material::warning(),
-                    &candidate.action_block_reason,
+                    localize_space_message(language, &candidate.action_block_reason),
                 );
             } else if candidate.kind == SpaceItemKind::Directory {
                 ui.colored_label(
                     app_material::warning(),
-                    "The directory tree is complete and identity-checkable. Permanent deletion operates on verified handles; Recycle Bin moves retain a narrow Shell path race.",
+                    text("space_usage_directory_action_note"),
                 );
             }
         });
@@ -442,40 +487,78 @@ impl CCleanerSpaceUsagePanel {
         }
     }
 
-    fn render_confirmation(&mut self, ui: &mut egui::Ui, host_busy: bool) {
+    fn render_confirmation(&mut self, ui: &mut egui::Ui, language: Language, host_busy: bool) {
+        let text = |key| crate::language::text(language, key);
         let selected = self.selected_candidates();
         let total = selected
             .iter()
             .map(|candidate| candidate.size_bytes)
             .fold(0u64, u64::saturating_add);
         ui.group(|ui| {
-            ui.heading(RichText::new(if self.mode == SpaceDeleteMode::Permanent { "Confirm permanent deletion" } else { "Confirm Recycle Bin move" }).strong());
-            ui.label(format!("{} files or directories, about {}. Review every full path.", selected.len(), format_size(total)));
+            ui.heading(
+                RichText::new(if self.mode == SpaceDeleteMode::Permanent {
+                    text("space_usage_confirm_permanent_title")
+                } else {
+                    text("space_usage_confirm_recycle_title")
+                })
+                .strong(),
+            );
+            ui.label(
+                text("space_usage_confirm_summary")
+                    .replace("{count}", &selected.len().to_string())
+                    .replace("{size}", &format_size(total)),
+            );
             if self.mode == SpaceDeleteMode::Permanent {
-                ui.colored_label(app_material::error(), "Permanent deletion cannot be recovered from the Recycle Bin. Each file or directory node is processed through a verified handle, never by recursive path deletion. A failure or stop can leave partial changes; results are listed and the scan is refreshed.");
+                ui.colored_label(app_material::error(), text("space_usage_permanent_warning"));
             } else {
-                ui.colored_label(app_material::warning(), "The Recycle Bin uses the Windows Shell path API. Identity is rechecked before submission, but a narrow path-replacement race remains.");
+                ui.colored_label(
+                    app_material::warning(),
+                    text("space_usage_recycle_confirmation_warning"),
+                );
             }
-            egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
-                for candidate in &selected {
-                    ui.label(format!("{} · {} · {}", kind_label(candidate.kind), candidate.name, candidate.path));
-                }
-            });
+            egui::ScrollArea::vertical()
+                .max_height(180.0)
+                .show(ui, |ui| {
+                    for candidate in &selected {
+                        ui.label(
+                            text("space_usage_candidate_summary")
+                                .replace("{kind}", kind_label(language, candidate.kind))
+                                .replace("{name}", &candidate.name)
+                                .replace("{path}", &candidate.path),
+                        );
+                    }
+                });
             ui.horizontal(|ui| {
-                ui.label(format!("Type this confirmation phrase: {}", self.mode.confirmation()));
-                ui.add_enabled(!self.is_busy() && !host_busy, TextEdit::singleline(&mut self.confirmation).desired_width(300.0));
+                ui.label(
+                    text("space_usage_confirmation_phrase")
+                        .replace("{phrase}", self.mode.confirmation()),
+                );
+                ui.add_enabled(
+                    !self.is_busy() && !host_busy,
+                    TextEdit::singleline(&mut self.confirmation).desired_width(300.0),
+                );
             });
             ui.horizontal(|ui| {
                 if ui
                     .add_enabled(
-                        !self.is_busy() && !host_busy && self.confirmation == self.mode.confirmation() && !selected.is_empty(),
-                        egui::Button::new(if self.mode == SpaceDeleteMode::Permanent { "Delete permanently" } else { "Move to Recycle Bin" }),
+                        !self.is_busy()
+                            && !host_busy
+                            && self.confirmation == self.mode.confirmation()
+                            && !selected.is_empty(),
+                        egui::Button::new(if self.mode == SpaceDeleteMode::Permanent {
+                            text("space_usage_confirm_permanent")
+                        } else {
+                            text("space_usage_confirm_recycle")
+                        }),
                     )
                     .clicked()
                 {
                     self.execute_delete(host_busy);
                 }
-                if ui.add_enabled(!self.is_busy(), egui::Button::new("Back")).clicked() {
+                if ui
+                    .add_enabled(!self.is_busy(), egui::Button::new(text("space_usage_back")))
+                    .clicked()
+                {
                     self.pending_confirmation = false;
                     self.confirmation.clear();
                 }
@@ -724,44 +807,32 @@ impl CCleanerSpaceUsagePanel {
             .unwrap_or_default();
         self.delete_report.clear();
         for id in &result.recycled_ids {
-            self.delete_report.push(format!(
-                "Moved to Recycle Bin: {}",
-                names
-                    .get(id.as_str())
-                    .map(|item| item.path.as_str())
-                    .unwrap_or(id)
-            ));
+            let path = names
+                .get(id.as_str())
+                .map(|item| item.path.clone())
+                .unwrap_or_else(|| id.clone());
+            self.delete_report.push(DeleteReportLine::Recycled(path));
         }
         for id in &result.permanently_deleted_ids {
-            self.delete_report.push(format!(
-                "Deleted permanently: {}",
-                names
-                    .get(id.as_str())
-                    .map(|item| item.path.as_str())
-                    .unwrap_or(id)
-            ));
+            let path = names
+                .get(id.as_str())
+                .map(|item| item.path.clone())
+                .unwrap_or_else(|| id.clone());
+            self.delete_report.push(DeleteReportLine::Deleted(path));
         }
         for (id, error) in &result.failed {
-            let status = if result.partially_changed_ids.contains(id) {
-                "Failed after partial changes"
-            } else {
-                "Failed"
-            };
-            self.delete_report.push(format!(
-                "{}: {} · {}",
-                status,
-                names
-                    .get(id.as_str())
-                    .map(|item| item.path.as_str())
-                    .unwrap_or(id),
-                error
+            let path = names
+                .get(id.as_str())
+                .map(|item| item.path.clone())
+                .unwrap_or_else(|| id.clone());
+            self.delete_report.push(DeleteReportLine::Failed(
+                path,
+                error.clone(),
+                result.partially_changed_ids.contains(id),
             ));
         }
         if result.cancelled {
-            self.delete_report.push(
-                "Operation stopped. Successful items and partial changes are not rolled back."
-                    .to_owned(),
-            );
+            self.delete_report.push(DeleteReportLine::Cancelled);
         }
     }
 }
@@ -785,18 +856,432 @@ fn existing_directory_is_under_local_drive(path: &str, root: &str) -> bool {
     same_local_drive(path, root) && Path::new(path).is_dir()
 }
 
-fn kind_label(kind: SpaceItemKind) -> &'static str {
+fn kind_label(language: Language, kind: SpaceItemKind) -> &'static str {
     match kind {
-        SpaceItemKind::File => "File",
-        SpaceItemKind::Directory => "Directory",
+        SpaceItemKind::File => crate::language::text(language, "space_usage_kind_file"),
+        SpaceItemKind::Directory => crate::language::text(language, "space_usage_kind_directory"),
     }
 }
 
-fn delete_mode_label(mode: SpaceDeleteMode) -> &'static str {
+fn delete_mode_label(language: Language, mode: SpaceDeleteMode) -> &'static str {
     match mode {
-        SpaceDeleteMode::Recycle => "Recycle Bin",
-        SpaceDeleteMode::Permanent => "Delete permanently",
+        SpaceDeleteMode::Recycle => crate::language::text(language, "space_usage_mode_recycle"),
+        SpaceDeleteMode::Permanent => crate::language::text(language, "space_usage_mode_permanent"),
     }
+}
+
+fn render_delete_report_line(language: Language, line: &DeleteReportLine) -> String {
+    let text = |key| crate::language::text(language, key);
+    match line {
+        DeleteReportLine::Recycled(path) => {
+            text("space_usage_report_recycled").replace("{path}", path)
+        }
+        DeleteReportLine::Deleted(path) => {
+            text("space_usage_report_deleted").replace("{path}", path)
+        }
+        DeleteReportLine::Failed(path, detail, partially_changed) => text(if *partially_changed {
+            "space_usage_report_failed_partial"
+        } else {
+            "space_usage_report_failed"
+        })
+        .replace("{path}", path)
+        .replace("{detail}", &localize_space_message(language, detail)),
+        DeleteReportLine::Cancelled => text("space_usage_report_cancelled").to_owned(),
+    }
+}
+
+fn localize_space_message(language: Language, message: &str) -> String {
+    let text = |key| crate::language::text(language, key);
+    for (original, key) in [
+        (
+            "Automatic scans only run on local directories without reparse points. Use Scan to validate a custom path.",
+            "space_usage_auto_scan_restriction",
+        ),
+        (
+            "Scan settings changed. Scan again before selecting cleanup candidates.",
+            "space_usage_scan_settings_changed",
+        ),
+        (
+            "Select a drive or enter a directory.",
+            "space_usage_select_target",
+        ),
+        (
+            "The automatic scan target changed before the task started or is no longer a local directory.",
+            "space_usage_auto_target_changed",
+        ),
+        (
+            "This disk-space scan has expired. Scan again before cleanup.",
+            "space_usage_scan_expired",
+        ),
+        (
+            "The cleanup worker stopped unexpectedly. Scan again before another cleanup.",
+            "space_usage_worker_delete_stopped",
+        ),
+        (
+            "The disk-space scan stopped unexpectedly.",
+            "space_usage_worker_scan_stopped",
+        ),
+        (
+            "The disk-space operation stopped unexpectedly.",
+            "space_usage_worker_operation_stopped",
+        ),
+        (
+            "Selected items were processed or partially changed.",
+            "space_usage_cleanup_complete",
+        ),
+        (
+            "No item was processed. Failures are listed individually.",
+            "space_usage_cleanup_no_changes",
+        ),
+        (
+            "Opened the selected location.",
+            "space_usage_location_opened",
+        ),
+        ("请先选择磁盘或指定目录", "space_usage_select_target"),
+        (
+            "所选磁盘或目录不可访问",
+            "space_usage_roots_unavailable",
+        ),
+        (
+            "受保护的系统路径，禁止处置。",
+            "space_usage_block_protected_path",
+        ),
+        (
+            "文件包含硬链接，禁止处置。",
+            "space_usage_block_hard_link",
+        ),
+        (
+            "项目为只读属性；当前身份句柄操作不会自动改写属性，禁止处置。",
+            "space_usage_block_read_only",
+        ),
+        (
+            "路径解析结果与扫描路径不一致，禁止处置。",
+            "space_usage_block_path_mismatch",
+        ),
+        (
+            "目录树包含重解析点、硬链接、只读文件、不支持或无法读取的项目，或超过扫描深度/节点上限，禁止处置。",
+            "space_usage_block_unsafe_tree",
+        ),
+        (
+            "分析目录在扫描期间发生变化，请重新扫描。",
+            "space_usage_scan_root_changed",
+        ),
+        (
+            "空间占用扫描已过期，请重新扫描。",
+            "space_usage_scan_expired",
+        ),
+        (
+            "候选不属于当前扫描会话。",
+            "space_usage_candidate_not_in_scan",
+        ),
+        (
+            "扫描根目录不属于当前会话。",
+            "space_usage_root_not_in_session",
+        ),
+        (
+            "空间占用候选不属于当前扫描。",
+            "space_usage_candidate_not_in_scan",
+        ),
+        (
+            "候选路径或身份已变化，请重新扫描。",
+            "space_usage_candidate_changed",
+        ),
+        ("空间占用状态锁已损坏。", "space_usage_lock_error"),
+        ("空间占用任务正在运行，请稍后重试。", "space_usage_task_running"),
+        ("路径指向重解析点。", "space_usage_reparse_path"),
+        (
+            "文件系统未提供可复核的文件 ID。",
+            "space_usage_file_id_unavailable",
+        ),
+        (
+            "分析根路径不是普通目录。",
+            "space_usage_root_not_plain_directory",
+        ),
+        (
+            "分析目录解析路径与输入路径不一致。",
+            "space_usage_root_path_mismatch",
+        ),
+        (
+            "处置前复核失败：扫描会话、路径、文件身份、属性或保护规则已变化。",
+            "space_usage_preflight_changed",
+        ),
+        (
+            "项目为只读属性；当前身份句柄操作不会自动改写属性，禁止处置。",
+            "space_usage_block_read_only_rejected",
+        ),
+        ("文件包含硬链接，拒绝处置。", "space_usage_hard_link_rejected"),
+        (
+            "项目为只读属性；当前身份句柄操作不会改写属性，拒绝处置。",
+            "space_usage_read_only_rejected",
+        ),
+        (
+            "目录树扫描不完整或包含不安全项目，拒绝递归处置。",
+            "space_usage_unsafe_tree_rejected",
+        ),
+        (
+            "空间占用扫描已过期，请重新扫描。",
+            "space_usage_scan_expired",
+        ),
+        (
+            "空间占用候选不属于当前扫描。",
+            "space_usage_candidate_not_in_scan",
+        ),
+        (
+            "移入回收站前文件句柄身份已变化。",
+            "space_usage_recycle_identity_changed",
+        ),
+        (
+            "移入回收站前路径或身份复核失败，已停止该项处置。",
+            "space_usage_recycle_revalidation_failed",
+        ),
+        (
+            "永久删除前文件身份、属性或保护规则已变化。",
+            "space_usage_delete_identity_changed",
+        ),
+        (
+            "操作已在目录删除前取消。",
+            "space_usage_cancelled_before_delete",
+        ),
+        (
+            "已按身份标记删除，但源路径仍存在；可能有其他读取句柄延迟删除。请重新扫描。",
+            "space_usage_deleted_path_present",
+        ),
+        (
+            "目录树复核收到非目录候选。",
+            "space_usage_tree_not_directory",
+        ),
+        (
+            "目录树扫描不完整，拒绝处置。",
+            "space_usage_tree_incomplete",
+        ),
+        (
+            "分析根目录身份已变化，拒绝处置。",
+            "space_usage_root_identity_changed",
+        ),
+        (
+            "目录树复核已取消，未处置任何项目。",
+            "space_usage_tree_validation_cancelled",
+        ),
+        (
+            "目录候选身份、路径或保护规则已变化，拒绝处置。",
+            "space_usage_candidate_scope_changed",
+        ),
+        (
+            "目录树扫描记录包含重复路径，拒绝处置。",
+            "space_usage_tree_duplicate_paths",
+        ),
+        (
+            "目录树超过安全递归深度，拒绝处置。",
+            "space_usage_tree_depth_exceeded",
+        ),
+        (
+            "目录树复核已取消，未开始删除。",
+            "space_usage_delete_cancelled",
+        ),
+        (
+            "目录树超过安全项目数上限，拒绝处置。",
+            "space_usage_tree_node_limit",
+        ),
+        (
+            "目录树跨越卷边界，禁止处置。",
+            "space_usage_block_volume_boundary",
+        ),
+        (
+            "目录树包含硬链接，禁止递归处置。",
+            "space_usage_block_tree_hard_link",
+        ),
+        (
+            "目录树包含只读项目；当前身份句柄操作不会自动改写属性。",
+            "space_usage_block_tree_read_only",
+        ),
+        (
+            "目录树项目不在候选目录之内。",
+            "space_usage_block_tree_path_escape",
+        ),
+        (
+            "目录递归超过安全深度限制。",
+            "space_usage_tree_depth_exceeded",
+        ),
+        (
+            "目录包含重解析点，保留为只读候选。",
+            "space_usage_scan_reparse_in_tree",
+        ),
+        (
+            "目录包含不支持的文件类型。",
+            "space_usage_scan_unsupported_type",
+        ),
+        (
+            "回收站操作结束，但源项目仍存在；可能已部分处理，请重新扫描。",
+            "space_usage_recycle_still_exists",
+        ),
+    ] {
+        if message == original {
+            return text(key).to_owned();
+        }
+    }
+    if let Some(count) = message
+        .strip_prefix("A single cleanup is limited to ")
+        .and_then(|message| message.strip_suffix(" items."))
+    {
+        return text("space_usage_max_selection").replace("{max}", count);
+    }
+    if let Some(count) = message
+        .strip_prefix("已取消，已列出 ")
+        .and_then(|message| message.strip_suffix(" 个占用项"))
+    {
+        return text("space_usage_scan_cancelled").replace("{count}", count);
+    }
+    if let Some((count, size)) = message
+        .strip_prefix("已列出 ")
+        .and_then(|message| message.split_once(" 个占用项，当前列表合计约 "))
+    {
+        return text("space_usage_scan_complete")
+            .replace("{count}", count)
+            .replace("{size}", size);
+    }
+    if let Some(rest) = message.strip_prefix("读取分析目录失败：") {
+        return text("space_usage_dynamic_read_analysis_root").replace("{error}", rest);
+    }
+    if let Some(rest) = message.strip_prefix("读取一级目录项失败：") {
+        return text("space_usage_dynamic_read_first_level").replace("{error}", rest);
+    }
+    if let Some(rest) = message.strip_prefix("读取候选属性失败：") {
+        return text("space_usage_dynamic_read_candidate_metadata").replace("{error}", rest);
+    }
+    if let Some(rest) = message.strip_prefix("读取子项属性失败：") {
+        return text("space_usage_dynamic_read_child_metadata").replace("{error}", rest);
+    }
+    if let Some(rest) = message.strip_prefix("读取目录失败：") {
+        return text("space_usage_dynamic_read_directory").replace("{error}", rest);
+    }
+    if let Some(rest) = message.strip_prefix("读取目录项失败：") {
+        return text("space_usage_dynamic_read_directory_entry").replace("{error}", rest);
+    }
+    if let Some(rest) = message.strip_prefix("打开文件身份句柄失败：") {
+        return text("space_usage_dynamic_open_identity").replace("{error}", rest);
+    }
+    if let Some(rest) = message.strip_prefix("读取文件身份失败：") {
+        return text("space_usage_dynamic_read_identity").replace("{error}", rest);
+    }
+    if let Some(rest) = message.strip_prefix("关闭文件身份句柄失败：") {
+        return text("space_usage_dynamic_close_handle_failed").replace("{error}", rest);
+    }
+    if let Some(rest) = message.strip_prefix("读取分析目录属性失败：") {
+        return text("space_usage_dynamic_read_root_metadata").replace("{error}", rest);
+    }
+    if let Some(rest) = message.strip_prefix("复核目录内容失败：") {
+        if let Some((path, error)) = rest.rsplit_once('：') {
+            return text("space_usage_dynamic_review_directory")
+                .replace("{path}", path)
+                .replace("{error}", &localize_space_message(language, error));
+        }
+    }
+    if let Some(rest) = message.strip_prefix("复核目录项失败：") {
+        if let Some((path, error)) = rest.rsplit_once('：') {
+            return text("space_usage_dynamic_review_entry")
+                .replace("{path}", path)
+                .replace("{error}", &localize_space_message(language, error));
+        }
+    }
+    if let Some(rest) = message.strip_prefix("复核路径祖先失败：") {
+        return text("space_usage_dynamic_review_ancestor")
+            .replace("{error}", &localize_space_message(language, rest));
+    }
+    if let Some(rest) = message.strip_prefix("打开资源管理器失败：") {
+        return text("space_usage_dynamic_open_explorer").replace("{error}", rest);
+    }
+    if let Some(rest) = message.strip_prefix("复核回收站操作结果失败；可能已部分处理：")
+    {
+        return text("space_usage_recycle_verify_failed").replace("{error}", rest);
+    }
+    if let Some(rest) = message.strip_prefix("路径祖先包含重解析点：") {
+        return text("space_usage_reparse_ancestor").replace("{path}", rest);
+    }
+    if let Some(rest) = message.strip_prefix("目录树超过 ") {
+        if let Some(count) = rest.strip_suffix(" 个节点的安全处置上限，保留只读结果。")
+        {
+            return text("space_usage_tree_candidate_node_limit").replace("{count}", count);
+        }
+    }
+    if let Some(rest) = message.strip_prefix("目录树项目数量已变化（扫描 ") {
+        if let Some((before, after)) = rest.split_once(" 项，当前 ").and_then(|(before, rest)| {
+            rest.split_once(" 项），请重新扫描。")
+                .map(|(after, _)| (before, after))
+        }) {
+            return text("space_usage_tree_item_count_changed")
+                .replace("{before}", before)
+                .replace("{after}", after);
+        }
+    }
+    if let Some(rest) = message.strip_prefix("按身份打开待处置项目失败：") {
+        if let Some((path, error)) = rest.rsplit_once('：') {
+            return text("space_usage_dynamic_open_scoped_identity")
+                .replace("{path}", path)
+                .replace("{error}", &localize_space_message(language, error));
+        }
+    }
+    if let Some(rest) = message.strip_prefix("按文件身份标记永久删除失败：") {
+        return text("space_usage_dynamic_delete_file_failed")
+            .replace("{error}", &localize_space_message(language, rest));
+    }
+    if let Some(rest) = message.strip_prefix("文件已按身份标记删除，但关闭句柄失败：")
+    {
+        return text("space_usage_dynamic_close_file_handle_failed")
+            .replace("{error}", &localize_space_message(language, rest));
+    }
+    if let Some(rest) = message.strip_prefix("按身份删除目录树节点失败：") {
+        if let Some((path, error)) = rest.rsplit_once('：') {
+            return text("space_usage_dynamic_delete_tree_node_failed")
+                .replace("{path}", path)
+                .replace("{error}", &localize_space_message(language, error));
+        }
+    }
+    if let Some(rest) = message.strip_prefix("节点已按身份标记删除，但关闭句柄失败：")
+    {
+        if let Some((path, error)) = rest.rsplit_once('：') {
+            return text("space_usage_dynamic_close_tree_handle_failed")
+                .replace("{path}", path)
+                .replace("{error}", &localize_space_message(language, error));
+        }
+    }
+    if let Some(rest) = message.strip_prefix("已按身份标记删除，但复核源路径失败：")
+    {
+        return text("space_usage_dynamic_verify_source_failed")
+            .replace("{error}", &localize_space_message(language, rest));
+    }
+    if let Some(rest) = message
+        .strip_prefix("移入 Windows 回收站未确认完整成功，可能已部分处理（ShellFileOperation=")
+    {
+        if let Some((status, rest)) = rest.split_once("，中止=") {
+            if let Some((aborted, _)) = rest.split_once("），请重新扫描。") {
+                return text("space_usage_dynamic_recycle_operation_failed")
+                    .replace("{status}", status)
+                    .replace("{aborted}", aborted);
+            }
+        }
+    }
+    if let Some(path) = message.strip_prefix("项目类型在复核期间发生变化：") {
+        return text("space_usage_dynamic_item_type_changed").replace("{path}", path);
+    }
+    if let Some(path) = message
+        .strip_prefix("目录已部分删除后取消；停止于 ")
+        .and_then(|message| message.strip_suffix("，请重新扫描。"))
+    {
+        return text("space_usage_partial_delete_cancelled").replace("{path}", path);
+    }
+    if let Some(path) = message
+        .strip_prefix("目录树出现扫描后新增或变更的项目：")
+        .and_then(|message| message.strip_suffix("，请重新扫描。"))
+    {
+        return text("space_usage_tree_item_added").replace("{path}", path);
+    }
+    if let Some(path) = message
+        .strip_prefix("目录树项目身份、属性或保护规则已变化：")
+        .and_then(|message| message.strip_suffix("，拒绝处置。"))
+    {
+        return text("space_usage_tree_identity_changed").replace("{path}", path);
+    }
+    message.to_owned()
 }
 
 fn format_size(bytes: u64) -> String {

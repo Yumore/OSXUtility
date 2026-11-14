@@ -567,6 +567,7 @@ impl UnifiedApp {
             CleanupTab::CcleanerSpaceUsage => self.ccleaner_space_usage_panel.show(
                 ui,
                 self.theme,
+                self.preferences.language,
                 cleanup_busy || self.security_operation_running(),
             ),
             #[cfg(windows)]
