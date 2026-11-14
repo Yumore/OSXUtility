@@ -409,3 +409,5 @@
 2026-11-14 Windows C Cleaner Plus 软链接页三语补齐：推荐目录、手动路径表单、链接模式、迁移前分析与风险确认、迁移/撤销历史、阶段/进度和 Automation 固定动作摘要支持简中/繁中/英语；文件名、路径和系统错误详情保留为数据。目录联接/符号链接选择、自动分析本机路径限制、源/目标校验、权限判断、原确认短语、逐项迁移/续传、取消及撤销流程不变。176 个词条三语与占位符审计、单次模板渲染复核、定向 rustfmt、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；本机未安装 Windows Rust target，Windows 专属页面未被 Cargo 检查覆盖。未运行测试、GUI、扫描、迁移或撤销操作。
 
 2026-11-15 Windows C Cleaner Plus 缓存迁移页三语补齐：说明、分类与 20 个缓存预设、原因提示、扫描/迁移进度、状态、风险确认、结果及 Automation 摘要支持简中/繁中/英语；路径和原生诊断细节按运行时数据保留。扫描与迁移摘要从候选项和类型化结果生成，语言切换后可重新渲染；精确确认短语、批量迁移/取消、断点结果及单项软链接跳转流程不变。144 个词典引用三语和占位符审计、定向 rustfmt、`git diff --check` 与锁定离线 macOS `cargo check --jobs 6 -p app-unified` 通过；该面板受 `#[cfg(windows)]` 限制，本机缺 Windows Rust 标准库目标且没有 rustup，未由 macOS 编译覆盖。未运行测试、扫描、迁移操作或 GUI。
+
+2026-11-15 Windows C Cleaner Plus 规则体积估算页三语补齐：只读说明、安全预算、启用/全部规则估算、停止提示、进度/总计、规则/文件数/状态列、空状态和部分扫描诊断支持简中/繁中/英语。规则名称、路径及系统错误负载保留为数据；进入页面自动估算已启用规则、最多 1,000 条限制、取消和“不执行清理”的契约不变。60 个词典引用三语和占位符审计、定向 rustfmt、`git diff --check`、锁定离线 macOS `cargo check --jobs 6 -p app-unified` 通过；Windows 页面受 cfg 限制，本次 macOS 检查未覆盖其类型编译。未运行测试、扫描或 GUI。

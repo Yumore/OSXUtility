@@ -561,6 +561,7 @@ impl UnifiedApp {
             CleanupTab::CcleanerRuleEstimate => self.ccleaner_rule_estimate_panel.show(
                 ui,
                 self.theme,
+                self.preferences.language,
                 cleanup_busy || self.security_operation_running(),
             ),
             #[cfg(windows)]
