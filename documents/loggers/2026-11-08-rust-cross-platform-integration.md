@@ -405,3 +405,5 @@
 2026-11-14 Windows C Cleaner Plus 下载整理页三语补齐：扫描说明/进度、类别与排序筛选、候选建议、扫描结果、定位、清理模式、逐项复核、安全提示、回收站/永久删除结果及 Automation 操作摘要支持简中/繁中/英语；路径、文件名、修改时间和原始 provider 诊断按数据保留。筛选建议根据 provider 返回的既有说明映射翻译；阈值、候选排序、默认选择、扫描会话复核及删除行为未改。确认短语仍要求输入 provider 定义的英文精确字符串。107 个词典引用三语与占位符审计、定向 rustfmt、`git diff --check`、锁定离线 macOS `cargo check --jobs 6 -p app-unified` 通过；未运行 Windows 目标编译、删除操作、测试或 GUI。
 
 2026-11-14 Windows C Cleaner Plus 磁盘空间页三语补齐：扫描说明/进度、候选表格、类别/模式、复核与确认、操作风险、结果报告及常见 provider 固定状态/安全诊断支持简中/繁中/英语；路径、名称及系统原生错误细节仍作为数据保留。确认短语继续使用 provider 要求的精确值；扫描边界、候选/身份复核、选择门槛、删除和取消流程未变。140 个引用词条三语与占位符审计、定向 rustfmt、`git diff --check`、锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；Windows 页面/路由受目标 cfg 限制，未由本次 macOS 编译覆盖。未运行测试、GUI、磁盘扫描、删除操作或 Windows 目标编译。
+
+2026-11-14 Windows C Cleaner Plus 软链接页三语补齐：推荐目录、手动路径表单、链接模式、迁移前分析与风险确认、迁移/撤销历史、阶段/进度和 Automation 固定动作摘要支持简中/繁中/英语；文件名、路径和系统错误详情保留为数据。目录联接/符号链接选择、自动分析本机路径限制、源/目标校验、权限判断、原确认短语、逐项迁移/续传、取消及撤销流程不变。176 个词条三语与占位符审计、单次模板渲染复核、定向 rustfmt、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；本机未安装 Windows Rust target，Windows 专属页面未被 Cargo 检查覆盖。未运行测试、GUI、扫描、迁移或撤销操作。

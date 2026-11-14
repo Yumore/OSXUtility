@@ -1,4 +1,4 @@
-use crate::material_card as app_material_card;
+use crate::{language::Language, material_card as app_material_card};
 use app_core::cancellation::CancellationToken;
 use app_core::ccleaner_softlink::{
     CcleanerSoftlinkAnalysis, CcleanerSoftlinkHistoryRecord, CcleanerSoftlinkMode,
@@ -179,8 +179,20 @@ impl CcleanerSoftlinkPanel {
         )
     }
 
-    pub(super) fn take_history_events(&mut self) -> Vec<(String, String, String)> {
+    pub(super) fn take_history_events(
+        &mut self,
+        language: Language,
+    ) -> Vec<(String, String, String)> {
         std::mem::take(&mut self.history_events)
+            .into_iter()
+            .map(|(action, _target, detail)| {
+                (
+                    localize_softlink_history_action(language, &action),
+                    crate::language::text(language, "softlink_history_target").to_owned(),
+                    localize_softlink_history_detail(language, &detail),
+                )
+            })
+            .collect()
     }
 
     pub(super) fn poll(&mut self, context: &egui::Context) {
@@ -404,9 +416,15 @@ impl CcleanerSoftlinkPanel {
         ));
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, theme: ThemeMode, host_busy: bool) {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: Language,
+        host_busy: bool,
+    ) {
         self.poll(ui.ctx());
-        self.show_contents(ui, theme, host_busy);
+        self.show_contents(ui, theme, language, host_busy);
     }
 
     pub(super) fn cancel(&mut self) {
@@ -415,53 +433,75 @@ impl CcleanerSoftlinkPanel {
         }
     }
 
-    fn show_contents(&mut self, ui: &mut egui::Ui, theme: ThemeMode, host_busy: bool) {
+    fn show_contents(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: Language,
+        host_busy: bool,
+    ) {
+        let text = |key| crate::language::text(language, key);
         let busy = self.is_busy() || host_busy;
-        ui.label("把原路径迁移到目标存储目录，并在原位置创建目录联接或符号链接。目录会逐项移动；取消或异常后保留目标内容、半成品和断点，下次可继续。迁移不会覆盖不匹配的已有内容。");
+        ui.label(text("softlink_intro"));
         ui.add_space(4.0);
 
         match self.operation {
-            Some(Operation::Analysis) => crate::loading(ui, "正在分析源目录、目标空间和迁移断点…"),
-            Some(Operation::Recommendation) => crate::loading(ui, "正在扫描本机磁盘推荐目录…"),
-            Some(Operation::Migration) => crate::loading(ui, "正在迁移内容并创建链接…"),
-            Some(Operation::History) => crate::loading(ui, "正在读取迁移历史…"),
-            Some(Operation::Undo) => crate::loading(ui, "正在恢复迁移内容…"),
+            Some(Operation::Analysis) => crate::loading(ui, text("softlink_loading_analysis")),
+            Some(Operation::Recommendation) => {
+                crate::loading(ui, text("softlink_loading_recommendations"))
+            }
+            Some(Operation::Migration) => crate::loading(ui, text("softlink_loading_migration")),
+            Some(Operation::History) => crate::loading(ui, text("softlink_loading_history")),
+            Some(Operation::Undo) => crate::loading(ui, text("softlink_loading_undo")),
             None => {}
         }
         if let Some(progress) = self.progress.lock().ok().and_then(|value| value.clone()) {
             match progress {
                 ProgressSnapshot::Operation(progress) => {
-                    ui.small(format!(
-                        "{} · {}/{} · {}",
-                        progress.message,
-                        progress.completed_items,
-                        progress.total_items,
-                        progress.current_path
+                    let message = localize_softlink_message(language, &progress.message);
+                    let completed = progress.completed_items.to_string();
+                    let total = progress.total_items.to_string();
+                    ui.small(render_softlink_template(
+                        text("softlink_progress_operation"),
+                        &[
+                            ("message", &message),
+                            ("completed", &completed),
+                            ("total", &total),
+                            ("path", &progress.current_path),
+                        ],
                     ));
                 }
                 ProgressSnapshot::Recommendation(progress) => {
-                    ui.small(format!(
-                        "{} · {}/{} · {}",
-                        progress.message,
-                        progress.completed_roots,
-                        progress.total_roots,
-                        progress.current_path
+                    let message = localize_softlink_message(language, &progress.message);
+                    let completed = progress.completed_roots.to_string();
+                    let total = progress.total_roots.to_string();
+                    ui.small(render_softlink_template(
+                        text("softlink_progress_recommendation"),
+                        &[
+                            ("message", &message),
+                            ("completed", &completed),
+                            ("total", &total),
+                            ("path", &progress.current_path),
+                        ],
                     ));
                 }
             }
         }
 
-        self.show_recommendation_card(ui, busy, theme);
+        self.show_recommendation_card(ui, language, busy, theme);
         ui.add_space(4.0);
-        self.show_manual_card(ui, busy, theme);
+        self.show_manual_card(ui, language, busy, theme);
         ui.add_space(4.0);
-        self.show_analysis_card(ui, busy, theme);
+        self.show_analysis_card(ui, language, busy, theme);
         ui.add_space(4.0);
-        self.show_history_card(ui, busy, theme);
+        self.show_history_card(ui, language, busy, theme);
 
         if let Some(error) = &self.error {
             ui.add_space(6.0);
-            ui.colored_label(app_material::error(), error);
+            ui.colored_label(
+                app_material::error(),
+                localize_softlink_message(language, error),
+            );
         }
         if let Some(result) = &self.result {
             ui.add_space(4.0);
@@ -470,27 +510,35 @@ impl CcleanerSoftlinkPanel {
             } else {
                 app_material::error()
             };
+            let status = text(if result.succeeded {
+                "softlink_result_complete"
+            } else if result.cancelled {
+                "softlink_result_cancelled"
+            } else {
+                "softlink_result_incomplete"
+            });
+            let message = localize_softlink_message(language, &result.message);
             ui.colored_label(
                 color,
-                format!(
-                    "{}：{}",
-                    if result.succeeded {
-                        "完成"
-                    } else if result.cancelled {
-                        "已取消"
-                    } else {
-                        "未完成"
-                    },
-                    result.message
+                render_softlink_template(
+                    text("softlink_result_summary"),
+                    &[("status", status), ("message", &message)],
                 ),
             );
         }
     }
 
-    fn show_recommendation_card(&mut self, ui: &mut egui::Ui, busy: bool, theme: ThemeMode) {
+    fn show_recommendation_card(
+        &mut self,
+        ui: &mut egui::Ui,
+        language: Language,
+        busy: bool,
+        theme: ThemeMode,
+    ) {
+        let text = |key| crate::language::text(language, key);
         material_card(ui, theme, |ui| {
-            ui.strong("系统推荐");
-            ui.label("扫描所选固定磁盘的一级目录，推荐体积至少 256 MiB 的目录；结果按大小排序，最多显示 24 项。双击或点击“使用所选项”可填入源路径。");
+            ui.strong(text("softlink_recommendation_title"));
+            ui.label(text("softlink_recommendation_description"));
             ui.horizontal_wrapped(|ui| {
                 for root in &self.drive_roots {
                     let mut selected = self.selected_roots.contains(root);
@@ -506,15 +554,12 @@ impl CcleanerSoftlinkPanel {
                     }
                 }
                 if self.drive_roots.is_empty() {
-                    ui.colored_label(
-                        app_material::error(),
-                        "没有可用固定磁盘；请检查磁盘枚举权限。",
-                    );
+                    ui.colored_label(app_material::error(), text("softlink_no_fixed_drives"));
                 }
                 if ui
                     .add_enabled(
                         !busy && !self.selected_roots.is_empty(),
-                        egui::Button::new("刷新推荐目录"),
+                        egui::Button::new(text("softlink_refresh_recommendations")),
                     )
                     .clicked()
                 {
@@ -522,10 +567,10 @@ impl CcleanerSoftlinkPanel {
                 }
             });
             if let Some(summary) = &self.recommendation_summary {
-                ui.small(summary);
+                ui.small(localize_softlink_message(language, summary));
             }
             if self.recommendations.is_empty() {
-                ui.label("尚无推荐结果。");
+                ui.label(text("softlink_no_recommendations"));
                 return;
             }
             egui::ScrollArea::vertical()
@@ -548,7 +593,7 @@ impl CcleanerSoftlinkPanel {
                             apply_after_render = true;
                         }
                         if selected {
-                            ui.small(&item.reason);
+                            ui.small(localize_softlink_message(language, &item.reason));
                         }
                     }
                     if apply_after_render {
@@ -558,7 +603,10 @@ impl CcleanerSoftlinkPanel {
             ui.horizontal(|ui| {
                 let has_selection = self.selected_recommendation.is_some();
                 if ui
-                    .add_enabled(!busy && has_selection, egui::Button::new("使用所选项"))
+                    .add_enabled(
+                        !busy && has_selection,
+                        egui::Button::new(text("softlink_use_selected")),
+                    )
                     .clicked()
                 {
                     self.apply_selected_recommendation();
@@ -566,7 +614,7 @@ impl CcleanerSoftlinkPanel {
                 if ui
                     .add_enabled(
                         self.operation == Some(Operation::Recommendation),
-                        egui::Button::new("取消扫描"),
+                        egui::Button::new(text("softlink_cancel_scan")),
                     )
                     .clicked()
                 {
@@ -576,30 +624,43 @@ impl CcleanerSoftlinkPanel {
         });
     }
 
-    fn show_manual_card(&mut self, ui: &mut egui::Ui, busy: bool, theme: ThemeMode) {
+    fn show_manual_card(
+        &mut self,
+        ui: &mut egui::Ui,
+        language: Language,
+        busy: bool,
+        theme: ThemeMode,
+    ) {
+        let text = |key| crate::language::text(language, key);
         material_card(ui, theme, |ui| {
-            ui.strong("手动配置迁移");
+            ui.strong(text("softlink_manual_title"));
             let mut path_changed = false;
             let mut submit_analysis = false;
             ui.horizontal_wrapped(|ui| {
-                ui.label("源路径");
+                ui.label(text("softlink_source_path"));
                 let source = ui.add_enabled(
                     !busy,
                     TextEdit::singleline(&mut self.source)
-                        .hint_text("输入路径后按 Enter；或选择文件/目录")
+                        .hint_text(text("softlink_source_path_hint"))
                         .desired_width(320.0),
                 );
                 path_changed |= source.changed();
                 submit_analysis |=
                     source.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-                if ui.add_enabled(!busy, egui::Button::new("选文件")).clicked() {
+                if ui
+                    .add_enabled(!busy, egui::Button::new(text("softlink_choose_file")))
+                    .clicked()
+                {
                     if let Some(path) = rfd::FileDialog::new().pick_file() {
                         self.source = path.to_string_lossy().into_owned();
                         path_changed = true;
                         submit_analysis = true;
                     }
                 }
-                if ui.add_enabled(!busy, egui::Button::new("选目录")).clicked() {
+                if ui
+                    .add_enabled(!busy, egui::Button::new(text("softlink_choose_folder")))
+                    .clicked()
+                {
                     if let Some(path) = rfd::FileDialog::new().pick_folder() {
                         self.source = path.to_string_lossy().into_owned();
                         path_changed = true;
@@ -608,18 +669,18 @@ impl CcleanerSoftlinkPanel {
                 }
             });
             ui.horizontal_wrapped(|ui| {
-                ui.label("目标目录");
+                ui.label(text("softlink_destination_root"));
                 let destination = ui.add_enabled(
                     !busy,
                     TextEdit::singleline(&mut self.destination_root)
-                        .hint_text("输入目标目录后按 Enter，或选择目录")
+                        .hint_text(text("softlink_destination_hint"))
                         .desired_width(320.0),
                 );
                 path_changed |= destination.changed();
                 submit_analysis |= destination.lost_focus()
                     && ui.input(|input| input.key_pressed(egui::Key::Enter));
                 if ui
-                    .add_enabled(!busy, egui::Button::new("选择目录"))
+                    .add_enabled(!busy, egui::Button::new(text("softlink_choose_folder")))
                     .clicked()
                 {
                     if let Some(path) = rfd::FileDialog::new().pick_folder() {
@@ -630,16 +691,16 @@ impl CcleanerSoftlinkPanel {
                 }
             });
             ui.horizontal_wrapped(|ui| {
-                ui.label("链接模式");
+                ui.label(text("softlink_link_mode"));
                 ui.add_enabled_ui(!busy, |ui| {
                     egui::ComboBox::from_id_salt("ccleaner_softlink_mode")
-                        .selected_text(self.mode.label())
+                        .selected_text(softlink_mode_label(language, self.mode))
                         .show_ui(ui, |ui| {
                             if ui
                                 .selectable_value(
                                     &mut self.mode,
                                     CcleanerSoftlinkMode::Junction,
-                                    "目录联接（推荐）",
+                                    text("softlink_mode_junction_recommended"),
                                 )
                                 .changed()
                             {
@@ -650,7 +711,7 @@ impl CcleanerSoftlinkPanel {
                                 .selectable_value(
                                     &mut self.mode,
                                     CcleanerSoftlinkMode::Symlink,
-                                    "符号链接",
+                                    text("softlink_mode_symlink"),
                                 )
                                 .changed()
                             {
@@ -667,9 +728,9 @@ impl CcleanerSoftlinkPanel {
                             && !self.source.trim().is_empty()
                             && !self.destination_root.trim().is_empty(),
                         egui::Button::new(if self.analysis.is_some() {
-                            "重新分析"
+                            text("softlink_reanalyze")
                         } else {
-                            "分析迁移方案"
+                            text("softlink_analyze")
                         }),
                     )
                     .clicked()
@@ -677,7 +738,7 @@ impl CcleanerSoftlinkPanel {
                     submit_analysis = true;
                 }
                 if ui
-                    .add_enabled(self.can_cancel(), egui::Button::new("停止"))
+                    .add_enabled(self.can_cancel(), egui::Button::new(text("softlink_stop")))
                     .clicked()
                 {
                     self.cancel();
@@ -703,81 +764,106 @@ impl CcleanerSoftlinkPanel {
             }
             self.try_start_entry_analysis(busy);
             if !self.source.trim().is_empty() && !self.destination_root.trim().is_empty() {
-                ui.small(format!(
-                    "目标预览：{}\\{} · {}",
+                let target = format!(
+                    "{}\\{}",
                     self.destination_root.trim().trim_end_matches(['\\', '/']),
-                    source_name(&self.source),
-                    self.mode.label()
+                    source_name(&self.source)
+                );
+                ui.small(render_softlink_template(
+                    text("softlink_target_preview"),
+                    &[
+                        ("path", &target),
+                        ("mode", softlink_mode_label(language, self.mode)),
+                    ],
                 ));
             }
         });
     }
 
-    fn show_analysis_card(&mut self, ui: &mut egui::Ui, busy: bool, theme: ThemeMode) {
+    fn show_analysis_card(
+        &mut self,
+        ui: &mut egui::Ui,
+        language: Language,
+        busy: bool,
+        theme: ThemeMode,
+    ) {
+        let text = |key| crate::language::text(language, key);
         material_card(ui, theme, |ui| {
-            ui.strong("执行前分析与确认");
-            ui.label("分析会检查源路径类型、目标路径、空间估算、目标盘剩余空间、链接权限和可续迁断点。只有读取完整且确认项与路径匹配时才能开始迁移。");
+            ui.strong(text("softlink_analysis_title"));
+            ui.label(text("softlink_analysis_description"));
             let Some(analysis) = self.analysis.clone() else {
-                ui.label("请先执行迁移前分析。");
+                ui.label(text("softlink_analysis_pending"));
                 return;
             };
             egui::Grid::new("ccleaner_softlink_analysis_grid")
                 .num_columns(2)
                 .spacing([14.0, 6.0])
                 .show(ui, |ui| {
-                    ui.label("源类型");
-                    ui.label(analysis.source_kind.label());
+                    ui.label(text("softlink_analysis_source_kind"));
+                    ui.label(softlink_source_kind_label(language, analysis.source_kind));
                     ui.end_row();
-                    ui.label("预计大小");
+                    ui.label(text("softlink_analysis_estimated_size"));
                     ui.label(format_size(analysis.source_size));
                     ui.end_row();
-                    ui.label("目标路径");
+                    ui.label(text("softlink_analysis_target_path"));
                     ui.label(&analysis.target);
                     ui.end_row();
-                    ui.label("目标剩余空间");
+                    ui.label(text("softlink_analysis_free_space"));
                     ui.label(
                         analysis
                             .target_free_bytes
                             .map(format_size)
-                            .unwrap_or_else(|| "未知".to_owned()),
+                            .unwrap_or_else(|| text("softlink_unknown").to_owned()),
                     );
                     ui.end_row();
-                    ui.label("链接权限");
-                    ui.label(&analysis.permission_text);
+                    ui.label(text("softlink_analysis_permission"));
+                    ui.label(localize_softlink_message(
+                        language,
+                        &analysis.permission_text,
+                    ));
                     ui.end_row();
-                    ui.label("迁移策略");
+                    ui.label(text("softlink_analysis_strategy"));
                     ui.label(if analysis.resume_link_only {
-                        "内容已迁移：只补建链接"
+                        text("softlink_strategy_link_only")
                     } else if analysis.resume_in_progress {
-                        "发现匹配断点：逐项续迁"
+                        text("softlink_strategy_resume")
                     } else if analysis.same_volume {
-                        "优先同卷重命名"
+                        text("softlink_strategy_same_volume")
                     } else {
-                        "跨卷逐项迁移"
+                        text("softlink_strategy_cross_volume")
                     });
                     ui.end_row();
                 });
             if !analysis.warnings.is_empty() {
-                ui.colored_label(app_material::warning(), "风险提示");
+                ui.colored_label(app_material::warning(), text("softlink_risk_title"));
                 for warning in &analysis.warnings {
-                    ui.colored_label(app_material::warning(), format!("• {warning}"));
+                    ui.colored_label(
+                        app_material::warning(),
+                        format!("• {}", localize_softlink_message(language, warning)),
+                    );
                 }
             }
-            ui.colored_label(app_material::error(), "确认后会移动所选源文件或目录；跨卷取消时会保留已迁移项目和可续传半成品。目录联接仅支持目录。请确保目标盘有足够空间并关闭正在使用该目录的软件。");
+            ui.colored_label(app_material::error(), text("softlink_move_warning"));
             ui.add_enabled_ui(!busy, |ui| {
                 ui.checkbox(
                     &mut self.analysis_confirmed,
-                    "我已核对源路径、目标路径、估算空间和迁移风险",
+                    text("softlink_move_confirm_checkbox"),
                 );
                 ui.horizontal(|ui| {
-                    ui.label(format!("输入 {CCLEANER_SOFTLINK_MOVE_CONFIRMATION}"));
+                    ui.label(render_softlink_template(
+                        text("softlink_confirmation_prompt"),
+                        &[("phrase", CCLEANER_SOFTLINK_MOVE_CONFIRMATION)],
+                    ));
                     ui.add(
                         TextEdit::singleline(&mut self.analysis_confirmation).desired_width(250.0),
                     );
                     let authorized = self.analysis_confirmed
                         && self.analysis_confirmation == CCLEANER_SOFTLINK_MOVE_CONFIRMATION;
                     if ui
-                        .add_enabled(authorized, egui::Button::new("开始 / 继续迁移并创建链接"))
+                        .add_enabled(
+                            authorized,
+                            egui::Button::new(text("softlink_start_migration")),
+                        )
                         .clicked()
                     {
                         self.start_migration();
@@ -787,16 +873,26 @@ impl CcleanerSoftlinkPanel {
         });
     }
 
-    fn show_history_card(&mut self, ui: &mut egui::Ui, busy: bool, theme: ThemeMode) {
+    fn show_history_card(
+        &mut self,
+        ui: &mut egui::Ui,
+        language: Language,
+        busy: bool,
+        theme: ThemeMode,
+    ) {
+        let text = |key| crate::language::text(language, key);
         material_card(ui, theme, |ui| {
             ui.horizontal(|ui| {
-                ui.strong("迁移历史");
-                if ui.add_enabled(!busy, egui::Button::new("刷新")).clicked() {
+                ui.strong(text("softlink_history_title"));
+                if ui
+                    .add_enabled(!busy, egui::Button::new(text("softlink_refresh_history")))
+                    .clicked()
+                {
                     self.start_history_refresh();
                 }
             });
             if self.history.is_empty() {
-                ui.label("暂无迁移记录。");
+                ui.label(text("softlink_history_empty"));
                 return;
             }
             egui::ScrollArea::vertical()
@@ -807,7 +903,7 @@ impl CcleanerSoftlinkPanel {
                         let label = format!(
                             "{}  ·  {}  ·  {}  →  {}",
                             record.time,
-                            record.mode.label(),
+                            softlink_mode_label(language, record.mode),
                             record.source,
                             record.target
                         );
@@ -824,17 +920,32 @@ impl CcleanerSoftlinkPanel {
                 .cloned()
             {
                 ui.add_enabled_ui(!busy, |ui| {
-                        ui.colored_label(app_material::warning(), "撤销会移除原位置链接，并将目标内容逐项移回原路径；目标或原路径发生变化时操作会停止。");
-                        ui.checkbox(&mut self.undo_confirmed, "我确认要将此记录中的迁移内容恢复到原路径");
-                        ui.horizontal(|ui| {
-                            ui.label(format!("输入 {CCLEANER_SOFTLINK_UNDO_CONFIRMATION}"));
-                            ui.add(TextEdit::singleline(&mut self.undo_confirmation).desired_width(250.0));
-                            let authorized = self.undo_confirmed && self.undo_confirmation == CCLEANER_SOFTLINK_UNDO_CONFIRMATION;
-                            if ui.add_enabled(authorized, egui::Button::new("撤销选中迁移")).clicked() {
-                                self.start_undo(record.clone());
-                            }
-                        });
+                    ui.colored_label(app_material::warning(), text("softlink_undo_warning"));
+                    ui.checkbox(
+                        &mut self.undo_confirmed,
+                        text("softlink_undo_confirm_checkbox"),
+                    );
+                    ui.horizontal(|ui| {
+                        ui.label(render_softlink_template(
+                            text("softlink_confirmation_prompt"),
+                            &[("phrase", CCLEANER_SOFTLINK_UNDO_CONFIRMATION)],
+                        ));
+                        ui.add(
+                            TextEdit::singleline(&mut self.undo_confirmation).desired_width(250.0),
+                        );
+                        let authorized = self.undo_confirmed
+                            && self.undo_confirmation == CCLEANER_SOFTLINK_UNDO_CONFIRMATION;
+                        if ui
+                            .add_enabled(
+                                authorized,
+                                egui::Button::new(text("softlink_undo_selected")),
+                            )
+                            .clicked()
+                        {
+                            self.start_undo(record.clone());
+                        }
                     });
+                });
             }
         });
     }
@@ -1060,6 +1171,545 @@ fn source_name(source: &str) -> String {
         .filter(|name| !name.is_empty())
         .unwrap_or("-")
         .to_owned()
+}
+
+fn render_softlink_template(template: &str, values: &[(&str, &str)]) -> String {
+    let mut rendered = String::with_capacity(template.len());
+    let mut remaining = template;
+    while let Some(open) = remaining.find('{') {
+        let Some(close_offset) = remaining[open..].find('}') else {
+            rendered.push_str(remaining);
+            return rendered;
+        };
+        let close = open + close_offset;
+        rendered.push_str(&remaining[..open]);
+        let name = &remaining[open + 1..close];
+        if let Some((_, value)) = values.iter().find(|(key, _)| *key == name) {
+            rendered.push_str(value);
+        } else {
+            rendered.push_str(&remaining[open..=close]);
+        }
+        remaining = &remaining[close + 1..];
+    }
+    rendered.push_str(remaining);
+    rendered
+}
+
+fn softlink_mode_label(language: Language, mode: CcleanerSoftlinkMode) -> &'static str {
+    crate::language::text(
+        language,
+        match mode {
+            CcleanerSoftlinkMode::Junction => "softlink_mode_junction",
+            CcleanerSoftlinkMode::Symlink => "softlink_mode_symlink",
+        },
+    )
+}
+
+fn softlink_source_kind_label(
+    language: Language,
+    source_kind: app_core::ccleaner_softlink::CcleanerSoftlinkSourceKind,
+) -> &'static str {
+    crate::language::text(
+        language,
+        match source_kind {
+            app_core::ccleaner_softlink::CcleanerSoftlinkSourceKind::Directory => {
+                "softlink_kind_directory"
+            }
+            app_core::ccleaner_softlink::CcleanerSoftlinkSourceKind::File => "softlink_kind_file",
+        },
+    )
+}
+
+fn localize_softlink_message(language: Language, message: &str) -> String {
+    let text = |key| crate::language::text(language, key);
+    for (original, key) in [
+        (
+            "分类自动分析只接受本机普通路径；缺少路径、UNC/远程盘、目录联接或含 .. 的路径不会自动分析。请检查路径，或手动操作。",
+            "softlink_auto_analysis_restriction",
+        ),
+        (
+            "自动分析目标在任务启动前已变化或不再是本机普通路径。",
+            "softlink_auto_target_changed",
+        ),
+        ("软链接后台任务异常退出。", "softlink_worker_stopped"),
+        (
+            "请填写有效的现有源路径和目标目录；页面进入不会猜测迁移位置。",
+            "softlink_enter_valid_paths",
+        ),
+        ("已具备管理员权限", "softlink_permission_admin"),
+        (
+            "已开启 Windows 开发者模式",
+            "softlink_permission_developer_mode",
+        ),
+        ("需要管理员权限或开启 Windows 开发者模式", "softlink_permission_required"),
+        ("无需额外权限", "softlink_permission_not_required"),
+        (
+            "缓存或日志目录，通常适合迁移",
+            "softlink_reason_cache",
+        ),
+        (
+            "开发依赖目录，体积大且可重新下载，适合迁移",
+            "softlink_reason_dev_dependencies",
+        ),
+        (
+            "模型目录体积通常较大，迁移收益明显",
+            "softlink_reason_models",
+        ),
+        (
+            "游戏目录体积通常很大，迁移后不影响运行",
+            "softlink_reason_games",
+        ),
+        (
+            "聊天记录与缓存目录，体积通常持续增长，适合迁移",
+            "softlink_reason_chat",
+        ),
+        (
+            "Android 开发相关目录，体积通常较大",
+            "softlink_reason_android",
+        ),
+        (
+            "素材或下载目录通常适合作为迁移候选项",
+            "softlink_reason_downloads",
+        ),
+        (
+            "容器或虚拟化环境目录，磁盘占用通常很大",
+            "softlink_reason_virtualization",
+        ),
+        (
+            "目录体积较大，适合作为迁移候选项",
+            "softlink_reason_general",
+        ),
+        (
+            "目标盘剩余空间少于原始估算；断点续迁会逐项检查剩余空间并保留进度。",
+            "softlink_warning_resume_space",
+        ),
+        (
+            "源路径与目标位于同一卷，将优先使用快速重命名；失败时按文件逐项迁移。",
+            "softlink_warning_same_volume",
+        ),
+        (
+            "源路径位于常用用户目录，请确认目标磁盘和软件访问路径。",
+            "softlink_warning_user_directory",
+        ),
+        (
+            "源路径位于系统或程序目录，迁移可能影响软件或系统行为。",
+            "softlink_warning_system_directory",
+        ),
+        ("软链接分析已取消。", "softlink_error_analysis_cancelled"),
+        (
+            "不能迁移整个卷根目录；请改选具体的普通文件或目录。",
+            "softlink_error_volume_root",
+        ),
+        ("无法计算目标路径。", "softlink_error_target_path"),
+        (
+            "目标目录必须是普通目录，不能是符号链接或重解析点。",
+            "softlink_error_destination_directory",
+        ),
+        (
+            "目标文件没有父目录。",
+            "softlink_error_file_target_parent",
+        ),
+        (
+            "源路径已经是符号链接、目录联接或其他重解析点，拒绝重复迁移。",
+            "softlink_error_source_reparse",
+        ),
+        (
+            "源路径不是普通文件或目录。",
+            "softlink_error_source_type",
+        ),
+        (
+            "源路径不存在，目标内容或迁移断点不匹配，拒绝继续。",
+            "softlink_error_resume_mismatch",
+        ),
+        (
+            "源路径不存在，且没有可用的迁移断点记录。",
+            "softlink_error_no_resume_record",
+        ),
+        (
+            "扫描范围不能为空或目录不存在。",
+            "softlink_error_scan_range",
+        ),
+        (
+            "源路径属于受保护的 Windows 系统或程序目录，已阻止迁移。",
+            "softlink_error_protected_source",
+        ),
+        (
+            "目标路径属于受保护的 Windows 系统或程序目录，已阻止迁移。",
+            "softlink_error_protected_target",
+        ),
+        (
+            "迁移目标已是链接或重解析点，拒绝覆盖。",
+            "softlink_error_target_reparse",
+        ),
+        (
+            "无法解析目标父目录。",
+            "softlink_error_target_parent",
+        ),
+        (
+            "计算出的目标路径父目录与所选目标根目录不一致。",
+            "softlink_error_target_parent_mismatch",
+        ),
+        (
+            "源路径和目标目录必须是绝对 Windows 路径。",
+            "softlink_error_absolute_paths",
+        ),
+        (
+            "无法计算安全的迁移目标路径。",
+            "softlink_error_safe_target",
+        ),
+        (
+            "迁移目标与源路径或目标目录不匹配，请重新分析。",
+            "softlink_error_target_mismatch",
+        ),
+        (
+            "源路径与目标路径不能相同、互相包含或重叠。",
+            "softlink_error_overlapping_paths",
+        ),
+        (
+            "目录联接只支持文件夹，请改用符号链接。",
+            "softlink_error_junction_file",
+        ),
+        (
+            "源内容体积统计不完整，已停止迁移。",
+            "softlink_error_size_incomplete",
+        ),
+        (
+            "迁移需要勾选风险确认并输入准确确认短语。",
+            "softlink_error_move_confirmation",
+        ),
+        (
+            "撤销迁移需要勾选确认并输入准确确认短语。",
+            "softlink_error_undo_confirmation",
+        ),
+        ("历史记录路径无效。", "softlink_error_history_path"),
+        ("历史记录数据不完整。", "softlink_error_history_incomplete"),
+        (
+            "已复核路径和文件身份，复用 5 分钟内的匹配估算。",
+            "softlink_progress_reused_estimate",
+        ),
+        ("正在统计源路径大小…", "softlink_progress_estimating"),
+        (
+            "缓存估算显示空间不足，正在重新确认剩余目录体积…",
+            "softlink_progress_rechecking_space",
+        ),
+        (
+            "正在校验源路径和目标目录…",
+            "softlink_progress_validating",
+        ),
+        (
+            "正在复核分析结果与文件身份…",
+            "softlink_progress_revalidating",
+        ),
+        (
+            "正在尝试同卷原子重命名；失败时将逐项续迁…",
+            "softlink_progress_atomic_move",
+        ),
+        (
+            "正在逐项迁移并保留断点…",
+            "softlink_progress_moving_items",
+        ),
+        ("源文件已移动到目标目录。", "softlink_progress_file_moved"),
+        (
+            "正在原位置创建目录联接或符号链接…",
+            "softlink_progress_creating_link",
+        ),
+        (
+            "链接已创建，正在保存历史…",
+            "softlink_progress_saving_history",
+        ),
+        (
+            "正在将目标内容移回原路径；中断后可继续…",
+            "softlink_progress_restoring",
+        ),
+        (
+            "已恢复到原路径并移除迁移历史。",
+            "softlink_result_restored",
+        ),
+        (
+            "已通过同卷原子重命名迁移目录。",
+            "softlink_result_atomic_move",
+        ),
+        (
+            "已完成迁移并创建链接。",
+            "softlink_result_migrated",
+        ),
+        (
+            "已取消；源数据保持原状。",
+            "softlink_result_cancelled_source_unchanged",
+        ),
+        (
+            "迁移内容已保留在目标目录；已取消创建链接，可重新分析后继续。",
+            "softlink_result_cancelled_link_creation",
+        ),
+        (
+            "已取消；已完成部分保留在目标目录，可继续迁移。",
+            "softlink_result_cancelled_partial_kept",
+        ),
+        (
+            "目标路径不是普通目录，已停止以避免覆盖。",
+            "softlink_error_target_not_directory",
+        ),
+        (
+            "源文件在完整性检查期间发生变化；目标副本保留，源文件未移除。",
+            "softlink_error_source_changed_copy_kept",
+        ),
+        (
+            "同卷重命名后文件身份不匹配；文件保留在目标路径。",
+            "softlink_error_renamed_file_identity",
+        ),
+        (
+            "迁移已取消；当前文件尚未移动。",
+            "softlink_error_cancelled_before_file",
+        ),
+        (
+            "打开的源文件与已扫描文件身份不同，拒绝迁移。",
+            "softlink_error_source_identity_changed",
+        ),
+        (
+            "源文件在复制期间发生变化，源文件和半成品均保留。",
+            "softlink_error_source_changed_partial_kept",
+        ),
+        (
+            "提交前迁移半成品路径身份发生变化，源文件和半成品均保留。",
+            "softlink_error_partial_identity_changed",
+        ),
+        (
+            "提交后的目标身份与已校验半成品不一致；源文件保留。",
+            "softlink_error_target_identity_changed",
+        ),
+        (
+            "提交目标后发现源文件发生变化；目标副本保留，源文件未移除。",
+            "softlink_error_source_changed_after_commit",
+        ),
+        (
+            "文件一致性检查已取消，源文件未移除。",
+            "softlink_error_integrity_cancelled",
+        ),
+        (
+            "链接创建后未能验证其目标；迁移内容仍保留在目标目录。",
+            "softlink_error_link_target_unverified",
+        ),
+        (
+            "目标路径已不是重解析链接，拒绝删除。",
+            "softlink_error_not_link",
+        ),
+        (
+            "历史记录涉及受保护的 Windows 系统或程序路径，已阻止撤销。",
+            "softlink_error_protected_undo",
+        ),
+    ] {
+        if message == original {
+            return text(key).to_owned();
+        }
+    }
+    if let Some(mut details) = message
+        .strip_prefix("已完成迁移并创建链接。")
+        .filter(|v| !v.is_empty())
+    {
+        let mut localized = text("softlink_result_migrated").to_owned();
+        if let Some(rest) = details.strip_prefix("迁移成功，但保存历史失败：") {
+            if let Some((error, remaining)) = rest.split_once("；断点仍保留。") {
+                localized.push_str(
+                    &text("softlink_result_history_save_warning").replace("{error}", error),
+                );
+                details = remaining;
+            }
+        }
+        if let Some(error) = details
+            .strip_prefix("迁移成功，但清理断点记录失败：")
+            .and_then(|details| details.strip_suffix("。"))
+        {
+            localized
+                .push_str(&text("softlink_result_journal_clear_warning").replace("{error}", error));
+        }
+        return localized;
+    }
+    for (prefix, key) in [
+        (
+            "目标目录不存在或无法读取：",
+            "softlink_detail_destination_unavailable",
+        ),
+        ("读取源路径失败：", "softlink_detail_source_read_failed"),
+        ("检查迁移目标失败：", "softlink_detail_target_check_failed"),
+        (
+            "读取逻辑磁盘列表失败：",
+            "softlink_detail_drive_list_failed",
+        ),
+        ("打开源文件失败：", "softlink_detail_source_open_failed"),
+        (
+            "目标副本已确认完整，但移除源文件失败：",
+            "softlink_detail_source_remove_failed",
+        ),
+    ] {
+        if let Some(error) = message.strip_prefix(prefix) {
+            return text(key).replace("{error}", error);
+        }
+    }
+    if let Some(details) = message.strip_prefix("部分推荐路径无法扫描：") {
+        return text("softlink_partial_recommendations").replace("{details}", details);
+    }
+    if let Some(permission) = message
+        .strip_prefix("创建符号链接需要管理员权限或开启 Windows 开发者模式（")
+        .and_then(|message| message.strip_suffix("）。"))
+    {
+        return text("softlink_error_symlink_permission_required").replace(
+            "{permission}",
+            &localize_softlink_message(language, permission),
+        );
+    }
+    if let Some(count) = message
+        .strip_prefix("无法完整统计源目录（")
+        .and_then(|message| message.strip_suffix(" 处读取失败），已停止迁移以避免空间预估失真。"))
+    {
+        return text("softlink_error_source_size_read_errors").replace("{count}", count);
+    }
+    if let Some(count) = message
+        .strip_prefix("无法完整复核源目录（")
+        .and_then(|message| message.strip_suffix(" 处读取失败），已停止迁移。"))
+    {
+        return text("softlink_error_source_recheck_errors").replace("{count}", count);
+    }
+    if let Some(details) = message.strip_prefix("目标磁盘空间不足：需要 ") {
+        if let Some((required, free)) = details
+            .split_once(" 字节，仅剩 ")
+            .and_then(|(required, rest)| rest.strip_suffix(" 字节。").map(|free| (required, free)))
+        {
+            return text("softlink_error_insufficient_space")
+                .replace("{required}", required)
+                .replace("{free}", free);
+        }
+    }
+    if let Some(message) = message.strip_prefix("正在扫描 ") {
+        return text("softlink_progress_scanning_root").replace("{path}", message);
+    }
+    if let Some(message) = message.strip_prefix("正在估算 ") {
+        return text("softlink_progress_estimating_path").replace("{path}", message);
+    }
+    if let Some(count) = message
+        .strip_prefix("推荐扫描已取消；已列出 ")
+        .and_then(|message| message.strip_suffix(" 项。"))
+    {
+        return text("softlink_recommendation_cancelled").replace("{count}", count);
+    }
+    if let Some(count) = message
+        .strip_prefix("已找到 ")
+        .and_then(|message| message.strip_suffix(" 个推荐目录。"))
+    {
+        return text("softlink_recommendation_found").replace("{count}", count);
+    }
+    if message == "未找到合适的推荐目录。" {
+        return text("softlink_recommendation_none").to_owned();
+    }
+    if let Some(counts) = message.strip_prefix("已扫描 ") {
+        if let Some((completed, total)) = counts.split_once(" 个磁盘") {
+            if let Some((completed, total)) = completed.split_once('/') {
+                return text("softlink_progress_roots")
+                    .replace("{completed}", completed)
+                    .replace("{total}", total);
+            }
+        }
+    }
+    if let Some(count) = message
+        .strip_prefix("已检查 ")
+        .and_then(|message| message.strip_suffix(" 个项目"))
+    {
+        return text("softlink_progress_items_checked").replace("{count}", count);
+    }
+    if let Some(counts) = message
+        .strip_prefix("正在复制文件：")
+        .and_then(|message| message.strip_suffix(" 字节"))
+    {
+        if let Some((copied, total)) = counts.split_once('/') {
+            return text("softlink_progress_copy_bytes")
+                .replace("{copied}", copied)
+                .replace("{total}", total);
+        }
+    }
+    message.to_owned()
+}
+
+fn localize_softlink_history_action(language: Language, action: &str) -> String {
+    let key = match action {
+        "Analyze Softlink Plan" => "softlink_history_action_analyze",
+        "Scan Softlink Recommendations" => "softlink_history_action_recommend",
+        "Migrate C Cleaner Cache" => "softlink_history_action_migrate",
+        "Load Softlink History" => "softlink_history_action_load",
+        "Restore C Cleaner Softlink" => "softlink_history_action_undo",
+        _ => return action.to_owned(),
+    };
+    crate::language::text(language, key).to_owned()
+}
+
+fn localize_softlink_history_detail(language: Language, detail: &str) -> String {
+    let text = |key| crate::language::text(language, key);
+    let fields = detail
+        .split_whitespace()
+        .filter_map(|field| field.split_once('='))
+        .collect::<std::collections::HashMap<_, _>>();
+    match fields.get("result").copied() {
+        Some("ready") => {
+            let kind = match fields.get("kind").copied() {
+                Some("目录") => softlink_source_kind_label(
+                    language,
+                    app_core::ccleaner_softlink::CcleanerSoftlinkSourceKind::Directory,
+                ),
+                Some("文件") => softlink_source_kind_label(
+                    language,
+                    app_core::ccleaner_softlink::CcleanerSoftlinkSourceKind::File,
+                ),
+                Some(value) => value,
+                None => "",
+            };
+            text("softlink_history_analysis_ready")
+                .replace("{kind}", kind)
+                .replace("{bytes}", fields.get("bytes").copied().unwrap_or("0"))
+        }
+        Some("cancelled") | Some("complete") => {
+            let status = if fields.get("result") == Some(&"cancelled") {
+                text("softlink_history_status_cancelled")
+            } else {
+                text("softlink_history_status_complete")
+            };
+            text("softlink_history_recommendation_result")
+                .replace("{status}", status)
+                .replace(
+                    "{candidates}",
+                    fields.get("candidates").copied().unwrap_or("0"),
+                )
+                .replace("{errors}", fields.get("errors").copied().unwrap_or("0"))
+        }
+        Some("loaded") => text("softlink_history_loaded")
+            .replace("{count}", fields.get("records").copied().unwrap_or("0")),
+        Some("worker-disconnected") => text("softlink_history_worker_stopped").to_owned(),
+        Some("failed") => text("softlink_history_failed").to_owned(),
+        Some(result @ ("succeeded" | "incomplete")) => {
+            let localized_result = if result == "succeeded" {
+                text("softlink_history_status_complete")
+            } else {
+                text("softlink_history_status_incomplete")
+            };
+            let cancelled = if fields.get("cancelled") == Some(&"true") {
+                text("softlink_history_status_yes")
+            } else {
+                text("softlink_history_status_no")
+            };
+            let Some(mode) = fields.get("mode").copied() else {
+                return text("softlink_history_operation_result")
+                    .replace("{result}", localized_result)
+                    .replace("{cancelled}", cancelled);
+            };
+            let mode = match mode {
+                "目录联接" => text("softlink_mode_junction"),
+                "符号链接" => text("softlink_mode_symlink"),
+                value => value,
+            };
+            text("softlink_history_migration_result")
+                .replace("{mode}", mode)
+                .replace("{result}", localized_result)
+                .replace("{cancelled}", cancelled)
+        }
+        _ => detail.to_owned(),
+    }
 }
 
 fn path_is_under_local_drive(path: &str, root: &str) -> bool {

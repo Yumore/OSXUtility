@@ -589,9 +589,13 @@ impl UnifiedApp {
                 self.ccleaner_softlink_panel.show(
                     ui,
                     self.theme,
+                    self.preferences.language,
                     cleanup_busy || self.security_operation_running(),
                 );
-                for (action, target, detail) in self.ccleaner_softlink_panel.take_history_events() {
+                for (action, target, detail) in self
+                    .ccleaner_softlink_panel
+                    .take_history_events(self.preferences.language)
+                {
                     self.record_automation_action(&action, &target, &detail);
                 }
             }
