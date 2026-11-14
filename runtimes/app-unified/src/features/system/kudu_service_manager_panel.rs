@@ -1,12 +1,12 @@
 use app_core::kudu_service_manager::{
-    matches_service_status_filter, select_recommended_services, validate_service_batch,
-    validate_service_change, KuduServiceManagerProvider, ServiceBatchResult, ServiceCategory,
-    ServiceRecoveryEntry, ServiceRecoveryStatus, ServiceSafety, ServiceScanReport,
-    ServiceStartType, ServiceStatus, ServiceStatusFilter, WindowsService,
+    KuduServiceManagerProvider, ServiceBatchResult, ServiceCategory, ServiceRecoveryEntry,
+    ServiceRecoveryStatus, ServiceSafety, ServiceScanReport, ServiceStartType, ServiceStatus,
+    ServiceStatusFilter, WindowsService, matches_service_status_filter,
+    select_recommended_services, validate_service_batch, validate_service_change,
 };
 use eframe::egui;
 use std::collections::BTreeSet;
-use std::sync::{mpsc, Arc};
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -93,10 +93,15 @@ impl KuduServiceManagerPanel {
         }
     }
 
-    pub(super) fn poll(&mut self, context: &egui::Context, other_operations_busy: bool) {
-        self.poll_scan();
-        self.poll_recovery();
-        self.poll_operation();
+    pub(super) fn poll(
+        &mut self,
+        context: &egui::Context,
+        other_operations_busy: bool,
+        language: crate::language::Language,
+    ) {
+        self.poll_scan(language);
+        self.poll_recovery(language);
+        self.poll_operation(language);
 
         if !other_operations_busy && !self.busy() {
             if self.scan_requested {
@@ -117,6 +122,7 @@ impl KuduServiceManagerPanel {
         ui: &mut egui::Ui,
         theme: app_material::ThemeMode,
         other_operations_busy: bool,
+        language: crate::language::Language,
     ) {
         if !self.scan_started {
             self.scan_requested = true;
@@ -127,13 +133,17 @@ impl KuduServiceManagerPanel {
             .id_salt("unified_windows_service_manager")
             .show(ui, |ui| {
                 crate::material_card(ui, theme, |ui| {
-                    ui.heading("Windows service manager");
-                    ui.label("Review Windows services, startup types, dependencies, and safety classifications. Changes are revalidated against the scan and saved as recovery records before they are applied. Administrator rights may be required.");
+                    ui.heading(service_text(language, "service_manager_title"));
+                    ui.label(service_text(language, "service_manager_description"));
                     ui.horizontal_wrapped(|ui| {
                         if ui
                             .add_enabled(
                                 !self.busy() && !other_operations_busy,
-                                egui::Button::new(if self.report.is_some() { "Rescan services" } else { "Scan services" }),
+                                egui::Button::new(if self.report.is_some() {
+                                    service_text(language, "service_manager_rescan")
+                                } else {
+                                    service_text(language, "service_manager_scan")
+                                }),
                             )
                             .clicked()
                         {
@@ -142,7 +152,10 @@ impl KuduServiceManagerPanel {
                         if ui
                             .add_enabled(
                                 self.recovery_receiver.is_none() && !other_operations_busy,
-                                egui::Button::new("Refresh recovery records"),
+                                egui::Button::new(service_text(
+                                    language,
+                                    "service_manager_refresh_recovery",
+                                )),
                             )
                             .clicked()
                         {
@@ -150,10 +163,13 @@ impl KuduServiceManagerPanel {
                         }
                     });
                     if self.scan_receiver.is_some() {
-                        crate::loading(ui, "Scanning Windows services...");
+                        crate::loading(ui, service_text(language, "service_manager_scanning"));
                     }
                     if self.recovery_receiver.is_some() {
-                        crate::loading(ui, "Reading service recovery records...");
+                        crate::loading(
+                            ui,
+                            service_text(language, "service_manager_reading_recovery"),
+                        );
                     }
                     if let Some(message) = &self.message {
                         ui.colored_label(app_material::success(), message);
@@ -161,12 +177,12 @@ impl KuduServiceManagerPanel {
                     if let Some(error) = &self.error {
                         ui.colored_label(app_material::error(), error);
                     }
-                    self.render_recovery(ui, theme, other_operations_busy);
-                    self.render_services(ui, theme, other_operations_busy);
+                    self.render_recovery(ui, theme, other_operations_busy, language);
+                    self.render_services(ui, theme, other_operations_busy, language);
                 });
             });
 
-        self.render_confirmations(ui.ctx(), theme, other_operations_busy);
+        self.render_confirmations(ui.ctx(), theme, other_operations_busy, language);
     }
 
     fn start_scan(&mut self) {
@@ -203,7 +219,7 @@ impl KuduServiceManagerPanel {
         self.recovery_receiver = Some(receiver);
     }
 
-    fn poll_scan(&mut self) {
+    fn poll_scan(&mut self, language: crate::language::Language) {
         let Some(receiver) = self.scan_receiver.as_ref() else {
             return;
         };
@@ -218,14 +234,15 @@ impl KuduServiceManagerPanel {
                 self.scan_receiver = None;
             }
             Err(mpsc::TryRecvError::Disconnected) => {
-                self.error = Some("Service scan worker stopped unexpectedly.".to_owned());
+                self.error =
+                    Some(service_text(language, "service_manager_error_scan_worker").to_owned());
                 self.scan_receiver = None;
             }
             Err(mpsc::TryRecvError::Empty) => {}
         }
     }
 
-    fn poll_recovery(&mut self) {
+    fn poll_recovery(&mut self, language: crate::language::Language) {
         let Some(receiver) = self.recovery_receiver.as_ref() else {
             return;
         };
@@ -242,7 +259,9 @@ impl KuduServiceManagerPanel {
                 self.recovery_receiver = None;
             }
             Err(mpsc::TryRecvError::Disconnected) => {
-                self.error = Some("Service recovery reader stopped unexpectedly.".to_owned());
+                self.error = Some(
+                    service_text(language, "service_manager_error_recovery_reader").to_owned(),
+                );
                 self.recovery_loaded = false;
                 self.recovery_receiver = None;
             }
@@ -250,7 +269,7 @@ impl KuduServiceManagerPanel {
         }
     }
 
-    fn poll_operation(&mut self) {
+    fn poll_operation(&mut self, language: crate::language::Language) {
         let Some(receiver) = self.operation_receiver.as_ref() else {
             return;
         };
@@ -261,13 +280,12 @@ impl KuduServiceManagerPanel {
                     .take()
                     .unwrap_or_else(|| "update".to_owned());
                 self.history_events.push((
-                    format!("Windows service {action}"),
-                    "Windows Service Manager".to_owned(),
-                    format!(
-                        "{} succeeded; {} failed. Service names and provider details were omitted.",
-                        result.succeeded.len(),
-                        result.failed.len()
-                    ),
+                    service_text(language, "service_manager_history_action")
+                        .replace("{action}", service_action_label(language, &action)),
+                    service_text(language, "service_manager_title").to_owned(),
+                    service_text(language, "service_manager_history_result")
+                        .replace("{succeeded}", &result.succeeded.len().to_string())
+                        .replace("{failed}", &result.failed.len().to_string()),
                 ));
                 self.message = Some(if result.succeeded.len() == 1 && result.failed.is_empty() {
                     format!(
@@ -275,11 +293,9 @@ impl KuduServiceManagerPanel {
                         result.succeeded[0].name, result.succeeded[0].message
                     )
                 } else {
-                    format!(
-                        "Service operation completed: {} succeeded, {} failed.",
-                        result.succeeded.len(),
-                        result.failed.len()
-                    )
+                    service_text(language, "service_manager_operation_completed")
+                        .replace("{succeeded}", &result.succeeded.len().to_string())
+                        .replace("{failed}", &result.failed.len().to_string())
                 });
                 if !result.failed.is_empty() {
                     self.error = Some(
@@ -302,10 +318,9 @@ impl KuduServiceManagerPanel {
                 self.operation_kind = None;
                 self.error = Some(error);
                 self.history_events.push((
-                    "Windows service operation failed".to_owned(),
-                    "Windows Service Manager".to_owned(),
-                    "The operation failed; service names and provider details were omitted."
-                        .to_owned(),
+                    service_text(language, "service_manager_history_failed").to_owned(),
+                    service_text(language, "service_manager_title").to_owned(),
+                    service_text(language, "service_manager_history_failed_detail").to_owned(),
                 ));
                 self.operation_receiver = None;
                 self.scan_requested = true;
@@ -313,11 +328,13 @@ impl KuduServiceManagerPanel {
             }
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.operation_kind = None;
-                self.error = Some("Service operation worker stopped unexpectedly.".to_owned());
+                self.error = Some(
+                    service_text(language, "service_manager_error_operation_worker").to_owned(),
+                );
                 self.history_events.push((
-                    "Windows service operation failed".to_owned(),
-                    "Windows Service Manager".to_owned(),
-                    "The operation worker stopped unexpectedly.".to_owned(),
+                    service_text(language, "service_manager_history_failed").to_owned(),
+                    service_text(language, "service_manager_title").to_owned(),
+                    service_text(language, "service_manager_error_operation_worker").to_owned(),
                 ));
                 self.operation_receiver = None;
             }
@@ -330,96 +347,109 @@ impl KuduServiceManagerPanel {
         ui: &mut egui::Ui,
         theme: app_material::ThemeMode,
         other_operations_busy: bool,
+        language: crate::language::Language,
     ) {
         let entries = self.recovery.clone();
         if self.recovery_unreadable > 0 {
             ui.colored_label(
                 app_material::error(),
-                format!(
-                    "{} recovery records could not be read. Check the current account and record files.",
-                    self.recovery_unreadable
-                ),
+                service_text(language, "service_manager_recovery_unreadable")
+                    .replace("{count}", &self.recovery_unreadable.to_string()),
             );
         }
         if entries.is_empty() {
             if self.recovery_loaded && self.recovery_receiver.is_none() {
-                ui.label("No service recovery records are available.");
+                ui.label(service_text(
+                    language,
+                    "service_manager_no_recovery_records",
+                ));
             }
             return;
         }
-        egui::CollapsingHeader::new(format!("Recovery records ({})", entries.len()))
-            .default_open(false)
-            .show(ui, |ui| {
-                for entry in &entries {
-                    crate::material_card(ui, theme, |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.monospace(format!(
-                                "{} [{}]",
-                                entry.name,
-                                entry.id.get(..8).unwrap_or(&entry.id)
-                            ));
-                            ui.label(format!(
-                                "{} → {} · {}",
-                                service_start_type_label(entry.before.start_type),
-                                service_start_type_label(entry.after.start_type),
-                                recovery_status_label(entry.status)
-                            ));
-                            if ui
-                                .add_enabled(
-                                    self.operation_receiver.is_none()
-                                        && !other_operations_busy
-                                        && matches!(
-                                            entry.status,
-                                            ServiceRecoveryStatus::Pending
-                                                | ServiceRecoveryStatus::Ready
-                                                | ServiceRecoveryStatus::Failed
-                                        ),
-                                    egui::Button::new("Restore…"),
-                                )
-                                .clicked()
-                            {
-                                self.pending_restore = Some(entry.id.clone());
-                            }
-                            if ui
-                                .add_enabled(
-                                    self.operation_receiver.is_none()
-                                        && !other_operations_busy
-                                        && entry.status != ServiceRecoveryStatus::Pending,
-                                    egui::Button::new("Delete record…"),
-                                )
-                                .clicked()
-                            {
-                                self.pending_delete = Some(entry.id.clone());
-                            }
-                        });
-                        ui.small(format!(
-                            "Before: {} · {} · {}; after: {} · {} · {}",
-                            service_start_type_label(entry.before.start_type),
-                            if entry.before.delayed_auto_start {
-                                "delayed"
-                            } else {
-                                "not delayed"
-                            },
-                            if entry.before.running {
-                                "running"
-                            } else {
-                                "stopped"
-                            },
-                            service_start_type_label(entry.after.start_type),
-                            if entry.after.delayed_auto_start {
-                                "delayed"
-                            } else {
-                                "not delayed"
-                            },
-                            if entry.after.running {
-                                "running"
-                            } else {
-                                "stopped"
-                            }
+        egui::CollapsingHeader::new(
+            service_text(language, "service_manager_recovery_records")
+                .replace("{count}", &entries.len().to_string()),
+        )
+        .default_open(false)
+        .show(ui, |ui| {
+            for entry in &entries {
+                crate::material_card(ui, theme, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.monospace(format!(
+                            "{} [{}]",
+                            entry.name,
+                            entry.id.get(..8).unwrap_or(&entry.id)
                         ));
+                        ui.label(format!(
+                            "{} → {} · {}",
+                            service_start_type_label(language, entry.before.start_type),
+                            service_start_type_label(language, entry.after.start_type),
+                            recovery_status_label(language, entry.status)
+                        ));
+                        if ui
+                            .add_enabled(
+                                self.operation_receiver.is_none()
+                                    && !other_operations_busy
+                                    && matches!(
+                                        entry.status,
+                                        ServiceRecoveryStatus::Pending
+                                            | ServiceRecoveryStatus::Ready
+                                            | ServiceRecoveryStatus::Failed
+                                    ),
+                                egui::Button::new(service_text(
+                                    language,
+                                    "service_manager_restore_ellipsis",
+                                )),
+                            )
+                            .clicked()
+                        {
+                            self.pending_restore = Some(entry.id.clone());
+                        }
+                        if ui
+                            .add_enabled(
+                                self.operation_receiver.is_none()
+                                    && !other_operations_busy
+                                    && entry.status != ServiceRecoveryStatus::Pending,
+                                egui::Button::new(service_text(
+                                    language,
+                                    "service_manager_delete_record_ellipsis",
+                                )),
+                            )
+                            .clicked()
+                        {
+                            self.pending_delete = Some(entry.id.clone());
+                        }
                     });
-                }
-            });
+                    ui.small(
+                        service_text(language, "service_manager_recovery_snapshot")
+                            .replace(
+                                "{before_start}",
+                                service_start_type_label(language, entry.before.start_type),
+                            )
+                            .replace(
+                                "{before_delay}",
+                                service_delay_label(language, entry.before.delayed_auto_start),
+                            )
+                            .replace(
+                                "{before_run}",
+                                service_running_label(language, entry.before.running),
+                            )
+                            .replace(
+                                "{after_start}",
+                                service_start_type_label(language, entry.after.start_type),
+                            )
+                            .replace(
+                                "{after_delay}",
+                                service_delay_label(language, entry.after.delayed_auto_start),
+                            )
+                            .replace(
+                                "{after_run}",
+                                service_running_label(language, entry.after.running),
+                            ),
+                    );
+                });
+            }
+        });
     }
 
     fn render_services(
@@ -427,25 +457,26 @@ impl KuduServiceManagerPanel {
         ui: &mut egui::Ui,
         theme: app_material::ThemeMode,
         other_operations_busy: bool,
+        language: crate::language::Language,
     ) {
         let Some(report) = self.report.clone() else {
             if !self.scan_started {
-                ui.label("Scan this computer to review its Windows services.");
+                ui.label(service_text(language, "service_manager_scan_prompt"));
             }
             return;
         };
         ui.separator();
-        ui.label(format!(
-            "{} services · {} running · {} disabled · {} classified as safe to disable",
-            report.total_count,
-            report.running_count,
-            report.disabled_count,
-            report.safe_to_disable_count
-        ));
+        ui.label(
+            service_text(language, "service_manager_scan_summary")
+                .replace("{total}", &report.total_count.to_string())
+                .replace("{running}", &report.running_count.to_string())
+                .replace("{disabled}", &report.disabled_count.to_string())
+                .replace("{safe}", &report.safe_to_disable_count.to_string()),
+        );
         if report.truncated {
             ui.colored_label(
                 app_material::error(),
-                "Some service configuration could not be read. Review the results in Windows Service Manager; changes are blocked for incomplete scans.",
+                service_text(language, "service_manager_incomplete_scan"),
             );
         }
         for warning in &report.warnings {
@@ -454,7 +485,7 @@ impl KuduServiceManagerPanel {
 
         ui.horizontal_wrapped(|ui| {
             egui::ComboBox::from_id_salt("unified_service_target")
-                .selected_text(service_start_type_label(self.target))
+                .selected_text(service_start_type_label(language, self.target))
                 .show_ui(ui, |ui| {
                     for target in [
                         ServiceStartType::Manual,
@@ -466,7 +497,7 @@ impl KuduServiceManagerPanel {
                             .selectable_value(
                                 &mut self.target,
                                 target,
-                                service_start_type_label(target),
+                                service_start_type_label(language, target),
                             )
                             .changed()
                         {
@@ -477,11 +508,11 @@ impl KuduServiceManagerPanel {
             ui.add(
                 egui::TextEdit::singleline(&mut self.search)
                     .desired_width(220.0)
-                    .hint_text("Search service name or description"),
+                    .hint_text(service_text(language, "service_manager_search_hint")),
             );
-            self.render_safety_filter(ui);
-            self.render_category_filter(ui);
-            self.render_status_filter(ui);
+            self.render_safety_filter(ui, language);
+            self.render_category_filter(ui, language);
+            self.render_status_filter(ui, language);
         });
 
         let query = self.search.trim().to_lowercase();
@@ -502,16 +533,16 @@ impl KuduServiceManagerPanel {
             })
             .collect::<Vec<_>>();
         ui.horizontal_wrapped(|ui| {
-            ui.label(format!(
-                "{} matching · {} selected of {}",
-                visible.len(),
-                self.selected.len(),
-                report.services.len()
-            ));
+            ui.label(
+                service_text(language, "service_manager_matching_summary")
+                    .replace("{matching}", &visible.len().to_string())
+                    .replace("{selected}", &self.selected.len().to_string())
+                    .replace("{total}", &report.services.len().to_string()),
+            );
             if ui
                 .add_enabled(
                     !self.busy() && !other_operations_busy && !report.truncated,
-                    egui::Button::new("Select eligible visible"),
+                    egui::Button::new(service_text(language, "service_manager_select_eligible")),
                 )
                 .clicked()
             {
@@ -527,18 +558,21 @@ impl KuduServiceManagerPanel {
                         && !other_operations_busy
                         && !report.truncated
                         && report.safe_to_disable_count > 0,
-                    egui::Button::new(format!(
-                        "Select safe recommendations ({})",
-                        report.safe_to_disable_count
-                    )),
+                    egui::Button::new(
+                        service_text(language, "service_manager_select_safe")
+                            .replace("{count}", &report.safe_to_disable_count.to_string()),
+                    ),
                 )
-                .on_hover_text("Select all services classified safe to disable, regardless of current filters. Disabled and unsafe services are excluded.")
+                .on_hover_text(service_text(language, "service_manager_select_safe_hint"))
                 .clicked()
             {
                 select_recommended_services(&report, &mut self.selected);
             }
             if ui
-                .add_enabled(!self.busy() && !other_operations_busy, egui::Button::new("Clear selection"))
+                .add_enabled(
+                    !self.busy() && !other_operations_busy,
+                    egui::Button::new(service_text(language, "service_manager_clear_selection")),
+                )
                 .clicked()
             {
                 self.selected.clear();
@@ -549,7 +583,7 @@ impl KuduServiceManagerPanel {
                     !self.busy()
                         && !other_operations_busy
                         && validate_service_batch(&report, &names, self.target).is_ok(),
-                    egui::Button::new("Apply selected…"),
+                    egui::Button::new(service_text(language, "service_manager_apply_selected")),
                 )
                 .clicked()
             {
@@ -562,27 +596,41 @@ impl KuduServiceManagerPanel {
             .max_height(520.0)
             .show(ui, |ui| {
                 for service in visible.iter().take(self.shown) {
-                    self.render_service_row(ui, theme, &report, service, other_operations_busy);
+                    self.render_service_row(
+                        ui,
+                        theme,
+                        &report,
+                        service,
+                        other_operations_busy,
+                        language,
+                    );
                 }
             });
         if visible.len() > self.shown
             && ui
-                .add_enabled(!self.busy(), egui::Button::new("Load 100 more"))
+                .add_enabled(
+                    !self.busy(),
+                    egui::Button::new(service_text(language, "service_manager_load_more")),
+                )
                 .clicked()
         {
             self.shown = self.shown.saturating_add(100);
         }
     }
 
-    fn render_safety_filter(&mut self, ui: &mut egui::Ui) {
+    fn render_safety_filter(&mut self, ui: &mut egui::Ui, language: crate::language::Language) {
         egui::ComboBox::from_id_salt("unified_service_safety_filter")
             .selected_text(
                 self.safety_filter
-                    .map(service_safety_label)
-                    .unwrap_or("All safety levels"),
+                    .map(|value| service_safety_label(language, value))
+                    .unwrap_or(service_text(language, "service_manager_all_safety")),
             )
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.safety_filter, None, "All safety levels");
+                ui.selectable_value(
+                    &mut self.safety_filter,
+                    None,
+                    service_text(language, "service_manager_all_safety"),
+                );
                 for value in [
                     ServiceSafety::Safe,
                     ServiceSafety::Caution,
@@ -591,21 +639,25 @@ impl KuduServiceManagerPanel {
                     ui.selectable_value(
                         &mut self.safety_filter,
                         Some(value),
-                        service_safety_label(value),
+                        service_safety_label(language, value),
                     );
                 }
             });
     }
 
-    fn render_category_filter(&mut self, ui: &mut egui::Ui) {
+    fn render_category_filter(&mut self, ui: &mut egui::Ui, language: crate::language::Language) {
         egui::ComboBox::from_id_salt("unified_service_category_filter")
             .selected_text(
                 self.category_filter
-                    .map(service_category_label)
-                    .unwrap_or("All categories"),
+                    .map(|value| service_category_label(language, value))
+                    .unwrap_or(service_text(language, "service_manager_all_categories")),
             )
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.category_filter, None, "All categories");
+                ui.selectable_value(
+                    &mut self.category_filter,
+                    None,
+                    service_text(language, "service_manager_all_categories"),
+                );
                 for value in [
                     ServiceCategory::Telemetry,
                     ServiceCategory::Xbox,
@@ -625,25 +677,38 @@ impl KuduServiceManagerPanel {
                     ui.selectable_value(
                         &mut self.category_filter,
                         Some(value),
-                        service_category_label(value),
+                        service_category_label(language, value),
                     );
                 }
             });
     }
 
-    fn render_status_filter(&mut self, ui: &mut egui::Ui) {
+    fn render_status_filter(&mut self, ui: &mut egui::Ui, language: crate::language::Language) {
         egui::ComboBox::from_id_salt("unified_service_status_filter")
             .selected_text(
                 self.status_filter
-                    .map(service_status_filter_label)
-                    .unwrap_or("All statuses"),
+                    .map(|value| service_status_filter_label(language, value))
+                    .unwrap_or(service_text(language, "service_manager_all_statuses")),
             )
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.status_filter, None, "All statuses");
+                ui.selectable_value(
+                    &mut self.status_filter,
+                    None,
+                    service_text(language, "service_manager_all_statuses"),
+                );
                 for (value, label) in [
-                    (ServiceStatusFilter::Running, "Running"),
-                    (ServiceStatusFilter::Stopped, "Stopped"),
-                    (ServiceStatusFilter::Disabled, "Disabled"),
+                    (
+                        ServiceStatusFilter::Running,
+                        service_status_filter_label(language, ServiceStatusFilter::Running),
+                    ),
+                    (
+                        ServiceStatusFilter::Stopped,
+                        service_status_filter_label(language, ServiceStatusFilter::Stopped),
+                    ),
+                    (
+                        ServiceStatusFilter::Disabled,
+                        service_status_filter_label(language, ServiceStatusFilter::Disabled),
+                    ),
                 ] {
                     ui.selectable_value(&mut self.status_filter, Some(value), label);
                 }
@@ -657,6 +722,7 @@ impl KuduServiceManagerPanel {
         report: &ServiceScanReport,
         service: &WindowsService,
         other_operations_busy: bool,
+        language: crate::language::Language,
     ) {
         crate::material_card(ui, theme, |ui| {
             ui.horizontal_wrapped(|ui| {
@@ -684,44 +750,62 @@ impl KuduServiceManagerPanel {
                     ServiceSafety::Caution => app_material::warning(),
                     ServiceSafety::Unsafe => app_material::error(),
                 };
-                ui.colored_label(safety_color, service_safety_label(service.safety));
-                ui.label(service_category_label(service.category));
+                ui.colored_label(safety_color, service_safety_label(language, service.safety));
+                ui.label(service_category_label(language, service.category));
                 if ui
-                    .add_enabled(eligible, egui::Button::new("Change…"))
+                    .add_enabled(
+                        eligible,
+                        egui::Button::new(service_text(language, "service_manager_change")),
+                    )
                     .clicked()
                 {
                     self.pending_change = Some((vec![service.name.clone()], self.target));
                 }
             });
-            ui.label(format!(
-                "Status: {} · startup: {} · source: {}{}",
-                service_status_label(service.status),
-                service_start_type_label(service.start_type),
-                if service.is_microsoft {
-                    "Windows/Microsoft"
-                } else {
-                    "Third party or unknown"
-                },
-                if service.read_restricted {
-                    " · configuration is read-only"
-                } else {
-                    ""
-                }
-            ));
+            ui.label(
+                service_text(language, "service_manager_service_details")
+                    .replace("{status}", service_status_label(language, service.status))
+                    .replace(
+                        "{startup}",
+                        service_start_type_label(language, service.start_type),
+                    )
+                    .replace(
+                        "{source}",
+                        if service.is_microsoft {
+                            service_text(language, "service_manager_source_microsoft")
+                        } else {
+                            service_text(language, "service_manager_source_third_party")
+                        },
+                    )
+                    .replace(
+                        "{readonly}",
+                        if service.read_restricted {
+                            service_text(language, "service_manager_read_only_suffix")
+                        } else {
+                            ""
+                        },
+                    ),
+            );
             if !service.description.is_empty() {
                 ui.label(&service.description);
             }
             if !service.safety_note.is_empty() {
-                ui.small(format!("Classification note: {}", service.safety_note));
+                ui.small(
+                    service_text(language, "service_manager_classification_note")
+                        .replace("{note}", &service.safety_note),
+                );
             }
             if !service.depends_on.is_empty() {
-                ui.small(format!("Depends on: {}", service.depends_on.join(", ")));
+                ui.small(
+                    service_text(language, "service_manager_depends_on")
+                        .replace("{services}", &service.depends_on.join(", ")),
+                );
             }
             if !service.dependents.is_empty() {
-                ui.small(format!(
-                    "Services that depend on it: {}",
-                    service.dependents.join(", ")
-                ));
+                ui.small(
+                    service_text(language, "service_manager_dependents")
+                        .replace("{services}", &service.dependents.join(", ")),
+                );
             }
         });
     }
@@ -731,29 +815,54 @@ impl KuduServiceManagerPanel {
         context: &egui::Context,
         theme: app_material::ThemeMode,
         other_operations_busy: bool,
+        language: crate::language::Language,
     ) {
         if let Some((names, target)) = self.pending_change.clone() {
             let mut open = true;
             let mut confirm = false;
             let mut cancel = false;
-            egui::Window::new("Confirm service changes")
-                .open(&mut open)
-                .collapsible(false)
-                .show(context, |ui| {
-                    crate::material_card(ui, theme, |ui| {
-                        ui.label(format!(
-                            "Set {} services to {}? A recovery record is saved for each service; failures are reported separately.",
-                            names.len(), service_start_type_label(target)
-                        ));
-                        egui::ScrollArea::vertical().max_height(160.0).show(ui, |ui| {
-                            for name in &names { ui.monospace(name); }
+            egui::Window::new(service_text(
+                language,
+                "service_manager_confirm_changes_title",
+            ))
+            .open(&mut open)
+            .collapsible(false)
+            .show(context, |ui| {
+                crate::material_card(ui, theme, |ui| {
+                    ui.label(
+                        service_text(language, "service_manager_confirm_changes_body")
+                            .replace("{count}", &names.len().to_string())
+                            .replace("{target}", service_start_type_label(language, target)),
+                    );
+                    egui::ScrollArea::vertical()
+                        .max_height(160.0)
+                        .show(ui, |ui| {
+                            for name in &names {
+                                ui.monospace(name);
+                            }
                         });
-                        ui.horizontal(|ui| {
-                            if ui.add_enabled(!self.busy() && !other_operations_busy, egui::Button::new("Confirm changes")).clicked() { confirm = true; }
-                            if ui.button("Cancel").clicked() { cancel = true; }
-                        });
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(
+                                !self.busy() && !other_operations_busy,
+                                egui::Button::new(service_text(
+                                    language,
+                                    "service_manager_confirm_changes",
+                                )),
+                            )
+                            .clicked()
+                        {
+                            confirm = true;
+                        }
+                        if ui
+                            .button(service_text(language, "service_manager_cancel"))
+                            .clicked()
+                        {
+                            cancel = true;
+                        }
                     });
                 });
+            });
             if cancel {
                 open = false;
             }
@@ -770,19 +879,43 @@ impl KuduServiceManagerPanel {
             let mut open = true;
             let mut confirm = false;
             let mut cancel = false;
-            egui::Window::new("Confirm service recovery")
-                .open(&mut open)
-                .collapsible(false)
-                .show(context, |ui| {
-                    crate::material_card(ui, theme, |ui| {
-                        if let Some(entry) = &entry { ui.monospace(format!("{} [{}]", entry.name, entry.id)); }
-                        ui.label("Restore only proceeds if the current service state still matches the recovery record. Continue?");
-                        ui.horizontal(|ui| {
-                            if ui.add_enabled(!self.busy() && !other_operations_busy, egui::Button::new("Confirm restore")).clicked() { confirm = true; }
-                            if ui.button("Cancel").clicked() { cancel = true; }
-                        });
+            egui::Window::new(service_text(
+                language,
+                "service_manager_confirm_recovery_title",
+            ))
+            .open(&mut open)
+            .collapsible(false)
+            .show(context, |ui| {
+                crate::material_card(ui, theme, |ui| {
+                    if let Some(entry) = &entry {
+                        ui.monospace(format!("{} [{}]", entry.name, entry.id));
+                    }
+                    ui.label(service_text(
+                        language,
+                        "service_manager_confirm_recovery_body",
+                    ));
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(
+                                !self.busy() && !other_operations_busy,
+                                egui::Button::new(service_text(
+                                    language,
+                                    "service_manager_confirm_restore",
+                                )),
+                            )
+                            .clicked()
+                        {
+                            confirm = true;
+                        }
+                        if ui
+                            .button(service_text(language, "service_manager_cancel"))
+                            .clicked()
+                        {
+                            cancel = true;
+                        }
                     });
                 });
+            });
             if cancel {
                 open = false;
             }
@@ -799,19 +932,43 @@ impl KuduServiceManagerPanel {
             let mut open = true;
             let mut confirm = false;
             let mut cancel = false;
-            egui::Window::new("Confirm recovery record deletion")
-                .open(&mut open)
-                .collapsible(false)
-                .show(context, |ui| {
-                    crate::material_card(ui, theme, |ui| {
-                        if let Some(entry) = &entry { ui.monospace(format!("{} [{}]", entry.name, entry.id)); }
-                        ui.colored_label(app_material::warning(), "Deleting this record removes the ability to restore the service from this snapshot.");
-                        ui.horizontal(|ui| {
-                            if ui.add_enabled(!self.busy() && !other_operations_busy, egui::Button::new("Delete recovery record")).clicked() { confirm = true; }
-                            if ui.button("Cancel").clicked() { cancel = true; }
-                        });
+            egui::Window::new(service_text(
+                language,
+                "service_manager_confirm_delete_title",
+            ))
+            .open(&mut open)
+            .collapsible(false)
+            .show(context, |ui| {
+                crate::material_card(ui, theme, |ui| {
+                    if let Some(entry) = &entry {
+                        ui.monospace(format!("{} [{}]", entry.name, entry.id));
+                    }
+                    ui.colored_label(
+                        app_material::warning(),
+                        service_text(language, "service_manager_confirm_delete_body"),
+                    );
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(
+                                !self.busy() && !other_operations_busy,
+                                egui::Button::new(service_text(
+                                    language,
+                                    "service_manager_delete_recovery_record",
+                                )),
+                            )
+                            .clicked()
+                        {
+                            confirm = true;
+                        }
+                        if ui
+                            .button(service_text(language, "service_manager_cancel"))
+                            .clicked()
+                        {
+                            cancel = true;
+                        }
                     });
                 });
+            });
             if cancel {
                 open = false;
             }
@@ -881,69 +1038,118 @@ impl KuduServiceManagerPanel {
     }
 }
 
-fn service_start_type_label(value: ServiceStartType) -> &'static str {
-    match value {
-        ServiceStartType::Automatic => "Automatic",
-        ServiceStartType::AutomaticDelayed => "Automatic (delayed)",
-        ServiceStartType::Manual => "Manual",
-        ServiceStartType::Disabled => "Disabled",
-        ServiceStartType::Boot => "Boot",
-        ServiceStartType::System => "System",
-        ServiceStartType::Unknown => "Unknown",
+fn service_text(language: crate::language::Language, key: &str) -> &'static str {
+    crate::language::text(language, key)
+}
+
+fn service_action_label(language: crate::language::Language, action: &str) -> &'static str {
+    match action {
+        "change" => service_text(language, "service_manager_action_change"),
+        "restore" => service_text(language, "service_manager_action_restore"),
+        "recovery record deletion" => {
+            service_text(language, "service_manager_action_delete_recovery")
+        }
+        _ => service_text(language, "service_manager_action_update"),
     }
 }
 
-fn service_safety_label(value: ServiceSafety) -> &'static str {
+fn service_start_type_label(
+    language: crate::language::Language,
+    value: ServiceStartType,
+) -> &'static str {
     match value {
-        ServiceSafety::Safe => "Safe",
-        ServiceSafety::Caution => "Caution",
-        ServiceSafety::Unsafe => "Unsafe",
+        ServiceStartType::Automatic => service_text(language, "service_manager_start_automatic"),
+        ServiceStartType::AutomaticDelayed => {
+            service_text(language, "service_manager_start_automatic_delayed")
+        }
+        ServiceStartType::Manual => service_text(language, "service_manager_start_manual"),
+        ServiceStartType::Disabled => service_text(language, "service_manager_start_disabled"),
+        ServiceStartType::Boot => service_text(language, "service_manager_start_boot"),
+        ServiceStartType::System => service_text(language, "service_manager_start_system"),
+        ServiceStartType::Unknown => service_text(language, "service_manager_unknown"),
     }
 }
 
-fn service_category_label(value: ServiceCategory) -> &'static str {
-    match value {
-        ServiceCategory::Telemetry => "Telemetry",
-        ServiceCategory::Xbox => "Xbox",
-        ServiceCategory::Print => "Printing",
-        ServiceCategory::Fax => "Fax",
-        ServiceCategory::Media => "Media",
-        ServiceCategory::Network => "Network",
-        ServiceCategory::Bluetooth => "Bluetooth",
-        ServiceCategory::Remote => "Remote access",
-        ServiceCategory::HyperV => "Hyper-V",
-        ServiceCategory::Developer => "Developer tools",
-        ServiceCategory::Misc => "Miscellaneous",
-        ServiceCategory::Core => "Core system",
-        ServiceCategory::Security => "Security",
-        ServiceCategory::Unknown => "Unknown",
+fn service_delay_label(language: crate::language::Language, delayed: bool) -> &'static str {
+    if delayed {
+        service_text(language, "service_manager_delayed")
+    } else {
+        service_text(language, "service_manager_not_delayed")
     }
 }
 
-fn service_status_filter_label(value: ServiceStatusFilter) -> &'static str {
-    match value {
-        ServiceStatusFilter::Running => "Running",
-        ServiceStatusFilter::Stopped => "Stopped",
-        ServiceStatusFilter::Disabled => "Disabled",
+fn service_running_label(language: crate::language::Language, running: bool) -> &'static str {
+    if running {
+        service_text(language, "service_manager_status_running")
+    } else {
+        service_text(language, "service_manager_status_stopped")
     }
 }
 
-fn service_status_label(value: ServiceStatus) -> &'static str {
+fn service_safety_label(language: crate::language::Language, value: ServiceSafety) -> &'static str {
     match value {
-        ServiceStatus::Running => "Running",
-        ServiceStatus::Stopped => "Stopped",
-        ServiceStatus::StartPending => "Starting",
-        ServiceStatus::StopPending => "Stopping",
-        ServiceStatus::Paused => "Paused",
-        ServiceStatus::Unknown => "Unknown",
+        ServiceSafety::Safe => service_text(language, "service_manager_safety_safe"),
+        ServiceSafety::Caution => service_text(language, "service_manager_safety_caution"),
+        ServiceSafety::Unsafe => service_text(language, "service_manager_safety_unsafe"),
     }
 }
 
-fn recovery_status_label(value: ServiceRecoveryStatus) -> &'static str {
+fn service_category_label(
+    language: crate::language::Language,
+    value: ServiceCategory,
+) -> &'static str {
     match value {
-        ServiceRecoveryStatus::Pending => "Pending verification; restore may be attempted",
-        ServiceRecoveryStatus::Ready => "Ready to restore",
-        ServiceRecoveryStatus::Failed => "Previous operation failed; review before restoring",
-        ServiceRecoveryStatus::Restored => "Restored",
+        ServiceCategory::Telemetry => service_text(language, "service_manager_category_telemetry"),
+        ServiceCategory::Xbox => service_text(language, "service_manager_category_xbox"),
+        ServiceCategory::Print => service_text(language, "service_manager_category_print"),
+        ServiceCategory::Fax => service_text(language, "service_manager_category_fax"),
+        ServiceCategory::Media => service_text(language, "service_manager_category_media"),
+        ServiceCategory::Network => service_text(language, "service_manager_category_network"),
+        ServiceCategory::Bluetooth => service_text(language, "service_manager_category_bluetooth"),
+        ServiceCategory::Remote => service_text(language, "service_manager_category_remote"),
+        ServiceCategory::HyperV => service_text(language, "service_manager_category_hyperv"),
+        ServiceCategory::Developer => service_text(language, "service_manager_category_developer"),
+        ServiceCategory::Misc => service_text(language, "service_manager_category_misc"),
+        ServiceCategory::Core => service_text(language, "service_manager_category_core"),
+        ServiceCategory::Security => service_text(language, "service_manager_category_security"),
+        ServiceCategory::Unknown => service_text(language, "service_manager_unknown"),
+    }
+}
+
+fn service_status_filter_label(
+    language: crate::language::Language,
+    value: ServiceStatusFilter,
+) -> &'static str {
+    match value {
+        ServiceStatusFilter::Running => service_text(language, "service_manager_status_running"),
+        ServiceStatusFilter::Stopped => service_text(language, "service_manager_status_stopped"),
+        ServiceStatusFilter::Disabled => service_text(language, "service_manager_status_disabled"),
+    }
+}
+
+fn service_status_label(language: crate::language::Language, value: ServiceStatus) -> &'static str {
+    match value {
+        ServiceStatus::Running => service_text(language, "service_manager_status_running"),
+        ServiceStatus::Stopped => service_text(language, "service_manager_status_stopped"),
+        ServiceStatus::StartPending => service_text(language, "service_manager_status_starting"),
+        ServiceStatus::StopPending => service_text(language, "service_manager_status_stopping"),
+        ServiceStatus::Paused => service_text(language, "service_manager_status_paused"),
+        ServiceStatus::Unknown => service_text(language, "service_manager_unknown"),
+    }
+}
+
+fn recovery_status_label(
+    language: crate::language::Language,
+    value: ServiceRecoveryStatus,
+) -> &'static str {
+    match value {
+        ServiceRecoveryStatus::Pending => {
+            service_text(language, "service_manager_recovery_pending")
+        }
+        ServiceRecoveryStatus::Ready => service_text(language, "service_manager_recovery_ready"),
+        ServiceRecoveryStatus::Failed => service_text(language, "service_manager_recovery_failed"),
+        ServiceRecoveryStatus::Restored => {
+            service_text(language, "service_manager_recovery_restored")
+        }
     }
 }

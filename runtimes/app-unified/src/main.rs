@@ -5339,7 +5339,11 @@ impl eframe::App for UnifiedApp {
                 || self.security_operation_running()
                 || self.windows_software_operations_busy();
             self.kudu_service_manager_panel
-                .poll(context, service_manager_other_operations_busy);
+                .poll(
+                    context,
+                    service_manager_other_operations_busy,
+                    self.preferences.language,
+                );
             while let Some((action, target, detail)) =
                 self.kudu_service_manager_panel.take_history_event()
             {
@@ -5959,7 +5963,12 @@ impl eframe::App for UnifiedApp {
                         || self.security_operation_running()
                         || self.windows_software_operations_busy();
                     self.kudu_service_manager_panel
-                        .show(ui, self.theme, other_operations_busy);
+                        .show(
+                            ui,
+                            self.theme,
+                            other_operations_busy,
+                            self.preferences.language,
+                        );
                 }
                 #[cfg(windows)]
                 Page::WindowsRecovery => {
