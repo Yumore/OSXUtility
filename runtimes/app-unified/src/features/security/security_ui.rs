@@ -40,10 +40,11 @@ impl UnifiedApp {
             definition_update_ui::show(self, ui);
             ui.separator();
             let firewall_host_busy = self.security_operation_running();
+            let language = self.preferences.language;
             if let Some(panel) = self.windows_firewall_audit_panel.as_mut() {
                 material_card(ui, self.theme, |ui| {
-                    ui.heading("Windows Firewall rule audit");
-                    panel.show(ui, firewall_host_busy);
+                    ui.heading(crate::language::text(language, "firewall_title"));
+                    panel.show(ui, firewall_host_busy, language);
                 });
             }
             let cve_host_busy = self.security_operation_running()

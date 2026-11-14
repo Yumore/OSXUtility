@@ -1,6 +1,6 @@
 use app_core::kudu_firewall_audit::{
-    firewall_rule_is_actionable, FirewallAction, FirewallApplyReport, FirewallIssue, FirewallRisk,
-    FirewallRule, FirewallScanReport, KuduFirewallAuditProvider,
+    firewall_rule_is_actionable, FirewallAction, FirewallApplyReport, FirewallIssue,
+    FirewallProfile, FirewallRisk, FirewallRule, FirewallScanReport, KuduFirewallAuditProvider,
 };
 use eframe::egui::{self, Color32, RichText};
 use std::collections::{BTreeMap, BTreeSet};
@@ -93,7 +93,7 @@ impl KuduFirewallAuditPanel {
     }
 
     #[cfg(windows)]
-    pub(super) fn poll(&mut self, context: &egui::Context) {
+    pub(super) fn poll(&mut self, context: &egui::Context, language: crate::language::Language) {
         let scan_result = self
             .scan_receiver
             .as_ref()
@@ -101,40 +101,47 @@ impl KuduFirewallAuditPanel {
         match scan_result {
             Some(Ok(Ok(report))) => {
                 self.history_events.push((
-                    "Scan Windows Firewall Rules".to_owned(),
-                    "Windows Firewall".to_owned(),
-                    format!(
-                        "Scanned {} rules; {} high-risk and {} medium-risk.",
-                        report.total_count,
-                        report
-                            .rules
-                            .iter()
-                            .filter(|rule| rule.risk == FirewallRisk::High)
-                            .count(),
-                        report
-                            .rules
-                            .iter()
-                            .filter(|rule| rule.risk == FirewallRisk::Medium)
-                            .count()
-                    ),
+                    crate::language::text(language, "firewall_history_scan_action").to_owned(),
+                    crate::language::text(language, "firewall_history_target").to_owned(),
+                    crate::language::text(language, "firewall_history_scan_summary")
+                        .replace("{total}", &report.total_count.to_string())
+                        .replace(
+                            "{high}",
+                            &report
+                                .rules
+                                .iter()
+                                .filter(|rule| rule.risk == FirewallRisk::High)
+                                .count()
+                                .to_string(),
+                        )
+                        .replace(
+                            "{medium}",
+                            &report
+                                .rules
+                                .iter()
+                                .filter(|rule| rule.risk == FirewallRisk::Medium)
+                                .count()
+                                .to_string(),
+                        ),
                 ));
                 self.report = Some(report);
                 self.scan_receiver = None;
             }
             Some(Ok(Err(error))) => {
                 self.history_events.push((
-                    "Scan Windows Firewall Rules".to_owned(),
-                    "Windows Firewall".to_owned(),
-                    format!("Firewall scan failed: {error}"),
+                    crate::language::text(language, "firewall_history_scan_action").to_owned(),
+                    crate::language::text(language, "firewall_history_target").to_owned(),
+                    crate::language::text(language, "firewall_history_scan_failed")
+                        .replace("{error}", &error),
                 ));
                 self.error = Some(error);
                 self.scan_receiver = None;
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
-                let error = "The Windows Firewall scan stopped unexpectedly.".to_owned();
+                let error = crate::language::text(language, "firewall_scan_stopped").to_owned();
                 self.history_events.push((
-                    "Scan Windows Firewall Rules".to_owned(),
-                    "Windows Firewall".to_owned(),
+                    crate::language::text(language, "firewall_history_scan_action").to_owned(),
+                    crate::language::text(language, "firewall_history_target").to_owned(),
                     error.clone(),
                 ));
                 self.error = Some(error);
@@ -152,14 +159,13 @@ impl KuduFirewallAuditPanel {
             .map(|receiver| receiver.try_recv());
         match apply_result {
             Some(Ok(Ok(result))) => {
-                let action = firewall_action_label(self.applying_action.take());
+                let action = firewall_action_label(self.applying_action.take(), language);
                 self.history_events.push((
                     action.to_owned(),
-                    "Windows Firewall".to_owned(),
-                    format!(
-                        "Changed {} rule(s); {} failed.",
-                        result.succeeded, result.failed
-                    ),
+                    crate::language::text(language, "firewall_history_target").to_owned(),
+                    crate::language::text(language, "firewall_history_apply_summary")
+                        .replace("{succeeded}", &result.succeeded.to_string())
+                        .replace("{failed}", &result.failed.to_string()),
                 ));
                 if let Some(report) = self.report.as_mut() {
                     prune_completed_firewall_actions(report, &self.applying_names, &result.errors);
@@ -170,22 +176,23 @@ impl KuduFirewallAuditPanel {
                 self.selected.clear();
             }
             Some(Ok(Err(error))) => {
-                let action = firewall_action_label(self.applying_action.take());
+                let action = firewall_action_label(self.applying_action.take(), language);
                 self.history_events.push((
                     action.to_owned(),
-                    "Windows Firewall".to_owned(),
-                    format!("Firewall action failed: {error}"),
+                    crate::language::text(language, "firewall_history_target").to_owned(),
+                    crate::language::text(language, "firewall_history_apply_failed")
+                        .replace("{error}", &error),
                 ));
                 self.error = Some(error);
                 self.applying_names.clear();
                 self.apply_receiver = None;
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
-                let action = firewall_action_label(self.applying_action.take());
-                let error = "The Windows Firewall action stopped unexpectedly.".to_owned();
+                let action = firewall_action_label(self.applying_action.take(), language);
+                let error = crate::language::text(language, "firewall_apply_stopped").to_owned();
                 self.history_events.push((
                     action.to_owned(),
-                    "Windows Firewall".to_owned(),
+                    crate::language::text(language, "firewall_history_target").to_owned(),
                     error.clone(),
                 ));
                 self.error = Some(error);
@@ -199,21 +206,27 @@ impl KuduFirewallAuditPanel {
         }
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, host_busy: bool) {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        host_busy: bool,
+        language: crate::language::Language,
+    ) {
+        let text = |key| crate::language::text(language, key);
         if !host_busy && !self.scan_attempted && self.scan_receiver.is_none() {
             self.start_scan();
         }
-        ui.label("Review enabled inbound allow rules, program paths, signatures, and network scope. Rules are revalidated before changes; deleted rules cannot be restored here.");
+        ui.label(text("firewall_description"));
         let busy = host_busy || self.is_busy();
         if self.scan_receiver.is_some() {
-            crate::loading(ui, "Scanning Windows Firewall rules...");
+            crate::loading(ui, text("firewall_scan_loading"));
         }
         if self.apply_receiver.is_some() {
-            crate::loading(ui, "Applying Windows Firewall changes...");
+            crate::loading(ui, text("firewall_apply_loading"));
         }
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(!busy, egui::Button::new("Scan firewall rules"))
+                .add_enabled(!busy, egui::Button::new(text("firewall_scan")))
                 .clicked()
             {
                 self.start_scan();
@@ -223,21 +236,24 @@ impl KuduFirewallAuditPanel {
             ui.colored_label(app_material::error(), error);
         }
         if let Some(result) = &self.apply_result {
-            ui.label(format!(
-                "{} firewall rules changed; {} failed. Successful rules were removed from this report.",
-                result.succeeded, result.failed
-            ));
+            ui.label(
+                text("firewall_apply_summary")
+                    .replace("{succeeded}", &result.succeeded.to_string())
+                    .replace("{failed}", &result.failed.to_string()),
+            );
             for failure in &result.errors {
                 ui.colored_label(
                     app_material::error(),
-                    format!("{}：{}", failure.display_name, failure.reason),
+                    text("firewall_apply_failure_detail")
+                        .replace("{name}", &failure.display_name)
+                        .replace("{error}", &failure.reason),
                 );
             }
         }
         if let Some(report) = &self.report {
-            self.show_report(ui, report.clone(), busy);
+            self.show_report(ui, report.clone(), busy, language);
         }
-        self.show_confirmation(ui, host_busy);
+        self.show_confirmation(ui, host_busy, language);
     }
 
     fn start_scan(&mut self) {
@@ -260,7 +276,14 @@ impl KuduFirewallAuditPanel {
         });
     }
 
-    fn show_report(&mut self, ui: &mut egui::Ui, report: FirewallScanReport, busy: bool) {
+    fn show_report(
+        &mut self,
+        ui: &mut egui::Ui,
+        report: FirewallScanReport,
+        busy: bool,
+        language: crate::language::Language,
+    ) {
+        let text = |key| crate::language::text(language, key);
         let mut name_counts = BTreeMap::new();
         for rule in &report.rules {
             *name_counts
@@ -297,88 +320,79 @@ impl KuduFirewallAuditPanel {
             .iter()
             .filter(|rule| rule.builtin && !rule.issues.contains(&FirewallIssue::Stale))
             .count();
-        ui.label(format!(
-            "Enabled inbound allow rules {} · high risk {} · medium risk {}",
-            report.rules.len(),
-            high,
-            medium
-        ));
+        ui.label(
+            text("firewall_summary")
+                .replace("{total}", &report.rules.len().to_string())
+                .replace("{high}", &high.to_string())
+                .replace("{medium}", &medium.to_string()),
+        );
         ui.horizontal_wrapped(|ui| {
-            ui.label(format!("Stale program paths {stale}"));
-            ui.label(format!("Unsigned programs {unsigned}"));
-            ui.label(format!("Broad public scope {broad_scope}"));
+            ui.label(text("firewall_stale_count").replace("{}", &stale.to_string()));
+            ui.label(text("firewall_unsigned_count").replace("{}", &unsigned.to_string()));
+            ui.label(text("firewall_broad_scope_count").replace("{}", &broad_scope.to_string()));
         });
         if report.truncated {
-            ui.colored_label(
-                app_material::error(),
-                "The scan is incomplete, so changes are disabled. Resolve the warnings and rescan.",
-            );
+            ui.colored_label(app_material::error(), text("firewall_truncated"));
         }
         for warning in &report.warnings {
             ui.colored_label(app_material::error(), warning);
         }
         ui.horizontal_wrapped(|ui| {
             ui.vertical(|ui| {
-                ui.small("Search");
+                ui.small(text("firewall_search"));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.search)
-                        .hint_text("Rule, group, or program")
+                        .hint_text(text("firewall_search_hint"))
                         .desired_width(240.0),
                 );
             });
             ui.vertical(|ui| {
-                ui.small("Risk");
+                ui.small(text("firewall_risk"));
                 egui::ComboBox::from_id_salt("unified_firewall_risk_filter")
-                    .selected_text(match self.risk_filter {
-                        Some(FirewallRisk::High) => "High",
-                        Some(FirewallRisk::Medium) => "Medium",
-                        Some(FirewallRisk::Low) => "Low",
-                        None => "All risks",
-                    })
+                    .selected_text(firewall_risk_label(language, self.risk_filter))
                     .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.risk_filter, None, "All risks");
+                        ui.selectable_value(&mut self.risk_filter, None, text("firewall_risk_all"));
                         ui.selectable_value(
                             &mut self.risk_filter,
                             Some(FirewallRisk::High),
-                            "High",
+                            text("firewall_risk_high"),
                         );
                         ui.selectable_value(
                             &mut self.risk_filter,
                             Some(FirewallRisk::Medium),
-                            "Medium",
+                            text("firewall_risk_medium"),
                         );
-                        ui.selectable_value(&mut self.risk_filter, Some(FirewallRisk::Low), "Low");
+                        ui.selectable_value(
+                            &mut self.risk_filter,
+                            Some(FirewallRisk::Low),
+                            text("firewall_risk_low"),
+                        );
                     });
             });
             ui.vertical(|ui| {
-                ui.small("Program path");
+                ui.small(text("firewall_program_path"));
                 egui::ComboBox::from_id_salt("unified_firewall_program_filter")
-                    .selected_text(match self.program_filter {
-                        ProgramFilter::All => "All programs",
-                        ProgramFilter::WithProgram => "With path",
-                        ProgramFilter::WithoutProgram => "Without path",
-                        ProgramFilter::Stale => "Stale path",
-                    })
+                    .selected_text(program_filter_label(language, self.program_filter))
                     .show_ui(ui, |ui| {
                         ui.selectable_value(
                             &mut self.program_filter,
                             ProgramFilter::All,
-                            "All programs",
+                            text("firewall_program_all"),
                         );
                         ui.selectable_value(
                             &mut self.program_filter,
                             ProgramFilter::WithProgram,
-                            "With path",
+                            text("firewall_program_with_path"),
                         );
                         ui.selectable_value(
                             &mut self.program_filter,
                             ProgramFilter::WithoutProgram,
-                            "Without path",
+                            text("firewall_program_without_path"),
                         );
                         ui.selectable_value(
                             &mut self.program_filter,
                             ProgramFilter::Stale,
-                            "Stale path",
+                            text("firewall_program_stale_path"),
                         );
                     });
             });
@@ -386,7 +400,7 @@ impl KuduFirewallAuditPanel {
         if builtin > 0 {
             ui.checkbox(
                 &mut self.show_builtin,
-                format!("Show system rules {builtin}"),
+                text("firewall_show_system_rules").replace("{}", &builtin.to_string()),
             );
         }
 
@@ -405,16 +419,18 @@ impl KuduFirewallAuditPanel {
             })
             .collect::<Vec<_>>();
         ui.horizontal(|ui| {
-            ui.label(format!(
-                "Matched {} · selected {}/{}",
-                visible.len(),
-                self.selected.len(),
-                report.rules.len()
-            ));
+            ui.label(
+                text("firewall_matched_selected")
+                    .replace("{matched}", &visible.len().to_string())
+                    .replace("{selected}", &self.selected.len().to_string())
+                    .replace("{total}", &report.rules.len().to_string()),
+            );
             if ui
                 .add_enabled(
                     !busy && !report.truncated && stale > 0,
-                    egui::Button::new(format!("Select stale paths {stale}")),
+                    egui::Button::new(
+                        text("firewall_select_stale").replace("{}", &stale.to_string()),
+                    ),
                 )
                 .clicked()
             {
@@ -423,7 +439,7 @@ impl KuduFirewallAuditPanel {
             if ui
                 .add_enabled(
                     !busy && !report.truncated,
-                    egui::Button::new("Select visible actionable rules"),
+                    egui::Button::new(text("firewall_select_visible_actionable")),
                 )
                 .clicked()
             {
@@ -436,7 +452,7 @@ impl KuduFirewallAuditPanel {
                     }
                 }
             }
-            if ui.button("Clear selection").clicked() {
+            if ui.button(text("firewall_clear_selection")).clicked() {
                 self.selected.clear();
             }
         });
@@ -445,9 +461,9 @@ impl KuduFirewallAuditPanel {
             .show(ui, |ui| {
                 let mut rendered = 0usize;
                 for (risk, label) in [
-                    (FirewallRisk::High, "High-risk rules"),
-                    (FirewallRisk::Medium, "Medium-risk rules"),
-                    (FirewallRisk::Low, "Low-risk rules"),
+                    (FirewallRisk::High, text("firewall_group_high")),
+                    (FirewallRisk::Medium, text("firewall_group_medium")),
+                    (FirewallRisk::Low, text("firewall_group_low")),
                 ] {
                     let group = visible
                         .iter()
@@ -460,24 +476,30 @@ impl KuduFirewallAuditPanel {
                     ui.separator();
                     ui.strong(label);
                     for rule in group.iter().take(self.shown - rendered) {
-                        self.show_rule(ui, rule, &report, &name_counts, busy);
+                        self.show_rule(ui, rule, &report, &name_counts, busy, language);
                         rendered += 1;
                     }
                 }
             });
-        if visible.len() > self.shown && ui.button("Load more").clicked() {
+        if visible.len() > self.shown && ui.button(text("firewall_load_more")).clicked() {
             self.shown = self.shown.saturating_add(100);
         }
         ui.horizontal(|ui| {
             let can_apply = !busy && !report.truncated && !self.selected.is_empty();
             if ui
-                .add_enabled(can_apply, egui::Button::new("Disable selected rules"))
+                .add_enabled(
+                    can_apply,
+                    egui::Button::new(text("firewall_disable_selected")),
+                )
                 .clicked()
             {
                 self.confirm_action = Some(FirewallAction::Disable);
             }
             if ui
-                .add_enabled(can_apply, egui::Button::new("Delete selected rules"))
+                .add_enabled(
+                    can_apply,
+                    egui::Button::new(text("firewall_delete_selected")),
+                )
                 .clicked()
             {
                 self.confirm_action = Some(FirewallAction::Delete);
@@ -492,7 +514,9 @@ impl KuduFirewallAuditPanel {
         report: &FirewallScanReport,
         name_counts: &BTreeMap<&str, usize>,
         busy: bool,
+        language: crate::language::Language,
     ) {
+        let text = |key| crate::language::text(language, key);
         ui.group(|ui| {
             ui.horizontal(|ui| {
                 let eligible = firewall_rule_is_actionable(rule)
@@ -518,83 +542,78 @@ impl KuduFirewallAuditPanel {
                     FirewallRisk::Low => Color32::from_rgb(31, 111, 67),
                 };
                 ui.label(
-                    RichText::new(match rule.risk {
-                        FirewallRisk::High => "High risk",
-                        FirewallRisk::Medium => "Medium risk",
-                        FirewallRisk::Low => "Low risk",
-                    })
-                    .color(color),
+                    RichText::new(firewall_risk_badge_label(language, rule.risk)).color(color),
                 );
                 ui.strong(&rule.input.display_name);
                 if rule.builtin {
-                    ui.label("System or managed rule");
+                    ui.label(text("firewall_system_managed_rule"));
                 }
                 if name_counts.get(rule.input.name.as_str()) != Some(&1) {
-                    ui.label("Duplicate rule name; changes are disabled");
+                    ui.label(text("firewall_duplicate_name"));
                 }
             });
             ui.label(format!(
-                "Issues: {}",
+                "{} {}",
+                text("firewall_issues"),
                 rule.issues
                     .iter()
-                    .map(|issue| match issue {
-                        FirewallIssue::Stale => "Program path is stale",
-                        FirewallIssue::Unsigned => "Signature is invalid or missing",
-                        FirewallIssue::BroadScope => "Public network scope is broad",
-                        FirewallIssue::AnyRemote => "Allows all remote addresses",
-                    })
+                    .map(|issue| firewall_issue_label(language, *issue))
                     .collect::<Vec<_>>()
                     .join(", ")
             ));
             ui.monospace(format!(
-                "Program: {}",
+                "{}: {}",
+                text("firewall_program"),
                 if rule.input.program_resolved.is_empty() {
-                    "Any"
+                    text("firewall_any_program")
                 } else {
                     &rule.input.program_resolved
                 }
             ));
-            ui.label(format!(
-                "Protocol {} · local ports {} · remote addresses {} · profiles {}",
-                rule.input.protocol,
-                rule.input.local_port,
-                rule.input.remote_address,
-                rule.input
-                    .profiles
-                    .iter()
-                    .map(|profile| format!("{profile:?}"))
-                    .collect::<Vec<_>>()
-                    .join("/")
-            ));
+            ui.label(
+                text("firewall_rule_scope")
+                    .replace("{protocol}", &rule.input.protocol)
+                    .replace("{local_port}", &rule.input.local_port)
+                    .replace("{remote_address}", &rule.input.remote_address)
+                    .replace(
+                        "{profiles}",
+                        &rule
+                            .input
+                            .profiles
+                            .iter()
+                            .map(|profile| firewall_profile_label(language, *profile).to_owned())
+                            .collect::<Vec<_>>()
+                            .join("/"),
+                    ),
+            );
         });
     }
 
-    fn show_confirmation(&mut self, ui: &mut egui::Ui, host_busy: bool) {
+    fn show_confirmation(
+        &mut self,
+        ui: &mut egui::Ui,
+        host_busy: bool,
+        language: crate::language::Language,
+    ) {
+        let text = |key| crate::language::text(language, key);
         if let Some(action) = self.confirm_action {
             let mut open = true;
-            egui::Window::new("Confirm firewall rule changes")
+            egui::Window::new(text("firewall_confirmation_title"))
                 .collapsible(false)
                 .resizable(false)
                 .open(&mut open)
                 .show(ui.ctx(), |ui| {
-                    ui.label(format!(
-                        "This will {} {} selected firewall rules.",
-                        if action == FirewallAction::Disable {
-                            "disable"
-                        } else {
-                            "delete"
-                        },
-                        self.selected.len()
-                    ));
+                    ui.label(
+                        text("firewall_confirmation_summary")
+                            .replace("{action}", firewall_action_verb(language, action))
+                            .replace("{count}", &self.selected.len().to_string()),
+                    );
                     if action == FirewallAction::Delete {
-                        ui.colored_label(
-                            app_material::error(),
-                            "Deleted rules cannot be restored here. Disabling is safer.",
-                        );
+                        ui.colored_label(app_material::error(), text("firewall_delete_warning"));
                     }
                     ui.horizontal(|ui| {
                         if ui
-                            .add_enabled(!host_busy, egui::Button::new("Confirm"))
+                            .add_enabled(!host_busy, egui::Button::new(text("confirm")))
                             .clicked()
                         {
                             if let Some(snapshot) = self.report.clone() {
@@ -613,7 +632,7 @@ impl KuduFirewallAuditPanel {
                             }
                             self.confirm_action = None;
                         }
-                        if ui.button("Cancel").clicked() {
+                        if ui.button(text("cancel")).clicked() {
                             self.confirm_action = None;
                         }
                     });
@@ -626,11 +645,87 @@ impl KuduFirewallAuditPanel {
 }
 
 #[cfg(windows)]
-fn firewall_action_label(action: Option<FirewallAction>) -> &'static str {
+fn firewall_action_label(
+    action: Option<FirewallAction>,
+    language: crate::language::Language,
+) -> &'static str {
     match action {
-        Some(FirewallAction::Disable) => "Disable Windows Firewall Rules",
-        Some(FirewallAction::Delete) => "Delete Windows Firewall Rules",
-        None => "Change Windows Firewall Rules",
+        Some(FirewallAction::Disable) => {
+            crate::language::text(language, "firewall_history_disable")
+        }
+        Some(FirewallAction::Delete) => crate::language::text(language, "firewall_history_delete"),
+        None => crate::language::text(language, "firewall_history_change"),
+    }
+}
+
+fn firewall_risk_label(
+    language: crate::language::Language,
+    risk: Option<FirewallRisk>,
+) -> &'static str {
+    let key = match risk {
+        Some(FirewallRisk::High) => "firewall_risk_high",
+        Some(FirewallRisk::Medium) => "firewall_risk_medium",
+        Some(FirewallRisk::Low) => "firewall_risk_low",
+        None => "firewall_risk_all",
+    };
+    crate::language::text(language, key)
+}
+
+fn firewall_risk_badge_label(
+    language: crate::language::Language,
+    risk: FirewallRisk,
+) -> &'static str {
+    let key = match risk {
+        FirewallRisk::High => "firewall_badge_high",
+        FirewallRisk::Medium => "firewall_badge_medium",
+        FirewallRisk::Low => "firewall_badge_low",
+    };
+    crate::language::text(language, key)
+}
+
+fn program_filter_label(
+    language: crate::language::Language,
+    filter: ProgramFilter,
+) -> &'static str {
+    let key = match filter {
+        ProgramFilter::All => "firewall_program_all",
+        ProgramFilter::WithProgram => "firewall_program_with_path",
+        ProgramFilter::WithoutProgram => "firewall_program_without_path",
+        ProgramFilter::Stale => "firewall_program_stale_path",
+    };
+    crate::language::text(language, key)
+}
+
+fn firewall_issue_label(language: crate::language::Language, issue: FirewallIssue) -> &'static str {
+    let key = match issue {
+        FirewallIssue::Stale => "firewall_issue_stale",
+        FirewallIssue::Unsigned => "firewall_issue_unsigned",
+        FirewallIssue::BroadScope => "firewall_issue_broad_scope",
+        FirewallIssue::AnyRemote => "firewall_issue_any_remote",
+    };
+    crate::language::text(language, key)
+}
+
+fn firewall_profile_label(
+    language: crate::language::Language,
+    profile: FirewallProfile,
+) -> &'static str {
+    let key = match profile {
+        FirewallProfile::Domain => "firewall_profile_domain",
+        FirewallProfile::Private => "firewall_profile_private",
+        FirewallProfile::Public => "firewall_profile_public",
+        FirewallProfile::Any => "firewall_profile_any",
+    };
+    crate::language::text(language, key)
+}
+
+fn firewall_action_verb(
+    language: crate::language::Language,
+    action: FirewallAction,
+) -> &'static str {
+    match action {
+        FirewallAction::Disable => crate::language::text(language, "firewall_action_disable"),
+        FirewallAction::Delete => crate::language::text(language, "firewall_action_delete"),
     }
 }
 

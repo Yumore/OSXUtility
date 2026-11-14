@@ -5412,8 +5412,9 @@ impl eframe::App for UnifiedApp {
                 self.record_automation_action(&action, &target, &detail);
             }
             let mut firewall_history_events = Vec::new();
+            let language = self.preferences.language;
             if let Some(panel) = self.windows_firewall_audit_panel.as_mut() {
-                panel.poll(context);
+                panel.poll(context, language);
                 while let Some(event) = panel.take_history_event() {
                     firewall_history_events.push(event);
                 }
