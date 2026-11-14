@@ -3,6 +3,10 @@ use std::sync::{Mutex, OnceLock};
 #[cfg(target_os = "macos")]
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "windows")]
+#[path = "battery_windows.rs"]
+mod windows_battery;
+
 #[derive(Clone, Copy)]
 pub(crate) struct BatteryStatus {
     pub capacity_percent: f64,
@@ -312,6 +316,7 @@ fn sample_windows() -> Option<BatteryStatus> {
     } else {
         status.BatteryLifeTime
     };
+    let (cycle_count, health_percent) = windows_battery::battery_health_and_cycles();
 
     Some(BatteryStatus {
         capacity_percent,
@@ -319,7 +324,7 @@ fn sample_windows() -> Option<BatteryStatus> {
         is_plugged_in: status.ACLineStatus == 1,
         estimated_time_minutes: (remaining_seconds > 0 && remaining_seconds != u32::MAX)
             .then_some(u64::from(remaining_seconds / 60)),
-        cycle_count: None,
-        health_percent: None,
+        cycle_count,
+        health_percent,
     })
 }
