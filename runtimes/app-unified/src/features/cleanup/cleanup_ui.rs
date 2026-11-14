@@ -760,12 +760,27 @@ impl UnifiedApp {
     }
 
     fn show_orphaned_leftovers(&mut self, ui: &mut egui::Ui) {
-        ui.label("Review bundle-identified Library items that do not match an installed app. Group Containers appear only when the complete signing scan finds no entitlement owner or installed app from that Team ID. Personal data may be present; each removal requires confirmation.");
+        ui.label(crate::language::text(
+            self.preferences.language,
+            "cleanup_orphan_description",
+        ));
         if self.pending_orphan_scan.is_some() {
-            loading(ui, "Checking installed applications and macOS leftovers...");
+            loading(
+                ui,
+                crate::language::text(
+                    self.preferences.language,
+                    "cleanup_loading_scan_orphaned_leftovers",
+                ),
+            );
         }
         if self.pending_orphan_trash.is_some() {
-            loading(ui, "Rechecking leftover and moving it to Trash...");
+            loading(
+                ui,
+                crate::language::text(
+                    self.preferences.language,
+                    "cleanup_loading_move_orphaned_leftover_to_trash",
+                ),
+            );
         }
         if let Some(error) = &self.orphan_error {
             ui.colored_label(app_material::error(), error);
@@ -784,20 +799,25 @@ impl UnifiedApp {
             return;
         };
         ui.add_space(10.0);
-        ui.label(format!(
-            "{total} possible leftovers · showing {}",
-            candidates.len()
-        ));
+        ui.label(
+            crate::language::text(self.preferences.language, "cleanup_orphan_summary")
+                .replace("{total}", &total.to_string())
+                .replace("{shown}", &candidates.len().to_string()),
+        );
         if *skipped > 0 {
             ui.colored_label(
                 app_material::warning(),
-                format!("{skipped} entries could not be checked."),
+                crate::language::text(self.preferences.language, "cleanup_orphan_skipped_warning")
+                    .replace("{count}", &skipped.to_string()),
             );
         }
         if *truncated {
             ui.colored_label(
                 app_material::warning(),
-                "The scan reached a safety limit; some items may not be listed.",
+                crate::language::text(
+                    self.preferences.language,
+                    "cleanup_orphan_truncated_warning",
+                ),
             );
         }
         let mut selected = None;
@@ -809,7 +829,7 @@ impl UnifiedApp {
                         ui.strong(&candidate.name);
                         ui.label(format!(
                             "{} · {:.1} MiB",
-                            candidate.category,
+                            orphaned_category_label(self.preferences.language, candidate.category),
                             candidate.size_bytes as f64 / 1_048_576.0
                         ));
                     });
@@ -818,7 +838,13 @@ impl UnifiedApp {
                     if ui
                         .add_enabled(
                             !busy,
-                            egui::Button::new(format!("Move to {}…", crate::cleanup::trash_name())),
+                            egui::Button::new(
+                                crate::language::text(
+                                    self.preferences.language,
+                                    "cleanup_orphan_move_to_trash",
+                                )
+                                .replace("{trash}", crate::cleanup::trash_name()),
+                            ),
                         )
                         .clicked()
                     {
@@ -839,31 +865,56 @@ impl UnifiedApp {
         };
         let mut open = true;
         let mut confirm = false;
-        egui::Window::new("Move macOS leftover to Trash")
-            .collapsible(false)
-            .resizable(false)
-            .open(&mut open)
-            .show(context, |ui| {
-                ui.strong(&candidate.bundle_identifier);
-                ui.label(format!("{} · {:.1} MiB", candidate.category, candidate.size_bytes as f64 / 1_048_576.0));
-                ui.monospace(candidate.path.display().to_string());
-                if candidate.category == "Group Containers" {
-                    ui.label("The installed app Team IDs will be checked again; this container is only offered when its Team ID is absent.");
-                } else {
-                    ui.label("The path, size, modification time, and installed bundle IDs will be checked again before moving it to Trash.");
+        egui::Window::new(crate::language::text(
+            self.preferences.language,
+            "cleanup_orphan_confirm_title",
+        ))
+        .collapsible(false)
+        .resizable(false)
+        .open(&mut open)
+        .show(context, |ui| {
+            ui.strong(&candidate.bundle_identifier);
+            ui.label(format!(
+                "{} · {:.1} MiB",
+                orphaned_category_label(self.preferences.language, candidate.category),
+                candidate.size_bytes as f64 / 1_048_576.0
+            ));
+            ui.monospace(candidate.path.display().to_string());
+            if candidate.category == "Group Containers" {
+                ui.label(crate::language::text(
+                    self.preferences.language,
+                    "cleanup_orphan_group_container_recheck",
+                ));
+            } else {
+                ui.label(crate::language::text(
+                    self.preferences.language,
+                    "cleanup_orphan_item_recheck",
+                ));
+            }
+            ui.horizontal(|ui| {
+                if ui
+                    .button(crate::language::text(
+                        self.preferences.language,
+                        "cleanup_action_cancel",
+                    ))
+                    .clicked()
+                {
+                    self.confirm_orphan_trash = None;
                 }
-                ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
-                        self.confirm_orphan_trash = None;
-                    }
-                    confirm = ui
-                        .add_enabled(
-                            !self.cleanup_busy(),
-                            egui::Button::new(format!("Move to {}", crate::cleanup::trash_name())),
-                        )
-                        .clicked();
-                });
+                confirm = ui
+                    .add_enabled(
+                        !self.cleanup_busy(),
+                        egui::Button::new(
+                            crate::language::text(
+                                self.preferences.language,
+                                "cleanup_action_move_to_trash",
+                            )
+                            .replace("{trash}", crate::cleanup::trash_name()),
+                        ),
+                    )
+                    .clicked();
             });
+        });
         if !open {
             self.confirm_orphan_trash = None;
         }
@@ -1364,4 +1415,27 @@ impl UnifiedApp {
             self.start_duplicate_trash(keeper, candidate, size, hash);
         }
     }
+}
+
+fn orphaned_category_label(
+    language: crate::language::Language,
+    category: &'static str,
+) -> &'static str {
+    let key = match category {
+        "Caches" => "cleanup_orphan_category_caches",
+        "Logs" => "cleanup_orphan_category_logs",
+        "Application Support" => "cleanup_orphan_category_application_support",
+        "Containers" => "cleanup_orphan_category_containers",
+        "Preferences" => "cleanup_orphan_category_preferences",
+        "Preferences by Host" => "cleanup_orphan_category_preferences_by_host",
+        "Saved Application State" => "cleanup_orphan_category_saved_state",
+        "Application Scripts" => "cleanup_orphan_category_application_scripts",
+        "HTTPStorages" => "cleanup_orphan_category_http_storages",
+        "Cookies" => "cleanup_orphan_category_cookies",
+        "WebKit" => "cleanup_orphan_category_webkit",
+        "Launch Agents" => "cleanup_orphan_category_launch_agents",
+        "Group Containers" => "cleanup_orphan_category_group_containers",
+        _ => return category,
+    };
+    crate::language::text(language, key)
 }

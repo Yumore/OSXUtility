@@ -380,3 +380,9 @@
 
 - Localized the shared folder path controls and large-file, duplicate-file, and empty-folder scan controls, progress states, result summaries, review actions, and confirmation copy in simplified Chinese, traditional Chinese, and English. Runtime paths, file names, OS trash names, and provider error/result details remain data.
 - Preserved scan thresholds, background workers, result caps, file identity/content revalidation, confirmation gating, operation locks, and Trash routing. New and referenced locale keys have three values with matching placeholders; targeted rustfmt, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified` passed. No tests, file scans, Trash operations, GUI, or Windows/Linux target validation were run.
+
+
+### 2026-11-14 macOS orphan cleanup localization
+
+- Localized the macOS orphan review guidance, scan states, candidate totals and warnings, fixed category names, and confirmation details in simplified Chinese, traditional Chinese, and English. App names, bundle identifiers, paths, sizes, and provider results remain unchanged.
+- Preserved candidate eligibility, Team ID and signature ownership checks, revalidation, confirmation gating, operation locking, and Trash routing. All referenced locale keys have three values with matching placeholders; targeted rustfmt, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified` passed. No scan, Trash operation, test, GUI, Windows target, or Linux target validation was run.
