@@ -6922,6 +6922,7 @@ impl eframe::App for UnifiedApp {
                             self.show_security(ui);
                             #[cfg(windows)]
                             {
+                                let language = self.preferences.language;
                                 let panel_busy = self
                                     .kudu_malware_quarantine_panel
                                     .as_ref()
@@ -6933,14 +6934,20 @@ impl eframe::App for UnifiedApp {
                                     self.kudu_malware_quarantine_panel.as_mut()
                                 {
                                     material_card(ui, self.theme, |ui| {
-                                        ui.heading("Kudu Malware Protection");
-                                        panel.show(ui, host_busy);
+                                        ui.heading(crate::language::text(
+                                            language,
+                                            "kudu_malware_panel_title",
+                                        ));
+                                        panel.show(ui, host_busy, language);
                                     });
                                 } else if let Some(error) =
                                     self.kudu_malware_quarantine_error.as_deref()
                                 {
                                     material_card(ui, self.theme, |ui| {
-                                        ui.heading("Kudu Malware Protection");
+                                        ui.heading(crate::language::text(
+                                            language,
+                                            "kudu_malware_panel_title",
+                                        ));
                                         ui.colored_label(app_material::error(), error);
                                     });
                                 }

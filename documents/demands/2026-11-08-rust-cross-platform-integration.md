@@ -686,3 +686,9 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - Moved the Kudu engine-preference model from the legacy UI crate into `app-core`; both UI crates now consume the same core contract.
 - Moved the Kudu schedule runner's canonical Rust source into `app-unified`; the legacy `app-ui` crate references that same file for source compatibility. `app-unified` no longer imports any source file from `app-ui`.
 - Validation: targeted formatting, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified` passed. Windows-only schedule-provider wiring and the legacy Windows crate are not compiled on this host; no tests or schedule operations were run.
+
+## 2026-11-15 Kudu Malware Protection localization
+
+- Localized the Windows Kudu Malware Protection panel's fixed controls, scan/quarantine/allowlist descriptions, confirmation dialogs, severity and detection-source labels, and result summaries for Simplified Chinese, Traditional Chinese, and English.
+- Kept exact confirmation phrases, filenames, paths, and scanner/provider diagnostics intact. The locale catalog covers all referenced fixed-copy keys with matching placeholders.
+- Validation: targeted `rustfmt --check`, `git diff --check`, a 103-key three-locale placeholder audit, and locked offline macOS `cargo check --jobs 6 -p app-unified` passed. The shared panel module compiled on macOS; Windows-only route/provider wiring remains target-unverified. No tests, scans, or quarantine operations were run.
