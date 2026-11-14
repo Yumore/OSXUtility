@@ -8,6 +8,8 @@ pub(super) struct MemoryDetails {
     pub(super) active_bytes: Option<u64>,
     pub(super) wired_bytes: Option<u64>,
     pub(super) compressed_bytes: Option<u64>,
+    #[cfg(target_os = "windows")]
+    pub(super) nonpaged_pool_bytes: Option<u64>,
     pub(super) free_bytes: Option<u64>,
     pub(super) pressure: Option<MemoryPressure>,
     pub(super) swap_in_bytes_per_second: Option<f64>,
@@ -47,7 +49,34 @@ pub(super) fn sample(total_bytes: u64, used_bytes: u64) -> MemoryDetails {
         return details;
     }
 
+    #[cfg(target_os = "windows")]
+    if let Some(details) = sample_windows(fallback) {
+        return details;
+    }
+
     fallback
+}
+
+#[cfg(target_os = "windows")]
+fn sample_windows(mut fallback: MemoryDetails) -> Option<MemoryDetails> {
+    use std::mem::size_of;
+
+    use windows::Win32::System::ProcessStatus::{GetPerformanceInfo, PERFORMANCE_INFORMATION};
+
+    let mut performance = PERFORMANCE_INFORMATION::default();
+    let structure_size = u32::try_from(size_of::<PERFORMANCE_INFORMATION>()).ok()?;
+    performance.cb = structure_size;
+    if !unsafe { GetPerformanceInfo(&mut performance, structure_size) }.as_bool() {
+        return None;
+    }
+
+    let page_size = u64::try_from(performance.PageSize).ok()?;
+    if page_size == 0 {
+        return None;
+    }
+    let nonpaged_pages = u64::try_from(performance.KernelNonpaged).ok()?;
+    fallback.nonpaged_pool_bytes = Some(nonpaged_pages.saturating_mul(page_size));
+    Some(fallback)
 }
 
 #[cfg(target_os = "macos")]

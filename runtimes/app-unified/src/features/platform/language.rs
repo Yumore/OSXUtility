@@ -987,6 +987,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "active_memory" => ["活跃", "活躍", "Active"],
         "wired_memory" => ["有线", "有線", "Wired"],
         "compressed_memory" => ["压缩", "壓縮", "Compressed"],
+        "windows_nonpaged_pool" => ["非分页池", "非分頁集區", "Nonpaged pool"],
         "available_memory" => ["可用", "可用", "Available"],
         "memory_pressure" => ["内存压力", "記憶體壓力", "Pressure"],
         "swap_in" => ["换入", "換入", "Swap in"],

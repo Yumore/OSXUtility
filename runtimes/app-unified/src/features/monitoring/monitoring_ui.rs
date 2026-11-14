@@ -153,6 +153,12 @@ impl UnifiedApp {
                         crate::language::text(language, "available_memory"),
                         format_bytes(snapshot.memory_free_bytes)
                     ));
+                    #[cfg(target_os = "windows")]
+                    ui.label(format!(
+                        "{}: {}",
+                        crate::language::text(language, "windows_nonpaged_pool"),
+                        format_bytes(snapshot.memory_nonpaged_pool_bytes)
+                    ));
                 });
                 ui.horizontal_wrapped(|ui| {
                     if let Some(pressure) = snapshot.memory_pressure {

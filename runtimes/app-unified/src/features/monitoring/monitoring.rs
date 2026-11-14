@@ -70,6 +70,8 @@ pub struct Snapshot {
     pub memory_active_bytes: Option<u64>,
     pub memory_wired_bytes: Option<u64>,
     pub memory_compressed_bytes: Option<u64>,
+    #[cfg(target_os = "windows")]
+    pub memory_nonpaged_pool_bytes: Option<u64>,
     pub memory_free_bytes: Option<u64>,
     pub memory_pressure: Option<memory_details::MemoryPressure>,
     pub swap_in_bytes_per_second: Option<f64>,
@@ -239,6 +241,8 @@ pub fn sample() -> Result<Snapshot, String> {
         memory_active_bytes: memory_details.active_bytes,
         memory_wired_bytes: memory_details.wired_bytes,
         memory_compressed_bytes: memory_details.compressed_bytes,
+        #[cfg(target_os = "windows")]
+        memory_nonpaged_pool_bytes: memory_details.nonpaged_pool_bytes,
         memory_free_bytes: memory_details.free_bytes,
         memory_pressure: memory_details.pressure,
         swap_in_bytes_per_second: memory_details.swap_in_bytes_per_second,
@@ -333,6 +337,8 @@ pub fn sample_menu_bar(sample_accelerator: bool) -> Result<Snapshot, String> {
         memory_active_bytes: memory_details.active_bytes,
         memory_wired_bytes: memory_details.wired_bytes,
         memory_compressed_bytes: memory_details.compressed_bytes,
+        #[cfg(target_os = "windows")]
+        memory_nonpaged_pool_bytes: memory_details.nonpaged_pool_bytes,
         memory_free_bytes: memory_details.free_bytes,
         memory_pressure: memory_details.pressure,
         swap_in_bytes_per_second: memory_details.swap_in_bytes_per_second,
@@ -554,6 +560,8 @@ mod tests {
             memory_active_bytes: None,
             memory_wired_bytes: None,
             memory_compressed_bytes: None,
+            #[cfg(target_os = "windows")]
+            memory_nonpaged_pool_bytes: None,
             memory_free_bytes: None,
             memory_pressure: None,
             swap_in_bytes_per_second: None,
