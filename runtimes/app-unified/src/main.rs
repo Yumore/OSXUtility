@@ -197,6 +197,9 @@ mod win11_upgrade_compatibility_panel;
 #[cfg(windows)]
 #[path = "features/system/compute_sharing.rs"]
 mod compute_sharing;
+#[cfg(windows)]
+#[path = "features/system/user_data_migration.rs"]
+mod user_data_migration_panel;
 #[path = "features/archives/zstd_reader.rs"]
 mod zstd_reader;
 #[rustfmt::skip]
@@ -351,6 +354,8 @@ enum Page {
     Monitoring,
     #[cfg(windows)]
     ComputeSharing,
+    #[cfg(windows)]
+    UserDataMigration,
     #[cfg(windows)]
     ProcessManagement,
     Automation,
@@ -596,6 +601,8 @@ struct UnifiedApp {
         win11_upgrade_compatibility_panel::Win11UpgradeCompatibilityPanel,
     #[cfg(windows)]
     compute_sharing_panel: compute_sharing::ComputeSharingPanel,
+    #[cfg(windows)]
+    user_data_migration_panel: user_data_migration_panel::UserDataMigrationPanel,
     scan_path: String,
     cleanup_path: String,
     cleanup_tab: cleanup_ui::CleanupTab,
@@ -950,6 +957,7 @@ impl UnifiedApp {
                     || self.kudu_game_mode_panel.busy()
                     || self.win11_upgrade_compatibility_panel.busy()
                     || self.compute_sharing_panel.is_busy()
+                    || self.user_data_migration_panel.is_busy()
             }
             #[cfg(not(windows))]
             {
@@ -1057,6 +1065,12 @@ impl UnifiedApp {
         let compute_sharing_panel = compute_sharing::ComputeSharingPanel::new(std::sync::Arc::new(
             app_platform_windows::WindowsComputeSharing,
         ));
+        #[cfg(windows)]
+        let user_data_migration_panel =
+            user_data_migration_panel::UserDataMigrationPanel::new(
+                std::sync::Arc::new(app_platform_windows::WindowsUserDataMigration),
+                std::sync::Arc::new(app_platform_windows::WindowsDriveRoots),
+            );
         #[cfg(windows)]
         let kudu_game_mode_panel = kudu_game_mode_panel::KuduGameModePanel::new(
             std::sync::Arc::new(app_platform_windows::WindowsKuduGameMode),
@@ -1464,6 +1478,8 @@ impl UnifiedApp {
             win11_upgrade_compatibility_panel,
             #[cfg(windows)]
             compute_sharing_panel,
+            #[cfg(windows)]
+            user_data_migration_panel,
             scan_path: String::new(),
             cleanup_path: cleanup::default_scan_path(),
             cleanup_tab: cleanup_ui::CleanupTab::LargeFiles,
@@ -3018,7 +3034,8 @@ impl UnifiedApp {
                         || self.kudu_recovery_panel.busy()
                         || self.kudu_driver_manager_panel.busy()
                         || self.kudu_game_mode_panel.busy()
-                        || self.compute_sharing_panel.is_busy();
+                        || self.compute_sharing_panel.is_busy()
+                        || self.user_data_migration_panel.is_busy();
                 }
                 #[cfg(target_os = "macos")]
                 {
@@ -5435,6 +5452,14 @@ impl eframe::App for UnifiedApp {
                 .poll(context, self.preferences.language);
             self.compute_sharing_panel
                 .poll(context, self.preferences.language);
+            self.user_data_migration_panel
+                .poll(context, self.preferences.language);
+            for (action, target, detail) in self
+                .user_data_migration_panel
+                .take_history_events(self.preferences.language)
+            {
+                self.record_automation_action(&action, &target, &detail);
+            }
             let storage_history_other_operations_busy =
                 self.cleanup_busy_excluding_storage_history() || self.security_operation_running();
             self.kudu_storage_history_panel
@@ -6002,6 +6027,17 @@ impl eframe::App for UnifiedApp {
                         self.compute_sharing_panel.on_entry();
                     }
                     #[cfg(windows)]
+                    if navigation_item(
+                        ui,
+                        &mut self.page,
+                        self.preferences.language,
+                        Page::UserDataMigration,
+                        "User data migration",
+                        colors.primary,
+                    ) {
+                        self.user_data_migration_panel.on_entry();
+                    }
+                    #[cfg(windows)]
                     navigation_item(
                         ui,
                         &mut self.page,
@@ -6123,6 +6159,18 @@ impl eframe::App for UnifiedApp {
                         || self.security_operation_running()
                         || self.windows_software_operations_busy();
                     self.compute_sharing_panel.render(
+                        ui,
+                        self.theme,
+                        self.preferences.language,
+                        other_operations_busy,
+                    );
+                }
+                #[cfg(windows)]
+                Page::UserDataMigration => {
+                    let other_operations_busy = self.cleanup_busy()
+                        || self.security_operation_running()
+                        || self.windows_software_operations_busy();
+                    self.user_data_migration_panel.render(
                         ui,
                         self.theme,
                         self.preferences.language,
