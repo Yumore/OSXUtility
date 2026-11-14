@@ -1021,9 +1021,11 @@ impl UnifiedApp {
     }
 
     fn show_macports(&mut self, ui: &mut egui::Ui) {
-        ui.heading("MacPorts packages");
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
+        ui.heading(text("packages_macports_title"));
         if platform::macports_executable().is_none() {
-            ui.label("MacPorts is unavailable on this system.");
+            ui.label(text("packages_macports_unavailable"));
             return;
         }
         if ui
@@ -1033,20 +1035,20 @@ impl UnifiedApp {
                     && self.pending_port_batch.is_none()
                     && self.pending_port_selfupdate.is_none()
                     && self.pending_port_source_apply.is_none(),
-                egui::Button::new("Self-update MacPorts"),
+                egui::Button::new(text("packages_macports_self_update")),
             )
             .clicked()
         {
             self.confirm_port_selfupdate = true;
         }
         if self.pending_port_selfupdate.is_some() {
-            loading(ui, "Updating MacPorts and its ports tree...");
+            loading(ui, text("packages_macports_updating"));
         }
         ui.horizontal(|ui| {
             if ui
                 .selectable_label(
                     !self.show_port_source && self.package_tab == PackageTab::Installed,
-                    "Installed",
+                    text("packages_installed"),
                 )
                 .clicked()
             {
@@ -1056,7 +1058,7 @@ impl UnifiedApp {
             if ui
                 .selectable_label(
                     !self.show_port_source && self.package_tab == PackageTab::Search,
-                    "Search catalog",
+                    text("packages_search_catalog"),
                 )
                 .clicked()
             {
@@ -1064,7 +1066,7 @@ impl UnifiedApp {
                 self.show_port_source = false;
             }
             if ui
-                .selectable_label(self.show_port_source, "Source")
+                .selectable_label(self.show_port_source, text("packages_source_tab"))
                 .clicked()
             {
                 self.show_port_source = true;
@@ -1074,16 +1076,19 @@ impl UnifiedApp {
         if let Some(operation) = &self.running_operation {
             loading(
                 ui,
-                &format!("{} {}…", operation.action.label(), operation.name),
+                &text("packages_port_action_running")
+                    .replace("{action}", port_action_label(operation.action, language))
+                    .replace("{name}", &operation.name),
             );
         }
         if self.running_install_queue {
-            loading(ui, "Installing queued MacPorts ports...");
+            loading(ui, text("packages_macports_installing_queue"));
         }
         if let Some(plan) = &self.running_port_batch {
             loading(
                 ui,
-                &format!("Upgrading {} outdated MacPorts ports…", plan.updates.len()),
+                &text("packages_macports_upgrading_batch")
+                    .replace("{count}", &plan.updates.len().to_string()),
             );
         }
         if let Some(result) = &self.operation_notice {
@@ -1098,10 +1103,10 @@ impl UnifiedApp {
         }
         if !self.install_queue.is_empty() {
             material_card(ui, self.theme, |ui| {
-                ui.strong(format!(
-                    "Install queue · {} ports",
-                    self.install_queue.len()
-                ));
+                ui.strong(
+                    text("packages_macports_queue_header")
+                        .replace("{count}", &self.install_queue.len().to_string()),
+                );
                 let mut remove = None;
                 egui::ScrollArea::vertical()
                     .max_height(100.0)
@@ -1113,7 +1118,7 @@ impl UnifiedApp {
                                     .add_enabled(
                                         self.pending_operation.is_none()
                                             && !self.running_install_queue,
-                                        egui::Button::new("Remove"),
+                                        egui::Button::new(text("action_remove")),
                                     )
                                     .clicked()
                                 {
@@ -1129,7 +1134,7 @@ impl UnifiedApp {
                     if ui
                         .add_enabled(
                             self.pending_operation.is_none() && !self.running_install_queue,
-                            egui::Button::new("Clear queue"),
+                            egui::Button::new(text("packages_macports_clear_queue")),
                         )
                         .clicked()
                     {
@@ -1144,7 +1149,7 @@ impl UnifiedApp {
                                 && self.pending_port_selfupdate.is_none()
                                 && self.pending_port_source_apply.is_none()
                                 && !self.install_queue.is_empty(),
-                            egui::Button::new("Install queued ports"),
+                            egui::Button::new(text("packages_macports_install_queued")),
                         )
                         .clicked()
                     {
@@ -1165,15 +1170,17 @@ impl UnifiedApp {
     }
 
     fn show_port_source_settings(&mut self, ui: &mut egui::Ui) {
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
         if !self.port_source_loaded {
             self.load_port_source();
         }
         ui.horizontal(|ui| {
-            ui.heading("MacPorts default source");
+            ui.heading(text("packages_macports_source_title"));
             if ui
                 .add_enabled(
                     self.pending_port_source.is_none() && self.pending_port_source_apply.is_none(),
-                    egui::Button::new("Reload"),
+                    egui::Button::new(text("packages_macports_reload")),
                 )
                 .clicked()
             {
@@ -1181,11 +1188,11 @@ impl UnifiedApp {
             }
         });
         if self.pending_port_source.is_some() {
-            loading(ui, "Reading MacPorts source configuration...");
+            loading(ui, text("packages_macports_reading_source"));
             return;
         }
         if self.pending_port_source_apply.is_some() {
-            loading(ui, "Changing MacPorts source and syncing ports tree...");
+            loading(ui, text("packages_macports_changing_source"));
             return;
         }
         if let Some(error) = &self.port_source_error {
@@ -1205,14 +1212,14 @@ impl UnifiedApp {
             return;
         };
         material_card(ui, self.theme, |ui| {
-            ui.strong("Current default source");
+            ui.strong(text("packages_macports_current_source"));
             ui.monospace(&source.current);
         });
         ui.add_space(8.0);
         if ui
             .add(
                 egui::TextEdit::singleline(&mut self.port_source_input)
-                    .hint_text("rsync, HTTPS, HTTP, or file URL"),
+                    .hint_text(text("packages_macports_source_hint")),
             )
             .changed()
         {
@@ -1223,7 +1230,7 @@ impl UnifiedApp {
                 self.pending_port_source.is_none()
                     && self.pending_port_source_apply.is_none()
                     && !self.port_source_input.is_empty(),
-                egui::Button::new("Preview source change"),
+                egui::Button::new(text("packages_macports_preview_source")),
             )
             .clicked()
         {
@@ -1231,9 +1238,9 @@ impl UnifiedApp {
         }
         if let Some(preview) = &self.port_source_preview {
             material_card(ui, self.theme, |ui| {
-                ui.strong("Proposed source change");
+                ui.strong(text("packages_macports_proposed_source"));
                 ui.small(format!("{} → {}", preview.previous, preview.proposed));
-                ui.small("Other source entries and line endings are preserved.");
+                ui.small(text("packages_macports_preserve_source_lines"));
             });
             if ui
                 .add_enabled(
@@ -1243,7 +1250,7 @@ impl UnifiedApp {
                         && self.pending_operation.is_none()
                         && self.pending_port_batch.is_none()
                         && self.pending_port_selfupdate.is_none(),
-                    egui::Button::new("Apply source change"),
+                    egui::Button::new(text("packages_macports_apply_source")),
                 )
                 .clicked()
             {
@@ -1777,13 +1784,15 @@ impl UnifiedApp {
     }
 
     fn show_installed_ports(&mut self, ui: &mut egui::Ui) {
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
         if !self.ports_loaded {
             self.refresh_ports();
         }
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.package_search)
-                    .hint_text("Filter installed ports"),
+                    .hint_text(text("packages_macports_filter_ports")),
             );
             if ui
                 .add_enabled(
@@ -1792,7 +1801,7 @@ impl UnifiedApp {
                         && self.pending_port_batch.is_none()
                         && self.pending_port_selfupdate.is_none()
                         && self.pending_port_source_apply.is_none(),
-                    egui::Button::new("Refresh"),
+                    egui::Button::new(text("refresh")),
                 )
                 .clicked()
             {
@@ -1806,22 +1815,22 @@ impl UnifiedApp {
             ui.colored_label(app_material::warning(), error);
         }
         if self.pending_ports.is_some() && self.ports.is_empty() {
-            loading(ui, "Loading installed ports and updates...");
+            loading(ui, text("packages_macports_loading_ports"));
             return;
         }
         if self.pending_ports.is_some() {
-            loading(ui, "Refreshing ports...");
+            loading(ui, text("packages_macports_refreshing_ports"));
         }
         let update_count = self
             .ports
             .iter()
             .filter(|port| port.update.is_some())
             .count();
-        ui.label(format!(
-            "{} installed · {} updates",
-            self.ports.len(),
-            update_count
-        ));
+        ui.label(
+            text("packages_macports_inventory_summary")
+                .replace("{installed}", &self.ports.len().to_string())
+                .replace("{updates}", &update_count.to_string()),
+        );
         if ui
             .add_enabled(
                 update_count > 0
@@ -1831,7 +1840,7 @@ impl UnifiedApp {
                     && self.pending_port_batch.is_none()
                     && self.pending_port_selfupdate.is_none()
                     && self.pending_port_source_apply.is_none(),
-                egui::Button::new("Upgrade all outdated"),
+                egui::Button::new(text("packages_macports_upgrade_all")),
             )
             .clicked()
         {
@@ -1853,16 +1862,20 @@ impl UnifiedApp {
                     ui.horizontal(|ui| {
                         ui.strong(&port.name);
                         if let Some(update) = &port.update {
-                            ui.colored_label(app_material::warning(), format!("Update {update}"));
+                            ui.colored_label(
+                                app_material::warning(),
+                                text("packages_macports_update_available")
+                                    .replace("{version}", update),
+                            );
                         }
                     });
                     ui.small(format!(
                         "{}{}",
                         port.version,
                         if port.active {
-                            " · active"
+                            text("packages_macports_active_suffix")
                         } else {
-                            " · inactive"
+                            text("packages_macports_inactive_suffix")
                         }
                     ));
                     ui.horizontal(|ui| {
@@ -1874,7 +1887,7 @@ impl UnifiedApp {
                                         && self.pending_port_batch.is_none()
                                         && self.pending_port_selfupdate.is_none()
                                         && self.pending_port_source_apply.is_none(),
-                                    egui::Button::new("Upgrade"),
+                                    egui::Button::new(text("packages_linux_upgrade")),
                                 )
                                 .clicked()
                         {
@@ -1888,7 +1901,7 @@ impl UnifiedApp {
                                     && self.pending_port_batch.is_none()
                                     && self.pending_port_selfupdate.is_none()
                                     && self.pending_port_source_apply.is_none(),
-                                egui::Button::new("Uninstall"),
+                                egui::Button::new(text("action_uninstall")),
                             )
                             .clicked()
                         {
@@ -1906,12 +1919,15 @@ impl UnifiedApp {
     }
 
     fn show_port_search(&mut self, ui: &mut egui::Ui) {
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
         ui.horizontal(|ui| {
             let response = ui.add(
-                egui::TextEdit::singleline(&mut self.catalog_query).hint_text("Search port names"),
+                egui::TextEdit::singleline(&mut self.catalog_query)
+                    .hint_text(text("packages_port_search_hint")),
             );
             let submit = ui
-                .add_enabled(self.pending_catalog.is_none(), egui::Button::new("Search"))
+                .add_enabled(self.pending_catalog.is_none(), egui::Button::new(text("packages_search")))
                 .clicked()
                 || (response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)));
             if submit {
@@ -1922,14 +1938,17 @@ impl UnifiedApp {
             ui.colored_label(app_material::error(), error);
         }
         if self.pending_catalog.is_some() {
-            loading(ui, "Searching MacPorts catalog...");
+            loading(ui, text("packages_macports_searching"));
             return;
         }
         if self.catalog_results.is_empty() {
-            ui.label("Search the local MacPorts catalog by port name.");
+            ui.label(text("packages_macports_search_prompt"));
             return;
         }
-        ui.label(format!("{} results", self.catalog_results.len()));
+        ui.label(
+            text("packages_results_count")
+                .replace("{count}", &self.catalog_results.len().to_string()),
+        );
         ui.add_space(8.0);
         let mut requested_operation = None;
         let mut requested_queue_name = None;
@@ -1948,7 +1967,7 @@ impl UnifiedApp {
                                 && self.pending_port_batch.is_none()
                                 && self.pending_port_selfupdate.is_none()
                                 && self.pending_port_source_apply.is_none(),
-                            egui::Button::new("Install"),
+                            egui::Button::new(text("action_install")),
                         )
                         .clicked()
                     {
@@ -1965,7 +1984,11 @@ impl UnifiedApp {
                                 && self.install_queue.len() < 100
                                 && self.pending_operation.is_none()
                                 && !self.running_install_queue,
-                            egui::Button::new(if queued { "Queued" } else { "Add to queue" }),
+                            egui::Button::new(if queued {
+                                text("packages_macports_queued")
+                            } else {
+                                text("packages_macports_add_to_queue")
+                            }),
                         )
                         .clicked()
                     {
@@ -1996,23 +2019,28 @@ impl UnifiedApp {
             return;
         }
         let mut open = true;
-        egui::Window::new("Confirm MacPorts queue installation")
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
+        egui::Window::new(text("packages_macports_confirm_queue_title"))
             .collapsible(false)
             .resizable(false)
             .open(&mut open)
             .show(context, |ui| {
-                ui.label(format!("Install {} queued ports?", self.install_queue.len()));
+                ui.label(
+                    text("packages_macports_confirm_queue_prompt")
+                        .replace("{count}", &self.install_queue.len().to_string()),
+                );
                 ui.label(self.install_queue.join(", "));
-                ui.label("macOS will request administrator authorization. MacPorts may install dependencies and change files.");
+                ui.label(text("packages_macports_authorization_note"));
                 ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
+                    if ui.button(text("cancel")).clicked() {
                         self.confirm_install_queue = false;
                     }
                     if ui.add_enabled(
                         self.pending_operation.is_none() && self.pending_ports.is_none()
                             && self.pending_port_batch.is_none() && self.pending_port_selfupdate.is_none()
                             && self.pending_port_source_apply.is_none(),
-                        egui::Button::new("Install queued ports"),
+                        egui::Button::new(text("packages_macports_install_queued")),
                     ).clicked() {
                         self.start_port_install_queue();
                         self.confirm_install_queue = false;
@@ -2033,18 +2061,24 @@ impl UnifiedApp {
             return;
         };
         let mut open = true;
-        egui::Window::new("Confirm MacPorts source change")
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
+        egui::Window::new(text("packages_macports_confirm_source_title"))
             .collapsible(false).resizable(false).open(&mut open)
             .show(context, |ui| {
-                ui.label(format!("Change default source from {} to {}?", preview.previous, preview.proposed));
-                ui.label("The current configuration will be backed up. macOS will request administrator authorization, then MacPorts will sync its ports tree from the new source.");
+                ui.label(
+                    text("packages_macports_confirm_source_prompt")
+                        .replace("{previous}", &preview.previous)
+                        .replace("{proposed}", &preview.proposed),
+                );
+                ui.label(text("packages_macports_confirm_source_description"));
                 ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() { self.confirm_port_source_apply = false; }
+                    if ui.button(text("cancel")).clicked() { self.confirm_port_source_apply = false; }
                     if ui.add_enabled(
                         self.pending_port_source.is_none() && self.pending_port_source_apply.is_none()
                             && self.pending_ports.is_none() && self.pending_operation.is_none()
                             && self.pending_port_batch.is_none() && self.pending_port_selfupdate.is_none(),
-                        egui::Button::new("Apply and sync source"),
+                        egui::Button::new(text("packages_macports_apply_sync_source")),
                     ).clicked() {
                         self.apply_port_source();
                         self.confirm_port_source_apply = false;
@@ -2061,18 +2095,20 @@ impl UnifiedApp {
             return;
         }
         let mut open = true;
-        egui::Window::new("Confirm MacPorts self-update")
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
+        egui::Window::new(text("packages_macports_confirm_self_update_title"))
             .collapsible(false).resizable(false).open(&mut open)
             .show(context, |ui| {
-                ui.label("Update MacPorts itself and the local ports tree?");
-                ui.label("This uses the network and will request macOS administrator authorization. Installed ports are not upgraded by this action.");
+                ui.label(text("packages_macports_confirm_self_update_prompt"));
+                ui.label(text("packages_macports_confirm_self_update_description"));
                 ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() { self.confirm_port_selfupdate = false; }
+                    if ui.button(text("cancel")).clicked() { self.confirm_port_selfupdate = false; }
                     if ui.add_enabled(
                         self.pending_ports.is_none() && self.pending_operation.is_none()
                             && self.pending_port_batch.is_none() && self.pending_port_selfupdate.is_none()
                             && self.pending_port_source_apply.is_none(),
-                        egui::Button::new("Self-update MacPorts"),
+                        egui::Button::new(text("packages_macports_self_update")),
                     ).clicked() {
                         self.start_port_selfupdate();
                         self.confirm_port_selfupdate = false;
@@ -2089,19 +2125,24 @@ impl UnifiedApp {
             return;
         };
         let mut open = true;
-        egui::Window::new("Confirm MacPorts batch upgrade")
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
+        egui::Window::new(text("packages_macports_confirm_batch_title"))
             .collapsible(false).resizable(true).open(&mut open)
             .show(context, |ui| {
-                ui.label(format!("Upgrade {} outdated ports?", plan.updates.len()));
-                ui.label("MacPorts may also upgrade dependencies and will request macOS administrator authorization.");
+                ui.label(
+                    text("packages_macports_confirm_batch_prompt")
+                        .replace("{count}", &plan.updates.len().to_string()),
+                );
+                ui.label(text("packages_macports_confirm_batch_description"));
                 egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
                     for (name, version) in &plan.updates { ui.label(format!("{name} → {version}")); }
                 });
                 ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() { self.confirm_port_batch = None; }
+                    if ui.button(text("cancel")).clicked() { self.confirm_port_batch = None; }
                     if ui.add_enabled(
                         self.pending_ports.is_none() && self.pending_operation.is_none() && self.pending_port_batch.is_none() && self.pending_port_selfupdate.is_none() && self.pending_port_source_apply.is_none(),
-                        egui::Button::new("Upgrade outdated ports"),
+                        egui::Button::new(text("packages_macports_upgrade_outdated")),
                     ).clicked() {
                         self.start_port_batch(plan.clone());
                         self.confirm_port_batch = None;
@@ -2118,22 +2159,24 @@ impl UnifiedApp {
             return;
         };
         let mut open = true;
-        egui::Window::new("Confirm MacPorts operation")
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
+        egui::Window::new(text("packages_macports_confirm_port_title"))
             .collapsible(false)
             .resizable(false)
             .open(&mut open)
             .show(context, |ui| {
-                ui.label(format!(
-                    "{} port {}?",
-                    operation.action.label(),
-                    operation.name
-                ));
+                ui.label(
+                    text("packages_macports_confirm_port_prompt")
+                        .replace("{action}", port_action_label(operation.action, language))
+                        .replace("{name}", &operation.name),
+                );
                 if operation.action == PortAction::Uninstall {
-                    ui.label("After uninstalling, MacPorts will also clear this port's cached downloads, build files, and logs.");
+                    ui.label(text("packages_macports_uninstall_cache_note"));
                 }
-                ui.label("macOS will request administrator authorization.");
+                ui.label(text("packages_macports_authorization_note"));
                 ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
+                    if ui.button(text("cancel")).clicked() {
                         self.confirm_operation = None;
                     }
                     if ui
@@ -2143,7 +2186,10 @@ impl UnifiedApp {
                                 && self.pending_port_batch.is_none()
                                 && self.pending_port_selfupdate.is_none()
                                 && self.pending_port_source_apply.is_none(),
-                            egui::Button::new(format!("{} port", operation.action.label())),
+                            egui::Button::new(
+                                text("packages_macports_confirm_port_action")
+                                    .replace("{action}", port_action_label(operation.action, language)),
+                            ),
                         )
                         .clicked()
                     {
@@ -2199,4 +2245,14 @@ fn linux_operation_summary(
         .replace("{action}", action)
         .replace("{name}", &operation.name)
         .replace("{manager}", operation.manager.label())
+}
+
+fn port_action_label(action: PortAction, language: crate::language::Language) -> &'static str {
+    let key = match action.label() {
+        "Install" => "action_install",
+        "Uninstall" => "action_uninstall",
+        "Upgrade" => "packages_linux_upgrade",
+        label => return label,
+    };
+    crate::language::text(language, key)
 }
