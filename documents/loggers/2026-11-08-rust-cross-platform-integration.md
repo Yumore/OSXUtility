@@ -386,3 +386,7 @@
 
 - Localized the macOS orphan review guidance, scan states, candidate totals and warnings, fixed category names, and confirmation details in simplified Chinese, traditional Chinese, and English. App names, bundle identifiers, paths, sizes, and provider results remain unchanged.
 - Preserved candidate eligibility, Team ID and signature ownership checks, revalidation, confirmation gating, operation locking, and Trash routing. All referenced locale keys have three values with matching placeholders; targeted rustfmt, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified` passed. No scan, Trash operation, test, GUI, Windows target, or Linux target validation was run.
+
+
+2026-11-14 Finder Sync 管理入口迁入 Rust：Applications 页新增 `⋯` 溢出菜单项，调用 `FIFinderSyncController.showExtensionManagementInterface()` 打开 macOS Finder 扩展管理界面；仅 macOS 构建包含该项，固定标签支持简中/繁中/英语。该入口补齐已打包 Rust Finder Sync 扩展的用户启用路径，不改变扩展菜单、URL 校验或卸载审阅行为。
+验证：锁定离线 `cargo check --jobs 6 -p app-unified`、定向 `rustfmt --check`、三语键静态检查及 `git diff --check` 通过；保留既有 Android dead-code 和 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、Finder 设置或扩展启用验收，Windows/Linux 未编译本次 macOS-only 入口。

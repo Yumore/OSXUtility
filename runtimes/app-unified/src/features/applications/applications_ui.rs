@@ -85,6 +85,19 @@ impl UnifiedApp {
                 self.show_mac_app_uninstall = true;
             }
             #[cfg(target_os = "macos")]
+            ui.menu_button("⋯", |ui| {
+                if ui
+                    .button(crate::language::text(
+                        language,
+                        "apps_finder_extension_management",
+                    ))
+                    .clicked()
+                {
+                    crate::finder_uninstall::open_extension_management_interface();
+                    ui.close();
+                }
+            });
+            #[cfg(target_os = "macos")]
             if ui
                 .add_enabled(
                     !self.sparkle_update_busy()

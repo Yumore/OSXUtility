@@ -821,6 +821,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "apps_refresh" => ["刷新", "重新整理", "Refresh"],
         "apps_recently_uninstalled" => ["最近卸载", "最近解除安裝", "Recently uninstalled"],
         "apps_review_removal" => ["查看应用移除记录", "檢視應用程式移除記錄", "Review app removal"],
+        "apps_finder_extension_management" => ["管理 Finder 卸载菜单…", "管理 Finder 解除安裝選單…", "Finder Uninstall Menu…"],
         "apps_check_sparkle_updates" => ["检查 Sparkle 更新", "檢查 Sparkle 更新", "Check Sparkle updates"],
         "apps_checking_sparkle_updates" => ["正在检查 Sparkle 更新…", "正在檢查 Sparkle 更新…", "Checking Sparkle updates…"],
         "apps_check_homebrew_cask_updates" => ["检查 Homebrew Cask 更新", "檢查 Homebrew Cask 更新", "Check Homebrew Cask updates"],

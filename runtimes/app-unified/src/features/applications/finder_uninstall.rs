@@ -1,4 +1,5 @@
 use objc2_app_kit_legacy::{NSApplication, NSApplicationDelegate, NSApplicationDelegateReply};
+use objc2_finder_sync::FIFinderSyncController;
 use objc2_foundation_legacy::{
     MainThreadMarker, NSArray, NSNotification, NSObject, NSObjectProtocol, NSString, NSURL,
 };
@@ -147,6 +148,11 @@ impl FinderApplicationDelegate {
         let this = marker.alloc().set_ivars(winit_delegate);
         unsafe { msg_send_id![super(this), init] }
     }
+}
+
+pub(super) fn open_extension_management_interface() {
+    // SAFETY: This action is triggered from the AppKit-backed UI event thread.
+    unsafe { FIFinderSyncController::showExtensionManagementInterface() };
 }
 
 pub(super) fn install_application_delegate() -> Result<Retained<FinderApplicationDelegate>, String>
