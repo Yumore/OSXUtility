@@ -555,3 +555,8 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 
 - 将旧 Rust `app-ui` 的分阶段 C 盘清理面板接入统一 Cleanup Material 卡片，并复用 `app-core` 清理计划、审计、系统维护授权和 Windows provider。进入时启动 DryRun 预览，默认关闭 Unattended 和 Dev；候选默认不选中，阶段、系统命令和隔离动作继续逐项确认。运行结果进入统一 Automation 历史，面板参与全局清理操作锁。
 - 清理面板的固定导航、说明、阶段、确认、动作和摘要新增简中/繁中/英语映射。macOS 主机端锁定离线 `cargo check --locked --offline --jobs 6 -p app-unified` 与 `git diff --check` 通过；Windows provider 工厂及 Windows 路由受目标平台条件编译，本机缺少 Windows Rust 标准库，未完成 Windows target 编译。未运行清理、测试或 GUI 验收；整体 Rust 功能迁移仍在进行。
+
+## 2026-11-14 Kudu 全局设置统一入口
+
+- 统一 System 页面现提供 Kudu 清理近期文件保护、清理前关闭浏览器、逐文件日志保留、计划任务回收站保护、全局排除规则、备份目录及注册表备份模式。继续复用现有加密配置 provider 和 core 校验；Cloud 威胁共享与本机通知已在 Security 页展示，不重复添加。
+- 配置读取/更新在后台执行；坏配置不会以默认值替代或写入，目录选择验证现存绝对目录，排除项继续通过 core 校验。固定文案遵循简中/繁中/英语并使用统一 Material 卡片；编辑会等待清理、安全和软件操作结束。Windows 专属 provider/路由因本机缺少 Windows Rust target 未编译或运行。
