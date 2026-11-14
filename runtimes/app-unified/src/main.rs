@@ -943,9 +943,11 @@ struct UnifiedApp {
     open_finder_archive_when_idle: bool,
     archive_preview: Option<archives::ArchivePreview>,
     pending_archive_preview: Option<Receiver<Result<archives::ArchivePreview, String>>>,
+    archive_preview_task: Option<activity_task_reporter::ActivityTaskReporter>,
     pending_archive_extract: Option<Receiver<Result<String, String>>>,
     archive_extract_progress: Option<archives::SharedProgress>,
     archive_extract_cancel: Option<archives::CancellationToken>,
+    archive_extract_task: Option<activity_task_reporter::ActivityTaskReporter>,
     archive_notice: Option<Result<String, String>>,
     confirm_archive_extract: bool,
     archive_tab: archives_ui::ArchiveTab,
@@ -954,9 +956,11 @@ struct UnifiedApp {
     compression_format: archives::CompressionFormat,
     compression_preview: Option<archives::CompressionPreview>,
     pending_compression_preview: Option<Receiver<Result<archives::CompressionPreview, String>>>,
+    compression_preview_task: Option<activity_task_reporter::ActivityTaskReporter>,
     pending_compression: Option<Receiver<Result<String, String>>>,
     compression_progress: Option<archives::SharedProgress>,
     compression_cancel: Option<archives::CancellationToken>,
+    compression_task: Option<activity_task_reporter::ActivityTaskReporter>,
     compression_notice: Option<Result<String, String>>,
     confirm_compression: bool,
     download_directory: String,
@@ -1984,9 +1988,11 @@ impl UnifiedApp {
             open_finder_archive_when_idle: false,
             archive_preview: None,
             pending_archive_preview: None,
+            archive_preview_task: None,
             pending_archive_extract: None,
             archive_extract_progress: None,
             archive_extract_cancel: None,
+            archive_extract_task: None,
             archive_notice: None,
             confirm_archive_extract: false,
             archive_tab: archives_ui::ArchiveTab::Extract,
@@ -1995,9 +2001,11 @@ impl UnifiedApp {
             compression_format: archives::CompressionFormat::Zip,
             compression_preview: None,
             pending_compression_preview: None,
+            compression_preview_task: None,
             pending_compression: None,
             compression_progress: None,
             compression_cancel: None,
+            compression_task: None,
             compression_notice: None,
             confirm_compression: false,
             download_directory: downloads::default_download_directory()
@@ -3930,12 +3938,25 @@ impl UnifiedApp {
         }
         let path = self.archive_path.clone();
         let password = self.archive_password.clone();
+        let language_id = self.preferences.language;
+        let mut task = self.activity_task_handle.begin(
+            language::text(language_id, "activity_task_archive_preview"),
+            language::text(language_id, "nav_archives"),
+            false,
+        );
+        task.progress(
+            language::text(language_id, "activity_task_archive_preview_stage"),
+            None,
+            None,
+            path.clone(),
+        );
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = sender.send(archives::preview_with_password(&path, &password));
         });
         self.archive_preview = None;
         self.archive_notice = None;
+        self.archive_preview_task = Some(task);
         self.pending_archive_preview = Some(receiver);
     }
 
@@ -3955,6 +3976,18 @@ impl UnifiedApp {
         }
         let cancel = archives::CancellationToken::default();
         let password = self.archive_password.clone();
+        let language_id = self.preferences.language;
+        let mut task = self.activity_task_handle.begin(
+            language::text(language_id, "activity_task_archive_extract"),
+            language::text(language_id, "nav_archives"),
+            true,
+        );
+        task.progress(
+            language::text(language_id, "activity_task_archive_extract_stage"),
+            Some(0),
+            Some(100),
+            String::new(),
+        );
         let progress =
             std::sync::Arc::new(std::sync::Mutex::new(archives::TaskProgress::default()));
         let worker_cancel = cancel.clone();
@@ -3969,6 +4002,7 @@ impl UnifiedApp {
             ));
         });
         self.archive_notice = None;
+        self.archive_extract_task = Some(task);
         self.archive_extract_progress = Some(progress);
         self.archive_extract_cancel = Some(cancel);
         self.pending_archive_extract = Some(receiver);
@@ -3988,12 +4022,29 @@ impl UnifiedApp {
             self.compression_inputs.clone()
         };
         let format = self.compression_format;
+        let language_id = self.preferences.language;
+        let mut task = self.activity_task_handle.begin(
+            language::text(language_id, "activity_task_compression_preview"),
+            language::text(language_id, "nav_archives"),
+            false,
+        );
+        task.progress(
+            language::text(language_id, "activity_task_compression_preview_stage"),
+            None,
+            None,
+            language::text_with_values(
+                language_id,
+                "activity_task_compression_preview_inputs",
+                &[("count", paths.len().to_string())],
+            ),
+        );
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = sender.send(archives::preview_compression_inputs(&paths, format));
         });
         self.compression_preview = None;
         self.compression_notice = None;
+        self.compression_preview_task = Some(task);
         self.pending_compression_preview = Some(receiver);
     }
 
@@ -4009,6 +4060,18 @@ impl UnifiedApp {
             return;
         }
         let cancel = archives::CancellationToken::default();
+        let language_id = self.preferences.language;
+        let mut task = self.activity_task_handle.begin(
+            language::text(language_id, "activity_task_compress"),
+            language::text(language_id, "nav_archives"),
+            true,
+        );
+        task.progress(
+            language::text(language_id, "activity_task_compress_stage"),
+            Some(0),
+            Some(100),
+            String::new(),
+        );
         let progress =
             std::sync::Arc::new(std::sync::Mutex::new(archives::TaskProgress::default()));
         let worker_cancel = cancel.clone();
@@ -4022,6 +4085,7 @@ impl UnifiedApp {
             ));
         });
         self.compression_notice = None;
+        self.compression_task = Some(task);
         self.compression_progress = Some(progress);
         self.compression_cancel = Some(cancel);
         self.pending_compression = Some(receiver);
@@ -5705,16 +5769,34 @@ impl UnifiedApp {
         if let Some(receiver) = &self.pending_archive_preview {
             match receiver.try_recv() {
                 Ok(Ok(preview)) => {
+                    let summary = language::text_with_values(
+                        self.preferences.language,
+                        "activity_task_archive_preview_result",
+                        &[("entries", preview.entries.len().to_string())],
+                    );
+                    if let Some(mut task) = self.archive_preview_task.take() {
+                        task.finish(app_core::status::OperationStatus::Success, summary);
+                    }
                     self.archive_preview = Some(preview);
                     self.pending_archive_preview = None;
                 }
                 Ok(Err(error)) => {
+                    if let Some(mut task) = self.archive_preview_task.take() {
+                        task.finish(app_core::status::OperationStatus::Failure, error.clone());
+                    }
                     self.archive_notice = Some(Err(error));
                     self.pending_archive_preview = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    self.archive_notice =
-                        Some(Err("Archive preview stopped unexpectedly.".to_owned()));
+                    let error = language::text(
+                        self.preferences.language,
+                        "activity_task_unexpected_stop",
+                    )
+                    .to_owned();
+                    if let Some(mut task) = self.archive_preview_task.take() {
+                        task.finish(app_core::status::OperationStatus::Failure, error.clone());
+                    }
+                    self.archive_notice = Some(Err(error));
                     self.pending_archive_preview = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
@@ -5725,6 +5807,23 @@ impl UnifiedApp {
         if let Some(receiver) = &self.pending_archive_extract {
             match receiver.try_recv() {
                 Ok(result) => {
+                    let status = match &result {
+                        Ok(_) => app_core::status::OperationStatus::Success,
+                        Err(_) if self
+                            .archive_extract_cancel
+                            .as_ref()
+                            .is_some_and(|cancel| cancel.is_cancelled()) =>
+                        {
+                            app_core::status::OperationStatus::Cancelled
+                        }
+                        Err(_) => app_core::status::OperationStatus::Failure,
+                    };
+                    let summary = result
+                        .as_ref()
+                        .map_or_else(|error| error.clone(), Clone::clone);
+                    if let Some(mut task) = self.archive_extract_task.take() {
+                        task.finish(status, summary);
+                    }
                     if result.is_ok() {
                         self.archive_preview = None;
                         self.clear_archive_password();
@@ -5739,13 +5838,39 @@ impl UnifiedApp {
                     self.archive_extract_cancel = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    self.archive_notice =
-                        Some(Err("Archive extraction stopped unexpectedly.".to_owned()));
+                    let error = language::text(
+                        self.preferences.language,
+                        "activity_task_unexpected_stop",
+                    )
+                    .to_owned();
+                    if let Some(mut task) = self.archive_extract_task.take() {
+                        task.finish(app_core::status::OperationStatus::Failure, error.clone());
+                    }
+                    self.archive_notice = Some(Err(error));
                     self.pending_archive_extract = None;
                     self.archive_extract_progress = None;
                     self.archive_extract_cancel = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
+                    if let (Some(task), Some(progress)) = (
+                        self.archive_extract_task.as_mut(),
+                        self.archive_extract_progress.as_ref(),
+                    ) {
+                        if let Ok(progress) = progress.lock() {
+                            let completed = progress
+                                .fraction
+                                .map(|fraction| (fraction.clamp(0.0, 1.0) * 100.0) as u64);
+                            task.progress(
+                                language::text(
+                                    self.preferences.language,
+                                    "activity_task_archive_extract_stage",
+                                ),
+                                completed,
+                                completed.map(|_| 100),
+                                String::new(),
+                            );
+                        }
+                    }
                     context.request_repaint_after(std::time::Duration::from_millis(100))
                 }
             }
@@ -5768,16 +5893,37 @@ impl UnifiedApp {
         if let Some(receiver) = &self.pending_compression_preview {
             match receiver.try_recv() {
                 Ok(Ok(preview)) => {
+                    let summary = language::text_with_values(
+                        self.preferences.language,
+                        "activity_task_compression_preview_result",
+                        &[
+                            ("files", preview.file_count.to_string()),
+                            ("bytes", preview.total_bytes.to_string()),
+                        ],
+                    );
+                    if let Some(mut task) = self.compression_preview_task.take() {
+                        task.finish(app_core::status::OperationStatus::Success, summary);
+                    }
                     self.compression_preview = Some(preview);
                     self.pending_compression_preview = None;
                 }
                 Ok(Err(error)) => {
+                    if let Some(mut task) = self.compression_preview_task.take() {
+                        task.finish(app_core::status::OperationStatus::Failure, error.clone());
+                    }
                     self.compression_notice = Some(Err(error));
                     self.pending_compression_preview = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    self.compression_notice =
-                        Some(Err("Compression preview stopped unexpectedly.".to_owned()));
+                    let error = language::text(
+                        self.preferences.language,
+                        "activity_task_unexpected_stop",
+                    )
+                    .to_owned();
+                    if let Some(mut task) = self.compression_preview_task.take() {
+                        task.finish(app_core::status::OperationStatus::Failure, error.clone());
+                    }
+                    self.compression_notice = Some(Err(error));
                     self.pending_compression_preview = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
@@ -5788,6 +5934,23 @@ impl UnifiedApp {
         if let Some(receiver) = &self.pending_compression {
             match receiver.try_recv() {
                 Ok(result) => {
+                    let status = match &result {
+                        Ok(_) => app_core::status::OperationStatus::Success,
+                        Err(_) if self
+                            .compression_cancel
+                            .as_ref()
+                            .is_some_and(|cancel| cancel.is_cancelled()) =>
+                        {
+                            app_core::status::OperationStatus::Cancelled
+                        }
+                        Err(_) => app_core::status::OperationStatus::Failure,
+                    };
+                    let summary = result
+                        .as_ref()
+                        .map_or_else(|error| error.clone(), Clone::clone);
+                    if let Some(mut task) = self.compression_task.take() {
+                        task.finish(status, summary);
+                    }
                     if result.is_ok() {
                         self.compression_preview = None;
                     }
@@ -5797,13 +5960,39 @@ impl UnifiedApp {
                     self.compression_cancel = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    self.compression_notice =
-                        Some(Err("ZIP compression stopped unexpectedly.".to_owned()));
+                    let error = language::text(
+                        self.preferences.language,
+                        "activity_task_unexpected_stop",
+                    )
+                    .to_owned();
+                    if let Some(mut task) = self.compression_task.take() {
+                        task.finish(app_core::status::OperationStatus::Failure, error.clone());
+                    }
+                    self.compression_notice = Some(Err(error));
                     self.pending_compression = None;
                     self.compression_progress = None;
                     self.compression_cancel = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
+                    if let (Some(task), Some(progress)) = (
+                        self.compression_task.as_mut(),
+                        self.compression_progress.as_ref(),
+                    ) {
+                        if let Ok(progress) = progress.lock() {
+                            let completed = progress
+                                .fraction
+                                .map(|fraction| (fraction.clamp(0.0, 1.0) * 100.0) as u64);
+                            task.progress(
+                                language::text(
+                                    self.preferences.language,
+                                    "activity_task_compress_stage",
+                                ),
+                                completed,
+                                completed.map(|_| 100),
+                                String::new(),
+                            );
+                        }
+                    }
                     context.request_repaint_after(std::time::Duration::from_millis(100))
                 }
             }

@@ -626,3 +626,9 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - `app-unified` 新增基于 `app-core::event::TaskEvent` 的共享任务中心，在主循环接收开始、进度、完成和失败事件，刷新运行时长并保留最多 100 条本次会话内的完成快照；Activity 页展示最多 40 条任务，同时保留原有持久化用户操作历史。
 - 跨平台已安装应用扫描及 WindowsClear 的候选扫描、目录占用检查、进程树处置、迁移、单项/批次还原现已上报任务事件；迁移进度按复制字节更新并限制重复事件频率。新增任务状态、阶段、耗时及摘要文案支持简中、繁中和英语。其余统一页面的后台操作尚未逐项接入；任务快照目前仅保留在当前进程会话中。
 - 验证：31 个任务文案键的三语值和占位符静态审计、定向 `rustfmt`、`git diff --check`、锁定离线 macOS `cargo check --jobs 6 -p app-unified` 通过。另临时解除 WindowsClear 面板平台门控并替换 provider 构造，完成该面板和任务事件接线的宿主类型检查；此检查不验证 Windows provider 或 Windows API。未运行测试、GUI或真实系统操作。
+
+## 2026-11-15 归档任务事件接入
+
+- Archives 页的归档预览、压缩输入预检、归档解压和 ZIP/TAR.GZ 创建现接入共享 Activity 任务流；预览结果显示条目/文件数量，解压和压缩从现有进度快照汇报百分比、阶段、运行时长及终态。任务轮询持续到完成，即使切换页面也会更新 Activity。
+- 解压和压缩继续使用原页面取消令牌及原有安全执行路径。WinZip AES 支持、既有 API 风险提示、认证完成后发布输出和零长度 AES 条目拒绝行为均保留；本次未调整 AES 实现。
+- 验证：27 个 Activity 任务词条的三语值和占位符静态审计、语言叶文件 `rustfmt --check`、`git diff --check` 与锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过。单体 `main.rs` 的 rustfmt 检查会格式化大量未改动模块，因此未对其执行全文件格式化；编译已覆盖本次主程序改动。未运行测试、GUI、归档样例或真实压缩/解压。
