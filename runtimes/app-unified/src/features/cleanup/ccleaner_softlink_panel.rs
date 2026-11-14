@@ -1220,7 +1220,7 @@ fn softlink_source_kind_label(
     )
 }
 
-fn localize_softlink_message(language: Language, message: &str) -> String {
+pub(super) fn localize_softlink_message(language: Language, message: &str) -> String {
     let text = |key| crate::language::text(language, key);
     for (original, key) in [
         (

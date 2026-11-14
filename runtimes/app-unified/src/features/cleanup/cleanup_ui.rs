@@ -604,11 +604,13 @@ impl UnifiedApp {
                 self.ccleaner_cache_migration_panel.show(
                     ui,
                     self.theme,
+                    self.preferences.language,
                     cleanup_busy || self.security_operation_running(),
                 );
                 let action = self.ccleaner_cache_migration_panel.take_action();
-                for (action, target, detail) in
-                    self.ccleaner_cache_migration_panel.take_history_events()
+                for (action, target, detail) in self
+                    .ccleaner_cache_migration_panel
+                    .take_history_events(self.preferences.language)
                 {
                     self.record_automation_action(&action, &target, &detail);
                 }

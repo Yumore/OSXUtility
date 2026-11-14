@@ -1,3 +1,4 @@
+use crate::language::Language;
 use crate::material_card as app_material_card;
 use app_core::cancellation::CancellationToken;
 use app_core::ccleaner_cache_migration::{
@@ -14,10 +15,11 @@ use std::thread;
 use std::time::Duration;
 
 const MIB: u64 = 1024 * 1024;
+const ALL_CACHES_CATEGORY: &str = "全部";
 
 #[derive(Clone, Default)]
 struct PanelTaskProgress {
-    stage: String,
+    stage: Option<&'static str>,
     completed: Option<u64>,
     total: Option<u64>,
     message: String,
@@ -46,10 +48,11 @@ pub(super) struct CcleanerCacheMigrationPanel {
     progress: Arc<Mutex<Option<PanelTaskProgress>>>,
     receiver: Option<mpsc::Receiver<WorkerMessage>>,
     active: Option<ActiveOperation>,
-    summary: Option<String>,
+    summary: Option<PanelSummary>,
     error: Option<String>,
     pending_action: Option<CcleanerCachePanelAction>,
     history_events: Vec<(String, String, String)>,
+    requested_migration_count: usize,
 }
 
 /// One-shot requests that the host can use to navigate to the general soft-link tool.
@@ -68,6 +71,21 @@ enum ActiveOperation {
     Migration,
 }
 
+#[derive(Clone)]
+enum PanelSummary {
+    Scan {
+        count: usize,
+        total_size_bytes: u64,
+        cancelled: bool,
+    },
+    Migration {
+        succeeded: usize,
+        failed: usize,
+        remaining: usize,
+        paused: bool,
+    },
+}
+
 impl CcleanerCacheMigrationPanel {
     pub(super) fn new(provider: Arc<dyn CcleanerCacheMigrationProvider>) -> Self {
         let mut categories = provider
@@ -80,7 +98,7 @@ impl CcleanerCacheMigrationPanel {
         Self {
             provider,
             categories,
-            selected_category: "全部".to_owned(),
+            selected_category: ALL_CACHES_CATEGORY.to_owned(),
             min_size_mib: 0,
             destination_root: String::new(),
             candidates: Vec::new(),
@@ -97,6 +115,7 @@ impl CcleanerCacheMigrationPanel {
             error: None,
             pending_action: None,
             history_events: Vec::new(),
+            requested_migration_count: 0,
         }
     }
 
@@ -123,28 +142,46 @@ impl CcleanerCacheMigrationPanel {
         action
     }
 
-    pub(super) fn take_history_events(&mut self) -> Vec<(String, String, String)> {
+    pub(super) fn take_history_events(
+        &mut self,
+        language: Language,
+    ) -> Vec<(String, String, String)> {
         std::mem::take(&mut self.history_events)
+            .into_iter()
+            .map(|(action, target, detail)| {
+                (
+                    localize_cache_history_action(language, &action),
+                    cache_text(language, "cache_migration_history_target").to_owned(),
+                    localize_cache_history_detail(language, &action, &detail),
+                )
+            })
+            .collect()
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, theme: ThemeMode, host_busy: bool) {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: Language,
+        host_busy: bool,
+    ) {
         self.poll(ui.ctx());
-        ui.label("扫描常见聊天、浏览器、开发工具、AI 模型与容器缓存，并将选中项迁移到目标根目录下的镜像路径。可为单项预填软链接设置；实际迁移仍需在软链接页单独确认。");
+        ui.label(cache_text(language, "cache_migration_description"));
         ui.add_space(6.0);
 
         let busy = host_busy || self.is_busy();
         let mut settings_changed = false;
         material_card(ui, theme, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label("分类");
+                ui.label(cache_text(language, "cache_migration_category"));
                 egui::ComboBox::from_id_salt("ccleaner_cache_category")
-                    .selected_text(&self.selected_category)
+                    .selected_text(cache_category_label(language, &self.selected_category))
                     .show_ui(ui, |ui| {
                         settings_changed |= ui
                             .selectable_value(
                                 &mut self.selected_category,
-                                "全部".to_owned(),
-                                "全部",
+                                ALL_CACHES_CATEGORY.to_owned(),
+                                cache_text(language, "cache_migration_category_all"),
                             )
                             .changed();
                         for category in &self.categories {
@@ -152,12 +189,12 @@ impl CcleanerCacheMigrationPanel {
                                 .selectable_value(
                                     &mut self.selected_category,
                                     category.clone(),
-                                    category,
+                                    cache_category_label(language, category),
                                 )
                                 .changed();
                         }
                     });
-                ui.label("最小体积（MiB）");
+                ui.label(cache_text(language, "cache_migration_min_size"));
                 settings_changed |= ui
                     .add_enabled(
                         !busy,
@@ -167,17 +204,20 @@ impl CcleanerCacheMigrationPanel {
             });
 
             ui.horizontal_wrapped(|ui| {
-                ui.label("目标根目录");
+                ui.label(cache_text(language, "cache_migration_destination_root"));
                 settings_changed |= ui
                     .add_enabled(
                         !busy,
                         TextEdit::singleline(&mut self.destination_root)
                             .desired_width(320.0)
-                            .hint_text(r"例如 D:\CacheStore"),
+                            .hint_text(cache_text(language, "cache_migration_destination_hint")),
                     )
                     .changed();
                 if ui
-                    .add_enabled(!busy, egui::Button::new("选择目录…"))
+                    .add_enabled(
+                        !busy,
+                        egui::Button::new(cache_text(language, "cache_migration_choose_directory")),
+                    )
                     .clicked()
                 {
                     if let Some(path) = rfd::FileDialog::new().pick_folder() {
@@ -193,51 +233,65 @@ impl CcleanerCacheMigrationPanel {
 
             ui.horizontal_wrapped(|ui| {
                 if ui
-                    .add_enabled(!busy, egui::Button::new("重新扫描"))
+                    .add_enabled(
+                        !busy,
+                        egui::Button::new(cache_text(language, "cache_migration_rescan")),
+                    )
                     .clicked()
                 {
                     self.start_scan();
                 }
                 if ui
-                    .add_enabled(self.can_cancel(), egui::Button::new("取消当前任务"))
+                    .add_enabled(
+                        self.can_cancel(),
+                        egui::Button::new(cache_text(language, "cache_migration_cancel")),
+                    )
                     .clicked()
                 {
                     self.cancellation.cancel();
                 }
             });
             if let Some(summary) = &self.summary {
-                ui.small(summary);
+                ui.small(render_cache_summary(language, summary));
             }
         });
 
         if let Some(progress) = self.current_task_progress() {
             crate::loading(
                 ui,
-                if progress.stage.is_empty() {
-                    "正在处理缓存目录…"
-                } else {
-                    &progress.stage
-                },
+                cache_text(
+                    language,
+                    progress.stage.unwrap_or("cache_migration_loading"),
+                ),
             );
             if let Some(completed) = progress.completed {
-                ui.small(format!(
-                    "{completed}/{} · {}",
-                    progress.total.unwrap_or_default(),
-                    progress.message
+                let completed = completed.to_string();
+                let total = progress.total.unwrap_or_default().to_string();
+                let message = localize_cache_message(language, &progress.message);
+                ui.small(render_cache_template(
+                    cache_text(language, "cache_migration_progress_detail"),
+                    &[
+                        ("completed", &completed),
+                        ("total", &total),
+                        ("message", &message),
+                    ],
                 ));
             } else if !progress.message.is_empty() {
-                ui.small(&progress.message);
+                ui.small(localize_cache_message(language, &progress.message));
             }
         }
 
         ui.add_space(6.0);
-        self.show_candidate_table(ui, theme, host_busy);
+        self.show_candidate_table(ui, theme, language, host_busy);
         ui.add_space(6.0);
-        self.show_migration_controls(ui, theme, host_busy);
-        self.show_results(ui, theme);
+        self.show_migration_controls(ui, theme, language, host_busy);
+        self.show_results(ui, theme, language);
         if let Some(error) = &self.error {
             ui.add_space(4.0);
-            ui.colored_label(app_material::error(), error);
+            ui.colored_label(
+                app_material::error(),
+                localize_cache_message(language, error),
+            );
         }
         if self.is_busy() {
             ui.ctx().request_repaint_after(Duration::from_millis(120));
@@ -259,7 +313,13 @@ impl CcleanerCacheMigrationPanel {
         self.error = None;
     }
 
-    fn show_candidate_table(&mut self, ui: &mut egui::Ui, theme: ThemeMode, host_busy: bool) {
+    fn show_candidate_table(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: Language,
+        host_busy: bool,
+    ) {
         let destination = self.destination_root.clone();
         let last_results = self
             .last_result
@@ -277,7 +337,7 @@ impl CcleanerCacheMigrationPanel {
         let palette = app_material::palette(theme);
         material_card(ui, theme, |ui| {
             ui.horizontal(|ui| {
-                ui.strong("扫描结果");
+                ui.strong(cache_text(language, "cache_migration_scan_results"));
                 let focused = focused_candidate.as_ref().and_then(|preset_id| {
                     self.candidates
                         .iter()
@@ -288,7 +348,7 @@ impl CcleanerCacheMigrationPanel {
                         !host_busy
                             && !self.is_busy()
                             && focused.is_some_and(|candidate| candidate.status.is_migratable()),
-                        egui::Button::new("单项设置"),
+                        egui::Button::new(cache_text(language, "cache_migration_setup_one")),
                     )
                     .clicked()
                 {
@@ -299,7 +359,7 @@ impl CcleanerCacheMigrationPanel {
                 if ui
                     .add_enabled(
                         !host_busy && !self.is_busy() && focused.is_some(),
-                        egui::Button::new("定位"),
+                        egui::Button::new(cache_text(language, "cache_migration_locate")),
                     )
                     .clicked()
                 {
@@ -317,7 +377,7 @@ impl CcleanerCacheMigrationPanel {
                                 .candidates
                                 .iter()
                                 .any(|item| item.status.is_migratable()),
-                        egui::Button::new("全选 / 取消全选"),
+                        egui::Button::new(cache_text(language, "cache_migration_select_toggle")),
                     )
                     .clicked()
                 {
@@ -338,7 +398,11 @@ impl CcleanerCacheMigrationPanel {
                     self.confirmed = false;
                     self.confirmation.clear();
                 }
-                ui.label(format!("{} 项", self.candidates.len()));
+                let count = self.candidates.len().to_string();
+                ui.label(
+                    cache_text(language, "cache_migration_candidate_count")
+                        .replace("{count}", &count),
+                );
             });
             ui.separator();
             egui::ScrollArea::both().max_height(300.0).show(ui, |ui| {
@@ -346,13 +410,41 @@ impl CcleanerCacheMigrationPanel {
                     .striped(true)
                     .min_col_width(70.0)
                     .show(ui, |ui| {
-                        material_table_header(ui, theme, "选择");
-                        material_table_header(ui, theme, "分类");
-                        material_table_header(ui, theme, "名称");
-                        material_table_header(ui, theme, "体积");
-                        material_table_header(ui, theme, "状态");
-                        material_table_header(ui, theme, "源路径");
-                        material_table_header(ui, theme, "目标预览");
+                        material_table_header(
+                            ui,
+                            theme,
+                            cache_text(language, "cache_migration_column_select"),
+                        );
+                        material_table_header(
+                            ui,
+                            theme,
+                            cache_text(language, "cache_migration_column_category"),
+                        );
+                        material_table_header(
+                            ui,
+                            theme,
+                            cache_text(language, "cache_migration_column_name"),
+                        );
+                        material_table_header(
+                            ui,
+                            theme,
+                            cache_text(language, "cache_migration_column_size"),
+                        );
+                        material_table_header(
+                            ui,
+                            theme,
+                            cache_text(language, "cache_migration_column_status"),
+                        );
+                        material_table_header(
+                            ui,
+                            theme,
+                            cache_text(language, "cache_migration_column_source"),
+                        );
+                        material_table_header(
+                            ui,
+                            theme,
+                            cache_text(language, "cache_migration_column_target"),
+                        );
                         ui.end_row();
                         for candidate in &self.candidates {
                             let eligible =
@@ -370,14 +462,20 @@ impl CcleanerCacheMigrationPanel {
                                 self.confirmed = false;
                                 self.confirmation.clear();
                             }
-                            ui.label(&candidate.category);
+                            ui.label(cache_category_label(language, &candidate.category));
+                            let name =
+                                cache_preset_name(language, &candidate.preset_id, &candidate.name);
                             let name_response = ui
                                 .selectable_label(
                                     focused_candidate.as_deref()
                                         == Some(candidate.preset_id.as_str()),
-                                    &candidate.name,
+                                    name,
                                 )
-                                .on_hover_text(&candidate.reason);
+                                .on_hover_text(cache_preset_reason(
+                                    language,
+                                    &candidate.preset_id,
+                                    &candidate.reason,
+                                ));
                             if name_response.clicked() {
                                 focused_candidate = Some(candidate.preset_id.clone());
                             }
@@ -391,13 +489,15 @@ impl CcleanerCacheMigrationPanel {
                                     Some(prepare_softlink_action(candidate, &destination));
                             }
                             ui.label(format_size(candidate.size_bytes));
-                            ui.label(candidate.status.label());
+                            ui.label(cache_candidate_status(language, candidate.status));
                             ui.label(ellipsize_path(&candidate.path, 42));
                             let target = build_ccleaner_cache_migration_target(
                                 &candidate.path,
                                 &destination,
                             )
-                            .unwrap_or_else(|| "请选择有效目标根目录".to_owned());
+                            .unwrap_or_else(|| {
+                                cache_text(language, "cache_migration_invalid_target").to_owned()
+                            });
                             ui.label(ellipsize_path(&target, 42));
                             ui.end_row();
                             if candidate.status != CcleanerCacheCandidateStatus::Migratable {
@@ -405,7 +505,10 @@ impl CcleanerCacheMigrationPanel {
                                 ui.label("");
                                 ui.label("");
                                 ui.label("");
-                                ui.colored_label(palette.text_secondary, &candidate.status_message);
+                                ui.colored_label(
+                                    palette.text_secondary,
+                                    localize_cache_message(language, &candidate.status_message),
+                                );
                                 ui.end_row();
                             }
                             if let Some(result) = last_results.get(&candidate.preset_id) {
@@ -413,10 +516,10 @@ impl CcleanerCacheMigrationPanel {
                                 ui.label("");
                                 ui.colored_label(
                                     status_color(result.status, theme),
-                                    result.status.label(),
+                                    cache_migration_status(language, result.status),
                                 );
                                 ui.label("");
-                                ui.label(&result.message);
+                                ui.label(localize_cache_message(language, &result.message));
                                 ui.end_row();
                             }
                         }
@@ -429,7 +532,13 @@ impl CcleanerCacheMigrationPanel {
         }
     }
 
-    fn show_migration_controls(&mut self, ui: &mut egui::Ui, theme: ThemeMode, host_busy: bool) {
+    fn show_migration_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: Language,
+        host_busy: bool,
+    ) {
         let selected_count = self
             .candidates
             .iter()
@@ -439,17 +548,19 @@ impl CcleanerCacheMigrationPanel {
             .count();
         let palette = app_material::palette(theme);
         material_card(ui, theme, |ui| {
-            ui.label(RichText::new("迁移会移动目录内容，并在原位置创建目录联接或符号链接。每项会独立保留断点并返回结果；取消时当前项按底层迁移服务的断点规则保留。")
-                    .color(palette.text_secondary));
+            ui.label(
+                RichText::new(cache_text(language, "cache_migration_safety_note"))
+                    .color(palette.text_secondary),
+            );
             ui.add_enabled(
                 !host_busy && !self.is_busy(),
                 egui::Checkbox::new(
                     &mut self.confirmed,
-                    "我已确认目标盘和所选缓存目录，允许执行批量迁移",
+                    cache_text(language, "cache_migration_confirmation_check"),
                 ),
             );
             ui.horizontal(|ui| {
-                ui.label("确认短语");
+                ui.label(cache_text(language, "cache_migration_confirmation_phrase"));
                 ui.add_enabled(
                     !host_busy && !self.is_busy(),
                     TextEdit::singleline(&mut self.confirmation)
@@ -463,28 +574,40 @@ impl CcleanerCacheMigrationPanel {
                     && self.confirmed
                     && self.confirmation == CCLEANER_CACHE_MIGRATION_CONFIRMATION;
                 if ui
-                    .add_enabled(allowed, egui::Button::new("迁移已选项"))
+                    .add_enabled(
+                        allowed,
+                        egui::Button::new(cache_text(language, "cache_migration_start")),
+                    )
                     .clicked()
                 {
                     self.start_migration();
                 }
-                ui.label(format!("已选 {selected_count} 项"));
+                let count = selected_count.to_string();
+                ui.label(
+                    cache_text(language, "cache_migration_selected_count")
+                        .replace("{count}", &count),
+                );
             });
         });
     }
 
-    fn show_results(&self, ui: &mut egui::Ui, theme: ThemeMode) {
+    fn show_results(&self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
         let Some(result) = &self.last_result else {
             return;
         };
         ui.add_space(8.0);
         material_card(ui, theme, |ui| {
-            ui.strong(&result.summary);
+            if let Some(summary) = &self.summary {
+                ui.strong(render_cache_summary(language, summary));
+            }
             for item in &result.items {
                 ui.horizontal_wrapped(|ui| {
-                    ui.colored_label(status_color(item.status, theme), item.status.label());
-                    ui.strong(&item.name);
-                    ui.label(&item.message);
+                    ui.colored_label(
+                        status_color(item.status, theme),
+                        cache_migration_status(language, item.status),
+                    );
+                    ui.strong(cache_preset_name(language, &item.preset_id, &item.name));
+                    ui.label(localize_cache_message(language, &item.message));
                 });
             }
         });
@@ -505,12 +628,12 @@ impl CcleanerCacheMigrationPanel {
         self.confirmation.clear();
         if let Ok(mut progress) = self.progress.lock() {
             *progress = Some(PanelTaskProgress {
-                stage: "准备扫描缓存目录".to_owned(),
+                stage: Some("cache_migration_progress_prepare_scan"),
                 ..PanelTaskProgress::default()
             });
         }
         let provider = Arc::clone(&self.provider);
-        let category = if self.selected_category == "全部" {
+        let category = if self.selected_category == ALL_CACHES_CATEGORY {
             None
         } else {
             Some(self.selected_category.clone())
@@ -530,7 +653,7 @@ impl CcleanerCacheMigrationPanel {
                 set_progress(
                     &progress,
                     PanelTaskProgress {
-                        stage: "扫描缓存目录".to_owned(),
+                        stage: Some("cache_migration_progress_scanning"),
                         completed: Some(value.completed as u64),
                         total: Some(value.total as u64),
                         message,
@@ -558,13 +681,14 @@ impl CcleanerCacheMigrationPanel {
             self.error = Some("请至少勾选一个可迁移缓存项。".to_owned());
             return;
         }
+        self.requested_migration_count = preset_ids.len();
         self.begin_operation(ActiveOperation::Migration);
         self.error = None;
         self.last_result = None;
         self.summary = None;
         if let Ok(mut progress) = self.progress.lock() {
             *progress = Some(PanelTaskProgress {
-                stage: "准备批量迁移".to_owned(),
+                stage: Some("cache_migration_progress_prepare_migration"),
                 total: Some(preset_ids.len() as u64),
                 ..PanelTaskProgress::default()
             });
@@ -590,7 +714,7 @@ impl CcleanerCacheMigrationPanel {
                 set_progress(
                     &progress,
                     PanelTaskProgress {
-                        stage: "迁移缓存目录".to_owned(),
+                        stage: Some("cache_migration_progress_migrating"),
                         completed: Some(value.completed as u64),
                         total: Some(value.total as u64),
                         message,
@@ -622,10 +746,22 @@ impl CcleanerCacheMigrationPanel {
                 match message {
                     WorkerMessage::Scan(Ok(result)) => {
                         let count = result.candidates.len();
+                        let total_size_bytes = result
+                            .candidates
+                            .iter()
+                            .filter(|candidate| {
+                                candidate.status != CcleanerCacheCandidateStatus::AlreadyLinked
+                            })
+                            .map(|candidate| candidate.size_bytes)
+                            .fold(0u64, u64::saturating_add);
                         self.candidates = result.candidates;
                         self.focused_candidate = None;
                         self.selected.clear();
-                        self.summary = Some(result.summary);
+                        self.summary = Some(PanelSummary::Scan {
+                            count,
+                            total_size_bytes,
+                            cancelled: result.cancelled,
+                        });
                         self.error = None;
                         self.push_history(
                             "Scan Cache Migration Candidates",
@@ -668,7 +804,16 @@ impl CcleanerCacheMigrationPanel {
                             .iter()
                             .filter(|item| item.status == CcleanerCacheMigrationStatus::Skipped)
                             .count();
-                        self.summary = Some(result.summary.clone());
+                        let not_started = self
+                            .requested_migration_count
+                            .saturating_sub(result.items.len());
+                        let remaining = cancelled.saturating_add(not_started);
+                        self.summary = Some(PanelSummary::Migration {
+                            succeeded,
+                            failed,
+                            remaining,
+                            paused: was_cancelled || remaining > 0,
+                        });
                         for item in result
                             .items
                             .iter()
@@ -692,7 +837,7 @@ impl CcleanerCacheMigrationPanel {
                         self.push_history(
                             "Migrate Cache Candidates",
                             &format!(
-                                "result={} succeeded={succeeded} failed={failed} cancelled={cancelled} skipped={skipped}",
+                                "result={} succeeded={succeeded} failed={failed} cancelled={cancelled} skipped={skipped} remaining={remaining}",
                                 if was_cancelled || cancelled > 0 {
                                     "paused"
                                 } else if failed > 0 {
@@ -778,6 +923,484 @@ impl CcleanerCacheMigrationPanel {
 impl Drop for CcleanerCacheMigrationPanel {
     fn drop(&mut self) {
         self.cancellation.cancel();
+    }
+}
+
+fn cache_text(language: Language, key: &str) -> &'static str {
+    crate::language::text(language, key)
+}
+
+fn cache_category_label(language: Language, category: &str) -> &str {
+    let key = match category {
+        ALL_CACHES_CATEGORY => "cache_migration_category_all",
+        "聊天软件" => "cache_migration_category_chat",
+        "浏览器" => "cache_migration_category_browser",
+        "开发工具" => "cache_migration_category_development",
+        "AI 模型" => "cache_migration_category_models",
+        "容器虚拟化" => "cache_migration_category_containers",
+        _ => return category,
+    };
+    cache_text(language, key)
+}
+
+fn cache_preset_name<'a>(language: Language, preset_id: &str, fallback: &'a str) -> &'a str {
+    let key = match preset_id {
+        "wechat_documents" => "cache_migration_name_wechat_documents",
+        "wxwork_documents" => "cache_migration_name_wxwork_documents",
+        "qq_received_files" => "cache_migration_name_qq_received_files",
+        "chrome_cache" => "cache_migration_name_chrome_cache",
+        "chrome_code_cache" => "cache_migration_name_chrome_code_cache",
+        "edge_cache" => "cache_migration_name_edge_cache",
+        "edge_code_cache" => "cache_migration_name_edge_code_cache",
+        "npm_cache" => "cache_migration_name_npm_cache",
+        "yarn_cache" => "cache_migration_name_yarn_cache",
+        "pnpm_store" => "cache_migration_name_pnpm_store",
+        "pip_cache" => "cache_migration_name_pip_cache",
+        "uv_cache" => "cache_migration_name_uv_cache",
+        "conda_packages" => "cache_migration_name_conda_packages",
+        "gradle_caches" => "cache_migration_name_gradle_caches",
+        "maven_repository" => "cache_migration_name_maven_repository",
+        "nuget_packages" => "cache_migration_name_nuget_packages",
+        "cargo_registry" => "cache_migration_name_cargo_registry",
+        "huggingface_cache" => "cache_migration_name_huggingface_cache",
+        "torch_cache" => "cache_migration_name_torch_cache",
+        "docker_wsl_data" => "cache_migration_name_docker_wsl_data",
+        _ => return fallback,
+    };
+    cache_text(language, key)
+}
+
+fn cache_preset_reason<'a>(language: Language, preset_id: &str, fallback: &'a str) -> &'a str {
+    let key = match preset_id {
+        "wechat_documents" => "cache_migration_reason_chat_growth",
+        "wxwork_documents" => "cache_migration_reason_wecom_size",
+        "qq_received_files" => "cache_migration_reason_qq_data_disk",
+        "chrome_cache" | "edge_cache" => "cache_migration_reason_browser_regenerable",
+        "chrome_code_cache" | "edge_code_cache" => "cache_migration_reason_script_regenerable",
+        "npm_cache" | "yarn_cache" => "cache_migration_reason_package_redownload",
+        "pnpm_store" => "cache_migration_reason_dependency_store_growth",
+        "pip_cache" => "cache_migration_reason_python_redownload",
+        "uv_cache" => "cache_migration_reason_python_migration",
+        "conda_packages" => "cache_migration_reason_conda_size",
+        "gradle_caches" => "cache_migration_reason_gradle_redownload",
+        "maven_repository" => "cache_migration_reason_maven_size",
+        "nuget_packages" => "cache_migration_reason_nuget_migration",
+        "cargo_registry" => "cache_migration_reason_rust_refetch",
+        "huggingface_cache" => "cache_migration_reason_model_dataset_size",
+        "torch_cache" => "cache_migration_reason_model_weights_migration",
+        "docker_wsl_data" => "cache_migration_reason_container_quit",
+        _ => return fallback,
+    };
+    cache_text(language, key)
+}
+
+fn cache_candidate_status(
+    language: Language,
+    status: CcleanerCacheCandidateStatus,
+) -> &'static str {
+    cache_text(
+        language,
+        match status {
+            CcleanerCacheCandidateStatus::Migratable => "cache_migration_status_migratable",
+            CcleanerCacheCandidateStatus::AlreadyLinked => "cache_migration_status_already_linked",
+            CcleanerCacheCandidateStatus::Incomplete => "cache_migration_status_incomplete",
+            CcleanerCacheCandidateStatus::EstimateFailed => {
+                "cache_migration_status_estimate_failed"
+            }
+        },
+    )
+}
+
+fn cache_migration_status(
+    language: Language,
+    status: CcleanerCacheMigrationStatus,
+) -> &'static str {
+    cache_text(
+        language,
+        match status {
+            CcleanerCacheMigrationStatus::Succeeded => "cache_migration_result_succeeded",
+            CcleanerCacheMigrationStatus::Failed => "cache_migration_result_failed",
+            CcleanerCacheMigrationStatus::Cancelled => "cache_migration_result_cancelled",
+            CcleanerCacheMigrationStatus::Skipped => "cache_migration_result_skipped",
+        },
+    )
+}
+
+fn render_cache_summary(language: Language, summary: &PanelSummary) -> String {
+    match summary {
+        PanelSummary::Scan {
+            count,
+            total_size_bytes: _,
+            cancelled,
+        } if *cancelled => render_cache_template(
+            cache_text(language, "cache_migration_scan_cancelled"),
+            &[("count", &count.to_string())],
+        ),
+        PanelSummary::Scan { count: 0, .. } => {
+            cache_text(language, "cache_migration_scan_empty").to_owned()
+        }
+        PanelSummary::Scan {
+            count,
+            total_size_bytes,
+            ..
+        } => render_cache_template(
+            cache_text(language, "cache_migration_scan_found"),
+            &[
+                ("count", &count.to_string()),
+                ("size", &format_size(*total_size_bytes)),
+            ],
+        ),
+        PanelSummary::Migration {
+            succeeded,
+            failed,
+            remaining,
+            paused: true,
+        } => render_cache_template(
+            cache_text(language, "cache_migration_summary_paused"),
+            &[
+                ("succeeded", &succeeded.to_string()),
+                ("failed", &failed.to_string()),
+                ("remaining", &remaining.to_string()),
+            ],
+        ),
+        PanelSummary::Migration {
+            succeeded, failed, ..
+        } => render_cache_template(
+            cache_text(language, "cache_migration_summary_complete"),
+            &[
+                ("succeeded", &succeeded.to_string()),
+                ("failed", &failed.to_string()),
+            ],
+        ),
+    }
+}
+
+fn render_cache_template(template: &str, values: &[(&str, &str)]) -> String {
+    let mut output = String::with_capacity(template.len());
+    let mut remaining = template;
+    while let Some(start) = remaining.find('{') {
+        output.push_str(&remaining[..start]);
+        let Some(end) = remaining[start + 1..].find('}') else {
+            output.push_str(&remaining[start..]);
+            return output;
+        };
+        let key_end = start + 1 + end;
+        let key = &remaining[start + 1..key_end];
+        if let Some((_, value)) = values.iter().find(|(name, _)| *name == key) {
+            output.push_str(value);
+        } else {
+            output.push_str(&remaining[start..=key_end]);
+        }
+        remaining = &remaining[key_end + 1..];
+    }
+    output.push_str(remaining);
+    output
+}
+
+fn localize_cache_message(language: Language, message: &str) -> String {
+    let text = |key| cache_text(language, key);
+    for (original, key) in [
+        (
+            "常用缓存迁移目前仅支持 Windows。",
+            "cache_migration_error_windows_only",
+        ),
+        (
+            "环境目录不可用，已跳过该预设。",
+            "cache_migration_error_environment_unavailable",
+        ),
+        (
+            "与前一预设路径重复，已跳过。",
+            "cache_migration_error_duplicate_preset_path",
+        ),
+        (
+            "源路径已经是符号链接、目录联接或其他重解析点。",
+            "cache_migration_error_source_already_linked",
+        ),
+        (
+            "预设路径指向受保护的 Windows 系统或程序目录，已阻止扫描。",
+            "cache_migration_error_protected_source",
+        ),
+        (
+            "目标根目录属于受保护的 Windows 系统或程序目录，已停止迁移。",
+            "cache_migration_error_protected_destination",
+        ),
+        ("可迁移。", "cache_migration_status_migratable"),
+        (
+            "迁移成功，源路径现在是链接。",
+            "cache_migration_message_linked",
+        ),
+        ("缓存扫描已取消。", "cache_migration_error_scan_cancelled"),
+        ("未知缓存项", "cache_migration_unknown_item"),
+        ("缓存预设不存在。", "cache_migration_error_preset_missing"),
+        (
+            "无法展开缓存预设中的用户目录。",
+            "cache_migration_error_user_directory",
+        ),
+        (
+            "源路径已不存在或无法读取，请重新扫描。",
+            "cache_migration_error_source_unavailable",
+        ),
+        (
+            "无法计算安全的目录镜像目标。",
+            "cache_migration_error_target_calculation",
+        ),
+        (
+            "批量选择中出现重复目标路径。",
+            "cache_migration_error_duplicate_target",
+        ),
+        (
+            "无法解析目标父目录。",
+            "cache_migration_error_target_parent",
+        ),
+        (
+            "迁移服务计算的目标路径与目录镜像结果不一致。",
+            "cache_migration_error_target_mismatch",
+        ),
+        (
+            "缓存预设包含空环境变量名。",
+            "cache_migration_error_empty_variable",
+        ),
+        (
+            "请先选择现有的批量迁移目标根目录。",
+            "cache_migration_error_choose_destination",
+        ),
+        (
+            "目标根目录必须是绝对 Windows 路径。",
+            "cache_migration_error_absolute_destination",
+        ),
+        (
+            "目标根目录必须是普通目录，不能是链接或其他重解析点。",
+            "cache_migration_error_destination_type",
+        ),
+        (
+            "创建后的目标父目录已越出所选目标根目录，拒绝迁移。",
+            "cache_migration_error_target_escape",
+        ),
+        (
+            "无法根据源盘路径计算安全的目标目录。",
+            "cache_migration_error_target_calculation",
+        ),
+        (
+            "目标路径与源路径或目标根目录不匹配，请重新扫描。",
+            "cache_migration_error_target_mismatch",
+        ),
+        (
+            "缓存源路径与目标路径不能相同、互相包含或重叠。",
+            "cache_migration_error_overlapping_paths",
+        ),
+        (
+            "请至少选择一个可迁移缓存项。",
+            "cache_migration_error_select_candidate",
+        ),
+        (
+            "请至少勾选一个可迁移缓存项。",
+            "cache_migration_error_select_candidate",
+        ),
+        (
+            "目标根目录不能使用设备路径或包含 . / .. 路径段。",
+            "cache_migration_error_unsafe_destination",
+        ),
+        (
+            "迁移需要确认风险并输入准确的确认短语。",
+            "cache_migration_error_confirmation",
+        ),
+        (
+            "所选缓存项包含重复预设。",
+            "cache_migration_error_duplicate_preset",
+        ),
+        (
+            "缓存路径及其父目录都不存在。",
+            "cache_migration_error_path_unavailable",
+        ),
+        (
+            "定位缓存目录目前仅支持 Windows。",
+            "cache_migration_error_windows_only",
+        ),
+        (
+            "缓存迁移操作状态丢失，请重新扫描。",
+            "cache_migration_error_state_lost",
+        ),
+        (
+            "缓存扫描后台任务异常退出，请重新扫描。",
+            "cache_migration_error_scan_worker",
+        ),
+        (
+            "迁移后台任务异常退出；当前状态未知，请重新扫描并重新确认。",
+            "cache_migration_error_migration_worker",
+        ),
+    ] {
+        if message == original {
+            return text(key).to_owned();
+        }
+    }
+
+    if let Some(errors) = message
+        .strip_prefix("读取目录时有 ")
+        .and_then(|value| value.strip_suffix(" 处失败或超过扫描预算，已禁止迁移。"))
+    {
+        return text("cache_migration_error_incomplete_scan").replace("{count}", errors);
+    }
+    for (prefix, suffix, key, first, second) in [
+        (
+            "已检查 ",
+            " 个缓存预设。",
+            "cache_migration_progress_presets",
+            "completed",
+            "total",
+        ),
+        (
+            "正在校验第 ",
+            " 项。",
+            "cache_migration_progress_validating",
+            "completed",
+            "total",
+        ),
+        (
+            "已处理 ",
+            " 项。",
+            "cache_migration_progress_items",
+            "completed",
+            "total",
+        ),
+    ] {
+        if let Some(value) = message
+            .strip_prefix(prefix)
+            .and_then(|value| value.strip_suffix(suffix))
+        {
+            if let Some((completed, total)) = value.split_once('/') {
+                return render_cache_template(text(key), &[(first, completed), (second, total)]);
+            }
+        }
+    }
+    if let Some(name) = message
+        .strip_prefix("正在分析 ")
+        .and_then(|value| value.strip_suffix('。'))
+    {
+        let name = cache_preset_name_from_source(language, name);
+        return render_cache_template(
+            text("cache_migration_progress_analyzing"),
+            &[("name", name)],
+        );
+    }
+    for (prefix, key) in [
+        (
+            "规范化预设路径失败：",
+            "cache_migration_error_normalize_path",
+        ),
+        (
+            "无法创建目标父目录：",
+            "cache_migration_error_create_parent",
+        ),
+        (
+            "读取目标根目录失败：",
+            "cache_migration_error_read_destination",
+        ),
+        (
+            "复核目标父目录失败：",
+            "cache_migration_error_recheck_parent",
+        ),
+        (
+            "复核目标根目录失败：",
+            "cache_migration_error_recheck_destination",
+        ),
+        (
+            "打开资源管理器失败：",
+            "cache_migration_error_open_explorer",
+        ),
+        (
+            "缓存预设标识无效：",
+            "cache_migration_error_invalid_preset_id",
+        ),
+    ] {
+        if let Some(detail) = message.strip_prefix(prefix) {
+            return render_cache_template(text(key), &[("detail", detail)]);
+        }
+    }
+
+    super::ccleaner_softlink_panel::localize_softlink_message(language, message)
+}
+
+fn cache_preset_name_from_source<'a>(language: Language, source_name: &'a str) -> &'a str {
+    let preset_id = match source_name {
+        "微信聊天文件" => "wechat_documents",
+        "企业微信文件" => "wxwork_documents",
+        "QQ 接收文件" => "qq_received_files",
+        "Chrome 缓存" => "chrome_cache",
+        "Chrome Code Cache" => "chrome_code_cache",
+        "Edge 缓存" => "edge_cache",
+        "Edge Code Cache" => "edge_code_cache",
+        "npm 缓存" => "npm_cache",
+        "Yarn 缓存" => "yarn_cache",
+        "pnpm Store" => "pnpm_store",
+        "pip 缓存" => "pip_cache",
+        "uv 缓存" => "uv_cache",
+        "Conda 包缓存" => "conda_packages",
+        "Gradle 缓存" => "gradle_caches",
+        "Maven 仓库" => "maven_repository",
+        "NuGet 包" => "nuget_packages",
+        "Cargo Registry" => "cargo_registry",
+        "HuggingFace 缓存" => "huggingface_cache",
+        "Torch 缓存" => "torch_cache",
+        "Docker WSL 数据" => "docker_wsl_data",
+        _ => return source_name,
+    };
+    cache_preset_name(language, preset_id, source_name)
+}
+
+fn localize_cache_history_action(language: Language, action: &str) -> String {
+    let key = match action {
+        "Prepare Cache Softlink" => "cache_migration_history_action_softlink",
+        "Scan Cache Migration Candidates" => "cache_migration_history_action_scan",
+        "Migrate Cache Candidates" => "cache_migration_history_action_migrate",
+        _ => return action.to_owned(),
+    };
+    cache_text(language, key).to_owned()
+}
+
+fn localize_cache_history_detail(language: Language, action: &str, detail: &str) -> String {
+    let text = |key| cache_text(language, key);
+    let field = |name: &str| {
+        detail
+            .split_whitespace()
+            .find_map(|part| part.strip_prefix(&format!("{name}=")))
+    };
+    match field("result") {
+        Some("ready") => text("cache_migration_history_softlink_ready").to_owned(),
+        Some("cancelled" | "complete") if action == "Scan Cache Migration Candidates" => {
+            let status = if field("result") == Some("cancelled") {
+                text("cache_migration_history_scan_cancelled")
+            } else {
+                text("cache_migration_history_scan_complete")
+            };
+            render_cache_template(
+                text("cache_migration_history_scan_result"),
+                &[
+                    ("status", status),
+                    ("count", field("candidates").unwrap_or("0")),
+                ],
+            )
+        }
+        Some("paused" | "partial" | "complete") if action == "Migrate Cache Candidates" => {
+            let status_key = match field("result") {
+                Some("paused") => "cache_migration_history_paused",
+                Some("partial") => "cache_migration_history_partial",
+                _ => "cache_migration_history_complete",
+            };
+            render_cache_template(
+                text("cache_migration_history_result"),
+                &[
+                    ("status", text(status_key)),
+                    ("succeeded", field("succeeded").unwrap_or("0")),
+                    ("failed", field("failed").unwrap_or("0")),
+                    ("cancelled", field("cancelled").unwrap_or("0")),
+                    ("skipped", field("skipped").unwrap_or("0")),
+                    ("remaining", field("remaining").unwrap_or("0")),
+                ],
+            )
+        }
+        Some("worker-disconnected") => text("cache_migration_history_worker_stopped").to_owned(),
+        Some("failed") => text("cache_migration_history_failed").to_owned(),
+        _ => detail.to_owned(),
     }
 }
 
