@@ -439,3 +439,9 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - The unified Windows Privacy Shield panel now localizes its scan/loading states, score and category summaries, controls, status labels, and all 57 fixed policy names and descriptions in simplified Chinese, traditional Chinese, and English. Search matches both the selected-language text and the original catalog text. Dynamic operating-system/provider diagnostics remain intact, and Automation history keeps its stable event format.
 - The panel remains egui + app-material and retains its existing provider, scan, apply/revert, and recovery behavior.
 - Validation: locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified`, targeted Rust formatting, 146 referenced/catalog-key checks across three locales and placeholders, and `git diff --check` passed. No tests, GUI, Windows privacy scan/change, or Windows target build was performed.
+
+## 2026-11-14 Windows Kudu threat monitor localization
+
+- The unified threat monitor now localizes its alert heading, scan cadence and readiness notices, blacklist version label, scan times, TCP/DNS summaries and table columns in simplified Chinese, traditional Chinese, and English. Cloud-provided alert text, domains, addresses, rules, and scan-time values remain intact.
+- Monitoring cadence, cloud connection gating, shared-agent use, and notification timing are unchanged. The panel stays within egui + app-material and the shared theme.
+- Validation: locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified`, targeted Rust formatting, 28 referenced-key/three-locale/placeholder checks, and `git diff --check` passed. No tests, GUI, live cloud connection, threat scan, or Windows target build was performed.

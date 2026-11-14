@@ -17,7 +17,7 @@ impl UnifiedApp {
                 let threat_context = ui.ctx().clone();
                 material_card(ui, self.theme, |ui| {
                     self.windows_kudu_threat_monitor_panel
-                        .show(ui, &threat_context, self.theme);
+                        .show(ui, &threat_context, self.theme, self.preferences.language);
                 });
                 let breach_context = ui.ctx().clone();
                 material_card(ui, self.theme, |ui| {

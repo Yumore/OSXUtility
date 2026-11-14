@@ -267,3 +267,5 @@
 2026-11-14 Windows App Privacy History 面板三語言補全：掃描/忙碌狀態、攝影機/麥克風/位置篩選、能力摘要、授權與記錄狀態、應用程式類型、存取時間標籤、分頁及空狀態均使用共享簡中/繁中/英語詞條。帳戶名稱、應用識別、時間值和 provider 動態診斷保持原樣；掃描讀取和開啟 Windows 設定的行為不變。鎖定離線 macOS `app-unified` 編譯、定向 rustfmt、39 個引用鍵三語與佔位符靜態核對及 `git diff --check` 通過；未執行測試、GUI、隱私歷史掃描或 Windows target 建置。
 
 2026-11-14 Windows Privacy Shield 面板三語言補全：掃描進度、隱私評分、8 類別摘要、保護/恢復控制、管理員與未知狀態提示，以及 57 項固定策略的名稱和說明均支援簡中/繁中/英語；搜尋可比對目前語言及原始目錄文字。系統/provider 動態診斷保持原樣，Automation 歷史事件格式不變。鎖定離線 macOS `app-unified` 編譯、定向 rustfmt、146 個面板/策略詞條三語與占位符靜態核對及 `git diff --check` 通過；未執行測試、GUI、Windows 隱私掃描/變更或 Windows target 建置。
+
+2026-11-14 Windows Kudu 威脅監控三語言補全：監控標題、掃描頻率和連線提示、黑名單版本、最近掃描時間、TCP/DNS 摘要、空狀態和表格欄位使用簡中/繁中/英語；雲端提供的警報文字、網域、位址、規則與時間值保持原樣。掃描間隔、Cloud 連線門檻、共享 Agent 和提示時間不變。鎖定離線 macOS `app-unified` 編譯、定向 rustfmt、28 個詞條三語/占位符靜態核對及 `git diff --check` 通過；未執行測試、GUI、即時 Cloud 連線、威脅掃描或 Windows target 建置。

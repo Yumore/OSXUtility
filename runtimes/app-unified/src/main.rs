@@ -5434,7 +5434,7 @@ impl eframe::App for UnifiedApp {
             }
             self.windows_kudu_cloud_panel.poll_background(context);
             self.windows_kudu_threat_monitor_panel
-                .poll_notifications(context, self.theme);
+                .poll_notifications(context, self.theme, language);
             let cloud_status = self.windows_kudu_cloud_agent.status();
             self.windows_kudu_breach_monitor_panel
                 .sync_cloud_status(&cloud_status);

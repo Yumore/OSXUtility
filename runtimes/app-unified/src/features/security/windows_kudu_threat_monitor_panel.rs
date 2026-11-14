@@ -27,7 +27,12 @@ impl WindowsKuduThreatMonitorPanel {
         })
     }
 
-    pub(super) fn poll_notifications(&mut self, context: &egui::Context, theme: ThemeMode) {
+    pub(super) fn poll_notifications(
+        &mut self,
+        context: &egui::Context,
+        theme: ThemeMode,
+        language: crate::language::Language,
+    ) {
         if self.agent.threat_monitor_active() {
             context.request_repaint_after(Duration::from_secs(1));
         }
@@ -52,7 +57,10 @@ impl WindowsKuduThreatMonitorPanel {
                     .interactable(false)
                     .show(context, |ui| {
                         crate::material_card(ui, theme, |ui| {
-                            ui.colored_label(app_material::error(), "Kudu threat monitor");
+                            ui.colored_label(
+                                app_material::error(),
+                                crate::language::text(language, "threat_monitor_title_short"),
+                            );
                             ui.label(notification);
                         });
                     });
@@ -60,20 +68,26 @@ impl WindowsKuduThreatMonitorPanel {
         }
     }
 
-    pub(super) fn show(&self, ui: &mut egui::Ui, context: &egui::Context, theme: ThemeMode) {
-        ui.heading(format!(
-            "Kudu threat monitor · {} flagged",
-            self.flagged_count()
-        ));
-        ui.label("Scans TCP connections every 30 seconds and the DNS cache every 60 seconds while Kudu Cloud is connected.");
+    pub(super) fn show(
+        &self,
+        ui: &mut egui::Ui,
+        context: &egui::Context,
+        theme: ThemeMode,
+        language: crate::language::Language,
+    ) {
+        let text = |key| crate::language::text(language, key);
+        ui.heading(
+            text("threat_monitor_title").replace("{count}", &self.flagged_count().to_string()),
+        );
+        ui.label(text("threat_monitor_description"));
         ui.add_space(8.0);
 
         if !self.agent.threat_monitor_active() {
             let status = self.agent.status();
             let message = if status.state != KuduCloudConnectionState::Connected {
-                "Connect Kudu Cloud first. Threat scans run only while connected."
+                text("threat_monitor_connect_first")
             } else {
-                "Monitoring is inactive because the shared preference is off or no valid blacklist is loaded."
+                text("threat_monitor_inactive")
             };
             ui.colored_label(app_material::warning(), message);
             context.request_repaint_after(Duration::from_secs(1));
@@ -82,60 +96,78 @@ impl WindowsKuduThreatMonitorPanel {
 
         if let Some(message) = self.agent.latest_threat_notification() {
             crate::material_card(ui, theme, |ui| {
-                ui.colored_label(app_material::error(), "Latest local alert");
+                ui.colored_label(app_material::error(), text("threat_monitor_latest_alert"));
                 ui.label(message);
             });
             ui.add_space(8.0);
         }
 
         if let Some(snapshot) = self.agent.threat_snapshot() {
-            render_summary(ui, &snapshot);
+            render_summary(ui, &snapshot, language);
             ui.add_space(8.0);
-            render_connections(ui, &snapshot.flagged_connections);
+            render_connections(ui, &snapshot.flagged_connections, language);
             ui.add_space(8.0);
-            render_dns(ui, &snapshot.flagged_dns);
+            render_dns(ui, &snapshot.flagged_dns, language);
         } else {
-            crate::loading(ui, "Waiting for the first threat-monitor snapshot...");
+            crate::loading(ui, text("threat_monitor_waiting"));
         }
         context.request_repaint_after(Duration::from_secs(1));
     }
 }
 
-fn render_summary(ui: &mut egui::Ui, snapshot: &ThreatSnapshot) {
+fn render_summary(
+    ui: &mut egui::Ui,
+    snapshot: &ThreatSnapshot,
+    language: crate::language::Language,
+) {
+    let text = |key| crate::language::text(language, key);
     ui.horizontal_wrapped(|ui| {
-        ui.label(format!(
-            "Blacklist version: {}",
-            snapshot.blacklist_version.as_deref().unwrap_or("Unknown")
-        ));
-        ui.label(format!(
-            "Suspicious connections: {}",
-            snapshot.flagged_connections.len()
-        ));
-        ui.label(format!(
-            "Suspicious DNS entries: {}",
-            snapshot.flagged_dns.len()
-        ));
+        ui.label(
+            text("threat_monitor_blacklist_version").replace(
+                "{version}",
+                snapshot
+                    .blacklist_version
+                    .as_deref()
+                    .unwrap_or(text("threat_monitor_unknown")),
+            ),
+        );
+        ui.label(
+            text("threat_monitor_connection_count")
+                .replace("{}", &snapshot.flagged_connections.len().to_string()),
+        );
+        ui.label(
+            text("threat_monitor_dns_count").replace("{}", &snapshot.flagged_dns.len().to_string()),
+        );
     });
-    ui.label(format!(
-        "Last TCP scan: {}",
-        snapshot
-            .last_connection_scan_at
-            .as_deref()
-            .unwrap_or("Not scanned")
-    ));
-    ui.label(format!(
-        "Last DNS scan: {}",
-        snapshot
-            .last_dns_scan_at
-            .as_deref()
-            .unwrap_or("Not scanned")
-    ));
+    ui.label(
+        text("threat_monitor_last_tcp_scan").replace(
+            "{time}",
+            snapshot
+                .last_connection_scan_at
+                .as_deref()
+                .unwrap_or(text("threat_monitor_not_scanned")),
+        ),
+    );
+    ui.label(
+        text("threat_monitor_last_dns_scan").replace(
+            "{time}",
+            snapshot
+                .last_dns_scan_at
+                .as_deref()
+                .unwrap_or(text("threat_monitor_not_scanned")),
+        ),
+    );
 }
 
-fn render_connections(ui: &mut egui::Ui, connections: &[FlaggedConnection]) {
-    ui.strong("Suspicious TCP connections");
+fn render_connections(
+    ui: &mut egui::Ui,
+    connections: &[FlaggedConnection],
+    language: crate::language::Language,
+) {
+    let text = |key| crate::language::text(language, key);
+    ui.strong(text("threat_monitor_suspicious_connections"));
     if connections.is_empty() {
-        ui.label("No connections matched the blacklist.");
+        ui.label(text("threat_monitor_no_connections"));
         return;
     }
     egui::ScrollArea::vertical()
@@ -144,28 +176,32 @@ fn render_connections(ui: &mut egui::Ui, connections: &[FlaggedConnection]) {
             egui::Grid::new("unified_kudu_threat_connections")
                 .striped(true)
                 .show(ui, |ui| {
-                    for label in [
-                        "Remote address",
-                        "Port",
-                        "PID",
-                        "Matched rule",
-                        "Type",
-                        "Detected",
+                    for key in [
+                        "threat_monitor_remote_address",
+                        "threat_monitor_port",
+                        "threat_monitor_pid",
+                        "threat_monitor_matched_rule",
+                        "threat_monitor_type",
+                        "threat_monitor_detected",
                     ] {
-                        ui.strong(label);
+                        ui.strong(text(key));
                     }
                     ui.end_row();
                     for item in connections {
                         ui.monospace(&item.remote_address);
                         ui.label(item.remote_port.to_string());
-                        ui.label(
-                            item.pid
-                                .map_or_else(|| "Unknown".to_owned(), |pid| pid.to_string()),
-                        );
+                        ui.label(item.pid.map_or_else(
+                            || text("threat_monitor_unknown").to_owned(),
+                            |pid| pid.to_string(),
+                        ));
                         ui.monospace(&item.matched_rule);
                         ui.label(match item.match_type {
-                            app_core::kudu_threat_monitor::ThreatMatchType::Ip => "IP",
-                            app_core::kudu_threat_monitor::ThreatMatchType::Cidr => "CIDR",
+                            app_core::kudu_threat_monitor::ThreatMatchType::Ip => {
+                                text("threat_monitor_match_ip")
+                            }
+                            app_core::kudu_threat_monitor::ThreatMatchType::Cidr => {
+                                text("threat_monitor_match_cidr")
+                            }
                         });
                         ui.label(&item.detected_at);
                         ui.end_row();
@@ -174,10 +210,11 @@ fn render_connections(ui: &mut egui::Ui, connections: &[FlaggedConnection]) {
         });
 }
 
-fn render_dns(ui: &mut egui::Ui, entries: &[FlaggedDnsEntry]) {
-    ui.strong("Suspicious DNS cache entries");
+fn render_dns(ui: &mut egui::Ui, entries: &[FlaggedDnsEntry], language: crate::language::Language) {
+    let text = |key| crate::language::text(language, key);
+    ui.strong(text("threat_monitor_suspicious_dns"));
     if entries.is_empty() {
-        ui.label("No DNS entries matched the blacklist.");
+        ui.label(text("threat_monitor_no_dns"));
         return;
     }
     egui::ScrollArea::vertical()
@@ -186,13 +223,22 @@ fn render_dns(ui: &mut egui::Ui, entries: &[FlaggedDnsEntry]) {
             egui::Grid::new("unified_kudu_threat_dns")
                 .striped(true)
                 .show(ui, |ui| {
-                    for label in ["Domain", "Resolved address", "Matched rule", "Detected"] {
-                        ui.strong(label);
+                    for key in [
+                        "threat_monitor_domain",
+                        "threat_monitor_resolved_address",
+                        "threat_monitor_matched_rule",
+                        "threat_monitor_detected",
+                    ] {
+                        ui.strong(text(key));
                     }
                     ui.end_row();
                     for item in entries {
                         ui.monospace(&item.domain);
-                        ui.monospace(item.resolved_address.as_deref().unwrap_or("Unknown"));
+                        ui.monospace(
+                            item.resolved_address
+                                .as_deref()
+                                .unwrap_or(text("threat_monitor_unknown")),
+                        );
                         ui.monospace(&item.matched_rule);
                         ui.label(&item.detected_at);
                         ui.end_row();
