@@ -457,3 +457,9 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - The unified connection card now localizes connection states, API-key entry and link/reconnect/unlink controls, unlink confirmation, threat-sharing disclosures, local-notification preference, loading/saved states, and the breach-monitor privacy note in simplified Chinese, traditional Chinese, and English. Device IDs, timestamps, cloud/provider errors, and secret values remain data/diagnostics; the key is still shown only in a password field.
 - Link, reconnect, unlink, preference persistence/rollback, threat-agent gating, and Automation history behavior remain unchanged. The panel continues to use egui + app-material and the shared theme.
 - Validation: locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified`, targeted Rust formatting, 40 referenced-key/three-locale/placeholder checks, and `git diff --check` passed. No tests, GUI, live cloud connection, key submission, link/unlink, or preference mutation was performed; no Windows target build was run.
+
+## 2026-11-14 Windows security definition updater localization
+
+- The unified definition update panel now localizes its update sequence description, Defender skip option, signature source selector, UNC path label, progress/cancel controls, status summary, component names, and fixed updater errors in simplified Chinese, traditional Chinese, and English. Provider messages, diagnostic details, and command output remain unchanged.
+- Update ordering, Windows elevation checks, Defender skip semantics, cancellation, bounded output, and Automation event format are unchanged. The panel remains egui + app-material and uses the shared theme.
+- Validation: locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified`, targeted Rust formatting, 27 referenced-key/three-locale/placeholder checks, and `git diff --check` passed. No tests, GUI, update/cancel action, or Windows target build was performed.

@@ -1,4 +1,4 @@
-use crate::{loading, material_card, UnifiedApp};
+use crate::{UnifiedApp, loading, material_card};
 use app_core::definition_update::{
     DefenderUpdateOptions, UpdateDefinitionsResult, UpdateStepStatus,
 };
@@ -94,38 +94,43 @@ impl Operations {
 }
 
 pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
+    let language = app.preferences.language;
+    let text = |key| crate::language::text(language, key);
     let can_start = !app.security_operation_running();
     let operations = &mut app.definition_update_operations;
-    ui.heading("Update all security definitions");
-    ui.label("Runs the existing Windows Rust update sequence: ClamAV runtime, YARA-X runtime, YARA-X rules, ClamAV signatures, then Defender signatures. A failed ClamAV runtime update stops the sequence; later component failures remain visible while remaining updates continue.");
+    ui.heading(text("definitions_title"));
+    ui.label(text("definitions_description"));
     material_card(ui, app.theme, |ui| {
         ui.checkbox(
             &mut operations.skip_defender,
-            "Skip Defender signature update",
+            text("definitions_skip_defender"),
         );
         egui::ComboBox::from_id_salt("all_security_signature_source")
-            .selected_text(&operations.signature_source)
+            .selected_text(signature_source_label(
+                &operations.signature_source,
+                language,
+            ))
             .show_ui(ui, |ui| {
                 for source in ["Default", "UNC", "MMPC"] {
                     ui.selectable_value(
                         &mut operations.signature_source,
                         source.to_owned(),
-                        source,
+                        signature_source_label(source, language),
                     );
                 }
             });
         if operations.signature_source.eq_ignore_ascii_case("UNC") {
             ui.horizontal_wrapped(|ui| {
-                ui.label("Optional Defender UNC source path");
+                ui.label(text("definitions_optional_unc_path"));
                 ui.add(egui::TextEdit::singleline(&mut operations.unc_path).desired_width(320.0));
             });
         }
-        ui.small("Skipping Defender affects only its signature step. ClamAV and YARA-X updates still run. The provider requires Windows administrator rights and checks elevation before starting any update.");
+        ui.small(text("definitions_skip_advisory"));
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(
                     can_start && !operations.is_running(),
-                    egui::Button::new("Update all definitions"),
+                    egui::Button::new(text("definitions_update")),
                 )
                 .clicked()
             {
@@ -134,7 +139,7 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
             if ui
                 .add_enabled(
                     operations.pending_update.is_some() && operations.pending_cancel.is_none(),
-                    egui::Button::new("Cancel updates"),
+                    egui::Button::new(text("definitions_cancel")),
                 )
                 .clicked()
             {
@@ -142,13 +147,13 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
             }
         });
         if operations.pending_update.is_some() {
-            loading(ui, "Updating Windows security definitions in sequence...");
+            loading(ui, text("definitions_updating"));
         }
         if operations.pending_cancel.is_some() {
-            loading(ui, "Requesting cancellation for the active update step...");
+            loading(ui, text("definitions_cancelling"));
         }
         if let Some(error) = &operations.error {
-            ui.colored_label(app_material::error(), error);
+            ui.colored_label(app_material::error(), localize_fixed_error(error, language));
         }
         if let Some(result) = &operations.result {
             let color = match result.status {
@@ -157,12 +162,12 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
                 UpdateStepStatus::Failure | UpdateStepStatus::Cancelled => app_material::error(),
             };
             ui.colored_label(color, &result.message);
-            ui.small(format!(
-                "{} · {} ms · {} component step(s)",
-                result.status.as_str(),
-                result.elapsed_milliseconds,
-                result.steps.len()
-            ));
+            ui.small(
+                text("definitions_result_summary")
+                    .replace("{status}", update_status_label(result.status, language))
+                    .replace("{elapsed}", &result.elapsed_milliseconds.to_string())
+                    .replace("{count}", &result.steps.len().to_string()),
+            );
             for step in &result.steps {
                 let color = match step.status {
                     UpdateStepStatus::Success => app_material::success(),
@@ -171,19 +176,25 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
                         app_material::error()
                     }
                 };
+                let component = component_label(&step.component, language);
                 ui.colored_label(
                     color,
-                    format!("{} · {}", step.component, step.status.as_str()),
+                    text("definitions_step_summary")
+                        .replace("{component}", &component)
+                        .replace("{status}", update_status_label(step.status, language)),
                 );
                 ui.small(&step.message);
                 if let Some(detail) = &step.detail {
                     ui.small(detail);
                 }
                 if !step.output.trim().is_empty() {
-                    let output = bounded_output(&step.output, 8_000);
-                    ui.collapsing(format!("{} output", step.component), |ui| {
-                        ui.monospace(output);
-                    });
+                    let output = bounded_output(&step.output, 8_000, language);
+                    ui.collapsing(
+                        text("definitions_component_output").replace("{component}", &component),
+                        |ui| {
+                            ui.monospace(output);
+                        },
+                    );
                 }
             }
         }
@@ -242,10 +253,64 @@ fn poll_receiver<T>(
     }
 }
 
-fn bounded_output(value: &str, limit: usize) -> String {
+fn bounded_output(value: &str, limit: usize, language: crate::language::Language) -> String {
     let mut output = value.chars().take(limit).collect::<String>();
     if value.chars().count() > limit {
-        output.push_str("\n… output truncated");
+        output.push('\n');
+        output.push_str(crate::language::text(
+            language,
+            "definitions_output_truncated",
+        ));
     }
     output
+}
+
+fn signature_source_label(source: &str, language: crate::language::Language) -> String {
+    let key = match source {
+        "Default" => Some("definitions_source_default"),
+        "UNC" => Some("definitions_source_unc"),
+        "MMPC" => Some("definitions_source_mmpc"),
+        _ => None,
+    };
+    key.map(|key| crate::language::text(language, key).to_owned())
+        .unwrap_or_else(|| source.to_owned())
+}
+
+fn update_status_label(
+    status: UpdateStepStatus,
+    language: crate::language::Language,
+) -> &'static str {
+    let key = match status {
+        UpdateStepStatus::Success => "definitions_status_success",
+        UpdateStepStatus::Partial => "definitions_status_partial",
+        UpdateStepStatus::Failure => "definitions_status_failure",
+        UpdateStepStatus::Cancelled => "definitions_status_cancelled",
+    };
+    crate::language::text(language, key)
+}
+
+fn component_label(component: &str, language: crate::language::Language) -> String {
+    let key = match component {
+        "ClamAVRuntimeUpdate" => Some("definitions_component_clamav_runtime"),
+        "YaraXRuntimeUpdate" => Some("definitions_component_yarax_runtime"),
+        "YaraXRulesUpdate" => Some("definitions_component_yarax_rules"),
+        "ClamAVUpdate" => Some("definitions_component_clamav_signatures"),
+        "DefenderSignatureUpdate" => Some("definitions_component_defender_signatures"),
+        _ => None,
+    };
+    key.map(|key| crate::language::text(language, key).to_owned())
+        .unwrap_or_else(|| component.to_owned())
+}
+
+fn localize_fixed_error<'a>(error: &'a str, language: crate::language::Language) -> &'a str {
+    let key = match error {
+        "Windows security definition updates are available only on Windows." => {
+            "definitions_error_windows_only"
+        }
+        "Windows security definition update task stopped unexpectedly." => {
+            "definitions_error_stopped"
+        }
+        _ => return error,
+    };
+    crate::language::text(language, key)
 }
