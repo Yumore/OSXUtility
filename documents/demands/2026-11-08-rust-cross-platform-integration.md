@@ -499,3 +499,9 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - The Defender status card now localizes refresh/loading labels, service/antivirus/real-time protection states, signature version, and last quick/full scan age in simplified Chinese, traditional Chinese, and English. Provider unavailability reasons and version values remain data.
 - Status refresh timing, lazy initial load, and read-only behavior are unchanged. The card remains egui + app-material and uses the shared theme.
 - Validation: locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified`, eight referenced-key/three-locale/placeholder checks, and `git diff --check` passed. No tests, GUI, Defender status refresh, or Windows target build was performed.
+
+## 2026-11-14 ClamAV security UI localization
+
+- The unified ClamAV panel now localizes official and TwinClams signature updates, scheduled scan controls, target scanning, scan statuses and summaries, threat/quarantine controls, and the quarantine confirmation dialog in simplified Chinese, traditional Chinese, and English. Paths, detected names, ClamAV output, and provider errors remain data.
+- Scan scheduling, the BSD-licensed TwinClams source link, scan limits, 50-threat display cap, re-scan and file/path fingerprint checks before moving an item to Trash, and operation gating are unchanged. The panel remains egui + app-material and uses the shared language and theme settings.
+- Validation: locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified`, 50 referenced-key/three-locale/placeholder checks, and `git diff --check` passed. No tests, GUI, ClamAV/signature operations, quarantine action, or Windows target build was performed.

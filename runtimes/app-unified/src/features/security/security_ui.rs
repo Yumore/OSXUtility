@@ -8,6 +8,8 @@ use std::sync::mpsc;
 
 impl UnifiedApp {
     pub(super) fn show_security(&mut self, ui: &mut egui::Ui) {
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
         if cfg!(windows) {
             #[cfg(windows)]
             {
@@ -693,7 +695,7 @@ impl UnifiedApp {
             }
             ui.add_space(12.0);
         }
-        ui.heading("ClamAV security");
+        ui.heading(text("clamav_security_title"));
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(
@@ -711,18 +713,18 @@ impl UnifiedApp {
                         && self.pending_security_scan.is_none()
                         && self.pending_quarantine.is_none()
                         && self.confirm_quarantine.is_none(),
-                    egui::Button::new("Update official signatures"),
+                    egui::Button::new(text("clamav_update_official_signatures")),
                 )
                 .clicked()
             {
                 self.start_signature_update();
             }
             if platform::freshclam_executable().is_none() {
-                ui.small("Install freshclam to update official signatures.");
+                ui.small(text("clamav_install_freshclam"));
             }
         });
         if self.pending_signature_update.is_some() {
-            loading(ui, "Updating ClamAV signatures...");
+            loading(ui, text("clamav_updating_signatures"));
         }
         if let Some(error) = &self.signature_update_error {
             ui.colored_label(app_material::error(), error);
@@ -730,15 +732,13 @@ impl UnifiedApp {
         if let Some(report) = &self.signature_update {
             ui.colored_label(
                 app_material::success(),
-                format!(
-                    "Official signatures available at {}",
-                    report.database.display()
-                ),
+                text("clamav_official_signatures_available")
+                    .replace("{path}", &report.database.display().to_string()),
             );
             if report.truncated {
                 ui.colored_label(
                     app_material::warning(),
-                    "FreshClam output was truncated at 2 MiB per stream.",
+                    text("clamav_freshclam_output_truncated"),
                 );
             }
             egui::ScrollArea::vertical()
@@ -746,11 +746,14 @@ impl UnifiedApp {
                 .show(ui, |ui| ui.monospace(&report.output));
         }
         ui.add_space(12.0);
-        ui.heading("Scheduled ClamAV scan");
-        ui.label("Runs the chosen file or folder while OSXUtility is open. This schedule runs ClamAV only.");
+        ui.heading(text("clamav_scheduled_scan_title"));
+        ui.label(text("clamav_scheduled_scan_description"));
         let mut schedule_changed = false;
         egui::ComboBox::from_id_salt("security_scan_schedule")
-            .selected_text(self.automation.security_scan_schedule.label())
+            .selected_text(security_scan_schedule_label(
+                self.automation.security_scan_schedule,
+                language,
+            ))
             .show_ui(ui, |ui| {
                 for schedule in [
                     memory_automation::SecurityScanSchedule::Off,
@@ -761,7 +764,7 @@ impl UnifiedApp {
                         .selectable_value(
                             &mut self.automation.security_scan_schedule,
                             schedule,
-                            schedule.label(),
+                            security_scan_schedule_label(schedule, language),
                         )
                         .changed();
                 }
@@ -770,10 +773,10 @@ impl UnifiedApp {
             self.persist_automation();
         }
         ui.horizontal(|ui| {
-            ui.label("Scheduled target");
+            ui.label(text("clamav_scheduled_target"));
             let response = ui.add(
                 egui::TextEdit::singleline(&mut self.automation.security_scan_target)
-                    .hint_text("Absolute file or directory path")
+                    .hint_text(text("clamav_path_hint"))
                     .desired_width(360.0),
             );
             if response.changed() && response.lost_focus() {
@@ -786,26 +789,29 @@ impl UnifiedApp {
         {
             ui.colored_label(
                 app_material::warning(),
-                "Set a scheduled target before automatic scans can run.",
+                text("clamav_scheduled_target_required"),
             );
         }
         if let Some(last) = self.automation.last_security_scan_at_millis {
-            ui.small(format!(
-                "Last scheduled scan: {}",
-                memory_automation::format_timestamp(last)
-            ));
+            ui.small(
+                text("clamav_last_scheduled_scan")
+                    .replace("{time}", &memory_automation::format_timestamp(last)),
+            );
         }
         ui.add_space(12.0);
-        ui.heading("TwinClams community signatures");
-        ui.label("Download the BSD-licensed TwinClams rules and validate them with ClamAV before activation.");
+        ui.heading(text("clamav_community_signatures_title"));
+        ui.label(text("clamav_community_signatures_description"));
         ui.hyperlink_to(
-            "TwinClams source · BSD 2-Clause",
+            text("clamav_twinclams_source"),
             "https://github.com/splunk/twinclams",
         );
         if let Some(database) = community_signatures::active_database_directory() {
-            ui.small(format!("Active community database: {}", database.display()));
+            ui.small(
+                text("clamav_active_community_database")
+                    .replace("{path}", &database.display().to_string()),
+            );
         } else {
-            ui.small("No validated TwinClams database is installed.");
+            ui.small(text("clamav_no_community_database"));
         }
         if ui
             .add_enabled(
@@ -824,7 +830,7 @@ impl UnifiedApp {
                     && self.pending_security_scan.is_none()
                     && self.pending_quarantine.is_none()
                     && self.confirm_quarantine.is_none(),
-                egui::Button::new("Update TwinClams signatures"),
+                egui::Button::new(text("clamav_update_twinclams")),
             )
             .clicked()
         {
@@ -832,35 +838,33 @@ impl UnifiedApp {
         }
         if platform::curl_executable().is_none() {
             ui.small(
-                "curl is unavailable; community signatures cannot be downloaded on this system.",
+                text("clamav_curl_unavailable"),
             );
         } else if platform::clamav_executable().is_none() {
-            ui.small("Install clamscan to validate community signatures before activation.");
+            ui.small(text("clamav_install_clamscan_community"));
         }
         if self.pending_community_signature_update.is_some() {
-            loading(ui, "Downloading and validating TwinClams signatures...");
+            loading(ui, text("clamav_downloading_twinclams"));
         }
         if let Some(report) = &self.community_signature_update {
             ui.colored_label(
                 app_material::success(),
-                format!(
-                    "Activated {} validated files ({} bytes) at {}.",
-                    report.files,
-                    report.total_bytes,
-                    report.database.display()
-                ),
+                text("clamav_twinclams_activated")
+                    .replace("{files}", &report.files.to_string())
+                    .replace("{bytes}", &report.total_bytes.to_string())
+                    .replace("{path}", &report.database.display().to_string()),
             );
         }
         if let Some(error) = &self.community_signature_update_error {
             ui.colored_label(app_material::error(), error);
         }
         ui.add_space(12.0);
-        ui.heading("Scan target");
-        ui.label("Scan a file or a directory with an installed ClamAV engine.");
+        ui.heading(text("clamav_scan_target_title"));
+        ui.label(text("clamav_scan_target_description"));
         material_card(ui, self.theme, |ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.scan_path)
-                    .hint_text("Absolute file or directory path"),
+                    .hint_text(text("clamav_path_hint")),
             );
             let ready = self.pending_security_scan.is_none()
                 && !self.windows_software_operations_busy()
@@ -878,27 +882,33 @@ impl UnifiedApp {
                 && platform::clamav_executable().is_some()
                 && !self.scan_path.trim().is_empty();
             if ui
-                .add_enabled(ready, egui::Button::new("Scan target"))
+                .add_enabled(ready, egui::Button::new(text("clamav_scan_target")))
                 .clicked()
             {
                 self.start_security_scan(self.scan_path.clone(), false);
             }
         });
         if platform::clamav_executable().is_none() {
-            ui.label("Install clamscan to enable this feature.");
+            ui.label(text("clamav_install_clamscan_scan"));
         } else {
             if let Some(database) = platform::clamav_database_directory() {
-                ui.small(format!("Official signatures: {}", database.display()));
+                ui.small(
+                    text("clamav_official_signatures_path")
+                        .replace("{path}", &database.display().to_string()),
+                );
             }
             if let Some(database) = community_signatures::active_database_directory() {
-                ui.small(format!("TwinClams signatures: {}", database.display()));
+                ui.small(
+                    text("clamav_community_signatures_path")
+                        .replace("{path}", &database.display().to_string()),
+                );
             }
             if platform::clamav_database_directory().is_none()
                 && community_signatures::active_database_directory().is_none()
             {
                 ui.colored_label(
                     app_material::warning(),
-                    "No ClamAV signature databases are installed yet.",
+                    text("clamav_no_signature_databases"),
                 );
             }
         }
@@ -906,14 +916,14 @@ impl UnifiedApp {
             loading(
                 ui,
                 if self.security_scan_scheduled {
-                    "Running scheduled ClamAV scan..."
+                    text("clamav_running_scheduled_scan")
                 } else {
-                    "Scanning..."
+                    text("clamav_scanning")
                 },
             );
         }
         if self.pending_quarantine.is_some() {
-            loading(ui, "Verifying detection and moving it to Trash...");
+            loading(ui, text("clamav_quarantine_loading"));
         }
         if let Some(error) = &self.scan_error {
             ui.colored_label(app_material::error(), error);
@@ -943,35 +953,35 @@ impl UnifiedApp {
                     app_material::error()
                 };
                 let status = if report.timed_out {
-                    "Time limit reached"
+                    text("clamav_status_time_limit")
                 } else if report.exit_code == Some(0) {
                     if report.signatures_outdated {
-                        "No detections (signatures outdated)"
+                        text("clamav_status_clean_outdated")
                     } else {
-                        "No detections"
+                        text("clamav_status_clean")
                     }
                 } else if report.exit_code == Some(1) {
-                    "Detections found"
+                    text("clamav_status_detections")
                 } else {
-                    "Scan incomplete"
+                    text("clamav_status_incomplete")
                 };
                 ui.colored_label(color, status);
                 ui.small(&report.target);
-                ui.label(format!(
-                    "{} files scanned · {} infected · {} directories",
-                    report.summary.scanned_files,
-                    report.summary.infected_files,
-                    report.summary.scanned_directories
-                ));
+                ui.label(
+                    text("clamav_scan_summary")
+                        .replace("{scanned}", &report.summary.scanned_files.to_string())
+                        .replace("{infected}", &report.summary.infected_files.to_string())
+                        .replace("{directories}", &report.summary.scanned_directories.to_string()),
+                );
                 if report.truncated {
                     ui.colored_label(
                         app_material::warning(),
-                        "ClamAV output was truncated at 2 MiB per stream.",
+                        text("clamav_scan_output_truncated"),
                     );
                 }
                 if !report.summary.threats.is_empty() {
                     ui.separator();
-                    ui.strong("Detected threats");
+                    ui.strong(text("clamav_detected_threats"));
                     for threat in report.summary.threats.iter().take(50) {
                         ui.horizontal_wrapped(|ui| {
                             ui.colored_label(
@@ -987,22 +997,22 @@ impl UnifiedApp {
                                 if ui
                                     .add_enabled(
                                         self.pending_quarantine.is_none(),
-                                        egui::Button::new("Move to Trash…"),
+                                        egui::Button::new(text("clamav_move_to_trash")),
                                     )
                                     .clicked()
                                 {
                                     selected_candidate = Some(candidate.clone());
                                 }
                             } else {
-                                ui.small("Cannot be quarantined safely from this scan.");
+                                ui.small(text("clamav_cannot_quarantine_safely"));
                             }
                         });
                     }
                     if report.summary.threats.len() > 50 {
-                        ui.small(format!(
-                            "Showing first 50 of {} threats.",
-                            report.summary.threats.len()
-                        ));
+                        ui.small(
+                            text("clamav_threats_limit")
+                                .replace("{total}", &report.summary.threats.len().to_string()),
+                        );
                     }
                 }
                 ui.separator();
@@ -1012,9 +1022,9 @@ impl UnifiedApp {
                         ui.monospace(&report.output);
                     });
                 if report.quarantine_unavailable_count > 0 {
-                    ui.small(format!(
-                        "{} detections are unavailable for quarantine because they exceed safety limits or could not be verified.",
-                        report.quarantine_unavailable_count
+                    ui.small(text("clamav_quarantine_unavailable").replace(
+                        "{count}",
+                        &report.quarantine_unavailable_count.to_string(),
                     ));
                 }
             });
@@ -1032,16 +1042,18 @@ impl UnifiedApp {
         let mut open = true;
         let mut confirm = false;
         let mut cancel = false;
-        egui::Window::new("Quarantine detection")
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
+        egui::Window::new(text("clamav_quarantine_title"))
             .collapsible(false)
             .resizable(false)
             .open(&mut open)
             .show(context, |ui| {
                 ui.strong(&candidate.virus);
                 ui.monospace(&candidate.path);
-                ui.label("The file will be moved to the system Trash. ClamAV will scan it again, then the file fingerprint and path will be rechecked.");
+                ui.label(text("clamav_quarantine_explanation"));
                 ui.horizontal(|ui| {
-                    cancel = ui.button("Cancel").clicked();
+                    cancel = ui.button(text("cancel")).clicked();
                     confirm = ui
                         .add_enabled(
                             self.pending_quarantine.is_none()
@@ -1061,7 +1073,7 @@ impl UnifiedApp {
                             // Do not launch a second ClamAV process if another operation
                             // became active while the confirmation window was open.
                             // The window is modal in normal use, but keep the action guarded.
-                            egui::Button::new("Move to Trash"),
+                            egui::Button::new(text("clamav_move_to_trash_confirm")),
                         )
                         .clicked();
                 });
@@ -1079,9 +1091,9 @@ impl UnifiedApp {
         }
     }
 
+    fn show_defender_status(&mut self, ui: &mut egui::Ui) {
         let language = self.preferences.language;
         let text = |key| crate::language::text(language, key);
-    fn show_defender_status(&mut self, ui: &mut egui::Ui) {
         ui.heading("Microsoft Defender");
         if !self.defender_loaded {
             self.refresh_defender_status();
@@ -1142,6 +1154,18 @@ impl UnifiedApp {
             None => {}
         }
     }
+}
+
+fn security_scan_schedule_label(
+    schedule: memory_automation::SecurityScanSchedule,
+    language: crate::language::Language,
+) -> &'static str {
+    let key = match schedule {
+        memory_automation::SecurityScanSchedule::Off => "clamav_schedule_off",
+        memory_automation::SecurityScanSchedule::Daily => "clamav_schedule_daily",
+        memory_automation::SecurityScanSchedule::Weekly => "clamav_schedule_weekly",
+    };
+    crate::language::text(language, key)
 }
 
 fn enabled(value: bool, language: crate::language::Language) -> &'static str {
