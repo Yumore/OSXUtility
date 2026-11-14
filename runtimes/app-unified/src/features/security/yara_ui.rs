@@ -1,4 +1,4 @@
-use crate::{loading, material_card, UnifiedApp};
+use crate::{UnifiedApp, loading, material_card};
 use app_core::yara_maintenance::{YaraMaintenanceResult, YaraMaintenanceStatus};
 use app_core::yara_scan::{YaraScanRequest, YaraScanResult, YaraScanStatus};
 use eframe::egui;
@@ -151,17 +151,19 @@ impl Operations {
 }
 
 pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
+    let language = app.preferences.language;
+    let text = |key| crate::language::text(language, key);
     let can_start = !app.security_operation_running();
     let operations = &mut app.yara_operations;
-    ui.heading("YARA-X malware rule scan");
-    ui.label("Uses the locally active ReversingLabs rule set to scan the current Windows user directory or a selected path. Matches are review signals; this scan does not quarantine or delete files.");
+    ui.heading(text("yara_scan_title"));
+    ui.label(text("yara_scan_description"));
     material_card(ui, app.theme, |ui| {
         ui.horizontal_wrapped(|ui| {
-            ui.label("Custom scan path (blank scans Users)");
+            ui.label(text("yara_custom_path"));
             ui.add(egui::TextEdit::singleline(&mut operations.custom_path).desired_width(320.0));
-            if ui.button("Choose folder").clicked() {
+            if ui.button(text("yara_choose_folder")).clicked() {
                 if let Some(path) = rfd::FileDialog::new()
-                    .set_title("Choose YARA-X scan path")
+                    .set_title(text("yara_choose_folder_title"))
                     .pick_folder()
                 {
                     operations.custom_path = path.display().to_string();
@@ -172,7 +174,7 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
             if ui
                 .add_enabled(
                     can_start && !operations.is_running(),
-                    egui::Button::new("Start YARA-X scan"),
+                    egui::Button::new(text("yara_start_scan")),
                 )
                 .clicked()
             {
@@ -181,7 +183,7 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
             if ui
                 .add_enabled(
                     operations.pending_scan.is_some() && operations.pending_scan_cancel.is_none(),
-                    egui::Button::new("Cancel scan"),
+                    egui::Button::new(text("yara_cancel_scan")),
                 )
                 .clicked()
             {
@@ -189,13 +191,13 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
             }
         });
         if operations.pending_scan.is_some() {
-            loading(ui, "YARA-X scan is running...");
+            loading(ui, text("yara_scanning"));
         }
         if operations.pending_scan_cancel.is_some() {
-            loading(ui, "Requesting YARA-X scan cancellation...");
+            loading(ui, text("yara_cancelling_scan"));
         }
         if let Some(error) = &operations.scan_error {
-            ui.colored_label(app_material::error(), error);
+            ui.colored_label(app_material::error(), localize_fixed_error(error, language));
         }
         if let Some(result) = &operations.scan_result {
             let color = match result.status {
@@ -203,17 +205,17 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
                 YaraScanStatus::Partial => app_material::warning(),
                 YaraScanStatus::Failure | YaraScanStatus::Cancelled => app_material::error(),
             };
-            ui.colored_label(color, &result.message);
-            ui.small(format!(
-                "{} · engine {} · rules {} · {} match(es) · {} ms · exit {:?}",
-                result.status.as_str(),
-                result.engine_version,
-                result.rule_commit,
-                result.match_count,
-                result.elapsed_milliseconds,
-                result.exit_code
-            ));
-            ui.small(format!("Target: {}", result.target_path));
+            ui.colored_label(color, localize_yara_message(&result.message, language));
+            ui.small(
+                text("yara_scan_summary")
+                    .replace("{status}", yara_scan_status_label(result.status, language))
+                    .replace("{engine}", &result.engine_version)
+                    .replace("{rules}", &result.rule_commit)
+                    .replace("{matches}", &result.match_count.to_string())
+                    .replace("{elapsed}", &result.elapsed_milliseconds.to_string())
+                    .replace("{exit}", &format!("{:?}", result.exit_code)),
+            );
+            ui.small(text("yara_target_summary").replace("{path}", &result.target_path));
             if !result.findings.is_empty() {
                 egui::ScrollArea::vertical()
                     .max_height(260.0)
@@ -221,7 +223,9 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
                         for finding in result.findings.iter().take(300) {
                             ui.colored_label(
                                 app_material::warning(),
-                                format!("{} · {}", finding.rule, finding.path),
+                                text("yara_finding_summary")
+                                    .replace("{rule}", &finding.rule)
+                                    .replace("{path}", &finding.path),
                             );
                             if let Some(description) = &finding.description {
                                 ui.small(description);
@@ -229,35 +233,35 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
                         }
                     });
                 if result.findings.len() > 300 {
-                    ui.small(format!(
-                        "Showing 300 of {} reported matches.",
-                        result.findings.len()
-                    ));
+                    ui.small(
+                        text("yara_matches_limited")
+                            .replace("{total}", &result.findings.len().to_string()),
+                    );
                 }
             }
             if result.match_count > result.findings.len() {
-                ui.small(format!(
-                    "The provider retained {} of {} matches for display.",
-                    result.findings.len(),
-                    result.match_count
-                ));
+                ui.small(
+                    text("yara_provider_match_count")
+                        .replace("{shown}", &result.findings.len().to_string())
+                        .replace("{total}", &result.match_count.to_string()),
+                );
             }
             if !result.output.trim().is_empty() {
-                let output = bounded_output(&result.output, 12_000);
-                ui.collapsing("YARA-X scan output", |ui| ui.monospace(output));
+                let output = bounded_output(&result.output, 12_000, language);
+                ui.collapsing(text("yara_scan_output"), |ui| ui.monospace(output));
             }
         }
     });
 
     ui.add_space(12.0);
     material_card(ui, app.theme, |ui| {
-        ui.heading("YARA-X runtime and rules");
-        ui.label("The engine is built into the app; the rule update downloads the source archive and validates its contents and engine compatibility before activation.");
+        ui.heading(text("yara_maintenance_title"));
+        ui.label(text("yara_maintenance_description"));
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(
                     can_start && !operations.is_running(),
-                    egui::Button::new("Check/update YARA-X runtime"),
+                    egui::Button::new(text("yara_check_runtime")),
                 )
                 .clicked()
             {
@@ -266,7 +270,7 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
             if ui
                 .add_enabled(
                     can_start && !operations.is_running(),
-                    egui::Button::new("Update YARA rules"),
+                    egui::Button::new(text("yara_update_rules")),
                 )
                 .clicked()
             {
@@ -276,7 +280,7 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
                 .add_enabled(
                     operations.pending_maintenance.is_some()
                         && operations.pending_maintenance_cancel.is_none(),
-                    egui::Button::new("Cancel update"),
+                    egui::Button::new(text("yara_cancel_update")),
                 )
                 .clicked()
             {
@@ -286,18 +290,14 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
         if operations.pending_maintenance.is_some() {
             loading(
                 ui,
-                if operations.maintenance_label == "YARA-X runtime update" {
-                    "Updating the YARA-X runtime..."
-                } else {
-                    "Updating YARA-X rules..."
-                },
+                maintenance_loading_label(operations.maintenance_label, language),
             );
         }
         if operations.pending_maintenance_cancel.is_some() {
-            loading(ui, "Requesting YARA-X update cancellation...");
+            loading(ui, text("yara_cancelling_update"));
         }
         if let Some(error) = &operations.maintenance_error {
-            ui.colored_label(app_material::error(), error);
+            ui.colored_label(app_material::error(), localize_fixed_error(error, language));
         }
         if let Some(result) = &operations.maintenance_result {
             let color = match result.status {
@@ -307,20 +307,39 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
                     app_material::error()
                 }
             };
-            ui.colored_label(color, &result.message);
-            ui.small(format!(
-                "{} · current {} · latest {} · {} ms",
-                result.component,
-                result.current_version.as_deref().unwrap_or("Unknown"),
-                result.latest_version.as_deref().unwrap_or("Unknown"),
-                result.elapsed_milliseconds
-            ));
+            ui.colored_label(color, localize_yara_message(&result.message, language));
+            ui.small(
+                text("yara_maintenance_summary")
+                    .replace(
+                        "{status}",
+                        yara_maintenance_status_label(result.status, language),
+                    )
+                    .replace(
+                        "{component}",
+                        &maintenance_component_label(&result.component, language),
+                    )
+                    .replace(
+                        "{current}",
+                        result
+                            .current_version
+                            .as_deref()
+                            .unwrap_or(text("yara_unknown")),
+                    )
+                    .replace(
+                        "{latest}",
+                        result
+                            .latest_version
+                            .as_deref()
+                            .unwrap_or(text("yara_unknown")),
+                    )
+                    .replace("{elapsed}", &result.elapsed_milliseconds.to_string()),
+            );
             if let Some(detail) = &result.detail {
                 ui.small(detail);
             }
             if !result.output.trim().is_empty() {
-                let output = bounded_output(&result.output, 12_000);
-                ui.collapsing("YARA-X update output", |ui| ui.monospace(output));
+                let output = bounded_output(&result.output, 12_000, language);
+                ui.collapsing(text("yara_update_output"), |ui| ui.monospace(output));
             }
         }
     });
@@ -409,10 +428,127 @@ fn poll_receiver<T>(
     }
 }
 
-fn bounded_output(value: &str, limit: usize) -> String {
+fn bounded_output(value: &str, limit: usize, language: crate::language::Language) -> String {
     let mut output = value.chars().take(limit).collect::<String>();
     if value.chars().count() > limit {
-        output.push_str("\n… output truncated");
+        output.push('\n');
+        output.push_str(crate::language::text(language, "yara_output_truncated"));
     }
     output
+}
+
+fn yara_scan_status_label(
+    status: YaraScanStatus,
+    language: crate::language::Language,
+) -> &'static str {
+    let key = match status {
+        YaraScanStatus::Success => "yara_status_success",
+        YaraScanStatus::Partial => "yara_status_partial",
+        YaraScanStatus::Failure => "yara_status_failure",
+        YaraScanStatus::Cancelled => "yara_status_cancelled",
+    };
+    crate::language::text(language, key)
+}
+
+fn yara_maintenance_status_label(
+    status: YaraMaintenanceStatus,
+    language: crate::language::Language,
+) -> &'static str {
+    let key = match status {
+        YaraMaintenanceStatus::Success => "yara_status_success",
+        YaraMaintenanceStatus::Partial => "yara_status_partial",
+        YaraMaintenanceStatus::Failure => "yara_status_failure",
+        YaraMaintenanceStatus::Cancelled => "yara_status_cancelled",
+    };
+    crate::language::text(language, key)
+}
+
+fn maintenance_component_label(component: &str, language: crate::language::Language) -> String {
+    let key = match component {
+        "YaraXRuntimeUpdate" => Some("yara_component_runtime"),
+        "YaraXRulesUpdate" => Some("yara_component_rules"),
+        _ => None,
+    };
+    key.map(|key| crate::language::text(language, key).to_owned())
+        .unwrap_or_else(|| component.to_owned())
+}
+
+fn maintenance_loading_label(label: &str, language: crate::language::Language) -> &'static str {
+    let key = match label {
+        "YARA-X runtime update" => "yara_updating_runtime",
+        "YARA-X rules update" => "yara_updating_rules",
+        _ => "yara_updating_rules",
+    };
+    crate::language::text(language, key)
+}
+
+fn localize_fixed_error(error: &str, language: crate::language::Language) -> &str {
+    let key = match error {
+        "YARA-X scanning is available only on Windows." => "yara_error_scan_windows_only",
+        "YARA-X maintenance is available only on Windows." => "yara_error_maintenance_windows_only",
+        "YARA-X background task stopped unexpectedly." => "yara_error_task_stopped",
+        _ => return error,
+    };
+    crate::language::text(language, key)
+}
+
+fn localize_yara_message(message: &str, language: crate::language::Language) -> String {
+    let key = match message {
+        "YARA-X 扫描完成，未发现规则匹配。" => Some("yara_message_scan_success"),
+        "YARA-X 扫描未能覆盖全部目标文件或达到安全上限，结果可能不完整。" => {
+            Some("yara_message_scan_partial_coverage")
+        }
+        "YARA-X 扫描超时，结果可能不完整。" => Some("yara_message_scan_timeout"),
+        "YARA-X 扫描已取消。" => Some("yara_message_scan_cancelled"),
+        "YARA-X Rust 引擎检查已取消。" => Some("yara_message_runtime_cancelled"),
+        "YARA-X Rust 引擎已就绪，无需下载或安装独立扫描器。" => {
+            Some("yara_message_runtime_ready")
+        }
+        "YARA-X 规则更新已取消；现有规则库保持不变。" => {
+            Some("yara_message_rules_cancelled")
+        }
+        "YARA-X 规则库已是最新提交。" => Some("yara_message_rules_current"),
+        _ => None,
+    };
+    if let Some(key) = key {
+        return crate::language::text(language, key).to_owned();
+    }
+    if let Some(count) = message
+        .strip_prefix("YARA-X 规则匹配 ")
+        .and_then(|message| {
+            message.strip_suffix(" 个文件/规则组合；仅报告结果，不自动隔离或删除。")
+        })
+    {
+        return crate::language::text(language, "yara_message_scan_matches")
+            .replace("{count}", count);
+    }
+    if let Some(count) = message
+        .strip_prefix("YARA-X 规则匹配 ")
+        .and_then(|message| {
+            message.strip_suffix(" 个文件/规则组合；结果可能不完整，未自动隔离或删除。")
+        })
+    {
+        return crate::language::text(language, "yara_message_scan_partial_matches")
+            .replace("{count}", count);
+    }
+    if let Some(code) = message
+        .strip_prefix("YARA-X 扫描失败，退出代码 ")
+        .and_then(|message| message.strip_suffix("。"))
+    {
+        return crate::language::text(language, "yara_message_scan_failure")
+            .replace("{code}", code);
+    }
+    if let Some(error) = message.strip_prefix("YARA-X 规则更新失败，继续使用现有规则库：")
+    {
+        return crate::language::text(language, "yara_message_rules_partial")
+            .replace("{error}", error);
+    }
+    if let Some(count) = message
+        .strip_prefix("ReversingLabs YARA 规则库已校验并更新，共 ")
+        .and_then(|message| message.strip_suffix(" 个规则文件。"))
+    {
+        return crate::language::text(language, "yara_message_rules_updated")
+            .replace("{count}", count);
+    }
+    message.to_owned()
 }
