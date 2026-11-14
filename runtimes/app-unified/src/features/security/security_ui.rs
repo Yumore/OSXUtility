@@ -90,11 +90,14 @@ impl UnifiedApp {
             }
         }
         if cfg!(target_os = "macos") {
-            ui.heading("BeagleX comprehensive local security audit");
-            ui.label("Runs the migrated ClamAV file scan, launch-item and network signature checks, sensitive-permission review, malware path markers, process-visibility comparison, Hosts integrity check, and the read-only Machunt audit. Checks are read-only; this composite action never quarantines or changes system settings.");
+            ui.heading(text("beaglex_composite_title"));
+            ui.label(text("beaglex_composite_description"));
             let mut composite_schedule_changed = false;
             egui::ComboBox::from_id_salt("beaglex_composite_scan_schedule")
-                .selected_text(self.automation.beaglex_scan_schedule.label())
+                .selected_text(security_scan_schedule_label(
+                    self.automation.beaglex_scan_schedule,
+                    language,
+                ))
                 .show_ui(ui, |ui| {
                     for schedule in [
                         memory_automation::SecurityScanSchedule::Off,
@@ -105,7 +108,7 @@ impl UnifiedApp {
                             .selectable_value(
                                 &mut self.automation.beaglex_scan_schedule,
                                 schedule,
-                                schedule.label(),
+                                security_scan_schedule_label(schedule, language),
                             )
                             .changed();
                     }
@@ -113,12 +116,12 @@ impl UnifiedApp {
             if composite_schedule_changed {
                 self.persist_automation();
             }
-            ui.small("The BeagleX schedule is separate from the ClamAV target schedule and runs only while this app is open.");
+            ui.small(text("beaglex_schedule_note"));
             if let Some(last) = self.automation.last_beaglex_scan_at_millis {
-                ui.small(format!(
-                    "Last BeagleX composite scan: {}",
-                    memory_automation::format_timestamp(last)
-                ));
+                ui.small(
+                    text("beaglex_last_composite_scan")
+                        .replace("{time}", &memory_automation::format_timestamp(last)),
+                );
             }
             if ui
                 .add_enabled(
@@ -136,7 +139,7 @@ impl UnifiedApp {
                         && self.pending_community_signature_update.is_none()
                         && self.pending_quarantine.is_none()
                         && self.confirm_quarantine.is_none(),
-                    egui::Button::new("Run BeagleX comprehensive audit"),
+                    egui::Button::new(text("beaglex_run_composite")),
                 )
                 .clicked()
             {
@@ -146,9 +149,9 @@ impl UnifiedApp {
                 loading(
                     ui,
                     if self.composite_security_scheduled {
-                        "Running the scheduled BeagleX comprehensive audit..."
+                        text("beaglex_composite_scheduled_running")
                     } else {
-                        "Running BeagleX local security checks..."
+                        text("beaglex_composite_running")
                     },
                 );
             }
@@ -157,23 +160,27 @@ impl UnifiedApp {
             }
             if let Some(report) = &self.composite_security_report {
                 material_card(ui, self.theme, |ui| {
-                    ui.label(format!(
-                        "{} check section(s) · {} review finding(s){}",
-                        report.sections.len(),
-                        report.findings.len(),
-                        if report.truncated {
-                            " · results limited"
-                        } else {
-                            ""
-                        }
-                    ));
+                    let mut summary = text("beaglex_composite_summary")
+                        .replace("{sections}", &report.sections.len().to_string())
+                        .replace("{findings}", &report.findings.len().to_string());
+                    if report.truncated {
+                        summary.push_str(text("beaglex_results_limited_suffix"));
+                    }
+                    ui.label(summary);
                     for section in &report.sections {
                         let color = match section.status {
                             "complete" => app_material::success(),
                             "partial" | "unavailable" | "skipped" => app_material::warning(),
                             _ => app_material::error(),
                         };
-                        ui.colored_label(color, format!("{} · {}", section.name, section.status));
+                        ui.colored_label(
+                            color,
+                            format!(
+                                "{} · {}",
+                                beaglex_section_name(section.name, language),
+                                beaglex_section_status(section.status, language)
+                            ),
+                        );
                         ui.small(&section.detail);
                     }
                     if report.findings.is_empty()
@@ -185,7 +192,7 @@ impl UnifiedApp {
                     {
                         ui.colored_label(
                             app_material::success(),
-                            "All checks completed without review findings.",
+                            text("beaglex_all_checks_clean"),
                         );
                     }
                     let displayed_findings = report.findings.iter().take(300);
@@ -196,9 +203,9 @@ impl UnifiedApp {
                             .all(|section| section.status == "complete")
                             && !report.truncated
                         {
-                            ui.small("No mapped findings were returned by the completed checks.");
+                            ui.small(text("beaglex_no_findings_complete"));
                         } else {
-                            ui.small("No mapped findings were returned; incomplete checks may not have produced results.");
+                            ui.small(text("beaglex_no_findings_incomplete"));
                         }
                     } else {
                         egui::ScrollArea::vertical()
@@ -221,17 +228,17 @@ impl UnifiedApp {
                                 }
                             });
                         if report.findings.len() > 300 {
-                            ui.small(format!(
-                                "Showing 300 of {} findings.",
-                                report.findings.len()
-                            ));
+                            ui.small(
+                                text("beaglex_findings_limit")
+                                    .replace("{total}", &report.findings.len().to_string()),
+                            );
                         }
                     }
                 });
             }
             ui.add_space(16.0);
-            ui.heading("BeagleX process visibility cross-check");
-            ui.label("Compares macOS libproc with /bin/ps across three snapshots. Persistent differences are review signals, not proof of a hidden process.");
+            ui.heading(text("beaglex_process_title"));
+            ui.label(text("beaglex_process_description"));
             if ui
                 .add_enabled(
                     self.pending_process_visibility_scan.is_none()
@@ -246,35 +253,35 @@ impl UnifiedApp {
                         && self.pending_community_signature_update.is_none()
                         && self.pending_quarantine.is_none()
                         && self.confirm_quarantine.is_none(),
-                    egui::Button::new("Check process visibility"),
+                    egui::Button::new(text("beaglex_process_start")),
                 )
                 .clicked()
             {
                 self.start_process_visibility_scan();
             }
             if self.pending_process_visibility_scan.is_some() {
-                loading(ui, "Comparing macOS process lists...");
+                loading(ui, text("beaglex_process_loading"));
             }
             if let Some(error) = &self.process_visibility_error {
                 ui.colored_label(app_material::error(), error);
             }
             if let Some(report) = &self.process_visibility_report {
                 material_card(ui, self.theme, |ui| {
-                    ui.label(format!(
-                        "/bin/ps: {} PIDs · proc_listallpids: {} PIDs · {} persistent difference(s)",
-                        report.ps_process_count,
-                        report.libproc_process_count,
-                        report.findings.len()
-                    ));
+                    ui.label(
+                        text("beaglex_process_summary")
+                            .replace("{ps}", &report.ps_process_count.to_string())
+                            .replace("{libproc}", &report.libproc_process_count.to_string())
+                            .replace("{findings}", &report.findings.len().to_string()),
+                    );
                     if report.findings.is_empty() {
                         ui.colored_label(
                             app_material::success(),
-                            "No persistent process-list differences were found.",
+                            text("beaglex_process_no_differences"),
                         );
                     } else {
                         ui.colored_label(
                             app_material::warning(),
-                            "Review these process-list differences with another scanner.",
+                            text("beaglex_process_review"),
                         );
                         egui::ScrollArea::vertical()
                             .max_height(220.0)
@@ -282,10 +289,9 @@ impl UnifiedApp {
                                 for finding in &report.findings {
                                     ui.colored_label(
                                         app_material::warning(),
-                                        format!(
-                                            "PID {} appeared only in {}",
-                                            finding.pid, finding.source
-                                        ),
+                                        text("beaglex_process_finding")
+                                            .replace("{pid}", &finding.pid.to_string())
+                                            .replace("{source}", &finding.source),
                                     );
                                     if let Some(path) = &finding.path {
                                         ui.small(path);
@@ -296,14 +302,14 @@ impl UnifiedApp {
                     if report.truncated {
                         ui.colored_label(
                             app_material::warning(),
-                            "Only the first 200 persistent differences are shown.",
+                            text("beaglex_process_limit"),
                         );
                     }
                 });
             }
             ui.add_space(12.0);
-            ui.heading("BeagleX unsigned network-process review");
-            ui.label("Checks established TCP connections and verifies executable signatures. Findings are review signals; unsigned or unverifiable does not by itself prove malicious activity.");
+            ui.heading(text("beaglex_network_title"));
+            ui.label(text("beaglex_network_description"));
             if ui
                 .add_enabled(
                     self.pending_network_process_scan.is_none()
@@ -318,47 +324,47 @@ impl UnifiedApp {
                         && self.pending_community_signature_update.is_none()
                         && self.pending_quarantine.is_none()
                         && self.confirm_quarantine.is_none(),
-                    egui::Button::new("Check unsigned network processes"),
+                    egui::Button::new(text("beaglex_network_start")),
                 )
                 .clicked()
             {
                 self.start_network_process_scan();
             }
             if self.pending_network_process_scan.is_some() {
-                loading(ui, "Checking established TCP processes and signatures...");
+                loading(ui, text("beaglex_network_loading"));
             }
             if let Some(error) = &self.network_process_error {
                 ui.colored_label(app_material::error(), error);
             }
             if let Some(report) = &self.network_process_report {
                 material_card(ui, self.theme, |ui| {
-                    ui.label(format!(
-                        "{} established TCP process(es) · {} signatures checked · {} review finding(s)",
-                        report.active_tcp_processes,
-                        report.signatures_checked,
-                        report.findings.len()
-                    ));
+                    ui.label(
+                        text("beaglex_network_summary")
+                            .replace("{processes}", &report.active_tcp_processes.to_string())
+                            .replace("{signatures}", &report.signatures_checked.to_string())
+                            .replace("{findings}", &report.findings.len().to_string()),
+                    );
                     if report.skipped_processes > 0 {
-                        ui.small(format!(
-                            "{} process(es) could not be fully checked.",
-                            report.skipped_processes
-                        ));
+                        ui.small(
+                            text("beaglex_network_skipped")
+                                .replace("{count}", &report.skipped_processes.to_string()),
+                        );
                     }
                     if report.truncated {
                         ui.colored_label(
                             app_material::warning(),
-                            "A safety limit was reached; some processes may not be listed.",
+                            text("beaglex_network_limit_warning"),
                         );
                     }
                     if report.findings.is_empty() && !report.truncated {
                         ui.colored_label(
                             app_material::success(),
-                            "No unsigned or unverifiable executable was reported among checked processes.",
+                            text("beaglex_network_no_findings"),
                         );
                     } else if report.findings.is_empty() {
                         ui.colored_label(
                             app_material::warning(),
-                            "No review findings appeared before a safety limit stopped the scan.",
+                            text("beaglex_network_limited_no_findings"),
                         );
                     } else {
                         egui::ScrollArea::vertical()
@@ -376,11 +382,9 @@ impl UnifiedApp {
                 });
             }
             ui.add_space(12.0);
-            ui.heading("BeagleX sensitive permission audit");
-            ui.label("Reads the current user's TCC database and checks apps holding at least two sensitive permissions. It flags unsigned, unverifiable, or unlocated apps for review; permission access alone does not prove malicious activity.");
-            ui.small(
-                "Missing Full Disk Access or an unsupported TCC schema is reported as an error.",
-            );
+            ui.heading(text("beaglex_permission_title"));
+            ui.label(text("beaglex_permission_description"));
+            ui.small(text("beaglex_permission_access_note"));
             if ui
                 .add_enabled(
                     self.pending_permission_audit.is_none()
@@ -395,44 +399,41 @@ impl UnifiedApp {
                         && self.pending_community_signature_update.is_none()
                         && self.pending_quarantine.is_none()
                         && self.confirm_quarantine.is_none(),
-                    egui::Button::new("Review sensitive app permissions"),
+                    egui::Button::new(text("beaglex_permission_start")),
                 )
                 .clicked()
             {
                 self.start_permission_audit();
             }
             if self.pending_permission_audit.is_some() {
-                loading(
-                    ui,
-                    "Reading sensitive permissions and checking app signatures...",
-                );
+                loading(ui, text("beaglex_permission_loading"));
             }
             if let Some(error) = &self.permission_audit_error {
                 ui.colored_label(app_material::error(), error);
             }
             if let Some(report) = &self.permission_audit_report {
                 material_card(ui, self.theme, |ui| {
-                    ui.label(format!(
-                        "{} sensitive permission grant(s) · {} app(s) reviewed · {} item(s) need review",
-                        report.permission_records,
-                        report.applications_reviewed,
-                        report.findings.len()
-                    ));
+                    ui.label(
+                        text("beaglex_permission_summary")
+                            .replace("{grants}", &report.permission_records.to_string())
+                            .replace("{apps}", &report.applications_reviewed.to_string())
+                            .replace("{findings}", &report.findings.len().to_string()),
+                    );
                     if report.truncated {
                         ui.colored_label(
                             app_material::warning(),
-                            "A safety limit was reached; some apps may not be listed.",
+                            text("beaglex_permission_limit_warning"),
                         );
                     }
                     if report.findings.is_empty() && !report.truncated {
                         ui.colored_label(
                             app_material::success(),
-                            "No unsigned or unidentified app with multiple sensitive permissions was found.",
+                            text("beaglex_permission_no_findings"),
                         );
                     } else if report.findings.is_empty() {
                         ui.colored_label(
                             app_material::warning(),
-                            "No review findings appeared before a safety limit stopped the audit.",
+                            text("beaglex_permission_limited_no_findings"),
                         );
                     } else {
                         egui::ScrollArea::vertical()
@@ -462,8 +463,8 @@ impl UnifiedApp {
                 });
             }
             ui.add_space(12.0);
-            ui.heading("BeagleX launch-item signature audit");
-            ui.label("Reviews macOS LaunchAgents and LaunchDaemons for missing executable entries, missing binaries, and unsigned or unverifiable signatures. Results are review signals; no startup item is changed.");
+            ui.heading(text("beaglex_launch_title"));
+            ui.label(text("beaglex_launch_description"));
             if ui
                 .add_enabled(
                     self.pending_launch_item_audit.is_none()
@@ -478,31 +479,31 @@ impl UnifiedApp {
                         && self.pending_community_signature_update.is_none()
                         && self.pending_quarantine.is_none()
                         && self.confirm_quarantine.is_none(),
-                    egui::Button::new("Review launch-item signatures"),
+                    egui::Button::new(text("beaglex_launch_start")),
                 )
                 .clicked()
             {
                 self.start_launch_item_audit();
             }
             if self.pending_launch_item_audit.is_some() {
-                loading(ui, "Reviewing launch items and executable signatures...");
+                loading(ui, text("beaglex_launch_loading"));
             }
             if let Some(error) = &self.launch_item_audit_error {
                 ui.colored_label(app_material::error(), error);
             }
             if let Some(report) = &self.launch_item_report {
                 material_card(ui, self.theme, |ui| {
-                    ui.label(format!(
-                        "{} launch item(s) reviewed · {} signature(s) checked · {} finding(s) · {} skipped",
-                        report.launch_items_reviewed,
-                        report.signatures_checked,
-                        report.findings.len(),
-                        report.skipped_items
-                    ));
+                    ui.label(
+                        text("beaglex_launch_summary")
+                            .replace("{items}", &report.launch_items_reviewed.to_string())
+                            .replace("{signatures}", &report.signatures_checked.to_string())
+                            .replace("{findings}", &report.findings.len().to_string())
+                            .replace("{skipped}", &report.skipped_items.to_string()),
+                    );
                     if report.truncated {
                         ui.colored_label(
                             app_material::warning(),
-                            "A safety limit was reached; some launch items may not be listed.",
+                            text("beaglex_launch_limit_warning"),
                         );
                     }
                     for warning in &report.warnings {
@@ -515,12 +516,12 @@ impl UnifiedApp {
                     {
                         ui.colored_label(
                             app_material::success(),
-                            "No missing executable entries, missing binaries, or unsigned/unverifiable signatures were reported.",
+                            text("beaglex_launch_no_findings"),
                         );
                     } else if report.findings.is_empty() {
                         ui.colored_label(
                             app_material::warning(),
-                            "No findings appeared among items completed before a safety limit or skipped check.",
+                            text("beaglex_launch_limited_no_findings"),
                         );
                     }
                     if !report.findings.is_empty() {
@@ -540,8 +541,8 @@ impl UnifiedApp {
                 });
             }
             ui.add_space(12.0);
-            ui.heading("Machunt open-source system audit");
-            ui.label("Runs the bundled MIT-licensed Machunt v2.0.0 read-only scanner in an isolated temporary directory. This integration does not request administrator privileges.");
+            ui.heading(text("machunt_title"));
+            ui.label(text("machunt_description"));
             if ui
                 .add_enabled(
                     self.pending_machunt_audit.is_none()
@@ -556,53 +557,59 @@ impl UnifiedApp {
                         && self.pending_community_signature_update.is_none()
                         && self.pending_quarantine.is_none()
                         && self.confirm_quarantine.is_none(),
-                    egui::Button::new("Run Machunt audit"),
+                    egui::Button::new(text("machunt_start")),
                 )
                 .clicked()
             {
                 self.start_machunt_audit();
             }
             if self.pending_machunt_audit.is_some() {
-                loading(ui, "Running the read-only Machunt system audit...");
+                loading(ui, text("machunt_loading"));
             }
             if let Some(error) = &self.machunt_audit_error {
                 ui.colored_label(app_material::error(), error);
             }
             if let Some(report) = &self.machunt_audit_report {
                 material_card(ui, self.theme, |ui| {
-                    ui.label(format!(
-                        "Machunt score: {} · grade {} · {} mapped finding(s)",
-                        report
-                            .score
-                            .map(|score| score.to_string())
-                            .unwrap_or_else(|| "unknown".to_owned()),
-                        report.grade.as_deref().unwrap_or("unknown"),
-                        report.findings.len()
-                    ));
+                    ui.label(
+                        text("machunt_summary")
+                            .replace(
+                                "{score}",
+                                &report
+                                    .score
+                                    .map(|score| score.to_string())
+                                    .unwrap_or_else(|| text("yara_unknown").to_owned()),
+                            )
+                            .replace(
+                                "{grade}",
+                                report.grade.as_deref().unwrap_or(text("yara_unknown")),
+                            )
+                            .replace("{findings}", &report.findings.len().to_string()),
+                    );
                     for note in &report.notes {
                         ui.small(note);
                     }
                     if report.other_findings > 0 {
-                        ui.small(format!(
-                            "{} findings from other Machunt modules are not shown in this section.",
-                            report.other_findings
-                        ));
+                        ui.small(
+                            text("machunt_other_findings")
+                                .replace("{count}", &report.other_findings.to_string()),
+                        );
                     }
                     if report.truncated {
                         ui.colored_label(
                             app_material::warning(),
-                            "Only the first 300 mapped findings are shown.",
+                            text("machunt_findings_limit"),
                         );
                     }
                     if report.findings.is_empty() && !report.truncated {
                         ui.colored_label(
                             app_material::success(),
-                            "No findings were reported in the integrated Machunt categories.",
+                            text("machunt_no_findings"),
                         );
                     } else if report.findings.is_empty() {
                         ui.colored_label(
                             app_material::warning(),
-                            "No integrated-category findings appeared before the safety limit.",
+                            text("machunt_limited_no_findings"),
                         );
                     } else {
                         egui::ScrollArea::vertical()
@@ -625,12 +632,12 @@ impl UnifiedApp {
                                 }
                             });
                     }
-                    ui.small("Machunt findings are review signals, not proof of compromise.");
+                    ui.small(text("machunt_review_note"));
                 });
             }
             ui.add_space(12.0);
-            ui.heading("BeagleX known malware path markers");
-            ui.label("Checks common launch, temporary, and Downloads locations for known family path markers. Matches are review signals, not proof of infection.");
+            ui.heading(text("beaglex_malware_path_title"));
+            ui.label(text("beaglex_malware_path_description"));
             if ui
                 .add_enabled(
                     self.pending_malware_marker_scan.is_none()
@@ -645,39 +652,42 @@ impl UnifiedApp {
                         && self.pending_community_signature_update.is_none()
                         && self.pending_quarantine.is_none()
                         && self.confirm_quarantine.is_none(),
-                    egui::Button::new("Scan known malware markers"),
+                    egui::Button::new(text("beaglex_malware_path_start")),
                 )
                 .clicked()
             {
                 self.start_malware_marker_scan();
             }
             if self.pending_malware_marker_scan.is_some() {
-                loading(ui, "Checking known malware path markers...");
+                loading(ui, text("beaglex_malware_path_loading"));
             }
             if let Some(error) = &self.malware_marker_error {
                 ui.colored_label(app_material::error(), error);
             }
             if let Some(report) = &self.malware_marker_report {
                 material_card(ui, self.theme, |ui| {
-                    ui.label(format!(
-                        "Visited {} entries · {} possible matches",
-                        report.scanned_entries,
-                        report.findings.len()
-                    ));
+                    ui.label(
+                        text("beaglex_malware_path_summary")
+                            .replace("{entries}", &report.scanned_entries.to_string())
+                            .replace("{matches}", &report.findings.len().to_string()),
+                    );
                     if report.skipped_entries > 0 {
-                        ui.small(format!(
-                            "{} entries could not be checked.",
-                            report.skipped_entries
-                        ));
+                        ui.small(
+                            text("beaglex_malware_path_skipped")
+                                .replace("{count}", &report.skipped_entries.to_string()),
+                        );
                     }
                     if report.truncated {
                         ui.colored_label(
                             app_material::warning(),
-                            "The scan reached a safety limit; some entries may not be listed.",
+                            text("beaglex_malware_path_limit_warning"),
                         );
                     }
                     if report.findings.is_empty() {
-                        ui.colored_label(app_material::success(), "No known path markers matched.");
+                        ui.colored_label(
+                            app_material::success(),
+                            text("beaglex_malware_path_no_findings"),
+                        );
                     } else {
                         egui::ScrollArea::vertical()
                             .max_height(260.0)
@@ -685,7 +695,8 @@ impl UnifiedApp {
                                 for finding in &report.findings {
                                     ui.colored_label(
                                         app_material::warning(),
-                                        format!("Possible {} artifact", finding.family),
+                                        text("beaglex_malware_path_finding")
+                                            .replace("{family}", &finding.family),
                                     );
                                     ui.small(finding.path.display().to_string());
                                 }
@@ -1156,14 +1167,43 @@ impl UnifiedApp {
     }
 }
 
+fn beaglex_section_name(name: &str, language: crate::language::Language) -> String {
+    let key = match name {
+        "ClamAV" => "beaglex_section_clamav",
+        "ClamAV files" => "beaglex_section_clamav",
+        "Launch item signatures" => "beaglex_section_launch_items",
+        "Network process signatures" => "beaglex_section_network_processes",
+        "Sensitive permissions" => "beaglex_section_sensitive_permissions",
+        "Known malware path markers" => "beaglex_section_malware_paths",
+        "Process visibility cross-check" => "beaglex_section_process_visibility",
+        "Hosts integrity" => "beaglex_section_hosts_integrity",
+        "Machunt system audit" => "beaglex_section_machunt",
+        _ => return name.to_owned(),
+    };
+    crate::language::text(language, key).to_owned()
+}
+
+fn beaglex_section_status(status: &str, language: crate::language::Language) -> String {
+    let key = match status {
+        "complete" => "beaglex_status_complete",
+        "partial" => "beaglex_status_partial",
+        "unavailable" => "beaglex_status_unavailable",
+        "skipped" => "beaglex_status_skipped",
+        "failed" => "beaglex_status_failed",
+        _ => return status.to_owned(),
+    };
+    crate::language::text(language, key).to_owned()
+}
+
 fn security_scan_schedule_label(
     schedule: memory_automation::SecurityScanSchedule,
     language: crate::language::Language,
 ) -> &'static str {
-    let key = match schedule {
-        memory_automation::SecurityScanSchedule::Off => "clamav_schedule_off",
-        memory_automation::SecurityScanSchedule::Daily => "clamav_schedule_daily",
-        memory_automation::SecurityScanSchedule::Weekly => "clamav_schedule_weekly",
+    let key = match schedule.label() {
+        "Off" => "clamav_schedule_off",
+        "Daily" => "clamav_schedule_daily",
+        "Weekly" => "clamav_schedule_weekly",
+        label => return label,
     };
     crate::language::text(language, key)
 }
