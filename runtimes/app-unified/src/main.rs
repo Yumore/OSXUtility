@@ -62,6 +62,9 @@ mod ccleaner_softlink_panel;
 #[cfg(windows)]
 #[path = "features/cleanup/ccleaner_cache_migration_panel.rs"]
 mod ccleaner_cache_migration_panel;
+#[cfg_attr(not(windows), allow(dead_code))]
+#[path = "features/cleanup/just_clean_c_drive_panel.rs"]
+mod just_clean_c_drive_panel;
 #[cfg(windows)]
 #[path = "features/cleanup/invalid_shortcuts.rs"]
 mod invalid_shortcuts;
@@ -601,6 +604,10 @@ struct UnifiedApp {
     ccleaner_cache_migration_panel:
         ccleaner_cache_migration_panel::CcleanerCacheMigrationPanel,
     #[cfg(windows)]
+    just_clean_c_drive_panel: just_clean_c_drive_panel::JustCleanCDrivePanel,
+    #[cfg(windows)]
+    just_clean_c_drive_tab_active: bool,
+    #[cfg(windows)]
     kudu_leftovers_panel: kudu_leftovers_panel::KuduLeftoversPanel,
     #[cfg(windows)]
     kudu_leftovers_tab_active: bool,
@@ -1135,6 +1142,9 @@ impl UnifiedApp {
             kudu_leftovers_cleaner,
         );
         #[cfg(windows)]
+        let just_clean_c_drive_panel =
+            just_clean_c_drive_panel::JustCleanCDrivePanel::new_windows();
+        #[cfg(windows)]
         let kudu_cleanup_receipts = kudu_cleanup_receipts::KuduCleanupReceiptsPanel::new(
             app_space.cleaner_provider(),
             app_space.history_provider(),
@@ -1436,6 +1446,10 @@ impl UnifiedApp {
             ccleaner_softlink_tab_active: false,
             #[cfg(windows)]
             ccleaner_cache_migration_panel,
+            #[cfg(windows)]
+            just_clean_c_drive_panel,
+            #[cfg(windows)]
+            just_clean_c_drive_tab_active: false,
             #[cfg(windows)]
             kudu_leftovers_panel,
             #[cfg(windows)]
@@ -2782,6 +2796,7 @@ impl UnifiedApp {
                     || self.ccleaner_download_organizer_panel.is_busy()
                     || self.ccleaner_softlink_panel.is_busy()
                     || self.ccleaner_cache_migration_panel.is_busy()
+                    || self.just_clean_c_drive_panel.is_busy()
                     || self.kudu_leftovers_panel.is_busy()
                     || self.kudu_invalid_shortcuts_panel.is_busy()
                     || self.kudu_network_cleanup_panel.is_busy()
@@ -3702,6 +3717,14 @@ impl UnifiedApp {
         }
         #[cfg(windows)]
         self.kudu_leftovers_panel.poll(context);
+        #[cfg(windows)]
+        {
+            let language = self.preferences.language;
+            self.just_clean_c_drive_panel.poll(context, language);
+            for (action, target, detail) in self.just_clean_c_drive_panel.take_history_events() {
+                self.record_automation_action(&action, &target, &detail);
+            }
+        }
         defender_ui::poll(self, context);
         yara_ui::poll(self, context);
         definition_update_ui::poll(self, context);

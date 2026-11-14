@@ -14,6 +14,8 @@ pub(super) enum CleanupTab {
     #[cfg(windows)]
     ApplicationCaches,
     #[cfg(windows)]
+    JustCleanCDrive,
+    #[cfg(windows)]
     CcleanerRuleEstimate,
     #[cfg(windows)]
     CcleanerSpaceUsage,
@@ -124,8 +126,23 @@ impl UnifiedApp {
             self.ccleaner_softlink_panel.clear_entry_analysis_pending();
         }
         #[cfg(windows)]
+        if self.cleanup_tab == CleanupTab::JustCleanCDrive {
+            if !self.just_clean_c_drive_tab_active {
+                if self.just_clean_c_drive_panel.is_busy() {
+                    self.just_clean_c_drive_tab_active = true;
+                } else if !self.cleanup_busy() && !self.security_operation_running() {
+                    self.just_clean_c_drive_panel
+                        .start_safe_preview_on_entry(self.preferences.language);
+                    self.just_clean_c_drive_tab_active = true;
+                }
+            }
+        } else {
+            self.just_clean_c_drive_tab_active = false;
+        }
+        #[cfg(windows)]
         match self.cleanup_tab {
             CleanupTab::ApplicationCaches => ui.label("Review installed applications and Windows cache rules before moving selected items to the Recycle Bin."),
+            CleanupTab::JustCleanCDrive => ui.label(crate::language::text(self.preferences.language, "just_clean_cdrive_description")),
             CleanupTab::CcleanerRuleEstimate => ui.label("Read-only estimate of the current size of C Cleaner Plus cleanup rules."),
             CleanupTab::CcleanerSpaceUsage => ui.label("Analyze large local files and directories before reviewing recycle or deletion actions."),
             CleanupTab::CcleanerDownloadOrganizer => ui.label("Review download candidates by category, size and age. Recycle or permanently delete only after a separate review."),
@@ -175,6 +192,12 @@ impl UnifiedApp {
                 &mut self.cleanup_tab,
                 CleanupTab::ApplicationCaches,
                 "Application caches",
+            );
+            #[cfg(windows)]
+            ui.selectable_value(
+                &mut self.cleanup_tab,
+                CleanupTab::JustCleanCDrive,
+                crate::language::text(self.preferences.language, "just_clean_cdrive_tab"),
             );
             #[cfg(windows)]
             ui.selectable_value(
@@ -272,6 +295,7 @@ impl UnifiedApp {
         #[cfg(windows)]
         let show_folder_path = show_folder_path
             && self.cleanup_tab != CleanupTab::ApplicationCaches
+            && self.cleanup_tab != CleanupTab::JustCleanCDrive
             && self.cleanup_tab != CleanupTab::CcleanerRuleEstimate
             && self.cleanup_tab != CleanupTab::CcleanerSpaceUsage
             && self.cleanup_tab != CleanupTab::CcleanerDownloadOrganizer
@@ -343,6 +367,8 @@ impl UnifiedApp {
             #[cfg(windows)]
             CleanupTab::ApplicationCaches => {}
             #[cfg(windows)]
+            CleanupTab::JustCleanCDrive => {}
+            #[cfg(windows)]
             CleanupTab::CcleanerRuleEstimate => {}
             #[cfg(windows)]
             CleanupTab::CcleanerSpaceUsage => {}
@@ -393,6 +419,20 @@ impl UnifiedApp {
                 if let Some(name) = open_uninstaller {
                     self.windows_uninstaller_panel.set_search(name);
                     self.page = super::Page::WindowsUninstaller;
+                }
+            }
+            #[cfg(windows)]
+            CleanupTab::JustCleanCDrive => {
+                let other_operations_busy = self.cleanup_busy_excluding_specialized_panels()
+                    || self.security_operation_running();
+                let theme = self.theme;
+                let language = self.preferences.language;
+                let panel = &mut self.just_clean_c_drive_panel;
+                material_card(ui, theme, |ui| {
+                    panel.render(ui, language, other_operations_busy)
+                });
+                for (action, target, detail) in panel.take_history_events() {
+                    self.record_automation_action(&action, &target, &detail);
                 }
             }
             #[cfg(windows)]

@@ -550,3 +550,8 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 
 - Windows Monitoring now reads health and cycle count from the system battery device through SetupAPI and the documented read-only `IOCTL_BATTERY_QUERY_INFORMATION` interface. Health is calculated from `FullChargedCapacity / DesignedCapacity` only when the device reports absolute capacity values; a zero cycle count or unsupported field remains unavailable. Results are cached for 30 seconds. See [Microsoft battery-device enumeration](https://learn.microsoft.com/en-us/windows/win32/power/enumerating-battery-devices) and [`BATTERY_INFORMATION`](https://learn.microsoft.com/en-us/windows/win32/power/battery-information-str).
 - Validation: targeted rustfmt, locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified`, and a temporary offline compile of the Windows battery module against the repository's `windows 0.48.0` bindings passed. The host has no Windows standard-library target, and no Windows device/runtime reading was performed. Wired/compressed memory classification remains outstanding.
+
+## 2026-11-14 C 盘深度清理统一入口
+
+- 将旧 Rust `app-ui` 的分阶段 C 盘清理面板接入统一 Cleanup Material 卡片，并复用 `app-core` 清理计划、审计、系统维护授权和 Windows provider。进入时启动 DryRun 预览，默认关闭 Unattended 和 Dev；候选默认不选中，阶段、系统命令和隔离动作继续逐项确认。运行结果进入统一 Automation 历史，面板参与全局清理操作锁。
+- 清理面板的固定导航、说明、阶段、确认、动作和摘要新增简中/繁中/英语映射。macOS 主机端锁定离线 `cargo check --locked --offline --jobs 6 -p app-unified` 与 `git diff --check` 通过；Windows provider 工厂及 Windows 路由受目标平台条件编译，本机缺少 Windows Rust 标准库，未完成 Windows target 编译。未运行清理、测试或 GUI 验收；整体 Rust 功能迁移仍在进行。
