@@ -5381,7 +5381,11 @@ impl eframe::App for UnifiedApp {
                 || self.security_operation_running()
                 || self.windows_software_operations_busy();
             self.kudu_debloater_panel
-                .poll(context, debloater_other_operations_busy);
+                .poll(
+                    context,
+                    debloater_other_operations_busy,
+                    self.preferences.language,
+                );
             while let Some((action, target, detail)) =
                 self.kudu_debloater_panel.take_history_event()
             {
@@ -6016,7 +6020,7 @@ impl eframe::App for UnifiedApp {
                         || self.security_operation_running()
                         || self.windows_software_operations_busy();
                     self.kudu_debloater_panel
-                        .show(ui, self.theme, other_operations_busy);
+                        .show(ui, self.theme, other_operations_busy, self.preferences.language);
                 }
                 #[cfg(windows)]
                 Page::WindowsWin11Debloat => {

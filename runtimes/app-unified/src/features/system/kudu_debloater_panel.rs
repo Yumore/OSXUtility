@@ -66,15 +66,17 @@ impl CategoryFilter {
         }
     }
 
-    fn label(self) -> &'static str {
+    fn label(self, language: crate::language::Language) -> &'static str {
         match self {
-            Self::All => "All",
-            Self::Microsoft => "Microsoft",
-            Self::Oem => "OEM",
-            Self::Gaming => "Gaming",
-            Self::Media => "Media",
-            Self::Communication => "Communication",
-            Self::Utility => "Utilities",
+            Self::All => crate::language::text(language, "debloater_filter_all"),
+            Self::Microsoft => crate::language::text(language, "debloater_filter_microsoft"),
+            Self::Oem => crate::language::text(language, "debloater_filter_oem"),
+            Self::Gaming => crate::language::text(language, "debloater_filter_gaming"),
+            Self::Media => crate::language::text(language, "debloater_filter_media"),
+            Self::Communication => {
+                crate::language::text(language, "debloater_filter_communication")
+            }
+            Self::Utility => crate::language::text(language, "debloater_filter_utility"),
         }
     }
 }
@@ -151,7 +153,12 @@ impl KuduDebloaterPanel {
         }
     }
 
-    pub(super) fn poll(&mut self, context: &egui::Context, other_operations_busy: bool) {
+    pub(super) fn poll(
+        &mut self,
+        context: &egui::Context,
+        other_operations_busy: bool,
+        language: crate::language::Language,
+    ) {
         let mut messages = Vec::new();
         let mut disconnected = false;
         if let Some(receiver) = &self.receiver {
@@ -220,51 +227,92 @@ impl KuduDebloaterPanel {
                                 })
                                 .count();
                             let history_failed = matches!(&history_result, Some(Err(_)));
-                            self.notice = Some((
-                                failed > 0 || history_failed,
-                                format!(
-                                    "Removal finished: {removed} removed, {failed} failed or cancelled out of {selected_count} selected.{}{}",
-                                    if provisioned_requested {
-                                        " Provisioned package removal was requested."
-                                    } else {
-                                        ""
-                                    },
-                                    if history_failed {
-                                        " Kudu history could not be saved."
-                                    } else {
-                                        ""
-                                    }
-                                ),
-                            ));
+                            let notice =
+                                crate::language::text(language, "debloater_notice_finished")
+                                    .replace("{removed}", &removed.to_string())
+                                    .replace("{failed}", &failed.to_string())
+                                    .replace("{selected}", &selected_count.to_string())
+                                    .replace(
+                                        "{provisioned}",
+                                        if provisioned_requested {
+                                            crate::language::text(
+                                                language,
+                                                "debloater_notice_provisioned_suffix",
+                                            )
+                                        } else {
+                                            ""
+                                        },
+                                    )
+                                    .replace(
+                                        "{history}",
+                                        if history_failed {
+                                            crate::language::text(
+                                                language,
+                                                "debloater_notice_history_suffix",
+                                            )
+                                        } else {
+                                            ""
+                                        },
+                                    );
+                            self.notice = Some((failed > 0 || history_failed, notice));
                             if let Some(Err(error)) = history_result {
-                                self.error = Some(format!(
-                                    "Removal completed, but Kudu history could not be saved: {error}"
-                                ));
+                                self.error = Some(
+                                    crate::language::text(language, "debloater_history_save_error")
+                                        .replace("{error}", &error),
+                                );
                             }
                             self.results = results;
                             self.selected.clear();
                             self.pending_scan = true;
                             self.history_events.push((
                                 if failed > 0 {
-                                    "Kudu Debloater removal completed with issues"
+                                    crate::language::text(
+                                        language,
+                                        "debloater_history_event_finished_issues",
+                                    )
                                 } else {
-                                    "Kudu Debloater apps removed"
+                                    crate::language::text(
+                                        language,
+                                        "debloater_history_event_finished",
+                                    )
                                 }
                                 .to_owned(),
-                                "Windows apps".to_owned(),
-                                format!(
-                                    "{removed} of {selected_count} selected apps removed; {failed} failed or cancelled; provisioned package removal requested: {}.",
-                                    if provisioned_requested { "yes" } else { "no" }
-                                ),
+                                crate::language::text(language, "debloater_windows_apps")
+                                    .to_owned(),
+                                crate::language::text(language, "debloater_history_event_detail")
+                                    .replace("{removed}", &removed.to_string())
+                                    .replace("{selected}", &selected_count.to_string())
+                                    .replace("{failed}", &failed.to_string())
+                                    .replace(
+                                        "{requested}",
+                                        crate::language::text(
+                                            language,
+                                            if provisioned_requested {
+                                                "debloater_yes"
+                                            } else {
+                                                "debloater_no"
+                                            },
+                                        ),
+                                    ),
                             ));
                         }
                         Err(error) => {
                             self.error = Some(error.clone());
-                            self.notice = Some((true, "Kudu Debloater removal failed.".to_owned()));
+                            self.notice = Some((
+                                true,
+                                crate::language::text(language, "debloater_notice_failed")
+                                    .to_owned(),
+                            ));
                             self.history_events.push((
-                                "Kudu Debloater removal failed".to_owned(),
-                                "Windows apps".to_owned(),
-                                "The confirmed app removal did not complete.".to_owned(),
+                                crate::language::text(language, "debloater_history_event_failed")
+                                    .to_owned(),
+                                crate::language::text(language, "debloater_windows_apps")
+                                    .to_owned(),
+                                crate::language::text(
+                                    language,
+                                    "debloater_history_event_failed_detail",
+                                )
+                                .to_owned(),
                             ));
                         }
                     }
@@ -283,12 +331,17 @@ impl KuduDebloaterPanel {
                 self.confirmation_open = false;
                 self.notice = Some((
                     true,
-                    "The Debloater worker stopped before returning a result.".to_owned(),
+                    crate::language::text(language, "debloater_notice_worker_stopped").to_owned(),
                 ));
                 self.history_events.push((
-                    "Kudu Debloater stopped unexpectedly".to_owned(),
-                    "Windows apps".to_owned(),
-                    "The background worker ended without a result.".to_owned(),
+                    crate::language::text(language, "debloater_history_event_worker_stopped")
+                        .to_owned(),
+                    crate::language::text(language, "debloater_windows_apps").to_owned(),
+                    crate::language::text(
+                        language,
+                        "debloater_history_event_worker_stopped_detail",
+                    )
+                    .to_owned(),
                 ));
             }
         }
@@ -307,26 +360,28 @@ impl KuduDebloaterPanel {
         ui: &mut egui::Ui,
         theme: app_material::ThemeMode,
         other_operations_busy: bool,
+        language: crate::language::Language,
     ) {
         let host_busy = other_operations_busy || self.busy();
         egui::ScrollArea::vertical()
             .id_salt("unified_kudu_debloater_page")
             .show(ui, |ui| {
                 crate::material_card(ui, theme, |ui| {
-                    ui.heading("Kudu Debloater");
-                    ui.label(
-                        "Review fixed-catalog AppX packages installed for the current user. Removal cannot be undone here.",
-                    );
+                    ui.heading(crate::language::text(language, "debloater_title"));
+                    ui.label(crate::language::text(language, "debloater_description"));
                     ui.colored_label(
                         app_material::warning(),
-                        "The default action affects only the current user. Provisioned package removal changes what future users receive and needs a separate confirmation.",
+                        crate::language::text(language, "debloater_scope_warning"),
                     );
 
                     ui.horizontal_wrapped(|ui| {
                         if ui
                             .add_enabled(
                                 !host_busy && !self.confirmation_open,
-                                egui::Button::new("Refresh app list"),
+                                egui::Button::new(crate::language::text(
+                                    language,
+                                    "debloater_refresh",
+                                )),
                             )
                             .clicked()
                         {
@@ -335,22 +390,24 @@ impl KuduDebloaterPanel {
                             self.pending_scan = true;
                         }
                         if self.operation == Some(Operation::Removing)
-                            && ui.button("Stop later removals").clicked()
+                            && ui
+                                .button(crate::language::text(language, "debloater_stop_later"))
+                                .clicked()
                         {
                             self.cancellation.cancel();
                         }
-                        ui.label(format!(
-                            "{} candidates · {} selected / {} maximum",
-                            self.candidates.len(),
-                            self.selected.len(),
-                            MAX_SELECTED_PACKAGES
-                        ));
+                        ui.label(
+                            crate::language::text(language, "debloater_candidate_summary")
+                                .replace("{candidates}", &self.candidates.len().to_string())
+                                .replace("{selected}", &self.selected.len().to_string())
+                                .replace("{maximum}", &MAX_SELECTED_PACKAGES.to_string()),
+                        );
                     });
 
                     if other_operations_busy && !self.busy() {
                         ui.colored_label(
                             app_material::warning(),
-                            "Another Windows maintenance or Security task is running. Debloater work is queued until it finishes.",
+                            crate::language::text(language, "debloater_other_task_busy"),
                         );
                     }
                     if let Some((warning, notice)) = &self.notice {
@@ -366,24 +423,24 @@ impl KuduDebloaterPanel {
                     if let Some(error) = &self.error {
                         ui.colored_label(app_material::error(), error);
                     }
-                    self.render_progress(ui);
-                    self.render_results(ui, theme);
+                    self.render_progress(ui, language);
+                    self.render_results(ui, theme, language);
 
                     if self.operation == Some(Operation::Scanning) || self.pending_scan {
-                        crate::loading(ui, "Loading installed Windows apps...");
+                        crate::loading(ui, crate::language::text(language, "debloater_loading"));
                     } else if !self.has_scanned {
-                        ui.label("Open this page or refresh the app list to scan.");
+                        ui.label(crate::language::text(language, "debloater_open_to_scan"));
                     }
 
                     if self.has_scanned {
-                        self.render_candidate_list(ui, host_busy);
+                        self.render_candidate_list(ui, host_busy, language);
                     }
                 });
             });
-        self.render_confirmation(ui.ctx(), theme, host_busy);
+        self.render_confirmation(ui.ctx(), theme, host_busy, language);
     }
 
-    fn render_progress(&self, ui: &mut egui::Ui) {
+    fn render_progress(&self, ui: &mut egui::Ui, language: crate::language::Language) {
         let Some(progress) = &self.progress else {
             return;
         };
@@ -393,19 +450,22 @@ impl KuduDebloaterPanel {
             (progress.current as f32 / progress.total as f32).clamp(0.0, 1.0)
         };
         ui.add(
-            egui::ProgressBar::new(fraction)
-                .show_percentage()
-                .text(format!(
-                    "{} · {} / {} · {}",
-                    progress_status_label(progress.status),
-                    progress.current,
-                    progress.total,
-                    progress.package_name
-                )),
+            egui::ProgressBar::new(fraction).show_percentage().text(
+                crate::language::text(language, "debloater_progress_summary")
+                    .replace("{status}", progress_status_label(progress.status, language))
+                    .replace("{current}", &progress.current.to_string())
+                    .replace("{total}", &progress.total.to_string())
+                    .replace("{package}", &progress.package_name),
+            ),
         );
     }
 
-    fn render_candidate_list(&mut self, ui: &mut egui::Ui, host_busy: bool) {
+    fn render_candidate_list(
+        &mut self,
+        ui: &mut egui::Ui,
+        host_busy: bool,
+        language: crate::language::Language,
+    ) {
         let visible = self.visible_candidates();
         let category_counts =
             self.candidates
@@ -419,7 +479,7 @@ impl KuduDebloaterPanel {
         ui.horizontal_wrapped(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.search)
-                    .hint_text("Search app, package, publisher, or description")
+                    .hint_text(crate::language::text(language, "debloater_search_hint"))
                     .desired_width(300.0),
             );
             for filter in CategoryFilter::ALL {
@@ -439,18 +499,23 @@ impl KuduDebloaterPanel {
                 ui.selectable_value(
                     &mut self.filter,
                     filter,
-                    format!("{} ({count})", filter.label()),
+                    crate::language::text(language, "debloater_filter_count")
+                        .replace("{label}", filter.label(language))
+                        .replace("{count}", &count.to_string()),
                 );
             }
         });
 
         ui.horizontal_wrapped(|ui| {
-            ui.label(format!("{} apps match", visible.len()));
+            ui.label(
+                crate::language::text(language, "debloater_apps_match")
+                    .replace("{count}", &visible.len().to_string()),
+            );
             let can_select = !host_busy && !self.confirmation_open;
             if ui
                 .add_enabled(
                     can_select && !visible.is_empty(),
-                    egui::Button::new("Select visible"),
+                    egui::Button::new(crate::language::text(language, "debloater_select_visible")),
                 )
                 .clicked()
             {
@@ -464,7 +529,7 @@ impl KuduDebloaterPanel {
             if ui
                 .add_enabled(
                     can_select && !self.selected.is_empty(),
-                    egui::Button::new("Clear selection"),
+                    egui::Button::new(crate::language::text(language, "debloater_clear_selection")),
                 )
                 .clicked()
             {
@@ -473,7 +538,7 @@ impl KuduDebloaterPanel {
             if self.selected.len() == MAX_SELECTED_PACKAGES {
                 ui.colored_label(
                     app_material::warning(),
-                    "The provider accepts at most 112 packages per removal.",
+                    crate::language::text(language, "debloater_selection_limit"),
                 );
             }
         });
@@ -481,9 +546,9 @@ impl KuduDebloaterPanel {
         if visible.is_empty() {
             if self.operation.is_none() && !self.pending_scan && self.error.is_none() {
                 if self.candidates.is_empty() {
-                    ui.label("No removable catalog apps were found for the current user.");
+                    ui.label(crate::language::text(language, "debloater_empty_catalog"));
                 } else {
-                    ui.label("No apps match these filters.");
+                    ui.label(crate::language::text(language, "debloater_empty_filter"));
                 }
             }
         } else {
@@ -516,7 +581,7 @@ impl KuduDebloaterPanel {
                                     ui.strong(&candidate.name);
                                     ui.colored_label(
                                         app_material::primary(),
-                                        filter_label(&candidate.category),
+                                        filter_label(&candidate.category, language),
                                     );
                                     ui.label(egui::RichText::new(&candidate.publisher).weak());
                                 });
@@ -535,17 +600,20 @@ impl KuduDebloaterPanel {
 
         if !self.selected.is_empty() {
             ui.horizontal(|ui| {
-                ui.label(format!(
-                    "{} selected of {} maximum",
-                    self.selected.len(),
-                    MAX_SELECTED_PACKAGES
-                ));
+                ui.label(
+                    crate::language::text(language, "debloater_selected_summary")
+                        .replace("{selected}", &self.selected.len().to_string())
+                        .replace("{maximum}", &MAX_SELECTED_PACKAGES.to_string()),
+                );
                 if ui
                     .add_enabled(
                         !host_busy
                             && !self.confirmation_open
                             && self.selected.len() <= MAX_SELECTED_PACKAGES,
-                        egui::Button::new("Review removal…"),
+                        egui::Button::new(crate::language::text(
+                            language,
+                            "debloater_review_removal",
+                        )),
                     )
                     .clicked()
                 {
@@ -579,7 +647,12 @@ impl KuduDebloaterPanel {
             .collect()
     }
 
-    fn render_results(&self, ui: &mut egui::Ui, theme: app_material::ThemeMode) {
+    fn render_results(
+        &self,
+        ui: &mut egui::Ui,
+        theme: app_material::ThemeMode,
+        language: crate::language::Language,
+    ) {
         if self.results.is_empty() {
             return;
         }
@@ -604,11 +677,14 @@ impl KuduDebloaterPanel {
             })
             .count();
         crate::material_card(ui, theme, |ui| {
-            ui.heading("Latest removal results");
-            ui.label(format!(
-                "Removed {removed} · already absent {absent} · failed or cancelled {failed}"
-            ));
-            egui::CollapsingHeader::new("View each app")
+            ui.heading(crate::language::text(language, "debloater_results_title"));
+            ui.label(
+                crate::language::text(language, "debloater_results_summary")
+                    .replace("{removed}", &removed.to_string())
+                    .replace("{absent}", &absent.to_string())
+                    .replace("{failed}", &failed.to_string()),
+            );
+            egui::CollapsingHeader::new(crate::language::text(language, "debloater_view_each_app"))
                 .default_open(false)
                 .show(ui, |ui| {
                     egui::ScrollArea::vertical()
@@ -630,7 +706,7 @@ impl KuduDebloaterPanel {
                                     color,
                                     format!(
                                         "{} · {}: {}",
-                                        result.status.as_str(),
+                                        removal_status_label(result.status, language),
                                         result.app_id,
                                         result.message
                                     ),
@@ -646,6 +722,7 @@ impl KuduDebloaterPanel {
         context: &egui::Context,
         theme: app_material::ThemeMode,
         host_busy: bool,
+        language: crate::language::Language,
     ) {
         if !self.confirmation_open {
             return;
@@ -653,7 +730,7 @@ impl KuduDebloaterPanel {
         let mut open = true;
         let mut confirm = false;
         let mut cancel = false;
-        egui::Window::new("Confirm app removal")
+        egui::Window::new(crate::language::text(language, "debloater_confirm_title"))
             .id(egui::Id::new("unified_kudu_debloater_confirmation"))
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .collapsible(false)
@@ -661,51 +738,61 @@ impl KuduDebloaterPanel {
             .open(&mut open)
             .show(context, |ui| {
                 crate::material_card(ui, theme, |ui| {
-                    ui.label(format!(
-                        "Remove {} selected AppX packages from the current user. This cannot be undone here.",
-                        self.selected.len()
+                    ui.label(
+                        crate::language::text(language, "debloater_confirm_current_user")
+                            .replace("{count}", &self.selected.len().to_string()),
+                    );
+                    ui.label(crate::language::text(
+                        language,
+                        "debloater_provisioned_separate_notice",
                     ));
-                    ui.label("Windows image provisioning stays unchanged unless you authorize it separately.");
                     egui::ScrollArea::vertical()
                         .max_height(220.0)
                         .show(ui, |ui| {
-                            for candidate in self.candidates.iter().filter(|candidate| {
-                                self.selected.contains(&candidate.package_name)
-                            }) {
+                            for candidate in self
+                                .candidates
+                                .iter()
+                                .filter(|candidate| self.selected.contains(&candidate.package_name))
+                            {
                                 ui.label(format!(
                                     "{} · {} · {}",
-                                    candidate.name,
-                                    candidate.publisher,
-                                    candidate.package_name
+                                    candidate.name, candidate.publisher, candidate.package_name
                                 ));
                             }
                         });
                     ui.add_space(8.0);
                     ui.checkbox(
                         &mut self.confirm_checked,
-                        "I reviewed the selected apps and understand the consequences",
+                        crate::language::text(language, "debloater_confirm_reviewed"),
                     );
-                    ui.label(format!("Type {REMOVE_CONFIRMATION_PHRASE} to continue:"));
+                    ui.label(
+                        crate::language::text(language, "debloater_confirm_phrase_prompt")
+                            .replace("{phrase}", REMOVE_CONFIRMATION_PHRASE),
+                    );
                     ui.text_edit_singleline(&mut self.confirmation_phrase);
                     ui.separator();
                     ui.checkbox(
                         &mut self.remove_provisioned,
-                        "Also remove these apps from the Windows image",
+                        crate::language::text(language, "debloater_remove_provisioned"),
                     );
                     if self.remove_provisioned {
                         ui.colored_label(
                             app_material::error(),
-                            "This affects future users. DISM may take a long time; stopping does not safely interrupt the current step.",
+                            crate::language::text(language, "debloater_provisioned_warning"),
                         );
-                        ui.label(format!(
-                            "Type {REMOVE_PROVISIONED_CONFIRMATION_PHRASE} to authorize this separately:"
-                        ));
+                        ui.label(
+                            crate::language::text(language, "debloater_provisioned_phrase_prompt")
+                                .replace("{phrase}", REMOVE_PROVISIONED_CONFIRMATION_PHRASE),
+                        );
                         ui.text_edit_singleline(&mut self.provisioned_confirmation_phrase);
                     } else {
                         self.provisioned_confirmation_phrase.clear();
                     }
                     ui.horizontal(|ui| {
-                        if ui.button("Cancel").clicked() {
+                        if ui
+                            .button(crate::language::text(language, "debloater_cancel"))
+                            .clicked()
+                        {
                             cancel = true;
                         }
                         let authorized = !host_busy
@@ -717,7 +804,13 @@ impl KuduDebloaterPanel {
                                 &self.provisioned_confirmation_phrase,
                             );
                         if ui
-                            .add_enabled(authorized, egui::Button::new("Confirm removal"))
+                            .add_enabled(
+                                authorized,
+                                egui::Button::new(crate::language::text(
+                                    language,
+                                    "debloater_confirm_removal",
+                                )),
+                            )
                             .clicked()
                         {
                             confirm = true;
@@ -913,27 +1006,64 @@ fn history_category_label(category: &str) -> &'static str {
     }
 }
 
-fn filter_label(category: &str) -> &'static str {
+fn filter_label(category: &str, language: crate::language::Language) -> &'static str {
     match category {
-        "microsoft" => "Microsoft",
-        "oem" => "OEM",
-        "gaming" => "Gaming",
-        "media" => "Media",
-        "communication" => "Communication",
-        "utility" => "Utilities",
-        _ => "Other",
+        "microsoft" => crate::language::text(language, "debloater_filter_microsoft"),
+        "oem" => crate::language::text(language, "debloater_filter_oem"),
+        "gaming" => crate::language::text(language, "debloater_filter_gaming"),
+        "media" => crate::language::text(language, "debloater_filter_media"),
+        "communication" => crate::language::text(language, "debloater_filter_communication"),
+        "utility" => crate::language::text(language, "debloater_filter_utility"),
+        _ => crate::language::text(language, "debloater_filter_other"),
     }
 }
 
-fn progress_status_label(status: KuduBloatwareProgressStatus) -> &'static str {
+fn progress_status_label(
+    status: KuduBloatwareProgressStatus,
+    language: crate::language::Language,
+) -> &'static str {
     match status {
-        KuduBloatwareProgressStatus::Removing => "Removing apps",
-        KuduBloatwareProgressStatus::RemovingProvisioned => "Removing provisioned packages",
-        KuduBloatwareProgressStatus::Removed => "Removed",
-        KuduBloatwareProgressStatus::ProvisionedRemoved => "Provisioned package removed",
-        KuduBloatwareProgressStatus::AlreadyAbsent => "Already absent",
-        KuduBloatwareProgressStatus::Failed => "Removal failed",
-        KuduBloatwareProgressStatus::Cancelled => "Cancelled",
+        KuduBloatwareProgressStatus::Removing => {
+            crate::language::text(language, "debloater_progress_removing")
+        }
+        KuduBloatwareProgressStatus::RemovingProvisioned => {
+            crate::language::text(language, "debloater_progress_removing_provisioned")
+        }
+        KuduBloatwareProgressStatus::Removed => {
+            crate::language::text(language, "debloater_status_removed")
+        }
+        KuduBloatwareProgressStatus::ProvisionedRemoved => {
+            crate::language::text(language, "debloater_progress_provisioned_removed")
+        }
+        KuduBloatwareProgressStatus::AlreadyAbsent => {
+            crate::language::text(language, "debloater_status_already_absent")
+        }
+        KuduBloatwareProgressStatus::Failed => {
+            crate::language::text(language, "debloater_status_failed")
+        }
+        KuduBloatwareProgressStatus::Cancelled => {
+            crate::language::text(language, "debloater_status_cancelled")
+        }
+    }
+}
+
+fn removal_status_label(
+    status: Win11DebloatAppRemovalStatus,
+    language: crate::language::Language,
+) -> &'static str {
+    match status {
+        Win11DebloatAppRemovalStatus::Removed => {
+            crate::language::text(language, "debloater_status_removed")
+        }
+        Win11DebloatAppRemovalStatus::AlreadyAbsent => {
+            crate::language::text(language, "debloater_status_already_absent")
+        }
+        Win11DebloatAppRemovalStatus::Failed => {
+            crate::language::text(language, "debloater_status_failed")
+        }
+        Win11DebloatAppRemovalStatus::Cancelled => {
+            crate::language::text(language, "debloater_status_cancelled")
+        }
     }
 }
 
