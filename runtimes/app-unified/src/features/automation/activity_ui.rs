@@ -58,6 +58,23 @@ impl UnifiedApp {
                                 "{} / {}",
                                 task.metadata.category, task.metadata.title
                             ));
+                            if task.status.is_none() && task.metadata.cancellable {
+                                if self
+                                    .activity_task_handle
+                                    .cancellation_requested(&task.metadata.id)
+                                {
+                                    ui.colored_label(
+                                        app_material::warning(),
+                                        language::text(language, "activity_task_cancel_requested"),
+                                    );
+                                } else if ui
+                                    .button(language::text(language, "activity_task_cancel"))
+                                    .clicked()
+                                    && self.activity_task_handle.cancel(&task.metadata.id)
+                                {
+                                    ui.ctx().request_repaint();
+                                }
+                            }
                         });
                         if !task.stage.is_empty() {
                             ui.label(format!(

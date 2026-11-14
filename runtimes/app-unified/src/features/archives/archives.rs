@@ -1,4 +1,5 @@
 use crate::zstd_reader::ZstdStreamReader;
+pub use app_core::cancellation::CancellationToken;
 use brotli_decompressor::Decompressor as BrotliDecoder;
 use bzip2::read::MultiBzDecoder;
 use flate2::read::MultiGzDecoder;
@@ -21,7 +22,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{
-    atomic::{AtomicBool, AtomicU64, Ordering},
+    atomic::{AtomicU64, Ordering},
     Arc, Mutex,
 };
 use std::time::Instant;
@@ -173,19 +174,6 @@ impl Drop for StagedZipOutput {
 pub struct TaskProgress {
     pub fraction: Option<f32>,
     pub message: String,
-}
-
-#[derive(Clone, Default)]
-pub struct CancellationToken(Arc<AtomicBool>);
-
-impl CancellationToken {
-    pub fn cancel(&self) {
-        self.0.store(true, Ordering::Release);
-    }
-
-    pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::Acquire)
-    }
 }
 
 pub type SharedProgress = Arc<Mutex<TaskProgress>>;

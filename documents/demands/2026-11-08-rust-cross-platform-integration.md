@@ -638,3 +638,9 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - Hosts 来源预览、系统 Hosts 更新和托管区块完整性检查现报告开始、阶段、运行时长和终态；预览摘要复用现有冲突/应用/替换计数。完整性发现状态会按简中/繁中/英语显示，并保留为成功完成的检查结果。
 - 更新操作继续复用原备份、权限授权、内容复核与写入实现；没有改变系统 Hosts 处理逻辑。worker 意外断开时，Hosts 面板和 Activity 均收到三语错误状态。
 - 验证：35 个 Activity 任务词条的三语值和占位符静态审计、语言叶文件 `rustfmt --check`、`git diff --check` 与锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过。未运行测试、GUI、真实 Hosts 下载或系统文件更新。
+
+## 2026-11-15 Activity 任务取消控制
+
+- Activity 为带有实际共享取消令牌的运行中任务提供“取消任务”按钮；目前覆盖归档解压/压缩和 WindowsClear 迁移/目录占用检查。取消请求状态在操作响应前持续显示，任务完成或失败时从注册表移除令牌。无取消令牌的任务不再声明可取消。
+- Archives 复用 `app-core::CancellationToken`，WindowsClear 沿用同一令牌实现；各业务操作仍通过原来的检查点处理取消，Activity 只发出请求，不执行文件或系统更改。
+- 验证：37 个 Activity 任务词条的三语值和占位符静态审计、相关叶文件定向 `rustfmt --check`、`git diff --check` 与锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过。未从 GUI 发起取消或运行测试。

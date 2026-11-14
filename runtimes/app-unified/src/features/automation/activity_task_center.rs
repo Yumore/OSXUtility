@@ -5,6 +5,7 @@ use app_core::operation_id::OperationId;
 use app_core::status::OperationStatus;
 use std::collections::{HashMap, VecDeque};
 use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_RECENT_TASKS: usize = 100;
@@ -18,13 +19,14 @@ pub(crate) struct ActivityTaskCenter {
 impl ActivityTaskCenter {
     pub(crate) fn new() -> (Self, ActivityTaskHandle) {
         let (sender, receiver) = mpsc::channel();
+        let cancellations = Arc::new(Mutex::new(HashMap::new()));
         (
             Self {
                 receiver,
                 tasks: HashMap::new(),
                 order: VecDeque::new(),
             },
-            ActivityTaskHandle::new(sender),
+            ActivityTaskHandle::new(sender, cancellations),
         )
     }
 

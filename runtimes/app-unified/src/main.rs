@@ -2061,7 +2061,6 @@ impl UnifiedApp {
         let mut task = self.activity_task_handle.begin(
             language::text(language_id, "activity_task_applications_scan"),
             language::text(language_id, "nav_applications"),
-            false,
         );
         task.progress(
             language::text(language_id, "activity_task_applications_scan_stage"),
@@ -3902,7 +3901,6 @@ impl UnifiedApp {
         let mut task = self.activity_task_handle.begin(
             language::text(language_id, "activity_task_hosts_preview"),
             language::text(language_id, "nav_hosts"),
-            false,
         );
         task.progress(
             language::text(language_id, "activity_task_hosts_preview_stage"),
@@ -3935,7 +3933,6 @@ impl UnifiedApp {
         let mut task = self.activity_task_handle.begin(
             language::text(language_id, "activity_task_hosts_apply"),
             language::text(language_id, "nav_hosts"),
-            false,
         );
         task.progress(
             language::text(language_id, "activity_task_hosts_apply_stage"),
@@ -3961,7 +3958,6 @@ impl UnifiedApp {
         let mut task = self.activity_task_handle.begin(
             language::text(language_id, "activity_task_hosts_integrity"),
             language::text(language_id, "nav_hosts"),
-            false,
         );
         task.progress(
             language::text(language_id, "activity_task_hosts_integrity_stage"),
@@ -3987,7 +3983,6 @@ impl UnifiedApp {
         let mut task = self.activity_task_handle.begin(
             language::text(language_id, "activity_task_archive_preview"),
             language::text(language_id, "nav_archives"),
-            false,
         );
         task.progress(
             language::text(language_id, "activity_task_archive_preview_stage"),
@@ -4022,10 +4017,10 @@ impl UnifiedApp {
         let cancel = archives::CancellationToken::default();
         let password = self.archive_password.clone();
         let language_id = self.preferences.language;
-        let mut task = self.activity_task_handle.begin(
+        let mut task = self.activity_task_handle.begin_cancellable(
             language::text(language_id, "activity_task_archive_extract"),
             language::text(language_id, "nav_archives"),
-            true,
+            cancel.clone(),
         );
         task.progress(
             language::text(language_id, "activity_task_archive_extract_stage"),
@@ -4071,7 +4066,6 @@ impl UnifiedApp {
         let mut task = self.activity_task_handle.begin(
             language::text(language_id, "activity_task_compression_preview"),
             language::text(language_id, "nav_archives"),
-            false,
         );
         task.progress(
             language::text(language_id, "activity_task_compression_preview_stage"),
@@ -4106,10 +4100,10 @@ impl UnifiedApp {
         }
         let cancel = archives::CancellationToken::default();
         let language_id = self.preferences.language;
-        let mut task = self.activity_task_handle.begin(
+        let mut task = self.activity_task_handle.begin_cancellable(
             language::text(language_id, "activity_task_compress"),
             language::text(language_id, "nav_archives"),
-            true,
+            cancel.clone(),
         );
         task.progress(
             language::text(language_id, "activity_task_compress_stage"),

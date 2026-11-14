@@ -449,3 +449,5 @@
 2026-11-15 Archives Activity 任务事件接入：归档预览、压缩输入预检、归档解压及 ZIP/TAR.GZ 创建均报告开始和终态；解压/压缩从原有共享进度快照上报百分比与阶段。ZIP AES 实现及用户接受的 zip API 风险决定保持不变，继续保留原安全 staging、认证后发布与零长度 AES 拒绝逻辑。27 个 Activity 任务词条完成三语及占位符静态审计；语言叶文件定向 rustfmt、`git diff --check`、锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过。单体 `main.rs` rustfmt 会重排未改动代码，未执行全文件格式化。未运行测试、GUI或归档样例。
 
 2026-11-15 Hosts Activity 任务事件接入：Hosts 来源预览、系统更新和完整性检查纳入共享 `TaskEvent` 中心，记录开始、阶段、耗时、成功/预览/失败状态及结果摘要。完整性变更发现仍表示检查成功，更新继续使用既有备份、权限和复核流程；没有执行真实 Hosts 更新。新增 8 个词条后共 35 个 Activity 任务键通过三语/占位符静态审计；定向语言 rustfmt、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过。未运行测试、GUI或 Hosts 网络请求。
+
+2026-11-15 Activity 取消控制：共享任务句柄现在只在注册真实取消令牌时声明任务可取消；Activity 按钮可请求取消归档解压/压缩和 WindowsClear 迁移/占用扫描，取消请求会保持可见直至终态。Reporter 在完成或 Drop 时清理令牌注册。Archives 改用 `app-core::CancellationToken`，保持相同 `cancel/is_cancelled` 调用语义。37 个 Activity 任务词条三语/占位符审计、任务相关叶文件定向 rustfmt、`git diff --check`、锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过。未从 GUI 发起取消或运行测试。

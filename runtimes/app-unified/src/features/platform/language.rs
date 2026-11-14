@@ -1544,6 +1544,8 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "activity_task_compress" => ["创建归档", "建立封存檔", "Create archive"],
         "activity_task_compress_stage" => ["写入归档", "寫入封存檔", "Writing archive"],
         "activity_task_unexpected_stop" => ["后台操作意外中断。", "背景操作意外中斷。", "The background operation stopped unexpectedly."],
+        "activity_task_cancel" => ["取消任务", "取消任務", "Cancel task"],
+        "activity_task_cancel_requested" => ["已请求取消…", "已要求取消…", "Cancellation requested…"],
         "activity_task_hosts_preview" => ["预览 Hosts 映射", "預覽 Hosts 對應", "Preview Hosts mappings"],
         "activity_task_hosts_preview_stage" => ["下载并验证来源", "下載並驗證來源", "Downloading and validating source"],
         "activity_task_hosts_apply" => ["更新 Hosts 文件", "更新 Hosts 檔案", "Update Hosts file"],

@@ -1004,7 +1004,6 @@ impl WindowsClearPanel {
         let mut task = self.activity_tasks.begin(
             text(language_id, "windows_clear_task_scan"),
             text(language_id, "nav_cleanup"),
-            false,
         );
         task.progress(
             text(language_id, "windows_clear_task_scan_stage"),
@@ -1100,10 +1099,10 @@ impl WindowsClearPanel {
         self.migration_progress = Arc::clone(&progress);
         let executor = Arc::clone(&self.migration);
         let copy_settings = self.copy_settings;
-        let mut task = self.activity_tasks.begin(
+        let mut task = self.activity_tasks.begin_cancellable(
             text(language_id, "windows_clear_task_migrate"),
             text(language_id, "nav_cleanup"),
-            true,
+            cancellation.clone(),
         );
         task.progress(
             text(language_id, "windows_clear_task_migration_stage"),
@@ -1214,7 +1213,6 @@ impl WindowsClearPanel {
         let mut task = self.activity_tasks.begin(
             text(language_id, "windows_clear_task_restore"),
             text(language_id, "nav_cleanup"),
-            false,
         );
         task.progress(
             text(language_id, "windows_clear_task_restore_stage"),
@@ -1286,7 +1284,6 @@ impl WindowsClearPanel {
         let mut task = self.activity_tasks.begin(
             text(language_id, "windows_clear_task_restore_batch"),
             text(language_id, "nav_cleanup"),
-            false,
         );
         task.progress(
             text(language_id, "windows_clear_task_restore_stage"),
@@ -1382,10 +1379,10 @@ impl WindowsClearPanel {
         let cancellation = CancellationToken::default();
         self.lock_scan_cancellation = cancellation.clone();
         let worker_cancellation = cancellation;
-        let mut task = self.activity_tasks.begin(
+        let mut task = self.activity_tasks.begin_cancellable(
             text(language_id, "windows_clear_task_lock_scan"),
             text(language_id, "nav_cleanup"),
-            true,
+            worker_cancellation.clone(),
         );
         let candidate_total = candidates.len() as u64;
         task.progress(
@@ -1535,7 +1532,6 @@ impl WindowsClearPanel {
         let mut task = self.activity_tasks.begin(
             text(language_id, "windows_clear_task_stop_processes"),
             text(language_id, "nav_cleanup"),
-            false,
         );
         task.progress(
             text(language_id, "windows_clear_task_stop_processes_stage"),
