@@ -3510,6 +3510,52 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
             "所選設定檔已無法使用。",
             "The selected configuration file is no longer available.",
         ],
+        "win11_inventory_current_user_only" => [
+            "仅显示当前用户已安装的应用",
+            "僅顯示目前使用者已安裝的應用程式",
+            "Only show apps installed for the current user",
+        ],
+        "win11_inventory_refreshing" => ["正在刷新清单…", "正在重新整理清單…", "Refreshing inventory…"],
+        "win11_inventory_refresh" => [
+            "刷新已安装应用清单",
+            "重新整理已安裝應用程式清單",
+            "Refresh installed-app inventory",
+        ],
+        "win11_inventory_scope_notice" => [
+            "清单始终只查询当前用户，即使 AppX 移除范围设为所有用户也是如此。",
+            "清單一律只查詢目前使用者，即使 AppX 移除範圍設為所有使用者也是如此。",
+            "The inventory is always queried for the current user, even when AppX removal is set to All users.",
+        ],
+        "win11_inventory_checking" => [
+            "正在检查当前用户的 AppX 与 WinGet 清单…",
+            "正在檢查目前使用者的 AppX 與 WinGet 清單…",
+            "Checking current-user AppX and WinGet inventory…",
+        ],
+        "win11_inventory_full_catalog_pending" => [
+            "清单查询完成前会显示完整目录。",
+            "清單查詢完成前會顯示完整目錄。",
+            "The full catalog stays visible until the inventory query completes.",
+        ],
+        "win11_inventory_winget_unavailable" => [
+            "WinGet 不可用；已安装应用筛选仅包含当前用户的 AppX 清单。",
+            "WinGet 無法使用；已安裝應用程式篩選僅包含目前使用者的 AppX 清單。",
+            "WinGet is unavailable; installed-app filtering only includes the current-user AppX inventory.",
+        ],
+        "win11_inventory_empty" => [
+            "在已检查的当前用户清单中没有找到目录应用。",
+            "在已檢查的目前使用者清單中找不到目錄應用程式。",
+            "No catalog apps were found in the checked current-user inventory.",
+        ],
+        "win11_inventory_error" => [
+            "无法生成当前用户的已安装应用清单，现显示全部目录应用：{error}",
+            "無法建立目前使用者的已安裝應用程式清單，目前顯示完整目錄：{error}",
+            "Could not build the current-user installed-app list; showing all catalog apps: {error}",
+        ],
+        "win11_inventory_load_first" => [
+            "请先加载 Win11 Debloat 目录，再查询已安装应用。",
+            "請先載入 Win11 Debloat 目錄，再查詢已安裝應用程式。",
+            "Load the Win11 Debloat catalog before querying installed apps.",
+        ],
         "debloater_title" => ["Kudu Debloater", "Kudu Debloater", "Kudu Debloater"],
         "debloater_description" => [
             "查看当前用户安装的固定目录 AppX 应用。此处无法撤销移除操作。",

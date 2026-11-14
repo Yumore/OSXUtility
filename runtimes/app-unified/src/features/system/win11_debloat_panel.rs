@@ -674,9 +674,10 @@ impl Win11DebloatPanel {
                         Err(error) => {
                             self.installed_apps.enabled = false;
                             self.installed_apps.indices = None;
-                            self.installed_apps.error = Some(format!(
-                                "Could not build the current-user installed-app list; showing all catalog apps: {error}"
-                            ));
+                            self.installed_apps.error = Some(
+                                crate::language::text(language, "win11_inventory_error")
+                                    .replace("{error}", &error),
+                            );
                         }
                     }
                 }
@@ -1629,7 +1630,7 @@ impl Win11DebloatPanel {
 
     fn render_app_catalog(&mut self, ui: &mut egui::Ui, language: crate::language::Language) {
         #[cfg(windows)]
-        win11_debloat_inventory::render_filter(self, ui);
+        win11_debloat_inventory::render_filter(self, ui, language);
         let Some(resources) = &self.resources else {
             return;
         };

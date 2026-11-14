@@ -11,7 +11,11 @@ pub(super) struct InstalledAppsFilter {
     pub(super) error: Option<String>,
 }
 
-pub(super) fn render_filter(panel: &mut Win11DebloatPanel, ui: &mut egui::Ui) {
+pub(super) fn render_filter(
+    panel: &mut Win11DebloatPanel,
+    ui: &mut egui::Ui,
+    language: crate::language::Language,
+) {
     if panel.resources.is_none() {
         return;
     }
@@ -28,7 +32,7 @@ pub(super) fn render_filter(panel: &mut Win11DebloatPanel, ui: &mut egui::Ui) {
         if ui
             .checkbox(
                 &mut enabled,
-                "Only show apps installed for the current user",
+                crate::language::text(language, "win11_inventory_current_user_only"),
             )
             .changed()
         {
@@ -42,9 +46,9 @@ pub(super) fn render_filter(panel: &mut Win11DebloatPanel, ui: &mut egui::Ui) {
             .add_enabled(
                 !panel.installed_apps.running,
                 egui::Button::new(if panel.installed_apps.running {
-                    "Refreshing inventory…"
+                    crate::language::text(language, "win11_inventory_refreshing")
                 } else {
-                    "Refresh installed-app inventory"
+                    crate::language::text(language, "win11_inventory_refresh")
                 }),
             )
             .clicked()
@@ -52,19 +56,28 @@ pub(super) fn render_filter(panel: &mut Win11DebloatPanel, ui: &mut egui::Ui) {
             refresh_requested = true;
         }
     });
-    ui.label("The inventory is always queried for the current user, even when AppX removal is set to All users.");
+    ui.label(crate::language::text(
+        language,
+        "win11_inventory_scope_notice",
+    ));
     if panel.installed_apps.running {
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.label("Checking current-user AppX and WinGet inventory…");
+            ui.label(crate::language::text(language, "win11_inventory_checking"));
         });
         if panel.installed_apps.enabled && panel.installed_apps.indices.is_none() {
-            ui.label("The full catalog stays visible until the inventory query completes.");
+            ui.label(crate::language::text(
+                language,
+                "win11_inventory_full_catalog_pending",
+            ));
         }
     }
     if panel.installed_apps.enabled {
-        if let Some(warning) = &panel.installed_apps.warning {
-            ui.colored_label(app_material::warning(), warning);
+        if panel.installed_apps.warning.is_some() {
+            ui.colored_label(
+                app_material::warning(),
+                crate::language::text(language, "win11_inventory_winget_unavailable"),
+            );
         }
     }
     if let Some(error) = &panel.installed_apps.error {
@@ -78,15 +91,19 @@ pub(super) fn render_filter(panel: &mut Win11DebloatPanel, ui: &mut egui::Ui) {
             .as_ref()
             .is_some_and(BTreeSet::is_empty)
     {
-        ui.label("No catalog apps were found in the checked current-user inventory.");
+        ui.label(crate::language::text(language, "win11_inventory_empty"));
     }
 
     if refresh_requested {
-        start_refresh(panel, ui.ctx());
+        start_refresh(panel, ui.ctx(), language);
     }
 }
 
-fn start_refresh(panel: &mut Win11DebloatPanel, context: &egui::Context) {
+fn start_refresh(
+    panel: &mut Win11DebloatPanel,
+    context: &egui::Context,
+    language: crate::language::Language,
+) {
     if panel.installed_apps.running {
         return;
     }
@@ -97,7 +114,7 @@ fn start_refresh(panel: &mut Win11DebloatPanel, context: &egui::Context) {
     else {
         panel.installed_apps.enabled = false;
         panel.installed_apps.error =
-            Some("Load the Win11 Debloat catalog before querying installed apps.".to_owned());
+            Some(crate::language::text(language, "win11_inventory_load_first").to_owned());
         return;
     };
 
@@ -110,25 +127,28 @@ fn start_refresh(panel: &mut Win11DebloatPanel, context: &egui::Context) {
     thread::spawn(move || {
         let result = catch_unwind(AssertUnwindSafe(|| {
             let appx_names = app_platform_windows::list_current_user_win11_debloat_appx_names()?;
-            let (winget_ids, warning) = match app_integration::list_installed_win11_debloat_winget_ids(
-                &app_core::cancellation::CancellationToken::default(),
-            )? {
-                Some(ids) => (ids, None),
-                None => (
-                    BTreeSet::new(),
-                    Some("WinGet is unavailable; installed-app filtering only includes the current-user AppX inventory.".to_owned()),
-                ),
-            };
+            let (winget_ids, winget_unavailable) =
+                match app_integration::list_installed_win11_debloat_winget_ids(
+                    &app_core::cancellation::CancellationToken::default(),
+                )? {
+                    Some(ids) => (ids, None),
+                    None => (
+                        BTreeSet::new(),
+                        Some("WinGet is unavailable; installed-app filtering only includes the current-user AppX inventory.".to_owned()),
+                    ),
+                };
             Ok((
                 app_core::win11_debloat::installed_win11_debloat_app_indices(
                     &apps,
                     &appx_names,
                     &winget_ids,
                 ),
-                warning,
+                winget_unavailable,
             ))
         }))
-        .unwrap_or_else(|_| Err("The installed-app inventory worker exited unexpectedly.".to_owned()));
+        .unwrap_or_else(|_| {
+            Err("The installed-app inventory worker exited unexpectedly.".to_owned())
+        });
         let _ = sender.send(WorkerMessage::InstalledApps(result));
         context.request_repaint();
     });
