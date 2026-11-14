@@ -91,7 +91,10 @@ impl ScheduledCleanupPanel {
                 );
             }
             if let Some(error) = &self.error {
-                ui.colored_label(app_material::error(), error);
+                ui.colored_label(
+                    app_material::error(),
+                    localize_scheduled_cleanup_message(language, error),
+                );
             }
             if let Some(notice) = &self.notice {
                 ui.colored_label(app_material::success(), notice);
@@ -379,7 +382,11 @@ impl ScheduledCleanupPanel {
                                 !other_busy,
                                 egui::Button::selectable(
                                     self.selected_task.as_ref() == Some(&task.name),
-                                    format!("{} · {}", task.name, task.state),
+                                    format!(
+                                        "{} · {}",
+                                        task.name,
+                                        scheduled_cleanup_state(language, &task.state)
+                                    ),
                                 ),
                             )
                             .clicked()
@@ -393,7 +400,10 @@ impl ScheduledCleanupPanel {
                                 ("next", nonempty(&task.next_run, language).to_owned()),
                                 ("last", last_run_label(language, task.last_run_text())),
                                 ("result", nonempty(&task.last_result, language).to_owned()),
-                                ("schedule", nonempty(&task.schedule, language).to_owned()),
+                                (
+                                    "schedule",
+                                    localize_scheduled_cleanup_schedule(language, &task.schedule),
+                                ),
                             ],
                         ));
                     });
@@ -522,7 +532,10 @@ impl ScheduledCleanupPanel {
     fn show_logs(&mut self, ui: &mut egui::Ui, language: crate::language::Language) {
         ui.strong(crate::language::text(language, "scheduled_cleanup_logs"));
         if let Some(error) = &self.log_error {
-            ui.colored_label(app_material::error(), error);
+            ui.colored_label(
+                app_material::error(),
+                localize_scheduled_cleanup_message(language, error),
+            );
         }
         let mut selected_log = None;
         egui::ScrollArea::vertical()
@@ -776,9 +789,11 @@ impl ScheduledCleanupPanel {
             Some(Ok(Ok(TaskCommandResult::Tasks { items, message }))) => {
                 if let Some(message) = &message {
                     self.history_events.push((
-                        "Scheduled cleanup".to_owned(),
-                        "Windows Task Scheduler".to_owned(),
-                        message.clone(),
+                        crate::language::text(language, "scheduled_cleanup_history_action")
+                            .to_owned(),
+                        crate::language::text(language, "scheduled_cleanup_history_target")
+                            .to_owned(),
+                        task_notice(language, message),
                     ));
                 }
                 self.tasks = items;
@@ -795,9 +810,9 @@ impl ScheduledCleanupPanel {
             }
             Some(Ok(Ok(TaskCommandResult::Message(message)))) => {
                 self.history_events.push((
-                    "Scheduled cleanup".to_owned(),
-                    "Windows Task Scheduler".to_owned(),
-                    message.clone(),
+                    crate::language::text(language, "scheduled_cleanup_history_action").to_owned(),
+                    crate::language::text(language, "scheduled_cleanup_history_target").to_owned(),
+                    task_notice(language, &message),
                 ));
                 self.notice = Some(task_notice(language, &message));
                 self.error = None;
@@ -905,11 +920,29 @@ fn interpolate(
     key: &str,
     replacements: &[(&str, String)],
 ) -> String {
-    let mut text = crate::language::text(language, key).to_owned();
-    for (name, value) in replacements {
-        text = text.replace(&format!("{{{name}}}"), value);
+    let template = crate::language::text(language, key);
+    let mut output = String::with_capacity(template.len());
+    let mut remaining = template;
+    while let Some(start) = remaining.find('{') {
+        output.push_str(&remaining[..start]);
+        let Some(end) = remaining[start + 1..].find('}') else {
+            output.push_str(&remaining[start..]);
+            return output;
+        };
+        let key_end = start + 1 + end;
+        let name = &remaining[start + 1..key_end];
+        if let Some((_, value)) = replacements
+            .iter()
+            .find(|(candidate, _)| *candidate == name)
+        {
+            output.push_str(value);
+        } else {
+            output.push_str(&remaining[start..=key_end]);
+        }
+        remaining = &remaining[key_end + 1..];
     }
-    text
+    output.push_str(remaining);
+    output
 }
 
 fn task_notice(language: crate::language::Language, message: &str) -> String {
@@ -942,6 +975,347 @@ fn task_notice(language: crate::language::Language, message: &str) -> String {
             language,
             "scheduled_cleanup_result_refresh_failed",
             &[("error", error.to_owned())],
+        );
+    }
+    message.to_owned()
+}
+
+fn scheduled_cleanup_state(language: crate::language::Language, state: &str) -> String {
+    let key = match state {
+        "Disabled" => "scheduled_cleanup_state_disabled",
+        "Queued" => "scheduled_cleanup_state_queued",
+        "Ready" => "scheduled_cleanup_state_ready",
+        "Running" => "scheduled_cleanup_state_running",
+        "Unknown" => "scheduled_cleanup_unknown",
+        _ => return state.to_owned(),
+    };
+    crate::language::text(language, key).to_owned()
+}
+
+fn localize_scheduled_cleanup_schedule(
+    language: crate::language::Language,
+    schedule: &str,
+) -> String {
+    schedule
+        .split('；')
+        .map(|trigger| localize_scheduled_cleanup_trigger(language, trigger))
+        .collect::<Vec<_>>()
+        .join(if language == crate::language::Language::English {
+            "; "
+        } else {
+            "；"
+        })
+}
+
+fn localize_scheduled_cleanup_trigger(
+    language: crate::language::Language,
+    schedule: &str,
+) -> String {
+    let mut parts = schedule.split(" · ").collect::<Vec<_>>();
+    let base = if parts.is_empty() {
+        ""
+    } else {
+        parts.remove(0)
+    };
+    let mut localized = match base {
+        "一次性" => {
+            crate::language::text(language, "scheduled_cleanup_schedule_once").to_owned()
+        }
+        "每月（日期规则未展开）" => {
+            crate::language::text(language, "scheduled_cleanup_schedule_monthly").to_owned()
+        }
+        "每月按星期（周次规则未展开）" => {
+            crate::language::text(language, "scheduled_cleanup_schedule_monthly_weekday").to_owned()
+        }
+        "系统空闲时" => {
+            crate::language::text(language, "scheduled_cleanup_schedule_idle").to_owned()
+        }
+        "任务注册时" => {
+            crate::language::text(language, "scheduled_cleanup_schedule_registered").to_owned()
+        }
+        "系统启动时" => {
+            crate::language::text(language, "scheduled_cleanup_schedule_boot").to_owned()
+        }
+        "用户登录时" => {
+            crate::language::text(language, "scheduled_cleanup_schedule_logon").to_owned()
+        }
+        "系统事件触发（筛选规则未展开）" => {
+            crate::language::text(language, "scheduled_cleanup_schedule_event").to_owned()
+        }
+        "会话状态变化（类型未展开）" => {
+            crate::language::text(language, "scheduled_cleanup_schedule_session_change").to_owned()
+        }
+        "无触发器" => {
+            crate::language::text(language, "scheduled_cleanup_schedule_no_trigger").to_owned()
+        }
+        value => {
+            if let Some(trigger_type) = value
+                .strip_prefix("未知触发器类型 (")
+                .and_then(|value| value.strip_suffix(')'))
+            {
+                interpolate(
+                    language,
+                    "scheduled_cleanup_schedule_unknown_trigger",
+                    &[("type", trigger_type.to_owned())],
+                )
+            } else if let Some(rest) = value.strip_prefix("每 ") {
+                let Some((interval, unit)) = rest.split_once(' ') else {
+                    return schedule.to_owned();
+                };
+                let (key, unit_key) = match unit {
+                    "天" => ("scheduled_cleanup_schedule_every_days", None),
+                    "周" => (
+                        "scheduled_cleanup_schedule_every_weeks",
+                        Some("scheduled_cleanup_schedule_weekdays"),
+                    ),
+                    _ => return schedule.to_owned(),
+                };
+                let mut replacements = vec![("interval", interval.to_owned())];
+                if let Some(weekdays_key) = unit_key {
+                    let days = parts
+                        .first()
+                        .copied()
+                        .unwrap_or_default()
+                        .split('、')
+                        .map(|day| scheduled_cleanup_weekday(language, day))
+                        .collect::<Vec<_>>();
+                    if !parts.is_empty() {
+                        parts.remove(0);
+                    }
+                    replacements.push((
+                        "days",
+                        days.join(if language == crate::language::Language::English {
+                            ", "
+                        } else {
+                            "、"
+                        }),
+                    ));
+                    interpolate(language, weekdays_key, &replacements)
+                } else {
+                    interpolate(language, key, &replacements)
+                }
+            } else {
+                return schedule.to_owned();
+            }
+        }
+    };
+    for detail in parts {
+        if let Some(interval) = detail.strip_prefix("重复间隔 ") {
+            localized.push_str(" · ");
+            localized.push_str(&interpolate(
+                language,
+                "scheduled_cleanup_schedule_repetition",
+                &[("interval", interval.to_owned())],
+            ));
+        } else {
+            localized.push_str(" · ");
+            localized.push_str(&interpolate(
+                language,
+                "scheduled_cleanup_schedule_start_boundary",
+                &[("value", detail.to_owned())],
+            ));
+        }
+    }
+    localized
+}
+
+fn scheduled_cleanup_weekday(language: crate::language::Language, day: &str) -> String {
+    let key = match day {
+        "周日" => "scheduled_cleanup_sunday",
+        "周一" => "scheduled_cleanup_monday",
+        "周二" => "scheduled_cleanup_tuesday",
+        "周三" => "scheduled_cleanup_wednesday",
+        "周四" => "scheduled_cleanup_thursday",
+        "周五" => "scheduled_cleanup_friday",
+        "周六" => "scheduled_cleanup_saturday",
+        _ => return day.to_owned(),
+    };
+    crate::language::text(language, key).to_owned()
+}
+
+fn localize_scheduled_cleanup_message(
+    language: crate::language::Language,
+    message: &str,
+) -> String {
+    let text = |key| crate::language::text(language, key);
+    for (original, key) in [
+        ("定时清理任务名包含不支持的字符。", "scheduled_cleanup_error_name_characters"),
+        ("定时清理任务名不能超过 256 个字符。", "scheduled_cleanup_error_name_length"),
+        ("定时清理触发时间必须使用 HH:MM。", "scheduled_cleanup_error_time_format"),
+        ("定时清理触发时间必须是有效的 HH:MM。", "scheduled_cleanup_error_time_invalid"),
+        ("至少需要选择一个定时清理功能。", "scheduled_cleanup_error_select_feature"),
+        ("定时任务包含尚未迁移的清理功能。", "scheduled_cleanup_error_unmigrated_feature"),
+        ("所选任务不是可识别的旧版 C Cleaner Plus 定时清理命令，拒绝迁移。", "scheduled_cleanup_error_legacy_unrecognized"),
+        ("无法安全解析旧版任务功能。", "scheduled_cleanup_error_legacy_features"),
+        ("迁移任务的功能与旧任务不一致。请刷新并按旧任务功能重新选择后再试。", "scheduled_cleanup_error_legacy_feature_mismatch"),
+        ("迁移任务的删除方式与旧任务不一致。请重新选择旧任务显示的删除方式后再试。", "scheduled_cleanup_error_legacy_mode_mismatch"),
+        ("旧任务缺少卸载目标预设，拒绝迁移。", "scheduled_cleanup_error_legacy_missing_targets"),
+        ("旧任务卸载目标为空或存在无法识别的项目，拒绝迁移。", "scheduled_cleanup_error_legacy_invalid_targets"),
+        ("同名任务不是由当前 Rust CLI 创建的，拒绝覆盖旧版或其他程序的任务。", "scheduled_cleanup_error_not_owned"),
+        ("找不到可迁移的旧版计划任务，拒绝创建替代任务。", "scheduled_cleanup_error_legacy_missing"),
+        ("找不到所选 C Cleaner Plus 计划任务。", "scheduled_cleanup_error_task_missing"),
+        ("只允许运行当前 Rust ScheduledCleanup 任务。旧版、回收站模式或外部任务请先迁移或重新创建；无法安全映射的任务不会从 Rust UI 触发。", "scheduled_cleanup_error_run_unverified"),
+        ("无法确定用户的本地应用数据目录。", "scheduled_cleanup_error_local_app_data"),
+        ("计划清理任务路径缺少根目录前缀。", "scheduled_cleanup_error_task_path"),
+        ("计划任务路径格式无效。", "scheduled_cleanup_error_task_path_invalid"),
+        ("计划任务路径包含无效目录段。", "scheduled_cleanup_error_task_path_invalid"),
+        ("计划清理任务缺少已验证的 Rust 命令。", "scheduled_cleanup_error_missing_verified_command"),
+        ("计划清理任务路径在复核期间发生变化，拒绝运行。", "scheduled_cleanup_error_task_path_changed"),
+        ("计划清理日志文件名无效。", "scheduled_cleanup_error_log_filename"),
+        ("计划清理日志不是普通文件。", "scheduled_cleanup_error_log_type"),
+        ("计划清理日志超过 2 MiB，只读预览已停止。", "scheduled_cleanup_error_log_limit"),
+        ("计划清理日志在读取期间超过 2 MiB，只读预览已停止。", "scheduled_cleanup_error_log_limit"),
+        ("C Cleaner Plus 计划任务仅支持 Windows。", "scheduled_cleanup_error_windows_only"),
+        ("创建或删除 C Cleaner Plus 计划任务需要以管理员身份运行。", "scheduled_cleanup_error_admin"),
+        ("无法通过 Windows API 获取系统目录。", "scheduled_cleanup_error_system_directory"),
+        ("Rust 程序路径缺少父目录。", "scheduled_cleanup_error_rust_parent"),
+        ("计划清理任务操作意外停止。", "scheduled_cleanup_error_disconnected"),
+        ("计划清理任务当前未启用，拒绝立即运行。", "scheduled_cleanup_error_task_disabled"),
+        ("计划清理任务必须恰好包含一个操作，拒绝运行。", "scheduled_cleanup_error_action_count"),
+        ("计划清理任务包含非 Exec 操作，拒绝运行。", "scheduled_cleanup_error_action_type"),
+        ("计划清理任务工作目录不是空值，拒绝运行。", "scheduled_cleanup_error_working_directory"),
+        ("计划清理任务命令在复核期间发生变化，拒绝运行。", "scheduled_cleanup_error_command_changed"),
+        ("计划清理任务程序路径为空或超过验证上限，拒绝运行。", "scheduled_cleanup_error_program_path_invalid"),
+        ("计划清理任务程序路径超过验证上限，拒绝运行。", "scheduled_cleanup_error_program_path_limit"),
+        ("计划清理任务参数超过验证上限，拒绝运行。", "scheduled_cleanup_error_arguments_limit"),
+        ("计划清理任务账户与当前进程用户 SID 不匹配，拒绝运行。", "scheduled_cleanup_error_account_mismatch"),
+        ("计划清理任务登录类型不是 InteractiveToken，拒绝运行。", "scheduled_cleanup_error_logon_type"),
+        ("计划清理任务运行级别不是 HighestAvailable，拒绝运行。", "scheduled_cleanup_error_run_level"),
+        ("计划清理任务不允许手动启动，拒绝运行。", "scheduled_cleanup_error_run_disabled"),
+        ("计划任务操作已取消；未修改任务。", "scheduled_cleanup_error_cancelled"),
+    ] {
+        if message == original {
+            return text(key).to_owned();
+        }
+    }
+    if let Some(rest) = message.strip_prefix("定时清理间隔必须在 ") {
+        if let Some((minimum, maximum)) = rest
+            .strip_suffix(" 之间。")
+            .and_then(|range| range.split_once(" 到 "))
+        {
+            return interpolate(
+                language,
+                "scheduled_cleanup_error_interval_range",
+                &[
+                    ("minimum", minimum.to_owned()),
+                    ("maximum", maximum.to_owned()),
+                ],
+            );
+        }
+    }
+    for (prefix, key) in [
+        (
+            "创建计划清理日志目录失败：",
+            "scheduled_cleanup_error_create_log_directory",
+        ),
+        (
+            "读取计划清理日志目录失败：",
+            "scheduled_cleanup_error_read_log_directory",
+        ),
+        (
+            "读取计划清理日志条目失败：",
+            "scheduled_cleanup_error_read_log_entry",
+        ),
+        (
+            "读取计划清理日志信息失败：",
+            "scheduled_cleanup_error_read_log_metadata",
+        ),
+        ("读取计划清理日志失败：", "scheduled_cleanup_error_read_log"),
+        (
+            "读取计划清理任务列表失败：",
+            "scheduled_cleanup_error_read_tasks",
+        ),
+        (
+            "无法确定 Rust 程序路径：",
+            "scheduled_cleanup_error_current_executable",
+        ),
+        (
+            "无法启动 Windows 计划任务工具：",
+            "scheduled_cleanup_error_start_scheduler",
+        ),
+        (
+            "计划任务已创建或更新，但保存其 Rust 预设失败：",
+            "scheduled_cleanup_error_save_preset",
+        ),
+        (
+            "计划任务已删除，但清理对应预设失败：",
+            "scheduled_cleanup_error_delete_preset",
+        ),
+        ("打开计划任务失败：", "scheduled_cleanup_error_open_task"),
+        (
+            "打开待删除计划任务失败：",
+            "scheduled_cleanup_error_open_task",
+        ),
+        (
+            "打开计划任务目录失败：",
+            "scheduled_cleanup_error_open_task_folder",
+        ),
+        ("删除计划任务失败：", "scheduled_cleanup_error_delete_task"),
+        (
+            "立即运行计划清理任务失败：",
+            "scheduled_cleanup_error_run_task",
+        ),
+        (
+            "无法确认计划清理任务 Exec 操作：",
+            "scheduled_cleanup_error_verify_exec",
+        ),
+    ] {
+        if let Some(detail) = message.strip_prefix(prefix) {
+            return interpolate(language, key, &[("detail", detail.to_owned())]);
+        }
+    }
+    if let Some(path) = message.strip_prefix("未找到同目录的 Rust CLI：") {
+        let path = path.strip_suffix('。').unwrap_or(path);
+        return interpolate(
+            language,
+            "scheduled_cleanup_error_cli_missing",
+            &[("path", path.to_owned())],
+        );
+    }
+    if let Some(rest) = message.strip_prefix("打开计划清理日志目录失败（ShellExecute 返回 ")
+    {
+        if let Some(code) = rest.strip_suffix("）。") {
+            return interpolate(
+                language,
+                "scheduled_cleanup_error_open_log_folder",
+                &[("code", code.to_owned())],
+            );
+        }
+    }
+    if let Some(rest) = message.strip_prefix("检查计划清理日志路径失败：") {
+        if let Some((path, detail)) = rest.rsplit_once('：') {
+            return interpolate(
+                language,
+                "scheduled_cleanup_error_check_log_path",
+                &[("path", path.to_owned()), ("detail", detail.to_owned())],
+            );
+        }
+    }
+    if let Some(path) = message.strip_prefix("计划清理日志路径包含重解析点：") {
+        return interpolate(
+            language,
+            "scheduled_cleanup_error_log_reparse_path",
+            &[("path", path.to_owned())],
+        );
+    }
+    if let Some(rest) = message.strip_prefix("Windows 计划任务操作失败（退出码 ") {
+        if let Some((code, detail)) = rest.split_once("）：") {
+            return interpolate(
+                language,
+                "scheduled_cleanup_error_scheduler_command",
+                &[
+                    ("code", code.to_owned()),
+                    ("detail", detail.trim().to_owned()),
+                ],
+            );
+        }
+    }
+    if let Some(error) =
+        message.strip_prefix("Task operation completed, but refreshing the list failed: ")
+    {
+        return task_notice(
+            language,
+            &format!("Task operation completed, but refreshing the list failed: {error}"),
         );
     }
     message.to_owned()

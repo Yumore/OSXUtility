@@ -416,3 +416,5 @@
 
 
 2026-11-15 Windows Kudu 卸载残留审查页三语补齐：将当前语言接入扫描、候选清单、路径/时间、确认窗口和回收站结果；本地化固定 provider 错误与 Restart Manager 占用提示，包括超过显示上限的进程数量。候选路径、进程名和系统错误详情按运行时数据保留。扫描会话验证、候选选择、二次确认、busy 锁、文件身份复验与回收站处置流程未改；该页未新增 Automation 历史行为。127 个词典引用的三语值和占位符审计、定向 rustfmt、`git diff --check` 与锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过。Windows 专属路由/provider 未由 macOS 检查覆盖；未运行测试、扫描、回收站操作或 GUI。
+
+2026-11-15 Windows Scheduled Cleanup 任务页三语补齐：任务状态、一次性/每日/每周/月度/系统触发摘要、多触发器、星期、开始边界与重复间隔，以及常见校验/provider 错误和 Automation 动作/目标/结果改为简中、繁中和英语。任务名、路径、操作系统错误与动态 provider 负载保留为数据。任务创建/迁移/运行/删除确认令牌、命令复核、provider 调用、日志读取和选择流程未变；多触发器摘要逐项解析并按语言连接。149 个词条引用都有三语值且占位符一致，定向 rustfmt、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过，保留既有 Android dead-code 与 `block 0.1.6` future-incompatibility 警告。该 Windows UI/provider 未由 macOS 目标类型检查覆盖；未运行测试、GUI、计划任务操作或 Windows 目标编译。
