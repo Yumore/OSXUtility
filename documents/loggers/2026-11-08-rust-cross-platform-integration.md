@@ -368,3 +368,9 @@
 
 - Localized the Cleanup receipt navigation, list states/origins, item and detail summaries, outcomes, clear/retry confirmations, progress, export controls, worker-stop copy, and Automation action/result summaries in simplified Chinese, traditional Chinese, and English. Receipt data, paths, IDs, reason text, timestamps, and provider errors remain verbatim.
 - Preserved receipt loading and pagination, clear confirmation, retry eligibility and session revalidation, retry receipt recording, file export, history share, and global operation gating. The 74 referenced locale keys have three values with matching placeholders. Targeted rustfmt, `git diff --check`, and locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified` passed. The page is Windows-only and was not target-compiled or run; no tests, GUI, receipt mutation, retry, or export operation was performed.
+
+
+### 2026-11-14 Cleanup navigation and overview localization
+
+- Localized all unified Cleanup subtab names and top overview summaries in simplified Chinese, traditional Chinese, and English across shared, macOS, and Windows branches. Platform trash names remain runtime-provided data; existing page-specific controls and operations are separate localization slices.
+- Independent review found only navigation and explanatory copy changes; selection, scanning, confirmation, cleanup, and routing logic are unchanged. The 27 referenced cleanup navigation/overview keys have exactly three values with matching placeholders. Targeted rustfmt, `git diff --check`, and locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified` passed. No tests, GUI, file scan, cleanup operation, or Windows target build was run.

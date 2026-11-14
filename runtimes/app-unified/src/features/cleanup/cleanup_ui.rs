@@ -144,57 +144,136 @@ impl UnifiedApp {
         }
         #[cfg(windows)]
         match self.cleanup_tab {
-            CleanupTab::ApplicationCaches => ui.label("Review installed applications and Windows cache rules before moving selected items to the Recycle Bin."),
-            CleanupTab::JustCleanCDrive => ui.label(crate::language::text(self.preferences.language, "just_clean_cdrive_description")),
-            CleanupTab::CcleanerRuleEstimate => ui.label("Read-only estimate of the current size of C Cleaner Plus cleanup rules."),
-            CleanupTab::CcleanerSpaceUsage => ui.label("Analyze large local files and directories before reviewing recycle or deletion actions."),
-            CleanupTab::CcleanerDownloadOrganizer => ui.label("Review download candidates by category, size and age. Recycle or permanently delete only after a separate review."),
-            CleanupTab::CcleanerCacheMigration => ui.label("Review common cache presets, size estimates, migration targets and per-item results. Cache migration and soft-link setup have separate confirmations."),
-            CleanupTab::CcleanerSoftlink => ui.label("Analyze, relocate and link a folder or file, resume interrupted migrations, or restore a completed migration from its journal."),
-            CleanupTab::KuduLeftovers => ui.label("Find folders left by uninstalled software. Review each candidate and confirm before moving it to the Windows Recycle Bin."),
-            CleanupTab::CleanupReceipts => ui.label(crate::language::text(self.preferences.language, "cleanup_receipts_overview")),
-            CleanupTab::InvalidShortcuts => ui.label(crate::language::text(self.preferences.language, "invalid_shortcuts_overview")),
-            CleanupTab::NetworkCleanup => ui.label("Review local DNS/ARP caches, saved Wi-Fi profiles and Windows network history; explicit confirmation is required before changes."),
-            CleanupTab::RegistryCleaner => ui.label(crate::language::text(self.preferences.language, "registry_cleaner_overview")),
-            CleanupTab::DiskAnalyzer => ui.label(crate::language::text(self.preferences.language, "disk_analyzer_overview")),
-            CleanupTab::DiskMaintenance => ui.label(crate::language::text(self.preferences.language, "cleanup_disk_maintenance_overview")),
-            CleanupTab::DownloadsReview => ui.label("Review regular files in the configured Downloads folder; selected files move to the Recycle Bin only after identity revalidation and exact confirmation."),
-            CleanupTab::StorageHistory => ui.label(crate::language::text(self.preferences.language, "storage_history_overview")),
-            CleanupTab::FileShredder => ui.label(crate::language::text(self.preferences.language, "file_shredder_overview")),
-            _ => ui.label(format!("Inspect files in a chosen folder. Empty folders can be moved to {} after confirmation.", crate::cleanup::trash_name())),
+            CleanupTab::ApplicationCaches => ui.label(crate::language::text(
+                self.preferences.language,
+                "cleanup_overview_application_caches",
+            )),
+            CleanupTab::JustCleanCDrive => ui.label(crate::language::text(
+                self.preferences.language,
+                "just_clean_cdrive_description",
+            )),
+            CleanupTab::CcleanerRuleEstimate => ui.label(crate::language::text(
+                self.preferences.language,
+                "cleanup_overview_rule_estimate",
+            )),
+            CleanupTab::CcleanerSpaceUsage => ui.label(crate::language::text(
+                self.preferences.language,
+                "cleanup_overview_space_usage",
+            )),
+            CleanupTab::CcleanerDownloadOrganizer => ui.label(crate::language::text(
+                self.preferences.language,
+                "cleanup_overview_download_organizer",
+            )),
+            CleanupTab::CcleanerCacheMigration => ui.label(crate::language::text(
+                self.preferences.language,
+                "cleanup_overview_cache_migration",
+            )),
+            CleanupTab::CcleanerSoftlink => ui.label(crate::language::text(
+                self.preferences.language,
+                "cleanup_overview_softlink",
+            )),
+            CleanupTab::KuduLeftovers => ui.label(crate::language::text(
+                self.preferences.language,
+                "cleanup_overview_kudu_leftovers",
+            )),
+            CleanupTab::CleanupReceipts => ui.label(crate::language::text(
+                self.preferences.language,
+                "cleanup_receipts_overview",
+            )),
+            CleanupTab::InvalidShortcuts => ui.label(crate::language::text(
+                self.preferences.language,
+                "invalid_shortcuts_overview",
+            )),
+            CleanupTab::NetworkCleanup => ui.label(crate::language::text(
+                self.preferences.language,
+                "cleanup_overview_network",
+            )),
+            CleanupTab::RegistryCleaner => ui.label(crate::language::text(
+                self.preferences.language,
+                "registry_cleaner_overview",
+            )),
+            CleanupTab::DiskAnalyzer => ui.label(crate::language::text(
+                self.preferences.language,
+                "disk_analyzer_overview",
+            )),
+            CleanupTab::DiskMaintenance => ui.label(crate::language::text(
+                self.preferences.language,
+                "cleanup_disk_maintenance_overview",
+            )),
+            CleanupTab::DownloadsReview => ui.label(crate::language::text(
+                self.preferences.language,
+                "cleanup_overview_downloads",
+            )),
+            CleanupTab::StorageHistory => ui.label(crate::language::text(
+                self.preferences.language,
+                "storage_history_overview",
+            )),
+            CleanupTab::FileShredder => ui.label(crate::language::text(
+                self.preferences.language,
+                "file_shredder_overview",
+            )),
+            CleanupTab::OrphanedLeftovers => ui.label(crate::language::text(
+                self.preferences.language,
+                "cleanup_overview_orphaned_leftovers",
+            )),
+            _ => ui.label(
+                crate::language::text(self.preferences.language, "cleanup_overview_folder_cleanup")
+                    .replace("{trash}", crate::cleanup::trash_name()),
+            ),
         };
         #[cfg(not(windows))]
         match self.cleanup_tab {
             #[cfg(target_os = "macos")]
-            CleanupTab::MacOsCaches => ui.label("Review macOS application, browser, developer, package cache and log files before moving selected files to Trash."),
-            _ => ui.label(format!("Inspect files in a chosen folder. Empty folders can be moved to {} after confirmation.", crate::cleanup::trash_name())),
+            CleanupTab::MacOsCaches => ui.label(crate::language::text(
+                self.preferences.language,
+                "cleanup_overview_macos_caches",
+            )),
+            CleanupTab::OrphanedLeftovers => ui.label(crate::language::text(
+                self.preferences.language,
+                "cleanup_overview_orphaned_leftovers",
+            )),
+            _ => ui.label(
+                crate::language::text(self.preferences.language, "cleanup_overview_folder_cleanup")
+                    .replace("{trash}", crate::cleanup::trash_name()),
+            ),
         };
         ui.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut self.cleanup_tab, CleanupTab::LargeFiles, "Large files");
-            ui.selectable_value(&mut self.cleanup_tab, CleanupTab::Duplicates, "Duplicates");
+            ui.selectable_value(
+                &mut self.cleanup_tab,
+                CleanupTab::LargeFiles,
+                crate::language::text(self.preferences.language, "cleanup_tab_large_files"),
+            );
+            ui.selectable_value(
+                &mut self.cleanup_tab,
+                CleanupTab::Duplicates,
+                crate::language::text(self.preferences.language, "cleanup_tab_duplicates"),
+            );
             ui.selectable_value(
                 &mut self.cleanup_tab,
                 CleanupTab::EmptyFolders,
-                "Empty folders",
+                crate::language::text(self.preferences.language, "cleanup_tab_empty_folders"),
             );
             ui.add_enabled_ui(cfg!(target_os = "macos"), |ui| {
                 ui.selectable_value(
                     &mut self.cleanup_tab,
                     CleanupTab::OrphanedLeftovers,
-                    "macOS leftovers",
+                    crate::language::text(
+                        self.preferences.language,
+                        "cleanup_tab_orphaned_leftovers",
+                    ),
                 );
             });
             #[cfg(target_os = "macos")]
             ui.selectable_value(
                 &mut self.cleanup_tab,
                 CleanupTab::MacOsCaches,
-                "macOS caches",
+                crate::language::text(self.preferences.language, "cleanup_tab_macos_caches"),
             );
             #[cfg(windows)]
             ui.selectable_value(
                 &mut self.cleanup_tab,
                 CleanupTab::ApplicationCaches,
-                "Application caches",
+                crate::language::text(self.preferences.language, "cleanup_tab_application_caches"),
             );
             #[cfg(windows)]
             ui.selectable_value(
@@ -206,37 +285,40 @@ impl UnifiedApp {
             ui.selectable_value(
                 &mut self.cleanup_tab,
                 CleanupTab::CcleanerRuleEstimate,
-                "Rule size estimate",
+                crate::language::text(self.preferences.language, "cleanup_tab_rule_size_estimate"),
             );
             #[cfg(windows)]
             ui.selectable_value(
                 &mut self.cleanup_tab,
                 CleanupTab::CcleanerSpaceUsage,
-                "Disk space",
+                crate::language::text(self.preferences.language, "cleanup_tab_disk_space"),
             );
             #[cfg(windows)]
             ui.selectable_value(
                 &mut self.cleanup_tab,
                 CleanupTab::CcleanerDownloadOrganizer,
-                "Download organizer",
+                crate::language::text(self.preferences.language, "cleanup_tab_download_organizer"),
             );
             #[cfg(windows)]
             ui.selectable_value(
                 &mut self.cleanup_tab,
                 CleanupTab::CcleanerCacheMigration,
-                "Cache migration",
+                crate::language::text(self.preferences.language, "cleanup_tab_cache_migration"),
             );
             #[cfg(windows)]
             ui.selectable_value(
                 &mut self.cleanup_tab,
                 CleanupTab::CcleanerSoftlink,
-                "Cache migration / links",
+                crate::language::text(
+                    self.preferences.language,
+                    "cleanup_tab_cache_migration_links",
+                ),
             );
             #[cfg(windows)]
             ui.selectable_value(
                 &mut self.cleanup_tab,
                 CleanupTab::KuduLeftovers,
-                "Uninstall leftovers",
+                crate::language::text(self.preferences.language, "cleanup_tab_uninstall_leftovers"),
             );
             #[cfg(windows)]
             ui.selectable_value(
@@ -254,7 +336,7 @@ impl UnifiedApp {
             ui.selectable_value(
                 &mut self.cleanup_tab,
                 CleanupTab::NetworkCleanup,
-                "Network cleanup",
+                crate::language::text(self.preferences.language, "cleanup_tab_network_cleanup"),
             );
             #[cfg(windows)]
             ui.selectable_value(
@@ -278,7 +360,7 @@ impl UnifiedApp {
             ui.selectable_value(
                 &mut self.cleanup_tab,
                 CleanupTab::DownloadsReview,
-                "Downloads review",
+                crate::language::text(self.preferences.language, "cleanup_tab_downloads_review"),
             );
             #[cfg(windows)]
             ui.selectable_value(
