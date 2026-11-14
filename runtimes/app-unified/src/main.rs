@@ -1243,7 +1243,7 @@ impl UnifiedApp {
             let _ = sparkle_recovery_sender.send(sparkle_installer::recover_interrupted_installs());
         });
         #[cfg(windows)]
-        let app_space = app_space::AppSpacePanel::default();
+        let app_space = app_space::AppSpacePanel::new(activity_task_handle.clone());
         #[cfg(windows)]
         let windows_clear_panel =
             windows_clear_panel::WindowsClearPanel::new(activity_task_handle.clone());
@@ -4135,6 +4135,8 @@ impl UnifiedApp {
         if self.activity_task_center.has_running_tasks() {
             context.request_repaint_after(std::time::Duration::from_millis(250));
         }
+        #[cfg(windows)]
+        self.app_space.poll(context, self.preferences.language);
         self.android_device_panel.poll(context);
         #[cfg(windows)]
         if let Some(success) = self.android_device_panel.take_platform_tools_history_event() {

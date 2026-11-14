@@ -1,3 +1,4 @@
+use crate::activity_task_handle::ActivityTaskHandle;
 use app_core::cancellation::CancellationToken;
 use app_core::kudu_app_space::{build_app_space_entries, KuduAppSpaceEntry};
 use app_core::kudu_history::{CleanupReceipt, KuduHistoryProvider};
@@ -20,12 +21,14 @@ mod sort_order;
 use sort_order::SortOrder;
 
 pub(super) struct AppSpacePanel {
+    activity_tasks: ActivityTaskHandle,
     provider: Arc<app_platform_windows::WindowsKuduSystemCleaner>,
     history_provider: Arc<app_platform_windows::WindowsKuduHistory>,
     managed_provider: Arc<app_integration::WindowsKuduSystemManagedCleanup>,
     scan: Option<KuduSystemCleanScanResult>,
     scan_receiver: Option<Receiver<Result<KuduSystemCleanScanResult, String>>>,
     progress_receiver: Option<Receiver<KuduSystemCleanProgress>>,
+    scan_activity: Option<crate::activity_task_reporter::ActivityTaskReporter>,
     cancellation: CancellationToken,
     progress: Option<KuduSystemCleanProgress>,
     execute_receiver: Option<
@@ -39,7 +42,9 @@ pub(super) struct AppSpacePanel {
             >,
         >,
     >,
+    execute_activity: Option<crate::activity_task_reporter::ActivityTaskReporter>,
     managed_receiver: Option<Receiver<Result<KuduSystemManagedCleanupOutcome, String>>>,
+    managed_activity: Option<crate::activity_task_reporter::ActivityTaskReporter>,
     managed_cancellation: CancellationToken,
     managed_running: Option<KuduSystemManagedCleanupAction>,
     managed_confirmed: HashSet<String>,
@@ -58,19 +63,23 @@ pub(super) struct AppSpacePanel {
     history_events: Vec<(String, String, String)>,
 }
 
-impl Default for AppSpacePanel {
-    fn default() -> Self {
+impl AppSpacePanel {
+    pub(super) fn new(activity_tasks: ActivityTaskHandle) -> Self {
         Self {
+            activity_tasks,
             provider: Arc::new(app_platform_windows::WindowsKuduSystemCleaner::default()),
             history_provider: Arc::new(app_platform_windows::WindowsKuduHistory::default()),
             managed_provider: Arc::new(app_integration::WindowsKuduSystemManagedCleanup),
             scan: None,
             scan_receiver: None,
             progress_receiver: None,
+            scan_activity: None,
             cancellation: CancellationToken::default(),
             progress: None,
             execute_receiver: None,
+            execute_activity: None,
             managed_receiver: None,
+            managed_activity: None,
             managed_cancellation: CancellationToken::default(),
             managed_running: None,
             managed_confirmed: HashSet::new(),
@@ -89,9 +98,7 @@ impl Default for AppSpacePanel {
             history_events: Vec::new(),
         }
     }
-}
 
-impl AppSpacePanel {
     pub(super) fn cleaner_provider(&self) -> Arc<app_platform_windows::WindowsKuduSystemCleaner> {
         Arc::clone(&self.provider)
     }
@@ -155,7 +162,6 @@ impl AppSpacePanel {
         theme: ThemeMode,
         other_cleanup_busy: bool,
     ) -> Option<String> {
-        self.poll(ui.ctx(), language);
         ui.label(crate::language::text(language, "app_space_description"));
         ui.horizontal(|ui| {
             let scan_key = if self.scan.is_some() {
@@ -170,7 +176,7 @@ impl AppSpacePanel {
                 )
                 .clicked()
             {
-                self.start_scan();
+                self.start_scan(language);
             }
             if ui
                 .add_enabled(
@@ -357,7 +363,7 @@ impl AppSpacePanel {
                     )
                     .clicked()
                 {
-                    self.start_recycle();
+                    self.start_recycle(language);
                 }
             }
         } else if self.scan_receiver.is_none() {
@@ -520,7 +526,7 @@ impl AppSpacePanel {
             });
         }
         if let Some(target) = run_target {
-            self.start_managed_cleanup(target);
+            self.start_managed_cleanup(target, language);
         }
     }
 
@@ -814,7 +820,7 @@ impl AppSpacePanel {
             });
     }
 
-    fn start_scan(&mut self) {
+    fn start_scan(&mut self, language: crate::language::Language) {
         if self.busy() {
             return;
         }
@@ -829,6 +835,17 @@ impl AppSpacePanel {
             app_platform_windows::load_kudu_close_browsers_before_clean().unwrap_or(false);
         let cancellation = CancellationToken::default();
         let worker_cancellation = cancellation.clone();
+        let mut activity = self.activity_tasks.begin_cancellable(
+            crate::language::text(language, "app_space_activity_scan"),
+            crate::language::text(language, "nav_cleanup"),
+            cancellation.clone(),
+        );
+        activity.progress(
+            crate::language::text(language, "app_space_activity_scan_stage"),
+            None,
+            None,
+            String::new(),
+        );
         let provider = Arc::clone(&self.provider);
         let managed_provider = Arc::clone(&self.managed_provider);
         let (sender, receiver) = mpsc::channel();
@@ -848,9 +865,10 @@ impl AppSpacePanel {
         self.cancellation = cancellation;
         self.scan_receiver = Some(receiver);
         self.progress_receiver = Some(progress_receiver);
+        self.scan_activity = Some(activity);
     }
 
-    fn start_recycle(&mut self) {
+    fn start_recycle(&mut self, language: crate::language::Language) {
         let Some(scan) = self.scan.as_ref() else {
             return;
         };
@@ -877,6 +895,16 @@ impl AppSpacePanel {
         let provider = Arc::clone(&self.provider);
         let history_provider = Arc::clone(&self.history_provider);
         let close_browsers = self.close_browsers;
+        let mut activity = self.activity_tasks.begin(
+            crate::language::text(language, "app_space_activity_recycle"),
+            crate::language::text(language, "nav_cleanup"),
+        );
+        activity.progress(
+            crate::language::text(language, "app_space_activity_recycle_stage"),
+            None,
+            None,
+            String::new(),
+        );
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let result = provider
@@ -908,13 +936,18 @@ impl AppSpacePanel {
             let _ = sender.send(result);
         });
         self.execute_receiver = Some(receiver);
+        self.execute_activity = Some(activity);
         self.confirmed = false;
         self.result = None;
         self.error = None;
         self.receipt_notice = None;
     }
 
-    fn start_managed_cleanup(&mut self, target: KuduSystemManagedCleanupTarget) {
+    fn start_managed_cleanup(
+        &mut self,
+        target: KuduSystemManagedCleanupTarget,
+        language: crate::language::Language,
+    ) {
         if self.busy() {
             return;
         }
@@ -932,6 +965,17 @@ impl AppSpacePanel {
         let provider = Arc::clone(&self.managed_provider);
         let cancellation = CancellationToken::default();
         let worker_cancellation = cancellation.clone();
+        let mut activity = self.activity_tasks.begin_cancellable(
+            managed_action_name(language, target.action),
+            crate::language::text(language, "nav_cleanup"),
+            cancellation.clone(),
+        );
+        activity.progress(
+            crate::language::text(language, "app_space_activity_managed_stage"),
+            None,
+            None,
+            String::new(),
+        );
         let (sender, receiver) = mpsc::channel();
         let action = target.action;
         std::thread::spawn(move || {
@@ -941,13 +985,14 @@ impl AppSpacePanel {
         self.managed_cancellation = cancellation;
         self.managed_running = Some(action);
         self.managed_receiver = Some(receiver);
+        self.managed_activity = Some(activity);
         self.managed_confirmed.remove(&key);
         self.managed_confirmation.insert(key, String::new());
         self.managed_outcome = None;
         self.managed_error = None;
     }
 
-    fn poll(&mut self, context: &egui::Context, language: crate::language::Language) {
+    pub(super) fn poll(&mut self, context: &egui::Context, language: crate::language::Language) {
         self.poll_scan(language);
         self.poll_recycle(language);
         self.poll_managed_cleanup(language);
@@ -957,10 +1002,29 @@ impl AppSpacePanel {
     }
 
     fn poll_scan(&mut self, language: crate::language::Language) {
-        if let Some(receiver) = self.progress_receiver.as_ref() {
-            for progress in receiver.try_iter() {
-                self.progress = Some(progress);
+        let progress_updates = self
+            .progress_receiver
+            .as_ref()
+            .map(|receiver| receiver.try_iter().collect::<Vec<_>>())
+            .unwrap_or_default();
+        for progress in progress_updates {
+            let message = crate::language::text_with_values(
+                language,
+                "app_space_activity_scan_progress",
+                &[
+                    ("items", progress.items_found.to_string()),
+                    ("bytes", format_bytes(progress.bytes_found)),
+                ],
+            );
+            if let Some(activity) = self.scan_activity.as_mut() {
+                activity.progress(
+                    crate::language::text(language, "app_space_activity_scan_stage"),
+                    Some(progress.completed_targets as u64),
+                    Some(progress.total_targets as u64),
+                    message,
+                );
             }
+            self.progress = Some(progress);
         }
         let scanned = self.scan_receiver.as_ref().map(Receiver::try_recv);
         match scanned {
@@ -969,20 +1033,85 @@ impl AppSpacePanel {
                 self.progress_receiver = None;
                 self.progress = None;
                 match validate_system_clean_scan(&scan) {
-                    Ok(()) => self.scan = Some(scan),
-                    Err(error) => self.error = Some(error),
+                    Ok(()) => {
+                        let item_count = scan
+                            .targets
+                            .iter()
+                            .map(|target| target.items.len())
+                            .sum::<usize>();
+                        let bytes = scan
+                            .targets
+                            .iter()
+                            .map(|target| target.total_size_bytes)
+                            .fold(0_u64, u64::saturating_add);
+                        let partial = !scan.skipped_for_elevation.is_empty()
+                            || !scan.unsupported_targets.is_empty()
+                            || scan.app_space_inventory_scan_error_count > 0
+                            || scan.app_space_inventory_omitted_count > 0;
+                        let summary = crate::language::text_with_values(
+                            language,
+                            "app_space_activity_scan_result",
+                            &[
+                                ("targets", scan.targets.len().to_string()),
+                                ("items", item_count.to_string()),
+                                ("bytes", format_bytes(bytes)),
+                            ],
+                        );
+                        finish_activity(
+                            &mut self.scan_activity,
+                            if partial {
+                                app_core::status::OperationStatus::Partial
+                            } else {
+                                app_core::status::OperationStatus::Success
+                            },
+                            summary,
+                        );
+                        self.scan = Some(scan);
+                    }
+                    Err(error) => {
+                        finish_activity(
+                            &mut self.scan_activity,
+                            app_core::status::OperationStatus::Failure,
+                            crate::language::text(language, "activity_task_status_failure")
+                                .to_owned(),
+                        );
+                        self.error = Some(error);
+                    }
                 }
             }
             Some(Ok(Err(error))) => {
                 self.scan_receiver = None;
                 self.progress_receiver = None;
                 self.progress = None;
+                let cancelled = self.cancellation.is_cancelled();
+                finish_activity(
+                    &mut self.scan_activity,
+                    if cancelled {
+                        app_core::status::OperationStatus::Cancelled
+                    } else {
+                        app_core::status::OperationStatus::Failure
+                    },
+                    crate::language::text(
+                        language,
+                        if cancelled {
+                            "activity_task_status_cancelled"
+                        } else {
+                            "activity_task_status_failure"
+                        },
+                    )
+                    .to_owned(),
+                );
                 self.error = Some(error);
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
                 self.scan_receiver = None;
                 self.progress_receiver = None;
                 self.progress = None;
+                finish_activity(
+                    &mut self.scan_activity,
+                    app_core::status::OperationStatus::Failure,
+                    crate::language::text(language, "app_space_scan_stopped").to_owned(),
+                );
                 self.error =
                     Some(crate::language::text(language, "app_space_scan_stopped").to_owned());
             }
@@ -996,6 +1125,27 @@ impl AppSpacePanel {
             Some(Ok(Ok((result, receipt)))) => {
                 self.execute_receiver = None;
                 self.remove_recycled_items(&result.recycled_ids);
+                let status = if result.failed.is_empty() {
+                    app_core::status::OperationStatus::Success
+                } else if result.recycled_ids.is_empty() {
+                    app_core::status::OperationStatus::Failure
+                } else {
+                    app_core::status::OperationStatus::Partial
+                };
+                let summary = crate::language::text_with_values(
+                    language,
+                    "app_space_activity_recycle_result",
+                    &[
+                        ("moved", result.recycled_ids.len().to_string()),
+                        (
+                            "total",
+                            (result.recycled_ids.len() + result.failed.len()).to_string(),
+                        ),
+                        ("bytes", format_bytes(result.bytes_recovered)),
+                        ("failed", result.failed.len().to_string()),
+                    ],
+                );
+                finish_activity(&mut self.execute_activity, status, summary);
                 self.history_events.push((
                     crate::language::text(language, "app_space_cleanup_action").to_owned(),
                     "Windows".to_owned(),
@@ -1032,6 +1182,11 @@ impl AppSpacePanel {
             }
             Some(Ok(Err(error))) => {
                 self.execute_receiver = None;
+                finish_activity(
+                    &mut self.execute_activity,
+                    app_core::status::OperationStatus::Failure,
+                    crate::language::text(language, "activity_task_status_failure").to_owned(),
+                );
                 self.history_events.push((
                     crate::language::text(language, "app_space_cleanup_action").to_owned(),
                     "Windows".to_owned(),
@@ -1042,6 +1197,11 @@ impl AppSpacePanel {
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
                 self.execute_receiver = None;
                 let error = crate::language::text(language, "app_space_cleanup_stopped").to_owned();
+                finish_activity(
+                    &mut self.execute_activity,
+                    app_core::status::OperationStatus::Failure,
+                    error.clone(),
+                );
                 self.history_events.push((
                     crate::language::text(language, "app_space_cleanup_action").to_owned(),
                     "Windows".to_owned(),
@@ -1073,6 +1233,26 @@ impl AppSpacePanel {
             .map(|receiver| receiver.try_recv());
         match managed {
             Some(Ok(Ok(outcome))) => {
+                let cancelled = self.managed_cancellation.is_cancelled() && !outcome.success;
+                let status = if outcome.success {
+                    app_core::status::OperationStatus::Success
+                } else if cancelled {
+                    app_core::status::OperationStatus::Cancelled
+                } else {
+                    app_core::status::OperationStatus::Failure
+                };
+                let summary_key = if outcome.success {
+                    "app_space_managed_succeeded"
+                } else if cancelled {
+                    "activity_task_status_cancelled"
+                } else {
+                    "app_space_managed_failed"
+                };
+                finish_activity(
+                    &mut self.managed_activity,
+                    status,
+                    crate::language::text(language, summary_key).to_owned(),
+                );
                 self.managed_receiver = None;
                 self.managed_running = None;
                 self.history_events.push((
@@ -1089,6 +1269,24 @@ impl AppSpacePanel {
                 self.managed_error = None;
             }
             Some(Ok(Err(error))) => {
+                let cancelled = self.managed_cancellation.is_cancelled();
+                finish_activity(
+                    &mut self.managed_activity,
+                    if cancelled {
+                        app_core::status::OperationStatus::Cancelled
+                    } else {
+                        app_core::status::OperationStatus::Failure
+                    },
+                    crate::language::text(
+                        language,
+                        if cancelled {
+                            "activity_task_status_cancelled"
+                        } else {
+                            "activity_task_status_failure"
+                        },
+                    )
+                    .to_owned(),
+                );
                 let action = self
                     .managed_running
                     .take()
@@ -1102,6 +1300,24 @@ impl AppSpacePanel {
                 self.managed_error = Some(error);
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
+                let cancelled = self.managed_cancellation.is_cancelled();
+                finish_activity(
+                    &mut self.managed_activity,
+                    if cancelled {
+                        app_core::status::OperationStatus::Cancelled
+                    } else {
+                        app_core::status::OperationStatus::Failure
+                    },
+                    crate::language::text(
+                        language,
+                        if cancelled {
+                            "activity_task_status_cancelled"
+                        } else {
+                            "app_space_managed_stopped"
+                        },
+                    )
+                    .to_owned(),
+                );
                 let action = self
                     .managed_running
                     .take()
@@ -1117,6 +1333,16 @@ impl AppSpacePanel {
             }
             Some(Err(mpsc::TryRecvError::Empty)) | None => {}
         }
+    }
+}
+
+fn finish_activity(
+    activity: &mut Option<crate::activity_task_reporter::ActivityTaskReporter>,
+    status: app_core::status::OperationStatus,
+    summary: String,
+) {
+    if let Some(mut activity) = activity.take() {
+        activity.finish(status, summary);
     }
 }
 

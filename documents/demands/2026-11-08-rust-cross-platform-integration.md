@@ -665,4 +665,5 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 
 - Complete the unified Windows application cache page's fixed interface, progress, result, receipt, and native-maintenance impact text in Simplified Chinese, Traditional Chinese, and English.
 - Keep application names, target names, file paths, provider diagnostics/output, and the exact provider-required confirmation phrase intact as runtime data.
+- Report application-cache scanning, recycling, and native maintenance through the shared Activity task stream. Scanning and maintenance retain their existing cancellation tokens; activity summaries contain counts/bytes rather than paths or provider output.
 - Validate all referenced locale keys and placeholder sets, format the touched Rust leaves, run `git diff --check`, and compile the host-supported `app-unified` target. Windows UI compilation and runtime appearance remain unverified on this macOS host.
