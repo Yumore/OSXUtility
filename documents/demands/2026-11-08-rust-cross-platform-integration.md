@@ -660,3 +660,9 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - Split fragments are folded into logical entries through `rars::volume_members`; the existing path, duplicate, link/redirection, special-file, encryption, progress, cancellation, and exclusive-output checks apply to the combined entries. Extraction reopens and revalidates the volume paths and manifest before writing. Volume-based output folders use the common archive basename.
 - Password handling is unchanged. WinZip AES remains enabled under the user's accepted current `zip` API risk, with its existing warning, staging, authentication-before-publication, and empty-payload rejection behavior.
 - Validation: targeted `rustfmt --check` for the archive/provider leaves, a three-language audit of all 17 referenced RAR error keys, `git diff --check`, and locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified` passed. Existing Android recovery dead-code and `block 0.1.6` future-compatibility warnings remain. No tests, sample RAR extraction, GUI, or Windows/Linux target validation was run.
+
+## 2026-11-15 Windows App Space localization
+
+- Complete the unified Windows application cache page's fixed interface, progress, result, receipt, and native-maintenance impact text in Simplified Chinese, Traditional Chinese, and English.
+- Keep application names, target names, file paths, provider diagnostics/output, and the exact provider-required confirmation phrase intact as runtime data.
+- Validate all referenced locale keys and placeholder sets, format the touched Rust leaves, run `git diff --check`, and compile the host-supported `app-unified` target. Windows UI compilation and runtime appearance remain unverified on this macOS host.

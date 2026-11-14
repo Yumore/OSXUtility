@@ -102,15 +102,26 @@ impl AppSpacePanel {
 
     pub(super) fn apply_retry_result(
         &mut self,
+        language: crate::language::Language,
         execution: KuduSystemCleanExecutionResult,
         receipt: Result<CleanupReceipt, String>,
     ) {
         self.remove_recycled_items(&execution.recycled_ids);
         self.receipt_notice = Some(
             receipt
-                .map(|receipt| format!("Retry receipt saved: {}", receipt.id))
+                .map(|receipt| {
+                    crate::language::text_with_values(
+                        language,
+                        "app_space_retry_receipt_saved",
+                        &[("id", receipt.id)],
+                    )
+                })
                 .map_err(|error| {
-                    format!("Retry completed, but its receipt could not be saved: {error}")
+                    crate::language::text_with_values(
+                        language,
+                        "app_space_retry_receipt_failed",
+                        &[("error", error)],
+                    )
                 }),
         );
         if self.receipt_notice.as_ref().is_some_and(Result::is_ok) {
@@ -140,21 +151,22 @@ impl AppSpacePanel {
     pub(super) fn show(
         &mut self,
         ui: &mut egui::Ui,
+        language: crate::language::Language,
         theme: ThemeMode,
         other_cleanup_busy: bool,
     ) -> Option<String> {
-        self.poll(ui.ctx());
-        ui.label("Review installed apps and cache candidates. Selected items are rechecked before they are moved to the Recycle Bin.");
+        self.poll(ui.ctx(), language);
+        ui.label(crate::language::text(language, "app_space_description"));
         ui.horizontal(|ui| {
-            let scan_label = if self.scan.is_some() {
-                "Rescan apps and caches"
+            let scan_key = if self.scan.is_some() {
+                "app_space_rescan"
             } else {
-                "Scan apps and caches"
+                "app_space_scan"
             };
             if ui
                 .add_enabled(
                     !self.busy() && !other_cleanup_busy,
-                    egui::Button::new(scan_label),
+                    egui::Button::new(crate::language::text(language, scan_key)),
                 )
                 .clicked()
             {
@@ -163,7 +175,7 @@ impl AppSpacePanel {
             if ui
                 .add_enabled(
                     self.scan_receiver.is_some(),
-                    egui::Button::new("Cancel scan"),
+                    egui::Button::new(crate::language::text(language, "app_space_cancel_scan")),
                 )
                 .clicked()
             {
@@ -174,33 +186,42 @@ impl AppSpacePanel {
         if let Some(progress) = &self.progress {
             crate::loading(
                 ui,
-                &format!(
-                    "Scanning {} of {} · {} items · {}",
-                    progress.completed_targets,
-                    progress.total_targets,
-                    progress.items_found,
-                    format_bytes(progress.bytes_found)
+                &crate::language::text_with_values(
+                    language,
+                    "app_space_scan_progress",
+                    &[
+                        ("completed", progress.completed_targets.to_string()),
+                        ("total", progress.total_targets.to_string()),
+                        ("items", progress.items_found.to_string()),
+                        ("bytes", format_bytes(progress.bytes_found)),
+                    ],
                 ),
             );
             if !progress.current_path.is_empty() {
                 ui.small(&progress.current_path);
             }
         } else if self.scan_receiver.is_some() {
-            crate::loading(ui, "Scanning application and system caches...");
+            crate::loading(ui, crate::language::text(language, "app_space_scanning"));
         }
         if self.execute_receiver.is_some() {
-            crate::loading(
-                ui,
-                "Rechecking selected items and moving them to the Recycle Bin...",
-            );
+            crate::loading(ui, crate::language::text(language, "app_space_rechecking"));
         }
         if let Some(error) = &self.managed_error {
             ui.colored_label(app_material::error(), error);
         }
         if self.managed_receiver.is_some() {
             ui.horizontal(|ui| {
-                crate::loading(ui, "Running Windows maintenance operation...");
-                if ui.button("Cancel operation").clicked() {
+                crate::loading(
+                    ui,
+                    crate::language::text(language, "app_space_managed_running"),
+                );
+                if ui
+                    .button(crate::language::text(
+                        language,
+                        "app_space_cancel_operation",
+                    ))
+                    .clicked()
+                {
                     self.managed_cancellation.cancel();
                 }
             });
@@ -227,32 +248,45 @@ impl AppSpacePanel {
                     scan.unsupported_targets.clone(),
                 )
             };
-            ui.label(format!(
-                "Scanned {} ms · {} cache targets · {} items · {}",
-                duration_ms,
-                target_count,
-                item_count,
-                format_bytes(bytes)
+            ui.label(crate::language::text_with_values(
+                language,
+                "app_space_scan_complete",
+                &[
+                    ("duration", duration_ms.to_string()),
+                    ("targets", target_count.to_string()),
+                    ("items", item_count.to_string()),
+                    ("bytes", format_bytes(bytes)),
+                ],
             ));
             if !skipped.is_empty() {
                 ui.colored_label(
                     app_material::warning(),
-                    format!(
-                        "{} targets require administrator access: {}",
-                        skipped.len(),
-                        skipped.join(", ")
+                    crate::language::text_with_values(
+                        language,
+                        "app_space_admin_required",
+                        &[
+                            ("count", skipped.len().to_string()),
+                            ("targets", skipped.join(", ")),
+                        ],
                     ),
                 );
             }
             if !unsupported.is_empty() {
                 ui.colored_label(
                     app_material::warning(),
-                    format!("Unsupported cleanup rules: {}", unsupported.join(", ")),
+                    crate::language::text_with_values(
+                        language,
+                        "app_space_unsupported_rules",
+                        &[("rules", unsupported.join(", "))],
+                    ),
                 );
             }
             ui.horizontal(|ui| {
                 if ui
-                    .add_enabled(!self.busy(), egui::Button::new("Select all candidates"))
+                    .add_enabled(
+                        !self.busy(),
+                        egui::Button::new(crate::language::text(language, "app_space_select_all")),
+                    )
                     .clicked()
                 {
                     for item in self
@@ -266,7 +300,13 @@ impl AppSpacePanel {
                     self.confirmed = false;
                 }
                 if ui
-                    .add_enabled(!self.busy(), egui::Button::new("Clear selection"))
+                    .add_enabled(
+                        !self.busy(),
+                        egui::Button::new(crate::language::text(
+                            language,
+                            "app_space_clear_selection",
+                        )),
+                    )
                     .clicked()
                 {
                     for item in self
@@ -280,9 +320,9 @@ impl AppSpacePanel {
                     self.confirmed = false;
                 }
             });
-            open_uninstaller = self.show_app_entries(ui, theme);
-            self.show_target_review(ui);
-            self.show_managed_actions(ui, theme, other_cleanup_busy);
+            open_uninstaller = self.show_app_entries(ui, theme, language);
+            self.show_target_review(ui, language);
+            self.show_managed_actions(ui, theme, other_cleanup_busy, language);
             let selected_count = self
                 .scan
                 .as_ref()
@@ -291,22 +331,29 @@ impl AppSpacePanel {
                 .flat_map(|target| &target.items)
                 .filter(|item| item.selected)
                 .count();
-            ui.label(format!("Selected {selected_count} items"));
+            ui.label(crate::language::text_with_values(
+                language,
+                "app_space_selected_count",
+                &[("count", selected_count.to_string())],
+            ));
             if selected_count > 0 {
                 ui.add_enabled_ui(!self.busy(), |ui| {
                     ui.checkbox(
                         &mut self.close_browsers,
-                        "Force close known browser processes first (unsaved work may be lost)",
+                        crate::language::text(language, "app_space_force_close_browsers"),
                     );
                     ui.checkbox(
                         &mut self.confirmed,
-                        "I reviewed the candidates and confirm moving the selected items to the Recycle Bin",
+                        crate::language::text(language, "app_space_confirm_recycle"),
                     );
                 });
                 if ui
                     .add_enabled(
                         self.confirmed && !self.busy() && !other_cleanup_busy,
-                        egui::Button::new("Move selected items to Recycle Bin"),
+                        egui::Button::new(crate::language::text(
+                            language,
+                            "app_space_recycle_selected",
+                        )),
                     )
                     .clicked()
                 {
@@ -314,26 +361,34 @@ impl AppSpacePanel {
                 }
             }
         } else if self.scan_receiver.is_none() {
-            ui.label("Scan to list installed software and cache candidates. Review each candidate before recycling it.");
+            ui.label(crate::language::text(language, "app_space_scan_hint"));
         }
 
         if let Some(result) = &self.result {
             ui.separator();
-            ui.label(format!(
-                "Moved {} items to the Recycle Bin · recovered about {}",
-                result.recycled_ids.len(),
-                format_bytes(result.bytes_recovered)
+            ui.label(crate::language::text_with_values(
+                language,
+                "app_space_recycle_summary",
+                &[
+                    ("count", result.recycled_ids.len().to_string()),
+                    ("bytes", format_bytes(result.bytes_recovered)),
+                ],
             ));
             for (process, error) in &result.browser_process_termination_failures {
                 ui.colored_label(
                     app_material::warning(),
-                    format!("Could not close {process}: {error}"),
+                    crate::language::text_with_values(
+                        language,
+                        "app_space_close_process_failed",
+                        &[("process", process.clone()), ("error", error.clone())],
+                    ),
                 );
             }
             if !result.browser_processes_terminated.is_empty() {
-                ui.label(format!(
-                    "Closed browser processes: {}",
-                    result.browser_processes_terminated.join(", ")
+                ui.label(crate::language::text_with_values(
+                    language,
+                    "app_space_closed_processes",
+                    &[("processes", result.browser_processes_terminated.join(", "))],
                 ));
             }
             for (id, error) in &result.failed {
@@ -357,13 +412,36 @@ impl AppSpacePanel {
             } else {
                 app_material::error()
             };
-            ui.colored_label(color, &outcome.summary);
-            ui.label(format!(
-                "Exit code {:?} · {} ms",
-                outcome.exit_code, outcome.elapsed_milliseconds
+            ui.colored_label(
+                color,
+                crate::language::text(
+                    language,
+                    if outcome.success {
+                        "app_space_managed_succeeded"
+                    } else {
+                        "app_space_managed_failed"
+                    },
+                ),
+            );
+            ui.label(crate::language::text_with_values(
+                language,
+                "app_space_managed_provider_summary",
+                &[("summary", outcome.summary.clone())],
+            ));
+            ui.label(crate::language::text_with_values(
+                language,
+                "app_space_exit_code_duration",
+                &[
+                    ("code", format!("{:?}", outcome.exit_code)),
+                    ("duration", outcome.elapsed_milliseconds.to_string()),
+                ],
             ));
             if !outcome.output.trim().is_empty() {
-                egui::CollapsingHeader::new("View maintenance command output").show(ui, |ui| {
+                egui::CollapsingHeader::new(crate::language::text(
+                    language,
+                    "app_space_view_managed_output",
+                ))
+                .show(ui, |ui| {
                     egui::ScrollArea::vertical()
                         .max_height(180.0)
                         .show(ui, |ui| ui.monospace(&outcome.output));
@@ -373,7 +451,13 @@ impl AppSpacePanel {
         open_uninstaller
     }
 
-    fn show_managed_actions(&mut self, ui: &mut egui::Ui, theme: ThemeMode, other_busy: bool) {
+    fn show_managed_actions(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        other_busy: bool,
+        language: crate::language::Language,
+    ) {
         let targets = self
             .scan
             .as_ref()
@@ -383,7 +467,10 @@ impl AppSpacePanel {
             return;
         }
         ui.separator();
-        ui.heading("Native maintenance operations");
+        ui.heading(crate::language::text(
+            language,
+            "app_space_native_operations",
+        ));
         let busy = self.busy();
         let managed_confirmed = &mut self.managed_confirmed;
         let managed_confirmation = &mut self.managed_confirmation;
@@ -394,11 +481,11 @@ impl AppSpacePanel {
             let mut checked = managed_confirmed.contains(&key);
             crate::material_card(ui, theme, |ui| {
                 ui.strong(&target.subcategory);
-                ui.label(target.action.impact());
+                ui.label(managed_action_impact(language, target.action));
                 if ui
                     .checkbox(
                         &mut checked,
-                        "I reviewed the impact and confirm this operation",
+                        crate::language::text(language, "app_space_confirm_managed"),
                     )
                     .changed()
                 {
@@ -409,14 +496,22 @@ impl AppSpacePanel {
                     }
                 }
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(format!("Enter {}", target.action.confirmation_phrase()));
+                    ui.label(crate::language::text_with_values(
+                        language,
+                        "app_space_enter_confirmation",
+                        &[("phrase", target.action.confirmation_phrase().to_owned())],
+                    ));
                     ui.add(egui::TextEdit::singleline(confirmation).desired_width(280.0));
                 });
                 let authorized = managed_cleanup_authorized(target.action, checked, confirmation);
                 if ui
                     .add_enabled(
                         authorized && !busy && !other_busy,
-                        egui::Button::new(format!("Run {}", target.subcategory)),
+                        egui::Button::new(crate::language::text_with_values(
+                            language,
+                            "app_space_run_managed",
+                            &[("target", target.subcategory.clone())],
+                        )),
                     )
                     .clicked()
                 {
@@ -429,7 +524,12 @@ impl AppSpacePanel {
         }
     }
 
-    fn show_app_entries(&mut self, ui: &mut egui::Ui, theme: ThemeMode) -> Option<String> {
+    fn show_app_entries(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: crate::language::Language,
+    ) -> Option<String> {
         let busy = self.busy();
         let search = &mut self.search;
         let sort = &mut self.sort;
@@ -441,33 +541,56 @@ impl AppSpacePanel {
         if !scan.app_space_inventory_available {
             ui.colored_label(
                 app_material::warning(),
-                "The installed software inventory is unavailable; showing cache owners inferred from cleanup rules.",
+                crate::language::text(language, "app_space_inventory_unavailable"),
             );
         } else if scan.app_space_inventory_scan_error_count > 0
             || scan.app_space_inventory_omitted_count > 0
         {
-            ui.label(format!(
-                "Software inventory is partial: {} entries could not be read; {} were omitted at the safety limit.",
-                scan.app_space_inventory_scan_error_count,
-                scan.app_space_inventory_omitted_count
+            ui.label(crate::language::text_with_values(
+                language,
+                "app_space_inventory_partial",
+                &[
+                    (
+                        "failed",
+                        scan.app_space_inventory_scan_error_count.to_string(),
+                    ),
+                    (
+                        "omitted",
+                        scan.app_space_inventory_omitted_count.to_string(),
+                    ),
+                ],
             ));
         }
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(search)
-                    .hint_text("Search apps or cache names")
+                    .hint_text(crate::language::text(language, "app_space_search_hint"))
                     .desired_width(260.0),
             );
             egui::ComboBox::from_id_salt("unified_app_space_sort")
                 .selected_text(match *sort {
-                    SortOrder::CacheSize => "Cache size",
-                    SortOrder::InstalledSize => "Installed size",
-                    SortOrder::Name => "Name",
+                    SortOrder::CacheSize => crate::language::text(language, "app_space_sort_cache"),
+                    SortOrder::InstalledSize => {
+                        crate::language::text(language, "app_space_sort_installed_size")
+                    }
+                    SortOrder::Name => crate::language::text(language, "app_space_sort_name"),
                 })
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(sort, SortOrder::CacheSize, "Cache size");
-                    ui.selectable_value(sort, SortOrder::InstalledSize, "Installed size");
-                    ui.selectable_value(sort, SortOrder::Name, "Name");
+                    ui.selectable_value(
+                        sort,
+                        SortOrder::CacheSize,
+                        crate::language::text(language, "app_space_sort_cache"),
+                    );
+                    ui.selectable_value(
+                        sort,
+                        SortOrder::InstalledSize,
+                        crate::language::text(language, "app_space_sort_installed_size"),
+                    );
+                    ui.selectable_value(
+                        sort,
+                        SortOrder::Name,
+                        crate::language::text(language, "app_space_sort_name"),
+                    );
                 });
         });
         let mut entries = build_app_space_entries(&scan.app_space_inventory, &scan.targets);
@@ -496,9 +619,9 @@ impl AppSpacePanel {
         }
         if entries.is_empty() {
             ui.label(if search.trim().is_empty() {
-                "No application cache candidates were found."
+                crate::language::text(language, "app_space_no_candidates")
             } else {
-                "No matching app or cache."
+                crate::language::text(language, "app_space_no_matches")
             });
             return None;
         }
@@ -551,19 +674,28 @@ impl AppSpacePanel {
                             if !entry.publisher.is_empty() {
                                 ui.label(&entry.publisher);
                             } else if entry.installed_program {
-                                ui.label("Installed");
+                                ui.label(crate::language::text(language, "app_space_installed"));
                             } else {
-                                ui.label("Cache rule");
+                                ui.label(crate::language::text(language, "app_space_cache_rule"));
                             }
-                            ui.label(format!(
-                                "Installed {} · cache {} · {} items · {} selected",
-                                entry
-                                    .installed_size_bytes
-                                    .map(format_bytes)
-                                    .unwrap_or_else(|| "unknown".to_owned()),
-                                format_bytes(entry.cache_bytes),
-                                entry.item_count,
-                                selected_count
+                            ui.label(crate::language::text_with_values(
+                                language,
+                                "app_space_entry_summary",
+                                &[
+                                    (
+                                        "installed",
+                                        entry
+                                            .installed_size_bytes
+                                            .map(format_bytes)
+                                            .unwrap_or_else(|| {
+                                                crate::language::text(language, "app_space_unknown")
+                                                    .to_owned()
+                                            }),
+                                    ),
+                                    ("cache", format_bytes(entry.cache_bytes)),
+                                    ("items", entry.item_count.to_string()),
+                                    ("selected", selected_count.to_string()),
+                                ],
                             ));
                         });
                     });
@@ -579,24 +711,41 @@ impl AppSpacePanel {
             if !selected.publisher.is_empty() {
                 ui.label(&selected.publisher);
             } else if !selected.installed_program {
-                ui.label("Cache rule owner; no unique installed software entry matched.");
+                ui.label(crate::language::text(
+                    language,
+                    "app_space_cache_rule_owner",
+                ));
             }
             ui.horizontal(|ui| {
-                ui.label(format!(
-                    "Installed size: {}",
-                    selected
-                        .installed_size_bytes
-                        .map(format_bytes)
-                        .unwrap_or_else(|| "Not reported".to_owned())
+                ui.label(crate::language::text_with_values(
+                    language,
+                    "app_space_installed_size",
+                    &[(
+                        "size",
+                        selected
+                            .installed_size_bytes
+                            .map(format_bytes)
+                            .unwrap_or_else(|| {
+                                crate::language::text(language, "app_space_not_reported").to_owned()
+                            }),
+                    )],
                 ));
-                ui.label(format!(
-                    "Cache: {} · {} items",
-                    format_bytes(selected.cache_bytes),
-                    selected.item_count
+                ui.label(crate::language::text_with_values(
+                    language,
+                    "app_space_cache_summary",
+                    &[
+                        ("bytes", format_bytes(selected.cache_bytes)),
+                        ("items", selected.item_count.to_string()),
+                    ],
                 ));
             });
             if selected.installed_program {
-                open_uninstaller = ui.button("Open software uninstaller").clicked();
+                open_uninstaller = ui
+                    .button(crate::language::text(
+                        language,
+                        "app_space_open_uninstaller",
+                    ))
+                    .clicked();
             }
         });
         if open_uninstaller {
@@ -606,47 +755,63 @@ impl AppSpacePanel {
         }
     }
 
-    fn show_target_review(&mut self, ui: &mut egui::Ui) {
+    fn show_target_review(&mut self, ui: &mut egui::Ui, language: crate::language::Language) {
         let busy = self.busy();
         let confirmed = &mut self.confirmed;
         let Some(scan) = &mut self.scan else {
             return;
         };
-        egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
-            for target in &mut scan.targets {
-                let optional = if target.optional_cache_reset {
-                    " · optional cache reset"
-                } else {
-                    ""
-                };
-                egui::CollapsingHeader::new(format!(
-                    "{}{} · {} items · {}",
-                    target.subcategory,
-                    optional,
-                    target.items.len(),
-                    format_bytes(target.total_size_bytes)
-                ))
-                .show(ui, |ui| {
-                    if target.optional_cache_reset {
-                        ui.label("This cache is unselected by default. Clearing it may slow the next application or game launch.");
-                    }
-                    for item in target.items.iter_mut().take(300) {
-                        ui.horizontal(|ui| {
-                            if ui
-                                .add_enabled(!busy, egui::Checkbox::new(&mut item.selected, ""))
-                                .changed()
-                            {
-                                *confirmed = false;
-                            }
-                            ui.label(format!("{} · {}", item.path, format_bytes(item.size_bytes)));
-                        });
-                    }
-                    if target.items.len() > 300 {
-                        ui.label(format!("Showing first 300; {} more items are included in selection.", target.items.len() - 300));
-                    }
-                });
-            }
-        });
+        egui::ScrollArea::vertical()
+            .max_height(260.0)
+            .show(ui, |ui| {
+                for target in &mut scan.targets {
+                    let optional = if target.optional_cache_reset {
+                        crate::language::text(language, "app_space_optional_cache_suffix")
+                    } else {
+                        ""
+                    };
+                    egui::CollapsingHeader::new(crate::language::text_with_values(
+                        language,
+                        "app_space_target_summary",
+                        &[
+                            ("target", target.subcategory.clone()),
+                            ("optional", optional.to_owned()),
+                            ("items", target.items.len().to_string()),
+                            ("bytes", format_bytes(target.total_size_bytes)),
+                        ],
+                    ))
+                    .show(ui, |ui| {
+                        if target.optional_cache_reset {
+                            ui.label(crate::language::text(
+                                language,
+                                "app_space_optional_cache_warning",
+                            ));
+                        }
+                        for item in target.items.iter_mut().take(300) {
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .add_enabled(!busy, egui::Checkbox::new(&mut item.selected, ""))
+                                    .changed()
+                                {
+                                    *confirmed = false;
+                                }
+                                ui.label(format!(
+                                    "{} · {}",
+                                    item.path,
+                                    format_bytes(item.size_bytes)
+                                ));
+                            });
+                        }
+                        if target.items.len() > 300 {
+                            ui.label(crate::language::text_with_values(
+                                language,
+                                "app_space_more_items",
+                                &[("count", (target.items.len() - 300).to_string())],
+                            ));
+                        }
+                    });
+                }
+            });
     }
 
     fn start_scan(&mut self) {
@@ -782,16 +947,16 @@ impl AppSpacePanel {
         self.managed_error = None;
     }
 
-    fn poll(&mut self, context: &egui::Context) {
-        self.poll_scan();
-        self.poll_recycle();
-        self.poll_managed_cleanup();
+    fn poll(&mut self, context: &egui::Context, language: crate::language::Language) {
+        self.poll_scan(language);
+        self.poll_recycle(language);
+        self.poll_managed_cleanup(language);
         if self.busy() {
             context.request_repaint_after(std::time::Duration::from_millis(100));
         }
     }
 
-    fn poll_scan(&mut self) {
+    fn poll_scan(&mut self, language: crate::language::Language) {
         if let Some(receiver) = self.progress_receiver.as_ref() {
             for progress in receiver.try_iter() {
                 self.progress = Some(progress);
@@ -818,44 +983,57 @@ impl AppSpacePanel {
                 self.scan_receiver = None;
                 self.progress_receiver = None;
                 self.progress = None;
-                self.error = Some("The application cache scan stopped unexpectedly.".to_owned());
+                self.error =
+                    Some(crate::language::text(language, "app_space_scan_stopped").to_owned());
             }
             Some(Err(mpsc::TryRecvError::Empty)) | None => {}
         }
     }
 
-    fn poll_recycle(&mut self) {
+    fn poll_recycle(&mut self, language: crate::language::Language) {
         let recycled = self.execute_receiver.as_ref().map(Receiver::try_recv);
         match recycled {
             Some(Ok(Ok((result, receipt)))) => {
                 self.execute_receiver = None;
                 self.remove_recycled_items(&result.recycled_ids);
                 self.history_events.push((
-                    "Kudu Application Cache Cleanup".to_owned(),
+                    crate::language::text(language, "app_space_cleanup_action").to_owned(),
                     "Windows".to_owned(),
-                    format!(
-                        "Moved {} of {} selected items to the Recycle Bin; recovered about {} bytes; {} items failed.",
-                        result.recycled_ids.len(),
-                        result.recycled_ids.len() + result.failed.len(),
-                        result.bytes_recovered,
-                        result.failed.len()
+                    crate::language::text_with_values(
+                        language,
+                        "app_space_history_recycled",
+                        &[
+                            ("moved", result.recycled_ids.len().to_string()),
+                            (
+                                "total",
+                                (result.recycled_ids.len() + result.failed.len()).to_string(),
+                            ),
+                            ("bytes", result.bytes_recovered.to_string()),
+                            ("failed", result.failed.len().to_string()),
+                        ],
                     ),
                 ));
                 self.result = Some(result);
                 self.receipt_notice = Some(match receipt {
                     Ok(receipt) => {
                         self.receipts_changed = true;
-                        Ok(format!("Cleanup receipt saved: {}", receipt.id))
+                        Ok(crate::language::text_with_values(
+                            language,
+                            "app_space_receipt_saved",
+                            &[("id", receipt.id)],
+                        ))
                     }
-                    Err(error) => Err(format!(
-                        "Cleanup completed, but its receipt could not be saved: {error}"
+                    Err(error) => Err(crate::language::text_with_values(
+                        language,
+                        "app_space_receipt_failed",
+                        &[("error", error)],
                     )),
                 });
             }
             Some(Ok(Err(error))) => {
                 self.execute_receiver = None;
                 self.history_events.push((
-                    "Kudu Application Cache Cleanup".to_owned(),
+                    crate::language::text(language, "app_space_cleanup_action").to_owned(),
                     "Windows".to_owned(),
                     error.clone(),
                 ));
@@ -863,9 +1041,9 @@ impl AppSpacePanel {
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
                 self.execute_receiver = None;
-                let error = "The cache cleanup stopped unexpectedly.".to_owned();
+                let error = crate::language::text(language, "app_space_cleanup_stopped").to_owned();
                 self.history_events.push((
-                    "Kudu Application Cache Cleanup".to_owned(),
+                    crate::language::text(language, "app_space_cleanup_action").to_owned(),
                     "Windows".to_owned(),
                     error.clone(),
                 ));
@@ -888,7 +1066,7 @@ impl AppSpacePanel {
         }
     }
 
-    fn poll_managed_cleanup(&mut self) {
+    fn poll_managed_cleanup(&mut self, language: crate::language::Language) {
         let managed = self
             .managed_receiver
             .as_ref()
@@ -900,9 +1078,10 @@ impl AppSpacePanel {
                 self.history_events.push((
                     outcome
                         .action
-                        .map(KuduSystemManagedCleanupAction::label)
-                        .unwrap_or("Kudu System Cleanup")
-                        .to_owned(),
+                        .map(|action| managed_action_name(language, action).to_owned())
+                        .unwrap_or_else(|| {
+                            crate::language::text(language, "app_space_managed_action").to_owned()
+                        }),
                     "Windows".to_owned(),
                     outcome.summary.clone(),
                 ));
@@ -913,9 +1092,10 @@ impl AppSpacePanel {
                 let action = self
                     .managed_running
                     .take()
-                    .map(KuduSystemManagedCleanupAction::label)
-                    .unwrap_or("Kudu System Cleanup")
-                    .to_owned();
+                    .map(|action| managed_action_name(language, action).to_owned())
+                    .unwrap_or_else(|| {
+                        crate::language::text(language, "app_space_managed_action").to_owned()
+                    });
                 self.managed_receiver = None;
                 self.history_events
                     .push((action, "Windows".to_owned(), error.clone()));
@@ -925,11 +1105,12 @@ impl AppSpacePanel {
                 let action = self
                     .managed_running
                     .take()
-                    .map(KuduSystemManagedCleanupAction::label)
-                    .unwrap_or("Kudu System Cleanup")
-                    .to_owned();
+                    .map(|action| managed_action_name(language, action).to_owned())
+                    .unwrap_or_else(|| {
+                        crate::language::text(language, "app_space_managed_action").to_owned()
+                    });
                 self.managed_receiver = None;
-                let error = "The Windows maintenance operation stopped unexpectedly.".to_owned();
+                let error = crate::language::text(language, "app_space_managed_stopped").to_owned();
                 self.history_events
                     .push((action, "Windows".to_owned(), error.clone()));
                 self.managed_error = Some(error);
@@ -944,6 +1125,38 @@ fn managed_target_key(target: &KuduSystemManagedCleanupTarget) -> String {
         "{:?}\u{1f}{}\u{1f}{:?}",
         target.action, target.subcategory, target.identity
     )
+}
+
+fn managed_action_name(
+    language: crate::language::Language,
+    action: KuduSystemManagedCleanupAction,
+) -> &'static str {
+    let key = match action {
+        KuduSystemManagedCleanupAction::DeliveryOptimization => "app_space_action_delivery",
+        KuduSystemManagedCleanupAction::WindowsComponents => "app_space_action_components",
+        KuduSystemManagedCleanupAction::DockerBuildCache => "app_space_action_docker",
+        KuduSystemManagedCleanupAction::PnpmUnusedPackages => "app_space_action_pnpm",
+        KuduSystemManagedCleanupAction::UvUnusedPackages => "app_space_action_uv",
+        KuduSystemManagedCleanupAction::DatabaseOptimization => "app_space_action_database",
+        KuduSystemManagedCleanupAction::OrphanedEnvironmentEntry => "app_space_action_environment",
+    };
+    crate::language::text(language, key)
+}
+
+fn managed_action_impact(
+    language: crate::language::Language,
+    action: KuduSystemManagedCleanupAction,
+) -> &'static str {
+    let key = match action {
+        KuduSystemManagedCleanupAction::DeliveryOptimization => "app_space_impact_delivery",
+        KuduSystemManagedCleanupAction::WindowsComponents => "app_space_impact_components",
+        KuduSystemManagedCleanupAction::DockerBuildCache => "app_space_impact_docker",
+        KuduSystemManagedCleanupAction::PnpmUnusedPackages => "app_space_impact_pnpm",
+        KuduSystemManagedCleanupAction::UvUnusedPackages => "app_space_impact_uv",
+        KuduSystemManagedCleanupAction::DatabaseOptimization => "app_space_impact_database",
+        KuduSystemManagedCleanupAction::OrphanedEnvironmentEntry => "app_space_impact_environment",
+    };
+    crate::language::text(language, key)
 }
 
 fn entry_key(entry: &KuduAppSpaceEntry) -> String {

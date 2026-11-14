@@ -561,7 +561,12 @@ impl UnifiedApp {
             #[cfg(windows)]
             CleanupTab::ApplicationCaches => {
                 let other_operations_busy = cleanup_busy || self.security_operation_running();
-                let open_uninstaller = self.app_space.show(ui, self.theme, other_operations_busy);
+                let open_uninstaller = self.app_space.show(
+                    ui,
+                    self.preferences.language,
+                    self.theme,
+                    other_operations_busy,
+                );
                 while let Some((action, target, detail)) = self.app_space.take_history_event() {
                     self.record_automation_action(&action, &target, &detail);
                 }
@@ -698,7 +703,11 @@ impl UnifiedApp {
                 while let Some((execution, receipt)) =
                     self.kudu_cleanup_receipts.take_retry_result()
                 {
-                    self.app_space.apply_retry_result(execution, receipt);
+                    self.app_space.apply_retry_result(
+                        self.preferences.language,
+                        execution,
+                        receipt,
+                    );
                 }
             }
             #[cfg(windows)]
