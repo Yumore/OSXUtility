@@ -5388,7 +5388,8 @@ impl eframe::App for UnifiedApp {
                 self.cleanup_busy_excluding_disk_analyzer() || self.security_operation_running();
             self.kudu_disk_analyzer_panel
                 .poll(context, disk_analyzer_other_operations_busy);
-            self.kudu_registry_cleaner_panel.poll(context);
+            self.kudu_registry_cleaner_panel
+                .poll(context, self.preferences.language);
             while let Some((action, target, detail)) =
                 self.kudu_registry_cleaner_panel.take_history_event()
             {

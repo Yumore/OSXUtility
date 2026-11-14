@@ -2,8 +2,8 @@ use app_core::kudu_history::{
     HistoryCategory, HistoryEntryType, KuduHistoryProvider, ScanHistoryEntry,
 };
 use app_core::kudu_registry_cleaner::{
-    registry_tweak_signature, KuduRegistryCleanerProvider, RegistryEntry, RegistryFixResult,
-    RegistryRisk,
+    registry_tweak_signature, KuduRegistryCleanerProvider, RegistryEntry, RegistryEntryType,
+    RegistryFixResult, RegistryRisk,
 };
 use app_material::ThemeMode;
 use eframe::egui::{self, Align2, Vec2};
@@ -93,7 +93,7 @@ impl KuduRegistryCleanerPanel {
         }
     }
 
-    pub(super) fn poll(&mut self, context: &egui::Context) {
+    pub(super) fn poll(&mut self, context: &egui::Context, language: crate::language::Language) {
         loop {
             let received = self.receiver.as_ref().map(|receiver| receiver.try_recv());
             match received {
@@ -155,14 +155,15 @@ impl KuduRegistryCleanerPanel {
                         self.scanned = false;
                     }
                     self.fixing_entry_ids.clear();
-                    self.history_events.push((
-                        "Windows registry cleaner".to_owned(),
-                        "Apply reviewed registry fixes".to_owned(),
-                        format!(
-                            "Applied {} change(s); {} item(s) failed.",
-                            outcome.result.fixed, outcome.result.failed
-                        ),
-                    ));
+                    let detail = registry_cleaner_text(
+                        language,
+                        "registry_cleaner_history_applied",
+                        &[
+                            ("fixed", outcome.result.fixed.to_string()),
+                            ("failed", outcome.result.failed.to_string()),
+                        ],
+                    );
+                    self.record_history(language, "registry_cleaner_target_apply", detail);
                     self.result = Some(outcome.result);
                     self.operation = None;
                     self.receiver = None;
@@ -188,17 +189,18 @@ impl KuduRegistryCleanerPanel {
                 }
                 Some(Err(mpsc::TryRecvError::Disconnected)) => {
                     let operation = self.operation;
-                    let (action, error) = match operation {
+                    let (target_key, error_key) = match operation {
                         Some(Operation::Scan) => (
-                            "Scan registry candidates",
-                            "The registry scan worker exited unexpectedly.",
+                            "registry_cleaner_target_scan",
+                            "registry_cleaner_error_scan_worker",
                         ),
                         Some(Operation::Fix) => (
-                            "Apply reviewed registry fixes",
-                            "The registry repair worker exited unexpectedly; changes may be partial. Rescan before continuing.",
+                            "registry_cleaner_target_apply",
+                            "registry_cleaner_error_fix_worker",
                         ),
                         None => break,
                     };
+                    let error = crate::language::text(language, error_key).to_owned();
                     self.fixing_entry_ids.clear();
                     self.operation = None;
                     self.receiver = None;
@@ -207,12 +209,8 @@ impl KuduRegistryCleanerPanel {
                     self.entries.clear();
                     self.fixable_entry_ids.clear();
                     self.scan_cancel_requested = false;
-                    self.error = Some(error.to_owned());
-                    self.history_events.push((
-                        "Windows registry cleaner".to_owned(),
-                        action.to_owned(),
-                        error.to_owned(),
-                    ));
+                    self.error = Some(error.clone());
+                    self.record_history(language, target_key, error);
                     break;
                 }
                 Some(Err(mpsc::TryRecvError::Empty)) | None => break,
@@ -227,6 +225,7 @@ impl KuduRegistryCleanerPanel {
         &mut self,
         ui: &mut egui::Ui,
         theme: ThemeMode,
+        language: crate::language::Language,
         other_operations_busy: bool,
     ) {
         if !self.entry_scan_started && !other_operations_busy {
@@ -235,23 +234,34 @@ impl KuduRegistryCleanerPanel {
                 self.start_scan();
             }
         }
-        ui.heading("Registry cleaner");
-        ui.label("Review obsolete registry references and advisory settings. Every selected change gets a Kudu backup first; if backup creation or verification fails, no changes are applied.");
+        ui.heading(crate::language::text(language, "registry_cleaner_tab"));
+        ui.label(crate::language::text(
+            language,
+            "registry_cleaner_description",
+        ));
         if !self.provider.is_available() {
             ui.colored_label(
                 app_material::text_secondary(),
-                "Registry scanning is available on Windows only.",
+                crate::language::text(language, "registry_cleaner_windows_only"),
             );
             return;
         }
         crate::material_card(ui, theme, |ui| {
             ui.colored_label(
                 app_material::warning(),
-                "Advanced operation · registry changes may affect Windows and applications. Review each candidate and the repair outcome before proceeding.",
+                crate::language::text(language, "registry_cleaner_warning"),
             );
-            ui.label(format!(
-                "{} selected candidate(s)",
-                self.entries.iter().filter(|entry| entry.selected).count()
+            ui.label(registry_cleaner_text(
+                language,
+                "registry_cleaner_selected_count",
+                &[(
+                    "count",
+                    self.entries
+                        .iter()
+                        .filter(|entry| entry.selected)
+                        .count()
+                        .to_string(),
+                )],
             ));
         });
 
@@ -259,7 +269,10 @@ impl KuduRegistryCleanerPanel {
         let controls_busy = self.is_busy() || other_operations_busy;
         ui.horizontal_wrapped(|ui| {
             if ui
-                .add_enabled(!controls_busy, egui::Button::new("Scan registry"))
+                .add_enabled(
+                    !controls_busy,
+                    egui::Button::new(crate::language::text(language, "registry_cleaner_scan")),
+                )
                 .clicked()
             {
                 self.start_scan();
@@ -267,7 +280,11 @@ impl KuduRegistryCleanerPanel {
             if ui
                 .add_enabled(
                     selected_count > 0 && !controls_busy,
-                    egui::Button::new(format!("Review fixes ({selected_count})")),
+                    egui::Button::new(registry_cleaner_text(
+                        language,
+                        "registry_cleaner_review_fixes",
+                        &[("count", selected_count.to_string())],
+                    )),
                 )
                 .clicked()
             {
@@ -279,8 +296,17 @@ impl KuduRegistryCleanerPanel {
             Some(Operation::Scan) => {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Scanning registry references and settings…");
-                    if ui.button("Cancel scan").clicked() {
+                    ui.label(crate::language::text(
+                        language,
+                        "registry_cleaner_progress_scan",
+                    ));
+                    if ui
+                        .button(crate::language::text(
+                            language,
+                            "registry_cleaner_cancel_scan",
+                        ))
+                        .clicked()
+                    {
                         self.scan_cancel_requested = true;
                         self.provider.cancel_scan();
                     }
@@ -289,8 +315,17 @@ impl KuduRegistryCleanerPanel {
             Some(Operation::Fix) => {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Creating and verifying the required Kudu backup…");
-                    if ui.button("Cancel repair").clicked() {
+                    ui.label(crate::language::text(
+                        language,
+                        "registry_cleaner_progress_backup",
+                    ));
+                    if ui
+                        .button(crate::language::text(
+                            language,
+                            "registry_cleaner_cancel_repair",
+                        ))
+                        .clicked()
+                    {
                         self.provider.cancel_fix();
                     }
                 });
@@ -300,31 +335,50 @@ impl KuduRegistryCleanerPanel {
                     } else {
                         (*current as f32 / *total as f32).clamp(0.0, 1.0)
                     };
-                    ui.add(
-                        egui::ProgressBar::new(fraction)
-                            .text(format!("{current}/{total} · {label}")),
-                    );
+                    ui.add(egui::ProgressBar::new(fraction).text(registry_cleaner_text(
+                        language,
+                        "registry_cleaner_progress_summary",
+                        &[
+                            ("current", current.to_string()),
+                            ("total", total.to_string()),
+                            (
+                                "label",
+                                localized_registry_progress_message(language, label),
+                            ),
+                        ],
+                    )));
                 }
             }
             None => {}
         }
         if let Some(error) = &self.error {
-            ui.colored_label(app_material::error(), error);
+            ui.colored_label(
+                app_material::error(),
+                localized_registry_message(language, error),
+            );
         }
 
         if let Some(result) = self.result.clone() {
-            self.render_result(ui, theme, &result);
+            self.render_result(ui, theme, language, &result);
         }
         if self.scanned && self.operation != Some(Operation::Scan) {
-            ui.add_enabled_ui(!controls_busy, |ui| self.render_categories(ui, theme));
+            ui.add_enabled_ui(!controls_busy, |ui| {
+                self.render_categories(ui, theme, language)
+            });
         } else if !self.scanned && self.operation.is_none() {
             crate::material_card(ui, theme, |ui| {
-                ui.strong("No registry scan yet");
-                ui.label("Scan to review broken references, security checks, network and service candidates, and scheduled-task suggestions.");
+                ui.strong(crate::language::text(
+                    language,
+                    "registry_cleaner_no_scan_title",
+                ));
+                ui.label(crate::language::text(
+                    language,
+                    "registry_cleaner_no_scan_description",
+                ));
             });
         }
         if self.show_confirmation {
-            self.render_confirmation(ui.ctx(), theme, other_operations_busy);
+            self.render_confirmation(ui.ctx(), theme, language, other_operations_busy);
         }
     }
 
@@ -413,25 +467,34 @@ impl KuduRegistryCleanerPanel {
         self.show_confirmation = false;
     }
 
-    fn render_categories(&mut self, ui: &mut egui::Ui, theme: ThemeMode) {
+    fn render_categories(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: crate::language::Language,
+    ) {
         if self.entries.is_empty() {
             crate::material_card(ui, theme, |ui| {
-                ui.label("No registry issues or advisory items were found.");
+                ui.label(crate::language::text(
+                    language,
+                    "registry_cleaner_no_findings",
+                ));
             });
             return;
         }
-        const TITLES: [&str; 6] = [
-            "Registry cleanup",
-            "Security checks",
-            "Performance",
-            "Network security",
-            "Services",
-            "Scheduled tasks",
+        const TITLE_KEYS: [&str; 6] = [
+            "registry_cleaner_category_cleanup",
+            "registry_cleaner_category_security",
+            "registry_cleaner_category_performance",
+            "registry_cleaner_category_network",
+            "registry_cleaner_category_services",
+            "registry_cleaner_category_tasks",
         ];
         egui::ScrollArea::vertical()
             .max_height(440.0)
             .show(ui, |ui| {
-                for (card_index, title) in TITLES.iter().enumerate() {
+                for (card_index, title_key) in TITLE_KEYS.iter().enumerate() {
+                    let title = crate::language::text(language, title_key);
                     let indices = self
                         .entries
                         .iter()
@@ -443,9 +506,7 @@ impl KuduRegistryCleanerPanel {
                     let count = indices.len();
                     let eligible_count = indices
                         .iter()
-                        .filter(|index| {
-                            self.fixable_entry_ids.contains(&self.entries[**index].id)
-                        })
+                        .filter(|index| self.fixable_entry_ids.contains(&self.entries[**index].id))
                         .count();
                     let selected = indices
                         .iter()
@@ -462,10 +523,31 @@ impl KuduRegistryCleanerPanel {
                     crate::material_card(ui, theme, |ui| {
                         ui.horizontal_wrapped(|ui| {
                             let label = if count == 0 {
-                                format!("{title} · Clear")
+                                registry_cleaner_text(
+                                    language,
+                                    "registry_cleaner_category_clear",
+                                    &[
+                                        ("category", title.to_owned()),
+                                        (
+                                            "clear",
+                                            crate::language::text(
+                                                language,
+                                                "registry_cleaner_clear",
+                                            )
+                                            .to_owned(),
+                                        ),
+                                    ],
+                                )
                             } else {
-                                format!(
-                                    "{title} · {count} candidates · {selected}/{eligible_count} eligible selected"
+                                registry_cleaner_text(
+                                    language,
+                                    "registry_cleaner_category_summary",
+                                    &[
+                                        ("category", title.to_owned()),
+                                        ("count", count.to_string()),
+                                        ("selected", selected.to_string()),
+                                        ("eligible", eligible_count.to_string()),
+                                    ],
                                 )
                             };
                             if ui
@@ -477,21 +559,36 @@ impl KuduRegistryCleanerPanel {
                             if high_risk > 0 {
                                 ui.colored_label(
                                     app_material::error(),
-                                    format!("{high_risk} high risk"),
+                                    registry_cleaner_text(
+                                        language,
+                                        "registry_cleaner_high_risk_count",
+                                        &[("count", high_risk.to_string())],
+                                    ),
                                 );
                             }
                             if eligible_count > 0
-                                && ui.checkbox(&mut select_all, "Select all eligible").changed()
+                                && ui
+                                    .checkbox(
+                                        &mut select_all,
+                                        crate::language::text(
+                                            language,
+                                            "registry_cleaner_select_all_eligible",
+                                        ),
+                                    )
+                                    .changed()
                             {
                                 self.toggle_category(card_index, select_all);
                             }
                         });
                         if self.expanded_cards[card_index] {
                             for index in &indices {
-                                self.render_entry(ui, theme, *index);
+                                self.render_entry(ui, theme, language, *index);
                             }
                             if count == 0 {
-                                ui.label("No findings in this category.");
+                                ui.label(crate::language::text(
+                                    language,
+                                    "registry_cleaner_no_category_findings",
+                                ));
                             }
                         }
                     });
@@ -500,7 +597,13 @@ impl KuduRegistryCleanerPanel {
             });
     }
 
-    fn render_entry(&mut self, ui: &mut egui::Ui, theme: ThemeMode, index: usize) {
+    fn render_entry(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: crate::language::Language,
+        index: usize,
+    ) {
         let entry = self.entries[index].clone();
         let fixable = self.fixable_entry_ids.contains(&entry.id);
         let mut selected = entry.selected;
@@ -523,13 +626,19 @@ impl KuduRegistryCleanerPanel {
                     );
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.colored_label(risk_color, risk_label(entry.risk));
-                    ui.colored_label(colors.primary, entry.entry_type.label());
+                    ui.colored_label(risk_color, registry_risk_label(language, entry.risk));
+                    ui.colored_label(
+                        colors.primary,
+                        registry_entry_type_label(language, entry.entry_type),
+                    );
                 });
             });
         });
         if !fixable {
-            ui.weak("This advisory item is not preapproved for automated repair.");
+            ui.weak(crate::language::text(
+                language,
+                "registry_cleaner_advisory_not_fixable",
+            ));
         }
         if selected != entry.selected {
             self.entries[index].selected = selected;
@@ -569,27 +678,44 @@ impl KuduRegistryCleanerPanel {
         }
     }
 
-    fn render_result(&mut self, ui: &mut egui::Ui, theme: ThemeMode, result: &RegistryFixResult) {
+    fn render_result(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: crate::language::Language,
+        result: &RegistryFixResult,
+    ) {
         crate::material_card(ui, theme, |ui| {
             if self.fix_incomplete {
                 ui.colored_label(
                     app_material::warning(),
-                    "The provider did not report every selected item. Some changes may have applied; rescan before retrying.",
+                    crate::language::text(language, "registry_cleaner_incomplete_result"),
                 );
             }
             ui.horizontal_wrapped(|ui| {
                 ui.colored_label(
                     app_material::success(),
-                    format!("Applied {} change(s)", result.fixed),
+                    registry_cleaner_text(
+                        language,
+                        "registry_cleaner_applied_count",
+                        &[("count", result.fixed.to_string())],
+                    ),
                 );
                 if result.failed > 0 {
                     let label = if self.show_failures {
-                        "Hide failure details"
+                        crate::language::text(language, "registry_cleaner_hide_failures")
                     } else {
-                        "Show failure details"
+                        crate::language::text(language, "registry_cleaner_show_failures")
                     };
                     if ui
-                        .link(format!("{} failed · {label}", result.failed))
+                        .link(registry_cleaner_text(
+                            language,
+                            "registry_cleaner_failure_count_link",
+                            &[
+                                ("count", result.failed.to_string()),
+                                ("label", label.to_owned()),
+                            ],
+                        ))
                         .clicked()
                     {
                         self.show_failures = !self.show_failures;
@@ -611,47 +737,75 @@ impl KuduRegistryCleanerPanel {
         &mut self,
         context: &egui::Context,
         theme: ThemeMode,
+        language: crate::language::Language,
         other_operations_busy: bool,
     ) {
         let selected_count = self.entries.iter().filter(|entry| entry.selected).count();
         let mut confirmed = false;
         let mut cancelled = false;
-        egui::Window::new("Confirm registry changes")
-            .collapsible(false)
-            .resizable(false)
-            .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
-            .show(context, |ui| {
-                crate::material_card(ui, theme, |ui| {
-                    ui.label(format!(
-                        "Apply fixes to {selected_count} selected registry item(s)?"
-                    ));
-                    ui.colored_label(
-                        app_material::warning(),
-                        "Changes directly modify the Windows registry and may affect system behavior or recovery policies.",
-                    );
-                    ui.label("The selected targets will be backed up first. If Kudu cannot create and verify the backup, no changes will be applied.");
-                });
-                ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
-                        cancelled = true;
-                    }
-                    if ui
-                        .add_enabled(
-                            !other_operations_busy && selected_count > 0,
-                            egui::Button::new("Confirm and apply"),
-                        )
-                        .clicked()
-                    {
-                        confirmed = true;
-                    }
-                });
+        egui::Window::new(crate::language::text(
+            language,
+            "registry_cleaner_confirm_title",
+        ))
+        .collapsible(false)
+        .resizable(false)
+        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+        .show(context, |ui| {
+            crate::material_card(ui, theme, |ui| {
+                ui.label(registry_cleaner_text(
+                    language,
+                    "registry_cleaner_confirm_count",
+                    &[("count", selected_count.to_string())],
+                ));
+                ui.colored_label(
+                    app_material::warning(),
+                    crate::language::text(language, "registry_cleaner_confirm_warning"),
+                );
+                ui.label(crate::language::text(
+                    language,
+                    "registry_cleaner_backup_guarantee",
+                ));
             });
+            ui.horizontal(|ui| {
+                if ui
+                    .button(crate::language::text(language, "registry_cleaner_cancel"))
+                    .clicked()
+                {
+                    cancelled = true;
+                }
+                if ui
+                    .add_enabled(
+                        !other_operations_busy && selected_count > 0,
+                        egui::Button::new(crate::language::text(
+                            language,
+                            "registry_cleaner_confirm_apply",
+                        )),
+                    )
+                    .clicked()
+                {
+                    confirmed = true;
+                }
+            });
+        });
         if cancelled {
             self.show_confirmation = false;
         }
         if confirmed {
             self.start_fix(other_operations_busy);
         }
+    }
+
+    fn record_history(
+        &mut self,
+        language: crate::language::Language,
+        target_key: &str,
+        detail: String,
+    ) {
+        self.history_events.push((
+            crate::language::text(language, "registry_cleaner_history_action").to_owned(),
+            crate::language::text(language, target_key).to_owned(),
+            detail,
+        ));
     }
 }
 
@@ -776,10 +930,156 @@ fn civil_from_days(days_since_epoch: i64) -> (i64, i64, i64) {
     (year + i64::from(month <= 2), month, day)
 }
 
-fn risk_label(risk: RegistryRisk) -> &'static str {
-    match risk {
-        RegistryRisk::Low => "Low",
-        RegistryRisk::Medium => "Medium",
-        RegistryRisk::High => "High",
+fn registry_risk_label(language: crate::language::Language, risk: RegistryRisk) -> &'static str {
+    crate::language::text(
+        language,
+        match risk {
+            RegistryRisk::Low => "registry_cleaner_risk_low",
+            RegistryRisk::Medium => "registry_cleaner_risk_medium",
+            RegistryRisk::High => "registry_cleaner_risk_high",
+        },
+    )
+}
+
+fn registry_entry_type_label(
+    language: crate::language::Language,
+    entry_type: RegistryEntryType,
+) -> &'static str {
+    crate::language::text(
+        language,
+        match entry_type {
+            RegistryEntryType::Obsolete => "registry_cleaner_type_obsolete",
+            RegistryEntryType::Invalid => "registry_cleaner_type_invalid",
+            RegistryEntryType::Orphaned => "registry_cleaner_type_orphaned",
+            RegistryEntryType::Broken => "registry_cleaner_type_broken",
+            RegistryEntryType::Vulnerability | RegistryEntryType::Privacy => {
+                "registry_cleaner_type_security"
+            }
+            RegistryEntryType::Performance => "registry_cleaner_type_performance",
+            RegistryEntryType::Network => "registry_cleaner_type_network",
+            RegistryEntryType::Service => "registry_cleaner_type_service",
+            RegistryEntryType::Task => "registry_cleaner_type_task",
+        },
+    )
+}
+
+fn localized_registry_message(language: crate::language::Language, message: &str) -> String {
+    let exact_key = match message {
+        "Registry scan cancelled; partial results were discarded." => {
+            Some("registry_cleaner_error_scan_cancelled")
+        }
+        "The registry scan worker exited unexpectedly." => {
+            Some("registry_cleaner_error_scan_worker")
+        }
+        "The registry repair worker exited unexpectedly; changes may be partial. Rescan before continuing." => {
+            Some("registry_cleaner_error_fix_worker")
+        }
+        "Registry scanning is available on Windows only." => {
+            Some("registry_cleaner_windows_only")
+        }
+        "Backup was cancelled before any registry changes were applied." => {
+            Some("registry_cleaner_error_backup_cancelled")
+        }
+        "Kudu 注册表清理仅支持 Windows。" | "Kudu 注册表设置仅支持 Windows。" => {
+            Some("registry_cleaner_windows_only")
+        }
+        "注册表忽略项数量或签名长度超出限制。" => {
+            Some("registry_cleaner_error_ignore_limit")
+        }
+        "Kudu 注册表忽略项更新锁已损坏。" => {
+            Some("registry_cleaner_error_ignore_lock")
+        }
+        "Kudu 注册表扫描会话锁已损坏。" => {
+            Some("registry_cleaner_error_scan_lock")
+        }
+        _ => None,
+    };
+    if let Some(key) = exact_key {
+        return crate::language::text(language, key).to_owned();
     }
+
+    for (prefix, key) in [
+        (
+            "Registry scan failed: ",
+            "registry_cleaner_error_scan_detail",
+        ),
+        (
+            "Registry repair failed: ",
+            "registry_cleaner_error_fix_detail",
+        ),
+        (
+            "Registry changes completed, but Kudu history could not be written: ",
+            "registry_cleaner_error_history_detail",
+        ),
+        (
+            "Could not save ignored registry recommendations: ",
+            "registry_cleaner_error_ignore_detail",
+        ),
+        (
+            "Could not save ignored registry recommendation: ",
+            "registry_cleaner_error_ignore_detail",
+        ),
+        (
+            "注册表备份失败，未执行任何修改：",
+            "registry_cleaner_error_backup_detail",
+        ),
+    ] {
+        if let Some(detail) = message.strip_prefix(prefix) {
+            return registry_cleaner_text(language, key, &[("detail", detail.to_owned())]);
+        }
+    }
+    message.to_owned()
+}
+
+fn localized_registry_progress_message(
+    language: crate::language::Language,
+    message: &str,
+) -> String {
+    let exact_key = match message {
+        "Creating and verifying Kudu backup…" => Some("registry_cleaner_progress_backup"),
+        "没有可修复的已选候选项" => Some("registry_cleaner_progress_nothing_to_fix"),
+        "完成" => Some("registry_cleaner_progress_complete"),
+        "注册表备份失败或已取消，未执行任何修改" => {
+            Some("registry_cleaner_progress_backup_failed")
+        }
+        _ => None,
+    };
+    if let Some(key) = exact_key {
+        return crate::language::text(language, key).to_owned();
+    }
+    if let Some(issue) = message.strip_prefix("正在处理：") {
+        return registry_cleaner_text(
+            language,
+            "registry_cleaner_progress_processing",
+            &[("issue", issue.to_owned())],
+        );
+    }
+    message.to_owned()
+}
+
+fn registry_cleaner_text(
+    language: crate::language::Language,
+    key: &str,
+    values: &[(&str, String)],
+) -> String {
+    let template = crate::language::text(language, key);
+    let mut rendered = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        rendered.push_str(&rest[..open]);
+        rest = &rest[open..];
+        let Some(close) = rest.find('}') else {
+            rendered.push_str(rest);
+            return rendered;
+        };
+        let name = &rest[1..close];
+        if let Some((_, replacement)) = values.iter().find(|(candidate, _)| *candidate == name) {
+            rendered.push_str(replacement);
+        } else {
+            rendered.push_str(&rest[..=close]);
+        }
+        rest = &rest[close + 1..];
+    }
+    rendered.push_str(rest);
+    rendered
 }

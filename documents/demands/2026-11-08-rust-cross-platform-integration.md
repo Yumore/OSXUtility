@@ -20,7 +20,7 @@ macOS Applications 页从 appcast 的 HTTPS 源检查 Sparkle 更新，显示当
 
 统一入口采用 Rust `app-material` 的 egui Material 组件；左侧导航内容左对齐；主题支持跟随系统、白天模式和黑夜模式；固定 UI 文案与导航项支持简体中文、繁體中文和英语。Windows 原 egui 入口仍使用其现有 Material 风格代码和 eframe 0.27；其页面 API 尚未升级到统一入口的 eframe 0.33，故暂未共用新主题适配层。`runtimes/materialSkin/MaterialSkin.dll` 是原 Windows 工程的 .NET 运行库，不能作为 Rust 主题依赖。macOS 的 MacPorts 页面已接入 Rust `port installed`、`port outdated` 和按名称的 `port search`，在后台读取、合并活动版本与更新状态，提供列表过滤、目录搜索和刷新。安装、卸载及随后的端口缓存清理、单项升级、过期端口全量升级、搜索结果安装队列及确认后的 `port selfupdate` 也已接入：用户先在窗口确认，再由 macOS 系统管理员授权对话框授权；后台执行结束后刷新清单。MacPorts 默认源管理可读取固定 `/opt/local/etc/macports/sources.conf`、预览替换、经系统授权备份并原子写入，随后同步 ports tree。Homebrew 页从系统 `brew` 或用户专属目录读取 Formula/Cask 已安装版本与过期清单，提供筛选、后台刷新、目录搜索、单项安装/升级/卸载、过期包批量升级及确认后的元数据更新；没有系统 Homebrew 时，用户可主动下载固定上游提交到 Application Support，Rust 会在新目录中解包、执行版本预检并以回滚方式安装，同时保留含已安装 Cask 的现有目录。私有运行时只在 macOS 按用户请求下载，不随应用打包。
 
-统一 UI 约束：使用 egui + Material 风格，主题支持跟随系统、白天模式和黑夜模式；左侧导航文字左对齐；界面语言支持简体中文、繁体中文和英语。以上选项已接入统一 Rust 入口。
+统一 UI 约束：使用 egui + Material 风格，主题支持跟随系统、白天模式和黑夜模式；左侧导航文字左对齐；界面语言支持简体中文、繁体中文和英语。以上选项已接入统一 Rust 入口。Windows Kudu 注册表清理页的固定控件、分类、风险/类型标签、状态、确认及 Automation 摘要也使用这三种语言；注册表路径、候选说明和 provider 诊断保留为原始数据。
 
 在 macOS 构建当前入口：
 

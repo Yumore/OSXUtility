@@ -155,7 +155,7 @@ impl UnifiedApp {
             CleanupTab::CleanupReceipts => ui.label("Review Kudu cleanup receipts, retry eligible failures, and export receipt details."),
             CleanupTab::InvalidShortcuts => ui.label(crate::language::text(self.preferences.language, "invalid_shortcuts_overview")),
             CleanupTab::NetworkCleanup => ui.label("Review local DNS/ARP caches, saved Wi-Fi profiles and Windows network history; explicit confirmation is required before changes."),
-            CleanupTab::RegistryCleaner => ui.label("Review Windows registry candidates and recommendations; selected fixes require a verified Kudu backup and explicit confirmation."),
+            CleanupTab::RegistryCleaner => ui.label(crate::language::text(self.preferences.language, "registry_cleaner_overview")),
             CleanupTab::DiskAnalyzer => ui.label(crate::language::text(self.preferences.language, "disk_analyzer_overview")),
             CleanupTab::DiskMaintenance => ui.label(crate::language::text(self.preferences.language, "cleanup_disk_maintenance_overview")),
             CleanupTab::DownloadsReview => ui.label("Review regular files in the configured Downloads folder; selected files move to the Recycle Bin only after identity revalidation and exact confirmation."),
@@ -260,7 +260,7 @@ impl UnifiedApp {
             ui.selectable_value(
                 &mut self.cleanup_tab,
                 CleanupTab::RegistryCleaner,
-                "Registry cleaner",
+                crate::language::text(self.preferences.language, "registry_cleaner_tab"),
             );
             #[cfg(windows)]
             ui.selectable_value(
@@ -556,8 +556,12 @@ impl UnifiedApp {
             CleanupTab::RegistryCleaner => {
                 let other_operations_busy = self.cleanup_busy_excluding_registry_cleaner()
                     || self.security_operation_running();
-                self.kudu_registry_cleaner_panel
-                    .render(ui, self.theme, other_operations_busy);
+                self.kudu_registry_cleaner_panel.render(
+                    ui,
+                    self.theme,
+                    self.preferences.language,
+                    other_operations_busy,
+                );
                 while let Some((action, target, detail)) =
                     self.kudu_registry_cleaner_panel.take_history_event()
                 {
