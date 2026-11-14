@@ -12,6 +12,11 @@ EGUI_CRATES = {
     "ecolor", "eframe", "egui", "egui-winit", "egui_glow", "emath",
     "epaint", "epaint_default_fonts",
 }
+OBJC2_MIT_FALLBACKS = {
+    ("block2", "0.6.2"),
+    ("objc2-app-kit", "0.3.2"),
+    ("objc2-uniform-type-identifiers", "0.3.2"),
+}
 
 
 def main() -> int:
@@ -62,10 +67,17 @@ def main() -> int:
             if path.is_file() and path.resolve().is_relative_to(source.resolve()) and path not in license_paths:
                 license_paths.append(path)
         fallback_license = None
+        fallback_license_label = None
         if package["name"] in EGUI_CRATES and package["version"] == "0.33.3" and not license_paths:
             fallback_license = root / "LICENSES" / "third-party" / "egui-0.33.3-MIT.txt"
             if not fallback_license.is_file():
                 raise FileNotFoundError(fallback_license)
+            fallback_license_label = "LICENSE-MIT@egui-0.33.3"
+        elif (package["name"], package["version"]) in OBJC2_MIT_FALLBACKS and not license_paths:
+            fallback_license = root / "LICENSES" / "third-party" / "objc2-MIT.txt"
+            if not fallback_license.is_file():
+                raise FileNotFoundError(fallback_license)
+            fallback_license_label = "LICENSE-MIT@objc2-0.3.2"
         has_crate_license = bool(license_paths) or fallback_license is not None
         if package["name"] == "epaint_default_fonts":
             for path in sorted((source / "fonts").glob("*.txt")):
@@ -89,7 +101,7 @@ def main() -> int:
                     package.get("repository") or "", ", ".join(package.get("authors") or []),
                     ",".join(
                         [str(path.resolve().relative_to(source.resolve())) for path in license_paths]
-                        + (["LICENSE-MIT@egui-0.33.3"] if fallback_license else [])
+                        + ([fallback_license_label] if fallback_license_label else [])
                     ),
                 ]
             )

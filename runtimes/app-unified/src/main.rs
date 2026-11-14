@@ -850,6 +850,10 @@ struct UnifiedApp {
     archive_path: String,
     archive_password: zeroize::Zeroizing<String>,
     #[cfg(target_os = "macos")]
+    archive_default_handler: Option<archives_ui::ArchiveDefaultHandlerRegistration>,
+    #[cfg(target_os = "macos")]
+    archive_default_handler_report: Option<archives_ui::ArchiveDefaultHandlerReport>,
+    #[cfg(target_os = "macos")]
     open_finder_archive_when_idle: bool,
     archive_preview: Option<archives::ArchivePreview>,
     pending_archive_preview: Option<Receiver<Result<archives::ArchivePreview, String>>>,
@@ -1697,6 +1701,10 @@ impl UnifiedApp {
             confirm_hosts_apply: false,
             archive_path: String::new(),
             archive_password: zeroize::Zeroizing::new(String::new()),
+            #[cfg(target_os = "macos")]
+            archive_default_handler: None,
+            #[cfg(target_os = "macos")]
+            archive_default_handler_report: None,
             #[cfg(target_os = "macos")]
             open_finder_archive_when_idle: false,
             archive_preview: None,
@@ -3534,6 +3542,10 @@ impl UnifiedApp {
     }
 
     fn extract_archive(&mut self) {
+        #[cfg(target_os = "macos")]
+        if self.archive_default_handler.is_some() {
+            return;
+        }
         let Some(preview) = self.archive_preview.clone() else {
             return;
         };
@@ -3588,6 +3600,10 @@ impl UnifiedApp {
     }
 
     fn compress_input(&mut self) {
+        #[cfg(target_os = "macos")]
+        if self.archive_default_handler.is_some() {
+            return;
+        }
         let Some(preview) = self.compression_preview.clone() else {
             return;
         };
@@ -5316,6 +5332,8 @@ impl UnifiedApp {
 impl eframe::App for UnifiedApp {
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         self.theme = theme_mode(context.theme());
+        #[cfg(target_os = "macos")]
+        self.update_archive_default_handler(context);
         if self.page != Page::AndroidDevices {
             self.android_device_panel.clear_if_inactive();
         }

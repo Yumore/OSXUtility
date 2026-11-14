@@ -31,6 +31,9 @@ use zip::ZipWriter;
 
 #[path = "apple_archive.rs"]
 mod apple_archive;
+#[cfg(target_os = "macos")]
+#[path = "default_handler_macos.rs"]
+pub(crate) mod default_handler_macos;
 #[path = "wim.rs"]
 mod wim;
 

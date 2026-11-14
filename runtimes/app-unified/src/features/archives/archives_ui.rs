@@ -1,5 +1,7 @@
 use crate::{archives, archives::CompressionFormat, loading, material_card, UnifiedApp};
 use eframe::egui;
+#[cfg(target_os = "macos")]
+use std::sync::mpsc::{Receiver, TryRecvError};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum ArchiveTab {
@@ -7,7 +9,96 @@ pub(super) enum ArchiveTab {
     Compress,
 }
 
+#[cfg(target_os = "macos")]
+pub(super) struct ArchiveDefaultHandlerRegistration {
+    next_index: usize,
+    registered: usize,
+    failures: Vec<&'static str>,
+    pending: Option<Receiver<bool>>,
+}
+
+#[cfg(target_os = "macos")]
+pub(super) struct ArchiveDefaultHandlerReport {
+    registered: usize,
+    failures: Vec<&'static str>,
+}
+
+#[cfg(target_os = "macos")]
+impl ArchiveDefaultHandlerRegistration {
+    fn new() -> Self {
+        Self {
+            next_index: 0,
+            registered: 0,
+            failures: Vec::new(),
+            pending: None,
+        }
+    }
+}
+
 impl UnifiedApp {
+    #[cfg(target_os = "macos")]
+    pub(super) fn update_archive_default_handler(&mut self, context: &egui::Context) {
+        let Some(mut registration) = self.archive_default_handler.take() else {
+            return;
+        };
+
+        if let Some(receiver) = registration.pending.take() {
+            match receiver.try_recv() {
+                Ok(true) => {
+                    registration.registered += 1;
+                    registration.next_index += 1;
+                }
+                Ok(false) | Err(TryRecvError::Disconnected) => {
+                    registration.failures.push(
+                        archives::default_handler_macos::ARCHIVE_TYPES[registration.next_index]
+                            .label,
+                    );
+                    registration.next_index = archives::default_handler_macos::ARCHIVE_TYPES.len();
+                }
+                Err(TryRecvError::Empty) => {
+                    registration.pending = Some(receiver);
+                    self.archive_default_handler = Some(registration);
+                    context.request_repaint_after(std::time::Duration::from_millis(100));
+                    return;
+                }
+            }
+        }
+
+        while registration.next_index < archives::default_handler_macos::ARCHIVE_TYPES.len() {
+            let archive_type =
+                archives::default_handler_macos::ARCHIVE_TYPES[registration.next_index];
+            match archives::default_handler_macos::request_default_handler(archive_type.identifier)
+            {
+                Ok(None) => registration.next_index += 1,
+                Ok(Some(receiver)) => {
+                    registration.pending = Some(receiver);
+                    break;
+                }
+                Err(archives::default_handler_macos::DefaultHandlerError::UnknownContentType) => {
+                    registration.failures.push(archive_type.label);
+                    registration.next_index += 1;
+                }
+                Err(
+                    archives::default_handler_macos::DefaultHandlerError::MainThreadUnavailable,
+                ) => {
+                    registration.failures.push(archive_type.label);
+                    registration.next_index = archives::default_handler_macos::ARCHIVE_TYPES.len();
+                    break;
+                }
+            }
+        }
+
+        if registration.next_index >= archives::default_handler_macos::ARCHIVE_TYPES.len() {
+            self.archive_default_handler_report = Some(ArchiveDefaultHandlerReport {
+                registered: registration.registered,
+                failures: registration.failures,
+            });
+        } else {
+            self.archive_default_handler = Some(registration);
+            context.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+    }
+
     pub(super) fn show_archives(&mut self, ui: &mut egui::Ui) {
         let language = self.preferences.language;
         ui.heading(crate::language::text(language, "archives_title"));
@@ -36,6 +127,60 @@ impl UnifiedApp {
             language,
             "archives_extract_description",
         ));
+        #[cfg(target_os = "macos")]
+        {
+            let registration_busy = self.archive_default_handler.is_some();
+            let operations_busy = self.pending_archive_preview.is_some()
+                || self.pending_archive_extract.is_some()
+                || self.pending_compression_preview.is_some()
+                || self.pending_compression.is_some();
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(
+                        !registration_busy && !operations_busy,
+                        egui::Button::new(crate::language::text(
+                            language,
+                            "archives_set_default_handler",
+                        )),
+                    )
+                    .clicked()
+                {
+                    self.archive_default_handler_report = None;
+                    self.archive_default_handler = Some(ArchiveDefaultHandlerRegistration::new());
+                }
+                if let Some(registration) = &self.archive_default_handler {
+                    loading(
+                        ui,
+                        crate::language::text(language, "archives_default_handler_waiting"),
+                    );
+                    ui.small(
+                        crate::language::text(language, "archives_default_handler_progress")
+                            .replace("{done}", &registration.next_index.to_string())
+                            .replace(
+                                "{total}",
+                                &archives::default_handler_macos::ARCHIVE_TYPES
+                                    .len()
+                                    .to_string(),
+                            ),
+                    );
+                }
+            });
+            if let Some(report) = &self.archive_default_handler_report {
+                if report.failures.is_empty() {
+                    ui.colored_label(
+                        app_material::success(),
+                        crate::language::text(language, "archives_default_handler_complete"),
+                    );
+                } else {
+                    ui.colored_label(
+                        app_material::error(),
+                        crate::language::text(language, "archives_default_handler_partial")
+                            .replace("{count}", &report.registered.to_string())
+                            .replace("{formats}", &report.failures.join(", ")),
+                    );
+                }
+            }
+        }
         #[cfg(target_os = "macos")]
         let pending_finder_archives = crate::finder_uninstall::pending_archive_paths_count();
         #[cfg(target_os = "macos")]
