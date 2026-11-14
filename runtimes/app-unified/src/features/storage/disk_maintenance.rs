@@ -1,6 +1,6 @@
 use app_core::kudu_disk_maintenance::{
     is_selectable, KuduDiskMaintenanceProvider, TrimDriveInfo, TrimEncryptionStatus, TrimMediaType,
-    TrimProgress, TrimProgressPhase, TrimRunResult, TrimStatus,
+    TrimProgress, TrimProgressPhase, TrimRunResult, TrimStatus, TrimSupport,
 };
 use app_material::ThemeMode;
 use eframe::egui::{self, Color32};
@@ -106,17 +106,32 @@ impl KuduDiskMaintenancePanel {
         self.poll_batch(ctx);
     }
 
-    pub(super) fn render(&mut self, ui: &mut egui::Ui, theme: ThemeMode, host_busy: bool) {
+    pub(super) fn render(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: crate::language::Language,
+        host_busy: bool,
+    ) {
         if !self.entry_refresh_started && !host_busy {
             self.entry_refresh_started = true;
             self.start_list();
         }
-        self.show_contents(ui, theme, host_busy);
+        self.show_contents(ui, theme, language, host_busy);
     }
 
-    fn show_contents(&mut self, ui: &mut egui::Ui, theme: ThemeMode, host_busy: bool) {
+    fn show_contents(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: crate::language::Language,
+        host_busy: bool,
+    ) {
         crate::material_card(ui, theme, |ui| {
-            ui.label("Review local volumes, media types, and recent TRIM history. Before running, the provider rechecks current drive state. HDDs, removable drives, and volumes trimmed within the last 24 hours are excluded. Administrator privileges are required.");
+            ui.label(crate::language::text(
+                language,
+                "cleanup_disk_maintenance_description",
+            ));
         });
 
         let mut refresh_clicked = false;
@@ -125,27 +140,45 @@ impl KuduDiskMaintenancePanel {
                 if ui
                     .add_enabled(
                         !host_busy && !self.is_busy(),
-                        egui::Button::new("Refresh drives"),
+                        egui::Button::new(crate::language::text(
+                            language,
+                            "disk_maintenance_refresh",
+                        )),
                     )
                     .clicked()
                 {
                     refresh_clicked = true;
                 }
                 for (filter, label) in [
-                    (DriveFilter::All, "All drives"),
-                    (DriveFilter::Ssd, "SSD / NVMe"),
-                    (DriveFilter::NeedsTrim, "Recommended"),
+                    (
+                        DriveFilter::All,
+                        crate::language::text(language, "disk_maintenance_filter_all"),
+                    ),
+                    (
+                        DriveFilter::Ssd,
+                        crate::language::text(language, "disk_maintenance_filter_ssd"),
+                    ),
+                    (
+                        DriveFilter::NeedsTrim,
+                        crate::language::text(language, "disk_maintenance_filter_recommended"),
+                    ),
                 ] {
                     if ui.selectable_label(self.filter == filter, label).clicked() {
                         self.filter = filter;
                     }
                 }
                 let selected_count = self.selected_count();
-                ui.label(format!("{selected_count} volume(s) selected"));
+                ui.label(
+                    crate::language::text(language, "disk_maintenance_selected_count")
+                        .replace("{count}", &selected_count.to_string()),
+                );
                 if ui
                     .add_enabled(
                         selected_count > 0 && !host_busy && !self.is_busy() && !self.confirm_open,
-                        egui::Button::new(format!("Run TRIM ({selected_count})")),
+                        egui::Button::new(
+                            crate::language::text(language, "disk_maintenance_run_trim")
+                                .replace("{count}", &selected_count.to_string()),
+                        ),
                     )
                     .clicked()
                 {
@@ -159,13 +192,16 @@ impl KuduDiskMaintenancePanel {
             crate::material_card(ui, theme, |ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Reading local drive and TRIM status…");
+                    ui.label(crate::language::text(language, "disk_maintenance_loading"));
                 });
             });
         }
         if let Some(error) = &self.error {
             crate::material_card(ui, theme, |ui| {
-                ui.colored_label(app_material::error(), error);
+                ui.colored_label(
+                    app_material::error(),
+                    localized_disk_maintenance_message(language, error),
+                );
             });
         }
         let filtered = self
@@ -176,19 +212,19 @@ impl KuduDiskMaintenancePanel {
             .collect::<Vec<_>>();
         if filtered.is_empty() && !self.loading {
             ui.label(if self.drives.is_empty() {
-                "No local volumes are available."
+                crate::language::text(language, "disk_maintenance_empty")
             } else {
-                "No drives match the current filter."
+                crate::language::text(language, "disk_maintenance_no_matches")
             });
         }
         for drive in filtered {
-            self.show_drive(ui, theme, &drive, host_busy);
+            self.show_drive(ui, theme, language, &drive, host_busy);
         }
 
-        self.render_activity(ui, theme);
+        self.render_activity(ui, theme, language);
 
         if self.confirm_open {
-            self.show_confirmation(ui, theme, host_busy);
+            self.show_confirmation(ui, theme, language, host_busy);
         }
 
         if refresh_clicked {
@@ -196,14 +232,20 @@ impl KuduDiskMaintenancePanel {
         }
     }
 
-    fn render_activity(&self, ui: &mut egui::Ui, theme: ThemeMode) {
+    fn render_activity(
+        &self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: crate::language::Language,
+    ) {
         if self.batch_running {
             crate::material_card(ui, theme, |ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(
-                        "TRIM is running. This provider operation cannot be cancelled from the UI.",
-                    );
+                    ui.label(crate::language::text(
+                        language,
+                        "disk_maintenance_running_uncancellable",
+                    ));
                 });
             });
         }
@@ -220,6 +262,7 @@ impl KuduDiskMaintenancePanel {
         &mut self,
         ui: &mut egui::Ui,
         theme: ThemeMode,
+        language: crate::language::Language,
         drive: &TrimDriveInfo,
         host_busy: bool,
     ) {
@@ -247,29 +290,41 @@ impl KuduDiskMaintenancePanel {
                 ui.vertical(|ui| {
                     ui.horizontal(|ui| {
                         ui.strong(&drive.label);
-                        ui.label(media_label(drive.media_type));
+                        ui.label(media_label(language, drive.media_type));
                         if let Some(bus) = &drive.bus_type {
                             ui.label(bus);
                         }
                         match drive.bitlocker_status {
-                            TrimEncryptionStatus::On => ui.label("BitLocker protection on"),
-                            TrimEncryptionStatus::Off => ui.label("BitLocker protection off"),
+                            TrimEncryptionStatus::On => ui.label(crate::language::text(
+                                language,
+                                "disk_maintenance_bitlocker_on",
+                            )),
+                            TrimEncryptionStatus::Off => ui.label(crate::language::text(
+                                language,
+                                "disk_maintenance_bitlocker_off",
+                            )),
                             TrimEncryptionStatus::Unknown => ui.colored_label(
                                 app_material::warning(),
-                                "BitLocker protection status unknown",
+                                crate::language::text(
+                                    language,
+                                    "disk_maintenance_bitlocker_unknown",
+                                ),
                             ),
                         }
                     });
-                    ui.label(format!(
-                        "{} · {} total · Last TRIM: {}",
-                        drive.filesystem.as_deref().unwrap_or("—"),
-                        format_trim_bytes(drive.total_size),
-                        format_trim_relative_time(drive.last_trim_at)
-                    ));
+                    ui.label(
+                        crate::language::text(language, "disk_maintenance_drive_summary")
+                            .replace("{filesystem}", drive.filesystem.as_deref().unwrap_or("—"))
+                            .replace("{total}", &format_trim_bytes(drive.total_size))
+                            .replace(
+                                "{last}",
+                                &format_trim_relative_time(drive.last_trim_at, language),
+                            ),
+                    );
                 });
-                let (status_label, color) = status_presentation(drive.status);
+                let (status_label, color) = status_presentation(language, drive.status);
                 ui.colored_label(color, status_label)
-                    .on_hover_text(&drive.status_reason);
+                    .on_hover_text(localized_status_reason(language, drive));
             });
 
             if let Some(result) = self.results.get(&drive.id) {
@@ -280,13 +335,16 @@ impl KuduDiskMaintenancePanel {
                 } else {
                     app_material::error()
                 };
-                ui.colored_label(color, &result.summary);
+                ui.colored_label(
+                    color,
+                    localized_disk_maintenance_message(language, &result.summary),
+                );
                 if !result.log.is_empty()
                     && ui
                         .small_button(if self.show_log.contains(&drive.id) {
-                            "Hide log"
+                            crate::language::text(language, "disk_maintenance_hide_log")
                         } else {
-                            "View log"
+                            crate::language::text(language, "disk_maintenance_view_log")
                         })
                         .clicked()
                     && !self.show_log.remove(&drive.id)
@@ -303,12 +361,15 @@ impl KuduDiskMaintenancePanel {
             } else if run_state == RunState::Failed {
                 ui.colored_label(
                     app_material::error(),
-                    "No completed result was received. Refresh the drive list and verify its status before retrying.",
+                    crate::language::text(language, "disk_maintenance_missing_result"),
                 );
             }
             if let Some(progress) = self.progress.get(&drive.id) {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(&progress.message);
+                    ui.label(localized_disk_maintenance_message(
+                        language,
+                        &progress.message,
+                    ));
                     if (0..=100).contains(&progress.percent) {
                         ui.add(
                             egui::ProgressBar::new(progress.percent as f32 / 100.0)
@@ -320,7 +381,13 @@ impl KuduDiskMaintenancePanel {
         });
     }
 
-    fn show_confirmation(&mut self, ui: &mut egui::Ui, theme: ThemeMode, host_busy: bool) {
+    fn show_confirmation(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: crate::language::Language,
+        host_busy: bool,
+    ) {
         let labels = self
             .drives
             .iter()
@@ -328,26 +395,35 @@ impl KuduDiskMaintenancePanel {
             .map(|drive| drive.label.clone())
             .collect::<Vec<_>>();
         crate::material_card(ui, theme, |ui| {
-            ui.strong(format!("Confirm TRIM on: {}", labels.join(", ")));
+            ui.strong(
+                crate::language::text(language, "disk_maintenance_confirm_title")
+                    .replace("{drives}", &labels.join(", ")),
+            );
             ui.colored_label(
                 app_material::warning(),
-                "This sends a ReTrim request to the selected fixed SSD volumes. The provider checks device type, support, administrator rights, and the 24-hour cooldown again before each operation.",
+                crate::language::text(language, "disk_maintenance_confirm_warning"),
             );
             ui.checkbox(
                 &mut self.confirmed,
-                "I confirm ReTrim for the selected fixed SSD volumes",
+                crate::language::text(language, "disk_maintenance_confirm_checkbox"),
             );
             ui.horizontal(|ui| {
                 if ui
                     .add_enabled(
                         self.confirmed && !host_busy && !self.is_busy(),
-                        egui::Button::new("Confirm and run"),
+                        egui::Button::new(crate::language::text(
+                            language,
+                            "disk_maintenance_confirm_run",
+                        )),
                     )
                     .clicked()
                 {
                     self.start_batch();
                 }
-                if ui.button("Cancel").clicked() {
+                if ui
+                    .button(crate::language::text(language, "disk_maintenance_cancel"))
+                    .clicked()
+                {
                     self.confirm_open = false;
                     self.confirmed = false;
                 }
@@ -496,24 +572,191 @@ fn matches_filter(filter: DriveFilter, drive: &TrimDriveInfo) -> bool {
     }
 }
 
-fn media_label(media_type: TrimMediaType) -> &'static str {
+fn media_label(language: crate::language::Language, media_type: TrimMediaType) -> &'static str {
     match media_type {
         TrimMediaType::Ssd => "SSD",
         TrimMediaType::Nvme => "NVMe",
         TrimMediaType::Hdd => "HDD",
-        TrimMediaType::Unknown => "Unknown media",
+        TrimMediaType::Unknown => crate::language::text(language, "disk_maintenance_media_unknown"),
     }
 }
 
-fn status_presentation(status: TrimStatus) -> (&'static str, Color32) {
+fn status_presentation(
+    language: crate::language::Language,
+    status: TrimStatus,
+) -> (&'static str, Color32) {
     match status {
-        TrimStatus::RecentlyTrimmed => ("Recently trimmed", app_material::success()),
-        TrimStatus::Ok => ("Healthy", Color32::GRAY),
-        TrimStatus::Recommended => ("Recommended", app_material::warning()),
-        TrimStatus::NotApplicable => ("Not applicable", Color32::GRAY),
-        TrimStatus::Disabled => ("Unavailable", app_material::error()),
-        TrimStatus::Unknown => ("Unknown", Color32::GRAY),
+        TrimStatus::RecentlyTrimmed => (
+            crate::language::text(language, "disk_maintenance_status_recent"),
+            app_material::success(),
+        ),
+        TrimStatus::Ok => (
+            crate::language::text(language, "disk_maintenance_status_healthy"),
+            Color32::GRAY,
+        ),
+        TrimStatus::Recommended => (
+            crate::language::text(language, "disk_maintenance_status_recommended"),
+            app_material::warning(),
+        ),
+        TrimStatus::NotApplicable => (
+            crate::language::text(language, "disk_maintenance_status_not_applicable"),
+            Color32::GRAY,
+        ),
+        TrimStatus::Disabled => (
+            crate::language::text(language, "disk_maintenance_status_unavailable"),
+            app_material::error(),
+        ),
+        TrimStatus::Unknown => (
+            crate::language::text(language, "disk_maintenance_status_unknown"),
+            Color32::GRAY,
+        ),
     }
+}
+
+fn localized_status_reason(language: crate::language::Language, drive: &TrimDriveInfo) -> String {
+    let key = match drive.status {
+        TrimStatus::NotApplicable if drive.trim_support == TrimSupport::MacosManaged => {
+            Some("disk_maintenance_reason_os_managed")
+        }
+        TrimStatus::NotApplicable if drive.media_type == TrimMediaType::Hdd => {
+            Some("disk_maintenance_reason_hdd")
+        }
+        TrimStatus::NotApplicable if drive.is_removable => {
+            Some("disk_maintenance_reason_removable")
+        }
+        TrimStatus::Disabled if drive.trim_support == TrimSupport::Unsupported => {
+            Some("disk_maintenance_reason_unsupported")
+        }
+        TrimStatus::Disabled => Some("disk_maintenance_reason_disabled"),
+        TrimStatus::Unknown if drive.media_type == TrimMediaType::Unknown => {
+            Some("disk_maintenance_reason_media_unknown")
+        }
+        TrimStatus::Unknown if drive.last_trim_at.is_none() => {
+            Some("disk_maintenance_reason_no_history")
+        }
+        TrimStatus::RecentlyTrimmed => Some("disk_maintenance_reason_recent"),
+        TrimStatus::Recommended
+            if drive
+                .estimated_discard_bytes
+                .is_some_and(|bytes| bytes > 1024 * 1024 * 1024) =>
+        {
+            Some("disk_maintenance_reason_discard")
+        }
+        TrimStatus::Recommended => Some("disk_maintenance_reason_old"),
+        TrimStatus::Ok => Some("disk_maintenance_reason_healthy"),
+        TrimStatus::Unknown | TrimStatus::NotApplicable => None,
+    };
+    if let Some(key) = key {
+        if key == "disk_maintenance_reason_discard" {
+            let gib = drive.estimated_discard_bytes.unwrap_or_default() as f64 / 1_073_741_824.0;
+            return crate::language::text(language, key).replace("{gib}", &format!("{gib:.1}"));
+        }
+        return crate::language::text(language, key).to_owned();
+    }
+    drive.status_reason.clone()
+}
+
+fn localized_disk_maintenance_message(
+    language: crate::language::Language,
+    message: &str,
+) -> String {
+    let exact_messages = [
+        (
+            "The disk maintenance worker exited unexpectedly.",
+            "disk_maintenance_error_worker",
+        ),
+        (
+            "The TRIM batch worker exited unexpectedly.",
+            "disk_maintenance_error_batch_worker",
+        ),
+        (
+            "Throttled — this drive was trimmed less than 24 hours ago.",
+            "disk_maintenance_result_throttled",
+        ),
+        (
+            "Administrator privileges are required to run TRIM.",
+            "disk_maintenance_error_admin",
+        ),
+        (
+            "The filesystem or device does not support TRIM/DISCARD.",
+            "disk_maintenance_reason_unsupported",
+        ),
+        (
+            "TRIM is disabled on this drive.",
+            "disk_maintenance_reason_disabled",
+        ),
+        (
+            "The storage volume has no WMI object path; ReTrim was not run.",
+            "disk_maintenance_error_missing_wmi_path",
+        ),
+        ("Unknown drive", "disk_maintenance_error_unknown_drive"),
+        (
+            "Invalid drive letter",
+            "disk_maintenance_error_invalid_drive",
+        ),
+        (
+            "TRIM is not applicable to HDDs.",
+            "disk_maintenance_reason_hdd",
+        ),
+        (
+            "Unable to confirm the physical media type; TRIM was not run.",
+            "disk_maintenance_error_media_unknown",
+        ),
+        (
+            "The volume is not confirmed as a fixed drive; TRIM was not run.",
+            "disk_maintenance_error_not_fixed",
+        ),
+        (
+            "TRIM is not run on removable drives.",
+            "disk_maintenance_reason_removable",
+        ),
+        (
+            "Missing drive letter",
+            "disk_maintenance_error_missing_letter",
+        ),
+        (
+            "The volume could not be uniquely identified; ReTrim was not run.",
+            "disk_maintenance_error_ambiguous_volume",
+        ),
+        (
+            "一次最多只能选择 26 个盘符。",
+            "disk_maintenance_error_max_drives",
+        ),
+        (
+            "磁盘维护状态锁已损坏。",
+            "disk_maintenance_error_state_lock",
+        ),
+        (
+            "另一批 TRIM 操作正在运行。",
+            "disk_maintenance_error_already_running",
+        ),
+    ];
+    if let Some((_, key)) = exact_messages
+        .iter()
+        .find(|(candidate, _)| *candidate == message)
+    {
+        return crate::language::text(language, key).to_owned();
+    }
+    for (prefix, key) in [
+        (
+            "TRIM completed, but its run history could not be saved: ",
+            "disk_maintenance_result_history_prefix",
+        ),
+        (
+            "TRIM completed successfully on ",
+            "disk_maintenance_result_success_prefix",
+        ),
+        ("ReTrim failed on ", "disk_maintenance_result_failed_prefix"),
+        (
+            "Starting TRIM on ",
+            "disk_maintenance_progress_start_prefix",
+        ),
+    ] {
+        if let Some(detail) = message.strip_prefix(prefix) {
+            return format!("{}{detail}", crate::language::text(language, key));
+        }
+    }
+    message.to_owned()
 }
 
 fn format_trim_bytes(bytes: u64) -> String {
@@ -531,45 +774,55 @@ fn format_trim_bytes(bytes: u64) -> String {
     }
 }
 
-fn format_trim_relative_time(timestamp: Option<i64>) -> String {
+fn format_trim_relative_time(
+    timestamp: Option<i64>,
+    language: crate::language::Language,
+) -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as i64;
-    format_trim_relative_time_at(timestamp, now)
+    format_trim_relative_time_at(timestamp, now, language)
 }
 
-fn format_trim_relative_time_at(timestamp: Option<i64>, now: i64) -> String {
+fn format_trim_relative_time_at(
+    timestamp: Option<i64>,
+    now: i64,
+    language: crate::language::Language,
+) -> String {
     let Some(timestamp) = timestamp else {
-        return "Never recorded".to_owned();
+        return crate::language::text(language, "disk_maintenance_never_recorded").to_owned();
     };
     let elapsed = now.saturating_sub(timestamp).max(0);
     let day = 24 * 60 * 60 * 1000;
     if elapsed < 60 * 60 * 1000 {
         let hours = elapsed / (60 * 60 * 1000);
         if hours == 0 {
-            "Just now".to_owned()
+            crate::language::text(language, "disk_maintenance_just_now").to_owned()
         } else {
-            format!("{hours}h ago")
+            crate::language::text(language, "disk_maintenance_hours_ago")
+                .replace("{count}", &hours.to_string())
         }
     } else if elapsed < day {
-        format!("{}h ago", elapsed / (60 * 60 * 1000))
+        crate::language::text(language, "disk_maintenance_hours_ago")
+            .replace("{count}", &(elapsed / (60 * 60 * 1000)).to_string())
     } else if elapsed < 30 * day {
         let days = elapsed / day;
         if days == 1 {
-            "Yesterday".to_owned()
+            crate::language::text(language, "disk_maintenance_yesterday").to_owned()
         } else {
-            format!("{days}d ago")
+            crate::language::text(language, "disk_maintenance_days_ago")
+                .replace("{count}", &days.to_string())
         }
     } else if elapsed < 365 * day {
-        format!(
-            "{}mo ago",
-            (elapsed as f64 / (30 * day) as f64).round() as i64
+        crate::language::text(language, "disk_maintenance_months_ago").replace(
+            "{count}",
+            &((elapsed as f64 / (30 * day) as f64).round() as i64).to_string(),
         )
     } else {
-        format!(
-            "{}y ago",
-            (elapsed as f64 / (365 * day) as f64).round() as i64
+        crate::language::text(language, "disk_maintenance_years_ago").replace(
+            "{count}",
+            &((elapsed as f64 / (365 * day) as f64).round() as i64).to_string(),
         )
     }
 }

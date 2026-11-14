@@ -129,6 +129,8 @@
 2026-11-13 Windows Kudu SSD/NVMe TRIM 面板迁入统一 Material Cleanup：异步读取卷、介质、BitLocker 与 TRIM 状态，支持全部/SSD-NVMe/建议项筛选、逐卷选择、明确确认、逐卷进度/结果及日志查看。每次操作仍由 Windows provider 重新验证固定 SSD/NVMe、TRIM 支持、管理员权限和 24 小时冷却；HDD、可移动盘、介质未知或不可唯一识别的卷不会执行。统一清理互斥锁阻止并行维护；UI 明示 provider TRIM 操作无法取消。
 验证：新模块 `rustfmt --edition 2021 --check`、`git diff --check`、锁定离线 macOS `cargo check --locked --offline -p app-unified --jobs 6` 与 release build 通过；v62 `.app` 主/helper Info.plist、deep strict 签名及 x86_64 Mach-O 检查通过。46 个 Cargo 依赖缺少本地许可文本，包仅供本机预览。Windows provider 接线未 Windows-target 编译或运行；未运行 TRIM、测试或 GUI 验收。
 
+2026-11-14 Windows Kudu 磁盘维护三语本地化：统一 Cleanup 页及 TRIM 面板的固定说明、筛选、容量/状态、状态原因、进度、结果、确认与相对时间新增简中/繁中/英语映射；盘符、总线信息及 provider 日志/诊断继续按动态数据展示。按 app-core 的 1 GiB discard 建议阈值选择原因文案，保持原有介质筛选、管理员权限、24 小时冷却、逐卷复核、确认和操作互斥逻辑。验证：定向 rustfmt、67 个引用键三语完整性/唯一性检查、git diff --check 和锁定离线 macOS cargo check --jobs 6 -p app-unified 通过；未运行测试、TRIM、Windows 目标编译或 GUI 验收。
+
 2026-11-13 Windows Kudu 下载目录审查迁入统一 Material Cleanup：异步扫描配置下载目录的顶层普通文件，保留 10,000 项/30 秒上限、类型/年龄/名称筛选、排序分页和位置定位；跳过未完成下载、目录、重解析点、硬链接和 Kudu 排除路径。回收需勾选确认并输入精确短语；provider 重新校验扫描会话、文件身份和排除规则，再通过同卷暂存移入 Windows 回收站。失败时清除先前授权，需重新输入确认。Automation 操作历史只写通用类别与数量，不保存下载路径和文件名。
 验证：新模块 `rustfmt --edition 2021 --check`、`git diff --check`、锁定离线 macOS `cargo check --locked --offline -p app-unified --jobs 6` 与 release build 通过；v63 `.app` 主/helper Info.plist、deep strict 签名及 x86_64 Mach-O 检查通过。46 个 Cargo 依赖缺少本地许可文本，包仅供本机预览。Windows provider 接线未 Windows-target 编译或运行；未运行实际扫描/回收、测试或 GUI 验收。
 
