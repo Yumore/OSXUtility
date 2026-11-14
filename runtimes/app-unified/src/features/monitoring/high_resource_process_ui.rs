@@ -1,15 +1,16 @@
 use app_core::cancellation::CancellationToken;
 use app_core::high_resource_process::{
-    group_high_resource_candidates, same_directory_snapshot, HighResourceCandidate,
-    HighResourceProcessScanner, HighResourceScanRequest, HighResourceScanResult,
-    HighResourceScanStatus, ProcessDirectoryPreview, ProcessPersistenceKind,
-    ProcessPersistenceReference, ProcessRemediationProvider, SignatureStatus,
+    HighResourceCandidate, HighResourceProcessScanner, HighResourceScanRequest,
+    HighResourceScanResult, HighResourceScanStatus, ProcessDirectoryPreview,
+    ProcessPersistenceKind, ProcessPersistenceReference, ProcessRemediationProvider,
+    SignatureStatus, group_high_resource_candidates, same_directory_snapshot,
 };
-use app_material::{palette, ThemeMode};
+use app_core::status::OperationStatus;
+use app_material::{ThemeMode, palette};
 use eframe::egui;
 use std::collections::{BTreeSet, HashSet};
-use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::Duration;
 
@@ -54,6 +55,7 @@ struct ConfirmationCandidate {
 }
 
 pub(super) struct HighResourceProcessPanel {
+    activity_task_handle: crate::activity_task_handle::ActivityTaskHandle,
     scanner: Arc<dyn HighResourceProcessScanner>,
     remediation: Arc<dyn ProcessRemediationProvider>,
     tool_root: String,
@@ -61,7 +63,9 @@ pub(super) struct HighResourceProcessPanel {
     groups: Vec<GroupPreview>,
     scan_receiver: Option<Receiver<Result<HighResourceScanResult, String>>>,
     preview_receiver: Option<Receiver<PreviewBatch>>,
-    preview_cancellation: Option<CancellationToken>,
+    scan_cancellation: Option<CancellationToken>,
+    scan_cancel_sent: bool,
+    scan_activity: Option<crate::activity_task_reporter::ActivityTaskReporter>,
     preview_incomplete: bool,
     scan_running: bool,
     error: Option<String>,
@@ -70,6 +74,7 @@ pub(super) struct HighResourceProcessPanel {
     selected_directory_keys: BTreeSet<String>,
     stop_confirmation_pending: bool,
     stop_receiver: Option<Receiver<StopReport>>,
+    remediation_activity: Option<crate::activity_task_reporter::ActivityTaskReporter>,
     stop_running: bool,
     stop_result: StopReport,
     history_events: Vec<(String, String, String)>,
@@ -77,11 +82,13 @@ pub(super) struct HighResourceProcessPanel {
 
 impl HighResourceProcessPanel {
     pub(super) fn new(
+        activity_task_handle: crate::activity_task_handle::ActivityTaskHandle,
         scanner: Arc<dyn HighResourceProcessScanner>,
         remediation: Arc<dyn ProcessRemediationProvider>,
         tool_root: String,
     ) -> Self {
         Self {
+            activity_task_handle,
             scanner,
             remediation,
             tool_root,
@@ -89,7 +96,9 @@ impl HighResourceProcessPanel {
             groups: Vec::new(),
             scan_receiver: None,
             preview_receiver: None,
-            preview_cancellation: None,
+            scan_cancellation: None,
+            scan_cancel_sent: false,
+            scan_activity: None,
             preview_incomplete: false,
             scan_running: false,
             error: None,
@@ -98,6 +107,7 @@ impl HighResourceProcessPanel {
             selected_directory_keys: BTreeSet::new(),
             stop_confirmation_pending: false,
             stop_receiver: None,
+            remediation_activity: None,
             stop_running: false,
             stop_result: StopReport::default(),
             history_events: Vec::new(),
@@ -149,7 +159,7 @@ impl HighResourceProcessPanel {
                     .add_enabled(can_scan, egui::Button::new(text("high_resource_scan")))
                     .clicked()
                 {
-                    self.start_scan();
+                    self.start_scan(language);
                 }
             }
             if ui
@@ -651,11 +661,23 @@ impl HighResourceProcessPanel {
         }
     }
 
-    fn start_scan(&mut self) {
+    fn start_scan(&mut self, language: crate::language::Language) {
         if self.scan_running || self.stop_running {
             return;
         }
         let scanner = Arc::clone(&self.scanner);
+        let cancellation = CancellationToken::default();
+        let mut activity = self.activity_task_handle.begin_cancellable(
+            crate::language::text(language, "activity_task_high_resource_scan"),
+            crate::language::text(language, "nav_process_management"),
+            cancellation.clone(),
+        );
+        activity.progress(
+            crate::language::text(language, "activity_task_high_resource_scan_stage"),
+            None,
+            None,
+            String::new(),
+        );
         let (sender, receiver) = mpsc::channel();
         thread::spawn(move || {
             let result = scanner
@@ -667,7 +689,9 @@ impl HighResourceProcessPanel {
         self.groups.clear();
         self.scan_receiver = Some(receiver);
         self.preview_receiver = None;
-        self.preview_cancellation = None;
+        self.scan_cancellation = Some(cancellation);
+        self.scan_cancel_sent = false;
+        self.scan_activity = Some(activity);
         self.preview_incomplete = false;
         self.scan_running = true;
         self.error = None;
@@ -678,10 +702,11 @@ impl HighResourceProcessPanel {
     }
 
     fn cancel_scan(&mut self, language: crate::language::Language) {
-        if let Some(cancellation) = &self.preview_cancellation {
+        if let Some(cancellation) = &self.scan_cancellation {
             cancellation.cancel();
         }
         if self.scan_receiver.is_some() {
+            self.scan_cancel_sent = true;
             if let Err(error) = self.scanner.cancel() {
                 self.error = Some(
                     crate::language::text(language, "high_resource_cancel_failed")
@@ -692,6 +717,19 @@ impl HighResourceProcessPanel {
     }
 
     fn poll_scan(&mut self, context: &egui::Context, language: crate::language::Language) {
+        let activity_cancelled = self
+            .scan_cancellation
+            .as_ref()
+            .is_some_and(CancellationToken::is_cancelled);
+        if activity_cancelled && self.scan_receiver.is_some() && !self.scan_cancel_sent {
+            self.scan_cancel_sent = true;
+            if let Err(error) = self.scanner.cancel() {
+                self.error = Some(
+                    crate::language::text(language, "high_resource_cancel_failed")
+                        .replace("{}", &error.to_string()),
+                );
+            }
+        }
         let received = self
             .scan_receiver
             .as_ref()
@@ -701,23 +739,77 @@ impl HighResourceProcessPanel {
                 self.scan_receiver = None;
                 if result.status == HighResourceScanStatus::Cancelled {
                     self.scan_running = false;
+                    let summary = crate::language::text(
+                        language,
+                        "activity_task_high_resource_scan_cancelled",
+                    )
+                    .to_owned();
+                    self.finish_scan_activity(OperationStatus::Cancelled, summary);
+                    self.scan_cancellation = None;
+                    self.scan_cancel_sent = false;
                     self.result = Some(result);
                 } else if result.candidates.is_empty() {
                     self.scan_running = false;
+                    self.finish_scan_activity(
+                        OperationStatus::Success,
+                        scan_activity_summary(language, 0, 0, 0),
+                    );
+                    self.scan_cancellation = None;
+                    self.scan_cancel_sent = false;
                     self.result = Some(result);
                 } else {
                     self.result = Some(result.clone());
+                    if let Some(activity) = self.scan_activity.as_mut() {
+                        activity.progress(
+                            crate::language::text(
+                                language,
+                                "activity_task_high_resource_preview_stage",
+                            ),
+                            None,
+                            None,
+                            String::new(),
+                        );
+                    }
                     self.start_group_previews(&result);
                 }
             }
             Some(Ok(Err(error))) => {
                 self.scan_receiver = None;
                 self.scan_running = false;
+                let cancelled = self
+                    .scan_cancellation
+                    .as_ref()
+                    .is_some_and(CancellationToken::is_cancelled);
+                self.finish_scan_activity(
+                    if cancelled {
+                        OperationStatus::Cancelled
+                    } else {
+                        OperationStatus::Failure
+                    },
+                    crate::language::text(
+                        language,
+                        if cancelled {
+                            "activity_task_high_resource_scan_cancelled"
+                        } else {
+                            "activity_task_high_resource_failed"
+                        },
+                    )
+                    .to_owned(),
+                );
+                self.scan_cancellation = None;
+                self.scan_cancel_sent = false;
                 self.error = Some(error);
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
                 self.scan_receiver = None;
                 self.scan_running = false;
+                self.finish_scan_activity(
+                    OperationStatus::Failure,
+                    crate::language::text(language, "activity_task_high_resource_failed")
+                        .to_owned(),
+                );
+                self.scan_cancellation = None;
+                self.scan_cancel_sent = false;
                 self.error =
                     Some(crate::language::text(language, "high_resource_scan_stopped").to_owned());
             }
@@ -730,8 +822,38 @@ impl HighResourceProcessPanel {
         match previews {
             Some(Ok(batch)) => {
                 self.preview_receiver = None;
-                self.preview_cancellation = None;
                 self.scan_running = false;
+                let candidates = self
+                    .result
+                    .as_ref()
+                    .map_or(0, |result| result.candidates.len());
+                let preview_errors = batch
+                    .groups
+                    .iter()
+                    .filter(|group| group.directory.is_err() || group.persistence_error.is_some())
+                    .count();
+                let group_count = batch.groups.len();
+                if batch.cancelled {
+                    self.finish_scan_activity(
+                        OperationStatus::Cancelled,
+                        crate::language::text(
+                            language,
+                            "activity_task_high_resource_scan_cancelled",
+                        )
+                        .to_owned(),
+                    );
+                } else {
+                    self.finish_scan_activity(
+                        if preview_errors == 0 {
+                            OperationStatus::Success
+                        } else {
+                            OperationStatus::Partial
+                        },
+                        scan_activity_summary(language, candidates, group_count, preview_errors),
+                    );
+                }
+                self.scan_cancellation = None;
+                self.scan_cancel_sent = false;
                 self.groups = batch.groups;
                 self.preview_incomplete = batch.cancelled;
                 if batch.cancelled {
@@ -743,8 +865,29 @@ impl HighResourceProcessPanel {
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
                 self.preview_receiver = None;
-                self.preview_cancellation = None;
                 self.scan_running = false;
+                let cancelled = self
+                    .scan_cancellation
+                    .as_ref()
+                    .is_some_and(CancellationToken::is_cancelled);
+                self.finish_scan_activity(
+                    if cancelled {
+                        OperationStatus::Cancelled
+                    } else {
+                        OperationStatus::Failure
+                    },
+                    crate::language::text(
+                        language,
+                        if cancelled {
+                            "activity_task_high_resource_scan_cancelled"
+                        } else {
+                            "activity_task_high_resource_failed"
+                        },
+                    )
+                    .to_owned(),
+                );
+                self.scan_cancellation = None;
+                self.scan_cancel_sent = false;
                 self.error = Some(
                     crate::language::text(language, "high_resource_preview_stopped").to_owned(),
                 );
@@ -768,7 +911,7 @@ impl HighResourceProcessPanel {
             .collect::<Vec<_>>();
         let remediation = Arc::clone(&self.remediation);
         let tool_root = self.tool_root.clone();
-        let cancellation = CancellationToken::default();
+        let cancellation = self.scan_cancellation.clone().unwrap_or_default();
         let worker_cancellation = cancellation.clone();
         let (sender, receiver) = mpsc::channel();
         thread::spawn(move || {
@@ -843,8 +986,14 @@ impl HighResourceProcessPanel {
             });
         });
         self.groups.clear();
-        self.preview_cancellation = Some(cancellation);
         self.preview_receiver = Some(receiver);
+    }
+
+    fn finish_scan_activity(&mut self, status: OperationStatus, summary: String) {
+        if let Some(activity) = self.scan_activity.as_mut() {
+            activity.finish(status, summary);
+        }
+        self.scan_activity = None;
     }
 
     fn request_remediation(
@@ -936,6 +1085,16 @@ impl HighResourceProcessPanel {
             .collect::<Vec<_>>();
         let remediation = Arc::clone(&self.remediation);
         let tool_root = self.tool_root.clone();
+        let mut activity = self.activity_task_handle.begin(
+            crate::language::text(language, "activity_task_high_resource_remediation"),
+            crate::language::text(language, "nav_process_management"),
+        );
+        activity.progress(
+            crate::language::text(language, "activity_task_high_resource_remediation_stage"),
+            None,
+            None,
+            String::new(),
+        );
         let (sender, receiver) = mpsc::channel();
         thread::spawn(move || {
             let outcomes: Vec<CandidateStopOutcome> = selected
@@ -1018,6 +1177,7 @@ impl HighResourceProcessPanel {
             });
         });
         self.stop_receiver = Some(receiver);
+        self.remediation_activity = Some(activity);
         self.stop_running = true;
         self.error = None;
         self.stop_result = StopReport::default();
@@ -1072,6 +1232,37 @@ impl HighResourceProcessPanel {
                     .iter()
                     .filter(|(_, result)| result.is_ok())
                     .count();
+                let operation_count = results.candidates.len()
+                    + results
+                        .candidates
+                        .iter()
+                        .map(|outcome| outcome.persistence.len())
+                        .sum::<usize>()
+                    + results.directories.len();
+                let completed_count = stopped + persistence_removed + directories_removed;
+                let failed_count = operation_count.saturating_sub(completed_count);
+                if let Some(activity) = self.remediation_activity.as_mut() {
+                    activity.finish(
+                        if failed_count == 0 {
+                            OperationStatus::Success
+                        } else if completed_count == 0 {
+                            OperationStatus::Failure
+                        } else {
+                            OperationStatus::Partial
+                        },
+                        crate::language::text_with_values(
+                            language,
+                            "activity_task_high_resource_remediation_result",
+                            &[
+                                ("processes", stopped.to_string()),
+                                ("references", persistence_removed.to_string()),
+                                ("directories", directories_removed.to_string()),
+                                ("failed", failed_count.to_string()),
+                            ],
+                        ),
+                    );
+                }
+                self.remediation_activity = None;
                 self.history_events.push((
                     "High-resource candidate remediation".to_owned(),
                     "Selected Windows process candidates".to_owned(),
@@ -1087,6 +1278,13 @@ impl HighResourceProcessPanel {
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
                 self.stop_receiver = None;
                 self.stop_running = false;
+                if let Some(activity) = self.remediation_activity.as_mut() {
+                    activity.finish(
+                        OperationStatus::Failure,
+                        crate::language::text(language, "activity_task_high_resource_failed"),
+                    );
+                }
+                self.remediation_activity = None;
                 self.error = Some(
                     crate::language::text(language, "high_resource_remediation_stopped").to_owned(),
                 );
@@ -1097,6 +1295,23 @@ impl HighResourceProcessPanel {
             context.request_repaint_after(Duration::from_millis(100));
         }
     }
+}
+
+fn scan_activity_summary(
+    language: crate::language::Language,
+    candidates: usize,
+    groups: usize,
+    failed: usize,
+) -> String {
+    crate::language::text_with_values(
+        language,
+        "activity_task_high_resource_scan_result",
+        &[
+            ("candidates", candidates.to_string()),
+            ("groups", groups.to_string()),
+            ("failed", failed.to_string()),
+        ],
+    )
 }
 
 fn render_candidate(

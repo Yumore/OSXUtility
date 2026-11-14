@@ -54,11 +54,13 @@ impl ProcessManagementPanel {
         process_remediation: Arc<dyn app_core::high_resource_process::ProcessRemediationProvider>,
     ) -> Self {
         let tool_root = provider.tool_root();
+        let high_resource_activity_task_handle = activity_task_handle.clone();
         Self {
             activity_task_handle,
             provider,
             resource_searcher,
             high_resource: HighResourceProcessPanel::new(
+                high_resource_activity_task_handle,
                 high_resource_scanner,
                 process_remediation,
                 tool_root,
