@@ -114,6 +114,8 @@
 - 验证：`rustfmt --edition 2021 --check`、`git diff --check`、锁定离线 macOS `cargo check --locked --offline -p app-unified --jobs 6`、release build、v56 `.app` 打包、主/helper Info.plist、deep strict 签名与 x86_64 Mach-O 检查通过。46 个 Cargo 依赖许可文本缺失，包仅供本机预览。主机无 Windows Rust target，Windows 条件 UI/provider 接线未 target-compile 或运行；未执行测试、真实文件操作或 GUI。下一步继续全工程 legacy-runtime parity audit。
 
 2026-11-13 Windows 无效快捷方式清理迁入统一 Material Cleanup：使用 `WindowsDriveRoots` 列出固定/可移动本地卷，进入标签页后后台扫描，支持刷新范围、逐项选择、取消扫描及在 Explorer 中定位。隔离要求管理员权限、精确短语 `CLEAN-INVALID-SHORTCUTS`，先重新扫描再由 core 校验候选的完整身份、目标和 SHA-256，最后复用 `WindowsCleanupExecutor` 可还原隔离；操作路径只在本机面板显示，Automation 仅保存数量摘要。
+2026-11-14 Windows Kudu 无效快捷方式页三语本地化：Cleanup 导航摘要/标签、扫描说明、磁盘选择、进度、候选/计数、隔离结果、错误标签及 Automation 动作/摘要支持简中/繁中/英语；已知损坏原因和固定配置错误也映射到语言目录。确认短语 `CLEAN-INVALID-SHORTCUTS` 保持原值，卷名、目标/路径、系统错误诊断保持为数据；管理员检查、复扫、目标及完整 SHA-256 复核、可恢复隔离、取消和扫描代次失效逻辑不变。验证：46 个引用文案键三语/占位符审计、定向 rustfmt、git diff --check 和锁定离线 macOS cargo check --jobs 6 -p app-unified 通过；该 Windows-only 模块未目标编译/运行，未运行测试、扫描、隔离或 GUI 验收。
+
 验证：针对变更文件 `rustfmt --check`、`git diff --check`、`cargo check --locked --offline -p app-unified --jobs 6` 与 `cargo build --release --locked --offline -p app-unified --jobs 6` 通过。`dist/OSXUtility-Unified-Release-2026-11-13-v57.app` 主/helper Info.plist、deep strict 签名及 x86_64 Mach-O 检查通过；46 个 Cargo 依赖缺少本地许可证文件，包仅供本机预览。当前没有 Windows Rust 标准库 target，Windows 条件代码未编译/运行；未运行测试、隔离操作或 GUI 验收。
 
 

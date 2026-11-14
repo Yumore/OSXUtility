@@ -97,7 +97,7 @@ impl KuduInvalidShortcutsPanel {
         }
     }
 
-    pub(super) fn poll(&mut self, context: &egui::Context) {
+    pub(super) fn poll(&mut self, context: &egui::Context, language: crate::language::Language) {
         let received = self.receiver.as_ref().map(|receiver| receiver.try_recv());
         match received {
             Some(Ok(WorkerMessage::Scan { generation, audit })) => {
@@ -107,11 +107,13 @@ impl KuduInvalidShortcutsPanel {
                     self.audit = None;
                     self.selected_paths.clear();
                     self.confirmation.clear();
-                    self.history_events.push((
-                        "Invalid shortcut cleanup".to_owned(),
-                        "Scan selected local drives".to_owned(),
-                        "Scan cancelled; partial results were discarded.".to_owned(),
-                    ));
+                    self.record_history(
+                        language,
+                        "invalid_shortcuts_action",
+                        "invalid_shortcuts_target_scan",
+                        crate::language::text(language, "invalid_shortcuts_history_cancelled")
+                            .to_owned(),
+                    );
                 } else {
                     let candidate_count = audit.candidates.len();
                     let error_count =
@@ -121,27 +123,40 @@ impl KuduInvalidShortcutsPanel {
                     self.selected_paths.clear();
                     self.confirmation.clear();
                     self.quarantine_result = None;
-                    self.history_events.push((
-                        "Invalid shortcut cleanup".to_owned(),
-                        "Scan selected local drives".to_owned(),
-                        format!(
-                            "Found {candidate_count} candidate(s); {error_count} scan/configuration error(s)."
-                        ),
-                    ));
+                    let detail = invalid_shortcuts_text(
+                        language,
+                        "invalid_shortcuts_history_scan_complete",
+                        &[
+                            ("candidates", candidate_count.to_string()),
+                            ("errors", error_count.to_string()),
+                        ],
+                    );
+                    self.record_history(
+                        language,
+                        "invalid_shortcuts_action",
+                        "invalid_shortcuts_target_scan",
+                        detail,
+                    );
                 }
             }
             Some(Ok(WorkerMessage::Quarantine(Ok(result)))) => {
                 self.receiver = None;
                 self.operation = None;
                 let failed = result.files.len().saturating_sub(result.moved_file_count);
-                self.history_events.push((
-                    "Invalid shortcut cleanup".to_owned(),
-                    "Quarantine selected shortcuts".to_owned(),
-                    format!(
-                        "Moved {} shortcut(s); {failed} item(s) failed. A restore manifest was created.",
-                        result.moved_file_count
-                    ),
-                ));
+                let detail = invalid_shortcuts_text(
+                    language,
+                    "invalid_shortcuts_history_quarantine_complete",
+                    &[
+                        ("moved", result.moved_file_count.to_string()),
+                        ("failed", failed.to_string()),
+                    ],
+                );
+                self.record_history(
+                    language,
+                    "invalid_shortcuts_action",
+                    "invalid_shortcuts_target_quarantine",
+                    detail,
+                );
                 self.quarantine_result = Some(result);
                 self.audit = None;
                 self.selected_paths.clear();
@@ -152,12 +167,13 @@ impl KuduInvalidShortcutsPanel {
                 self.receiver = None;
                 self.operation = None;
                 self.error = Some(error);
-                self.history_events.push((
-                    "Invalid shortcut cleanup".to_owned(),
-                    "Quarantine selected shortcuts".to_owned(),
-                    "Quarantine was refused or failed; review the Cleanup page for details."
+                self.record_history(
+                    language,
+                    "invalid_shortcuts_action",
+                    "invalid_shortcuts_target_quarantine",
+                    crate::language::text(language, "invalid_shortcuts_history_quarantine_failed")
                         .to_owned(),
-                ));
+                );
             }
             Some(Ok(WorkerMessage::Reveal(Ok(())))) => {
                 self.receiver = None;
@@ -186,24 +202,38 @@ impl KuduInvalidShortcutsPanel {
         }
     }
 
-    pub(super) fn render(&mut self, ui: &mut egui::Ui, other_operations_busy: bool) {
+    pub(super) fn render(
+        &mut self,
+        ui: &mut egui::Ui,
+        language: crate::language::Language,
+        other_operations_busy: bool,
+    ) {
         if !self.entry_scan_started && !other_operations_busy {
             self.entry_scan_started = true;
             self.start_scan();
         }
         let controls_busy = other_operations_busy || self.is_busy();
-        ui.heading("Invalid shortcuts");
-        ui.label("Scan selected local fixed/removable drives for broken .lnk shortcuts. Before quarantine, Rust rescans and compares each selected file's parsed target and full-file SHA-256 fingerprint; moved shortcuts enter the recoverable cleanup quarantine.");
+        ui.heading(crate::language::text(language, "invalid_shortcuts_tab"));
+        ui.label(crate::language::text(
+            language,
+            "invalid_shortcuts_description",
+        ));
         if self.roots.is_empty() {
             ui.colored_label(
                 app_material::warning(),
-                "No fixed or removable local drives are available to scan.",
+                crate::language::text(language, "invalid_shortcuts_no_drives"),
             );
         }
 
         ui.horizontal_wrapped(|ui| {
             if ui
-                .add_enabled(!controls_busy, egui::Button::new("Refresh drives"))
+                .add_enabled(
+                    !controls_busy,
+                    egui::Button::new(crate::language::text(
+                        language,
+                        "invalid_shortcuts_refresh_drives",
+                    )),
+                )
                 .clicked()
             {
                 self.refresh_roots();
@@ -211,7 +241,10 @@ impl KuduInvalidShortcutsPanel {
             if ui
                 .add_enabled(
                     !controls_busy && !self.selected_roots.is_empty(),
-                    egui::Button::new("Scan selected drives"),
+                    egui::Button::new(crate::language::text(
+                        language,
+                        "invalid_shortcuts_scan_selected",
+                    )),
                 )
                 .clicked()
             {
@@ -221,7 +254,10 @@ impl KuduInvalidShortcutsPanel {
                 .add_enabled(
                     self.operation == Some(Operation::Scan)
                         && !self.scan_cancellation.is_cancelled(),
-                    egui::Button::new("Stop scan"),
+                    egui::Button::new(crate::language::text(
+                        language,
+                        "invalid_shortcuts_stop_scan",
+                    )),
                 )
                 .clicked()
             {
@@ -254,37 +290,53 @@ impl KuduInvalidShortcutsPanel {
         }
 
         if let Some(error) = &self.error {
-            ui.colored_label(app_material::error(), error);
+            ui.colored_label(
+                app_material::error(),
+                localized_invalid_shortcuts_message(language, error),
+            );
         }
         match self.operation {
             Some(Operation::Scan) => {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Scanning selected drives for invalid shortcuts…");
+                    ui.label(crate::language::text(
+                        language,
+                        "invalid_shortcuts_progress_scan",
+                    ));
                 });
             }
             Some(Operation::Quarantine) => {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Rescanning and moving the selected shortcuts into quarantine…");
+                    ui.label(crate::language::text(
+                        language,
+                        "invalid_shortcuts_progress_quarantine",
+                    ));
                 });
             }
             Some(Operation::Reveal) => {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Opening the shortcut location…");
+                    ui.label(crate::language::text(
+                        language,
+                        "invalid_shortcuts_progress_reveal",
+                    ));
                 });
             }
             None => {}
         }
 
         if let Some(audit) = self.audit.clone() {
-            self.render_audit(ui, &audit, controls_busy);
+            self.render_audit(ui, &audit, language, controls_busy);
         }
         if let Some(result) = &self.quarantine_result {
-            ui.label(format!(
-                "Quarantined {} shortcut(s). Restore manifest: {}",
-                result.moved_file_count, result.manifest_path
+            ui.label(invalid_shortcuts_text(
+                language,
+                "invalid_shortcuts_quarantine_result",
+                &[
+                    ("count", result.moved_file_count.to_string()),
+                    ("manifest", result.manifest_path.clone()),
+                ],
             ));
             for file in result
                 .files
@@ -293,7 +345,14 @@ impl KuduInvalidShortcutsPanel {
             {
                 ui.colored_label(
                     app_material::error(),
-                    format!("Not quarantined: {} · {}", file.source_path, file.message),
+                    invalid_shortcuts_text(
+                        language,
+                        "invalid_shortcuts_not_quarantined",
+                        &[
+                            ("path", file.source_path.clone()),
+                            ("reason", file.message.clone()),
+                        ],
+                    ),
                 );
             }
         }
@@ -303,18 +362,29 @@ impl KuduInvalidShortcutsPanel {
         &mut self,
         ui: &mut egui::Ui,
         audit: &InvalidShortcutScanAudit,
+        language: crate::language::Language,
         controls_busy: bool,
     ) {
         if let Some(error) = &audit.configuration_error {
-            ui.colored_label(app_material::error(), error);
+            ui.colored_label(
+                app_material::error(),
+                localized_invalid_shortcuts_message(language, error),
+            );
         }
         for error in &audit.scan_errors {
-            ui.label(format!("Scan warning: {error}"));
+            ui.label(invalid_shortcuts_text(
+                language,
+                "invalid_shortcuts_scan_warning",
+                &[("error", error.clone())],
+            ));
         }
-        ui.label(format!(
-            "Found {} candidate(s); {} selected.",
-            audit.candidates.len(),
-            self.selected_paths.len()
+        ui.label(invalid_shortcuts_text(
+            language,
+            "invalid_shortcuts_scan_summary",
+            &[
+                ("candidates", audit.candidates.len().to_string()),
+                ("selected", self.selected_paths.len().to_string()),
+            ],
         ));
         if audit.candidates.is_empty() {
             return;
@@ -326,10 +396,23 @@ impl KuduInvalidShortcutsPanel {
                 for candidate in &audit.candidates {
                     let path = &candidate.file.path;
                     let mut selected = self.selected_paths.contains(path);
+                    let reason = localized_invalid_shortcut_reason(language, &candidate.reason);
                     let label = if candidate.target.is_empty() {
-                        format!("{} · {}", candidate.reason, path)
+                        invalid_shortcuts_text(
+                            language,
+                            "invalid_shortcuts_candidate_without_target",
+                            &[("reason", reason), ("path", path.clone())],
+                        )
                     } else {
-                        format!("{} · {} → {}", candidate.reason, path, candidate.target)
+                        invalid_shortcuts_text(
+                            language,
+                            "invalid_shortcuts_candidate_with_target",
+                            &[
+                                ("reason", reason),
+                                ("path", path.clone()),
+                                ("target", candidate.target.clone()),
+                            ],
+                        )
                     };
                     ui.horizontal(|ui| {
                         if ui
@@ -344,7 +427,13 @@ impl KuduInvalidShortcutsPanel {
                             self.confirmation.clear();
                         }
                         if ui
-                            .add_enabled(!controls_busy, egui::Button::new("Show in Explorer"))
+                            .add_enabled(
+                                !controls_busy,
+                                egui::Button::new(crate::language::text(
+                                    language,
+                                    "invalid_shortcuts_show_in_explorer",
+                                )),
+                            )
                             .clicked()
                         {
                             self.start_reveal(path.clone());
@@ -355,8 +444,10 @@ impl KuduInvalidShortcutsPanel {
 
         if audit.configuration_error.is_none() && !audit.cancelled {
             ui.horizontal_wrapped(|ui| {
-                ui.label(format!(
-                    "Type {INVALID_SHORTCUT_CLEAN_CONFIRMATION} to quarantine selected items:"
+                ui.label(invalid_shortcuts_text(
+                    language,
+                    "invalid_shortcuts_type_confirmation",
+                    &[("phrase", INVALID_SHORTCUT_CLEAN_CONFIRMATION.to_owned())],
                 ));
                 ui.add_enabled(
                     !controls_busy,
@@ -367,7 +458,10 @@ impl KuduInvalidShortcutsPanel {
                         !controls_busy
                             && !self.selected_paths.is_empty()
                             && self.confirmation == INVALID_SHORTCUT_CLEAN_CONFIRMATION,
-                        egui::Button::new("Quarantine selected shortcuts"),
+                        egui::Button::new(crate::language::text(
+                            language,
+                            "invalid_shortcuts_quarantine_selected",
+                        )),
                     )
                     .clicked()
                 {
@@ -514,4 +608,118 @@ impl KuduInvalidShortcutsPanel {
         self.operation = Some(Operation::Reveal);
         self.error = None;
     }
+
+    fn record_history(
+        &mut self,
+        language: crate::language::Language,
+        action_key: &str,
+        target_key: &str,
+        detail: String,
+    ) {
+        self.history_events.push((
+            crate::language::text(language, action_key).to_owned(),
+            crate::language::text(language, target_key).to_owned(),
+            detail,
+        ));
+    }
+}
+
+fn localized_invalid_shortcuts_message(
+    language: crate::language::Language,
+    message: &str,
+) -> String {
+    let key = match message {
+        "No fixed or removable local drives are available to scan." => {
+            "invalid_shortcuts_no_drives"
+        }
+        "Select at least one local drive to scan." => "invalid_shortcuts_select_drive_error",
+        "The invalid-shortcut scanner exited unexpectedly." => {
+            "invalid_shortcuts_scanner_worker_error"
+        }
+        "Shortcut scan exited unexpectedly." => "invalid_shortcuts_scan_worker_error",
+        "Shortcut quarantine exited unexpectedly." => "invalid_shortcuts_quarantine_worker_error",
+        "Reveal-location action exited unexpectedly." => "invalid_shortcuts_reveal_worker_error",
+        "Quarantining invalid shortcuts requires administrator rights." => {
+            "invalid_shortcuts_admin_required"
+        }
+        "无效快捷方式扫描目前仅支持 Windows。" => "invalid_shortcuts_windows_only",
+        "请至少选择一个扫描磁盘。" => "invalid_shortcuts_select_drive_error",
+        "快捷方式扫描根目录必须是本地盘符根目录。" => {
+            "invalid_shortcuts_invalid_root"
+        }
+        "快捷方式扫描根目录不可用。" => "invalid_shortcuts_unavailable_root",
+        "扫描根目录包含重解析路径。" => "invalid_shortcuts_reparse_root",
+        "初始化 Windows 快捷方式解析失败。" => "invalid_shortcuts_com_init_error",
+        "无效快捷方式隔离确认短语不匹配。" => {
+            "invalid_shortcuts_confirmation_mismatch"
+        }
+        "快捷方式扫描或复核未完整完成；未执行隔离。" => {
+            "invalid_shortcuts_incomplete_scan_refusal"
+        }
+        "请至少选择一个无效快捷方式。" => "invalid_shortcuts_select_candidate_error",
+        "所选快捷方式不属于扫描预览候选。" => {
+            "invalid_shortcuts_candidate_not_in_preview"
+        }
+        "所选快捷方式在复扫中已不存在或已恢复有效。" => {
+            "invalid_shortcuts_candidate_no_longer_invalid"
+        }
+        "The invalid-shortcut quarantine worker exited unexpectedly." => {
+            "invalid_shortcuts_quarantine_worker_error"
+        }
+        _ => {
+            if let Some(error) = message.strip_prefix("Could not open the shortcut location: ") {
+                return invalid_shortcuts_text(
+                    language,
+                    "invalid_shortcuts_reveal_error",
+                    &[("error", error.to_owned())],
+                );
+            }
+            if let Some(path) = message.strip_prefix("快捷方式在预览后发生变化，拒绝隔离：")
+            {
+                return invalid_shortcuts_text(
+                    language,
+                    "invalid_shortcuts_candidate_changed",
+                    &[("path", path.to_owned())],
+                );
+            }
+            return message.to_owned();
+        }
+    };
+    crate::language::text(language, key).to_owned()
+}
+
+fn localized_invalid_shortcut_reason(language: crate::language::Language, reason: &str) -> String {
+    let key = match reason {
+        "快捷方式文件已损坏" => "invalid_shortcuts_reason_corrupt",
+        "指向缺失的文件或目录" => "invalid_shortcuts_reason_missing_target",
+        _ => return reason.to_owned(),
+    };
+    crate::language::text(language, key).to_owned()
+}
+
+fn invalid_shortcuts_text(
+    language: crate::language::Language,
+    key: &str,
+    values: &[(&str, String)],
+) -> String {
+    let template = crate::language::text(language, key);
+    let mut rendered = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        rendered.push_str(&rest[..open]);
+        rest = &rest[open..];
+        let Some(close) = rest.find('}') else {
+            rendered.push_str(rest);
+            return rendered;
+        };
+        let name = &rest[1..close];
+        if let Some((_, replacement)) = values.iter().find(|(candidate, _)| *candidate == name) {
+            rendered.push_str(replacement);
+        } else {
+            rendered.push_str(&rest[..=close]);
+        }
+        rest = &rest[close + 1..];
+    }
+    rendered.push_str(rest);
+    rendered
 }

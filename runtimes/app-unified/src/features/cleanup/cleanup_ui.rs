@@ -153,7 +153,7 @@ impl UnifiedApp {
             CleanupTab::CcleanerSoftlink => ui.label("Analyze, relocate and link a folder or file, resume interrupted migrations, or restore a completed migration from its journal."),
             CleanupTab::KuduLeftovers => ui.label("Find folders left by uninstalled software. Review each candidate and confirm before moving it to the Windows Recycle Bin."),
             CleanupTab::CleanupReceipts => ui.label("Review Kudu cleanup receipts, retry eligible failures, and export receipt details."),
-            CleanupTab::InvalidShortcuts => ui.label("Scan local fixed and removable drives for broken Windows shortcuts, then move reviewed items into recoverable quarantine."),
+            CleanupTab::InvalidShortcuts => ui.label(crate::language::text(self.preferences.language, "invalid_shortcuts_overview")),
             CleanupTab::NetworkCleanup => ui.label("Review local DNS/ARP caches, saved Wi-Fi profiles and Windows network history; explicit confirmation is required before changes."),
             CleanupTab::RegistryCleaner => ui.label("Review Windows registry candidates and recommendations; selected fixes require a verified Kudu backup and explicit confirmation."),
             CleanupTab::DiskAnalyzer => ui.label(crate::language::text(self.preferences.language, "disk_analyzer_overview")),
@@ -248,7 +248,7 @@ impl UnifiedApp {
             ui.selectable_value(
                 &mut self.cleanup_tab,
                 CleanupTab::InvalidShortcuts,
-                "Invalid shortcuts",
+                crate::language::text(self.preferences.language, "invalid_shortcuts_tab"),
             );
             #[cfg(windows)]
             ui.selectable_value(
@@ -534,8 +534,11 @@ impl UnifiedApp {
             CleanupTab::InvalidShortcuts => {
                 let other_operations_busy = self.cleanup_busy_excluding_invalid_shortcuts()
                     || self.security_operation_running();
-                self.kudu_invalid_shortcuts_panel
-                    .render(ui, other_operations_busy);
+                self.kudu_invalid_shortcuts_panel.render(
+                    ui,
+                    self.preferences.language,
+                    other_operations_busy,
+                );
             }
             #[cfg(windows)]
             CleanupTab::NetworkCleanup => {
