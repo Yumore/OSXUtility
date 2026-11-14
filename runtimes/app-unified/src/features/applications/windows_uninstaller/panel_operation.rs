@@ -8,13 +8,14 @@ pub(super) enum PanelOperation {
 }
 
 impl PanelOperation {
-    pub(super) fn history_label(self) -> &'static str {
-        match self {
-            Self::InventoryScan => "扫描已安装软件",
-            Self::Uninstall => "标准软件卸载",
-            Self::ResidueScan => "审计卸载残留",
-            Self::Quarantine => "隔离卸载残留",
-            Self::Restore => "还原卸载残留",
-        }
+    pub(super) fn history_label(self, language: crate::language::Language) -> &'static str {
+        let key = match self {
+            Self::InventoryScan => "windows_uninstaller_action_scan",
+            Self::Uninstall => "windows_uninstaller_action_uninstall",
+            Self::ResidueScan => "windows_uninstaller_action_audit_residues",
+            Self::Quarantine => "windows_uninstaller_action_quarantine_residues",
+            Self::Restore => "windows_uninstaller_action_restore_residues",
+        };
+        crate::language::text(language, key)
     }
 }

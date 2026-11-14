@@ -1,7 +1,7 @@
 use crate::UnifiedApp;
 use app_core::c_cleaner_leftovers::{
-    UninstallLeftoverAudit, UninstallLeftoverCandidate, UninstallLeftoverOperationResult,
-    UninstallLeftoverRisk, UNINSTALL_LEFTOVER_RISK_CONFIRMATION,
+    UninstallLeftoverAudit, UninstallLeftoverCandidate, UninstallLeftoverKind,
+    UninstallLeftoverOperationResult, UninstallLeftoverRisk, UNINSTALL_LEFTOVER_RISK_CONFIRMATION,
 };
 use app_core::c_cleaner_uninstall::{
     has_no_recent_launch, is_shared_component, SoftwareUninstallAudit, SoftwareUninstallEntry,
@@ -110,25 +110,31 @@ impl KuduUninstallerPanel {
         self.completion_history.take()
     }
 
-    pub fn refresh_on_entry(&mut self, external_busy: bool) {
+    pub fn refresh_on_entry(&mut self, external_busy: bool, language: crate::language::Language) {
         if !external_busy {
-            self.start_inventory_scan();
+            self.start_inventory_scan(language);
         }
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, external_busy: bool) {
-        self.poll();
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        external_busy: bool,
+        language: crate::language::Language,
+    ) {
+        let text = |key| crate::language::text(language, key);
+        self.poll(language);
 
-        ui.label("列出 Windows 卸载注册表中的应用；标准卸载优先调用软件自身卸载程序。残留处置会先复核并保存还原清单。");
+        ui.label(text("windows_uninstaller_intro"));
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(
                     self.operation.is_none() && !external_busy,
-                    egui::Button::new("重新扫描"),
+                    egui::Button::new(text("windows_uninstaller_rescan")),
                 )
                 .clicked()
             {
-                self.start_inventory_scan();
+                self.start_inventory_scan(language);
             }
             let cancellable = matches!(
                 self.operation,
@@ -139,7 +145,10 @@ impl KuduUninstallerPanel {
                 )
             );
             if ui
-                .add_enabled(cancellable, egui::Button::new("取消当前操作"))
+                .add_enabled(
+                    cancellable,
+                    egui::Button::new(text("windows_uninstaller_cancel_operation")),
+                )
                 .clicked()
             {
                 self.cancellation.cancel();
@@ -147,11 +156,11 @@ impl KuduUninstallerPanel {
         });
         if let Some(operation) = self.operation {
             let status = match operation {
-                PanelOperation::InventoryScan => "正在扫描已安装软件清单…",
-                PanelOperation::Uninstall => "正在运行标准卸载程序…",
-                PanelOperation::ResidueScan => "正在检查卸载残留…",
-                PanelOperation::Quarantine => "正在复核并隔离已确认的残留…",
-                PanelOperation::Restore => "正在还原隔离清单…",
+                PanelOperation::InventoryScan => text("windows_uninstaller_status_scan"),
+                PanelOperation::Uninstall => text("windows_uninstaller_status_uninstall"),
+                PanelOperation::ResidueScan => text("windows_uninstaller_status_residue_scan"),
+                PanelOperation::Quarantine => text("windows_uninstaller_status_quarantine"),
+                PanelOperation::Restore => text("windows_uninstaller_status_restore"),
             };
             ui.horizontal(|ui| {
                 ui.spinner();
@@ -166,13 +175,13 @@ impl KuduUninstallerPanel {
         }
         ui.colored_label(
             egui::Color32::from_rgb(143, 91, 16),
-            "Kudu 云端安全评分尚未接入；此处仅显示本地风险规则，不会伪造云端评分。",
+            text("windows_uninstaller_local_risk_only"),
         );
         let Some(audit) = self.audit.clone() else {
             if self.operation.is_none() {
-                ui.label("扫描 Windows 已安装软件清单后可管理卸载。");
+                ui.label(text("windows_uninstaller_scan_first"));
             }
-            self.show_residue_workflow(ui, external_busy);
+            self.show_residue_workflow(ui, external_busy, language);
             return;
         };
         let now_ms = now_unix_ms();
@@ -189,17 +198,17 @@ impl KuduUninstallerPanel {
             self.inactive_only = false;
         }
         ui.horizontal_wrapped(|ui| {
-            ui.label("搜索");
+            ui.label(text("windows_uninstaller_search"));
             ui.add(
                 TextEdit::singleline(&mut self.search)
                     .desired_width(240.0)
-                    .hint_text("按软件名称或发布者搜索"),
+                    .hint_text(text("windows_uninstaller_search_hint")),
             );
             ui.separator();
-            ui.label("排序");
+            ui.label(text("windows_uninstaller_sort"));
             ComboBox::from_id_salt("kudu_uninstaller_sort")
                 .width(140.0)
-                .selected_text(self.sort.label())
+                .selected_text(self.sort.label(language))
                 .show_ui(ui, |ui| {
                     for field in [
                         SortField::Name,
@@ -208,33 +217,47 @@ impl KuduUninstallerPanel {
                         SortField::Publisher,
                         SortField::Risk,
                     ] {
-                        ui.selectable_value(&mut self.sort, field, field.label());
+                        ui.selectable_value(&mut self.sort, field, field.label(language));
                     }
                 });
             if ui
-                .button(if self.descending { "降序" } else { "升序" })
+                .button(if self.descending {
+                    text("windows_uninstaller_descending")
+                } else {
+                    text("windows_uninstaller_ascending")
+                })
                 .clicked()
             {
                 self.descending = !self.descending;
             }
             ui.add_enabled(
                 has_launch_filter,
-                egui::Checkbox::new(&mut self.inactive_only, "90 天以上未启动"),
+                egui::Checkbox::new(
+                    &mut self.inactive_only,
+                    text("windows_uninstaller_inactive_90_days"),
+                ),
             );
         });
-        ui.label(format!(
-            "当前筛选 {} 项 · 卸载器可用软件 {} 项 · 扫描错误 {} 项{}",
-            indices.len(),
-            matching_indices(&audit, "", self.sort, false, false, now_ms).len(),
-            audit.scan_error_count,
-            if audit.omitted_count > 0 {
-                format!(" · 因扫描上限省略 {} 项", audit.omitted_count)
-            } else {
-                String::new()
-            }
-        ));
+        let omitted = if audit.omitted_count > 0 {
+            text("windows_uninstaller_omitted_suffix")
+                .replace("{count}", &audit.omitted_count.to_string())
+        } else {
+            String::new()
+        };
+        ui.label(
+            text("windows_uninstaller_inventory_summary")
+                .replace("{filtered}", &indices.len().to_string())
+                .replace(
+                    "{available}",
+                    &matching_indices(&audit, "", self.sort, false, false, now_ms)
+                        .len()
+                        .to_string(),
+                )
+                .replace("{errors}", &audit.scan_error_count.to_string())
+                .replace("{omitted}", &omitted),
+        );
         if !audit.scan_errors.is_empty() {
-            ui.collapsing("扫描错误详情", |ui| {
+            ui.collapsing(text("windows_uninstaller_scan_errors"), |ui| {
                 for error in &audit.scan_errors {
                     ui.small(error);
                 }
@@ -244,7 +267,7 @@ impl KuduUninstallerPanel {
             if ui
                 .add_enabled(
                     self.operation.is_none() && !external_busy,
-                    egui::Button::new("批量卸载所选非共享组件"),
+                    egui::Button::new(text("windows_uninstaller_batch_uninstall_selected")),
                 )
                 .clicked()
             {
@@ -253,14 +276,20 @@ impl KuduUninstallerPanel {
                 self.dependency_acknowledged = false;
                 self.uninstall_confirmation.clear();
             }
-            if ui.small_button("清除选择").clicked() {
+            if ui
+                .small_button(text("windows_uninstaller_clear_selection"))
+                .clicked()
+            {
                 self.selected_registry_paths.clear();
             }
-            ui.label(format!("已选 {} 项", self.selected_registry_paths.len()));
+            ui.label(
+                text("windows_uninstaller_selected_count")
+                    .replace("{count}", &self.selected_registry_paths.len().to_string()),
+            );
         });
         let selected_entries = self.selected_entries();
         if self.pending_batch {
-            self.show_uninstall_confirmation(ui, &selected_entries, external_busy);
+            self.show_uninstall_confirmation(ui, &selected_entries, external_busy, language);
         }
 
         indices.truncate(self.shown.min(indices.len()));
@@ -304,7 +333,9 @@ impl KuduUninstallerPanel {
                             if ui
                                 .add_enabled(
                                     self.operation.is_none() && !external_busy,
-                                    egui::Button::new("标准卸载"),
+                                    egui::Button::new(text(
+                                        "windows_uninstaller_standard_uninstall",
+                                    )),
                                 )
                                 .clicked()
                             {
@@ -312,27 +343,34 @@ impl KuduUninstallerPanel {
                             }
                         });
                         ui.horizontal_wrapped(|ui| {
-                            ui.small(format!("发布者：{}", empty_as_unknown(&entry.publisher)));
-                            ui.small(format!(
-                                "安装日期：{}",
-                                format_install_date(&entry.install_date)
+                            ui.small(text("windows_uninstaller_publisher").replace(
+                                "{publisher}",
+                                empty_as_unknown(&entry.publisher, language),
                             ));
-                            ui.small(format!("类别：{}", entry.category));
-                            ui.small(format!(
-                                "最近启动：{}",
-                                format_last_used(entry.last_used_ms, now_ms)
+                            ui.small(text("windows_uninstaller_install_date").replace(
+                                "{date}",
+                                &format_install_date(&entry.install_date, language),
+                            ));
+                            ui.small(
+                                text("windows_uninstaller_category")
+                                    .replace("{category}", &entry.category),
+                            );
+                            ui.small(text("windows_uninstaller_last_launch").replace(
+                                "{date}",
+                                &format_last_used(entry.last_used_ms, now_ms, language),
                             ));
                         });
                         if shared {
                             ui.colored_label(
                                 egui::Color32::from_rgb(143, 91, 16),
-                                "疑似共享运行库或驱动；禁止批量卸载，单项操作需要额外确认。",
+                                text("windows_uninstaller_shared_component_warning"),
                             );
                         }
                         if entry.risk_kind != UninstallRiskKind::None {
                             ui.colored_label(
                                 app_material::error(),
-                                format!("本地风险提示：{}", entry.risk_reason),
+                                text("windows_uninstaller_local_risk_reason")
+                                    .replace("{reason}", &entry.risk_reason),
                             );
                         }
                     });
@@ -354,15 +392,22 @@ impl KuduUninstallerPanel {
                 now_ms,
             )
             .len()
-            && ui.button("继续显示更多软件").clicked()
+            && ui
+                .button(text("windows_uninstaller_show_more_apps"))
+                .clicked()
         {
             self.shown = self.shown.saturating_add(PAGE_SIZE);
         }
         if let Some(entry) = self.pending_uninstall.clone() {
-            self.show_uninstall_confirmation(ui, std::slice::from_ref(&entry), external_busy);
+            self.show_uninstall_confirmation(
+                ui,
+                std::slice::from_ref(&entry),
+                external_busy,
+                language,
+            );
         }
-        self.show_uninstall_result(ui);
-        self.show_residue_workflow(ui, external_busy);
+        self.show_uninstall_result(ui, language);
+        self.show_residue_workflow(ui, external_busy, language);
     }
 
     fn show_uninstall_confirmation(
@@ -370,11 +415,19 @@ impl KuduUninstallerPanel {
         ui: &mut egui::Ui,
         entries: &[SoftwareUninstallEntry],
         external_busy: bool,
+        language: crate::language::Language,
     ) {
+        let text = |key| crate::language::text(language, key);
         if entries.is_empty() {
             if self.pending_batch {
-                ui.colored_label(app_material::error(), "请选择至少一个非共享组件。");
-                if ui.small_button("关闭确认").clicked() {
+                ui.colored_label(
+                    app_material::error(),
+                    text("windows_uninstaller_select_non_shared_error"),
+                );
+                if ui
+                    .small_button(text("windows_uninstaller_close_confirmation"))
+                    .clicked()
+                {
                     self.pending_batch = false;
                 }
             }
@@ -386,16 +439,17 @@ impl KuduUninstallerPanel {
             .any(|entry| entry.risk_kind != UninstallRiskKind::None);
         ui.group(|ui| {
             ui.strong(if self.pending_batch {
-                format!("确认批量卸载 {} 项", entries.len())
+                text("windows_uninstaller_confirm_batch_title")
+                    .replace("{count}", &entries.len().to_string())
             } else {
-                format!("确认卸载：{}", entries[0].name)
+                text("windows_uninstaller_confirm_single_title").replace("{name}", &entries[0].name)
             });
             ui.colored_label(
                 egui::Color32::from_rgb(143, 91, 16),
-                "标准卸载会启动所选软件登记的卸载程序；卸载程序可能修改系统或删除用户数据。",
+                text("windows_uninstaller_confirmation_warning"),
             );
             if self.pending_batch {
-                ui.collapsing("查看批量项目", |ui| {
+                ui.collapsing(text("windows_uninstaller_view_batch_items"), |ui| {
                     egui::ScrollArea::vertical()
                         .max_height(140.0)
                         .show(ui, |ui| {
@@ -413,15 +467,21 @@ impl KuduUninstallerPanel {
             if has_shared {
                 ui.checkbox(
                     &mut self.dependency_acknowledged,
-                    "我理解该软件可能被其他应用共享使用，仍要单独卸载",
+                    text("windows_uninstaller_shared_component_ack"),
                 );
             }
             if has_risk {
-                ui.label(format!("高风险项目需输入：{RISKY_UNINSTALL_CONFIRMATION}"));
+                ui.label(
+                    text("windows_uninstaller_risk_confirmation_prompt")
+                        .replace("{token}", RISKY_UNINSTALL_CONFIRMATION),
+                );
                 ui.add(
                     TextEdit::singleline(&mut self.uninstall_confirmation)
                         .desired_width(280.0)
-                        .hint_text(RISKY_UNINSTALL_CONFIRMATION),
+                        .hint_text(
+                            text("windows_uninstaller_risk_confirmation_hint")
+                                .replace("{token}", RISKY_UNINSTALL_CONFIRMATION),
+                        ),
                 );
             }
             ui.horizontal(|ui| {
@@ -431,7 +491,10 @@ impl KuduUninstallerPanel {
                     && !external_busy
                     && self.operation.is_none();
                 if ui
-                    .add_enabled(authorized, egui::Button::new("运行标准卸载"))
+                    .add_enabled(
+                        authorized,
+                        egui::Button::new(text("windows_uninstaller_run_standard_uninstall")),
+                    )
                     .clicked()
                 {
                     let selected = entries.to_vec();
@@ -442,9 +505,9 @@ impl KuduUninstallerPanel {
                     };
                     self.pending_uninstall = None;
                     self.pending_batch = false;
-                    self.start_uninstall(selected, confirmation);
+                    self.start_uninstall(selected, confirmation, language);
                 }
-                if ui.button("取消").clicked() {
+                if ui.button(text("cancel")).clicked() {
                     self.pending_uninstall = None;
                     self.pending_batch = false;
                     self.dependency_acknowledged = false;
@@ -454,21 +517,26 @@ impl KuduUninstallerPanel {
         });
     }
 
-    fn show_uninstall_result(&mut self, ui: &mut egui::Ui) {
+    fn show_uninstall_result(&mut self, ui: &mut egui::Ui, language: crate::language::Language) {
+        let text = |key| crate::language::text(language, key);
         if let Some(result) = &self.uninstall_result {
-            ui.collapsing("最近一次标准卸载结果", |ui| {
-                ui.label(format!(
-                    "成功 {} · 失败 {} · 跳过 {} · 残留待检查 {}{}",
-                    result.succeeded,
-                    result.failed,
-                    result.skipped,
-                    result.leftover_scan_entries.len(),
-                    if result.cancelled {
-                        " · 已取消"
-                    } else {
-                        ""
-                    }
-                ));
+            ui.collapsing(text("windows_uninstaller_latest_result"), |ui| {
+                let cancelled = if result.cancelled {
+                    text("windows_uninstaller_cancelled_suffix")
+                } else {
+                    ""
+                };
+                ui.label(
+                    text("windows_uninstaller_result_summary")
+                        .replace("{succeeded}", &result.succeeded.to_string())
+                        .replace("{failed}", &result.failed.to_string())
+                        .replace("{skipped}", &result.skipped.to_string())
+                        .replace(
+                            "{leftovers}",
+                            &result.leftover_scan_entries.len().to_string(),
+                        )
+                        .replace("{cancelled}", cancelled),
+                );
                 for detail in &result.details {
                     ui.small(detail);
                 }
@@ -476,11 +544,17 @@ impl KuduUninstallerPanel {
         }
     }
 
-    fn show_residue_workflow(&mut self, ui: &mut egui::Ui, external_busy: bool) {
+    fn show_residue_workflow(
+        &mut self,
+        ui: &mut egui::Ui,
+        external_busy: bool,
+        language: crate::language::Language,
+    ) {
+        let text = |key| crate::language::text(language, key);
         if !self.last_attempts.is_empty() {
             ui.separator();
-            ui.strong("卸载后残留检查");
-            ui.label("这些软件已运行过标准卸载；扫描结果仅提供候选。处置会把确认的文件、注册表项、任务或服务移入可还原隔离区。");
+            ui.strong(text("windows_uninstaller_residue_review"));
+            ui.label(text("windows_uninstaller_residue_review_description"));
             let mut scan = None;
             for application in &self.last_attempts {
                 ui.horizontal(|ui| {
@@ -488,7 +562,7 @@ impl KuduUninstallerPanel {
                     if ui
                         .add_enabled(
                             self.operation.is_none() && !external_busy,
-                            egui::Button::new("扫描残留"),
+                            egui::Button::new(text("windows_uninstaller_scan_residues")),
                         )
                         .clicked()
                     {
@@ -503,21 +577,27 @@ impl KuduUninstallerPanel {
 
         if let Some(audit) = self.residue_audit.clone() {
             ui.separator();
-            ui.strong(format!("{} 的残留候选", audit.app_name));
-            ui.label(format!(
-                "候选 {} 项 · 扫描错误 {} 项。关键词推断和高风险候选需要输入确认短语。",
-                audit.candidates.len(),
-                audit.scan_error_count
-            ));
+            ui.strong(
+                text("windows_uninstaller_residue_candidates_title")
+                    .replace("{name}", &audit.app_name),
+            );
+            ui.label(
+                text("windows_uninstaller_residue_summary")
+                    .replace("{candidates}", &audit.candidates.len().to_string())
+                    .replace("{errors}", &audit.scan_error_count.to_string()),
+            );
             if !audit.scan_errors.is_empty() {
-                ui.collapsing("残留扫描错误", |ui| {
+                ui.collapsing(text("windows_uninstaller_residue_errors"), |ui| {
                     for error in &audit.scan_errors {
                         ui.small(error);
                     }
                 });
             }
             ui.horizontal(|ui| {
-                if ui.small_button("选择当前页默认候选").clicked() {
+                if ui
+                    .small_button(text("windows_uninstaller_select_defaults"))
+                    .clicked()
+                {
                     for candidate in audit
                         .candidates
                         .iter()
@@ -530,7 +610,10 @@ impl KuduUninstallerPanel {
                         self.residue_selected.insert(leftover_key(candidate));
                     }
                 }
-                if ui.small_button("清除残留选择").clicked() {
+                if ui
+                    .small_button(text("windows_uninstaller_clear_residue_selection"))
+                    .clicked()
+                {
                     self.residue_selected.clear();
                 }
             });
@@ -556,8 +639,8 @@ impl KuduUninstallerPanel {
                                 self.residue_selected.remove(&key);
                             }
                             ui.strong(&candidate.name);
-                            ui.label(candidate.kind.as_str());
-                            ui.label(candidate.risk.as_str());
+                            ui.label(leftover_kind_label(candidate.kind, language));
+                            ui.label(leftover_risk_label(candidate.risk, language));
                         });
                         ui.monospace(&candidate.target);
                         if !candidate.protection_reason.is_empty() {
@@ -567,21 +650,30 @@ impl KuduUninstallerPanel {
                 });
             if self.residue_shown < audit.candidates.len()
                 && ui
-                    .button(format!(
-                        "继续显示更多残留（当前 {}/{}）",
-                        self.residue_shown.min(audit.candidates.len()),
-                        audit.candidates.len()
-                    ))
+                    .button(
+                        text("windows_uninstaller_show_more_residues")
+                            .replace(
+                                "{shown}",
+                                &self.residue_shown.min(audit.candidates.len()).to_string(),
+                            )
+                            .replace("{total}", &audit.candidates.len().to_string()),
+                    )
                     .clicked()
             {
                 self.residue_shown = self.residue_shown.saturating_add(PAGE_SIZE);
             }
             ui.horizontal(|ui| {
-                ui.label(format!("已选 {} 项", self.residue_selected.len()));
+                ui.label(
+                    text("windows_uninstaller_selected_count")
+                        .replace("{count}", &self.residue_selected.len().to_string()),
+                );
                 ui.add(
                     TextEdit::singleline(&mut self.residue_confirmation)
                         .desired_width(280.0)
-                        .hint_text(UNINSTALL_LEFTOVER_RISK_CONFIRMATION),
+                        .hint_text(
+                            text("windows_uninstaller_risk_confirmation_hint")
+                                .replace("{token}", UNINSTALL_LEFTOVER_RISK_CONFIRMATION),
+                        ),
                 );
                 let selected_has_risk = audit.candidates.iter().any(|candidate| {
                     self.residue_selected.contains(&leftover_key(candidate))
@@ -594,7 +686,10 @@ impl KuduUninstallerPanel {
                     && self.operation.is_none()
                     && !external_busy;
                 if ui
-                    .add_enabled(may_run, egui::Button::new("可恢复隔离所选残留"))
+                    .add_enabled(
+                        may_run,
+                        egui::Button::new(text("windows_uninstaller_quarantine_selected")),
+                    )
                     .clicked()
                 {
                     let selected = audit
@@ -606,7 +701,8 @@ impl KuduUninstallerPanel {
                         .cloned()
                         .collect::<Vec<_>>();
                     let Some(application) = self.residue_application.clone() else {
-                        self.error = Some("卸载软件上下文已丢失，请重新扫描残留。".to_owned());
+                        self.error =
+                            Some(text("windows_uninstaller_residue_context_lost").to_owned());
                         return;
                     };
                     let confirmation = if selected_has_risk {
@@ -626,12 +722,12 @@ impl KuduUninstallerPanel {
 
         if let Some(manifest) = self.receipt_manifest.clone() {
             ui.horizontal(|ui| {
-                ui.label("隔离还原清单：");
+                ui.label(text("windows_uninstaller_receipt_manifest"));
                 ui.monospace(&manifest);
                 if ui
                     .add_enabled(
                         self.operation.is_none() && !external_busy,
-                        egui::Button::new("还原本次隔离"),
+                        egui::Button::new(text("windows_uninstaller_restore_receipt")),
                     )
                     .clicked()
                 {
@@ -640,18 +736,18 @@ impl KuduUninstallerPanel {
             });
         }
         ui.horizontal(|ui| {
-            ui.label("还原其他清单：");
+            ui.label(text("windows_uninstaller_restore_other_manifest"));
             ui.add(
                 TextEdit::singleline(&mut self.restore_manifest)
                     .desired_width(420.0)
-                    .hint_text("粘贴隔离清单完整路径"),
+                    .hint_text(text("windows_uninstaller_restore_path_hint")),
             );
             if ui
                 .add_enabled(
                     !self.restore_manifest.trim().is_empty()
                         && self.operation.is_none()
                         && !external_busy,
-                    egui::Button::new("还原"),
+                    egui::Button::new(text("windows_uninstaller_restore")),
                 )
                 .clicked()
             {
@@ -660,7 +756,10 @@ impl KuduUninstallerPanel {
             }
         });
         if let Some(path) = &self.restored_manifest {
-            ui.colored_label(app_material::success(), format!("已处理还原清单：{path}"));
+            ui.colored_label(
+                app_material::success(),
+                text("windows_uninstaller_restored_manifest").replace("{path}", path),
+            );
         }
     }
 
@@ -676,94 +775,114 @@ impl KuduUninstallerPanel {
             .collect()
     }
 
-    pub fn poll(&mut self) {
+    pub fn poll(&mut self, language: crate::language::Language) {
+        let text = |key| crate::language::text(language, key);
         let received = self.receiver.as_ref().map(|receiver| receiver.try_recv());
         match received {
             Some(Ok(message)) => {
                 self.receiver = None;
                 self.operation = None;
-                self.handle_message(message);
+                self.handle_message(message, language);
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
                 self.receiver = None;
                 if let Some(operation) = self.operation.take() {
-                    let action = operation.history_label();
-                    let target = self
-                        .operation_target
-                        .take()
-                        .unwrap_or_else(|| "Windows software".to_owned());
-                    self.record_completion(action, target, "后台操作意外退出。".to_owned());
+                    let action = operation.history_label(language);
+                    self.record_completion(
+                        action,
+                        text("windows_uninstaller_background_operation_terminated").to_owned(),
+                        language,
+                    );
                 }
-                self.error = Some("后台卸载任务意外退出。".to_owned());
+                self.error =
+                    Some(text("windows_uninstaller_background_task_terminated").to_owned());
             }
             Some(Err(mpsc::TryRecvError::Empty)) | None => {}
         }
     }
 
-    fn handle_message(&mut self, message: PanelMessage) {
+    fn handle_message(&mut self, message: PanelMessage, language: crate::language::Language) {
+        let text = |key| crate::language::text(language, key);
         match message {
             PanelMessage::Inventory(Ok(audit)) => {
                 self.record_completion(
-                    PanelOperation::InventoryScan.history_label(),
-                    format!(
-                        "发现 {} 项已安装软件；扫描错误 {} 项。",
-                        audit.entries.len(),
-                        audit.scan_error_count
-                    ),
+                    PanelOperation::InventoryScan.history_label(language),
+                    text("windows_uninstaller_inventory_completion")
+                        .replace("{count}", &audit.entries.len().to_string())
+                        .replace("{errors}", &audit.scan_error_count.to_string()),
+                    language,
                 );
                 self.selected_registry_paths.clear();
                 self.audit = Some(Arc::new(audit));
                 self.error = None;
-                self.message = Some("软件清单扫描完成。".to_owned());
+                self.message = Some(text("windows_uninstaller_inventory_complete").to_owned());
             }
             PanelMessage::Inventory(Err(error)) => {
                 self.record_completion(
-                    PanelOperation::InventoryScan.history_label(),
+                    PanelOperation::InventoryScan.history_label(language),
                     error.clone(),
+                    language,
                 );
                 self.error = Some(error);
             }
             PanelMessage::Uninstall(Err(error)) => {
-                self.record_completion("标准软件卸载", error.clone());
+                self.record_completion(
+                    PanelOperation::Uninstall.history_label(language),
+                    error.clone(),
+                    language,
+                );
                 self.error = Some(error);
             }
             PanelMessage::Uninstall(Ok(result)) => {
-                let detail = format!(
-                    "成功 {}，失败 {}，跳过 {}，取消 {}。{}",
-                    result.succeeded,
-                    result.failed,
-                    result.skipped,
-                    result.cancelled,
-                    result
-                        .details
-                        .iter()
-                        .take(10)
-                        .cloned()
-                        .collect::<Vec<_>>()
-                        .join(" | ")
+                let cancel_status = if result.cancelled {
+                    text("windows_uninstaller_cancel_status_yes")
+                } else {
+                    text("windows_uninstaller_cancel_status_no")
+                };
+                let details = result
+                    .details
+                    .iter()
+                    .take(10)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                let detail = text("windows_uninstaller_completion_detail")
+                    .replace("{succeeded}", &result.succeeded.to_string())
+                    .replace("{failed}", &result.failed.to_string())
+                    .replace("{skipped}", &result.skipped.to_string())
+                    .replace("{cancelled}", cancel_status)
+                    .replace("{details}", &details);
+                self.record_completion(
+                    PanelOperation::Uninstall.history_label(language),
+                    detail,
+                    language,
                 );
-                self.record_completion("标准软件卸载", detail);
                 self.last_attempts = result.leftover_scan_entries.clone();
                 self.uninstall_result = Some(result.clone());
-                self.message = Some(format!(
-                    "标准卸载已结束：成功 {}，失败 {}，跳过 {}。",
-                    result.succeeded, result.failed, result.skipped
-                ));
+                self.message = Some(
+                    text("windows_uninstaller_uninstall_complete")
+                        .replace("{succeeded}", &result.succeeded.to_string())
+                        .replace("{failed}", &result.failed.to_string())
+                        .replace("{skipped}", &result.skipped.to_string()),
+                );
                 self.audit = None;
-                self.start_inventory_scan();
+                self.start_inventory_scan(language);
             }
             PanelMessage::Residues(Err(error)) => {
-                self.record_completion("审计卸载残留", error.clone());
+                self.record_completion(
+                    PanelOperation::ResidueScan.history_label(language),
+                    error.clone(),
+                    language,
+                );
                 self.error = Some(error);
             }
             PanelMessage::Residues(Ok(audit)) => {
                 self.record_completion(
-                    "审计卸载残留",
-                    format!(
-                        "候选 {} 项，扫描错误 {} 项。",
-                        audit.candidates.len(),
-                        audit.scan_error_count
-                    ),
+                    PanelOperation::ResidueScan.history_label(language),
+                    text("windows_uninstaller_residue_completion")
+                        .replace("{candidates}", &audit.candidates.len().to_string())
+                        .replace("{errors}", &audit.scan_error_count.to_string()),
+                    language,
                 );
                 self.residue_shown = PAGE_SIZE;
                 self.residue_selected = audit
@@ -778,55 +897,66 @@ impl KuduUninstallerPanel {
                     .collect();
                 self.residue_audit = Some(Arc::new(audit));
                 self.error = None;
-                self.message = Some("残留扫描完成；未执行任何处置。".to_owned());
+                self.message = Some(text("windows_uninstaller_residue_scan_complete").to_owned());
             }
             PanelMessage::Quarantine(Err(error)) => {
-                self.record_completion("隔离卸载残留", error.clone());
+                self.record_completion(
+                    PanelOperation::Quarantine.history_label(language),
+                    error.clone(),
+                    language,
+                );
                 self.error = Some(error);
             }
             PanelMessage::Quarantine(Ok(result)) => {
                 self.record_completion(
-                    "隔离卸载残留",
-                    format!(
-                        "处理 {} 项；还原清单：{}",
-                        result.items.len(),
-                        result.manifest_path
-                    ),
+                    PanelOperation::Quarantine.history_label(language),
+                    text("windows_uninstaller_quarantine_completion")
+                        .replace("{count}", &result.items.len().to_string())
+                        .replace("{path}", &result.manifest_path),
+                    language,
                 );
                 self.receipt_manifest = Some(result.manifest_path.clone());
                 self.residue_audit = None;
                 self.residue_selected.clear();
                 self.residue_confirmation.clear();
-                self.message = Some(format!(
-                    "已处理 {} 项；还原清单：{}",
-                    result.items.len(),
-                    result.manifest_path
-                ));
+                self.message = Some(
+                    text("windows_uninstaller_quarantine_complete")
+                        .replace("{count}", &result.items.len().to_string())
+                        .replace("{path}", &result.manifest_path),
+                );
             }
             PanelMessage::Restore(Err(error)) => {
-                self.record_completion("还原卸载残留", error.clone());
+                self.record_completion(
+                    PanelOperation::Restore.history_label(language),
+                    error.clone(),
+                    language,
+                );
                 self.error = Some(error);
             }
             PanelMessage::Restore(Ok(result)) => {
                 self.record_completion(
-                    "还原卸载残留",
-                    format!(
-                        "处理 {} 项；清单：{}",
-                        result.items.len(),
-                        result.manifest_path
-                    ),
+                    PanelOperation::Restore.history_label(language),
+                    text("windows_uninstaller_restore_completion")
+                        .replace("{count}", &result.items.len().to_string())
+                        .replace("{path}", &result.manifest_path),
+                    language,
                 );
                 self.restored_manifest = Some(result.manifest_path.clone());
-                self.message = Some(format!("还原操作完成，处理 {} 项。", result.items.len()));
+                self.message = Some(
+                    text("windows_uninstaller_restore_complete")
+                        .replace("{count}", &result.items.len().to_string()),
+                );
             }
         }
     }
 
-    fn start_inventory_scan(&mut self) {
+    fn start_inventory_scan(&mut self, language: crate::language::Language) {
         if self.operation.is_some() {
             return;
         }
-        self.operation_target = Some("Installed software inventory".to_owned());
+        self.operation_target = Some(
+            crate::language::text(language, "windows_uninstaller_inventory_target").to_owned(),
+        );
         self.begin_operation(PanelOperation::InventoryScan);
         let (sender, receiver) = mpsc::channel();
         thread::spawn(move || {
@@ -836,11 +966,19 @@ impl KuduUninstallerPanel {
         self.receiver = Some(receiver);
     }
 
-    fn start_uninstall(&mut self, entries: Vec<SoftwareUninstallEntry>, confirmation: String) {
+    fn start_uninstall(
+        &mut self,
+        entries: Vec<SoftwareUninstallEntry>,
+        confirmation: String,
+        language: crate::language::Language,
+    ) {
         if entries.is_empty() || self.operation.is_some() {
             return;
         }
-        self.operation_target = Some(format!("{} selected software item(s)", entries.len()));
+        self.operation_target = Some(
+            crate::language::text(language, "windows_uninstaller_selected_target")
+                .replace("{count}", &entries.len().to_string()),
+        );
         self.uninstall_result = None;
         self.begin_operation(PanelOperation::Uninstall);
         let cancellation = self.cancellation.clone();
@@ -923,11 +1061,15 @@ impl KuduUninstallerPanel {
         self.message = None;
     }
 
-    fn record_completion(&mut self, action: &str, detail: String) {
-        let target = self
-            .operation_target
-            .take()
-            .unwrap_or_else(|| "Windows software".to_owned());
+    fn record_completion(
+        &mut self,
+        action: &str,
+        detail: String,
+        language: crate::language::Language,
+    ) {
+        let target = self.operation_target.take().unwrap_or_else(|| {
+            crate::language::text(language, "windows_uninstaller_default_target").to_owned()
+        });
         self.completion_history = Some((action.to_owned(), target, detail));
     }
 }
@@ -1012,29 +1154,63 @@ fn now_unix_ms() -> u64 {
         .unwrap_or(0)
 }
 
-fn format_install_date(raw: &str) -> String {
+fn format_install_date(raw: &str, language: crate::language::Language) -> String {
     if raw.len() == 8 && raw.bytes().all(|byte| byte.is_ascii_digit()) {
         format!("{}-{}-{}", &raw[..4], &raw[4..6], &raw[6..])
     } else {
-        empty_as_unknown(raw).to_owned()
+        empty_as_unknown(raw, language).to_owned()
     }
 }
 
-fn format_last_used(timestamp_ms: Option<u64>, now_ms: u64) -> String {
+fn format_last_used(
+    timestamp_ms: Option<u64>,
+    now_ms: u64,
+    language: crate::language::Language,
+) -> String {
+    let text = |key| crate::language::text(language, key);
     match timestamp_ms {
-        None => "未知（Prefetch 不可用）".to_owned(),
-        Some(0) => "未找到启动记录".to_owned(),
+        None => text("windows_uninstaller_last_used_unknown").to_owned(),
+        Some(0) => text("windows_uninstaller_last_used_not_found").to_owned(),
         Some(timestamp_ms) => {
             let days = now_ms.saturating_sub(timestamp_ms) / (24 * 60 * 60 * 1_000);
             match days {
-                0 => "今天".to_owned(),
-                1 => "昨天".to_owned(),
-                days if days < 30 => format!("{days} 天前"),
-                days if days < 365 => format!("{} 个月前", days / 30),
-                days => format!("{} 年前", days / 365),
+                0 => text("windows_uninstaller_last_used_today").to_owned(),
+                1 => text("windows_uninstaller_last_used_yesterday").to_owned(),
+                days if days < 30 => {
+                    text("windows_uninstaller_days_ago").replace("{count}", &days.to_string())
+                }
+                days if days < 365 => text("windows_uninstaller_months_ago")
+                    .replace("{count}", &(days / 30).to_string()),
+                days => text("windows_uninstaller_years_ago")
+                    .replace("{count}", &(days / 365).to_string()),
             }
         }
     }
+}
+
+fn leftover_kind_label(
+    kind: UninstallLeftoverKind,
+    language: crate::language::Language,
+) -> &'static str {
+    let key = match kind {
+        UninstallLeftoverKind::File => "windows_uninstaller_kind_file",
+        UninstallLeftoverKind::RegistryKey => "windows_uninstaller_kind_registry",
+        UninstallLeftoverKind::Service => "windows_uninstaller_kind_service",
+        UninstallLeftoverKind::ScheduledTask => "windows_uninstaller_kind_task",
+    };
+    crate::language::text(language, key)
+}
+
+fn leftover_risk_label(
+    risk: UninstallLeftoverRisk,
+    language: crate::language::Language,
+) -> &'static str {
+    let key = match risk {
+        UninstallLeftoverRisk::Normal => "windows_uninstaller_risk_normal",
+        UninstallLeftoverRisk::High => "windows_uninstaller_risk_high",
+        UninstallLeftoverRisk::Blocked => "windows_uninstaller_risk_blocked",
+    };
+    crate::language::text(language, key)
 }
 
 fn format_size(bytes: u64) -> String {
@@ -1047,9 +1223,9 @@ fn format_size(bytes: u64) -> String {
     }
 }
 
-fn empty_as_unknown(value: &str) -> &str {
+fn empty_as_unknown(value: &str, language: crate::language::Language) -> &str {
     if value.trim().is_empty() {
-        "未知"
+        crate::language::text(language, "windows_uninstaller_unknown")
     } else {
         value
     }
@@ -1057,17 +1233,21 @@ fn empty_as_unknown(value: &str) -> &str {
 
 impl UnifiedApp {
     pub(super) fn show_windows_uninstaller_page(&mut self, ui: &mut egui::Ui) {
+        let language = self.preferences.language;
         let external_busy = self.security_operation_running()
             || self.windows_package_operations_busy()
             || self.engine_settings_operations.is_busy();
         let theme = self.theme;
         let panel = &mut self.windows_uninstaller_panel;
-        ui.heading("Software uninstaller");
-        ui.small("Review installed software, run confirmed standard uninstallers, and inspect leftovers before recoverable quarantine.");
+        ui.heading(crate::language::text(language, "windows_uninstaller_title"));
+        ui.small(crate::language::text(
+            language,
+            "windows_uninstaller_description",
+        ));
         egui::ScrollArea::vertical()
             .id_salt("windows_uninstaller_page")
             .show(ui, |ui| {
-                crate::material_card(ui, theme, |ui| panel.show(ui, external_busy));
+                crate::material_card(ui, theme, |ui| panel.show(ui, external_busy, language));
             });
     }
 }

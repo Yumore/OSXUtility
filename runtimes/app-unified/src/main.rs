@@ -5462,7 +5462,7 @@ impl eframe::App for UnifiedApp {
             for (action, target, detail) in cloud_history_events {
                 self.record_automation_action(&action, &target, &detail);
             }
-            self.windows_uninstaller_panel.poll();
+            self.windows_uninstaller_panel.poll(self.preferences.language);
             if let Some((action, target, detail)) =
                 self.windows_uninstaller_panel.take_completion_history()
             {
@@ -5652,8 +5652,10 @@ impl eframe::App for UnifiedApp {
                         colors.primary,
                     ) {
                         let external_busy = self.security_operation_running();
-                        self.windows_uninstaller_panel
-                            .refresh_on_entry(external_busy);
+                        self.windows_uninstaller_panel.refresh_on_entry(
+                            external_busy,
+                            self.preferences.language,
+                        );
                     }
                     #[cfg(windows)]
                     if navigation_item(

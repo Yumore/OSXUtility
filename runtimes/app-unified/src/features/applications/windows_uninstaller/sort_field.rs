@@ -8,13 +8,14 @@ pub(super) enum SortField {
 }
 
 impl SortField {
-    pub(super) fn label(self) -> &'static str {
-        match self {
-            Self::Name => "名称",
-            Self::Size => "体积",
-            Self::InstallDate => "安装日期",
-            Self::Publisher => "发布者",
-            Self::Risk => "本地风险提示",
-        }
+    pub(super) fn label(self, language: crate::language::Language) -> &'static str {
+        let key = match self {
+            Self::Name => "windows_uninstaller_sort_name",
+            Self::Size => "windows_uninstaller_sort_size",
+            Self::InstallDate => "windows_uninstaller_sort_install_date",
+            Self::Publisher => "windows_uninstaller_sort_publisher",
+            Self::Risk => "windows_uninstaller_sort_risk",
+        };
+        crate::language::text(language, key)
     }
 }
