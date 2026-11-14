@@ -6201,7 +6201,8 @@ impl eframe::App for UnifiedApp {
         self.show_large_file_confirmation(context);
         self.show_duplicate_confirmation(context);
         #[cfg(windows)]
-        self.kudu_history_share_panel.show(context);
+        self.kudu_history_share_panel
+            .show(context, self.preferences.language);
         self.show_compression_confirmation(context);
         self.show_screenshot_pinned_viewport(context);
         self.show_automation_confirmation(context);

@@ -1,6 +1,7 @@
 use crate::kudu_history_share_card::{
     render_cleanup_share_card, RenderedShareCard, ShareCardFormat, ShareCardTheme,
 };
+use crate::language::Language;
 use app_core::kudu_history_share::CleanupShareData;
 use eframe::egui::{self, Context, TextureHandle, TextureOptions};
 use std::borrow::Cow;
@@ -29,17 +30,20 @@ impl KuduHistorySharePanel {
         self.rebuild_preview(context);
     }
 
-    pub(super) fn show(&mut self, context: &Context) {
+    pub(super) fn show(&mut self, context: &Context, language: Language) {
         if !self.open {
             return;
         }
         let mut open = self.open;
-        egui::Window::new("Share cleanup results")
-            .collapsible(false)
-            .resizable(true)
-            .default_width(760.0)
-            .open(&mut open)
-            .show(context, |ui| self.draw(ui, context));
+        egui::Window::new(crate::language::text(
+            language,
+            "cleanup_share_dialog_title",
+        ))
+        .collapsible(false)
+        .resizable(true)
+        .default_width(760.0)
+        .open(&mut open)
+        .show(context, |ui| self.draw(ui, context, language));
         self.open = open;
         if !self.open {
             self.data = None;
@@ -49,50 +53,67 @@ impl KuduHistorySharePanel {
         }
     }
 
-    fn draw(&mut self, ui: &mut egui::Ui, context: &Context) {
+    fn draw(&mut self, ui: &mut egui::Ui, context: &Context, language: Language) {
+        let text = |key| crate::language::text(language, key);
         let Some(data) = self.data.clone() else {
-            ui.label("No shareable cleanup history is available.");
+            ui.label(text("cleanup_share_empty"));
             return;
         };
-        ui.label("Create a cleanup card to save, copy, or share.");
+        ui.label(text("cleanup_share_intro"));
         ui.colored_label(
             app_material::text_secondary(),
-            "The card includes aggregate totals and approved category types only. It excludes paths, file names, errors, schedules, device details, and raw receipt categories. External sharing pages open only when selected.",
+            text("cleanup_share_privacy"),
         );
 
         let mut changed = false;
         ui.horizontal_wrapped(|ui| {
-            ui.label("Theme");
+            ui.label(text("cleanup_share_theme"));
             egui::ComboBox::from_id_salt("unified_kudu_history_share_theme")
                 .selected_text(match self.theme {
-                    ShareCardTheme::Dark => "Dark",
-                    ShareCardTheme::Light => "Light",
+                    ShareCardTheme::Dark => text("cleanup_share_theme_dark"),
+                    ShareCardTheme::Light => text("cleanup_share_theme_light"),
                 })
                 .show_ui(ui, |ui| {
                     changed |= ui
-                        .selectable_value(&mut self.theme, ShareCardTheme::Dark, "Dark")
+                        .selectable_value(
+                            &mut self.theme,
+                            ShareCardTheme::Dark,
+                            text("cleanup_share_theme_dark"),
+                        )
                         .changed();
                     changed |= ui
-                        .selectable_value(&mut self.theme, ShareCardTheme::Light, "Light")
+                        .selectable_value(
+                            &mut self.theme,
+                            ShareCardTheme::Light,
+                            text("cleanup_share_theme_light"),
+                        )
                         .changed();
                 });
-            ui.label("Layout");
+            ui.label(text("cleanup_share_layout"));
             egui::ComboBox::from_id_salt("unified_kudu_history_share_format")
                 .selected_text(match self.format {
-                    ShareCardFormat::Landscape => "Landscape",
-                    ShareCardFormat::Square => "Square",
+                    ShareCardFormat::Landscape => text("cleanup_share_layout_landscape"),
+                    ShareCardFormat::Square => text("cleanup_share_layout_square"),
                 })
                 .show_ui(ui, |ui| {
                     changed |= ui
-                        .selectable_value(&mut self.format, ShareCardFormat::Landscape, "Landscape")
+                        .selectable_value(
+                            &mut self.format,
+                            ShareCardFormat::Landscape,
+                            text("cleanup_share_layout_landscape"),
+                        )
                         .changed();
                     changed |= ui
-                        .selectable_value(&mut self.format, ShareCardFormat::Square, "Square")
+                        .selectable_value(
+                            &mut self.format,
+                            ShareCardFormat::Square,
+                            text("cleanup_share_layout_square"),
+                        )
                         .changed();
                 });
             if !data.categories.is_empty() {
                 changed |= ui
-                    .checkbox(&mut self.breakdown, "Show category details")
+                    .checkbox(&mut self.breakdown, text("cleanup_share_breakdown"))
                     .changed();
             }
         });
@@ -109,20 +130,24 @@ impl KuduHistorySharePanel {
             ui.add_space(8.0);
             ui.add(egui::Image::from_texture(texture).fit_to_exact_size(egui::vec2(width, height)));
         } else {
-            ui.label("The share-card preview is unavailable.");
+            ui.label(text("cleanup_share_preview_unavailable"));
         }
 
-        let caption = share_caption(&data);
-        let title = format!("Kudu cleanup · {}", format_bytes(data.bytes));
+        let caption = text("cleanup_share_caption")
+            .replace("{bytes}", &format_bytes(data.bytes))
+            .replace("{items}", &format_number(data.items))
+            .replace("{cleanups}", &format_number(data.cleanups));
+        let title =
+            text("cleanup_share_external_title").replace("{size}", &format_bytes(data.bytes));
         ui.separator();
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Save PNG").clicked() {
-                self.save_png();
+            if ui.button(text("cleanup_share_save_png")).clicked() {
+                self.save_png(language);
             }
-            if ui.button("Copy image").clicked() {
+            if ui.button(text("cleanup_share_copy_image")).clicked() {
                 self.copy_image();
             }
-            if ui.button("Copy caption").clicked() {
+            if ui.button(text("cleanup_share_copy_caption")).clicked() {
                 self.copy_caption(&caption);
             }
         });
@@ -141,7 +166,7 @@ impl KuduHistorySharePanel {
                 } else {
                     app_material::success()
                 },
-                message,
+                localized_share_message(language, message),
             );
         }
     }
@@ -176,12 +201,15 @@ impl KuduHistorySharePanel {
         }
     }
 
-    fn save_png(&mut self) {
+    fn save_png(&mut self, language: Language) {
         let Some(card) = &self.rendered else {
             return;
         };
         let Some(path) = rfd::FileDialog::new()
-            .add_filter("PNG image", &["png"])
+            .add_filter(
+                crate::language::text(language, "cleanup_share_png_file_type"),
+                &["png"],
+            )
             .set_file_name("kudu-cleanup.png")
             .save_file()
         else {
@@ -216,13 +244,39 @@ impl KuduHistorySharePanel {
     }
 }
 
-fn share_caption(data: &CleanupShareData) -> String {
-    format!(
-        "Freed {} across {} items in {} cleanups with Kudu. https://usekudu.com",
-        format_bytes(data.bytes),
-        format_number(data.items),
-        format_number(data.cleanups)
-    )
+fn localized_share_message(language: Language, message: &str) -> String {
+    let text = |key| crate::language::text(language, key);
+    match message {
+        "Saved the share card as PNG." => text("cleanup_share_saved_png").to_owned(),
+        "Copied the share-card image." => text("cleanup_share_copied_image").to_owned(),
+        "Copied the share caption." => text("cleanup_share_copied_caption").to_owned(),
+        "内置分享卡字体不可用。" => {
+            text("cleanup_share_error_font_unavailable").to_owned()
+        }
+        "内置分享卡字体无法读取。" => text("cleanup_share_error_font_read").to_owned(),
+        _ => {
+            if let Some(service) = message
+                .strip_prefix("Opening the ")
+                .and_then(|message| message.strip_suffix(" sharing page."))
+            {
+                return text("cleanup_share_opening_link").replace("{service}", service);
+            }
+            for (prefix, key) in [
+                ("Could not save PNG: ", "cleanup_share_error_save_png"),
+                ("Could not copy image: ", "cleanup_share_error_copy_image"),
+                (
+                    "Could not copy caption: ",
+                    "cleanup_share_error_copy_caption",
+                ),
+                ("PNG 编码失败：", "cleanup_share_error_encode_png"),
+            ] {
+                if let Some(detail) = message.strip_prefix(prefix) {
+                    return text(key).replace("{detail}", detail);
+                }
+            }
+            message.to_owned()
+        }
+    }
 }
 
 fn cleanup_share_links(caption: &str, title: &str) -> Vec<(&'static str, String)> {
