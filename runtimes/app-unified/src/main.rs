@@ -5423,7 +5423,7 @@ impl eframe::App for UnifiedApp {
                 panel.poll(context, language);
             }
             if let Some(panel) = self.windows_app_privacy_panel.as_mut() {
-                panel.poll(context);
+                panel.poll(context, language);
             }
             let mut privacy_history_events = Vec::new();
             if let Some(panel) = self.windows_privacy_settings_panel.as_mut() {

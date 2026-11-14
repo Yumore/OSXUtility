@@ -71,8 +71,8 @@ impl UnifiedApp {
                     .is_some_and(crate::windows_app_privacy_panel::WindowsAppPrivacyPanel::is_busy);
             if let Some(panel) = self.windows_app_privacy_panel.as_mut() {
                 material_card(ui, self.theme, |ui| {
-                    ui.heading("Windows app privacy history");
-                    panel.show(ui, self.theme, app_privacy_host_busy);
+                    ui.heading(crate::language::text(language, "app_privacy_title"));
+                    panel.show(ui, self.theme, app_privacy_host_busy, language);
                 });
             }
             let privacy_settings_host_busy = self.security_operation_running()

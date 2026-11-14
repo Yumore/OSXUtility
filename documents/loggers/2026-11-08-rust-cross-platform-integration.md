@@ -263,3 +263,5 @@
 2026-11-14 Windows 防火墙审计页三语言补全：统一 Security 卡片标题、扫描状态、风险/程序筛选、规则问题、规则范围字段、批量选择、禁用/删除确认和 Automation 历史摘要现由统一语言表提供简中/繁中/英语。规则数据及 provider 诊断保持原样。`cargo check --locked --offline --jobs 6 -p app-unified`、该页面和语言表的定向 `rustfmt --check`、68 个语言键/占位符静态核对及 `git diff --check` 通过（macOS 主机共享代码）；未运行测试、Windows 构建、防火墙扫描/变更或 UI 验收。
 
 2026-11-14 Windows Kudu Cloud CVE 面板三语言补全：Security 页标题、说明、严重度筛选与徽标、查询忙碌/加载、结果计数、空状态、分页、已安装/修复版本、发现/扫描时间、NVD 链接和软件更新跳转均使用统一语言表；漏洞描述、软件名、版本值、CVE 编号及云端诊断保持原始值。锁定离线 macOS `app-unified` 检查、该页和语言表定向格式、28 个语言键/占位符核对、`git diff --check` 通过；未运行测试、Windows 构建、云端查询或 UI 验收。
+
+2026-11-14 Windows App Privacy History 面板三語言補全：掃描/忙碌狀態、攝影機/麥克風/位置篩選、能力摘要、授權與記錄狀態、應用程式類型、存取時間標籤、分頁及空狀態均使用共享簡中/繁中/英語詞條。帳戶名稱、應用識別、時間值和 provider 動態診斷保持原樣；掃描讀取和開啟 Windows 設定的行為不變。鎖定離線 macOS `app-unified` 編譯、定向 rustfmt、39 個引用鍵三語與佔位符靜態核對及 `git diff --check` 通過；未執行測試、GUI、隱私歷史掃描或 Windows target 建置。

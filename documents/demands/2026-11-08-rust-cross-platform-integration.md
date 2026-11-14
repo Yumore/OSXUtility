@@ -427,3 +427,9 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - macOS Rust `.app` 为统一归档页当前支持的格式声明 Launch Services document types，并将 ISO 保持为 alternate role；UTI extension tags 覆盖 Rust 实际支持的 ZIP/JAR/RAR/7Z/ISO/TAR 与压缩格式（含复合扩展），不接管尚未迁入的 LRZIP、ZIPX、Apple Archive 或 WIM。
 - AppKit 文件打开 delegate 只接受扩展名受 Rust 归档解析器支持的本地文件；单文件和多文件请求共享一个有序、去重的 16 项队列。Material Archives 页面显示待处理数量和“打开下一个”操作；当前归档成功解压后自动切换到下一项。双击或“打开方式”不会自动解压，仍经过预览和确认。自定义 `osxutility://` 卸载 URL 路由保持原样。
 - 验证：锁定离线 macOS `cargo check`、Release build、打包后的 Info.plist 文档类型/UTI 校验、主程序和扩展架构匹配及嵌套签名验证通过。Finder 回调、Launch Services 实际分派、文件预览/解压 UI 未运行验证；未运行测试或 Windows/Linux 构建。打包目录报告 46 个依赖缺少本地许可证文件，Release bundle 仅供本地预览。
+
+## 2026-11-14 Windows App Privacy History localization
+
+- The existing read-only Windows app privacy history panel now uses the shared simplified Chinese, traditional Chinese, and English dictionary for scan state, capability summaries and filters, consent/status labels, record details, pagination, and empty states. Dynamic app identities, account names, timestamps, and provider diagnostics remain unchanged.
+- This slice changes presentation only. Local history reads and Windows Settings launch behavior remain as before; the shared shell continues to use egui + app-material and its system/light/dark theme.
+- Validation: locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified`, targeted Rust formatting, 39 referenced-key/three-locale/placeholder checks, and `git diff --check` passed. No tests, GUI, privacy-history scan, or Windows target build was performed.

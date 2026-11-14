@@ -44,7 +44,7 @@ impl WindowsAppPrivacyPanel {
         self.receiver.is_some()
     }
 
-    pub(super) fn poll(&mut self, context: &egui::Context) {
+    pub(super) fn poll(&mut self, context: &egui::Context, language: crate::language::Language) {
         let Some(receiver) = &self.receiver else {
             return;
         };
@@ -61,7 +61,9 @@ impl WindowsAppPrivacyPanel {
             }
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.receiver = None;
-                self.error = Some("The Windows privacy history scan stopped unexpectedly.".into());
+                self.error = Some(
+                    crate::language::text(language, "app_privacy_scan_stopped_unexpectedly").into(),
+                );
             }
             Err(mpsc::TryRecvError::Empty) => {
                 context.request_repaint_after(Duration::from_millis(150));
@@ -69,26 +71,30 @@ impl WindowsAppPrivacyPanel {
         }
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, theme: ThemeMode, host_busy: bool) {
-        self.poll(ui.ctx());
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        host_busy: bool,
+        language: crate::language::Language,
+    ) {
+        let text = |key| crate::language::text(language, key);
+        self.poll(ui.ctx(), language);
         let busy = host_busy || self.is_busy();
-        ui.label("Read-only local Windows history for camera, microphone, and location access. This page does not change app permissions.");
+        ui.label(text("app_privacy_description"));
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(!busy, egui::Button::new("Scan app privacy history"))
+                .add_enabled(!busy, egui::Button::new(text("app_privacy_scan")))
                 .clicked()
             {
                 self.start_scan();
             }
             if self.is_busy() {
-                crate::loading(ui, "Reading Windows app privacy history...");
+                crate::loading(ui, text("app_privacy_loading"));
             }
         });
         if host_busy {
-            ui.colored_label(
-                app_material::warning(),
-                "Another system operation is running; the local scan is paused.",
-            );
+            ui.colored_label(app_material::warning(), text("app_privacy_busy_advisory"));
         }
         if let Some(error) = &self.error {
             ui.colored_label(app_material::error(), error);
@@ -96,7 +102,7 @@ impl WindowsAppPrivacyPanel {
 
         let Some(report) = self.report.clone() else {
             if !self.is_busy() && self.error.is_none() {
-                ui.label("Start a scan to view local app privacy history.");
+                ui.label(text("app_privacy_scan_prompt"));
             }
             return;
         };
@@ -105,19 +111,25 @@ impl WindowsAppPrivacyPanel {
             .capabilities
             .iter()
             .any(|item| item.status != KuduPrivacyCapabilityStatus::Available || item.truncated);
-        ui.small(format!(
-            "Account: {} · Scanned: {}",
-            if report.account.is_empty() {
-                "unknown"
-            } else {
-                &report.account
-            },
-            crate::memory_automation::format_timestamp(report.scanned_at_unix_ms)
-        ));
+        ui.small(
+            text("app_privacy_account_scanned")
+                .replace(
+                    "{account}",
+                    if report.account.is_empty() {
+                        text("app_privacy_unknown")
+                    } else {
+                        &report.account
+                    },
+                )
+                .replace(
+                    "{scanned}",
+                    &crate::memory_automation::format_timestamp(report.scanned_at_unix_ms),
+                ),
+        );
         if partial {
             ui.colored_label(
                 app_material::warning(),
-                "Some capability records are unavailable or reached the read limit.",
+                text("app_privacy_partial_advisory"),
             );
         }
 
@@ -133,20 +145,30 @@ impl WindowsAppPrivacyPanel {
                     .filter(|record| record.capability == capability)
                     .count();
                 crate::material_card(ui, theme, |ui| {
-                    ui.label(RichText::new(capability_label(capability)).strong());
-                    ui.label(format!(
-                        "{count} record(s) · user {} · desktop {} · device {}",
-                        consent_label(summary.map(|item| item.user_consent)),
-                        consent_label(summary.map(|item| item.desktop_consent)),
-                        consent_label(summary.map(|item| item.device_consent))
-                    ));
+                    ui.label(RichText::new(capability_label(language, capability)).strong());
+                    ui.label(
+                        text("app_privacy_capability_summary")
+                            .replace("{count}", &count.to_string())
+                            .replace(
+                                "{user}",
+                                consent_label(language, summary.map(|item| item.user_consent)),
+                            )
+                            .replace(
+                                "{desktop}",
+                                consent_label(language, summary.map(|item| item.desktop_consent)),
+                            )
+                            .replace(
+                                "{device}",
+                                consent_label(language, summary.map(|item| item.device_consent)),
+                            ),
+                    );
                     if summary
                         .is_some_and(|item| item.status != KuduPrivacyCapabilityStatus::Available)
                     {
-                        ui.small(status_label(summary.map(|item| item.status)));
+                        ui.small(status_label(language, summary.map(|item| item.status)));
                     }
                     if ui
-                        .add_enabled(!busy, egui::Button::new("Open Windows Settings"))
+                        .add_enabled(!busy, egui::Button::new(text("app_privacy_open_settings")))
                         .clicked()
                     {
                         self.open_settings_error = self.provider.open_settings(capability).err();
@@ -160,16 +182,25 @@ impl WindowsAppPrivacyPanel {
 
         ui.horizontal_wrapped(|ui| {
             egui::ComboBox::from_id_salt("unified_windows_app_privacy_capability")
-                .selected_text(capability_filter_label(self.capability))
+                .selected_text(capability_filter_label(language, self.capability))
                 .show_ui(ui, |ui| {
-                    for (capability, label) in [
-                        (None, "All capabilities"),
-                        (Some(KuduPrivacyCapability::Webcam), "Camera"),
-                        (Some(KuduPrivacyCapability::Microphone), "Microphone"),
-                        (Some(KuduPrivacyCapability::Location), "Location"),
+                    for (capability, key) in [
+                        (None, "app_privacy_capability_all"),
+                        (
+                            Some(KuduPrivacyCapability::Webcam),
+                            "app_privacy_capability_camera",
+                        ),
+                        (
+                            Some(KuduPrivacyCapability::Microphone),
+                            "app_privacy_capability_microphone",
+                        ),
+                        (
+                            Some(KuduPrivacyCapability::Location),
+                            "app_privacy_capability_location",
+                        ),
                     ] {
                         if ui
-                            .selectable_value(&mut self.capability, capability, label)
+                            .selectable_value(&mut self.capability, capability, text(key))
                             .changed()
                         {
                             self.visible_records = PAGE_SIZE;
@@ -178,10 +209,13 @@ impl WindowsAppPrivacyPanel {
                 });
             ui.add(
                 egui::TextEdit::singleline(&mut self.search)
-                    .hint_text("Search app name or path")
+                    .hint_text(text("app_privacy_search_hint"))
                     .desired_width(220.0),
             );
-            if ui.checkbox(&mut self.recent_only, "Last 30 days").changed() {
+            if ui
+                .checkbox(&mut self.recent_only, text("app_privacy_recent_only"))
+                .changed()
+            {
                 self.visible_records = PAGE_SIZE;
             }
         });
@@ -204,16 +238,19 @@ impl WindowsAppPrivacyPanel {
                             .contains(&query))
             })
             .collect::<Vec<_>>();
-        ui.small(format!(
-            "Showing {} of {} records",
-            self.visible_records.min(filtered.len()),
-            filtered.len()
-        ));
+        ui.small(
+            text("app_privacy_showing_records")
+                .replace(
+                    "{shown}",
+                    &self.visible_records.min(filtered.len()).to_string(),
+                )
+                .replace("{total}", &filtered.len().to_string()),
+        );
         if filtered.is_empty() {
             ui.label(if report.records.is_empty() {
-                "No app privacy history was found."
+                text("app_privacy_no_history")
             } else {
-                "No records match the current filters."
+                text("app_privacy_no_matches")
             });
             return;
         }
@@ -221,13 +258,15 @@ impl WindowsAppPrivacyPanel {
             .max_height(360.0)
             .show(ui, |ui| {
                 for record in filtered.iter().take(self.visible_records) {
-                    show_record(ui, theme, record);
+                    show_record(ui, theme, record, language);
                 }
-                if filtered.len() > self.visible_records && ui.button("Load more").clicked() {
+                if filtered.len() > self.visible_records
+                    && ui.button(text("app_privacy_load_more")).clicked()
+                {
                     self.visible_records = self.visible_records.saturating_add(PAGE_SIZE);
                 }
             });
-        ui.small("These records come from Windows local privacy history. App permissions are not changed here.");
+        ui.small(text("app_privacy_footer"));
     }
 
     fn start_scan(&mut self) {
@@ -245,65 +284,120 @@ impl WindowsAppPrivacyPanel {
     }
 }
 
-fn show_record(ui: &mut egui::Ui, theme: ThemeMode, record: &KuduPrivacyRecord) {
+fn show_record(
+    ui: &mut egui::Ui,
+    theme: ThemeMode,
+    record: &KuduPrivacyRecord,
+    language: crate::language::Language,
+) {
+    let text = |key| crate::language::text(language, key);
     crate::material_card(ui, theme, |ui| {
         ui.label(RichText::new(&record.name).strong());
         ui.label(&record.identity);
         ui.small(format!(
-            "{} · {} · consent {}",
-            capability_label(record.capability),
-            match record.kind {
-                KuduPrivacyRecordKind::Desktop => "Desktop app",
-                KuduPrivacyRecordKind::Packaged => "Packaged app",
-            },
-            consent_label(Some(record.consent))
+            "{} · {} · {} {}",
+            capability_label(language, record.capability),
+            record_kind_label(language, record.kind),
+            text("app_privacy_consent"),
+            consent_label(language, Some(record.consent))
         ));
         ui.small(format!(
-            "Last access: {} · Last end: {} · usage {}",
-            format_timestamp(record.last_access_unix_ms),
-            format_timestamp(record.last_end_unix_ms),
-            match record.usage {
-                KuduPrivacyUsage::Recorded => "ended",
-                KuduPrivacyUsage::Unfinished => "unfinished",
-                KuduPrivacyUsage::Unknown => "unknown",
-            }
+            "{} · {} · {} {}",
+            text("app_privacy_last_access"),
+            format_timestamp(language, record.last_access_unix_ms),
+            text("app_privacy_last_end"),
+            format_timestamp(language, record.last_end_unix_ms)
         ));
+        ui.small(text("app_privacy_usage").replace("{}", usage_label(language, record.usage)));
     });
 }
 
-fn capability_label(capability: KuduPrivacyCapability) -> &'static str {
+fn capability_label(
+    language: crate::language::Language,
+    capability: KuduPrivacyCapability,
+) -> &'static str {
     match capability {
-        KuduPrivacyCapability::Webcam => "Camera",
-        KuduPrivacyCapability::Microphone => "Microphone",
-        KuduPrivacyCapability::Location => "Location",
+        KuduPrivacyCapability::Webcam => {
+            crate::language::text(language, "app_privacy_capability_camera")
+        }
+        KuduPrivacyCapability::Microphone => {
+            crate::language::text(language, "app_privacy_capability_microphone")
+        }
+        KuduPrivacyCapability::Location => {
+            crate::language::text(language, "app_privacy_capability_location")
+        }
     }
 }
 
-fn capability_filter_label(capability: Option<KuduPrivacyCapability>) -> &'static str {
-    capability.map_or("All capabilities", capability_label)
+fn capability_filter_label(
+    language: crate::language::Language,
+    capability: Option<KuduPrivacyCapability>,
+) -> &'static str {
+    capability.map_or_else(
+        || crate::language::text(language, "app_privacy_capability_all"),
+        |capability| capability_label(language, capability),
+    )
 }
 
-fn consent_label(consent: Option<KuduPrivacyConsent>) -> &'static str {
+fn consent_label(
+    language: crate::language::Language,
+    consent: Option<KuduPrivacyConsent>,
+) -> &'static str {
     match consent.unwrap_or_default() {
-        KuduPrivacyConsent::Allow => "allowed",
-        KuduPrivacyConsent::Deny => "denied",
-        KuduPrivacyConsent::Prompt => "prompt",
-        KuduPrivacyConsent::Unknown => "unknown",
+        KuduPrivacyConsent::Allow => crate::language::text(language, "app_privacy_consent_allowed"),
+        KuduPrivacyConsent::Deny => crate::language::text(language, "app_privacy_consent_denied"),
+        KuduPrivacyConsent::Prompt => crate::language::text(language, "app_privacy_consent_prompt"),
+        KuduPrivacyConsent::Unknown => crate::language::text(language, "app_privacy_unknown"),
     }
 }
 
-fn status_label(status: Option<KuduPrivacyCapabilityStatus>) -> &'static str {
+fn status_label(
+    language: crate::language::Language,
+    status: Option<KuduPrivacyCapabilityStatus>,
+) -> &'static str {
     match status.unwrap_or_default() {
-        KuduPrivacyCapabilityStatus::Available => "Available",
-        KuduPrivacyCapabilityStatus::Missing => "No local history store",
-        KuduPrivacyCapabilityStatus::Partial => "Partially available",
-        KuduPrivacyCapabilityStatus::Unavailable => "Unavailable",
+        KuduPrivacyCapabilityStatus::Available => {
+            crate::language::text(language, "app_privacy_status_available")
+        }
+        KuduPrivacyCapabilityStatus::Missing => {
+            crate::language::text(language, "app_privacy_status_missing")
+        }
+        KuduPrivacyCapabilityStatus::Partial => {
+            crate::language::text(language, "app_privacy_status_partial")
+        }
+        KuduPrivacyCapabilityStatus::Unavailable => {
+            crate::language::text(language, "app_privacy_status_unavailable")
+        }
     }
 }
 
-fn format_timestamp(unix_ms: Option<u64>) -> String {
+fn record_kind_label(
+    language: crate::language::Language,
+    kind: KuduPrivacyRecordKind,
+) -> &'static str {
+    match kind {
+        KuduPrivacyRecordKind::Desktop => {
+            crate::language::text(language, "app_privacy_kind_desktop")
+        }
+        KuduPrivacyRecordKind::Packaged => {
+            crate::language::text(language, "app_privacy_kind_packaged")
+        }
+    }
+}
+
+fn usage_label(language: crate::language::Language, usage: KuduPrivacyUsage) -> &'static str {
+    match usage {
+        KuduPrivacyUsage::Recorded => crate::language::text(language, "app_privacy_usage_ended"),
+        KuduPrivacyUsage::Unfinished => {
+            crate::language::text(language, "app_privacy_usage_unfinished")
+        }
+        KuduPrivacyUsage::Unknown => crate::language::text(language, "app_privacy_unknown"),
+    }
+}
+
+fn format_timestamp(language: crate::language::Language, unix_ms: Option<u64>) -> String {
     unix_ms.map_or_else(
-        || "No record".to_owned(),
+        || crate::language::text(language, "app_privacy_no_record").to_owned(),
         crate::memory_automation::format_timestamp,
     )
 }
