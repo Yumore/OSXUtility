@@ -182,6 +182,9 @@ mod kudu_debloater_panel;
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/system/win11_debloat_panel.rs"]
 mod win11_debloat_panel;
+#[cfg(windows)]
+#[path = "features/system/win11_upgrade_compatibility_panel.rs"]
+mod win11_upgrade_compatibility_panel;
 #[path = "features/archives/zstd_reader.rs"]
 mod zstd_reader;
 #[rustfmt::skip]
@@ -357,6 +360,8 @@ enum Page {
     WindowsDebloater,
     #[cfg(windows)]
     WindowsWin11Debloat,
+    #[cfg(windows)]
+    WindowsWin11UpgradeCompatibility,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -567,6 +572,9 @@ struct UnifiedApp {
     kudu_debloater_panel: kudu_debloater_panel::KuduDebloaterPanel,
     #[cfg(windows)]
     win11_debloat_panel: win11_debloat_panel::Win11DebloatPanel,
+    #[cfg(windows)]
+    win11_upgrade_compatibility_panel:
+        win11_upgrade_compatibility_panel::Win11UpgradeCompatibilityPanel,
     scan_path: String,
     cleanup_path: String,
     cleanup_tab: cleanup_ui::CleanupTab,
@@ -908,6 +916,7 @@ impl UnifiedApp {
                     || self.kudu_driver_manager_panel.busy()
                     || self.kudu_debloater_panel.busy()
                     || self.kudu_game_mode_panel.busy()
+                    || self.win11_upgrade_compatibility_panel.busy()
             }
             #[cfg(not(windows))]
             {
@@ -1003,6 +1012,11 @@ impl UnifiedApp {
         let win11_debloat_panel = win11_debloat_panel::Win11DebloatPanel::new(
             std::sync::Arc::new(app_platform_windows::WindowsWin11DebloatCatalog),
         );
+        #[cfg(windows)]
+        let win11_upgrade_compatibility_panel =
+            win11_upgrade_compatibility_panel::Win11UpgradeCompatibilityPanel::new(
+                std::sync::Arc::new(app_platform_windows::WindowsWin11UpgradeCompatibility),
+            );
         #[cfg(windows)]
         let kudu_game_mode_panel = kudu_game_mode_panel::KuduGameModePanel::new(
             std::sync::Arc::new(app_platform_windows::WindowsKuduGameMode),
@@ -1397,6 +1411,8 @@ impl UnifiedApp {
             kudu_debloater_panel,
             #[cfg(windows)]
             win11_debloat_panel,
+            #[cfg(windows)]
+            win11_upgrade_compatibility_panel,
             scan_path: String::new(),
             cleanup_path: cleanup::default_scan_path(),
             cleanup_tab: cleanup_ui::CleanupTab::LargeFiles,
@@ -5398,6 +5414,13 @@ impl eframe::App for UnifiedApp {
             {
                 self.record_automation_action(&action, &target, &detail);
             }
+            self.win11_upgrade_compatibility_panel
+                .poll(context, self.preferences.language);
+            while let Some((action, target, detail)) =
+                self.win11_upgrade_compatibility_panel.take_history_event()
+            {
+                self.record_automation_action(&action, &target, &detail);
+            }
             self.windows_activation_panel
                 .poll(context, self.preferences.language);
             while let Some((action, target, detail)) =
@@ -5754,6 +5777,15 @@ impl eframe::App for UnifiedApp {
                     ) {
                         self.win11_debloat_panel.refresh_on_entry();
                     }
+                    #[cfg(windows)]
+                    navigation_item(
+                        ui,
+                        &mut self.page,
+                        self.preferences.language,
+                        Page::WindowsWin11UpgradeCompatibility,
+                        "Win11 upgrade compatibility",
+                        colors.primary,
+                    );
                     navigation_item(
                         ui,
                         &mut self.page,
@@ -6030,6 +6062,19 @@ impl eframe::App for UnifiedApp {
                         || self.windows_software_operations_busy_excluding_win11_debloat();
                     self.win11_debloat_panel
                         .show(ui, self.theme, other_operations_busy, self.preferences.language);
+                }
+                #[cfg(windows)]
+                Page::WindowsWin11UpgradeCompatibility => {
+                    let other_operations_busy = self.cleanup_busy()
+                        || self.security_operation_running()
+                        || self.windows_software_operations_busy_excluding_win11_debloat();
+                    material_card(ui, self.theme, |ui| {
+                        self.win11_upgrade_compatibility_panel.show(
+                            ui,
+                            other_operations_busy,
+                            self.preferences.language,
+                        )
+                    });
                 }
             });
         self.show_port_confirmation(context);
