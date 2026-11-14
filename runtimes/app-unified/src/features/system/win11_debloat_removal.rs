@@ -21,8 +21,9 @@ pub(super) fn render_controls(
     panel: &mut Win11DebloatPanel,
     ui: &mut egui::Ui,
     other_operations_busy: bool,
+    language: crate::language::Language,
 ) {
-    let selection = selected_apps(panel);
+    let selection = selected_apps(panel, language);
     let results = panel.app_removal.results.clone();
     let running = panel.app_removal.running;
     let scope = selection
@@ -44,22 +45,29 @@ pub(super) fn render_controls(
     let mut stop_requested = false;
 
     ui.separator();
-    ui.heading("Remove selected applications");
-    ui.label(format!(
-        "{} AppX IDs · {} WinGet IDs selected for removal",
-        appx_count, winget_count
+    ui.heading(crate::language::text(language, "win11_remove_heading"));
+    ui.label(crate::language::text_with_values(
+        language,
+        "win11_remove_selection_count",
+        &[
+            ("appx", appx_count.to_string()),
+            ("winget", winget_count.to_string()),
+        ],
     ));
     if scope == Win11DebloatAppRemovalScope::AllUsers {
         ui.colored_label(
             app_material::warning(),
-            "All users + Windows image applies to AppX packages and provisioned packages for future users; administrator access is required. WinGet still invokes each package uninstaller for the current user.",
+            crate::language::text(language, "win11_remove_scope_all_warning"),
         );
     } else {
-        ui.label("AppX and WinGet removal use the current user scope.");
+        ui.label(crate::language::text(
+            language,
+            "win11_remove_scope_current",
+        ));
     }
     ui.colored_label(
         app_material::error(),
-        "Windows may close related apps. Application removal cannot be undone by a Win11 Debloat registry backup.",
+        crate::language::text(language, "win11_remove_irreversible_warning"),
     );
 
     if let Err(error) = &selection {
@@ -69,28 +77,44 @@ pub(super) fn render_controls(
     if running {
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.label("Removing selected applications…");
+            ui.label(crate::language::text(language, "win11_remove_running"));
         });
         ui.colored_label(
             app_material::warning(),
-            "Stop requests skip later items when safe. A launched AppX operation or third-party WinGet uninstaller may not be interruptible.",
+            crate::language::text(language, "win11_remove_stop_warning"),
         );
-        if ui.button("Stop remaining removal requests").clicked() {
+        if ui
+            .button(crate::language::text(language, "win11_remove_stop_button"))
+            .clicked()
+        {
             stop_requested = true;
         }
     } else {
         let confirmation_label = if scope == Win11DebloatAppRemovalScope::AllUsers {
-            format!(
-                "I confirm removing {appx_count} AppX IDs for all users and the Windows image, plus {winget_count} current-user WinGet IDs."
+            crate::language::text_with_values(
+                language,
+                "win11_remove_confirm_all",
+                &[
+                    ("appx", appx_count.to_string()),
+                    ("winget", winget_count.to_string()),
+                ],
             )
         } else {
-            format!(
-                "I confirm removing {appx_count} current-user AppX IDs and {winget_count} current-user WinGet IDs."
+            crate::language::text_with_values(
+                language,
+                "win11_remove_confirm_current",
+                &[
+                    ("appx", appx_count.to_string()),
+                    ("winget", winget_count.to_string()),
+                ],
             )
         };
         ui.checkbox(&mut panel.app_removal.confirmed, confirmation_label);
         ui.horizontal_wrapped(|ui| {
-            ui.label("Confirmation phrase:");
+            ui.label(crate::language::text(
+                language,
+                "win11_remove_confirmation_phrase",
+            ));
             ui.add(
                 egui::TextEdit::singleline(&mut panel.app_removal.confirmation)
                     .desired_width(270.0)
@@ -104,16 +128,17 @@ pub(super) fn render_controls(
                         && panel.app_removal.confirmed
                         && panel.app_removal.confirmation == WIN11_DEBLOAT_APP_REMOVE_CONFIRMATION
                         && operation_available,
-                    egui::Button::new("Remove selected applications"),
+                    egui::Button::new(crate::language::text(language, "win11_remove_button")),
                 )
                 .clicked();
         });
     }
 
     if let Some(results) = results {
-        ui.label(format!(
-            "Removal results · {} application IDs",
-            results.len()
+        ui.label(crate::language::text_with_values(
+            language,
+            "win11_remove_results_title",
+            &[("count", results.len().to_string())],
         ));
         egui::ScrollArea::vertical()
             .id_salt("win11_debloat_app_removal_results")
@@ -126,14 +151,30 @@ pub(super) fn render_controls(
                         | Win11DebloatAppRemovalStatus::Cancelled => app_material::warning(),
                         Win11DebloatAppRemovalStatus::Failed => app_material::error(),
                     };
+                    let status = match result.status {
+                        Win11DebloatAppRemovalStatus::Removed => {
+                            crate::language::text(language, "win11_remove_status_removed")
+                        }
+                        Win11DebloatAppRemovalStatus::AlreadyAbsent => {
+                            crate::language::text(language, "win11_remove_status_absent")
+                        }
+                        Win11DebloatAppRemovalStatus::Failed => {
+                            crate::language::text(language, "win11_remove_status_failed")
+                        }
+                        Win11DebloatAppRemovalStatus::Cancelled => {
+                            crate::language::text(language, "win11_remove_status_cancelled")
+                        }
+                    };
+                    let package_count = crate::language::text_with_values(
+                        language,
+                        "win11_remove_package_count",
+                        &[("count", result.removed_packages.to_string())],
+                    );
                     ui.colored_label(
                         color,
                         format!(
-                            "{} · {} · {} packages · {}",
-                            result.app_id,
-                            result.status.as_str(),
-                            result.removed_packages,
-                            result.message
+                            "{} · {} · {} · {}",
+                            result.app_id, status, package_count, result.message
                         ),
                     );
                 }
@@ -144,29 +185,38 @@ pub(super) fn render_controls(
         if let Some(cancellation) = &panel.app_removal.cancellation {
             cancellation.cancel();
         }
-        panel.notice = Some(
-            "Stop requested; an already-started package operation may still finish.".to_owned(),
-        );
+        panel.notice =
+            Some(crate::language::text(language, "win11_remove_stop_requested").to_owned());
     }
     if start_requested {
         match selection {
             Ok((appx_ids, winget_ids, scope)) => {
-                start(panel, appx_ids, winget_ids, scope, other_operations_busy);
+                start(
+                    panel,
+                    appx_ids,
+                    winget_ids,
+                    scope,
+                    other_operations_busy,
+                    language,
+                );
             }
             Err(error) => panel.error = Some(error),
         }
     }
 }
 
-fn selected_apps(panel: &Win11DebloatPanel) -> Result<SelectedApps, String> {
+fn selected_apps(
+    panel: &Win11DebloatPanel,
+    language: crate::language::Language,
+) -> Result<SelectedApps, String> {
     let resources = panel
         .resources
         .as_ref()
-        .ok_or_else(|| "Load the Win11 Debloat catalog before removing applications.".to_owned())?;
+        .ok_or_else(|| crate::language::text(language, "win11_remove_load_catalog").to_owned())?;
     let profile = panel
         .profile
         .as_ref()
-        .ok_or_else(|| "Load a Win11 Debloat profile before removing applications.".to_owned())?;
+        .ok_or_else(|| crate::language::text(language, "win11_remove_load_profile").to_owned())?;
     let selected = selected_win11_debloat_app_ids_for_removal(profile, &resources.apps)
         .map_err(|error| error.to_string())?;
     let mut appx = BTreeSet::new();
@@ -192,9 +242,13 @@ fn selected_apps(panel: &Win11DebloatPanel) -> Result<SelectedApps, String> {
         }
     }
     if !unsupported.is_empty() {
-        return Err(format!(
-            "Selected application IDs do not have a supported removal method: {}",
-            unsupported.into_iter().collect::<Vec<_>>().join(", ")
+        return Err(crate::language::text_with_values(
+            language,
+            "win11_remove_unsupported_methods",
+            &[(
+                "ids",
+                unsupported.into_iter().collect::<Vec<_>>().join(", "),
+            )],
         ));
     }
     Ok((
@@ -210,6 +264,7 @@ fn start(
     winget_ids: Vec<String>,
     scope: Win11DebloatAppRemovalScope,
     other_operations_busy: bool,
+    language: crate::language::Language,
 ) {
     if panel.app_removal.running || panel.busy() || other_operations_busy {
         return;
@@ -220,7 +275,8 @@ fn start(
         return;
     }
     if appx_ids.is_empty() && winget_ids.is_empty() {
-        panel.error = Some("No selected AppX or WinGet applications are removable.".to_owned());
+        panel.error =
+            Some(crate::language::text(language, "win11_remove_none_removable").to_owned());
         return;
     }
 
@@ -240,11 +296,11 @@ fn start(
                 &worker_cancellation,
             ) {
                 Ok(app_results) => results.extend(app_results),
-                Err(error) => results.extend(
-                    appx_ids
-                        .iter()
-                        .map(|app_id| failure_result(app_id, &error, &worker_cancellation)),
-                ),
+                Err(error) => {
+                    results.extend(appx_ids.iter().map(|app_id| {
+                        failure_result(app_id, &error, &worker_cancellation, language)
+                    }))
+                }
             }
         }
         if !winget_ids.is_empty() {
@@ -255,11 +311,11 @@ fn start(
                 &worker_cancellation,
             ) {
                 Ok(app_results) => results.extend(app_results),
-                Err(error) => results.extend(
-                    winget_ids
-                        .iter()
-                        .map(|app_id| failure_result(app_id, &error, &worker_cancellation)),
-                ),
+                Err(error) => {
+                    results.extend(winget_ids.iter().map(|app_id| {
+                        failure_result(app_id, &error, &worker_cancellation, language)
+                    }))
+                }
             }
         }
         let _ = sender.send(WorkerMessage::AppsRemoved(results));
@@ -281,6 +337,7 @@ fn failure_result(
     app_id: &str,
     error: &str,
     cancellation: &app_core::cancellation::CancellationToken,
+    language: crate::language::Language,
 ) -> Win11DebloatAppRemovalResult {
     let cancelled = cancellation.is_cancelled();
     Win11DebloatAppRemovalResult {
@@ -292,7 +349,7 @@ fn failure_result(
             Win11DebloatAppRemovalStatus::Failed
         },
         message: if cancelled {
-            "Stop requested; this application was not started.".to_owned()
+            crate::language::text(language, "win11_remove_cancelled_item").to_owned()
         } else {
             error.to_owned()
         },
