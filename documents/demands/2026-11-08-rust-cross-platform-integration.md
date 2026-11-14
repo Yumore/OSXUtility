@@ -644,3 +644,12 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - Activity 为带有实际共享取消令牌的运行中任务提供“取消任务”按钮；目前覆盖归档解压/压缩和 WindowsClear 迁移/目录占用检查。取消请求状态在操作响应前持续显示，任务完成或失败时从注册表移除令牌。无取消令牌的任务不再声明可取消。
 - Archives 复用 `app-core::CancellationToken`，WindowsClear 沿用同一令牌实现；各业务操作仍通过原来的检查点处理取消，Activity 只发出请求，不执行文件或系统更改。
 - 验证：37 个 Activity 任务词条的三语值和占位符静态审计、相关叶文件定向 `rustfmt --check`、`git diff --check` 与锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过。未从 GUI 发起取消或运行测试。
+
+
+## 2026-11-15 Unified multi-volume RAR extraction
+
+- Expanded the existing Rust Archives reader using the already pinned `rars` 0.12.4 API. It accepts `.part1.rar` sets and legacy `.rar` plus `.r00` naming; select the first part and keep all parts beside one another. The upstream project documents volume archive naming in its [RAR volume example](https://github.com/bitplane/rars#install).
+- The volume set is capped at 64 files and 1 TiB of combined input. Header count and bytes are divided across the detected set, preserving the existing 200,002 header / 16 MiB aggregate ceilings; decoded output remains capped at 100 GiB. Missing, out-of-order, incompatible, unsafe, or non-regular parts are rejected.
+- Split fragments are folded into logical entries through `rars::volume_members`; the existing path, duplicate, link/redirection, special-file, encryption, progress, cancellation, and exclusive-output checks apply to the combined entries. Extraction reopens and revalidates the volume paths and manifest before writing. Volume-based output folders use the common archive basename.
+- Password handling is unchanged. WinZip AES remains enabled under the user's accepted current `zip` API risk, with its existing warning, staging, authentication-before-publication, and empty-payload rejection behavior.
+- Validation: targeted `rustfmt --check` for the archive/provider leaves, a three-language audit of all 17 referenced RAR error keys, `git diff --check`, and locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified` passed. Existing Android recovery dead-code and `block 0.1.6` future-compatibility warnings remain. No tests, sample RAR extraction, GUI, or Windows/Linux target validation was run.

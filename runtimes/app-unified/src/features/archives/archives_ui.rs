@@ -730,12 +730,44 @@ fn localized_archive_message(language: crate::language::Language, message: &str)
             "archives_error_extract_preview_changed",
         ),
         (
-            "Multi-volume RAR archives are not supported.",
-            "archives_error_rar_multivolume",
+            "RAR entry continues in another volume, but the volume set is incomplete.",
+            "archives_error_rar_split_volume",
         ),
         (
-            "Split-volume RAR entries are not supported.",
-            "archives_error_rar_split_volume",
+            "Select the first RAR volume to preview the archive.",
+            "archives_error_rar_first_volume",
+        ),
+        (
+            "RAR volume is missing; keep every part in the same folder.",
+            "archives_error_rar_missing_volume",
+        ),
+        (
+            "RAR volume set contains an unexpected extra part.",
+            "archives_error_rar_extra_volume",
+        ),
+        (
+            "RAR volume set has too many parts.",
+            "archives_error_rar_volume_count",
+        ),
+        (
+            "RAR volume set contains an incompatible part.",
+            "archives_error_rar_volume_mismatch",
+        ),
+        (
+            "RAR volume numbers are missing or out of order.",
+            "archives_error_rar_volume_order",
+        ),
+        (
+            "RAR volume is not a regular file.",
+            "archives_error_rar_volume_not_file",
+        ),
+        (
+            "RAR volume set exceeds the 1 TiB input limit.",
+            "archives_error_rar_volume_size",
+        ),
+        (
+            "RAR volume is outside the selected archive folder.",
+            "archives_error_rar_volume_folder",
         ),
         (
             "RAR archive requires a password.",

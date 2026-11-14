@@ -43,6 +43,10 @@ const MAX_COMPRESSION_INPUTS: usize = 256;
 const MAX_EXPANDED_BYTES: u64 = 100 * 1024 * 1024 * 1024;
 const MAX_CODEC_MEMORY_KIB: u32 = 256 * 1024;
 const MAX_RAR_HEADER_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_RAR_VOLUME_COUNT: usize = 64;
+const MAX_RAR_VOLUME_INPUT_BYTES: u64 = 1024 * 1024 * 1024 * 1024;
+const MAX_RAR_HEADER_COUNT: u64 = MAX_ENTRIES as u64 * 2 + 2;
+const RAR15_END_NEXT_VOLUME: u16 = 0x0001;
 const MAX_RAR_BUFFERED_DECODE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_RAR_READER_WORKSPACE_BYTES: u64 = MAX_CODEC_MEMORY_KIB as u64 * 1024;
 const CODEC_INPUT_BUFFER_SIZE: usize = 32 * 1024;
@@ -385,6 +389,7 @@ pub struct ArchivePreview {
     format: ArchiveFormat,
     wim: Option<wim::Plan>,
     apple_archive: Option<apple_archive::Plan>,
+    rar_volumes: Vec<PathBuf>,
 }
 
 impl ArchivePreview {
@@ -1000,6 +1005,7 @@ fn preview_with_cancel_and_password(
                 format: ArchiveFormat::Wim,
                 wim: Some(wim),
                 apple_archive: None,
+                rar_volumes: Vec::new(),
             })
         }
         ArchiveFormat::AppleArchive => {
@@ -1013,6 +1019,7 @@ fn preview_with_cancel_and_password(
                 format: ArchiveFormat::AppleArchive,
                 wim: None,
                 apple_archive: Some(apple_archive),
+                rar_volumes: Vec::new(),
             })
         }
         ArchiveFormat::Iso => preview_iso(source, cancel),
@@ -1253,6 +1260,7 @@ fn preview_sevenz(
         format: ArchiveFormat::SevenZip,
         wim: None,
         apple_archive: None,
+        rar_volumes: Vec::new(),
     })
 }
 
@@ -1287,15 +1295,24 @@ impl RarCancellationBridge {
         }
     }
 
-    fn parse_options_with_password<'a>(&'a self, password: Option<&'a [u8]>) -> RarReadOptions<'a> {
+    fn parse_options_with_password<'a>(
+        &'a self,
+        password: Option<&'a [u8]>,
+        volume_count: usize,
+    ) -> RarReadOptions<'a> {
+        let volume_count = volume_count.max(1) as u64;
         RarReadOptions::with_optional_password(password)
             .with_cancellation(&self.cancellation)
-            .with_max_header_count(MAX_ENTRIES as u64 * 2 + 2)
-            .with_max_header_bytes(MAX_RAR_HEADER_BYTES)
+            .with_max_header_count((MAX_RAR_HEADER_COUNT / volume_count).max(2))
+            .with_max_header_bytes((MAX_RAR_HEADER_BYTES / volume_count).max(1024))
     }
 
-    fn extraction_options<'a>(&'a self, password: Option<&'a [u8]>) -> RarReadOptions<'a> {
-        self.parse_options_with_password(password)
+    fn extraction_options<'a>(
+        &'a self,
+        password: Option<&'a [u8]>,
+        volume_count: usize,
+    ) -> RarReadOptions<'a> {
+        self.parse_options_with_password(password, volume_count)
             .with_max_member_output_bytes(MAX_EXPANDED_BYTES)
             .with_max_total_output_bytes(MAX_EXPANDED_BYTES)
             .with_max_reader_workspace_bytes(MAX_RAR_READER_WORKSPACE_BYTES)
@@ -1318,8 +1335,20 @@ fn read_rar_archive(
     bridge: &RarCancellationBridge,
     password: Option<&[u8]>,
 ) -> Result<rars::Archive, String> {
-    RarArchiveReader::read_path_with_options(source, bridge.parse_options_with_password(password))
-        .map_err(rar_error_message)
+    read_rar_archive_with_volume_count(source, bridge, password, 1)
+}
+
+fn read_rar_archive_with_volume_count(
+    source: &Path,
+    bridge: &RarCancellationBridge,
+    password: Option<&[u8]>,
+    volume_count: usize,
+) -> Result<rars::Archive, String> {
+    RarArchiveReader::read_path_with_options(
+        source,
+        bridge.parse_options_with_password(password, volume_count),
+    )
+    .map_err(rar_error_message)
 }
 
 fn rar_error_message(error: rars::Error) -> String {
@@ -1349,6 +1378,223 @@ fn rar_archive_is_multivolume(archive: &rars::Archive) -> bool {
         rars::Archive::Rar50Plus(archive) => archive.main.is_volume(),
         _ => true,
     }
+}
+
+fn rar_archive_has_next_volume(archive: &rars::Archive) -> Option<bool> {
+    match archive {
+        rars::Archive::Rar13(_) => None,
+        rars::Archive::Rar15To40(archive) => {
+            archive.blocks.iter().rev().find_map(|block| match block {
+                rars::rar15_40::Block::End(end) => Some(end.flags & RAR15_END_NEXT_VOLUME != 0),
+                _ => None,
+            })
+        }
+        rars::Archive::Rar50Plus(archive) => {
+            archive.blocks.iter().rev().find_map(|block| match block {
+                rars::rar50::Block::End(end) => Some(end.has_next_volume()),
+                _ => None,
+            })
+        }
+        _ => None,
+    }
+}
+
+fn rar_part_filename_pattern(filename: &str) -> Option<(String, String, usize, String, u32)> {
+    if !filename.to_ascii_lowercase().ends_with(".rar") {
+        return None;
+    }
+    let stem_end = filename.len().checked_sub(4)?;
+    let stem = &filename[..stem_end];
+    let marker = stem.to_ascii_lowercase().rfind(".part")?;
+    let digits = &stem[marker + 5..];
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let index = digits.parse().ok()?;
+    Some((
+        stem[..marker].to_owned(),
+        stem[marker..marker + 5].to_owned(),
+        digits.len(),
+        filename[stem_end..].to_owned(),
+        index,
+    ))
+}
+
+fn rar_volume_candidate_path(source: &Path, index: usize) -> Result<PathBuf, String> {
+    let filename = source
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or("RAR volume filename cannot be represented safely as Unicode.")?;
+    if let Some((prefix, marker, width, extension, _)) = rar_part_filename_pattern(filename) {
+        let part_number = index + 2;
+        return Ok(
+            source.with_file_name(format!("{prefix}{marker}{part_number:0width$}{extension}"))
+        );
+    }
+    let letter_offset = index / 100;
+    let letter = b'r'
+        .checked_add(u8::try_from(letter_offset).map_err(|_| "RAR volume sequence is too long.")?)
+        .filter(|letter| *letter <= b'z')
+        .ok_or("RAR volume sequence is too long.")?;
+    let mut extension = format!("{}{number:02}", char::from(letter), number = index % 100);
+    if source
+        .extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|value| {
+            value
+                .chars()
+                .all(|character| character.is_ascii_uppercase())
+        })
+    {
+        extension.make_ascii_uppercase();
+    }
+    Ok(source.with_extension(extension))
+}
+
+fn existing_rar_volume_path(source: &Path, candidate: &Path) -> Result<Option<PathBuf>, String> {
+    let metadata = match fs::symlink_metadata(candidate) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("Could not inspect RAR volume: {error}")),
+    };
+    if !metadata.file_type().is_file() {
+        return Err("RAR volume is not a regular file.".to_owned());
+    }
+    if metadata.len() > MAX_RAR_VOLUME_INPUT_BYTES {
+        return Err("RAR volume set exceeds the 1 TiB input limit.".to_owned());
+    }
+    let canonical = candidate
+        .canonicalize()
+        .map_err(|error| format!("Could not open RAR volume: {error}"))?;
+    if canonical.parent() != source.parent() {
+        return Err("RAR volume is outside the selected archive folder.".to_owned());
+    }
+    Ok(Some(canonical))
+}
+
+fn rar_volume_paths(source: &Path) -> Result<Vec<PathBuf>, String> {
+    let filename = source
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or("RAR volume filename cannot be represented safely as Unicode.")?;
+    if rar_part_filename_pattern(filename).is_some_and(|(_, _, _, _, index)| index != 1) {
+        return Err("Select the first RAR volume to preview the archive.".to_owned());
+    }
+    if fs::metadata(source)
+        .map_err(|error| format!("Could not inspect RAR volume: {error}"))?
+        .len()
+        > MAX_RAR_VOLUME_INPUT_BYTES
+    {
+        return Err("RAR volume set exceeds the 1 TiB input limit.".to_owned());
+    }
+    let mut paths = vec![source.to_path_buf()];
+    let mut total_bytes = fs::metadata(source)
+        .map_err(|error| format!("Could not inspect RAR volume: {error}"))?
+        .len();
+    for index in 0..MAX_RAR_VOLUME_COUNT.saturating_sub(1) {
+        let candidate = rar_volume_candidate_path(source, index)?;
+        let Some(path) = existing_rar_volume_path(source, &candidate)? else {
+            break;
+        };
+        total_bytes = total_bytes
+            .checked_add(
+                fs::metadata(&path)
+                    .map_err(|error| format!("Could not inspect RAR volume: {error}"))?
+                    .len(),
+            )
+            .ok_or("RAR volume set exceeds the 1 TiB input limit.")?;
+        if total_bytes > MAX_RAR_VOLUME_INPUT_BYTES {
+            return Err("RAR volume set exceeds the 1 TiB input limit.".to_owned());
+        }
+        paths.push(path);
+    }
+    if paths.len() > MAX_RAR_VOLUME_COUNT {
+        return Err("RAR volume set has too many parts.".to_owned());
+    }
+    let next_candidate = rar_volume_candidate_path(source, paths.len() - 1)?;
+    if existing_rar_volume_path(source, &next_candidate)?.is_some() {
+        return Err("RAR volume set has too many parts.".to_owned());
+    }
+    Ok(paths)
+}
+
+fn read_rar_volume_set(
+    source: &Path,
+    bridge: &RarCancellationBridge,
+    password: Option<&[u8]>,
+    cancel: Option<&CancellationToken>,
+) -> Result<(Vec<PathBuf>, Vec<rars::Archive>), String> {
+    let first = read_rar_archive(source, bridge, password)?;
+    check_cancelled(cancel)?;
+    if !rar_archive_is_multivolume(&first) {
+        return Ok((vec![source.to_path_buf()], vec![first]));
+    }
+    drop(first);
+    let paths = rar_volume_paths(source)?;
+    let volume_count = paths.len();
+    let mut archives = Vec::with_capacity(volume_count);
+    for path in &paths {
+        check_cancelled(cancel)?;
+        archives.push(read_rar_archive_with_volume_count(
+            path,
+            bridge,
+            password,
+            volume_count,
+        )?);
+    }
+    let first_family = archives
+        .first()
+        .map(rars::Archive::family)
+        .ok_or("RAR volume set is empty.")?;
+    if archives
+        .iter()
+        .any(|archive| archive.family() != first_family || !rar_archive_is_multivolume(archive))
+    {
+        return Err("RAR volume set contains an incompatible part.".to_owned());
+    }
+    match archives.first() {
+        Some(rars::Archive::Rar15To40(first)) if !first.main.is_first_volume() => {
+            return Err("Select the first RAR volume to preview the archive.".to_owned());
+        }
+        _ => {}
+    }
+    if let Some(rars::Archive::Rar15To40(_)) = archives.first() {
+        if archives.iter().skip(1).any(|archive| match archive {
+            rars::Archive::Rar15To40(archive) => archive.main.is_first_volume(),
+            _ => true,
+        }) {
+            return Err("RAR volume set contains an incompatible part.".to_owned());
+        }
+    }
+    if let Some(rars::Archive::Rar50Plus(first)) = archives.first() {
+        if first.main.volume_number.is_some_and(|number| number != 0) {
+            return Err("Select the first RAR volume to preview the archive.".to_owned());
+        }
+        for (index, archive) in archives.iter().enumerate() {
+            let rars::Archive::Rar50Plus(archive) = archive else {
+                return Err("RAR volume set contains an incompatible part.".to_owned());
+            };
+            let expected = first
+                .main
+                .volume_number
+                .and_then(|number| number.checked_add(index as u64));
+            if archive.main.volume_number != expected {
+                return Err("RAR volume numbers are missing or out of order.".to_owned());
+            }
+        }
+    }
+    for (index, archive) in archives.iter().enumerate() {
+        if let Some(has_next) = rar_archive_has_next_volume(archive) {
+            if has_next != (index + 1 < archives.len()) {
+                return Err(if has_next {
+                    "RAR volume is missing; keep every part in the same folder.".to_owned()
+                } else {
+                    "RAR volume set contains an unexpected extra part.".to_owned()
+                });
+            }
+        }
+    }
+    Ok((paths, archives))
 }
 
 fn rar_member_name(member: &rars::ArchiveMember) -> Result<Vec<u8>, String> {
@@ -1423,17 +1669,33 @@ fn safe_rar_path(name: &[u8], directory: bool) -> Result<PathBuf, String> {
 }
 
 fn rar_archive_entries(
-    archive: &rars::Archive,
+    archives: &[rars::Archive],
     cancel: Option<&CancellationToken>,
 ) -> Result<(Vec<String>, u64, bool), String> {
-    if rar_archive_is_multivolume(archive) {
-        return Err("Multi-volume RAR archives are not supported.".to_owned());
+    let members = if archives.len() > 1 || archives.first().is_some_and(rar_archive_is_multivolume)
+    {
+        rars::volume_members(archives).map_err(rar_error_message)?
+    } else {
+        archives
+            .first()
+            .ok_or("RAR archive is empty.")?
+            .members()
+            .collect()
+    };
+    if archives.len() > 1
+        && members
+            .iter()
+            .any(|member| member.meta.is_split_before || member.meta.is_split_after)
+    {
+        return Err(
+            "RAR entry continues in another volume, but the volume set is incomplete.".to_owned(),
+        );
     }
     let mut entries = Vec::new();
     let mut names = BTreeSet::new();
     let mut declared_bytes = 0_u64;
     let mut requires_password = false;
-    for member in archive.members() {
+    for member in members {
         check_cancelled(cancel)?;
         let meta = &member.meta;
         if meta.is_redirection {
@@ -1446,7 +1708,10 @@ fn rar_archive_entries(
             requires_password = true;
         }
         if meta.is_split_before || meta.is_split_after {
-            return Err("Split-volume RAR entries are not supported.".to_owned());
+            return Err(
+                "RAR entry continues in another volume, but the volume set is incomplete."
+                    .to_owned(),
+            );
         }
         if meta.is_directory && meta.unpacked_size != 0 {
             return Err("RAR archive contains a directory with unexpected data.".to_owned());
@@ -1484,9 +1749,9 @@ fn preview_rar(
     password: Option<&[u8]>,
 ) -> Result<ArchivePreview, String> {
     let bridge = RarCancellationBridge::new(cancel);
-    let archive = read_rar_archive(&source, &bridge, password)?;
+    let (rar_volumes, archives) = read_rar_volume_set(&source, &bridge, password, cancel)?;
     check_cancelled(cancel)?;
-    let (entries, declared_bytes, requires_password) = rar_archive_entries(&archive, cancel)?;
+    let (entries, declared_bytes, requires_password) = rar_archive_entries(&archives, cancel)?;
     Ok(ArchivePreview {
         output_dir: extraction_folder(&source, ArchiveFormat::Rar)?,
         source,
@@ -1496,6 +1761,7 @@ fn preview_rar(
         format: ArchiveFormat::Rar,
         wim: None,
         apple_archive: None,
+        rar_volumes,
     })
 }
 
@@ -1513,6 +1779,7 @@ fn preview_iso(
         format: ArchiveFormat::Iso,
         wim: None,
         apple_archive: None,
+        rar_volumes: Vec::new(),
     })
 }
 
@@ -1779,6 +2046,7 @@ fn preview_single_stream<R: Read>(
         format,
         wim: None,
         apple_archive: None,
+        rar_volumes: Vec::new(),
     })
 }
 
@@ -2056,6 +2324,7 @@ fn preview_zip(
         format: ArchiveFormat::Zip,
         wim: None,
         apple_archive: None,
+        rar_volumes: Vec::new(),
     })
 }
 
@@ -2136,6 +2405,7 @@ fn preview_tar(
         format,
         wim: None,
         apple_archive: None,
+        rar_volumes: Vec::new(),
     })
 }
 
@@ -2175,6 +2445,13 @@ fn extraction_folder_base_name(source: &Path, format: ArchiveFormat) -> String {
         .file_name()
         .and_then(|value| value.to_str())
         .unwrap_or("Archive");
+    if format == ArchiveFormat::Rar {
+        if let Some((prefix, _, _, _, 1)) = rar_part_filename_pattern(filename) {
+            if !prefix.is_empty() {
+                return prefix;
+            }
+        }
+    }
     let suffix_len = match format {
         ArchiveFormat::Zip if filename.to_ascii_lowercase().ends_with(".zipx") => 5,
         ArchiveFormat::Zip => 4,
@@ -2300,6 +2577,7 @@ pub fn extract_with_password_progress(
         || current.requires_password != prepared.requires_password
         || current.wim != prepared.wim
         || current.apple_archive != prepared.apple_archive
+        || current.rar_volumes != prepared.rar_volumes
     {
         return Err("Archive contents changed since preview; preview it again.".to_owned());
     }
@@ -2669,12 +2947,14 @@ fn extract_rar_into(
     password: Option<&[u8]>,
 ) -> Result<(), String> {
     let bridge = RarCancellationBridge::new(Some(&progress.cancel));
-    let archive = read_rar_archive(&prepared.source, &bridge, password)?;
+    let (volume_paths, archives) =
+        read_rar_volume_set(&prepared.source, &bridge, password, Some(&progress.cancel))?;
     let (entries, declared_bytes, requires_password) =
-        rar_archive_entries(&archive, Some(&progress.cancel))?;
+        rar_archive_entries(&archives, Some(&progress.cancel))?;
     if entries != prepared.entries
         || declared_bytes != prepared.declared_bytes
         || requires_password != prepared.requires_password
+        || volume_paths != prepared.rar_volumes
     {
         return Err("RAR archive contents changed since preview.".to_owned());
     }
@@ -2684,9 +2964,14 @@ fn extract_rar_into(
     let completed = Arc::new(AtomicU64::new(0));
     let shared = progress.shared.clone();
     let cancel = progress.cancel.clone();
-    let family = archive.family();
-    archive
-        .extract_to_with_options(bridge.extraction_options(password), |entry| {
+    let family = archives
+        .first()
+        .map(rars::Archive::family)
+        .ok_or("RAR archive is empty.")?;
+    rars::extract_volumes_to_with_options(
+        &archives,
+        bridge.extraction_options(password, archives.len()),
+        |entry| {
             progress
                 .check_cancelled()
                 .map_err(|error| rar_callback_error(error.to_string()))?;
@@ -2738,8 +3023,9 @@ fn extract_rar_into(
                 message: format!("Extracting {}", output.display()),
                 last_publish: Instant::now(),
             }) as Box<dyn Write>)
-        })
-        .map_err(rar_extraction_error_message)?;
+        },
+    )
+    .map_err(rar_extraction_error_message)?;
     if entry_count != entries.len()
         || seen.len() != expected.len()
         || completed.load(Ordering::Relaxed) != prepared.declared_bytes

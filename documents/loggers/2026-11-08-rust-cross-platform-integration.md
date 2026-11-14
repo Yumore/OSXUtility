@@ -451,3 +451,6 @@
 2026-11-15 Hosts Activity 任务事件接入：Hosts 来源预览、系统更新和完整性检查纳入共享 `TaskEvent` 中心，记录开始、阶段、耗时、成功/预览/失败状态及结果摘要。完整性变更发现仍表示检查成功，更新继续使用既有备份、权限和复核流程；没有执行真实 Hosts 更新。新增 8 个词条后共 35 个 Activity 任务键通过三语/占位符静态审计；定向语言 rustfmt、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过。未运行测试、GUI或 Hosts 网络请求。
 
 2026-11-15 Activity 取消控制：共享任务句柄现在只在注册真实取消令牌时声明任务可取消；Activity 按钮可请求取消归档解压/压缩和 WindowsClear 迁移/占用扫描，取消请求会保持可见直至终态。Reporter 在完成或 Drop 时清理令牌注册。Archives 改用 `app-core::CancellationToken`，保持相同 `cancel/is_cancelled` 调用语义。37 个 Activity 任务词条三语/占位符审计、任务相关叶文件定向 rustfmt、`git diff --check`、锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过。未从 GUI 发起取消或运行测试。
+
+
+2026-11-15 Rust Archives 多卷 RAR：基于已锁定 `rars` 0.12.4 增加 `.part1.rar` 与 `.rar/.r00` 连续分卷读取、逻辑条目合并和流式解压；要求从首卷预览且所有分卷位于同一目录。每组最多 64 卷、合计输入不超过 1 TiB，头部数量/字节预算按卷数均分，合计保持不超过 200,002 个头和 16 MiB；展开仍受 100 GiB 限制。缺卷、序号错误、额外卷、非普通文件及不兼容卷拒绝。保留安全路径、重复名/链接/特殊文件拒绝、临时密码、取消、进度、预览复核和独占输出。ZIP AES 与用户接受的当前 zip API 风险决定不变。验证：archives.rs、archives_ui.rs、language.rs 定向 `rustfmt --check`、17 个 RAR 错误键的三语静态审计、`git diff --check` 和锁定离线 `cargo check --locked --offline --jobs 6 -p app-unified` 通过；保留既有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、归档样例、GUI或 Windows/Linux 目标验证。
