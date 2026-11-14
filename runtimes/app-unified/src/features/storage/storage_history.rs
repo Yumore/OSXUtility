@@ -117,29 +117,49 @@ impl KuduStorageHistoryPanel {
 
     /// Polls asynchronous operations and runs the idle daily-capture check.
     /// Call this even when the panel is not currently visible.
-    pub(super) fn poll(&mut self, context: &egui::Context, globally_busy: bool) {
+    pub(super) fn poll(
+        &mut self,
+        context: &egui::Context,
+        globally_busy: bool,
+        language: crate::language::Language,
+    ) {
         self.poll_list(context);
-        self.poll_daily(context);
-        self.poll_capture(context);
-        self.poll_action(context);
-        self.poll_compare(context);
+        self.poll_daily(context, language);
+        self.poll_capture(context, language);
+        self.poll_action(context, language);
+        self.poll_compare(context, language);
 
         self.start_daily_check(globally_busy);
     }
 
-    pub(super) fn render(&mut self, ui: &mut egui::Ui, theme: ThemeMode, globally_busy: bool) {
+    pub(super) fn render(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: crate::language::Language,
+        globally_busy: bool,
+    ) {
         if !self.entry_refresh_started && !globally_busy && !self.is_busy() {
             self.entry_refresh_started = true;
             self.refresh_on_entry();
         }
-        self.show_contents(ui, theme, globally_busy);
+        self.show_contents(ui, theme, language, globally_busy);
     }
 
-    fn show_contents(&mut self, ui: &mut egui::Ui, theme: ThemeMode, globally_busy: bool) {
+    fn show_contents(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: crate::language::Language,
+        globally_busy: bool,
+    ) {
         let busy = globally_busy || self.is_busy();
 
         crate::material_card(ui, theme, |ui| {
-            ui.label("Track logical file sizes and free volume space for selected folders. Keep up to 90 days of snapshots, compare two snapshots, and export JSON. Scans skip links, mount points, Kudu exclusions, and the storage-history folder itself.");
+            ui.label(crate::language::text(
+                language,
+                "storage_history_description",
+            ));
         });
 
         let scopes = self
@@ -151,10 +171,16 @@ impl KuduStorageHistoryPanel {
             .iter()
             .find(|scope| scope.id == self.scope)
             .map(|scope| scope.name.as_str())
-            .unwrap_or("Select a tracked folder");
+            .unwrap_or(crate::language::text(
+                language,
+                "storage_history_select_folder",
+            ));
         crate::material_card(ui, theme, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label("Tracked folder");
+                ui.label(crate::language::text(
+                    language,
+                    "storage_history_tracked_folder",
+                ));
                 ui.add_enabled_ui(!busy, |ui| {
                     ComboBox::from_id_salt("kudu_storage_history_scope")
                         .width(260.0)
@@ -179,21 +205,37 @@ impl KuduStorageHistoryPanel {
                         });
                 });
                 if ui
-                    .add_enabled(!busy, egui::Button::new("Add folder…"))
+                    .add_enabled(
+                        !busy,
+                        egui::Button::new(crate::language::text(
+                            language,
+                            "storage_history_add_folder",
+                        )),
+                    )
                     .clicked()
                 {
                     if let Some(path) = rfd::FileDialog::new().pick_folder() {
                         let path = path.to_string_lossy().into_owned();
-                        self.start_action("Add Tracked Folder", globally_busy, move |provider| {
-                            provider
-                                .add_scope(&path)?
-                                .ok_or_else(|| "No folder was added.".to_owned())?;
-                            Ok("Tracked folder added or updated.".to_owned())
-                        });
+                        self.start_action(
+                            "storage_history_action_add_folder",
+                            globally_busy,
+                            move |provider| {
+                                provider
+                                    .add_scope(&path)?
+                                    .ok_or_else(|| "No folder was added.".to_owned())?;
+                                Ok("Tracked folder added or updated.".to_owned())
+                            },
+                        );
                     }
                 }
                 if ui
-                    .add_enabled(!busy, egui::Button::new("Refresh"))
+                    .add_enabled(
+                        !busy,
+                        egui::Button::new(crate::language::text(
+                            language,
+                            "storage_history_refresh",
+                        )),
+                    )
                     .clicked()
                 {
                     self.start_list();
@@ -201,14 +243,23 @@ impl KuduStorageHistoryPanel {
                 if ui
                     .add_enabled(
                         !busy && !self.scope.is_empty(),
-                        egui::Button::new("Capture now"),
+                        egui::Button::new(crate::language::text(
+                            language,
+                            "storage_history_capture_now",
+                        )),
                     )
                     .clicked()
                 {
                     self.start_capture(globally_busy);
                 }
                 if ui
-                    .add_enabled(self.capture_running, egui::Button::new("Cancel capture"))
+                    .add_enabled(
+                        self.capture_running,
+                        egui::Button::new(crate::language::text(
+                            language,
+                            "storage_history_cancel_capture",
+                        )),
+                    )
                     .clicked()
                 {
                     self.provider.cancel_capture();
@@ -221,7 +272,7 @@ impl KuduStorageHistoryPanel {
             crate::material_card(ui, theme, |ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Loading storage history…");
+                    ui.label(crate::language::text(language, "storage_history_loading"));
                 });
             });
         }
@@ -235,14 +286,17 @@ impl KuduStorageHistoryPanel {
                 crate::material_card(ui, theme, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         ui.spinner();
-                        ui.strong("Capturing storage snapshot");
-                        ui.label(format!(
-                            "{} directories · {} files · {} · {} skipped · {} errors",
-                            progress.directories_scanned,
-                            progress.files_counted,
-                            format_storage_bytes(progress.bytes_counted),
-                            progress.skipped,
-                            progress.errors
+                        ui.strong(crate::language::text(language, "storage_history_capturing"));
+                        ui.label(storage_history_text(
+                            language,
+                            "storage_history_capture_progress",
+                            &[
+                                ("directories", progress.directories_scanned.to_string()),
+                                ("files", progress.files_counted.to_string()),
+                                ("bytes", format_storage_bytes(progress.bytes_counted)),
+                                ("skipped", progress.skipped.to_string()),
+                                ("errors", progress.errors.to_string()),
+                            ],
                         ));
                     });
                     ui.weak(&progress.current_path);
@@ -253,7 +307,10 @@ impl KuduStorageHistoryPanel {
             crate::material_card(ui, theme, |ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Checking scheduled storage capture…");
+                    ui.label(crate::language::text(
+                        language,
+                        "storage_history_checking_daily",
+                    ));
                 });
             });
         }
@@ -263,7 +320,11 @@ impl KuduStorageHistoryPanel {
                     ui.spinner();
                     ui.label(format!(
                         "{}…",
-                        self.action_label.unwrap_or("Updating storage history")
+                        crate::language::text(
+                            language,
+                            self.action_label
+                                .unwrap_or("storage_history_action_updating"),
+                        )
                     ));
                 });
             });
@@ -272,7 +333,7 @@ impl KuduStorageHistoryPanel {
             crate::material_card(ui, theme, |ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Comparing storage snapshots…");
+                    ui.label(crate::language::text(language, "storage_history_comparing"));
                 });
             });
         }
@@ -281,23 +342,35 @@ impl KuduStorageHistoryPanel {
             crate::material_card(ui, theme, |ui| {
                 ui.checkbox(
                     &mut self.daily,
-                    "Capture once a day while the app is running, idle, and on AC power",
+                    crate::language::text(language, "storage_history_daily_toggle"),
                 );
                 ui.horizontal_wrapped(|ui| {
-                    ui.label("Growth alert (GiB)");
+                    ui.label(crate::language::text(
+                        language,
+                        "storage_history_growth_alert",
+                    ));
                     ui.add(
                         egui::TextEdit::singleline(&mut self.growth_gib)
                             .desired_width(100.0)
-                            .hint_text("Disabled"),
+                            .hint_text(crate::language::text(language, "storage_history_disabled")),
                     );
-                    ui.label("Free space alert (%)");
+                    ui.label(crate::language::text(
+                        language,
+                        "storage_history_free_alert",
+                    ));
                     ui.add(
                         egui::TextEdit::singleline(&mut self.free_percent)
                             .desired_width(80.0)
-                            .hint_text("Disabled"),
+                            .hint_text(crate::language::text(language, "storage_history_disabled")),
                     );
                     if ui
-                        .add_enabled(!busy, egui::Button::new("Save tracking settings"))
+                        .add_enabled(
+                            !busy,
+                            egui::Button::new(crate::language::text(
+                                language,
+                                "storage_history_save_settings",
+                            )),
+                        )
                         .clicked()
                     {
                         let growth = parse_growth_alert(&self.growth_gib);
@@ -307,7 +380,7 @@ impl KuduStorageHistoryPanel {
                                 let id = self.scope.clone();
                                 let daily = self.daily;
                                 self.start_action(
-                                    "Save Storage Tracking Settings",
+                                    "storage_history_action_save_settings",
                                     globally_busy,
                                     move |provider| {
                                         provider
@@ -325,36 +398,57 @@ impl KuduStorageHistoryPanel {
 
         if let Some(error) = &self.error {
             crate::material_card(ui, theme, |ui| {
-                ui.colored_label(app_material::error(), error);
+                ui.colored_label(
+                    app_material::error(),
+                    localized_storage_history_message(language, error),
+                );
             });
         }
         if let Some(message) = &self.action_message {
             crate::material_card(ui, theme, |ui| {
-                ui.colored_label(app_material::success(), message);
+                ui.colored_label(
+                    app_material::success(),
+                    localized_storage_history_message(language, message),
+                );
             });
         }
 
         if let Some(list) = self.list.clone() {
             crate::material_card(ui, theme, |ui| {
-                self.show_snapshots(ui, list, globally_busy);
+                self.show_snapshots(ui, list, language, globally_busy);
             });
         }
-        self.show_delete_confirmation(ui, theme, globally_busy);
+        self.show_delete_confirmation(ui, theme, language, globally_busy);
     }
 
-    fn show_snapshots(&mut self, ui: &mut egui::Ui, list: StorageHistoryList, globally_busy: bool) {
+    fn show_snapshots(
+        &mut self,
+        ui: &mut egui::Ui,
+        list: StorageHistoryList,
+        language: crate::language::Language,
+        globally_busy: bool,
+    ) {
         let busy = globally_busy || self.is_busy();
         if !self.scope.is_empty() {
             if let Some(projection) = &list.projection {
-                ui.label(format!(
-                    "Estimated free space runway: {:.0} days ({} daily samples, {:.2} MiB/day growth, R² {:.2}).",
-                    projection.days_remaining,
-                    projection.observations,
-                    projection.bytes_per_day / 1_048_576.0,
-                    projection.r_squared
+                ui.label(storage_history_text(
+                    language,
+                    "storage_history_runway_estimate",
+                    &[
+                        ("days", format!("{:.0}", projection.days_remaining)),
+                        ("samples", projection.observations.to_string()),
+                        (
+                            "growth",
+                            format!("{:.2}", projection.bytes_per_day / 1_048_576.0),
+                        ),
+                        ("r_squared", format!("{:.2}", projection.r_squared)),
+                    ],
                 ));
             } else {
-                ui.label("Capacity forecasts need at least 7 days of stable daily samples and are estimates only.");
+                ui.label(crate::language::text(
+                    language,
+                    "storage_history_runway_unavailable",
+                ));
             }
         }
         let maximum = list
@@ -365,22 +459,37 @@ impl KuduStorageHistoryPanel {
             .unwrap_or(1)
             .max(1);
         for snapshot in &list.snapshots {
-            let status = match snapshot.status {
-                StorageSnapshotStatus::Complete => "Complete",
-                StorageSnapshotStatus::Partial => "Partial",
-                StorageSnapshotStatus::Cancelled => "Cancelled",
-                StorageSnapshotStatus::Unavailable => "Unavailable",
+            let status_key = match snapshot.status {
+                StorageSnapshotStatus::Complete => "storage_history_status_complete",
+                StorageSnapshotStatus::Partial => "storage_history_status_partial",
+                StorageSnapshotStatus::Cancelled => "storage_history_status_cancelled",
+                StorageSnapshotStatus::Unavailable => "storage_history_status_unavailable",
             };
             ui.horizontal_wrapped(|ui| {
-                ui.label(format!(
-                    "{} · {} · {:.2} GiB · Free {}",
-                    snapshot.created_at,
-                    status,
-                    snapshot.total_bytes as f64 / 1_073_741_824.0,
-                    snapshot
-                        .volume_free
-                        .map(|bytes| format!("{:.2} GiB", bytes as f64 / 1_073_741_824.0))
-                        .unwrap_or_else(|| "Unknown".to_owned())
+                ui.label(storage_history_text(
+                    language,
+                    "storage_history_snapshot_summary",
+                    &[
+                        ("created", snapshot.created_at.clone()),
+                        (
+                            "status",
+                            crate::language::text(language, status_key).to_owned(),
+                        ),
+                        (
+                            "total",
+                            format!("{:.2}", snapshot.total_bytes as f64 / 1_073_741_824.0),
+                        ),
+                        (
+                            "free",
+                            snapshot
+                                .volume_free
+                                .map(|bytes| format!("{:.2} GiB", bytes as f64 / 1_073_741_824.0))
+                                .unwrap_or_else(|| {
+                                    crate::language::text(language, "storage_history_unknown")
+                                        .to_owned()
+                                }),
+                        ),
+                    ],
                 ));
                 ui.add(
                     ProgressBar::new(snapshot.total_bytes as f32 / maximum as f32)
@@ -389,11 +498,14 @@ impl KuduStorageHistoryPanel {
                 if ui
                     .add_enabled(
                         !busy,
-                        egui::Button::new(if self.before == snapshot.id {
-                            "Before ✓"
-                        } else {
-                            "Before"
-                        }),
+                        egui::Button::new(crate::language::text(
+                            language,
+                            if self.before == snapshot.id {
+                                "storage_history_before_selected"
+                            } else {
+                                "storage_history_before"
+                            },
+                        )),
                     )
                     .clicked()
                 {
@@ -403,18 +515,27 @@ impl KuduStorageHistoryPanel {
                 if ui
                     .add_enabled(
                         !busy,
-                        egui::Button::new(if self.after == snapshot.id {
-                            "After ✓"
-                        } else {
-                            "After"
-                        }),
+                        egui::Button::new(crate::language::text(
+                            language,
+                            if self.after == snapshot.id {
+                                "storage_history_after_selected"
+                            } else {
+                                "storage_history_after"
+                            },
+                        )),
                     )
                     .clicked()
                 {
                     self.after = snapshot.id.clone();
                     self.comparison = None;
                 }
-                if ui.small_button("Export JSON").clicked() {
+                if ui
+                    .small_button(crate::language::text(
+                        language,
+                        "storage_history_export_json",
+                    ))
+                    .clicked()
+                {
                     if let Some(path) = rfd::FileDialog::new()
                         .set_file_name("kudu-storage-snapshot.json")
                         .save_file()
@@ -422,7 +543,7 @@ impl KuduStorageHistoryPanel {
                         let id = snapshot.id.clone();
                         let destination = path.to_string_lossy().into_owned();
                         self.start_action(
-                            "Export Storage Snapshot",
+                            "storage_history_action_export_snapshot",
                             globally_busy,
                             move |provider| {
                                 provider
@@ -432,7 +553,13 @@ impl KuduStorageHistoryPanel {
                         );
                     }
                 }
-                if ui.small_button("Delete snapshot").clicked() {
+                if ui
+                    .small_button(crate::language::text(
+                        language,
+                        "storage_history_delete_snapshot",
+                    ))
+                    .clicked()
+                {
                     self.delete_target = Some((snapshot.id.clone(), false));
                     self.delete_confirmed = false;
                 }
@@ -444,53 +571,69 @@ impl KuduStorageHistoryPanel {
 
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(!busy && self.offset > 0, egui::Button::new("Previous"))
+                .add_enabled(
+                    !busy && self.offset > 0,
+                    egui::Button::new(crate::language::text(language, "storage_history_previous")),
+                )
                 .clicked()
             {
                 self.offset = self.offset.saturating_sub(PAGE_SIZE);
                 self.start_list();
             }
             if list.total > 0 {
-                ui.label(format!(
-                    "{}–{} of {}",
-                    self.offset + 1,
-                    (self.offset + PAGE_SIZE).min(list.total),
-                    list.total
+                ui.label(storage_history_text(
+                    language,
+                    "storage_history_page_summary",
+                    &[
+                        ("start", (self.offset + 1).to_string()),
+                        ("end", (self.offset + PAGE_SIZE).min(list.total).to_string()),
+                        ("total", list.total.to_string()),
+                    ],
                 ));
             }
             if ui
                 .add_enabled(
                     !busy && self.offset + PAGE_SIZE < list.total,
-                    egui::Button::new("Next"),
+                    egui::Button::new(crate::language::text(language, "storage_history_next")),
                 )
                 .clicked()
             {
                 self.offset += PAGE_SIZE;
                 self.start_list();
             }
-            if ui.small_button("Delete tracked folder").clicked() && !self.scope.is_empty() {
+            if ui
+                .small_button(crate::language::text(
+                    language,
+                    "storage_history_delete_folder",
+                ))
+                .clicked()
+                && !self.scope.is_empty()
+            {
                 self.delete_target = Some((self.scope.clone(), true));
                 self.delete_confirmed = false;
             }
         });
 
         ui.horizontal(|ui| {
-            ui.label("Compare snapshots:");
+            ui.label(crate::language::text(
+                language,
+                "storage_history_compare_label",
+            ));
             ui.label(if self.before.is_empty() {
-                "not selected"
+                crate::language::text(language, "storage_history_not_selected")
             } else {
-                "before selected"
+                crate::language::text(language, "storage_history_before_selected_text")
             });
             ui.label("→");
             ui.label(if self.after.is_empty() {
-                "not selected"
+                crate::language::text(language, "storage_history_not_selected")
             } else {
-                "after selected"
+                crate::language::text(language, "storage_history_after_selected_text")
             });
             if ui
                 .add_enabled(
                     !busy && !self.before.is_empty() && !self.after.is_empty(),
-                    egui::Button::new("Compare"),
+                    egui::Button::new(crate::language::text(language, "storage_history_compare")),
                 )
                 .clicked()
             {
@@ -500,7 +643,7 @@ impl KuduStorageHistoryPanel {
         });
 
         if let Some(result) = self.comparison.clone() {
-            self.show_comparison(ui, result, globally_busy);
+            self.show_comparison(ui, result, language, globally_busy);
         }
     }
 
@@ -508,33 +651,46 @@ impl KuduStorageHistoryPanel {
         &mut self,
         ui: &mut egui::Ui,
         result: StorageComparisonPage,
+        language: crate::language::Language,
         globally_busy: bool,
     ) {
         let busy = globally_busy || self.is_busy();
         if !result.comparison.comparable {
-            ui.label(format!(
-                "Cannot compare: {}",
-                result.comparison.reason.unwrap_or_default()
+            ui.label(storage_history_text(
+                language,
+                "storage_history_cannot_compare",
+                &[("reason", result.comparison.reason.unwrap_or_default())],
             ));
         } else {
             if let Some(delta) = result.comparison.delta {
-                ui.strong(format!(
-                    "Total change: {:+.2} MiB",
-                    delta as f64 / 1_048_576.0
+                ui.strong(storage_history_text(
+                    language,
+                    "storage_history_total_change",
+                    &[("delta", format!("{:+.2}", delta as f64 / 1_048_576.0))],
                 ));
             }
             for row in &result.comparison.rows {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(format!(
-                        "{} · {:+.2} MiB",
-                        row.path,
-                        row.delta as f64 / 1_048_576.0
+                    ui.label(storage_history_text(
+                        language,
+                        "storage_history_comparison_row",
+                        &[
+                            ("path", row.path.clone()),
+                            ("delta", format!("{:+.2}", row.delta as f64 / 1_048_576.0)),
+                        ],
                     ));
-                    if row.after.is_some() && ui.small_button("Open folder").clicked() {
+                    if row.after.is_some()
+                        && ui
+                            .small_button(crate::language::text(
+                                language,
+                                "storage_history_open_folder",
+                            ))
+                            .clicked()
+                    {
                         let id = self.after.clone();
                         let path = row.path.clone();
                         self.start_action(
-                            "Open Storage Snapshot Folder",
+                            "storage_history_action_open_snapshot_folder",
                             globally_busy,
                             move |provider| {
                                 provider
@@ -549,7 +705,10 @@ impl KuduStorageHistoryPanel {
                 if ui
                     .add_enabled(
                         !busy && self.compare_offset > 0,
-                        egui::Button::new("Previous comparison page"),
+                        egui::Button::new(crate::language::text(
+                            language,
+                            "storage_history_previous_comparison",
+                        )),
                     )
                     .clicked()
                 {
@@ -559,7 +718,10 @@ impl KuduStorageHistoryPanel {
                 if ui
                     .add_enabled(
                         !busy && self.compare_offset + PAGE_SIZE < result.total,
-                        egui::Button::new("Next comparison page"),
+                        egui::Button::new(crate::language::text(
+                            language,
+                            "storage_history_next_comparison",
+                        )),
                     )
                     .clicked()
                 {
@@ -574,31 +736,41 @@ impl KuduStorageHistoryPanel {
         &mut self,
         ui: &mut egui::Ui,
         theme: ThemeMode,
+        language: crate::language::Language,
         globally_busy: bool,
     ) {
         if let Some((id, scope)) = self.delete_target.clone() {
             crate::material_card(ui, theme, |ui| {
                 ui.colored_label(
                     app_material::warning(),
-                    if scope {
-                        "This deletes the tracked folder and all of its snapshots."
-                    } else {
-                        "This deletes the selected storage snapshot."
-                    },
+                    crate::language::text(
+                        language,
+                        if scope {
+                            "storage_history_confirm_delete_folder_warning"
+                        } else {
+                            "storage_history_confirm_delete_snapshot_warning"
+                        },
+                    ),
                 );
                 ui.checkbox(
                     &mut self.delete_confirmed,
-                    if scope {
-                        "I confirm deleting this tracked folder and all snapshots"
-                    } else {
-                        "I confirm deleting this storage snapshot"
-                    },
+                    crate::language::text(
+                        language,
+                        if scope {
+                            "storage_history_confirm_delete_folder_checkbox"
+                        } else {
+                            "storage_history_confirm_delete_snapshot_checkbox"
+                        },
+                    ),
                 );
                 ui.horizontal(|ui| {
                     if ui
                         .add_enabled(
                             !(globally_busy || self.is_busy()) && self.delete_confirmed,
-                            egui::Button::new("Confirm delete"),
+                            egui::Button::new(crate::language::text(
+                                language,
+                                "storage_history_confirm_delete",
+                            )),
                         )
                         .clicked()
                     {
@@ -608,7 +780,7 @@ impl KuduStorageHistoryPanel {
                         self.after.clear();
                         self.comparison = None;
                         self.start_action(
-                            "Delete Storage History",
+                            "storage_history_action_delete",
                             globally_busy,
                             move |provider| {
                                 provider
@@ -617,7 +789,10 @@ impl KuduStorageHistoryPanel {
                             },
                         );
                     }
-                    if ui.small_button("Cancel").clicked() {
+                    if ui
+                        .small_button(crate::language::text(language, "storage_history_cancel"))
+                        .clicked()
+                    {
                         self.delete_target = None;
                         self.delete_confirmed = false;
                     }
@@ -711,7 +886,7 @@ impl KuduStorageHistoryPanel {
         self.daily_running = true;
     }
 
-    fn poll_daily(&mut self, context: &egui::Context) {
+    fn poll_daily(&mut self, context: &egui::Context, language: crate::language::Language) {
         let received = self
             .daily_receiver
             .as_ref()
@@ -720,11 +895,15 @@ impl KuduStorageHistoryPanel {
             Some(Ok(Ok(Some(capture)))) => {
                 self.daily_receiver = None;
                 self.daily_running = false;
-                self.action_message =
-                    Some(storage_snapshot_message("Daily storage snapshot", &capture));
+                self.action_message = Some(storage_snapshot_message(
+                    language,
+                    "storage_history_label_daily_snapshot",
+                    &capture,
+                ));
                 self.record_history(
-                    "Daily Storage Snapshot",
-                    &storage_capture_history_detail(&capture),
+                    language,
+                    "storage_history_action_daily_snapshot",
+                    storage_capture_history_detail(language, &capture),
                 );
                 self.start_list();
             }
@@ -737,8 +916,10 @@ impl KuduStorageHistoryPanel {
                 self.daily_running = false;
                 self.error = Some(format!("Daily storage capture failed: {error}"));
                 self.record_history(
-                    "Daily Storage Snapshot",
-                    "Capture failed; see the page for details.",
+                    language,
+                    "storage_history_action_daily_snapshot",
+                    crate::language::text(language, "storage_history_history_capture_failed")
+                        .to_owned(),
                 );
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
@@ -746,8 +927,10 @@ impl KuduStorageHistoryPanel {
                 self.daily_running = false;
                 self.error = Some("Daily storage capture worker exited unexpectedly.".to_owned());
                 self.record_history(
-                    "Daily Storage Snapshot",
-                    "Capture worker exited unexpectedly.",
+                    language,
+                    "storage_history_action_daily_snapshot",
+                    crate::language::text(language, "storage_history_history_worker_exited")
+                        .to_owned(),
                 );
             }
             Some(Err(mpsc::TryRecvError::Empty)) | None => {}
@@ -785,7 +968,7 @@ impl KuduStorageHistoryPanel {
         self.action_message = None;
     }
 
-    fn poll_capture(&mut self, context: &egui::Context) {
+    fn poll_capture(&mut self, context: &egui::Context, language: crate::language::Language) {
         let received = self
             .capture_receiver
             .as_ref()
@@ -794,10 +977,15 @@ impl KuduStorageHistoryPanel {
             Some(Ok(Ok(capture))) => {
                 self.capture_receiver = None;
                 self.capture_running = false;
-                self.action_message = Some(storage_snapshot_message("Storage snapshot", &capture));
+                self.action_message = Some(storage_snapshot_message(
+                    language,
+                    "storage_history_label_snapshot",
+                    &capture,
+                ));
                 self.record_history(
-                    "Storage Snapshot",
-                    &storage_capture_history_detail(&capture),
+                    language,
+                    "storage_history_action_snapshot",
+                    storage_capture_history_detail(language, &capture),
                 );
                 self.start_list();
             }
@@ -806,8 +994,10 @@ impl KuduStorageHistoryPanel {
                 self.capture_running = false;
                 self.error = Some(error);
                 self.record_history(
-                    "Storage Snapshot",
-                    "Capture failed; see the page for details.",
+                    language,
+                    "storage_history_action_snapshot",
+                    crate::language::text(language, "storage_history_history_capture_failed")
+                        .to_owned(),
                 );
                 self.start_list();
             }
@@ -815,7 +1005,12 @@ impl KuduStorageHistoryPanel {
                 self.capture_receiver = None;
                 self.capture_running = false;
                 self.error = Some("Storage snapshot worker exited unexpectedly.".to_owned());
-                self.record_history("Storage Snapshot", "Capture worker exited unexpectedly.");
+                self.record_history(
+                    language,
+                    "storage_history_action_snapshot",
+                    crate::language::text(language, "storage_history_history_worker_exited")
+                        .to_owned(),
+                );
             }
             Some(Err(mpsc::TryRecvError::Empty)) | None => {}
         }
@@ -842,7 +1037,7 @@ impl KuduStorageHistoryPanel {
         self.error = None;
     }
 
-    fn poll_action(&mut self, context: &egui::Context) {
+    fn poll_action(&mut self, context: &egui::Context, language: crate::language::Language) {
         let received = self
             .action_receiver
             .as_ref()
@@ -853,7 +1048,15 @@ impl KuduStorageHistoryPanel {
                 self.action_running = false;
                 self.action_message = Some(message);
                 if let Some(label) = self.action_label.take() {
-                    self.record_history(label, "Operation completed.");
+                    self.record_history(
+                        language,
+                        label,
+                        crate::language::text(
+                            language,
+                            "storage_history_history_operation_complete",
+                        )
+                        .to_owned(),
+                    );
                 }
                 self.start_list();
             }
@@ -862,7 +1065,12 @@ impl KuduStorageHistoryPanel {
                 self.action_running = false;
                 self.error = Some(error);
                 if let Some(label) = self.action_label.take() {
-                    self.record_history(label, "Operation failed; see the page for details.");
+                    self.record_history(
+                        language,
+                        label,
+                        crate::language::text(language, "storage_history_history_operation_failed")
+                            .to_owned(),
+                    );
                 }
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
@@ -871,7 +1079,12 @@ impl KuduStorageHistoryPanel {
                 self.error =
                     Some("Storage history operation worker exited unexpectedly.".to_owned());
                 if let Some(label) = self.action_label.take() {
-                    self.record_history(label, "Operation worker exited unexpectedly.");
+                    self.record_history(
+                        language,
+                        label,
+                        crate::language::text(language, "storage_history_history_worker_exited")
+                            .to_owned(),
+                    );
                 }
             }
             Some(Err(mpsc::TryRecvError::Empty)) | None => {}
@@ -898,7 +1111,7 @@ impl KuduStorageHistoryPanel {
         self.error = None;
     }
 
-    fn poll_compare(&mut self, context: &egui::Context) {
+    fn poll_compare(&mut self, context: &egui::Context, language: crate::language::Language) {
         let received = self
             .compare_receiver
             .as_ref()
@@ -908,11 +1121,16 @@ impl KuduStorageHistoryPanel {
                 self.compare_receiver = None;
                 self.compare_running = false;
                 let detail = if result.comparison.comparable {
-                    format!("Compared snapshots; {} change rows.", result.total)
+                    storage_history_text(
+                        language,
+                        "storage_history_history_compared",
+                        &[("count", result.total.to_string())],
+                    )
                 } else {
-                    "Snapshots are not comparable.".to_owned()
+                    crate::language::text(language, "storage_history_history_not_comparable")
+                        .to_owned()
                 };
-                self.record_history("Compare Storage Snapshots", &detail);
+                self.record_history(language, "storage_history_action_compare", detail);
                 self.comparison = Some(result);
             }
             Some(Ok(Err(error))) => {
@@ -920,8 +1138,10 @@ impl KuduStorageHistoryPanel {
                 self.compare_running = false;
                 self.error = Some(error);
                 self.record_history(
-                    "Compare Storage Snapshots",
-                    "Comparison failed; see the page for details.",
+                    language,
+                    "storage_history_action_compare",
+                    crate::language::text(language, "storage_history_history_compare_failed")
+                        .to_owned(),
                 );
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
@@ -930,8 +1150,13 @@ impl KuduStorageHistoryPanel {
                 self.error =
                     Some("Storage snapshot comparison worker exited unexpectedly.".to_owned());
                 self.record_history(
-                    "Compare Storage Snapshots",
-                    "Comparison worker exited unexpectedly.",
+                    language,
+                    "storage_history_action_compare",
+                    crate::language::text(
+                        language,
+                        "storage_history_history_compare_worker_exited",
+                    )
+                    .to_owned(),
                 );
             }
             Some(Err(mpsc::TryRecvError::Empty)) | None => {}
@@ -941,11 +1166,16 @@ impl KuduStorageHistoryPanel {
         }
     }
 
-    fn record_history(&mut self, action: &str, detail: &str) {
+    fn record_history(
+        &mut self,
+        language: crate::language::Language,
+        action_key: &str,
+        detail: String,
+    ) {
         self.history_events.push(StorageHistoryEvent {
-            action: action.to_owned(),
-            target: "Tracked storage".to_owned(),
-            detail: detail.to_owned(),
+            action: crate::language::text(language, action_key).to_owned(),
+            target: crate::language::text(language, "storage_history_target").to_owned(),
+            detail,
         });
     }
 }
@@ -991,42 +1221,170 @@ fn format_storage_bytes(bytes: u64) -> String {
     }
 }
 
-fn storage_capture_history_detail(capture: &StorageCaptureResult) -> String {
-    let status = match capture.snapshot.status {
-        StorageSnapshotStatus::Complete => "complete",
-        StorageSnapshotStatus::Partial => "partial",
-        StorageSnapshotStatus::Cancelled => "cancelled",
-        StorageSnapshotStatus::Unavailable => "unavailable",
+fn storage_capture_history_detail(
+    language: crate::language::Language,
+    capture: &StorageCaptureResult,
+) -> String {
+    let status_key = match capture.snapshot.status {
+        StorageSnapshotStatus::Complete => "storage_history_status_complete",
+        StorageSnapshotStatus::Partial => "storage_history_status_partial",
+        StorageSnapshotStatus::Cancelled => "storage_history_status_cancelled",
+        StorageSnapshotStatus::Unavailable => "storage_history_status_unavailable",
     };
-    format!(
-        "Snapshot {status}; {} files; {}; {} skipped; {} errors.",
-        capture.snapshot.files,
-        format_storage_bytes(capture.snapshot.total_bytes),
-        capture.snapshot.skipped,
-        capture.snapshot.errors
+    storage_history_text(
+        language,
+        "storage_history_history_capture_detail",
+        &[
+            (
+                "status",
+                crate::language::text(language, status_key).to_owned(),
+            ),
+            ("files", capture.snapshot.files.to_string()),
+            ("bytes", format_storage_bytes(capture.snapshot.total_bytes)),
+            ("skipped", capture.snapshot.skipped.to_string()),
+            ("errors", capture.snapshot.errors.to_string()),
+        ],
     )
 }
 
-fn storage_snapshot_message(label: &str, capture: &StorageCaptureResult) -> String {
-    let status = match capture.snapshot.status {
-        StorageSnapshotStatus::Complete => "complete",
-        StorageSnapshotStatus::Partial => "partially complete",
-        StorageSnapshotStatus::Cancelled => "cancelled",
-        StorageSnapshotStatus::Unavailable => "unavailable",
+fn storage_snapshot_message(
+    language: crate::language::Language,
+    label_key: &str,
+    capture: &StorageCaptureResult,
+) -> String {
+    let status_key = match capture.snapshot.status {
+        StorageSnapshotStatus::Complete => "storage_history_status_complete",
+        StorageSnapshotStatus::Partial => "storage_history_status_partial",
+        StorageSnapshotStatus::Cancelled => "storage_history_status_cancelled",
+        StorageSnapshotStatus::Unavailable => "storage_history_status_unavailable",
     };
-    let mut message = capture
-        .snapshot
-        .reason
-        .as_deref()
-        .map(|reason| format!("{label}: {status}. {reason}"))
-        .unwrap_or_else(|| format!("{label}: {status}."));
+    let mut message = storage_history_text(
+        language,
+        if capture.snapshot.reason.is_some() {
+            "storage_history_snapshot_result_with_reason"
+        } else {
+            "storage_history_snapshot_result"
+        },
+        &[
+            (
+                "label",
+                crate::language::text(language, label_key).to_owned(),
+            ),
+            (
+                "status",
+                crate::language::text(language, status_key).to_owned(),
+            ),
+            (
+                "reason",
+                capture.snapshot.reason.clone().unwrap_or_default(),
+            ),
+        ],
+    );
     if let Some(alert) = &capture.alert {
-        message.push_str(" Alert: ");
-        message.push_str(alert);
+        message = storage_history_text(
+            language,
+            "storage_history_snapshot_alert",
+            &[("message", message), ("alert", alert.clone())],
+        );
     }
     if let Some(error) = &capture.alert_error {
-        message.push_str(" Alert status could not be read: ");
-        message.push_str(error);
+        message = storage_history_text(
+            language,
+            "storage_history_snapshot_alert_error",
+            &[("message", message), ("error", error.clone())],
+        );
     }
     message
+}
+
+fn localized_storage_history_message(language: crate::language::Language, message: &str) -> String {
+    let exact = [
+        (
+            "No folder was added.",
+            "storage_history_error_no_folder_added",
+        ),
+        (
+            "Tracked folder added or updated.",
+            "storage_history_result_folder_saved",
+        ),
+        (
+            "Tracking settings saved.",
+            "storage_history_result_settings_saved",
+        ),
+        (
+            "Storage snapshot exported.",
+            "storage_history_result_exported",
+        ),
+        (
+            "Opened snapshot folder.",
+            "storage_history_result_folder_opened",
+        ),
+        ("Storage history deleted.", "storage_history_result_deleted"),
+        (
+            "Daily storage capture worker exited unexpectedly.",
+            "storage_history_error_daily_worker",
+        ),
+        (
+            "Storage snapshot worker exited unexpectedly.",
+            "storage_history_error_capture_worker",
+        ),
+        (
+            "Storage history operation worker exited unexpectedly.",
+            "storage_history_error_action_worker",
+        ),
+        (
+            "Storage snapshot comparison worker exited unexpectedly.",
+            "storage_history_error_compare_worker",
+        ),
+        (
+            "读取存储历史任务意外退出。",
+            "storage_history_error_list_worker",
+        ),
+        (
+            "Growth alert must be greater than 0 and at most 931,322 GiB.",
+            "storage_history_error_growth_alert",
+        ),
+        (
+            "Free-space alert must be between 1 and 100 percent.",
+            "storage_history_error_free_alert",
+        ),
+    ];
+    if let Some((_, key)) = exact.iter().find(|(candidate, _)| *candidate == message) {
+        return crate::language::text(language, key).to_owned();
+    }
+    if let Some(detail) = message.strip_prefix("Daily storage capture failed: ") {
+        return storage_history_text(
+            language,
+            "storage_history_error_daily_capture",
+            &[("detail", detail.to_owned())],
+        );
+    }
+    message.to_owned()
+}
+
+fn storage_history_text(
+    language: crate::language::Language,
+    key: &str,
+    values: &[(&str, String)],
+) -> String {
+    let template = crate::language::text(language, key);
+    let mut rendered = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        rendered.push_str(&rest[..open]);
+        rest = &rest[open..];
+        let Some(close) = rest.find('}') else {
+            rendered.push_str(rest);
+            return rendered;
+        };
+        let name = &rest[1..close];
+        if let Some((_, replacement)) = values.iter().find(|(candidate, _)| *candidate == name) {
+            rendered.push_str(replacement);
+        } else {
+            rendered.push_str(&rest[..=close]);
+        }
+        rest = &rest[close + 1..];
+    }
+    rendered.push_str(rest);
+    rendered
 }

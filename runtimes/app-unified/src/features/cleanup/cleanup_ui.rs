@@ -156,10 +156,10 @@ impl UnifiedApp {
             CleanupTab::InvalidShortcuts => ui.label("Scan local fixed and removable drives for broken Windows shortcuts, then move reviewed items into recoverable quarantine."),
             CleanupTab::NetworkCleanup => ui.label("Review local DNS/ARP caches, saved Wi-Fi profiles and Windows network history; explicit confirmation is required before changes."),
             CleanupTab::RegistryCleaner => ui.label("Review Windows registry candidates and recommendations; selected fixes require a verified Kudu backup and explicit confirmation."),
-            CleanupTab::DiskAnalyzer => ui.label(crate::language::text(self.preferences.language, "disk_analyzer_description")),
+            CleanupTab::DiskAnalyzer => ui.label(crate::language::text(self.preferences.language, "disk_analyzer_overview")),
             CleanupTab::DiskMaintenance => ui.label(crate::language::text(self.preferences.language, "cleanup_disk_maintenance_overview")),
             CleanupTab::DownloadsReview => ui.label("Review regular files in the configured Downloads folder; selected files move to the Recycle Bin only after identity revalidation and exact confirmation."),
-            CleanupTab::StorageHistory => ui.label("Track folder size and free-space history, capture snapshots, compare changes, and configure optional daily captures and capacity alerts."),
+            CleanupTab::StorageHistory => ui.label(crate::language::text(self.preferences.language, "storage_history_overview")),
             CleanupTab::FileShredder => ui.label("Irreversibly overwrite and remove selected files. Review every path and the storage limitations, then enter the exact confirmation phrase."),
             _ => ui.label(format!("Inspect files in a chosen folder. Empty folders can be moved to {} after confirmation.", crate::cleanup::trash_name())),
         };
@@ -284,7 +284,7 @@ impl UnifiedApp {
             ui.selectable_value(
                 &mut self.cleanup_tab,
                 CleanupTab::StorageHistory,
-                "Storage history",
+                crate::language::text(self.preferences.language, "storage_history_tab"),
             );
             #[cfg(windows)]
             ui.selectable_value(
@@ -597,8 +597,12 @@ impl UnifiedApp {
             CleanupTab::StorageHistory => {
                 let other_operations_busy = self.cleanup_busy_excluding_storage_history()
                     || self.security_operation_running();
-                self.kudu_storage_history_panel
-                    .render(ui, self.theme, other_operations_busy);
+                self.kudu_storage_history_panel.render(
+                    ui,
+                    self.theme,
+                    self.preferences.language,
+                    other_operations_busy,
+                );
             }
             #[cfg(windows)]
             CleanupTab::FileShredder => {

@@ -5367,7 +5367,11 @@ impl eframe::App for UnifiedApp {
             let storage_history_other_operations_busy =
                 self.cleanup_busy_excluding_storage_history() || self.security_operation_running();
             self.kudu_storage_history_panel
-                .poll(context, storage_history_other_operations_busy);
+                .poll(
+                    context,
+                    storage_history_other_operations_busy,
+                    self.preferences.language,
+                );
             for event in self.kudu_storage_history_panel.take_history_events() {
                 self.record_automation_action(&event.action, &event.target, &event.detail);
             }
