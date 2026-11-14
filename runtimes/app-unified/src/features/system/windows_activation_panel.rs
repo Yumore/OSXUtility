@@ -1,8 +1,11 @@
 use crate::windows_activation_result::ActivationAttemptResult;
 use app_core::cancellation::CancellationToken;
-use app_core::windows_activation::{WindowsActivationConfirmation, WindowsActivationStatus};
+use app_core::windows_activation::{
+    WindowsActivationConfirmation, WindowsActivationStatus, WindowsLicenseChannel,
+    WindowsLicenseState,
+};
 use eframe::egui;
-use std::sync::{mpsc, Arc};
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -68,7 +71,7 @@ impl WindowsActivationPanel {
         }
     }
 
-    pub(super) fn poll(&mut self, context: &egui::Context) {
+    pub(super) fn poll(&mut self, context: &egui::Context, language: crate::language::Language) {
         if let Some(receiver) = self.status_receiver.as_ref() {
             match receiver.try_recv() {
                 Ok(result) => {
@@ -89,8 +92,9 @@ impl WindowsActivationPanel {
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.status_loading = false;
                     self.status_loaded = true;
-                    self.status_error =
-                        Some("Windows activation status reader stopped unexpectedly.".to_owned());
+                    self.status_error = Some(
+                        activation_text(language, "activation_error_status_reader").to_owned(),
+                    );
                     self.status_receiver = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {}
@@ -106,18 +110,18 @@ impl WindowsActivationPanel {
                         Ok(result) => {
                             self.attempt_error = None;
                             self.history_events.push((
-                                "Windows activation attempt".to_owned(),
-                                "Windows Activation".to_owned(),
-                                activation_history_detail(&result).to_owned(),
+                                activation_text(language, "activation_history_attempt").to_owned(),
+                                activation_text(language, "activation_title").to_owned(),
+                                activation_history_detail(language, &result).to_owned(),
                             ));
                             self.attempt_summary = Some(result);
                         }
                         Err(error) => {
                             self.attempt_error = Some(error);
                             self.history_events.push((
-                                "Windows activation attempt failed".to_owned(),
-                                "Windows Activation".to_owned(),
-                                "Activation request failed; sensitive process output was omitted."
+                                activation_text(language, "activation_history_failed").to_owned(),
+                                activation_text(language, "activation_title").to_owned(),
+                                activation_text(language, "activation_history_failed_detail")
                                     .to_owned(),
                             ));
                         }
@@ -127,11 +131,11 @@ impl WindowsActivationPanel {
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.attempt_running = false;
                     self.attempt_error =
-                        Some("Windows activation worker stopped unexpectedly.".to_owned());
+                        Some(activation_text(language, "activation_error_worker").to_owned());
                     self.history_events.push((
-                        "Windows activation attempt failed".to_owned(),
-                        "Windows Activation".to_owned(),
-                        "The activation worker stopped unexpectedly.".to_owned(),
+                        activation_text(language, "activation_history_failed").to_owned(),
+                        activation_text(language, "activation_title").to_owned(),
+                        activation_text(language, "activation_error_worker").to_owned(),
                     ));
                     self.attempt_receiver = None;
                 }
@@ -149,6 +153,7 @@ impl WindowsActivationPanel {
         ui: &mut egui::Ui,
         theme: app_material::ThemeMode,
         other_operations_busy: bool,
+        language: crate::language::Language,
     ) {
         if !self.status_loaded && !self.status_loading && !self.attempt_running {
             self.start_status_read();
@@ -158,20 +163,26 @@ impl WindowsActivationPanel {
             .id_salt("unified_windows_activation_page")
             .show(ui, |ui| {
                 crate::material_card(ui, theme, |ui| {
-                    ui.heading("Windows activation");
-                    ui.label("Reads Windows Software Licensing status only. It never reads or changes a product key and does not attempt activation automatically.");
+                    ui.heading(activation_text(language, "activation_title"));
+                    ui.label(activation_text(language, "activation_description"));
                     ui.horizontal_wrapped(|ui| {
                         if ui
                             .add_enabled(
                                 !self.is_busy(),
-                                egui::Button::new("Refresh status"),
+                                egui::Button::new(activation_text(
+                                    language,
+                                    "activation_refresh_status",
+                                )),
                             )
                             .clicked()
                         {
                             self.status_loaded = false;
                             self.start_status_read();
                         }
-                        if ui.button("Open Windows activation settings").clicked() {
+                        if ui
+                            .button(activation_text(language, "activation_open_settings"))
+                            .clicked()
+                        {
                             if let Err(error) = self.service.open_activation_settings() {
                                 self.attempt_error = Some(error);
                             }
@@ -180,40 +191,47 @@ impl WindowsActivationPanel {
                         if ui
                             .add_enabled(
                                 can_attempt && !self.is_busy() && !other_operations_busy,
-                                egui::Button::new("Try the installed license"),
+                                egui::Button::new(activation_text(
+                                    language,
+                                    "activation_try_installed_license",
+                                )),
                             )
                             .clicked()
                         {
                             self.organization_managed_confirmed = false;
                             self.confirmation_open = true;
                         }
-                        if self.attempt_running && ui.button("Cancel attempt").clicked() {
+                        if self.attempt_running
+                            && ui
+                                .button(activation_text(language, "activation_cancel_attempt"))
+                                .clicked()
+                        {
                             self.attempt_cancellation.cancel();
                         }
                     });
 
                     if self.status_loading {
-                        crate::loading(ui, "Reading Windows licensing status...");
+                        crate::loading(ui, activation_text(language, "activation_loading_status"));
                     }
                     if let Some(status) = &self.status {
-                        render_status(ui, status);
+                        render_status(ui, status, language);
                     } else if let Some(error) = &self.status_error {
                         ui.colored_label(app_material::error(), error);
                     }
 
                     if self.attempt_running {
-                        ui.label("The activation attempt is running in the background. You can change pages; its status will be retained.");
+                        ui.label(activation_text(language, "activation_running_background"));
                     }
                     if let Some(error) = &self.attempt_error {
                         ui.colored_label(app_material::error(), error);
                     }
                     if let Some(summary) = &self.attempt_summary {
-                        render_attempt_summary(ui, summary);
+                        render_attempt_summary(ui, summary, language);
                     }
                 });
             });
 
-        self.show_confirmation(ui, theme, other_operations_busy);
+        self.show_confirmation(ui, theme, other_operations_busy, language);
     }
 
     fn start_status_read(&mut self) {
@@ -257,6 +275,7 @@ impl WindowsActivationPanel {
         ui: &mut egui::Ui,
         theme: app_material::ThemeMode,
         other_operations_busy: bool,
+        language: crate::language::Language,
     ) {
         if !self.confirmation_open {
             return;
@@ -269,22 +288,28 @@ impl WindowsActivationPanel {
         let mut open = self.confirmation_open;
         let mut confirmed = false;
         let mut close_requested = false;
-        egui::Window::new("Confirm Windows activation attempt")
+        egui::Window::new(activation_text(language, "activation_confirm_title"))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
             .show(ui.ctx(), |ui| {
                 crate::material_card(ui, theme, |ui| {
-                    ui.label(format!(
-                        "License channel: {}; current state: {}.",
-                        status.channel.label(),
-                        status.license_state.label()
-                    ));
-                    ui.label("Windows will run its built-in slmgr.vbs /ato command for the currently installed license. This may contact Microsoft or a configured organization activation service. It does not install or change a product key, and the running command can be cancelled.");
+                    ui.label(
+                        activation_text(language, "activation_confirm_status")
+                            .replace(
+                                "{channel}",
+                                activation_channel_label(language, &status.channel),
+                            )
+                            .replace(
+                                "{state}",
+                                activation_state_label(language, status.license_state),
+                            ),
+                    );
+                    ui.label(activation_text(language, "activation_confirm_description"));
                     if organization_managed {
                         ui.checkbox(
                             &mut self.organization_managed_confirmed,
-                            "I confirm this device is lawfully managed by the organization and authorize its configured activation service.",
+                            activation_text(language, "activation_organization_confirmation"),
                         );
                     }
                     ui.horizontal(|ui| {
@@ -292,13 +317,19 @@ impl WindowsActivationPanel {
                             .add_enabled(
                                 (!organization_managed || self.organization_managed_confirmed)
                                     && !other_operations_busy,
-                                egui::Button::new("Confirm and try activation"),
+                                egui::Button::new(activation_text(
+                                    language,
+                                    "activation_confirm_and_try",
+                                )),
                             )
                             .clicked()
                         {
                             confirmed = true;
                         }
-                        if ui.button("Back").clicked() {
+                        if ui
+                            .button(activation_text(language, "activation_back"))
+                            .clicked()
+                        {
                             close_requested = true;
                         }
                     });
@@ -320,33 +351,37 @@ impl Drop for WindowsActivationPanel {
     }
 }
 
-fn render_status(ui: &mut egui::Ui, status: &WindowsActivationStatus) {
+fn render_status(
+    ui: &mut egui::Ui,
+    status: &WindowsActivationStatus,
+    language: crate::language::Language,
+) {
     egui::Grid::new("unified_windows_activation_status_grid")
         .num_columns(2)
         .spacing([18.0, 10.0])
         .show(ui, |ui| {
-            ui.label("Windows edition");
+            ui.label(activation_text(language, "activation_edition"));
             ui.label(&status.edition);
             ui.end_row();
-            ui.label("License channel");
-            ui.label(status.channel.label());
+            ui.label(activation_text(language, "activation_channel"));
+            ui.label(activation_channel_label(language, &status.channel));
             ui.end_row();
-            ui.label("License state");
-            ui.label(status.license_state.label());
+            ui.label(activation_text(language, "activation_license_state"));
+            ui.label(activation_state_label(language, status.license_state));
             ui.end_row();
             if let Some(reason) = status.license_status_reason_hex() {
-                ui.label("Status reason");
+                ui.label(activation_text(language, "activation_status_reason"));
                 ui.monospace(reason);
                 ui.end_row();
             }
             if let Some(detail) = status.channel.detail() {
-                ui.label("Channel detail");
+                ui.label(activation_text(language, "activation_channel_detail"));
                 ui.label(detail);
                 ui.end_row();
             }
             if let Some(minutes) = status.grace_period_minutes.filter(|minutes| *minutes > 0) {
-                ui.label("Grace period");
-                ui.label(format_grace_period(minutes));
+                ui.label(activation_text(language, "activation_grace_period"));
+                ui.label(format_grace_period(language, minutes));
                 ui.end_row();
             }
         });
@@ -356,34 +391,49 @@ fn render_status(ui: &mut egui::Ui, status: &WindowsActivationStatus) {
     if status.organization_managed_hint {
         ui.colored_label(
             app_material::warning(),
-            "An organization-managed channel is only a hint; it does not establish device ownership. Confirm lawful management before proceeding.",
+            activation_text(language, "activation_organization_hint_warning"),
         );
     }
 }
 
-fn render_attempt_summary(ui: &mut egui::Ui, result: &ActivationAttemptResult) {
+fn render_attempt_summary(
+    ui: &mut egui::Ui,
+    result: &ActivationAttemptResult,
+    language: crate::language::Language,
+) {
     let (color, label) = if result.cancelled {
-        (app_material::warning(), "Activation attempt cancelled")
+        (
+            app_material::warning(),
+            activation_text(language, "activation_result_cancelled"),
+        )
     } else if result.succeeded {
         (
             app_material::success(),
-            "Windows reported that the activation command completed",
+            activation_text(language, "activation_result_completed"),
         )
     } else if result.timed_out {
-        (app_material::error(), "Activation attempt timed out")
+        (
+            app_material::error(),
+            activation_text(language, "activation_result_timed_out"),
+        )
     } else {
-        (app_material::error(), "Activation command did not succeed")
+        (
+            app_material::error(),
+            activation_text(language, "activation_result_failed"),
+        )
     };
     ui.colored_label(color, label);
-    ui.label(format!(
-        "Exit code: {}; elapsed: {} ms",
-        result
-            .exit_code
-            .map_or_else(|| "unavailable".to_owned(), |value| value.to_string()),
-        result.elapsed_milliseconds
-    ));
+    let exit_code = result.exit_code.map_or_else(
+        || activation_text(language, "activation_unavailable").to_owned(),
+        |value| value.to_string(),
+    );
+    ui.label(
+        activation_text(language, "activation_exit_elapsed")
+            .replace("{code}", &exit_code)
+            .replace("{milliseconds}", &result.elapsed_milliseconds.to_string()),
+    );
     if !result.output.trim().is_empty() {
-        egui::CollapsingHeader::new("Windows response (sensitive key fields are hidden)")
+        egui::CollapsingHeader::new(activation_text(language, "activation_windows_response"))
             .default_open(false)
             .show(ui, |ui| {
                 ui.label(&result.output);
@@ -395,24 +445,76 @@ fn can_attempt_activation(status: &WindowsActivationStatus) -> bool {
     status.has_installed_license && status.license_state.is_known() && status.channel.is_known()
 }
 
-fn format_grace_period(minutes: u32) -> String {
+fn format_grace_period(language: crate::language::Language, minutes: u32) -> String {
     if minutes >= 24 * 60 {
-        format!("About {} days", minutes / (24 * 60))
+        activation_text(language, "activation_grace_days")
+            .replace("{count}", &(minutes / (24 * 60)).to_string())
     } else if minutes >= 60 {
-        format!("About {} hours", minutes / 60)
+        activation_text(language, "activation_grace_hours")
+            .replace("{count}", &(minutes / 60).to_string())
     } else {
-        format!("About {minutes} minutes")
+        activation_text(language, "activation_grace_minutes")
+            .replace("{count}", &minutes.to_string())
     }
 }
 
-fn activation_history_detail(result: &ActivationAttemptResult) -> &'static str {
+fn activation_history_detail(
+    language: crate::language::Language,
+    result: &ActivationAttemptResult,
+) -> &'static str {
     if result.cancelled {
-        "The activation command was cancelled; process output was omitted."
+        activation_text(language, "activation_history_cancelled_detail")
     } else if result.succeeded {
-        "Windows reported that the activation command completed; process output was omitted."
+        activation_text(language, "activation_history_completed_detail")
     } else if result.timed_out {
-        "The activation command timed out; process output was omitted."
+        activation_text(language, "activation_history_timed_out_detail")
     } else {
-        "The activation command did not succeed; process output was omitted."
+        activation_text(language, "activation_history_command_failed_detail")
+    }
+}
+
+fn activation_text(language: crate::language::Language, key: &str) -> &'static str {
+    crate::language::text(language, key)
+}
+
+fn activation_channel_label(
+    language: crate::language::Language,
+    channel: &WindowsLicenseChannel,
+) -> &'static str {
+    match channel {
+        WindowsLicenseChannel::Retail => activation_text(language, "activation_channel_retail"),
+        WindowsLicenseChannel::Oem => activation_text(language, "activation_channel_oem"),
+        WindowsLicenseChannel::VolumeMak => activation_text(language, "activation_channel_mak"),
+        WindowsLicenseChannel::OrganizationManaged => {
+            activation_text(language, "activation_channel_organization")
+        }
+        WindowsLicenseChannel::Other(_) => activation_text(language, "activation_channel_other"),
+        WindowsLicenseChannel::Unknown => activation_text(language, "activation_unknown"),
+    }
+}
+
+fn activation_state_label(
+    language: crate::language::Language,
+    state: WindowsLicenseState,
+) -> &'static str {
+    match state {
+        WindowsLicenseState::Licensed => activation_text(language, "activation_state_licensed"),
+        WindowsLicenseState::Unlicensed => activation_text(language, "activation_state_unlicensed"),
+        WindowsLicenseState::OutOfBoxGrace => {
+            activation_text(language, "activation_state_out_of_box_grace")
+        }
+        WindowsLicenseState::OutOfToleranceGrace => {
+            activation_text(language, "activation_state_out_of_tolerance_grace")
+        }
+        WindowsLicenseState::NonGenuineGrace => {
+            activation_text(language, "activation_state_non_genuine_grace")
+        }
+        WindowsLicenseState::Notification => {
+            activation_text(language, "activation_state_notification")
+        }
+        WindowsLicenseState::ExtendedGrace => {
+            activation_text(language, "activation_state_extended_grace")
+        }
+        WindowsLicenseState::Unknown(_) => activation_text(language, "activation_unknown"),
     }
 }

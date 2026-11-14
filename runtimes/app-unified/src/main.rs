@@ -5389,7 +5389,8 @@ impl eframe::App for UnifiedApp {
             {
                 self.record_automation_action(&action, &target, &detail);
             }
-            self.windows_activation_panel.poll(context);
+            self.windows_activation_panel
+                .poll(context, self.preferences.language);
             while let Some((action, target, detail)) =
                 self.windows_activation_panel.take_history_event()
             {
@@ -5959,7 +5960,12 @@ impl eframe::App for UnifiedApp {
                         || self.security_operation_running()
                         || self.windows_software_operations_busy();
                     self.windows_activation_panel
-                        .show(ui, self.theme, other_operations_busy);
+                        .show(
+                            ui,
+                            self.theme,
+                            other_operations_busy,
+                            self.preferences.language,
+                        );
                 }
                 #[cfg(windows)]
                 Page::WindowsServiceManager => {
