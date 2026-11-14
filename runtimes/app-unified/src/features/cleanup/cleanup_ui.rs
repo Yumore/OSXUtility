@@ -40,6 +40,8 @@ pub(super) enum CleanupTab {
     #[cfg(windows)]
     DiskMaintenance,
     #[cfg(windows)]
+    DiskRepair,
+    #[cfg(windows)]
     DownloadsReview,
     #[cfg(windows)]
     StorageHistory,
@@ -200,6 +202,10 @@ impl UnifiedApp {
                 self.preferences.language,
                 "cleanup_disk_maintenance_overview",
             )),
+            CleanupTab::DiskRepair => ui.label(crate::language::text(
+                self.preferences.language,
+                "cleanup_disk_repair_overview",
+            )),
             CleanupTab::DownloadsReview => ui.label(crate::language::text(
                 self.preferences.language,
                 "cleanup_overview_downloads",
@@ -359,6 +365,12 @@ impl UnifiedApp {
             #[cfg(windows)]
             ui.selectable_value(
                 &mut self.cleanup_tab,
+                CleanupTab::DiskRepair,
+                crate::language::text(self.preferences.language, "cleanup_tab_disk_repair"),
+            );
+            #[cfg(windows)]
+            ui.selectable_value(
+                &mut self.cleanup_tab,
                 CleanupTab::DownloadsReview,
                 crate::language::text(self.preferences.language, "cleanup_tab_downloads_review"),
             );
@@ -393,6 +405,7 @@ impl UnifiedApp {
             && self.cleanup_tab != CleanupTab::RegistryCleaner
             && self.cleanup_tab != CleanupTab::DiskAnalyzer
             && self.cleanup_tab != CleanupTab::DiskMaintenance
+            && self.cleanup_tab != CleanupTab::DiskRepair
             && self.cleanup_tab != CleanupTab::DownloadsReview
             && self.cleanup_tab != CleanupTab::StorageHistory
             && self.cleanup_tab != CleanupTab::FileShredder;
@@ -514,6 +527,8 @@ impl UnifiedApp {
             CleanupTab::DiskAnalyzer => {}
             #[cfg(windows)]
             CleanupTab::DiskMaintenance => {}
+            #[cfg(windows)]
+            CleanupTab::DiskRepair => {}
             #[cfg(windows)]
             CleanupTab::DownloadsReview => {}
             #[cfg(windows)]
@@ -718,6 +733,17 @@ impl UnifiedApp {
                 let other_operations_busy = self.cleanup_busy_excluding_disk_maintenance()
                     || self.security_operation_running();
                 self.kudu_disk_maintenance_panel.render(
+                    ui,
+                    self.theme,
+                    self.preferences.language,
+                    other_operations_busy,
+                );
+            }
+            #[cfg(windows)]
+            CleanupTab::DiskRepair => {
+                let other_operations_busy =
+                    self.cleanup_busy_excluding_disk_repair() || self.security_operation_running();
+                self.kudu_disk_repair_panel.render(
                     ui,
                     self.theme,
                     self.preferences.language,

@@ -83,6 +83,9 @@ mod disk_analyzer;
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/storage/disk_maintenance.rs"]
 mod disk_maintenance;
+#[cfg(windows)]
+#[path = "features/storage/kudu_disk_repair.rs"]
+mod kudu_disk_repair;
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/cleanup/downloads_review.rs"]
 mod downloads_review;
@@ -631,6 +634,8 @@ struct UnifiedApp {
     kudu_disk_analyzer_panel: disk_analyzer::KuduDiskAnalyzerPanel,
     #[cfg(windows)]
     kudu_disk_maintenance_panel: disk_maintenance::KuduDiskMaintenancePanel,
+    #[cfg(windows)]
+    kudu_disk_repair_panel: kudu_disk_repair::KuduDiskRepairPanel,
     #[cfg(windows)]
     kudu_storage_history_panel: storage_history::KuduStorageHistoryPanel,
     #[cfg(windows)]
@@ -1191,6 +1196,10 @@ impl UnifiedApp {
                 app_platform_windows::WindowsKuduDiskMaintenance::default(),
             ));
         #[cfg(windows)]
+        let kudu_disk_repair_panel = kudu_disk_repair::KuduDiskRepairPanel::new(
+            std::sync::Arc::new(app_platform_windows::WindowsKuduDiskRepair::default()),
+        );
+        #[cfg(windows)]
         let kudu_storage_history_panel = storage_history::KuduStorageHistoryPanel::new(
             std::sync::Arc::new(app_platform_windows::WindowsKuduStorageHistory::default()),
         );
@@ -1484,6 +1493,8 @@ impl UnifiedApp {
             kudu_disk_analyzer_panel,
             #[cfg(windows)]
             kudu_disk_maintenance_panel,
+            #[cfg(windows)]
+            kudu_disk_repair_panel,
             #[cfg(windows)]
             kudu_storage_history_panel,
             #[cfg(windows)]
@@ -2826,6 +2837,7 @@ impl UnifiedApp {
                     || self.kudu_registry_cleaner_panel.is_busy()
                     || self.kudu_disk_analyzer_panel.is_busy()
                     || self.kudu_disk_maintenance_panel.is_busy()
+                    || self.kudu_disk_repair_panel.is_busy()
                     || self.kudu_storage_history_panel.is_busy()
                     || self.kudu_file_shredder_panel.is_busy()
                     || self.kudu_downloads_review_panel.is_busy()
@@ -2846,6 +2858,7 @@ impl UnifiedApp {
                     || self.kudu_registry_cleaner_panel.is_busy()
                     || self.kudu_disk_analyzer_panel.is_busy()
                     || self.kudu_disk_maintenance_panel.is_busy()
+                    || self.kudu_disk_repair_panel.is_busy()
                     || self.kudu_storage_history_panel.is_busy()
                     || self.kudu_file_shredder_panel.is_busy()
                     || self.kudu_downloads_review_panel.is_busy()
@@ -2866,6 +2879,7 @@ impl UnifiedApp {
                     || self.kudu_registry_cleaner_panel.is_busy()
                     || self.kudu_disk_analyzer_panel.is_busy()
                     || self.kudu_disk_maintenance_panel.is_busy()
+                    || self.kudu_disk_repair_panel.is_busy()
                     || self.kudu_storage_history_panel.is_busy()
                     || self.kudu_file_shredder_panel.is_busy()
                     || self.kudu_downloads_review_panel.is_busy()
@@ -2884,6 +2898,7 @@ impl UnifiedApp {
             || self.kudu_network_cleanup_panel.is_busy()
             || self.kudu_disk_analyzer_panel.is_busy()
             || self.kudu_disk_maintenance_panel.is_busy()
+            || self.kudu_disk_repair_panel.is_busy()
             || self.kudu_storage_history_panel.is_busy()
             || self.kudu_file_shredder_panel.is_busy()
             || self.kudu_downloads_review_panel.is_busy()
@@ -2895,6 +2910,7 @@ impl UnifiedApp {
             || self.kudu_invalid_shortcuts_panel.is_busy()
             || self.kudu_network_cleanup_panel.is_busy()
             || self.kudu_registry_cleaner_panel.is_busy()
+            || self.kudu_disk_repair_panel.is_busy()
             || self.kudu_disk_maintenance_panel.is_busy()
             || self.kudu_storage_history_panel.is_busy()
             || self.kudu_file_shredder_panel.is_busy()
@@ -2908,6 +2924,20 @@ impl UnifiedApp {
             || self.kudu_network_cleanup_panel.is_busy()
             || self.kudu_registry_cleaner_panel.is_busy()
             || self.kudu_disk_analyzer_panel.is_busy()
+            || self.kudu_disk_repair_panel.is_busy()
+            || self.kudu_storage_history_panel.is_busy()
+            || self.kudu_file_shredder_panel.is_busy()
+            || self.kudu_downloads_review_panel.is_busy()
+    }
+
+    #[cfg(windows)]
+    fn cleanup_busy_excluding_disk_repair(&self) -> bool {
+        self.cleanup_busy_excluding_specialized_panels()
+            || self.kudu_invalid_shortcuts_panel.is_busy()
+            || self.kudu_network_cleanup_panel.is_busy()
+            || self.kudu_registry_cleaner_panel.is_busy()
+            || self.kudu_disk_analyzer_panel.is_busy()
+            || self.kudu_disk_maintenance_panel.is_busy()
             || self.kudu_storage_history_panel.is_busy()
             || self.kudu_file_shredder_panel.is_busy()
             || self.kudu_downloads_review_panel.is_busy()
@@ -2921,6 +2951,7 @@ impl UnifiedApp {
             || self.kudu_registry_cleaner_panel.is_busy()
             || self.kudu_disk_analyzer_panel.is_busy()
             || self.kudu_disk_maintenance_panel.is_busy()
+            || self.kudu_disk_repair_panel.is_busy()
             || self.kudu_storage_history_panel.is_busy()
             || self.kudu_file_shredder_panel.is_busy()
     }
@@ -2933,6 +2964,7 @@ impl UnifiedApp {
             || self.kudu_registry_cleaner_panel.is_busy()
             || self.kudu_disk_analyzer_panel.is_busy()
             || self.kudu_disk_maintenance_panel.is_busy()
+            || self.kudu_disk_repair_panel.is_busy()
             || self.kudu_file_shredder_panel.is_busy()
             || self.kudu_downloads_review_panel.is_busy()
     }
@@ -2945,6 +2977,7 @@ impl UnifiedApp {
             || self.kudu_registry_cleaner_panel.is_busy()
             || self.kudu_disk_analyzer_panel.is_busy()
             || self.kudu_disk_maintenance_panel.is_busy()
+            || self.kudu_disk_repair_panel.is_busy()
             || self.kudu_storage_history_panel.is_busy()
             || self.kudu_downloads_review_panel.is_busy()
     }
@@ -5383,6 +5416,8 @@ impl eframe::App for UnifiedApp {
         #[cfg(windows)]
         {
             self.kudu_disk_maintenance_panel.poll(context);
+            self.kudu_disk_repair_panel
+                .poll(context, self.preferences.language);
             let storage_history_other_operations_busy =
                 self.cleanup_busy_excluding_storage_history() || self.security_operation_running();
             self.kudu_storage_history_panel
