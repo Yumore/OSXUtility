@@ -475,3 +475,9 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - The unified YARA-X scan and maintenance cards now localize scan/path controls, loading/cancel states, scan statistics, result statuses, match-count notices, runtime/rule update controls, component labels, and the fixed success/partial/failure messages returned by the Rust provider in simplified Chinese, traditional Chinese, and English. Rule names, paths, versions, command output, and dynamic diagnostics remain data.
 - The scan and rule update providers, 300-row UI cap, 12,000-character output cap, cancellation, validation, and Automation event names/history remain unchanged. The panel remains egui + app-material and uses the shared theme.
 - Validation: locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified`, targeted Rust formatting, 49 referenced-key/three-locale/placeholder checks, and `git diff --check` passed. No tests, GUI, Windows scan/update/cancel operation, or Windows target build was performed.
+
+## 2026-11-14 Windows engine preferences localization
+
+- The unified engine-preferences panel now localizes its scan/package-manager defaults, readiness refresh controls and statuses, save/loading state, pause notice, summaries, and fixed errors in simplified Chinese, traditional Chinese, and English. Scanner readiness details and package-manager diagnostics remain provider data.
+- Saved preference values, default selection, async persistence and rollback, readiness refresh behavior, and package/uninstall operation gating are unchanged. The panel remains egui + app-material and uses the shared theme.
+- Validation: locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified`, targeted Rust formatting, 21 referenced-key/three-locale/placeholder checks, and `git diff --check` passed. No tests, GUI, Windows settings change, readiness refresh, or Windows target build was performed.

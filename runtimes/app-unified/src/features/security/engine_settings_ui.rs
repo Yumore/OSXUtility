@@ -1,5 +1,5 @@
 use crate::engine_preferences::{EnginePreferences, ScanEngine};
-use crate::{material_card, UnifiedApp};
+use crate::{UnifiedApp, material_card};
 use app_core::combined_scan::CombinedScanReadiness;
 #[cfg(windows)]
 use app_core::combined_scan::CombinedScanner;
@@ -10,10 +10,10 @@ use app_core::kudu_software_updater::KuduSoftwareUpdaterProvider;
 use app_core::kudu_software_updater::{SoftwarePackageManager, WINDOWS_SOFTWARE_MANAGERS};
 use eframe::egui;
 #[cfg(windows)]
+use std::sync::Arc;
+#[cfg(windows)]
 use std::sync::mpsc;
 use std::sync::mpsc::{Receiver, TryRecvError};
-#[cfg(windows)]
-use std::sync::Arc;
 
 struct ReadinessSnapshot {
     scan: Vec<(ScanEngine, Result<CombinedScanReadiness, String>)>,
@@ -149,13 +149,15 @@ impl Operations {
 }
 
 pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
+    let language = app.preferences.language;
+    let text = |key| crate::language::text(language, key);
     let windows_software_operation_busy =
         app.windows_package_operations_busy() || app.windows_uninstaller_operations_busy();
     let can_edit = !app.security_operation_running() && !windows_software_operation_busy;
     let operations = &mut app.engine_settings_operations;
-    ui.heading("Windows engine preferences");
-    ui.label("Choose default Windows scan and package update engines. Automatic mode selects all available engines; the combined scan page starts with the saved scan preference, which you can adjust for each run.");
-    ui.small("Refreshing readiness reads local scanner status and checks WinGet, Chocolatey, Scoop, and npm for update availability. It does not install or update software.");
+    ui.heading(text("engine_preferences_title"));
+    ui.label(text("engine_preferences_description"));
+    ui.small(text("engine_readiness_description"));
     material_card(ui, app.theme, |ui| {
         let before = operations.preferences;
         ui.add_enabled_ui(can_edit && !operations.is_busy(), |ui| {
@@ -164,19 +166,21 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
                     operations
                         .preferences
                         .scan_default
-                        .map_or("Automatic (all engines)", ScanEngine::label),
+                        .map_or(text("engine_automatic_all_engines"), |engine| {
+                            scan_engine_label(engine, language)
+                        }),
                 )
                 .show_ui(ui, |ui| {
                     ui.selectable_value(
                         &mut operations.preferences.scan_default,
                         None,
-                        "Automatic (all engines)",
+                        text("engine_automatic_all_engines"),
                     );
                     for engine in ScanEngine::ALL {
                         ui.selectable_value(
                             &mut operations.preferences.scan_default,
                             Some(engine),
-                            engine.label(),
+                            scan_engine_label(engine, language),
                         );
                     }
                 });
@@ -185,13 +189,15 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
                     operations
                         .preferences
                         .software_default
-                        .map_or("Automatic (all managers)", SoftwarePackageManager::label),
+                        .map_or(text("engine_automatic_all_managers"), |manager| {
+                            manager.label()
+                        }),
                 )
                 .show_ui(ui, |ui| {
                     ui.selectable_value(
                         &mut operations.preferences.software_default,
                         None,
-                        "Automatic (all managers)",
+                        text("engine_automatic_all_managers"),
                     );
                     for manager in WINDOWS_SOFTWARE_MANAGERS {
                         ui.selectable_value(
@@ -210,19 +216,19 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
         }
         if operations.pending_save.is_some() {
             ui.spinner();
-            ui.small("Saving engine preferences...");
+            ui.small(text("engine_preferences_saving"));
         }
         if let Some(error) = &operations.error {
             ui.colored_label(
                 app_material::error(),
-                format!("Could not load or save engine preferences: {error}"),
+                text("engine_preferences_error").replace("{error}", error),
             );
         }
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(
                     can_edit && !operations.is_busy(),
-                    egui::Button::new("Refresh scan engine readiness"),
+                    egui::Button::new(text("engine_refresh_readiness")),
                 )
                 .clicked()
             {
@@ -233,10 +239,10 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
             }
         });
         if windows_software_operation_busy {
-            ui.small("A Windows package or uninstall operation is running; engine settings are paused until it finishes.");
+            ui.small(text("engine_preferences_paused"));
         }
         if let Some(error) = &operations.readiness_error {
-            ui.colored_label(app_material::error(), error);
+            ui.colored_label(app_material::error(), localize_fixed_error(error, language));
         }
         if let Some(readiness) = &operations.readiness {
             for (engine, result) in &readiness.scan {
@@ -244,23 +250,24 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
                     Ok(state) if state.ready => {
                         ui.colored_label(
                             app_material::success(),
-                            format!("{} · Ready", engine.label()),
+                            text("engine_ready")
+                                .replace("{engine}", scan_engine_label(*engine, language)),
                         );
                     }
                     Ok(state) => {
                         ui.colored_label(
                             app_material::warning(),
-                            format!(
-                                "{} · Not ready · {}",
-                                engine.label(),
-                                state.details.join("; ")
-                            ),
+                            text("engine_not_ready")
+                                .replace("{engine}", scan_engine_label(*engine, language))
+                                .replace("{details}", &state.details.join("; ")),
                         );
                     }
                     Err(error) => {
                         ui.colored_label(
                             app_material::error(),
-                            format!("{} · Check failed · {error}", engine.label()),
+                            text("engine_check_failed")
+                                .replace("{engine}", scan_engine_label(*engine, language))
+                                .replace("{error}", error),
                         );
                     }
                 }
@@ -271,16 +278,15 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
                         if manager.available {
                             ui.colored_label(
                                 app_material::success(),
-                                format!(
-                                    "{} · Available · {} outdated package(s)",
-                                    manager.name.label(),
-                                    manager.outdated_count
-                                ),
+                                text("engine_manager_available")
+                                    .replace("{manager}", manager.name.label())
+                                    .replace("{count}", &manager.outdated_count.to_string()),
                             );
                         } else {
                             ui.colored_label(
                                 app_material::warning(),
-                                format!("{} · Unavailable", manager.name.label()),
+                                text("engine_manager_unavailable")
+                                    .replace("{manager}", manager.name.label()),
                             );
                         }
                         if let Some(error) = &manager.error {
@@ -291,12 +297,12 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
                 Err(error) => {
                     ui.colored_label(
                         app_material::error(),
-                        format!("Software manager readiness check failed: {error}"),
+                        text("engine_manager_check_failed").replace("{error}", error),
                     );
                 }
             }
         } else if operations.pending_readiness.is_none() {
-            ui.small("Scan engine readiness has not been refreshed.");
+            ui.small(text("engine_readiness_not_refreshed"));
         }
     });
 }
@@ -345,4 +351,24 @@ fn poll_receiver<T>(
         }
         None => None,
     }
+}
+
+fn scan_engine_label(engine: ScanEngine, language: crate::language::Language) -> &'static str {
+    let key = match engine {
+        ScanEngine::Defender => "engine_scan_defender",
+        ScanEngine::ClamAv => "engine_scan_clamav",
+        ScanEngine::YaraX => "engine_scan_yarax",
+    };
+    crate::language::text(language, key)
+}
+
+fn localize_fixed_error(error: &str, language: crate::language::Language) -> &str {
+    let key = match error {
+        "Windows scan engine readiness is available only on Windows." => {
+            "engine_error_windows_only"
+        }
+        "Engine settings background task stopped unexpectedly." => "engine_error_task_stopped",
+        _ => return error,
+    };
+    crate::language::text(language, key)
 }
