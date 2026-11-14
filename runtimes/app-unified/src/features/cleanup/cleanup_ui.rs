@@ -152,7 +152,7 @@ impl UnifiedApp {
             CleanupTab::CcleanerCacheMigration => ui.label("Review common cache presets, size estimates, migration targets and per-item results. Cache migration and soft-link setup have separate confirmations."),
             CleanupTab::CcleanerSoftlink => ui.label("Analyze, relocate and link a folder or file, resume interrupted migrations, or restore a completed migration from its journal."),
             CleanupTab::KuduLeftovers => ui.label("Find folders left by uninstalled software. Review each candidate and confirm before moving it to the Windows Recycle Bin."),
-            CleanupTab::CleanupReceipts => ui.label("Review Kudu cleanup receipts, retry eligible failures, and export receipt details."),
+            CleanupTab::CleanupReceipts => ui.label(crate::language::text(self.preferences.language, "cleanup_receipts_overview")),
             CleanupTab::InvalidShortcuts => ui.label(crate::language::text(self.preferences.language, "invalid_shortcuts_overview")),
             CleanupTab::NetworkCleanup => ui.label("Review local DNS/ARP caches, saved Wi-Fi profiles and Windows network history; explicit confirmation is required before changes."),
             CleanupTab::RegistryCleaner => ui.label(crate::language::text(self.preferences.language, "registry_cleaner_overview")),
@@ -242,7 +242,7 @@ impl UnifiedApp {
             ui.selectable_value(
                 &mut self.cleanup_tab,
                 CleanupTab::CleanupReceipts,
-                "Cleanup receipts",
+                crate::language::text(self.preferences.language, "cleanup_receipts_tab"),
             );
             #[cfg(windows)]
             ui.selectable_value(
@@ -516,6 +516,7 @@ impl UnifiedApp {
                 self.kudu_cleanup_receipts.show(
                     ui,
                     self.theme,
+                    self.preferences.language,
                     other_operations_busy,
                     &mut self.kudu_history_share_panel,
                 );

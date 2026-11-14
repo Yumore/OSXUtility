@@ -362,3 +362,9 @@
 - Localized the fixed Cleanup navigation and page copy, category summaries, risk/type labels, scan/repair progress, confirmation, results, known worker/cancellation messages, and Automation summaries for simplified Chinese, traditional Chinese, and English.
 - Preserved scan/fix sequencing, candidate eligibility, cancellation behavior, Kudu backup verification, exact confirmation gating, operation locking, history categories, and recovery semantics. Registry paths, candidate issue text, and provider/system diagnostics remain data.
 - Independent review found only presentation and language propagation changes. All 72 referenced registry-cleaner locale keys have three translations with matching placeholders; targeted `rustfmt --check`, `git diff --check`, and locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified` passed. No tests, Windows target compile, registry scan/change, or GUI validation was performed.
+
+
+### 2026-11-14 Kudu cleanup receipts localization
+
+- Localized the Cleanup receipt navigation, list states/origins, item and detail summaries, outcomes, clear/retry confirmations, progress, export controls, worker-stop copy, and Automation action/result summaries in simplified Chinese, traditional Chinese, and English. Receipt data, paths, IDs, reason text, timestamps, and provider errors remain verbatim.
+- Preserved receipt loading and pagination, clear confirmation, retry eligibility and session revalidation, retry receipt recording, file export, history share, and global operation gating. The 74 referenced locale keys have three values with matching placeholders. Targeted rustfmt, `git diff --check`, and locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified` passed. The page is Windows-only and was not target-compiled or run; no tests, GUI, receipt mutation, retry, or export operation was performed.
