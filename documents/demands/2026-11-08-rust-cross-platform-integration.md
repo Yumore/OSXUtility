@@ -433,3 +433,9 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - The existing read-only Windows app privacy history panel now uses the shared simplified Chinese, traditional Chinese, and English dictionary for scan state, capability summaries and filters, consent/status labels, record details, pagination, and empty states. Dynamic app identities, account names, timestamps, and provider diagnostics remain unchanged.
 - This slice changes presentation only. Local history reads and Windows Settings launch behavior remain as before; the shared shell continues to use egui + app-material and its system/light/dark theme.
 - Validation: locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified`, targeted Rust formatting, 39 referenced-key/three-locale/placeholder checks, and `git diff --check` passed. No tests, GUI, privacy-history scan, or Windows target build was performed.
+
+## 2026-11-14 Windows Privacy Shield localization
+
+- The unified Windows Privacy Shield panel now localizes its scan/loading states, score and category summaries, controls, status labels, and all 57 fixed policy names and descriptions in simplified Chinese, traditional Chinese, and English. Search matches both the selected-language text and the original catalog text. Dynamic operating-system/provider diagnostics remain intact, and Automation history keeps its stable event format.
+- The panel remains egui + app-material and retains its existing provider, scan, apply/revert, and recovery behavior.
+- Validation: locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified`, targeted Rust formatting, 146 referenced/catalog-key checks across three locales and placeholders, and `git diff --check` passed. No tests, GUI, Windows privacy scan/change, or Windows target build was performed.

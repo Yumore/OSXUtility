@@ -99,7 +99,7 @@ impl WindowsPrivacySettingsPanel {
         }
     }
 
-    pub(super) fn poll(&mut self, context: &egui::Context) {
+    pub(super) fn poll(&mut self, context: &egui::Context, language: crate::language::Language) {
         if let Some(receiver) = &self.progress_receiver {
             for progress in receiver.try_iter() {
                 self.progress = Some(progress);
@@ -123,8 +123,9 @@ impl WindowsPrivacySettingsPanel {
                     self.scan_receiver = None;
                     self.progress_receiver = None;
                     self.progress = None;
-                    self.scan_error =
-                        Some("The privacy settings scan stopped unexpectedly.".into());
+                    self.scan_error = Some(
+                        crate::language::text(language, "privacy_scan_stopped_unexpectedly").into(),
+                    );
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(Duration::from_millis(100));
@@ -135,7 +136,7 @@ impl WindowsPrivacySettingsPanel {
             match receiver.try_recv() {
                 Ok(completion) => {
                     self.action_receiver = None;
-                    self.notice = Some(action_message(&completion));
+                    self.notice = Some(action_message(&completion, language));
                     let action = match completion.operation {
                         KuduPrivacyOperation::Apply => "Protect Windows privacy settings",
                         KuduPrivacyOperation::Revert => "Restore Windows privacy settings",
@@ -155,8 +156,10 @@ impl WindowsPrivacySettingsPanel {
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.action_receiver = None;
-                    self.notice =
-                        Some("The privacy settings operation stopped unexpectedly.".into());
+                    self.notice = Some(
+                        crate::language::text(language, "privacy_operation_stopped_unexpectedly")
+                            .into(),
+                    );
                     self.history_events.push((
                         "Change Windows privacy settings".to_owned(),
                         "Windows Privacy Shield".to_owned(),
@@ -172,20 +175,27 @@ impl WindowsPrivacySettingsPanel {
         }
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, theme: ThemeMode, host_busy: bool) {
-        self.poll(ui.ctx());
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        host_busy: bool,
+        language: crate::language::Language,
+    ) {
+        let text = |key| crate::language::text(language, key);
+        self.poll(ui.ctx(), language);
         if !self.scan_started && self.provider.is_some() {
             self.scan_pending = true;
         }
         self.start_pending_scan_if_idle(host_busy);
 
-        ui.label("Review Windows privacy policies. Changes are written through the recovery provider; settings that cannot be safely restored are marked.");
+        ui.label(text("privacy_description"));
         ui.horizontal(|ui| {
             let busy = host_busy || self.is_busy() || self.scan_pending;
             if ui
                 .add_enabled(
                     !busy && self.provider.is_some(),
-                    egui::Button::new("Rescan settings"),
+                    egui::Button::new(text("privacy_rescan")),
                 )
                 .clicked()
             {
@@ -199,7 +209,9 @@ impl WindowsPrivacySettingsPanel {
                 if ui
                     .add_enabled(
                         !busy && !ids.is_empty(),
-                        egui::Button::new(format!("Protect all ({})", ids.len())),
+                        egui::Button::new(
+                            text("privacy_protect_all").replace("{}", &ids.len().to_string()),
+                        ),
                     )
                     .clicked()
                 {
@@ -208,7 +220,7 @@ impl WindowsPrivacySettingsPanel {
             }
         });
         if host_busy {
-            crate::loading(ui, "Waiting for another security operation...");
+            crate::loading(ui, text("privacy_waiting_for_security"));
         }
         if self.is_busy() {
             if let Some(progress) = &self.progress {
@@ -217,15 +229,26 @@ impl WindowsPrivacySettingsPanel {
                 } else {
                     progress.current as f32 / progress.total as f32
                 };
-                ui.add(egui::ProgressBar::new(fraction).text(format!(
-                    "Scanning {}/{} · {}",
-                    progress.current, progress.total, progress.current_label
-                )));
+                let current_label = app_core::kudu_privacy_shield::KUDU_PRIVACY_SETTINGS
+                    .iter()
+                    .find(|setting| setting.label == progress.current_label)
+                    .map(|setting| {
+                        privacy_setting_text(language, setting.id, "label", setting.label)
+                    })
+                    .unwrap_or(progress.current_label);
+                ui.add(
+                    egui::ProgressBar::new(fraction).text(
+                        text("privacy_progress")
+                            .replace("{current}", &progress.current.to_string())
+                            .replace("{total}", &progress.total.to_string())
+                            .replace("{label}", current_label),
+                    ),
+                );
             } else {
-                crate::loading(ui, "Scanning Windows privacy settings...");
+                crate::loading(ui, text("privacy_scanning"));
             }
         } else if self.scan_pending && host_busy {
-            crate::loading(ui, "Privacy settings scan is queued...");
+            crate::loading(ui, text("privacy_scan_queued"));
         }
         if let Some(error) = &self.initialization_error {
             ui.colored_label(app_material::error(), error);
@@ -239,7 +262,7 @@ impl WindowsPrivacySettingsPanel {
 
         let Some(state) = self.state.clone() else {
             if !self.is_busy() && !self.scan_pending && self.initialization_error.is_none() {
-                ui.label("No scan results yet.");
+                ui.label(text("privacy_no_scan_results"));
             }
             return;
         };
@@ -251,17 +274,20 @@ impl WindowsPrivacySettingsPanel {
         let known_total = state.total.saturating_sub(unknown);
         ui.horizontal_wrapped(|ui| {
             ui.label(
-                RichText::new(format!("Privacy score {}", state.score))
+                RichText::new(text("privacy_score").replace("{}", &state.score.to_string()))
                     .strong()
                     .size(18.0),
             );
-            ui.label(format!(
-                "Protected {}/{} · unprotected {} · unknown {}",
-                state.protected,
-                known_total,
-                known_total.saturating_sub(state.protected),
-                unknown
-            ));
+            ui.label(
+                text("privacy_score_summary")
+                    .replace("{protected}", &state.protected.to_string())
+                    .replace("{total}", &known_total.to_string())
+                    .replace(
+                        "{unprotected}",
+                        &known_total.saturating_sub(state.protected).to_string(),
+                    )
+                    .replace("{unknown}", &unknown.to_string()),
+            );
         });
         ui.add(
             egui::ProgressBar::new(state.score as f32 / 100.0)
@@ -270,7 +296,7 @@ impl WindowsPrivacySettingsPanel {
         );
         ui.add(
             egui::TextEdit::singleline(&mut self.search)
-                .hint_text("Search settings by name, description, or category")
+                .hint_text(text("privacy_search_hint"))
                 .desired_width(300.0),
         );
 
@@ -283,7 +309,8 @@ impl WindowsPrivacySettingsPanel {
                         .settings
                         .iter()
                         .filter(|setting| {
-                            setting.category == category && setting_matches(setting, &self.search)
+                            setting.category == category
+                                && setting_matches(setting, &self.search, language)
                         })
                         .cloned()
                         .collect::<Vec<_>>();
@@ -303,14 +330,20 @@ impl WindowsPrivacySettingsPanel {
                     let unknown_rows = rows.len().saturating_sub(known_rows);
                     let busy = host_busy || self.is_busy() || self.scan_pending;
                     ui.horizontal_wrapped(|ui| {
-                        ui.heading(category_label(category));
-                        ui.label(format!(
-                            "Protected {protected_rows}/{known_rows} · unknown {unknown_rows}"
-                        ));
+                        ui.heading(category_label(language, category));
+                        ui.label(
+                            text("privacy_category_summary")
+                                .replace("{protected}", &protected_rows.to_string())
+                                .replace("{total}", &known_rows.to_string())
+                                .replace("{unknown}", &unknown_rows.to_string()),
+                        );
                         if ui
                             .add_enabled(
                                 !busy && unprotected > 0,
-                                egui::Button::new(format!("Protect category ({unprotected})")),
+                                egui::Button::new(
+                                    text("privacy_protect_category")
+                                        .replace("{}", &unprotected.to_string()),
+                                ),
                             )
                             .clicked()
                         {
@@ -324,7 +357,7 @@ impl WindowsPrivacySettingsPanel {
                     });
                     crate::material_card(ui, theme, |ui| {
                         for setting in rows {
-                            self.show_setting_row(ui, &setting, busy);
+                            self.show_setting_row(ui, &setting, busy, language);
                         }
                     });
                     ui.add_space(8.0);
@@ -402,25 +435,45 @@ impl WindowsPrivacySettingsPanel {
         });
     }
 
-    fn show_setting_row(&mut self, ui: &mut egui::Ui, setting: &KuduPrivacySetting, busy: bool) {
+    fn show_setting_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        setting: &KuduPrivacySetting,
+        busy: bool,
+        language: crate::language::Language,
+    ) {
+        let text = |key| crate::language::text(language, key);
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
-                ui.label(RichText::new(setting.label).strong());
-                ui.small(setting.description);
+                ui.label(
+                    RichText::new(privacy_setting_text(
+                        language,
+                        setting.id,
+                        "label",
+                        setting.label,
+                    ))
+                    .strong(),
+                );
+                ui.small(privacy_setting_text(
+                    language,
+                    setting.id,
+                    "description",
+                    setting.description,
+                ));
                 if setting.requires_admin {
                     ui.small(
-                        RichText::new("Administrator access required")
+                        RichText::new(text("privacy_requires_admin"))
                             .color(app_material::warning()),
                     );
                 }
                 if let Some(error) = &setting.scan_error {
                     ui.small(
-                        RichText::new(format!("State unknown: {error}"))
+                        RichText::new(text("privacy_state_unknown").replace("{error}", error))
                             .color(app_material::error()),
                     );
                 } else if !setting.reversible {
                     ui.small(
-                        RichText::new("Resource missing or no safe restore action")
+                        RichText::new(text("privacy_no_safe_restore"))
                             .color(app_material::text_secondary()),
                     );
                 }
@@ -428,9 +481,9 @@ impl WindowsPrivacySettingsPanel {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let mut protected = setting.enabled;
                 let label = if protected {
-                    "Protected"
+                    text("privacy_protected")
                 } else {
-                    "Not protected"
+                    text("privacy_not_protected")
                 };
                 let response = ui.add_enabled(
                     setting_toggle_allowed(setting, busy),
@@ -454,15 +507,21 @@ impl WindowsPrivacySettingsPanel {
     }
 }
 
-fn setting_matches(setting: &KuduPrivacySetting, query: &str) -> bool {
+fn setting_matches(
+    setting: &KuduPrivacySetting,
+    query: &str,
+    language: crate::language::Language,
+) -> bool {
     let query = query.trim().to_lowercase();
     query.is_empty()
         || format!(
-            "{} {} {} {}",
+            "{} {} {} {} {} {}",
+            privacy_setting_text(language, setting.id, "label", setting.label),
+            privacy_setting_text(language, setting.id, "description", setting.description),
             setting.label,
             setting.description,
             setting.id,
-            category_label(setting.category)
+            category_label(language, setting.category)
         )
         .to_lowercase()
         .contains(&query)
@@ -472,16 +531,23 @@ fn setting_toggle_allowed(setting: &KuduPrivacySetting, busy: bool) -> bool {
     !busy && setting.scan_error.is_none() && (!setting.enabled || setting.reversible)
 }
 
-fn category_label(category: KuduPrivacyCategory) -> &'static str {
+fn category_label(
+    language: crate::language::Language,
+    category: KuduPrivacyCategory,
+) -> &'static str {
     match category {
-        KuduPrivacyCategory::Telemetry => "Telemetry",
-        KuduPrivacyCategory::Ads => "Ads and suggestions",
-        KuduPrivacyCategory::Search => "Search",
-        KuduPrivacyCategory::Sync => "Sync and cloud",
-        KuduPrivacyCategory::Services => "Services",
-        KuduPrivacyCategory::Tasks => "Scheduled tasks",
-        KuduPrivacyCategory::Ai => "AI features",
-        KuduPrivacyCategory::Browser => "Browser telemetry",
+        KuduPrivacyCategory::Telemetry => {
+            crate::language::text(language, "privacy_category_telemetry")
+        }
+        KuduPrivacyCategory::Ads => crate::language::text(language, "privacy_category_ads"),
+        KuduPrivacyCategory::Search => crate::language::text(language, "privacy_category_search"),
+        KuduPrivacyCategory::Sync => crate::language::text(language, "privacy_category_sync"),
+        KuduPrivacyCategory::Services => {
+            crate::language::text(language, "privacy_category_services")
+        }
+        KuduPrivacyCategory::Tasks => crate::language::text(language, "privacy_category_tasks"),
+        KuduPrivacyCategory::Ai => crate::language::text(language, "privacy_category_ai"),
+        KuduPrivacyCategory::Browser => crate::language::text(language, "privacy_category_browser"),
     }
 }
 
@@ -495,18 +561,41 @@ fn score_color(score: u8) -> Color32 {
     }
 }
 
-fn action_message(completion: &ActionCompletion) -> String {
-    let mut message = format!(
-        "Operation completed: {} succeeded, {} failed.",
-        completion.result.succeeded, completion.result.failed
-    );
+fn action_message(completion: &ActionCompletion, language: crate::language::Language) -> String {
+    let text = |key| crate::language::text(language, key);
+    let mut message = text("privacy_operation_completed")
+        .replace("{succeeded}", &completion.result.succeeded.to_string())
+        .replace("{failed}", &completion.result.failed.to_string());
     for failure in &completion.result.errors {
-        message.push_str(&format!(" {}: {}.", failure.label, failure.reason));
+        message.push_str(
+            &text("privacy_operation_error_detail")
+                .replace(
+                    "{label}",
+                    &privacy_setting_text(language, &failure.id, "label", &failure.label),
+                )
+                .replace("{reason}", &failure.reason),
+        );
     }
     if let Some(error) = &completion.history_error {
-        message.push_str(&format!(" Kudu history save failed: {error}"));
+        message.push_str(&text("privacy_history_save_failed").replace("{error}", error));
     }
     message
+}
+
+fn privacy_setting_text<'a>(
+    language: crate::language::Language,
+    id: &str,
+    field: &str,
+    fallback: &'a str,
+) -> &'a str {
+    let setting_id = id.replace('-', "_");
+    let key = format!("privacy_setting_{setting_id}_{field}");
+    let translated = crate::language::text(language, &key);
+    if translated == "Unknown" {
+        fallback
+    } else {
+        translated
+    }
 }
 
 fn privacy_history_entry(

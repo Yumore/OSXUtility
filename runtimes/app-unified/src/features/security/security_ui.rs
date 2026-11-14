@@ -82,8 +82,8 @@ impl UnifiedApp {
                     .is_some_and(crate::windows_privacy_settings_panel::WindowsPrivacySettingsPanel::is_busy);
             if let Some(panel) = self.windows_privacy_settings_panel.as_mut() {
                 material_card(ui, self.theme, |ui| {
-                    ui.heading("Windows privacy settings");
-                    panel.show(ui, self.theme, privacy_settings_host_busy);
+                    ui.heading(crate::language::text(language, "privacy_title"));
+                    panel.show(ui, self.theme, privacy_settings_host_busy, language);
                 });
             }
         }

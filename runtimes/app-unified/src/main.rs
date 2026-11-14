@@ -5427,7 +5427,7 @@ impl eframe::App for UnifiedApp {
             }
             let mut privacy_history_events = Vec::new();
             if let Some(panel) = self.windows_privacy_settings_panel.as_mut() {
-                panel.poll(context);
+                panel.poll(context, language);
                 while let Some(event) = panel.take_history_event() {
                     privacy_history_events.push(event);
                 }
