@@ -422,3 +422,5 @@
 2026-11-15 Windows Kudu 磁盘修复页迁入 unified Cleanup：新增 Material 子页接入既有 DISM、SFC、CHKDSK provider，保留只读预检、逐项确认、后台执行、进度、结果与日志；新增简中/繁中/英语固定文案和跨 Cleanup 操作互斥。原 `app-ui` 功能行为和命令参数未改。新增模块定向 rustfmt、43 个磁盘修复词条三语及占位符审计、`git diff --check` 与锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；本机无 Windows Rust target，Windows cfg UI/provider 未由此 Cargo 检查覆盖。未运行测试、磁盘修复命令或 GUI。
 
 2026-11-15 ZIP AES 风险决定：用户接受当前 `zip` 2.4.2 AES 解密 API 风险并要求保留 AES 支持。沿用既有风险提示、EOF 认证后再发布文件以及零长度 AES 密文拒绝行为；该用户决定不构成对上游密码学实现的安全审计结论。
+
+2026-11-15 Windows 算力共享页面迁入 unified Rust UI：新增 Windows 专属 Material 页面并接入现有 ComputeSharingProvider。进入页面只读预检；安装仍要求用户勾选确认、输入精确短语 INSTALL-HTCONDOR、选择有效节点角色/主节点地址并通过页面预检，provider 启动安装时也会重新检查架构和管理员权限。角色或主节点地址改变会清除此前确认。下载来源、大小限制、官方 SHA-256 校验、MSI 参数、服务/防火墙配置、日志和重启结果仍由既有 provider 执行；MSI 阶段不支持取消，UI 如实提示且未增加自动安装。验证：64 个页面词典引用均有三语文案和匹配占位符；定向 rustfmt、差异检查和锁定离线 macOS cargo check 通过，保留既有 Android dead-code 与 block 0.1.6 future-incompatibility 警告。Windows Rust 标准库目标缺失，因此 Windows 专属页面/provider 未由该主机编译覆盖；未运行测试、GUI、下载或 MSI 操作。

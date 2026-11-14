@@ -194,6 +194,9 @@ mod win11_debloat_panel;
 #[cfg(windows)]
 #[path = "features/system/win11_upgrade_compatibility_panel.rs"]
 mod win11_upgrade_compatibility_panel;
+#[cfg(windows)]
+#[path = "features/system/compute_sharing.rs"]
+mod compute_sharing;
 #[path = "features/archives/zstd_reader.rs"]
 mod zstd_reader;
 #[rustfmt::skip]
@@ -346,6 +349,8 @@ enum Page {
     Security,
     Cleanup,
     Monitoring,
+    #[cfg(windows)]
+    ComputeSharing,
     #[cfg(windows)]
     ProcessManagement,
     Automation,
@@ -589,6 +594,8 @@ struct UnifiedApp {
     #[cfg(windows)]
     win11_upgrade_compatibility_panel:
         win11_upgrade_compatibility_panel::Win11UpgradeCompatibilityPanel,
+    #[cfg(windows)]
+    compute_sharing_panel: compute_sharing::ComputeSharingPanel,
     scan_path: String,
     cleanup_path: String,
     cleanup_tab: cleanup_ui::CleanupTab,
@@ -942,6 +949,7 @@ impl UnifiedApp {
                     || self.kudu_debloater_panel.busy()
                     || self.kudu_game_mode_panel.busy()
                     || self.win11_upgrade_compatibility_panel.busy()
+                    || self.compute_sharing_panel.is_busy()
             }
             #[cfg(not(windows))]
             {
@@ -1045,6 +1053,10 @@ impl UnifiedApp {
             win11_upgrade_compatibility_panel::Win11UpgradeCompatibilityPanel::new(
                 std::sync::Arc::new(app_platform_windows::WindowsWin11UpgradeCompatibility),
             );
+        #[cfg(windows)]
+        let compute_sharing_panel = compute_sharing::ComputeSharingPanel::new(std::sync::Arc::new(
+            app_platform_windows::WindowsComputeSharing,
+        ));
         #[cfg(windows)]
         let kudu_game_mode_panel = kudu_game_mode_panel::KuduGameModePanel::new(
             std::sync::Arc::new(app_platform_windows::WindowsKuduGameMode),
@@ -1450,6 +1462,8 @@ impl UnifiedApp {
             win11_debloat_panel,
             #[cfg(windows)]
             win11_upgrade_compatibility_panel,
+            #[cfg(windows)]
+            compute_sharing_panel,
             scan_path: String::new(),
             cleanup_path: cleanup::default_scan_path(),
             cleanup_tab: cleanup_ui::CleanupTab::LargeFiles,
@@ -3003,7 +3017,8 @@ impl UnifiedApp {
                         || self.kudu_service_manager_panel.busy()
                         || self.kudu_recovery_panel.busy()
                         || self.kudu_driver_manager_panel.busy()
-                        || self.kudu_game_mode_panel.busy();
+                        || self.kudu_game_mode_panel.busy()
+                        || self.compute_sharing_panel.is_busy();
                 }
                 #[cfg(target_os = "macos")]
                 {
@@ -5418,6 +5433,8 @@ impl eframe::App for UnifiedApp {
             self.kudu_disk_maintenance_panel.poll(context);
             self.kudu_disk_repair_panel
                 .poll(context, self.preferences.language);
+            self.compute_sharing_panel
+                .poll(context, self.preferences.language);
             let storage_history_other_operations_busy =
                 self.cleanup_busy_excluding_storage_history() || self.security_operation_running();
             self.kudu_storage_history_panel
@@ -5974,6 +5991,17 @@ impl eframe::App for UnifiedApp {
                         colors.primary,
                     );
                     #[cfg(windows)]
+                    if navigation_item(
+                        ui,
+                        &mut self.page,
+                        self.preferences.language,
+                        Page::ComputeSharing,
+                        "Compute sharing",
+                        colors.primary,
+                    ) {
+                        self.compute_sharing_panel.on_entry();
+                    }
+                    #[cfg(windows)]
                     navigation_item(
                         ui,
                         &mut self.page,
@@ -6089,6 +6117,18 @@ impl eframe::App for UnifiedApp {
                 }
                 Page::Cleanup => self.show_cleanup(ui),
                 Page::Monitoring => self.show_monitoring(ui),
+                #[cfg(windows)]
+                Page::ComputeSharing => {
+                    let other_operations_busy = self.cleanup_busy()
+                        || self.security_operation_running()
+                        || self.windows_software_operations_busy();
+                    self.compute_sharing_panel.render(
+                        ui,
+                        self.theme,
+                        self.preferences.language,
+                        other_operations_busy,
+                    );
+                }
                 #[cfg(windows)]
                 Page::ProcessManagement => {
                     let theme = self.theme;
