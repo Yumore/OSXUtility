@@ -438,3 +438,6 @@
 
 
 2026-11-15 Windows Kudu 计划任务迁入统一 Automation：新增 Windows 专属 Material 计划面板，复用本地 Kudu 计划存储、运行时和现有工作流 runner。支持读取重试、创建/编辑/复制/启停/删除、每周/每日/每月预设、9 类旧版任务、清理子类别范围、AC/空闲/游戏模式/时间窗口/磁盘空间条件、错过运行策略、自动应用与驱动安装警示、确认立即运行及状态刷新；计划在主程序运行时执行。执行与清理、安全、软件及系统操作互斥；保存和手动运行请求在后台处理，旧 runner 源码由统一入口复用。112 个计划面板词典引用的三语值及占位符审计、定向 rustfmt、`git diff --check`、锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；保留既有 Android dead-code 与 `block 0.1.6` future-incompatibility 警告。本机缺 Windows Rust 标准库目标，Windows cfg 面板/路由/provider 接线未由 Cargo 检查覆盖；未运行测试、GUI、计划存储写入或维护任务。
+
+
+2026-11-15 统一版 Activity 入口迁移：旧 app-ui 的“任务中心”入口在 app-unified 缺失。新增简中/繁中/英语导航和 Material Activity 页面，显示最多 40 条现有持久化操作摘要、目标、详情与时间，并显示已有 Automation 状态读取错误；Automation 页原操作记录保留。目标版操作历史以已完成后写入的 ActionEvent 为数据来源，当前没有将所有 app-unified 工作线程接入旧版通用 TaskEvent/实时进度中心，因此本切片恢复了可达的操作记录入口，未宣称完整迁移旧版运行中任务与耗时状态。验证：四个导航/页面词条三语及占位符审计、定向 rustfmt、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；保留既有 Android dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试或 GUI。

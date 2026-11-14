@@ -251,6 +251,8 @@ mod malware_markers;
 mod memory_automation;
 #[path = "features/automation/memory_automation_ui.rs"]
 mod memory_automation_ui;
+#[path = "features/automation/activity_ui.rs"]
+mod activity_ui;
 #[cfg(target_os = "macos")]
 #[path = "features/monitoring/menu_bar_agent.rs"]
 mod menu_bar_agent;
@@ -363,6 +365,7 @@ use zeroize::Zeroize;
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     Overview,
+    Activity,
     AndroidHelp,
     AndroidDevices,
     Applications,
@@ -6143,6 +6146,14 @@ impl eframe::App for UnifiedApp {
                         ui,
                         &mut self.page,
                         self.preferences.language,
+                        Page::Activity,
+                        "Activity",
+                        colors.primary,
+                    );
+                    navigation_item(
+                        ui,
+                        &mut self.page,
+                        self.preferences.language,
                         Page::AndroidHelp,
                         "Android help",
                         colors.primary,
@@ -6459,6 +6470,7 @@ impl eframe::App for UnifiedApp {
             )
             .show(context, |ui| match self.page {
                 Page::Overview => self.show_overview(ui),
+                Page::Activity => self.show_activity(ui),
                 Page::AndroidHelp => self.show_android_help(ui),
                 Page::AndroidDevices => self.android_device_panel.show(
                     ui,

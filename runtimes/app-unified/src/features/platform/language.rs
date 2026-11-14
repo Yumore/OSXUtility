@@ -1511,6 +1511,10 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "context_menu_history_failed" => ["Windows 右键菜单操作失败", "Windows 快顯功能表操作失敗", "Windows context menu operation failed"],
         "context_menu_history_failed_detail" => ["操作失败；请查看页面详情。", "操作失敗；請查看頁面詳細資料。", "Operation failed; see the page for details."],
         "nav_overview" => ["概览", "概覽", "Overview"],
+        "nav_activity" => ["任务中心", "任務中心", "Activity"],
+        "activity_title" => ["最近任务", "最近任務", "Recent activity"],
+        "activity_description" => ["查看已记录的操作摘要和时间；各功能页提供详细运行状态。", "檢視已記錄的操作摘要與時間；各功能頁提供詳細執行狀態。", "Review recorded operation summaries and times; feature pages provide detailed run status."],
+        "activity_empty" => ["暂无已记录的操作。", "目前沒有已記錄的操作。", "No recorded operations yet."],
         "nav_android_help" => ["Android 帮助", "Android 說明", "Android help"],
         "nav_android_devices" => ["Android 设备", "Android 裝置", "Android devices"],
         "nav_applications" => ["应用程序", "應用程式", "Applications"],
@@ -6440,6 +6444,7 @@ pub(crate) fn navigation_label(language: Language, label: &str) -> String {
     }
     let key = match label {
         "Overview" => "nav_overview",
+        "Activity" => "nav_activity",
         "Android help" => "nav_android_help",
         "Android devices" => "nav_android_devices",
         "Applications" => "nav_applications",
