@@ -521,20 +521,19 @@ impl UnifiedApp {
     }
 
     fn show_windows_packages(&mut self, ui: &mut egui::Ui) {
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
         let other_windows_operation_busy =
             self.security_operation_running() && !self.windows_package_operations_busy();
-        ui.heading("Windows package manager updates");
-        ui.small("Scans the selected manager from Security engine preferences, or all managers in automatic mode. WinGet may accept its configured source agreements during the read-only scan.");
+        ui.heading(text("packages_windows_title"));
+        ui.small(text("packages_windows_description"));
         if other_windows_operation_busy {
-            loading(
-                ui,
-                "Waiting for a Windows software or security operation...",
-            );
+            loading(ui, text("packages_windows_waiting"));
         }
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.windows_filter)
-                    .hint_text("Filter scanned packages"),
+                    .hint_text(text("packages_filter_scanned")),
             );
             if ui
                 .add_enabled(
@@ -543,7 +542,7 @@ impl UnifiedApp {
                         && self.pending_windows_update.is_none()
                         && self.confirm_windows_package_action.is_none()
                         && self.confirm_windows_update.is_none(),
-                    egui::Button::new("Scan package managers"),
+                    egui::Button::new(text("packages_windows_scan")),
                 )
                 .clicked()
             {
@@ -551,18 +550,24 @@ impl UnifiedApp {
             }
         });
         if !self.windows_updates_loaded {
-            ui.label("Start a scan to view installed packages and available updates.");
+            ui.label(text("packages_windows_scan_prompt"));
         }
         if let Some(error) = &self.windows_updates_error {
             ui.colored_label(app_material::error(), error);
         }
         if let Some(item) = &self.running_windows_update {
-            loading(ui, &format!("Updating {}...", item.id));
+            loading(
+                ui,
+                &text("packages_windows_updating").replace("{id}", &item.id),
+            );
         }
         if let Some((action, item)) = &self.running_windows_package_action {
             loading(
                 ui,
-                &format!("{} {} via {}...", action.label(), item.id, item.source),
+                &text("packages_windows_action_running")
+                    .replace("{action}", windows_package_action_label(*action, language))
+                    .replace("{id}", &item.id)
+                    .replace("{source}", &item.source),
             );
         }
         if let Some(result) = &self.windows_update_notice {
@@ -576,14 +581,11 @@ impl UnifiedApp {
             }
         }
         if self.pending_windows_updates.is_some() && self.windows_updates.is_none() {
-            loading(
-                ui,
-                "Scanning Windows package managers and available updates...",
-            );
+            loading(ui, text("packages_windows_scanning"));
             return;
         }
         if self.pending_windows_updates.is_some() {
-            loading(ui, "Refreshing Windows package managers...");
+            loading(ui, text("packages_windows_refreshing"));
         }
         let Some(report) = &self.windows_updates else {
             return;
@@ -597,24 +599,22 @@ impl UnifiedApp {
             } else if !manager.available {
                 ui.colored_label(
                     app_material::text_secondary(),
-                    format!(
-                        "{} is unavailable on this Windows installation.",
-                        manager.name.label()
-                    ),
+                    text("packages_windows_manager_unavailable")
+                        .replace("{manager}", manager.name.label()),
                 );
             } else {
-                ui.small(format!(
-                    "{} · {} outdated package(s)",
-                    manager.name.label(),
-                    manager.outdated_count
-                ));
+                ui.small(
+                    text("packages_windows_outdated")
+                        .replace("{manager}", manager.name.label())
+                        .replace("{count}", &manager.outdated_count.to_string()),
+                );
             }
         }
-        ui.label(format!(
-            "{} updates · {} current packages",
-            report.apps.len(),
-            report.up_to_date.len()
-        ));
+        ui.label(
+            text("packages_windows_counts")
+                .replace("{updates}", &report.apps.len().to_string())
+                .replace("{current}", &report.up_to_date.len().to_string()),
+        );
         let manager_options = self.engine_settings_operations.software_order();
         if !manager_options.contains(&self.windows_install_manager) {
             if let Some(manager) = manager_options.first() {
@@ -622,10 +622,8 @@ impl UnifiedApp {
             }
         }
         material_card(ui, self.theme, |ui| {
-            ui.strong("Install package by exact ID");
-            ui.small(
-                "Enter an ID from the selected package manager. This does not search the catalog.",
-            );
+            ui.strong(text("packages_windows_install_exact_title"));
+            ui.small(text("packages_windows_install_exact_description"));
             ui.horizontal(|ui| {
                 egui::ComboBox::from_id_salt("windows_package_install_manager")
                     .selected_text(self.windows_install_manager.label())
@@ -640,7 +638,7 @@ impl UnifiedApp {
                     });
                 ui.add(
                     egui::TextEdit::singleline(&mut self.windows_install_id)
-                        .hint_text("Exact package ID"),
+                        .hint_text(text("packages_exact_id_hint")),
                 );
                 let manager_available = report
                     .managers
@@ -671,7 +669,7 @@ impl UnifiedApp {
                             && self.pending_windows_package_action.is_none()
                             && self.confirm_windows_package_action.is_none()
                             && !other_windows_operation_busy,
-                        egui::Button::new("Install"),
+                        egui::Button::new(text("action_install")),
                     )
                     .clicked()
                 {
@@ -684,7 +682,7 @@ impl UnifiedApp {
                     ));
                 }
                 if already_installed {
-                    ui.small("This ID is already installed from the selected source. Use its update or uninstall action.");
+                    ui.small(text("packages_windows_id_already_installed"));
                 }
             });
             if !manager_options.is_empty()
@@ -693,7 +691,7 @@ impl UnifiedApp {
                     .iter()
                     .any(|status| status.name == self.windows_install_manager && status.available)
             {
-                ui.small("Scan this package manager successfully before installing a package.");
+                ui.small(text("packages_windows_scan_manager_first"));
             }
         });
         let query = self.windows_filter.trim().to_lowercase();
@@ -701,7 +699,7 @@ impl UnifiedApp {
         let mut requested_package_action = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
             if !report.apps.is_empty() {
-                ui.heading("Updates available");
+                ui.heading(text("packages_updates_available"));
                 for package in report
                     .apps
                     .iter()
@@ -725,7 +723,7 @@ impl UnifiedApp {
                             &package.source,
                         );
                         if !supported_source {
-                            ui.small("This package ID or source is not supported for a safe update action.");
+                            ui.small(text("packages_windows_unsafe_source"));
                         }
                         ui.horizontal(|ui| {
                             if ui
@@ -737,7 +735,7 @@ impl UnifiedApp {
                                         && self.confirm_windows_update.is_none()
                                         && !other_windows_operation_busy
                                         && supported_source,
-                                    egui::Button::new("Update"),
+                                    egui::Button::new(text("action_update")),
                                 )
                                 .clicked()
                             {
@@ -755,7 +753,7 @@ impl UnifiedApp {
                                         && self.confirm_windows_update.is_none()
                                         && !other_windows_operation_busy
                                         && supported_source,
-                                    egui::Button::new("Uninstall"),
+                                    egui::Button::new(text("action_uninstall")),
                                 )
                                 .clicked()
                             {
@@ -773,7 +771,7 @@ impl UnifiedApp {
                 }
             }
             if !report.up_to_date.is_empty() {
-                ui.heading("Installed packages");
+                ui.heading(text("packages_installed"));
                 for package in report
                     .up_to_date
                     .iter()
@@ -802,7 +800,7 @@ impl UnifiedApp {
                                     && self.confirm_windows_update.is_none()
                                     && !other_windows_operation_busy
                                     && supported_source,
-                                egui::Button::new("Uninstall"),
+                                egui::Button::new(text("action_uninstall")),
                             )
                             .clicked()
                         {
@@ -833,15 +831,17 @@ impl UnifiedApp {
         }
         let other_windows_operation_busy =
             self.security_operation_running() && !self.windows_package_operations_busy();
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
         let mut open = true;
-        egui::Window::new("Confirm package manager scan")
+        egui::Window::new(text("packages_windows_confirm_scan_title"))
             .collapsible(false)
             .resizable(false)
             .open(&mut open)
             .show(context, |ui| {
-                ui.label("This check reads installed packages and available updates. WinGet may accept its configured source agreements; no packages are installed or changed.");
+                ui.label(text("packages_windows_confirm_scan_description"));
                 ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
+                    if ui.button(text("cancel")).clicked() {
                         self.confirm_windows_scan = false;
                     }
                     if ui
@@ -851,7 +851,7 @@ impl UnifiedApp {
                                 && self.confirm_windows_package_action.is_none()
                                 && self.confirm_windows_update.is_none()
                                 && !other_windows_operation_busy,
-                            egui::Button::new("Scan"),
+                            egui::Button::new(text("packages_windows_scan")),
                         )
                         .clicked()
                     {
@@ -871,16 +871,22 @@ impl UnifiedApp {
         };
         let other_windows_operation_busy =
             self.security_operation_running() && !self.windows_package_operations_busy();
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
         let mut open = true;
-        egui::Window::new("Confirm package update")
+        egui::Window::new(text("packages_windows_confirm_update_title"))
             .collapsible(false)
             .resizable(false)
             .open(&mut open)
             .show(context, |ui| {
-                ui.label(format!("Update {} using {}?", item.id, item.source));
-                ui.label("The selected package manager may accept agreements, download software, and change installed files.");
+                ui.label(
+                    text("packages_windows_confirm_update_prompt")
+                        .replace("{id}", &item.id)
+                        .replace("{source}", &item.source),
+                );
+                ui.label(text("packages_windows_confirm_update_description"));
                 ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
+                    if ui.button(text("cancel")).clicked() {
                         self.confirm_windows_update = None;
                     }
                     if ui
@@ -889,7 +895,7 @@ impl UnifiedApp {
                                 && self.pending_windows_update.is_none()
                                 && self.confirm_windows_package_action.is_none()
                                 && !other_windows_operation_busy,
-                            egui::Button::new("Accept and update"),
+                            egui::Button::new(text("packages_windows_accept_update")),
                         )
                         .clicked()
                     {
@@ -909,24 +915,26 @@ impl UnifiedApp {
         };
         let other_windows_operation_busy =
             self.security_operation_running() && !self.windows_package_operations_busy();
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
         let mut open = true;
-        egui::Window::new(format!("Confirm package {}", action.label().to_lowercase()))
+        egui::Window::new(text("packages_windows_confirm_action_title"))
             .collapsible(false)
             .resizable(false)
             .open(&mut open)
             .show(context, |ui| {
-                ui.label(format!(
-                    "{} exact package ID {} using {}?",
-                    action.label(),
-                    item.id,
-                    item.source
-                ));
-                ui.label("The package manager may download or remove software, accept package agreements, run installers, and change system files. Verify the ID and source before continuing.");
+                ui.label(
+                    text("packages_windows_confirm_action_prompt")
+                        .replace("{action}", windows_package_action_label(action, language))
+                        .replace("{id}", &item.id)
+                        .replace("{source}", &item.source),
+                );
+                ui.label(text("packages_windows_confirm_action_description"));
                 if action == windows_updates::PackageAction::Uninstall {
-                    ui.small("The package must still be present in the latest scanned inventory; it is checked again before execution.");
+                    ui.small(text("packages_windows_uninstall_recheck"));
                 }
                 ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
+                    if ui.button(text("cancel")).clicked() {
                         self.confirm_windows_package_action = None;
                     }
                     if ui
@@ -936,7 +944,14 @@ impl UnifiedApp {
                                 && self.pending_windows_package_action.is_none()
                                 && self.confirm_windows_update.is_none()
                                 && !other_windows_operation_busy,
-                            egui::Button::new(format!("Accept and {}", action.label())),
+                            egui::Button::new(match action {
+                                windows_updates::PackageAction::Install => {
+                                    text("packages_windows_accept_install")
+                                }
+                                windows_updates::PackageAction::Uninstall => {
+                                    text("packages_windows_accept_uninstall")
+                                }
+                            }),
                         )
                         .clicked()
                     {
@@ -2086,4 +2101,16 @@ impl UnifiedApp {
             self.confirm_operation = None;
         }
     }
+}
+
+fn windows_package_action_label(
+    action: windows_updates::PackageAction,
+    language: crate::language::Language,
+) -> &'static str {
+    let key = match action.label() {
+        "Install" => "action_install",
+        "Uninstall" => "action_uninstall",
+        label => return label,
+    };
+    crate::language::text(language, key)
 }
