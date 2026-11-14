@@ -400,7 +400,7 @@ impl Win11DebloatPanel {
                             self.registry_protection.current_apply_backup = Some(path.clone());
                             self.registry_protection.apply_confirmed = false;
                             self.registry_protection.apply_confirmation.clear();
-                            self.notice = Some(win11_debloat_protection::text_with_values(
+                            self.notice = Some(crate::language::text_with_values(
                                 language,
                                 "win11_protect_backup_created",
                                 &[("count", feature_count.to_string())],
@@ -411,7 +411,7 @@ impl Win11DebloatPanel {
                                     .to_owned(),
                                 crate::language::text(language, "win11_protect_history_create")
                                     .to_owned(),
-                                win11_debloat_protection::text_with_values(
+                                crate::language::text_with_values(
                                     language,
                                     "win11_protect_backup_saved_history",
                                     &[("count", feature_count.to_string())],
@@ -543,20 +543,20 @@ impl Win11DebloatPanel {
                                 )
                                 .to_owned()
                             } else if summary.telemetry_selected {
-                                win11_debloat_protection::text_with_values(
+                                crate::language::text_with_values(
                                     language,
                                     "win11_protect_apply_success_telemetry",
                                     &[("count", summary.operation_count.to_string())],
                                 )
                             } else {
-                                win11_debloat_protection::text_with_values(
+                                crate::language::text_with_values(
                                     language,
                                     "win11_protect_apply_success",
                                     &[("count", summary.operation_count.to_string())],
                                 )
                             };
                             if let Some(error) = summary.explorer_restart_error {
-                                message.push_str(&win11_debloat_protection::text_with_values(
+                                message.push_str(&crate::language::text_with_values(
                                     language,
                                     "win11_protect_explorer_failed",
                                     &[("error", error)],
@@ -600,7 +600,7 @@ impl Win11DebloatPanel {
                             self.preview = None;
                             self.registry_protection.apply_confirmed = false;
                             self.registry_protection.apply_confirmation.clear();
-                            self.error = Some(win11_debloat_protection::text_with_values(
+                            self.error = Some(crate::language::text_with_values(
                                 language,
                                 "win11_protect_apply_failure_caution",
                                 &[("error", error)],
@@ -673,7 +673,7 @@ impl Win11DebloatPanel {
                             self.registry_protection.restore_preview = None;
                             self.registry_protection.restore_confirmed = false;
                             self.registry_protection.restore_confirmation.clear();
-                            self.error = Some(win11_debloat_protection::text_with_values(
+                            self.error = Some(crate::language::text_with_values(
                                 language,
                                 "win11_protect_restore_failure_caution",
                                 &[("error", error)],
@@ -835,35 +835,94 @@ impl Win11DebloatPanel {
                                 result.steps.iter().filter(|step| step.succeeded).count();
                             let failed = result.steps.iter().filter(|step| !step.succeeded).count();
                             let cancelled = result.cancelled;
-                            self.notice = Some(if result.succeeded() {
-                                format!(
-                                    "{} completed successfully across {succeeded} DISM step(s).{}",
-                                    result.feature_id,
-                                    if result.steps.iter().any(|step| step.reboot_required) {
-                                        " Restart Windows to complete the change.".to_owned()
-                                    } else {
-                                        String::new()
-                                    }
+                            let feature = win11_debloat_optional_feature::feature_label(
+                                language,
+                                &result.feature_id,
+                            )
+                            .to_owned();
+                            let mut notice = if result.succeeded() {
+                                crate::language::text_with_values(
+                                    language,
+                                    "win11_optional_success_notice",
+                                    &[
+                                        ("feature", feature.clone()),
+                                        ("count", succeeded.to_string()),
+                                    ],
+                                )
+                            } else if cancelled {
+                                crate::language::text_with_values(
+                                    language,
+                                    "win11_optional_partial_cancelled_notice",
+                                    &[
+                                        ("feature", feature.clone()),
+                                        ("succeeded", succeeded.to_string()),
+                                        ("failed", failed.to_string()),
+                                    ],
                                 )
                             } else {
-                                format!(
-                                    "{} finished with {succeeded} successful and {failed} unsuccessful DISM step(s){}; completed steps were not rolled back.",
-                                    result.feature_id,
-                                    if cancelled { " after cancellation" } else { "" }
+                                crate::language::text_with_values(
+                                    language,
+                                    "win11_optional_partial_notice",
+                                    &[
+                                        ("feature", feature.clone()),
+                                        ("succeeded", succeeded.to_string()),
+                                        ("failed", failed.to_string()),
+                                    ],
                                 )
-                            });
+                            };
+                            if result.succeeded()
+                                && result.steps.iter().any(|step| step.reboot_required)
+                            {
+                                notice.push_str(crate::language::text(
+                                    language,
+                                    "win11_optional_reboot_suffix",
+                                ));
+                            }
+                            self.notice = Some(notice);
                             self.error = None;
                             self.history_events.push((
-                                "Win11 Debloat optional feature".to_owned(),
-                                format!(
-                                    "{} {}",
-                                    if result.enabling { "Enable" } else { "Disable" },
-                                    result.feature_id
+                                crate::language::text(language, "win11_optional_history_title")
+                                    .to_owned(),
+                                crate::language::text_with_values(
+                                    language,
+                                    "win11_optional_history_action",
+                                    &[
+                                        (
+                                            "action",
+                                            crate::language::text(
+                                                language,
+                                                if result.enabling {
+                                                    "win11_optional_action_enable"
+                                                } else {
+                                                    "win11_optional_action_disable"
+                                                },
+                                            )
+                                            .to_owned(),
+                                        ),
+                                        ("feature", feature),
+                                    ],
                                 ),
-                                format!(
-                                    "Completed {} of {} DISM step(s); {succeeded} succeeded, {failed} failed, cancelled={cancelled}.",
-                                    result.steps.len(),
-                                    result.expected_steps
+                                crate::language::text_with_values(
+                                    language,
+                                    "win11_optional_history_summary",
+                                    &[
+                                        ("total", result.steps.len().to_string()),
+                                        ("expected", result.expected_steps.to_string()),
+                                        ("succeeded", succeeded.to_string()),
+                                        ("failed", failed.to_string()),
+                                        (
+                                            "cancelled",
+                                            crate::language::text(
+                                                language,
+                                                if cancelled {
+                                                    "win11_optional_yes"
+                                                } else {
+                                                    "win11_optional_no"
+                                                },
+                                            )
+                                            .to_owned(),
+                                        ),
+                                    ],
                                 ),
                             ));
                             self.optional_feature.result = Some(result);
@@ -872,9 +931,15 @@ impl Win11DebloatPanel {
                             self.notice = None;
                             self.error = Some(error);
                             self.history_events.push((
-                                "Win11 Debloat optional feature".to_owned(),
-                                "DISM operation".to_owned(),
-                                "Failed before receiving step results; review the Win11 Debloat page for details.".to_owned(),
+                                crate::language::text(language, "win11_optional_history_title")
+                                    .to_owned(),
+                                crate::language::text(
+                                    language,
+                                    "win11_optional_history_error_action",
+                                )
+                                .to_owned(),
+                                crate::language::text(language, "win11_optional_history_error")
+                                    .to_owned(),
                             ));
                         }
                     }
@@ -1703,7 +1768,7 @@ impl Win11DebloatPanel {
         #[cfg(windows)]
         win11_debloat_widgets::render(self, ui, other_operations_busy);
         #[cfg(windows)]
-        win11_debloat_optional_feature::render(self, ui, other_operations_busy);
+        win11_debloat_optional_feature::render(self, ui, other_operations_busy, language);
         #[cfg(windows)]
         win11_debloat_edge::render(self, ui, other_operations_busy);
         #[cfg(windows)]

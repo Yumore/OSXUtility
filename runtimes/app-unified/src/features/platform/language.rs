@@ -3659,6 +3659,40 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "win11_protect_restore_outcome_tasks" => ["Win11 Debloat 注册表备份已还原；重新启用了备份中原先已启用的 {count} 个计划任务。", "Win11 Debloat 登錄備份已還原；重新啟用了備份中原先已啟用的 {count} 個排程工作。", "Win11 Debloat registry backup restored; re-enabled {count} scheduled tasks that were enabled in the backup."],
         "win11_protect_restore_outcome_no_snapshot" => ["Win11 Debloat 注册表备份已还原。备份不含遥测任务快照，因此未更改计划任务。", "Win11 Debloat 登錄備份已還原。備份不含遙測工作快照，因此未變更排程工作。", "Win11 Debloat registry backup restored. It has no telemetry task snapshot, so scheduled tasks were not changed."],
         "win11_protect_restore_failure_caution" => ["{error}；还原未能完整完成；再次尝试前请检查备份并读取系统状态。", "{error}；還原未能完整完成；再次嘗試前請檢查備份並讀取系統狀態。", "{error} Restore did not complete cleanly; inspect the backup and read system state before trying again."],
+        "win11_optional_heading" => ["Windows 可选功能", "Windows 選用功能", "Windows optional features"],
+        "win11_optional_warning" => ["DISM 变更需要管理员权限，可能耗时较长，并且不会自动重启 Windows。禁用 WSL 会依序执行子系统和 VirtualMachinePlatform 步骤；较早步骤成功后，后续步骤失败时不会自动回滚。", "DISM 變更需要系統管理員權限，可能耗時較長，而且不會自動重新啟動 Windows。停用 WSL 會依序執行子系統與 VirtualMachinePlatform 步驟；較早步驟成功後，若後續步驟失敗，不會自動復原。", "DISM changes require administrator access, can take a long time, and never restart Windows automatically. WSL disable runs the subsystem and VirtualMachinePlatform steps in sequence; a successful earlier step is not automatically rolled back if a later step fails."],
+        "win11_optional_feature_label" => ["可选功能", "選用功能", "Optional feature"],
+        "win11_optional_feature_sandbox" => ["Windows Sandbox", "Windows Sandbox", "Windows Sandbox"],
+        "win11_optional_feature_wsl" => ["Windows Subsystem for Linux (WSL)", "Windows Subsystem for Linux (WSL)", "Windows Subsystem for Linux (WSL)"],
+        "win11_optional_enable" => ["启用所选功能", "啟用所選功能", "Enable selected feature"],
+        "win11_optional_disable" => ["禁用所选功能", "停用所選功能", "Disable selected feature"],
+        "win11_optional_select_profile" => ["请先在配置中选择 {feature}，再通过 DISM 启用。", "請先在設定檔中選取 {feature}，再透過 DISM 啟用。", "Select {feature} in the profile before enabling it through DISM."],
+        "win11_optional_running" => ["DISM 正在更改所选 Windows 可选功能…", "DISM 正在變更所選 Windows 選用功能…", "DISM is changing the selected Windows optional feature…"],
+        "win11_optional_confirm" => ["我确认更改所选 Windows 可选功能。后续步骤失败时，已完成的 DISM 步骤不会自动回滚。", "我確認變更所選 Windows 選用功能。若後續步驟失敗，已完成的 DISM 步驟不會自動復原。", "I confirm the selected Windows optional feature change. Completed DISM steps are not automatically reversed if a later step fails."],
+        "win11_optional_confirmation_phrase" => ["确认短语：", "確認字句：", "Confirmation phrase:"],
+        "win11_optional_enable_button" => ["启用 Windows 可选功能", "啟用 Windows 選用功能", "Enable Windows optional feature"],
+        "win11_optional_disable_button" => ["禁用 Windows 可选功能", "停用 Windows 選用功能", "Disable Windows optional feature"],
+        "win11_optional_result_summary" => ["{feature} · {action} · 已完成 {completed}/{expected} 个 DISM 步骤", "{feature} · {action} · 已完成 {completed}/{expected} 個 DISM 步驟", "{feature} · {action} · {completed}/{expected} DISM steps completed"],
+        "win11_optional_action_enable" => ["启用", "啟用", "Enable"],
+        "win11_optional_action_disable" => ["禁用", "停用", "Disable"],
+        "win11_optional_step_summary" => ["{feature} · {status} · 退出码 {exit} · 需要重启：{reboot}", "{feature} · {status} · 結束碼 {exit} · 需要重新啟動：{reboot}", "{feature} · {status} · exit {exit} · reboot required: {reboot}"],
+        "win11_optional_status_success" => ["成功", "成功", "Success"],
+        "win11_optional_status_failed" => ["失败", "失敗", "Failed"],
+        "win11_optional_yes" => ["是", "是", "Yes"],
+        "win11_optional_no" => ["否", "否", "No"],
+        "win11_optional_cancelled_warning" => ["操作在全部步骤完成前已停止；已完成的步骤不会回滚。", "操作在所有步驟完成前已停止；已完成的步驟不會復原。", "The operation stopped before all steps completed; completed steps were not rolled back."],
+        "win11_optional_incomplete_warning" => ["操作未完成全部步骤；已完成的步骤不会回滚。", "操作未完成所有步驟；已完成的步驟不會復原。", "The operation did not complete every step; completed steps were not rolled back."],
+        "win11_optional_reboot_warning" => ["请重新启动 Windows 以完成此变更。应用不会自动重启系统。", "請重新啟動 Windows 以完成此變更。應用程式不會自動重新啟動系統。", "Restart Windows to complete this change. The app will not restart it automatically."],
+        "win11_optional_worker_stopped" => ["Windows 可选功能工作进程意外退出。", "Windows 選用功能工作程序意外結束。", "The Windows optional-feature worker exited unexpectedly."],
+        "win11_optional_success_notice" => ["{feature} 已成功完成，共执行 {count} 个 DISM 步骤。", "{feature} 已成功完成，共執行 {count} 個 DISM 步驟。", "{feature} completed successfully across {count} DISM step(s)."],
+        "win11_optional_reboot_suffix" => ["请重新启动 Windows 以完成变更。", "請重新啟動 Windows 以完成變更。", " Restart Windows to complete the change."],
+        "win11_optional_partial_notice" => ["{feature} 已完成，其中 {succeeded} 个 DISM 步骤成功、{failed} 个失败；已完成的步骤不会回滚。", "{feature} 已完成，其中 {succeeded} 個 DISM 步驟成功、{failed} 個失敗；已完成的步驟不會復原。", "{feature} finished with {succeeded} successful and {failed} unsuccessful DISM step(s). Completed steps were not rolled back."],
+        "win11_optional_partial_cancelled_notice" => ["{feature} 已取消，其中 {succeeded} 个 DISM 步骤成功、{failed} 个失败；已完成的步骤不会回滚。", "{feature} 已取消，其中 {succeeded} 個 DISM 步驟成功、{failed} 個失敗；已完成的步驟不會復原。", "{feature} was cancelled after {succeeded} successful and {failed} unsuccessful DISM step(s). Completed steps were not rolled back."],
+        "win11_optional_history_title" => ["Win11 Debloat 可选功能", "Win11 Debloat 選用功能", "Win11 Debloat optional feature"],
+        "win11_optional_history_action" => ["{action} {feature}", "{action} {feature}", "{action} {feature}"],
+        "win11_optional_history_summary" => ["已完成 {total}/{expected} 个 DISM 步骤：{succeeded} 个成功，{failed} 个失败，已取消={cancelled}。", "已完成 {total}/{expected} 個 DISM 步驟：{succeeded} 個成功，{failed} 個失敗，已取消={cancelled}。", "Completed {total} of {expected} DISM step(s); {succeeded} succeeded, {failed} failed, cancelled={cancelled}."],
+        "win11_optional_history_error_action" => ["DISM 操作", "DISM 操作", "DISM operation"],
+        "win11_optional_history_error" => ["未收到步骤结果前操作已失败；请查看 Win11 Debloat 页面中的详情。", "未收到步驟結果前操作已失敗；請檢視 Win11 Debloat 頁面中的詳細資料。", "Failed before receiving step results; review the Win11 Debloat page for details."],
         "debloater_title" => ["Kudu Debloater", "Kudu Debloater", "Kudu Debloater"],
         "debloater_description" => [
             "查看当前用户安装的固定目录 AppX 应用。此处无法撤销移除操作。",
@@ -3786,6 +3820,30 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         _ => return "Unknown",
     };
     values[index]
+}
+
+#[cfg(windows)]
+pub(crate) fn text_with_values(language: Language, key: &str, values: &[(&str, String)]) -> String {
+    let template = text(language, key);
+    let mut rendered = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        rendered.push_str(&rest[..open]);
+        rest = &rest[open..];
+        let Some(close) = rest.find('}') else {
+            rendered.push_str(rest);
+            return rendered;
+        };
+        let name = &rest[1..close];
+        if let Some((_, replacement)) = values.iter().find(|(candidate, _)| *candidate == name) {
+            rendered.push_str(replacement);
+        } else {
+            rendered.push_str(&rest[..=close]);
+        }
+        rest = &rest[close + 1..];
+    }
+    rendered.push_str(rest);
+    rendered
 }
 
 pub(crate) fn navigation_label(language: Language, label: &str) -> String {

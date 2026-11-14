@@ -31,6 +31,7 @@ pub(super) fn render(
     panel: &mut Win11DebloatPanel,
     ui: &mut egui::Ui,
     other_operations_busy: bool,
+    language: crate::language::Language,
 ) {
     let mut start_requested = false;
     let running = panel.optional_feature.running;
@@ -41,39 +42,39 @@ pub(super) fn render(
     );
 
     ui.separator();
-    ui.heading("Windows optional features");
+    ui.heading(crate::language::text(language, "win11_optional_heading"));
     ui.colored_label(
         app_material::warning(),
-        "DISM changes require administrator access, can take a long time, and never restart Windows automatically. WSL disable runs the subsystem and VirtualMachinePlatform steps in sequence; a successful earlier step is not automatically rolled back if a later step fails.",
+        crate::language::text(language, "win11_optional_warning"),
     );
     ui.add_enabled_ui(!running, |ui| {
         ui.horizontal_wrapped(|ui| {
-            egui::ComboBox::from_label("Optional feature")
-                .selected_text(match panel.optional_feature.feature_id.as_str() {
-                    "EnableWindowsSubsystemForLinux" => "Windows Subsystem for Linux (WSL)",
-                    _ => "Windows Sandbox",
-                })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(
-                        &mut panel.optional_feature.feature_id,
-                        "EnableWindowsSandbox".to_owned(),
-                        "Windows Sandbox",
-                    );
-                    ui.selectable_value(
-                        &mut panel.optional_feature.feature_id,
-                        "EnableWindowsSubsystemForLinux".to_owned(),
-                        "Windows Subsystem for Linux (WSL)",
-                    );
-                });
+            egui::ComboBox::from_label(crate::language::text(
+                language,
+                "win11_optional_feature_label",
+            ))
+            .selected_text(feature_label(language, &panel.optional_feature.feature_id))
+            .show_ui(ui, |ui| {
+                ui.selectable_value(
+                    &mut panel.optional_feature.feature_id,
+                    "EnableWindowsSandbox".to_owned(),
+                    crate::language::text(language, "win11_optional_feature_sandbox"),
+                );
+                ui.selectable_value(
+                    &mut panel.optional_feature.feature_id,
+                    "EnableWindowsSubsystemForLinux".to_owned(),
+                    crate::language::text(language, "win11_optional_feature_wsl"),
+                );
+            });
             ui.radio_value(
                 &mut panel.optional_feature.enabling,
                 true,
-                "Enable selected feature",
+                crate::language::text(language, "win11_optional_enable"),
             );
             ui.radio_value(
                 &mut panel.optional_feature.enabling,
                 false,
-                "Disable selected feature",
+                crate::language::text(language, "win11_optional_disable"),
             );
         });
     });
@@ -100,9 +101,13 @@ pub(super) fn render(
             .copied()
             .unwrap_or(false);
         if !feature_selected {
-            ui.label(format!(
-                "Select {} in the profile before enabling it through DISM.",
-                panel.optional_feature.feature_id
+            ui.label(crate::language::text_with_values(
+                language,
+                "win11_optional_select_profile",
+                &[(
+                    "feature",
+                    feature_label(language, &panel.optional_feature.feature_id).to_owned(),
+                )],
             ));
         }
     }
@@ -110,7 +115,7 @@ pub(super) fn render(
     if running {
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.label("DISM is changing the selected Windows optional feature…");
+            ui.label(crate::language::text(language, "win11_optional_running"));
         });
     } else {
         let expected_confirmation = if panel.optional_feature.enabling {
@@ -120,10 +125,13 @@ pub(super) fn render(
         };
         ui.checkbox(
             &mut panel.optional_feature.confirmed,
-            "I confirm the selected Windows optional feature change. Completed DISM steps are not automatically reversed if a later step fails.",
+            crate::language::text(language, "win11_optional_confirm"),
         );
         ui.horizontal_wrapped(|ui| {
-            ui.label("Confirmation phrase:");
+            ui.label(crate::language::text(
+                language,
+                "win11_optional_confirmation_phrase",
+            ));
             ui.add(
                 egui::TextEdit::singleline(&mut panel.optional_feature.confirmation)
                     .desired_width(330.0)
@@ -146,9 +154,9 @@ pub(super) fn render(
                         && panel.optional_feature.confirmation == expected_confirmation
                         && (!panel.optional_feature.enabling || feature_selected),
                     egui::Button::new(if panel.optional_feature.enabling {
-                        "Enable Windows optional feature"
+                        crate::language::text(language, "win11_optional_enable_button")
                     } else {
-                        "Disable Windows optional feature"
+                        crate::language::text(language, "win11_optional_disable_button")
                     }),
                 )
                 .clicked();
@@ -156,12 +164,29 @@ pub(super) fn render(
     }
 
     if let Some(result) = &panel.optional_feature.result {
-        ui.label(format!(
-            "{} · {} · {}/{} DISM steps completed",
-            result.feature_id,
-            if result.enabling { "Enable" } else { "Disable" },
-            result.steps.len(),
-            result.expected_steps
+        ui.label(crate::language::text_with_values(
+            language,
+            "win11_optional_result_summary",
+            &[
+                (
+                    "feature",
+                    feature_label(language, &result.feature_id).to_owned(),
+                ),
+                (
+                    "action",
+                    crate::language::text(
+                        language,
+                        if result.enabling {
+                            "win11_optional_action_enable"
+                        } else {
+                            "win11_optional_action_disable"
+                        },
+                    )
+                    .to_owned(),
+                ),
+                ("completed", result.steps.len().to_string()),
+                ("expected", result.expected_steps.to_string()),
+            ],
         ));
         egui::ScrollArea::vertical()
             .id_salt("win11_debloat_optional_feature_results")
@@ -177,41 +202,81 @@ pub(super) fn render(
                     };
                     ui.colored_label(
                         color,
-                        format!(
-                            "{} · {} · exit {:?} · reboot required: {}",
-                            step.feature_name,
-                            if step.succeeded { "success" } else { "failed" },
-                            step.exit_code,
-                            step.reboot_required
+                        crate::language::text_with_values(
+                            language,
+                            "win11_optional_step_summary",
+                            &[
+                                ("feature", step.feature_name.clone()),
+                                (
+                                    "status",
+                                    crate::language::text(
+                                        language,
+                                        if step.succeeded {
+                                            "win11_optional_status_success"
+                                        } else {
+                                            "win11_optional_status_failed"
+                                        },
+                                    )
+                                    .to_owned(),
+                                ),
+                                ("exit", format!("{:?}", step.exit_code)),
+                                (
+                                    "reboot",
+                                    crate::language::text(
+                                        language,
+                                        if step.reboot_required {
+                                            "win11_optional_yes"
+                                        } else {
+                                            "win11_optional_no"
+                                        },
+                                    )
+                                    .to_owned(),
+                                ),
+                            ],
                         ),
                     );
                 }
                 if result.cancelled {
                     ui.colored_label(
                         app_material::warning(),
-                        "The operation stopped before all steps completed; completed steps were not rolled back.",
+                        crate::language::text(language, "win11_optional_cancelled_warning"),
                     );
                 } else if !result.succeeded() {
                     ui.colored_label(
                         app_material::warning(),
-                        "The operation did not complete every step; completed steps were not rolled back.",
+                        crate::language::text(language, "win11_optional_incomplete_warning"),
                     );
                 }
                 if result.steps.iter().any(|step| step.reboot_required) {
                     ui.colored_label(
                         app_material::warning(),
-                        "Restart Windows to complete this change. The app will not restart it automatically.",
+                        crate::language::text(language, "win11_optional_reboot_warning"),
                     );
                 }
             });
     }
 
     if start_requested {
-        start(panel, other_operations_busy);
+        start(panel, other_operations_busy, language);
     }
 }
 
-fn start(panel: &mut Win11DebloatPanel, other_operations_busy: bool) {
+pub(super) fn feature_label(language: crate::language::Language, feature_id: &str) -> &str {
+    crate::language::text(
+        language,
+        match feature_id {
+            "EnableWindowsSandbox" => "win11_optional_feature_sandbox",
+            "EnableWindowsSubsystemForLinux" => "win11_optional_feature_wsl",
+            _ => return feature_id,
+        },
+    )
+}
+
+fn start(
+    panel: &mut Win11DebloatPanel,
+    other_operations_busy: bool,
+    language: crate::language::Language,
+) {
     if panel.optional_feature.running || panel.busy() || other_operations_busy {
         return;
     }
@@ -224,8 +289,10 @@ fn start(panel: &mut Win11DebloatPanel, other_operations_busy: bool) {
         .copied()
         .unwrap_or(false);
     if enabling && !feature_selected {
-        panel.error = Some(format!(
-            "Select {feature_id} in the profile before enabling it through DISM."
+        panel.error = Some(crate::language::text_with_values(
+            language,
+            "win11_optional_select_profile",
+            &[("feature", feature_label(language, &feature_id).to_owned())],
         ));
         return;
     }
@@ -254,7 +321,7 @@ fn start(panel: &mut Win11DebloatPanel, other_operations_busy: bool) {
             .map_err(|error| error.to_string())
         }))
         .unwrap_or_else(|_| {
-            Err("The Windows optional-feature worker exited unexpectedly.".to_owned())
+            Err(crate::language::text(language, "win11_optional_worker_stopped").to_owned())
         });
         let _ = sender.send(WorkerMessage::OptionalFeature(result));
     });

@@ -1,31 +1,5 @@
 use super::*;
-
-pub(super) fn text_with_values(
-    language: crate::language::Language,
-    key: &str,
-    values: &[(&str, String)],
-) -> String {
-    let template = crate::language::text(language, key);
-    let mut rendered = String::with_capacity(template.len());
-    let mut rest = template;
-    while let Some(open) = rest.find('{') {
-        rendered.push_str(&rest[..open]);
-        rest = &rest[open..];
-        let Some(close) = rest.find('}') else {
-            rendered.push_str(rest);
-            return rendered;
-        };
-        let name = &rest[1..close];
-        if let Some((_, replacement)) = values.iter().find(|(candidate, _)| *candidate == name) {
-            rendered.push_str(replacement);
-        } else {
-            rendered.push_str(&rest[..=close]);
-        }
-        rest = &rest[close + 1..];
-    }
-    rendered.push_str(rest);
-    rendered
-}
+use crate::language::text_with_values;
 
 pub(super) fn start_backup_listing(
     panel: &mut Win11DebloatPanel,
