@@ -481,3 +481,9 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - The unified engine-preferences panel now localizes its scan/package-manager defaults, readiness refresh controls and statuses, save/loading state, pause notice, summaries, and fixed errors in simplified Chinese, traditional Chinese, and English. Scanner readiness details and package-manager diagnostics remain provider data.
 - Saved preference values, default selection, async persistence and rollback, readiness refresh behavior, and package/uninstall operation gating are unchanged. The panel remains egui + app-material and uses the shared theme.
 - Validation: locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified`, targeted Rust formatting, 21 referenced-key/three-locale/placeholder checks, and `git diff --check` passed. No tests, GUI, Windows settings change, readiness refresh, or Windows target build was performed.
+
+## 2026-11-14 Windows combined security scan localization
+
+- The unified combined-scan panel now localizes engine selection, Defender scan levels and advanced options, definition policy/source, custom path controls, progress stages, result/status summaries, update steps, retained-finding counts, and fixed combined-scan outcomes/errors in simplified Chinese, traditional Chinese, and English. Dynamic engine messages, paths, findings, and provider diagnostics remain unchanged.
+- Engine order, administrator requirement, update-before-scan policy, Defender remediation settings, cancellation, progress events, 100-finding display caps, and Automation event history remain unchanged. The panel remains egui + app-material and uses the shared theme.
+- Validation: locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified`, targeted Rust formatting, 79 referenced-key/three-locale/placeholder checks, and `git diff --check` passed. No tests, GUI, Windows scan/update/cancel operation, or Windows target build was performed.

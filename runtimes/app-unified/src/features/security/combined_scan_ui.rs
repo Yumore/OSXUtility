@@ -1,4 +1,4 @@
-use crate::{loading, material_card, UnifiedApp};
+use crate::{UnifiedApp, loading, material_card};
 use app_core::combined_scan::{
     CombinedScanProgress, CombinedScanRequest, CombinedScanResult, CombinedScanStatus,
     CombinedScanUpdatePolicy, ScanEngine,
@@ -166,45 +166,60 @@ impl Operations {
 }
 
 pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
+    let language = app.preferences.language;
+    let text = |key| crate::language::text(language, key);
     let can_start = !app.security_operation_running();
     let operations = &mut app.combined_scan_operations;
-    ui.heading("Combined security scan");
-    ui.label("Runs selected Windows Defender, ClamAV, and YARA-X engines in order. Requires Windows administrator rights. Engines that are not ready are skipped with a reason. YARA-X matches are review signals and are never quarantined automatically.");
-    ui.small("Defender Default/Quick/Full scans may automatically remediate detections. To disable automatic remediation, select Custom and enable Detection only.");
+    ui.heading(text("combined_scan_title"));
+    ui.label(text("combined_scan_description"));
+    ui.small(text("combined_scan_defender_advisory"));
     material_card(ui, app.theme, |ui| {
         ui.horizontal_wrapped(|ui| {
-            ui.checkbox(&mut operations.engines[0], "Windows Defender");
-            ui.checkbox(&mut operations.engines[1], "ClamAV");
-            ui.checkbox(&mut operations.engines[2], "YARA-X");
+            ui.checkbox(
+                &mut operations.engines[0],
+                scan_engine_label(ScanEngine::Defender, language),
+            );
+            ui.checkbox(
+                &mut operations.engines[1],
+                scan_engine_label(ScanEngine::ClamAv, language),
+            );
+            ui.checkbox(
+                &mut operations.engines[2],
+                scan_engine_label(ScanEngine::YaraX, language),
+            );
         });
         ui.horizontal_wrapped(|ui| {
-            ui.label("Defender scan type");
+            ui.label(text("combined_scan_type"));
             ui.radio_value(
                 &mut operations.scan_level,
                 DefenderScanLevel::Default,
-                "Default",
+                scan_level_label(DefenderScanLevel::Default, language),
             );
             ui.radio_value(
                 &mut operations.scan_level,
                 DefenderScanLevel::Quick,
-                "Quick",
+                scan_level_label(DefenderScanLevel::Quick, language),
             );
-            ui.radio_value(&mut operations.scan_level, DefenderScanLevel::Full, "Full");
+            ui.radio_value(
+                &mut operations.scan_level,
+                DefenderScanLevel::Full,
+                scan_level_label(DefenderScanLevel::Full, language),
+            );
             ui.radio_value(
                 &mut operations.scan_level,
                 DefenderScanLevel::Custom,
-                "Custom path",
+                scan_level_label(DefenderScanLevel::Custom, language),
             );
         });
         if operations.scan_level == DefenderScanLevel::Custom {
             ui.horizontal_wrapped(|ui| {
-                ui.label("Path for selected engines");
+                ui.label(text("combined_scan_path"));
                 ui.add(
                     egui::TextEdit::singleline(&mut operations.custom_path).desired_width(320.0),
                 );
-                if ui.button("Choose folder").clicked() {
+                if ui.button(text("combined_scan_choose_folder")).clicked() {
                     if let Some(path) = rfd::FileDialog::new()
-                        .set_title("Choose combined scan path")
+                        .set_title(text("combined_scan_choose_folder_title"))
                         .pick_folder()
                     {
                         operations.custom_path = path.display().to_string();
@@ -212,73 +227,76 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
                 }
             });
         } else {
-            ui.small("Default, Quick, and Full apply to Defender. ClamAV and YARA-X use their provider defaults.");
+            ui.small(text("combined_scan_level_note"));
         }
         ui.horizontal_wrapped(|ui| {
-            ui.label("Definition policy");
+            ui.label(text("combined_scan_update_policy"));
             ui.radio_value(
                 &mut operations.update_policy,
                 CombinedScanUpdatePolicy::LocalScan,
-                "Use local definitions",
+                text("combined_scan_local_definitions"),
             );
             ui.radio_value(
                 &mut operations.update_policy,
                 CombinedScanUpdatePolicy::UpdateThenScan,
-                "Update definitions, then scan",
+                text("combined_scan_update_then_scan"),
             );
         });
         if operations.update_policy == CombinedScanUpdatePolicy::UpdateThenScan {
             ui.checkbox(
                 &mut operations.defender_options.skip_signature_update,
-                "Skip Defender signature update",
+                text("combined_scan_skip_defender_update"),
             );
             egui::ComboBox::from_id_salt("combined_scan_signature_source")
-                .selected_text(&operations.signature_source)
+                .selected_text(signature_source_label(
+                    &operations.signature_source,
+                    language,
+                ))
                 .show_ui(ui, |ui| {
                     for source in ["Default", "UNC", "MMPC"] {
                         ui.selectable_value(
                             &mut operations.signature_source,
                             source.to_owned(),
-                            source,
+                            signature_source_label(source, language),
                         );
                     }
                 });
             if operations.signature_source.eq_ignore_ascii_case("UNC") {
                 ui.horizontal_wrapped(|ui| {
-                    ui.label("Optional UNC source path");
+                    ui.label(text("combined_scan_optional_unc"));
                     ui.add(
                         egui::TextEdit::singleline(&mut operations.unc_path).desired_width(320.0),
                     );
                 });
             }
         }
-        egui::CollapsingHeader::new("Defender advanced options")
+        egui::CollapsingHeader::new(text("combined_scan_advanced_title"))
             .default_open(false)
             .show(ui, |ui| {
                 if operations.scan_level == DefenderScanLevel::Custom {
                     ui.checkbox(
                         &mut operations.defender_options.boot_sector_scan,
-                        "Scan boot sectors",
+                        text("combined_scan_boot_sectors"),
                     );
                     ui.checkbox(
                         &mut operations.defender_options.disable_remediation,
-                        "Detection only; disable automatic remediation",
+                        text("combined_scan_detection_only"),
                     );
                 }
                 ui.horizontal_wrapped(|ui| {
-                    ui.label("CPU limit 0–100");
+                    ui.label(text("combined_scan_cpu_limit"));
                     ui.add(
                         egui::DragValue::new(&mut operations.defender_options.cpu_throttling)
                             .range(0..=100),
                     );
-                    ui.label("Timeout days 0–30");
+                    ui.label(text("combined_scan_timeout_days"));
                     ui.add(
                         egui::DragValue::new(&mut operations.defender_options.timeout_days)
                             .range(0..=30),
                     );
                     ui.checkbox(
                         &mut operations.defender_options.return_hresult,
-                        "Return HRESULT",
+                        text("combined_scan_return_hresult"),
                     );
                 });
             });
@@ -286,7 +304,7 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
             if ui
                 .add_enabled(
                     can_start && !operations.is_running(),
-                    egui::Button::new("Start combined scan"),
+                    egui::Button::new(text("combined_scan_start")),
                 )
                 .clicked()
             {
@@ -295,7 +313,7 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
             if ui
                 .add_enabled(
                     operations.pending_scan.is_some() && operations.pending_cancel.is_none(),
-                    egui::Button::new("Cancel scan"),
+                    egui::Button::new(text("combined_scan_cancel")),
                 )
                 .clicked()
             {
@@ -303,26 +321,17 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
             }
         });
         if operations.pending_scan.is_some() {
-            let message = operations.progress.as_ref().map_or(
-                "Preparing combined security scan...".to_owned(),
-                |progress| {
-                    format!(
-                        "{} · {} · {}/{} · {}",
-                        progress.engine.as_str(),
-                        progress.stage,
-                        progress.completed,
-                        progress.total,
-                        progress.message
-                    )
-                },
+            let message = operations.progress.as_ref().map_or_else(
+                || text("combined_scan_preparing").to_owned(),
+                |progress| combined_progress_label(progress, language),
             );
             loading(ui, &message);
         }
         if operations.pending_cancel.is_some() {
-            loading(ui, "Requesting combined scan cancellation...");
+            loading(ui, text("combined_scan_cancelling"));
         }
         if let Some(error) = &operations.error {
-            ui.colored_label(app_material::error(), error);
+            ui.colored_label(app_material::error(), localize_fixed_error(error, language));
         }
         if let Some(result) = &operations.result {
             let color = match result.status {
@@ -332,75 +341,103 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
                     app_material::error()
                 }
             };
-            ui.colored_label(color, &result.message);
-            ui.small(format!(
-                "{} · {} · {} ms",
-                result.status.as_str(),
-                result.update_policy.as_str(),
-                result.elapsed_milliseconds
-            ));
+            ui.colored_label(color, localize_combined_message(&result.message, language));
+            ui.small(
+                text("combined_scan_result_summary")
+                    .replace("{status}", combined_status_label(result.status, language))
+                    .replace(
+                        "{policy}",
+                        update_policy_label(result.update_policy, language),
+                    )
+                    .replace("{elapsed}", &result.elapsed_milliseconds.to_string()),
+            );
             if let Some(updates) = &result.update_result {
-                ui.collapsing("Definition update steps", |ui| {
+                ui.collapsing(text("combined_scan_update_steps"), |ui| {
                     for step in &updates.steps {
                         ui.colored_label(
                             update_status_color(step.status),
-                            format!(
-                                "{} · {} · {}",
-                                step.component,
-                                step.status.as_str(),
-                                step.message
-                            ),
+                            text("combined_scan_update_step")
+                                .replace(
+                                    "{component}",
+                                    &update_component_label(&step.component, language),
+                                )
+                                .replace(
+                                    "{status}",
+                                    update_step_status_label(step.status, language),
+                                )
+                                .replace("{message}", &step.message),
                         );
                         if let Some(detail) = &step.detail {
                             ui.small(detail);
                         }
                         if !step.output.trim().is_empty() {
-                            ui.collapsing(format!("{} output", step.component), |ui| {
-                                ui.monospace(bounded_text(&step.output, 4_000));
-                            });
+                            ui.collapsing(
+                                text("combined_scan_component_output").replace(
+                                    "{component}",
+                                    &update_component_label(&step.component, language),
+                                ),
+                                |ui| {
+                                    ui.monospace(bounded_text(&step.output, 4_000, language));
+                                },
+                            );
                         }
                     }
                 });
             }
             if let Some(reason) = &result.defender_skipped {
-                ui.colored_label(app_material::warning(), reason);
+                ui.colored_label(
+                    app_material::warning(),
+                    localize_skipped_reason(reason, ScanEngine::Defender, language),
+                );
             }
             if let Some(scan) = &result.defender_result {
                 ui.colored_label(
                     defender_status_color(scan.status),
-                    format!("Defender · {} · {}", scan.status.as_str(), scan.message),
+                    text("combined_scan_defender_result")
+                        .replace(
+                            "{engine}",
+                            scan_engine_label(ScanEngine::Defender, language),
+                        )
+                        .replace("{status}", defender_status_label(scan.status, language))
+                        .replace("{message}", &scan.message),
                 );
-                ui.small(format!(
-                    "Scan exit {:?} · signature update exit {:?} · {} ms",
-                    scan.scan_exit_code, scan.signature_update_exit_code, scan.elapsed_milliseconds
-                ));
+                ui.small(
+                    text("combined_scan_defender_summary")
+                        .replace("{scan_exit}", &format!("{:?}", scan.scan_exit_code))
+                        .replace(
+                            "{signature_exit}",
+                            &format!("{:?}", scan.signature_update_exit_code),
+                        )
+                        .replace("{elapsed}", &scan.elapsed_milliseconds.to_string()),
+                );
                 if scan.scan_already_in_progress {
                     ui.colored_label(
                         app_material::warning(),
-                        "Defender reported that another scan was already in progress.",
+                        text("combined_scan_defender_already_running"),
                     );
                 }
                 if !scan.output.trim().is_empty() {
-                    ui.collapsing("Defender output", |ui| {
-                        ui.monospace(bounded_text(&scan.output, 8_000));
+                    ui.collapsing(text("combined_scan_defender_output"), |ui| {
+                        ui.monospace(bounded_text(&scan.output, 8_000, language));
                     });
                 }
             }
             if let Some(reason) = &result.clamav_skipped {
-                ui.colored_label(app_material::warning(), reason);
+                ui.colored_label(
+                    app_material::warning(),
+                    localize_skipped_reason(reason, ScanEngine::ClamAv, language),
+                );
             }
             if let Some(scan) = &result.clamav_result {
                 ui.colored_label(
                     clamav_status_color(scan.status),
-                    format!(
-                        "ClamAV · {} · {} file(s) scanned · {} infected · {}",
-                        scan.status.as_str(),
-                        scan.summary.scanned_files,
-                        scan.summary.infected_files,
-                        scan.message
-                    ),
+                    text("combined_scan_clamav_result")
+                        .replace("{status}", clamav_status_label(scan.status, language))
+                        .replace("{scanned}", &scan.summary.scanned_files.to_string())
+                        .replace("{infected}", &scan.summary.infected_files.to_string())
+                        .replace("{message}", &scan.message),
                 );
-                ui.small(format!("Target: {}", scan.target_path));
+                ui.small(text("combined_scan_target").replace("{path}", &scan.target_path));
                 if !scan.summary.threats.is_empty() {
                     egui::ScrollArea::vertical()
                         .max_height(160.0)
@@ -408,64 +445,74 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
                             for threat in scan.summary.threats.iter().take(100) {
                                 ui.colored_label(
                                     app_material::warning(),
-                                    format!("{} · {}", threat.virus, threat.path),
+                                    text("combined_scan_clamav_threat")
+                                        .replace("{virus}", &threat.virus)
+                                        .replace("{path}", &threat.path),
                                 );
                             }
                         });
                     if scan.summary.threats.len() > 100 {
-                        ui.small(format!(
-                            "Showing 100 of {} retained ClamAV findings.",
-                            scan.summary.threats.len()
-                        ));
+                        ui.small(
+                            text("combined_scan_clamav_findings_limited")
+                                .replace("{total}", &scan.summary.threats.len().to_string()),
+                        );
                     }
                 }
                 if scan.summary.infected_files > scan.summary.threats.len() as u64 {
-                    ui.small(format!(
-                        "Provider retained {} of {} infected-file records.",
-                        scan.summary.threats.len(),
-                        scan.summary.infected_files
-                    ));
+                    ui.small(
+                        text("combined_scan_clamav_provider_count")
+                            .replace("{shown}", &scan.summary.threats.len().to_string())
+                            .replace("{total}", &scan.summary.infected_files.to_string()),
+                    );
                 }
             }
             if let Some(reason) = &result.yara_skipped {
-                ui.colored_label(app_material::warning(), reason);
+                ui.colored_label(
+                    app_material::warning(),
+                    localize_skipped_reason(reason, ScanEngine::YaraX, language),
+                );
             }
             if let Some(scan) = &result.yara_result {
                 ui.colored_label(
                     yara_status_color(scan.status),
-                    format!(
-                        "YARA-X · {} · {} match(es) · {}",
-                        scan.status.as_str(),
-                        scan.match_count,
-                        scan.message
-                    ),
+                    text("combined_scan_yara_result")
+                        .replace("{status}", yara_status_label(scan.status, language))
+                        .replace("{matches}", &scan.match_count.to_string())
+                        .replace("{message}", &scan.message),
                 );
-                ui.small(format!(
-                    "Target: {} · engine {} · rules {} · exit {:?}",
-                    scan.target_path, scan.engine_version, scan.rule_commit, scan.exit_code
-                ));
+                ui.small(
+                    text("combined_scan_yara_summary")
+                        .replace("{path}", &scan.target_path)
+                        .replace("{engine}", &scan.engine_version)
+                        .replace("{rules}", &scan.rule_commit)
+                        .replace("{exit}", &format!("{:?}", scan.exit_code)),
+                );
                 egui::ScrollArea::vertical()
                     .max_height(180.0)
                     .show(ui, |ui| {
                         for finding in scan.findings.iter().take(100) {
-                            ui.small(format!("{} · {}", finding.rule, finding.path));
+                            ui.small(
+                                text("combined_scan_yara_finding")
+                                    .replace("{rule}", &finding.rule)
+                                    .replace("{path}", &finding.path),
+                            );
                             if let Some(description) = &finding.description {
                                 ui.small(description);
                             }
                         }
                     });
                 if scan.findings.len() > 100 {
-                    ui.small(format!(
-                        "Showing 100 of {} retained matches.",
-                        scan.findings.len()
-                    ));
+                    ui.small(
+                        text("combined_scan_yara_findings_limited")
+                            .replace("{total}", &scan.findings.len().to_string()),
+                    );
                 }
                 if scan.match_count > scan.findings.len() {
-                    ui.small(format!(
-                        "Provider retained {} of {} YARA-X matches.",
-                        scan.findings.len(),
-                        scan.match_count
-                    ));
+                    ui.small(
+                        text("combined_scan_yara_provider_count")
+                            .replace("{shown}", &scan.findings.len().to_string())
+                            .replace("{total}", &scan.match_count.to_string()),
+                    );
                 }
             }
         }
@@ -563,11 +610,217 @@ fn yara_status_color(status: app_core::yara_scan::YaraScanStatus) -> egui::Color
     }
 }
 
-fn bounded_text(value: &str, max_chars: usize) -> String {
+fn bounded_text(value: &str, max_chars: usize, language: crate::language::Language) -> String {
     let mut characters = value.chars();
     let mut output = characters.by_ref().take(max_chars).collect::<String>();
     if characters.next().is_some() {
-        output.push_str("\n… output truncated for display …");
+        output.push('\n');
+        output.push_str(crate::language::text(
+            language,
+            "combined_scan_output_truncated",
+        ));
     }
     output
+}
+
+fn scan_engine_label(engine: ScanEngine, language: crate::language::Language) -> &'static str {
+    let key = match engine {
+        ScanEngine::Defender => "engine_scan_defender",
+        ScanEngine::ClamAv => "engine_scan_clamav",
+        ScanEngine::YaraX => "engine_scan_yarax",
+    };
+    crate::language::text(language, key)
+}
+
+fn scan_level_label(level: DefenderScanLevel, language: crate::language::Language) -> &'static str {
+    let key = match level {
+        DefenderScanLevel::Default => "combined_scan_level_default",
+        DefenderScanLevel::Quick => "combined_scan_level_quick",
+        DefenderScanLevel::Full => "combined_scan_level_full",
+        DefenderScanLevel::Custom => "combined_scan_level_custom",
+    };
+    crate::language::text(language, key)
+}
+
+fn signature_source_label(source: &str, language: crate::language::Language) -> String {
+    let key = match source {
+        "Default" => Some("definitions_source_default"),
+        "UNC" => Some("definitions_source_unc"),
+        "MMPC" => Some("definitions_source_mmpc"),
+        _ => None,
+    };
+    key.map(|key| crate::language::text(language, key).to_owned())
+        .unwrap_or_else(|| source.to_owned())
+}
+
+fn update_policy_label(
+    policy: CombinedScanUpdatePolicy,
+    language: crate::language::Language,
+) -> &'static str {
+    let key = match policy {
+        CombinedScanUpdatePolicy::LocalScan => "combined_scan_local_definitions",
+        CombinedScanUpdatePolicy::UpdateThenScan => "combined_scan_update_then_scan",
+    };
+    crate::language::text(language, key)
+}
+
+fn combined_status_label(
+    status: CombinedScanStatus,
+    language: crate::language::Language,
+) -> &'static str {
+    let key = match status {
+        CombinedScanStatus::Success => "definitions_status_success",
+        CombinedScanStatus::Partial => "definitions_status_partial",
+        CombinedScanStatus::Failure => "definitions_status_failure",
+        CombinedScanStatus::Cancelled => "definitions_status_cancelled",
+    };
+    crate::language::text(language, key)
+}
+
+fn update_step_status_label(
+    status: app_core::definition_update::UpdateStepStatus,
+    language: crate::language::Language,
+) -> &'static str {
+    let key = match status {
+        app_core::definition_update::UpdateStepStatus::Success => "definitions_status_success",
+        app_core::definition_update::UpdateStepStatus::Partial => "definitions_status_partial",
+        app_core::definition_update::UpdateStepStatus::Failure => "definitions_status_failure",
+        app_core::definition_update::UpdateStepStatus::Cancelled => "definitions_status_cancelled",
+    };
+    crate::language::text(language, key)
+}
+
+fn defender_status_label(
+    status: app_core::defender_scan::DefenderScanStatus,
+    language: crate::language::Language,
+) -> &'static str {
+    let key = match status {
+        app_core::defender_scan::DefenderScanStatus::Success => "definitions_status_success",
+        app_core::defender_scan::DefenderScanStatus::Partial => "definitions_status_partial",
+        app_core::defender_scan::DefenderScanStatus::Failure => "definitions_status_failure",
+        app_core::defender_scan::DefenderScanStatus::Cancelled => "definitions_status_cancelled",
+    };
+    crate::language::text(language, key)
+}
+
+fn clamav_status_label(
+    status: app_core::clamav_scan::ClamAvStatus,
+    language: crate::language::Language,
+) -> &'static str {
+    let key = match status {
+        app_core::clamav_scan::ClamAvStatus::Success => "definitions_status_success",
+        app_core::clamav_scan::ClamAvStatus::Partial => "definitions_status_partial",
+        app_core::clamav_scan::ClamAvStatus::Failure => "definitions_status_failure",
+        app_core::clamav_scan::ClamAvStatus::Cancelled => "definitions_status_cancelled",
+    };
+    crate::language::text(language, key)
+}
+
+fn yara_status_label(
+    status: app_core::yara_scan::YaraScanStatus,
+    language: crate::language::Language,
+) -> &'static str {
+    let key = match status {
+        app_core::yara_scan::YaraScanStatus::Success => "definitions_status_success",
+        app_core::yara_scan::YaraScanStatus::Partial => "definitions_status_partial",
+        app_core::yara_scan::YaraScanStatus::Failure => "definitions_status_failure",
+        app_core::yara_scan::YaraScanStatus::Cancelled => "definitions_status_cancelled",
+    };
+    crate::language::text(language, key)
+}
+
+fn update_component_label(component: &str, language: crate::language::Language) -> String {
+    let key = match component {
+        "ClamAVRuntimeUpdate" => Some("definitions_component_clamav_runtime"),
+        "YaraXRuntimeUpdate" => Some("definitions_component_yarax_runtime"),
+        "YaraXRulesUpdate" => Some("definitions_component_yarax_rules"),
+        "ClamAVUpdate" => Some("definitions_component_clamav_signatures"),
+        "DefenderSignatureUpdate" => Some("definitions_component_defender_signatures"),
+        _ => None,
+    };
+    key.map(|key| crate::language::text(language, key).to_owned())
+        .unwrap_or_else(|| component.to_owned())
+}
+
+fn localize_skipped_reason(
+    reason: &str,
+    engine: ScanEngine,
+    language: crate::language::Language,
+) -> String {
+    let prefix = format!("{} 未就绪，已跳过：", engine.as_str());
+    let Some(details) = reason.strip_prefix(&prefix) else {
+        return reason.to_owned();
+    };
+    crate::language::text(language, "combined_scan_engine_skipped")
+        .replace("{engine}", scan_engine_label(engine, language))
+        .replace("{details}", details)
+}
+
+fn combined_progress_label(
+    progress: &CombinedScanProgress,
+    language: crate::language::Language,
+) -> String {
+    let engine = scan_engine_label(progress.engine, language);
+    let stage = match progress.stage.as_str() {
+        "检查就绪" => crate::language::text(language, "combined_scan_stage_readiness"),
+        "已跳过" => crate::language::text(language, "combined_scan_stage_skipped"),
+        "扫描中" => crate::language::text(language, "combined_scan_stage_scanning"),
+        "扫描完成" => crate::language::text(language, "combined_scan_stage_complete"),
+        _ => &progress.stage,
+    };
+    let message = match progress.stage.as_str() {
+        "检查就绪" => crate::language::text(language, "combined_scan_progress_checking")
+            .replace("{engine}", engine),
+        "扫描中" => crate::language::text(language, "combined_scan_progress_scanning")
+            .replace("{engine}", engine),
+        "已跳过" => localize_skipped_reason(&progress.message, progress.engine, language),
+        "扫描完成" => progress
+            .message
+            .strip_prefix(&format!("{}：", progress.engine.as_str()))
+            .and_then(|message| message.strip_suffix('。'))
+            .map(|message| {
+                crate::language::text(language, "combined_scan_progress_completed")
+                    .replace("{engine}", engine)
+                    .replace("{message}", message)
+            })
+            .unwrap_or_else(|| progress.message.clone()),
+        _ => progress.message.clone(),
+    };
+    crate::language::text(language, "combined_scan_progress_summary")
+        .replace("{engine}", engine)
+        .replace("{stage}", stage)
+        .replace("{completed}", &progress.completed.to_string())
+        .replace("{total}", &progress.total.to_string())
+        .replace("{message}", &message)
+}
+
+fn localize_combined_message(message: &str, language: crate::language::Language) -> &str {
+    let key = match message {
+        "扫描完成，所选引擎均正常结束。" => "combined_scan_message_success",
+        "扫描部分完成；部分引擎跳过、失败或更新不完整，详见逐项结果。" => {
+            "combined_scan_message_partial"
+        }
+        "扫描失败；没有引擎成功完成，请查看各引擎状态。" => {
+            "combined_scan_message_failure"
+        }
+        "扫描已取消，未继续启动后续引擎。" => "combined_scan_message_cancelled",
+        "联合查杀在更新阶段取消；扫描没有启动。" => {
+            "combined_scan_message_update_cancelled"
+        }
+        _ => return message,
+    };
+    crate::language::text(language, key)
+}
+
+fn localize_fixed_error(error: &str, language: crate::language::Language) -> &str {
+    let key = match error {
+        "Select at least one scan engine." => "combined_scan_error_select_engine",
+        "Choose a path for the custom scan." => "combined_scan_error_custom_path",
+        "Combined Defender/ClamAV/YARA-X scanning is available on Windows only." => {
+            "combined_scan_error_windows_only"
+        }
+        "Combined security scan task stopped unexpectedly." => "combined_scan_error_stopped",
+        _ => return error,
+    };
+    crate::language::text(language, key)
 }
