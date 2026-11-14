@@ -1111,8 +1111,8 @@ impl Win11DebloatPanel {
             !self.transferring && !self.previewing && !other_operations_busy,
             |ui| match self.section {
                 Section::Tweaks => self.render_tweaks(ui, language),
-                Section::Applications => self.render_apps(ui, other_operations_busy),
-                Section::Deployment => self.render_deployment(ui),
+                Section::Applications => self.render_apps(ui, other_operations_busy, language),
+                Section::Deployment => self.render_deployment(ui, language),
             },
         );
         self.render_preview(ui, language);
@@ -1595,14 +1595,19 @@ impl Win11DebloatPanel {
         }
     }
 
-    fn render_apps(&mut self, ui: &mut egui::Ui, other_operations_busy: bool) {
+    fn render_apps(
+        &mut self,
+        ui: &mut egui::Ui,
+        other_operations_busy: bool,
+        language: crate::language::Language,
+    ) {
         #[cfg(not(windows))]
         let _ = other_operations_busy;
         #[cfg(windows)]
         let removal_running = self.app_removal.running || self.start_menu.running;
         #[cfg(not(windows))]
         let removal_running = false;
-        ui.add_enabled_ui(!removal_running, |ui| self.render_app_catalog(ui));
+        ui.add_enabled_ui(!removal_running, |ui| self.render_app_catalog(ui, language));
         #[cfg(windows)]
         win11_debloat_removal::render_controls(self, ui, other_operations_busy);
         #[cfg(windows)]
@@ -1617,7 +1622,7 @@ impl Win11DebloatPanel {
         win11_debloat_start_menu::render(self, ui, other_operations_busy);
     }
 
-    fn render_app_catalog(&mut self, ui: &mut egui::Ui) {
+    fn render_app_catalog(&mut self, ui: &mut egui::Ui, language: crate::language::Language) {
         #[cfg(windows)]
         win11_debloat_inventory::render_filter(self, ui);
         let Some(resources) = &self.resources else {
@@ -1629,13 +1634,19 @@ impl Win11DebloatPanel {
         let current_selection =
             selected_win11_debloat_app_ids_for_removal(profile, &resources.apps)
                 .unwrap_or_else(|_| profile.selected_app_ids.clone());
-        ui.label(format!(
-            "{} application IDs selected for removal",
-            current_selection.len()
-        ));
+        ui.label(
+            crate::language::text(language, "win11_apps_selected_count")
+                .replace("{count}", &current_selection.len().to_string()),
+        );
         let mut selection_override = None;
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Select default applications").clicked() {
+            if ui
+                .button(crate::language::text(
+                    language,
+                    "win11_apps_select_defaults",
+                ))
+                .clicked()
+            {
                 selection_override = Some(
                     resources
                         .apps
@@ -1682,7 +1693,7 @@ impl Win11DebloatPanel {
             }
         }
         ui.horizontal(|ui| {
-            ui.label("Search");
+            ui.label(crate::language::text(language, "win11_apps_search"));
             ui.text_edit_singleline(&mut self.app_search);
         });
         let query = self.app_search.clone();
@@ -1740,28 +1751,33 @@ impl Win11DebloatPanel {
         let installed_filter_enabled = false;
         if installed_filter_enabled || !query.trim().is_empty() {
             let hidden_selected = total_selected_apps.saturating_sub(visible_selected_apps);
-            ui.label(format!(
-                "{} applications visible; filtering does not change the selection.",
-                visible.len()
-            ));
+            ui.label(
+                crate::language::text(language, "win11_apps_visible_count")
+                    .replace("{count}", &visible.len().to_string()),
+            );
             if hidden_selected > 0 {
                 ui.colored_label(
                     app_material::warning(),
-                    format!(
-                        "{hidden_selected} selected applications are hidden by the current filters and remain in the removal list."
-                    ),
+                    crate::language::text(language, "win11_apps_hidden_selected")
+                        .replace("{count}", &hidden_selected.to_string()),
                 );
             }
         }
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Select all visible").clicked() {
+            if ui
+                .button(crate::language::text(language, "win11_apps_select_visible"))
+                .clicked()
+            {
                 selection_updates.extend(
                     visible
                         .iter()
                         .map(|index| (resources.apps.apps[*index].app_ids.clone(), true)),
                 );
             }
-            if ui.button("Clear visible selection").clicked() {
+            if ui
+                .button(crate::language::text(language, "win11_apps_clear_visible"))
+                .clicked()
+            {
                 selection_updates.extend(
                     visible
                         .iter()
@@ -1831,7 +1847,7 @@ impl Win11DebloatPanel {
         }
     }
 
-    fn render_deployment(&mut self, ui: &mut egui::Ui) {
+    fn render_deployment(&mut self, ui: &mut egui::Ui, language: crate::language::Language) {
         let Some(resources) = &self.resources else {
             return;
         };
@@ -1848,12 +1864,20 @@ impl Win11DebloatPanel {
             .features
             .iter()
             .any(|feature| feature.id == "CreateRestorePoint");
-        ui.heading("Deployment behavior");
+        ui.heading(crate::language::text(language, "win11_deploy_heading"));
         let mut current_user =
             initial_scope == app_core::win11_debloat::Win11DebloatAppRemovalScope::CurrentUser;
         ui.horizontal_wrapped(|ui| {
-            ui.radio_value(&mut current_user, false, "All users");
-            ui.radio_value(&mut current_user, true, "Current user");
+            ui.radio_value(
+                &mut current_user,
+                false,
+                crate::language::text(language, "win11_deploy_all_users"),
+            );
+            ui.radio_value(
+                &mut current_user,
+                true,
+                crate::language::text(language, "win11_deploy_current_user"),
+            );
         });
         let scope_changed = current_user
             != (initial_scope == app_core::win11_debloat::Win11DebloatAppRemovalScope::CurrentUser);
@@ -1862,18 +1886,21 @@ impl Win11DebloatPanel {
         changed |= ui
             .checkbox(
                 &mut restart,
-                "Restart Windows Explorer after a future registry apply",
+                crate::language::text(language, "win11_deploy_restart_explorer"),
             )
             .changed();
         if restart {
-            ui.colored_label(app_material::warning(), "Explorer restart closes open File Explorer windows and briefly refreshes the desktop.");
+            ui.colored_label(
+                app_material::warning(),
+                crate::language::text(language, "win11_deploy_explorer_warning"),
+            );
         }
         let mut create_restore_point = restore_feature_enabled;
         if can_create_restore_point {
             if ui
                 .checkbox(
                     &mut create_restore_point,
-                    "Create a Windows restore point when a future apply runs",
+                    crate::language::text(language, "win11_deploy_restore_point"),
                 )
                 .changed()
             {
@@ -1906,7 +1933,7 @@ impl Win11DebloatPanel {
             }
         }
         ui.separator();
-        ui.label("Choosing a scope or restore point only edits this profile. It does not remove applications or change the registry.");
+        ui.label(crate::language::text(language, "win11_deploy_profile_only"));
     }
 
     fn render_preview(&self, ui: &mut egui::Ui, language: crate::language::Language) {

@@ -3420,6 +3420,52 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "win11_core_operation_set_dword" => ["设置 DWORD：{value}", "設定 DWORD：{value}", "Set DWORD: {value}"],
         "win11_core_operation_set_binary" => ["设置二进制数据 · {count} 字节", "設定二進位資料 · {count} 位元組", "Set binary data · {count} bytes"],
         "win11_core_no_selection" => ["不选择", "不選取", "No selection"],
+        "win11_apps_selected_count" => [
+            "已选择 {count} 个应用 ID 用于移除",
+            "已選取 {count} 個應用程式 ID 用於移除",
+            "{count} application IDs selected for removal",
+        ],
+        "win11_apps_select_defaults" => [
+            "选择默认应用",
+            "選取預設應用程式",
+            "Select default applications",
+        ],
+        "win11_apps_search" => ["搜索", "搜尋", "Search"],
+        "win11_apps_visible_count" => [
+            "当前显示 {count} 个应用；筛选不会改变选择。",
+            "目前顯示 {count} 個應用程式；篩選不會變更選取項目。",
+            "{count} applications visible; filtering does not change the selection.",
+        ],
+        "win11_apps_hidden_selected" => [
+            "有 {count} 个已选应用被当前筛选隐藏，但仍会保留在移除列表中。",
+            "有 {count} 個已選應用程式被目前篩選隱藏，但仍會保留在移除清單中。",
+            "{count} selected applications are hidden by the current filters and remain in the removal list.",
+        ],
+        "win11_apps_select_visible" => ["全选可见项", "全選可見項目", "Select all visible"],
+        "win11_apps_clear_visible" => ["清除可见项选择", "清除可見項目選取", "Clear visible selection"],
+        "win11_deploy_heading" => ["部署行为", "部署行為", "Deployment behavior"],
+        "win11_deploy_all_users" => ["所有用户", "所有使用者", "All users"],
+        "win11_deploy_current_user" => ["当前用户", "目前使用者", "Current user"],
+        "win11_deploy_restart_explorer" => [
+            "未来应用注册表配置后重启 Windows Explorer",
+            "未來套用登錄設定後重新啟動 Windows Explorer",
+            "Restart Windows Explorer after a future registry apply",
+        ],
+        "win11_deploy_explorer_warning" => [
+            "重启 Explorer 会关闭已打开的文件资源管理器窗口，并短暂刷新桌面。",
+            "重新啟動 Explorer 會關閉已開啟的檔案總管視窗，並短暫重新整理桌面。",
+            "Explorer restart closes open File Explorer windows and briefly refreshes the desktop.",
+        ],
+        "win11_deploy_restore_point" => [
+            "未来应用配置时创建 Windows 还原点",
+            "未來套用設定時建立 Windows 還原點",
+            "Create a Windows restore point when a future apply runs",
+        ],
+        "win11_deploy_profile_only" => [
+            "选择范围或还原点只会编辑此配置，不会移除应用或更改注册表。",
+            "選擇範圍或還原點只會編輯此設定，不會移除應用程式或變更登錄。",
+            "Choosing a scope or restore point only edits this profile. It does not remove applications or change the registry.",
+        ],
         "debloater_title" => ["Kudu Debloater", "Kudu Debloater", "Kudu Debloater"],
         "debloater_description" => [
             "查看当前用户安装的固定目录 AppX 应用。此处无法撤销移除操作。",
