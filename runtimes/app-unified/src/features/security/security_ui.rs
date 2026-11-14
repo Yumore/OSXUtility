@@ -13,7 +13,7 @@ impl UnifiedApp {
             {
                 let cloud_context = ui.ctx().clone();
                 self.windows_kudu_cloud_panel
-                    .show(ui, &cloud_context, self.theme);
+                    .show(ui, &cloud_context, self.theme, self.preferences.language);
                 let threat_context = ui.ctx().clone();
                 material_card(ui, self.theme, |ui| {
                     self.windows_kudu_threat_monitor_panel

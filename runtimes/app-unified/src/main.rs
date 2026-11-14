@@ -5432,7 +5432,8 @@ impl eframe::App for UnifiedApp {
                     privacy_history_events.push(event);
                 }
             }
-            self.windows_kudu_cloud_panel.poll_background(context);
+            self.windows_kudu_cloud_panel
+                .poll_background(context, language);
             self.windows_kudu_threat_monitor_panel
                 .poll_notifications(context, self.theme, language);
             let cloud_status = self.windows_kudu_cloud_agent.status();
