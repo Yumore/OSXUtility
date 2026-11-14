@@ -29,6 +29,9 @@ use zip::write::SimpleFileOptions;
 use zip::ZipArchive;
 use zip::ZipWriter;
 
+#[path = "wim.rs"]
+mod wim;
+
 const MAX_ENTRIES: usize = 100_000;
 const MAX_COMPRESSION_INPUTS: usize = 256;
 const MAX_EXPANDED_BYTES: u64 = 100 * 1024 * 1024 * 1024;
@@ -270,6 +273,7 @@ pub struct ArchivePreview {
     pub declared_bytes: u64,
     pub requires_password: bool,
     format: ArchiveFormat,
+    wim: Option<wim::Plan>,
 }
 
 pub fn set_extraction_parent(preview: &mut ArchivePreview, parent: &Path) -> Result<(), String> {
@@ -318,6 +322,7 @@ enum ArchiveFormat {
     Snappy,
     SevenZip,
     Iso,
+    Wim,
 }
 
 #[derive(Clone)]
@@ -800,6 +805,8 @@ fn archive_format(path: &Path) -> Option<ArchiveFormat> {
             ArchiveFormat::SevenZip
         } else if lowercase.ends_with(".rar") {
             ArchiveFormat::Rar
+        } else if lowercase.ends_with(".wim") || lowercase.ends_with(".esd") {
+            ArchiveFormat::Wim
         } else if lowercase.ends_with(".iso") {
             ArchiveFormat::Iso
         } else if lowercase.ends_with(".tar.gz") || lowercase.ends_with(".tgz") {
@@ -848,12 +855,12 @@ fn preview_with_cancel_and_password(
         .map_err(|error| format!("Could not open archive: {error}"))?;
     if !source.is_file() {
         return Err(
-                "Choose an existing ZIP, ZIPX, JAR, RAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, or TAR.SZ file."
+                "Choose an existing ZIP, ZIPX, JAR, RAR, WIM, ESD, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, or TAR.SZ file."
                 .to_owned(),
         );
     }
     let format = archive_format(&source).ok_or_else(|| {
-        "Only ZIP, ZIPX, JAR, RAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, and TAR.SZ archives are supported."
+        "Only ZIP, ZIPX, JAR, RAR, WIM, ESD, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, and TAR.SZ archives are supported."
             .to_owned()
     })?;
     match format {
@@ -862,6 +869,18 @@ fn preview_with_cancel_and_password(
             preview_rar(source, cancel, (!password.is_empty()).then_some(password))
         }
         ArchiveFormat::SevenZip => preview_sevenz(source, cancel),
+        ArchiveFormat::Wim => {
+            let (wim, entries, declared_bytes) = wim::preview(&source, cancel)?;
+            Ok(ArchivePreview {
+                output_dir: extraction_folder(&source, ArchiveFormat::Wim)?,
+                source,
+                entries,
+                declared_bytes,
+                requires_password: false,
+                format: ArchiveFormat::Wim,
+                wim: Some(wim),
+            })
+        }
         ArchiveFormat::Iso => preview_iso(source, cancel),
         ArchiveFormat::Tar
         | ArchiveFormat::TarGz
@@ -1098,6 +1117,7 @@ fn preview_sevenz(
         declared_bytes,
         requires_password: false,
         format: ArchiveFormat::SevenZip,
+        wim: None,
     })
 }
 
@@ -1339,6 +1359,7 @@ fn preview_rar(
         declared_bytes,
         requires_password,
         format: ArchiveFormat::Rar,
+        wim: None,
     })
 }
 
@@ -1354,6 +1375,7 @@ fn preview_iso(
         declared_bytes,
         requires_password: false,
         format: ArchiveFormat::Iso,
+        wim: None,
     })
 }
 
@@ -1618,6 +1640,7 @@ fn preview_single_stream<R: Read>(
         declared_bytes,
         requires_password: false,
         format,
+        wim: None,
     })
 }
 
@@ -1866,6 +1889,7 @@ fn preview_zip(
         declared_bytes,
         requires_password: false,
         format: ArchiveFormat::Zip,
+        wim: None,
     })
 }
 
@@ -1934,6 +1958,7 @@ fn preview_tar(
         declared_bytes,
         requires_password: false,
         format,
+        wim: None,
     })
 }
 
@@ -1978,6 +2003,8 @@ fn extraction_folder_base_name(source: &Path, format: ArchiveFormat) -> String {
         ArchiveFormat::Zip => 4,
         ArchiveFormat::Rar => 4,
         ArchiveFormat::SevenZip => 3,
+        ArchiveFormat::Wim if filename.to_ascii_lowercase().ends_with(".esd") => 4,
+        ArchiveFormat::Wim => 4,
         ArchiveFormat::Iso => 4,
         ArchiveFormat::Tar => 4,
         ArchiveFormat::TarXz if filename.to_ascii_lowercase().ends_with(".tar.xz") => 7,
@@ -2093,6 +2120,7 @@ pub fn extract_with_password_progress(
     if current.entries != prepared.entries
         || current.declared_bytes != prepared.declared_bytes
         || current.requires_password != prepared.requires_password
+        || current.wim != prepared.wim
     {
         return Err("Archive contents changed since preview; preview it again.".to_owned());
     }
@@ -2157,6 +2185,9 @@ fn extract_into(
     }
     if prepared.format == ArchiveFormat::Iso {
         return extract_iso_into(prepared, progress);
+    }
+    if prepared.format == ArchiveFormat::Wim {
+        return wim::extract(prepared, progress);
     }
     if matches!(
         prepared.format,

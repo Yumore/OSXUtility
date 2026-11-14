@@ -61,6 +61,13 @@
 - macOS Rust package 注册 ZIPX UTI 和 Finder 文件打开扩展名；简中、繁中、英语说明列出支持的 ZIPX 条目算法。zip-rs 来源、版本和许可证不变且未修改上游源码；启用 codec 的依赖版本与许可证已列入 `LICENSES/ThirdPartyNotices.md`。
 - 本次定向 `rustfmt --check`、锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified`、打包脚本 `bash -n` 与生成 plist 校验、6 个 ZIPX 相关键各含 3 个语言值和 `git diff --check` 均通过。未运行测试、ZIPX 样例、Finder/GUI 或 Windows/Linux 目标构建。
 
+## Rust WIM/ESD 多镜像读取与解压（2026-11-14）
+
+- Unified Archives 现通过纯 Rust `burnout-wim` 3.4.1 读取 `.wim`/`.esd`，支持 XPRESS、LZX、LZMS 资源解码；一个归档内的所有镜像分别放入 `Image-{序号}-{镜像名}` 目录，避免静默忽略其他镜像。macOS bundle 注册 WIM/ESD 文件类型和 Finder 打开扩展名。
+- 解码前校验资源文件边界、压缩分块索引和分块尺寸；元数据解析前预扫描条目数、路径深度和累计路径长度，限制解析器内存放大。限制 64 个镜像、32 MiB lookup/chunk table、32 MiB 单镜像元数据、64 MiB 累计完整路径、100,000 个条目和 100 GiB 展开总量，并在流写入时检查取消与声明大小。拒绝多卷/跨卷资源、重解析点、命名备用数据流、重复/冲突目标路径、跨平台不安全路径；硬链接按内容分别写出。
+- 新依赖 `burnout-wim` 与传递依赖 `burnout-core` 均为 MIT，来源 revision `9064f205f804e8c5e43bb8c73ad3740b0d059d3d`，许可证记录已加入第三方声明。归档页说明、错误提示和多镜像说明提供简中、繁中、英语。
+- 锁定离线 macOS `cargo check --offline --jobs 6 -p app-unified` 通过；本次未运行测试、真实 WIM/ESD 样例、GUI/Finder 操作或 Windows/Linux 目标编译。全工程 Rust 迁移与其他归档格式差异仍在进行。
+
 ## 2026-11-13 Swift 主应用登录项设置迁入 Rust
 - 统一 Monitoring 页现在通过 `SMAppService.mainAppService()` 显示主应用登录项状态，并支持注册、移除、审批跳转和手动刷新；此服务与菜单栏监控 helper 分开，所有状态读取和修改均在后台线程完成。
 - Runtime class check 将旧版 macOS 显示为 API 不可用；对 `RequiresApproval` 状态提供系统设置入口。复核后增加刷新按钮，避免用户从系统设置返回时继续看到旧授权状态。

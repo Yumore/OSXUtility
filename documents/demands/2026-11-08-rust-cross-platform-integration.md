@@ -573,3 +573,9 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 
 - 统一 System 页面现提供 Kudu 清理近期文件保护、清理前关闭浏览器、逐文件日志保留、计划任务回收站保护、全局排除规则、备份目录及注册表备份模式。继续复用现有加密配置 provider 和 core 校验；Cloud 威胁共享与本机通知已在 Security 页展示，不重复添加。
 - 配置读取/更新在后台执行；坏配置不会以默认值替代或写入，目录选择验证现存绝对目录，排除项继续通过 core 校验。固定文案遵循简中/繁中/英语并使用统一 Material 卡片；编辑会等待清理、安全和软件操作结束。Windows 专属 provider/路由因本机缺少 Windows Rust target 未编译或运行。
+
+## 2026-11-14 WIM/ESD 归档格式 Rust 迁移
+
+- 统一 Archives 页新增 `.wim` 和 `.esd` 预览、解压，使用 `burnout-wim` 3.4.1 的 Rust XPRESS、LZX、LZMS 解码。归档内每个镜像分别写入 `Image-{序号}-{镜像名}` 子目录，保留多镜像内容；单卷/单文件、最多 64 镜像、100,000 条目、100 GiB 解压总量。
+- 解码前检查资源偏移、分块表、分块大小及展开边界；元数据解析前预扫描条目数、路径深度和累计路径长度，限制解析器的内存放大。拒绝跨卷资源、重解析点、命名备用数据流、危险/重复路径及文件/目录路径冲突。错误和说明遵循共享 egui + app-material、简体/繁体/英语约束。macOS bundle 增加 WIM/ESD UTI 和 Finder 路由。
+- 依赖与 MIT 许可已记录。锁定离线 macOS `cargo check --offline --jobs 6 -p app-unified` 通过；没有执行测试或实际 WIM/ESD 样例，也未完成 Windows/Linux 目标、GUI 或 Finder 验收。多卷、重解析点及命名备用数据流继续列为不支持的格式差异。

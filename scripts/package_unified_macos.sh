@@ -115,6 +115,7 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
                 <string>com.sun.java-archive</string>
                 <string>org.7-zip.7-zip-archive</string>
                 <string>com.rarlab.rar-archive</string>
+                <string>com.yumore.osxutility.archive.wim</string>
                 <string>public.tar-archive</string>
                 <string>org.gnu.gnu-zip-archive</string>
                 <string>org.gnu.gnu-zip-tar-archive</string>
@@ -147,6 +148,13 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
             <key>UTTypeConformsTo</key><array><string>public.zip-archive</string></array>
             <key>UTTypeTagSpecification</key>
             <dict><key>public.filename-extension</key><array><string>zipx</string></array></dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.yumore.osxutility.archive.wim</string>
+            <key>UTTypeDescription</key><string>Windows Imaging Archive</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>wim</string><string>esd</string></array></dict>
         </dict>
         <dict>
             <key>UTTypeIdentifier</key><string>org.tukaani.xz-archive</string>

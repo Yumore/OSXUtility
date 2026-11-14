@@ -596,11 +596,11 @@ fn localized_archive_message(language: crate::language::Language, message: &str)
             "archives_error_rar_password_incorrect",
         ),
         (
-            "Choose an existing ZIP, ZIPX, JAR, RAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, or TAR.SZ file.",
+            "Choose an existing ZIP, ZIPX, JAR, RAR, WIM, ESD, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, or TAR.SZ file.",
             "archives_error_choose_supported_archive",
         ),
         (
-            "Only ZIP, ZIPX, JAR, RAR, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, and TAR.SZ archives are supported.",
+            "Only ZIP, ZIPX, JAR, RAR, WIM, ESD, GZIP, BZIP2, XZ, LZIP, LZ4, ZSTD, BROTLI, SNAPPY, 7Z, ISO, TAR, TAR.GZ, TAR.BZ2, TAR.XZ, TAR.ZST, TAR.BR, and TAR.SZ archives are supported.",
             "archives_error_unsupported_archive_format",
         ),
         (
@@ -618,6 +618,58 @@ fn localized_archive_message(language: crate::language::Language, message: &str)
         (
             "RAR archive contents changed since preview.",
             "archives_error_rar_changed",
+        ),
+        (
+            "Multi-part WIM images are not supported.",
+            "archives_error_wim_multivolume",
+        ),
+        (
+            "WIM archive contains more than 64 images.",
+            "archives_error_wim_images_limit",
+        ),
+        (
+            "WIM archive contains no images.",
+            "archives_error_wim_no_images",
+        ),
+        (
+            "WIM archive uses an unsupported compression chunk size.",
+            "archives_error_wim_chunk_size",
+        ),
+        (
+            "WIM archive resource table exceeds the safety limit.",
+            "archives_error_wim_resource_limit",
+        ),
+        (
+            "WIM metadata exceeds the safety limit.",
+            "archives_error_wim_metadata_limit",
+        ),
+        (
+            "WIM archive contains a resource outside the file.",
+            "archives_error_wim_resource_bounds",
+        ),
+        (
+            "WIM archive contains named alternate data streams.",
+            "archives_error_wim_named_streams",
+        ),
+        (
+            "WIM archive contains conflicting file and directory paths.",
+            "archives_error_wim_path_conflict",
+        ),
+        (
+            "WIM archive contents changed since preview.",
+            "archives_error_wim_changed",
+        ),
+        (
+            "WIM preview data is missing; preview the archive again.",
+            "archives_error_wim_missing_preview",
+        ),
+        (
+            "WIM archive references missing file data.",
+            "archives_error_wim_missing_stream",
+        ),
+        (
+            "WIM entry has an unsafe path.",
+            "archives_error_wim_unsafe_path",
         ),
         (
             "RAR archive contains a directory with unexpected data.",
@@ -711,6 +763,62 @@ fn localized_archive_message(language: crate::language::Language, message: &str)
         (
             "RAR archive contains a special filesystem entry: ",
             "archives_error_rar_special",
+        ),
+        (
+            "WIM archive contains a reparse point: ",
+            "archives_error_wim_reparse_prefix",
+        ),
+        (
+            "WIM entry has an unsafe path: ",
+            "archives_error_wim_unsafe_path_prefix",
+        ),
+        (
+            "WIM archive contains a duplicate path: ",
+            "archives_error_wim_duplicate_path_prefix",
+        ),
+        (
+            "WIM extraction path is not a directory: ",
+            "archives_error_wim_not_directory_prefix",
+        ),
+        (
+            "Could not inspect WIM extraction directory: ",
+            "archives_error_wim_inspect_prefix",
+        ),
+        (
+            "Could not create WIM extraction directory: ",
+            "archives_error_wim_create_directory_prefix",
+        ),
+        (
+            "Could not create WIM output file: ",
+            "archives_error_wim_create_file_prefix",
+        ),
+        (
+            "Could not flush WIM output file: ",
+            "archives_error_wim_flush_file_prefix",
+        ),
+        (
+            "Could not inspect WIM archive: ",
+            "archives_error_wim_inspect_archive_prefix",
+        ),
+        (
+            "WIM archive references missing file data: ",
+            "archives_error_wim_missing_stream_prefix",
+        ),
+        (
+            "WIM metadata contains unsupported data: ",
+            "archives_error_wim_metadata_prefix",
+        ),
+        (
+            "Could not continue WIM extraction: ",
+            "archives_error_wim_continue_prefix",
+        ),
+        (
+            "Could not read WIM archive: ",
+            "archives_error_wim_read_prefix",
+        ),
+        (
+            "Could not extract WIM file ",
+            "archives_error_wim_extract_prefix",
         ),
         (
             "RAR entry has an unsafe path: ",

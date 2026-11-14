@@ -27,6 +27,7 @@ sevenz-rust2.workspace = true
 rars.workspace = true
 zeroize.workspace = true
 hadris-iso.workspace = true
+burnout-wim.workspace = true
 url.workspace = true
 serde_json.workspace = true
 getrandom.workspace = true
