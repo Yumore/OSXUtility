@@ -728,8 +728,16 @@ impl UnifiedApp {
                 let other_operations_busy = self.cleanup_busy_excluding_downloads_review()
                     || self.security_operation_running();
                 self.kudu_downloads_review_panel
-                    .render(ui, self.theme, other_operations_busy);
-                for event in self.kudu_downloads_review_panel.take_history_events() {
+                    .render(
+                        ui,
+                        self.theme,
+                        self.preferences.language,
+                        other_operations_busy,
+                    );
+                for event in self
+                    .kudu_downloads_review_panel
+                    .take_history_events(self.preferences.language)
+                {
                     self.record_automation_action(&event.action, &event.target, &event.detail);
                 }
             }

@@ -1,3 +1,4 @@
+use crate::language::Language;
 use app_core::cancellation::CancellationToken;
 use app_core::downloads_review::{
     DownloadEntry, DownloadKind, DownloadsReviewProvider, DownloadsScanResult,
@@ -117,24 +118,50 @@ impl KuduDownloadsReviewPanel {
         self.active_operation.is_some()
     }
 
-    pub(super) fn take_history_events(&mut self) -> Vec<DownloadsReviewHistoryEvent> {
+    pub(super) fn take_history_events(
+        &mut self,
+        language: Language,
+    ) -> Vec<DownloadsReviewHistoryEvent> {
         std::mem::take(&mut self.history_events)
+            .into_iter()
+            .map(|mut event| {
+                let original_action = event.action.clone();
+                event.detail =
+                    localize_downloads_history_detail(language, &original_action, &event.detail);
+                event.action = localize_downloads_history_action(language, &event.action);
+                event.target =
+                    downloads_text(language, "downloads_review_history_target").to_owned();
+                event
+            })
+            .collect()
     }
 
     /// Renders the standalone page while preserving this panel's scan and review state.
-    pub(super) fn render(&mut self, ui: &mut egui::Ui, theme: ThemeMode, host_busy: bool) {
+    pub(super) fn render(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: Language,
+        host_busy: bool,
+    ) {
         if !self.entry_refresh_started && !host_busy {
             self.entry_refresh_started = true;
             self.start_scan();
         }
-        self.show_contents(ui, theme, host_busy);
+        self.show_contents(ui, theme, language, host_busy);
     }
 
-    fn show_contents(&mut self, ui: &mut egui::Ui, theme: ThemeMode, host_busy: bool) {
-        self.render_header(ui, theme);
-        self.render_toolbar(ui, theme, host_busy);
-        self.render_feedback(ui, theme);
-        self.render_activity(ui, theme);
+    fn show_contents(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: Language,
+        host_busy: bool,
+    ) {
+        self.render_header(ui, theme, language);
+        self.render_toolbar(ui, theme, language, host_busy);
+        self.render_feedback(ui, theme, language);
+        self.render_activity(ui, theme, language);
 
         if self.result.is_some() {
             let busy = self.is_busy() || host_busy;
@@ -150,6 +177,7 @@ impl KuduDownloadsReviewPanel {
                         confirmation: &mut self.confirmation,
                         confirmed: &mut self.confirmed,
                         trash_result: self.trash_result.as_ref(),
+                        language,
                         busy,
                     },
                 );
@@ -162,7 +190,7 @@ impl KuduDownloadsReviewPanel {
             }
         } else {
             if self.active_operation != Some(ActiveOperation::Scan) {
-                self.render_empty_state(ui, theme);
+                self.render_empty_state(ui, theme, language);
             }
         }
     }
@@ -175,29 +203,40 @@ impl KuduDownloadsReviewPanel {
         }
     }
 
-    fn render_header(&self, ui: &mut egui::Ui, theme: ThemeMode) {
+    fn render_header(&self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
         crate::material_card(ui, theme, |ui| {
-            ui.label("Review regular files in the configured Downloads folder. Filter and select files before moving them to the Windows Recycle Bin.");
+            ui.label(downloads_text(language, "downloads_review_description"));
             ui.add_space(6.0);
-            ui.strong(RichText::new("Safety scope").color(app_material::primary()));
-            ui.label("Only top-level files are scanned. Incomplete downloads, directories, reparse points, and hard links are skipped. Before recycling, the provider rechecks the scan session and file identity, stages each file in the Downloads folder, then sends it to the Recycle Bin.");
+            ui.strong(
+                RichText::new(downloads_text(language, "downloads_review_safety_title"))
+                    .color(app_material::primary()),
+            );
+            ui.label(downloads_text(language, "downloads_review_safety_scope"));
         });
     }
 
-    fn render_toolbar(&mut self, ui: &mut egui::Ui, theme: ThemeMode, host_busy: bool) {
+    fn render_toolbar(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: Language,
+        host_busy: bool,
+    ) {
         crate::material_card(ui, theme, |ui| {
             ui.horizontal(|ui| {
                 if ui
                     .add_enabled(
                         !self.is_busy() && !host_busy,
-                        egui::Button::new("Scan downloads"),
+                        egui::Button::new(downloads_text(language, "downloads_review_scan")),
                     )
                     .clicked()
                 {
                     self.start_scan();
                 }
                 if self.active_operation == Some(ActiveOperation::Scan)
-                    && ui.button("Stop scan").clicked()
+                    && ui
+                        .button(downloads_text(language, "downloads_review_stop_scan"))
+                        .clicked()
                 {
                     self.cancellation.cancel();
                     self.notice = None;
@@ -206,12 +245,18 @@ impl KuduDownloadsReviewPanel {
         });
     }
 
-    fn render_feedback(&mut self, ui: &mut egui::Ui, theme: ThemeMode) {
+    fn render_feedback(&mut self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
         if let Some(error) = self.error.clone() {
             crate::material_card(ui, theme, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.colored_label(app_material::error(), error);
-                    if ui.small_button("Dismiss").clicked() {
+                    ui.colored_label(
+                        app_material::error(),
+                        localize_downloads_message(language, &error),
+                    );
+                    if ui
+                        .small_button(downloads_text(language, "downloads_review_dismiss"))
+                        .clicked()
+                    {
                         self.error = None;
                     }
                 });
@@ -219,35 +264,41 @@ impl KuduDownloadsReviewPanel {
         }
         if let Some(notice) = &self.notice {
             crate::material_card(ui, theme, |ui| {
-                ui.label(RichText::new(notice).color(app_material::text_secondary()));
+                ui.label(
+                    RichText::new(localize_downloads_message(language, notice))
+                        .color(app_material::text_secondary()),
+                );
             });
         }
     }
 
-    fn render_activity(&self, ui: &mut egui::Ui, theme: ThemeMode) {
+    fn render_activity(&self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
         let message = match self.active_operation {
-            Some(ActiveOperation::Scan) => Some("Scanning the configured Downloads folder…"),
-            Some(ActiveOperation::Trash) => Some("Rechecking and moving selected files…"),
-            Some(ActiveOperation::Reveal) => Some("Opening the selected file location…"),
+            Some(ActiveOperation::Scan) => Some("downloads_review_activity_scan"),
+            Some(ActiveOperation::Trash) => Some("downloads_review_activity_trash"),
+            Some(ActiveOperation::Reveal) => Some("downloads_review_activity_reveal"),
             None => None,
         };
         if let Some(message) = message {
             crate::material_card(ui, theme, |ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(message);
+                    ui.label(downloads_text(language, message));
                 });
             });
         }
     }
 
-    fn render_empty_state(&self, ui: &mut egui::Ui, theme: ThemeMode) {
+    fn render_empty_state(&self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
         crate::material_card(ui, theme, |ui| {
             ui.vertical_centered(|ui| {
                 ui.add_space(22.0);
                 ui.label(RichText::new("⇩").size(36.0).color(app_material::primary()));
-                ui.heading("Review your Downloads folder");
-                ui.label("Scan to filter files by name, type, and age.");
+                ui.heading(downloads_text(language, "downloads_review_empty_title"));
+                ui.label(downloads_text(
+                    language,
+                    "downloads_review_empty_description",
+                ));
                 ui.add_space(22.0);
             });
         });
@@ -483,6 +534,7 @@ struct ReviewResultsState<'a> {
     confirmation: &'a mut String,
     confirmed: &'a mut bool,
     trash_result: Option<&'a DownloadsTrashResult>,
+    language: Language,
     busy: bool,
 }
 
@@ -494,32 +546,36 @@ fn render_review_results(ui: &mut egui::Ui, state: ReviewResultsState<'_>) -> Re
         confirmation,
         confirmed,
         trash_result,
+        language,
         busy,
     } = state;
 
-    ui.label(format!("Downloads folder: {}", result.directory));
+    ui.label(render_downloads_template(
+        downloads_text(language, "downloads_review_folder"),
+        &[("path", &result.directory)],
+    ));
     if result.limited {
         ui.colored_label(
             app_material::warning(),
-            "The scan reached its limit of 10,000 entries or 30 seconds. Only scanned top-level files are shown.",
+            downloads_text(language, "downloads_review_scan_limit"),
         );
     }
 
     let mut filters_changed = false;
     ui.horizontal_wrapped(|ui| {
-        ui.label("Search");
+        ui.label(downloads_text(language, "downloads_review_search"));
         filters_changed |= ui
             .add_enabled(
                 !busy,
                 egui::TextEdit::singleline(&mut filters.search)
                     .desired_width(180.0)
-                    .hint_text("File name"),
+                    .hint_text(downloads_text(language, "downloads_review_search_hint")),
             )
             .changed();
         ui.add_enabled_ui(!busy, |ui| {
             egui::ComboBox::from_id_salt("downloads_review_kind")
                 .width(140.0)
-                .selected_text(kind_filter_label(filters.kind))
+                .selected_text(kind_filter_label(language, filters.kind))
                 .show_ui(ui, |ui| {
                     for filter in [
                         KindFilter::All,
@@ -529,7 +585,11 @@ fn render_review_results(ui: &mut egui::Ui, state: ReviewResultsState<'_>) -> Re
                         KindFilter::Other,
                     ] {
                         filters_changed |= ui
-                            .selectable_value(&mut filters.kind, filter, kind_filter_label(filter))
+                            .selectable_value(
+                                &mut filters.kind,
+                                filter,
+                                kind_filter_label(language, filter),
+                            )
                             .changed();
                     }
                 });
@@ -537,17 +597,15 @@ fn render_review_results(ui: &mut egui::Ui, state: ReviewResultsState<'_>) -> Re
         ui.add_enabled_ui(!busy, |ui| {
             egui::ComboBox::from_id_salt("downloads_review_age")
                 .width(150.0)
-                .selected_text(age_filter_label(filters.age_days))
+                .selected_text(age_filter_label(language, filters.age_days))
                 .show_ui(ui, |ui| {
-                    for (days, label) in [
-                        (0, "Any age"),
-                        (30, "Over 30 days"),
-                        (90, "Over 90 days"),
-                        (180, "Over 180 days"),
-                        (365, "Over 365 days"),
-                    ] {
+                    for days in [0, 30, 90, 180, 365] {
                         filters_changed |= ui
-                            .selectable_value(&mut filters.age_days, days, label)
+                            .selectable_value(
+                                &mut filters.age_days,
+                                days,
+                                age_filter_label(language, days),
+                            )
                             .changed();
                     }
                 });
@@ -555,11 +613,15 @@ fn render_review_results(ui: &mut egui::Ui, state: ReviewResultsState<'_>) -> Re
         ui.add_enabled_ui(!busy, |ui| {
             egui::ComboBox::from_id_salt("downloads_review_sort")
                 .width(140.0)
-                .selected_text(sort_order_label(filters.sort))
+                .selected_text(sort_order_label(language, filters.sort))
                 .show_ui(ui, |ui| {
                     for order in [SortOrder::Size, SortOrder::Age, SortOrder::Name] {
                         filters_changed |= ui
-                            .selectable_value(&mut filters.sort, order, sort_order_label(order))
+                            .selectable_value(
+                                &mut filters.sort,
+                                order,
+                                sort_order_label(language, order),
+                            )
                             .changed();
                     }
                 });
@@ -580,18 +642,25 @@ fn render_review_results(ui: &mut egui::Ui, state: ReviewResultsState<'_>) -> Re
         .filter(|file| selected.contains(&file.id))
         .fold(0u64, |sum, file| sum.saturating_add(file.size));
     ui.horizontal_wrapped(|ui| {
-        ui.label(format!(
-            "{} of {} files match · {} selected ({}) · {} skipped",
-            files.len(),
-            result.files.len(),
-            selected.len(),
-            format_bytes(selected_size),
-            result.skipped
+        let matches = files.len().to_string();
+        let total = result.files.len().to_string();
+        let selected_count = selected.len().to_string();
+        let selected_bytes = format_bytes(selected_size);
+        let skipped = result.skipped.to_string();
+        ui.label(render_downloads_template(
+            downloads_text(language, "downloads_review_match_summary"),
+            &[
+                ("matches", &matches),
+                ("total", &total),
+                ("selected", &selected_count),
+                ("size", &selected_bytes),
+                ("skipped", &skipped),
+            ],
         ));
         if ui
             .add_enabled(
                 !busy && !files.is_empty(),
-                egui::Button::new("Select all matching"),
+                egui::Button::new(downloads_text(language, "downloads_review_select_all")),
             )
             .clicked()
         {
@@ -603,9 +672,9 @@ fn render_review_results(ui: &mut egui::Ui, state: ReviewResultsState<'_>) -> Re
 
     if files.is_empty() {
         ui.label(if result.files.is_empty() {
-            "No regular files are available to review."
+            downloads_text(language, "downloads_review_no_files")
         } else {
-            "No files match. Adjust the search or filters and try again."
+            downloads_text(language, "downloads_review_no_matches")
         });
     } else {
         let visible_count = files.len().min(filters.shown);
@@ -620,16 +689,19 @@ fn render_review_results(ui: &mut egui::Ui, state: ReviewResultsState<'_>) -> Re
                     let file = files[index];
                     let mut is_selected = selected.contains(&file.id);
                     ui.horizontal(|ui| {
+                        let size_mib = format!("{:.2}", file.size as f64 / 1_048_576.0);
                         if ui
                             .add_enabled(
                                 !busy,
                                 egui::Checkbox::new(
                                     &mut is_selected,
-                                    format!(
-                                        "{} · {} · {:.2} MB",
-                                        file.name,
-                                        kind_label(file.kind),
-                                        file.size as f64 / 1_048_576.0
+                                    render_downloads_template(
+                                        downloads_text(language, "downloads_review_file_row"),
+                                        &[
+                                            ("name", &file.name),
+                                            ("kind", kind_label(language, file.kind)),
+                                            ("size", &size_mib),
+                                        ],
                                     ),
                                 ),
                             )
@@ -644,7 +716,13 @@ fn render_review_results(ui: &mut egui::Ui, state: ReviewResultsState<'_>) -> Re
                             *confirmed = false;
                         }
                         if ui
-                            .add_enabled(!busy, egui::Button::new("Show location"))
+                            .add_enabled(
+                                !busy,
+                                egui::Button::new(downloads_text(
+                                    language,
+                                    "downloads_review_show_location",
+                                )),
+                            )
                             .clicked()
                         {
                             reveal = Some(file.id.clone());
@@ -658,7 +736,10 @@ fn render_review_results(ui: &mut egui::Ui, state: ReviewResultsState<'_>) -> Re
         }
         if visible_count < files.len()
             && ui
-                .add_enabled(!busy, egui::Button::new("Show next 50"))
+                .add_enabled(
+                    !busy,
+                    egui::Button::new(downloads_text(language, "downloads_review_show_next")),
+                )
                 .clicked()
         {
             filters.shown = filters.shown.saturating_add(PAGE_SIZE);
@@ -668,7 +749,10 @@ fn render_review_results(ui: &mut egui::Ui, state: ReviewResultsState<'_>) -> Re
     if !selected.is_empty() {
         ui.separator();
         if ui
-            .add_enabled(!busy, egui::Button::new("Clear selection"))
+            .add_enabled(
+                !busy,
+                egui::Button::new(downloads_text(language, "downloads_review_clear_selection")),
+            )
             .clicked()
         {
             selected.clear();
@@ -677,17 +761,20 @@ fn render_review_results(ui: &mut egui::Ui, state: ReviewResultsState<'_>) -> Re
         }
         ui.colored_label(
             app_material::warning(),
-            "Selected files will move to the Windows Recycle Bin and can be restored there. If recycling fails, the provider attempts to restore the original file name and reports any staged file that needs manual review.",
+            downloads_text(language, "downloads_review_recycle_warning"),
         );
         ui.add_enabled_ui(!busy, |ui| {
             ui.checkbox(
                 confirmed,
-                "I confirm moving the selected downloads to the Recycle Bin",
+                downloads_text(language, "downloads_review_confirmation_check"),
             );
         });
         let mut trash_clicked = false;
         ui.horizontal_wrapped(|ui| {
-            ui.label(format!("Type {DOWNLOADS_TRASH_CONFIRMATION}"));
+            ui.label(render_downloads_template(
+                downloads_text(language, "downloads_review_confirmation_phrase"),
+                &[("phrase", DOWNLOADS_TRASH_CONFIRMATION)],
+            ));
             ui.add_enabled(
                 !busy,
                 egui::TextEdit::singleline(confirmation).desired_width(250.0),
@@ -695,7 +782,7 @@ fn render_review_results(ui: &mut egui::Ui, state: ReviewResultsState<'_>) -> Re
             if ui
                 .add_enabled(
                     !busy && *confirmed && confirmation.as_str() == DOWNLOADS_TRASH_CONFIRMATION,
-                    egui::Button::new("Move to Recycle Bin"),
+                    egui::Button::new(downloads_text(language, "downloads_review_move_to_bin")),
                 )
                 .clicked()
             {
@@ -709,15 +796,16 @@ fn render_review_results(ui: &mut egui::Ui, state: ReviewResultsState<'_>) -> Re
 
     if let Some(result) = trash_result {
         ui.separator();
-        ui.label(format!(
-            "Recycle Bin result: {} moved; {} skipped.",
-            result.trashed_ids.len(),
-            result.skipped_ids.len()
+        let moved = result.trashed_ids.len().to_string();
+        let skipped = result.skipped_ids.len().to_string();
+        ui.label(render_downloads_template(
+            downloads_text(language, "downloads_review_trash_result"),
+            &[("moved", &moved), ("skipped", &skipped)],
         ));
         if !result.recovery_paths.is_empty() {
             ui.colored_label(
                 app_material::warning(),
-                "These staged files need manual review or recovery:",
+                downloads_text(language, "downloads_review_recovery_paths"),
             );
             for path in &result.recovery_paths {
                 ui.label(RichText::new(path).monospace());
@@ -762,40 +850,343 @@ fn kind_matches(kind: DownloadKind, filter: KindFilter) -> bool {
     )
 }
 
-fn kind_filter_label(filter: KindFilter) -> &'static str {
+fn downloads_text(language: Language, key: &str) -> &'static str {
+    crate::language::text(language, key)
+}
+
+fn render_downloads_template(template: &str, values: &[(&str, &str)]) -> String {
+    let mut output = String::with_capacity(template.len());
+    let mut remaining = template;
+    while let Some(start) = remaining.find('{') {
+        output.push_str(&remaining[..start]);
+        let Some(end) = remaining[start + 1..].find('}') else {
+            output.push_str(&remaining[start..]);
+            return output;
+        };
+        let key_end = start + 1 + end;
+        let key = &remaining[start + 1..key_end];
+        if let Some((_, value)) = values.iter().find(|(name, _)| *name == key) {
+            output.push_str(value);
+        } else {
+            output.push_str(&remaining[start..=key_end]);
+        }
+        remaining = &remaining[key_end + 1..];
+    }
+    output.push_str(remaining);
+    output
+}
+
+fn localize_downloads_message(language: Language, message: &str) -> String {
+    let text = |key| downloads_text(language, key);
+    for (original, key) in [
+        (
+            "下载目录扫描会话无效。",
+            "downloads_review_error_invalid_session",
+        ),
+        (
+            "下载文件回收确认短语不匹配。",
+            "downloads_review_error_confirmation",
+        ),
+        (
+            "下载文件选择无效。",
+            "downloads_review_error_invalid_selection",
+        ),
+        (
+            "下载路径指向重解析点。",
+            "downloads_review_error_reparse_path",
+        ),
+        (
+            "下载文件是硬链接或文件身份不可用。",
+            "downloads_review_error_hardlink_identity",
+        ),
+        (
+            "下载目录审查状态锁已损坏。",
+            "downloads_review_error_state_lock",
+        ),
+        (
+            "下载目录审查正忙，请稍后重试。",
+            "downloads_review_error_busy",
+        ),
+        (
+            "下载目录在扫描期间发生变化，请重新扫描。",
+            "downloads_review_error_directory_changed",
+        ),
+        (
+            "下载扫描已过期，请重新扫描。",
+            "downloads_review_error_scan_expired",
+        ),
+        ("下载文件名无效。", "downloads_review_error_invalid_name"),
+        (
+            "所选下载文件已不在当前扫描结果中。",
+            "downloads_review_error_not_in_scan",
+        ),
+        (
+            "下载文件已发生变化，请重新扫描。",
+            "downloads_review_error_file_changed",
+        ),
+        (
+            "下载目录已在 Kudu 设置中排除。",
+            "downloads_review_error_excluded",
+        ),
+        (
+            "下载目录扫描已取消。",
+            "downloads_review_error_scan_cancelled",
+        ),
+        (
+            "Kudu 设置 cleaner.skipRecentMinutes 必须是有限数字。",
+            "downloads_review_error_recent_minutes",
+        ),
+        (
+            "Kudu 设置文件不是受支持的普通文件或超过 1 MiB。",
+            "downloads_review_error_settings_file",
+        ),
+        (
+            "Kudu 设置文件超过 1 MiB。",
+            "downloads_review_error_settings_size",
+        ),
+        (
+            "Kudu 设置 JSON 顶层必须是对象。",
+            "downloads_review_error_settings_root",
+        ),
+        (
+            "Kudu 设置 JSON 的 settings 字段必须是对象。",
+            "downloads_review_error_settings_object",
+        ),
+        (
+            "Kudu 设置 exclusions 必须是字符串数组。",
+            "downloads_review_error_exclusions_array",
+        ),
+        (
+            "Kudu 设置 exclusions 包含非字符串项目。",
+            "downloads_review_error_exclusions_item",
+        ),
+        (
+            "Kudu 设置 exclusions 包含空路径。",
+            "downloads_review_error_exclusions_empty",
+        ),
+        (
+            "Kudu 设置 showNotificationOnComplete 必须是布尔值。",
+            "downloads_review_error_notification_setting",
+        ),
+        (
+            "Kudu 设置 cleaner 字段必须是对象。",
+            "downloads_review_error_cleaner_object",
+        ),
+        (
+            "Kudu 设置 cleaner.closeBrowsersBeforeClean 必须是布尔值。",
+            "downloads_review_error_close_browsers_setting",
+        ),
+        (
+            "Kudu 下载目录审查目前仅支持 Windows。",
+            "downloads_review_error_windows_only",
+        ),
+        (
+            "Windows 下载目录不是普通目录。",
+            "downloads_review_error_downloads_folder_type",
+        ),
+        (
+            "Windows 回收站操作结束，但暂存文件仍存在。",
+            "downloads_review_error_staged_file_remains",
+        ),
+        (
+            "Windows 回收站操作未完成。",
+            "downloads_review_error_recycle_incomplete",
+        ),
+        ("下载文件目录无效。", "downloads_review_error_file_parent"),
+        (
+            "Downloads scan cancelled.",
+            "downloads_review_notice_scan_cancelled",
+        ),
+        (
+            "Opened the selected file location.",
+            "downloads_review_notice_location_opened",
+        ),
+        (
+            "The Downloads scan worker exited unexpectedly.",
+            "downloads_review_error_scan_worker",
+        ),
+        (
+            "The recycle worker exited unexpectedly.",
+            "downloads_review_error_recycle_worker",
+        ),
+        (
+            "The reveal worker exited unexpectedly.",
+            "downloads_review_error_reveal_worker",
+        ),
+        (
+            "The Downloads review worker exited unexpectedly.",
+            "downloads_review_error_review_worker",
+        ),
+    ] {
+        if message == original {
+            return text(key).to_owned();
+        }
+    }
+
+    for (prefix, key) in [
+        (
+            "打开文件身份句柄失败：",
+            "downloads_review_error_open_identity",
+        ),
+        ("读取文件身份失败：", "downloads_review_error_read_identity"),
+        ("读取下载目录失败：", "downloads_review_error_read_folder"),
+        (
+            "Kudu 设置 JSON 无效：",
+            "downloads_review_error_invalid_settings_json",
+        ),
+        (
+            "读取 Kudu 设置状态失败：",
+            "downloads_review_error_read_settings_state",
+        ),
+        (
+            "读取 Kudu 设置失败：",
+            "downloads_review_error_read_settings",
+        ),
+        (
+            "无法读取 Windows 下载目录：",
+            "downloads_review_error_read_windows_folder",
+        ),
+        ("解析下载目录失败：", "downloads_review_error_parse_folder"),
+        (
+            "创建下载恢复暂存目录失败：",
+            "downloads_review_error_create_recovery",
+        ),
+        (
+            "检查回收站暂存文件失败：",
+            "downloads_review_error_check_staged",
+        ),
+    ] {
+        if let Some(detail) = message.strip_prefix(prefix) {
+            return render_downloads_template(text(key), &[("detail", detail)]);
+        }
+    }
+    if let Some(status) = message
+        .strip_prefix("Windows 回收站操作失败（")
+        .and_then(|value| value.strip_suffix("）。"))
+    {
+        return render_downloads_template(
+            text("downloads_review_error_recycle_status"),
+            &[("status", status)],
+        );
+    }
+    if let Some(status) = message
+        .strip_prefix("无法打开下载文件位置（ShellExecuteW ")
+        .and_then(|value| value.strip_suffix("）。"))
+    {
+        return render_downloads_template(
+            text("downloads_review_error_shell_execute"),
+            &[("status", status)],
+        );
+    }
+    message.to_owned()
+}
+
+fn localize_downloads_history_action(language: Language, action: &str) -> String {
+    let key = match action {
+        "Downloads Review Scan" => "downloads_review_history_action_scan",
+        "Recycle Selected Downloads" => "downloads_review_history_action_recycle",
+        "Reveal Download Location" => "downloads_review_history_action_reveal",
+        "Downloads Review" => "downloads_review_history_action_review",
+        _ => return action.to_owned(),
+    };
+    downloads_text(language, key).to_owned()
+}
+
+fn localize_downloads_history_detail(language: Language, action: &str, detail: &str) -> String {
+    let text = |key| downloads_text(language, key);
+    if action == "Downloads Review Scan" {
+        if detail == "Scan cancelled." {
+            return text("downloads_review_history_scan_cancelled").to_owned();
+        }
+        if detail == "Scan failed; see the page for details." {
+            return text("downloads_review_history_scan_failed").to_owned();
+        }
+        if let Some(details) = detail.strip_prefix("Found ") {
+            if let Some((files, rest)) = details.split_once(" candidates; skipped ") {
+                let (skipped, limited) =
+                    if let Some(rest) = rest.strip_suffix("; scan limit reached.") {
+                        (
+                            rest.strip_suffix(" entries").unwrap_or(rest),
+                            text("downloads_review_history_limit_suffix"),
+                        )
+                    } else {
+                        (rest.strip_suffix(" entries.").unwrap_or(rest), "")
+                    };
+                return render_downloads_template(
+                    text("downloads_review_history_scan_result"),
+                    &[("files", files), ("skipped", skipped), ("limit", limited)],
+                );
+            }
+        }
+    }
+    if action == "Recycle Selected Downloads" {
+        if detail == "Recycle operation failed; see the page for details." {
+            return text("downloads_review_history_recycle_failed").to_owned();
+        }
+        if let Some(values) = detail.strip_prefix("Moved ") {
+            if let Some((moved, rest)) = values.split_once(" items to the Recycle Bin; skipped ") {
+                if let Some((skipped, recovery)) = rest.split_once("; ") {
+                    let recovery = recovery
+                        .strip_suffix(" recovery item(s) need review.")
+                        .unwrap_or(recovery);
+                    return render_downloads_template(
+                        text("downloads_review_history_recycle_result"),
+                        &[
+                            ("moved", moved),
+                            ("skipped", skipped),
+                            ("recovery", recovery),
+                        ],
+                    );
+                }
+            }
+        }
+    }
+    match detail {
+        "Opened a file location." => text("downloads_review_history_location_opened").to_owned(),
+        "Could not open the selected location; see the page for details." => {
+            text("downloads_review_history_location_failed").to_owned()
+        }
+        "Operation worker exited unexpectedly." => {
+            text("downloads_review_history_worker_stopped").to_owned()
+        }
+        _ => detail.to_owned(),
+    }
+}
+
+fn kind_filter_label(language: Language, filter: KindFilter) -> &'static str {
     match filter {
-        KindFilter::All => "All types",
-        KindFilter::Installer => "Installers",
-        KindFilter::Archive => "Archives",
-        KindFilter::DiskImage => "Disk images",
-        KindFilter::Other => "Other",
+        KindFilter::All => downloads_text(language, "downloads_review_kind_all"),
+        KindFilter::Installer => downloads_text(language, "downloads_review_kind_installers"),
+        KindFilter::Archive => downloads_text(language, "downloads_review_kind_archives"),
+        KindFilter::DiskImage => downloads_text(language, "downloads_review_kind_disk_images"),
+        KindFilter::Other => downloads_text(language, "downloads_review_kind_other"),
     }
 }
 
-fn kind_label(kind: DownloadKind) -> &'static str {
+fn kind_label(language: Language, kind: DownloadKind) -> &'static str {
     match kind {
-        DownloadKind::Installer => "Installer",
-        DownloadKind::Archive => "Archive",
-        DownloadKind::DiskImage => "Disk image",
-        DownloadKind::Other => "Other",
+        DownloadKind::Installer => downloads_text(language, "downloads_review_kind_installer"),
+        DownloadKind::Archive => downloads_text(language, "downloads_review_kind_archive"),
+        DownloadKind::DiskImage => downloads_text(language, "downloads_review_kind_disk_image"),
+        DownloadKind::Other => downloads_text(language, "downloads_review_kind_other"),
     }
 }
 
-fn age_filter_label(days: u32) -> &'static str {
+fn age_filter_label(language: Language, days: u32) -> &'static str {
     match days {
-        0 => "Any age",
-        30 => "Over 30 days",
-        90 => "Over 90 days",
-        180 => "Over 180 days",
-        _ => "Over 365 days",
+        0 => downloads_text(language, "downloads_review_age_any"),
+        30 => downloads_text(language, "downloads_review_age_30"),
+        90 => downloads_text(language, "downloads_review_age_90"),
+        180 => downloads_text(language, "downloads_review_age_180"),
+        _ => downloads_text(language, "downloads_review_age_365"),
     }
 }
 
-fn sort_order_label(order: SortOrder) -> &'static str {
+fn sort_order_label(language: Language, order: SortOrder) -> &'static str {
     match order {
-        SortOrder::Age => "Oldest first",
-        SortOrder::Name => "Name",
-        SortOrder::Size => "Largest first",
+        SortOrder::Age => downloads_text(language, "downloads_review_sort_oldest"),
+        SortOrder::Name => downloads_text(language, "downloads_review_sort_name"),
+        SortOrder::Size => downloads_text(language, "downloads_review_sort_largest"),
     }
 }
 

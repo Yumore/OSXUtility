@@ -411,3 +411,5 @@
 2026-11-15 Windows C Cleaner Plus 缓存迁移页三语补齐：说明、分类与 20 个缓存预设、原因提示、扫描/迁移进度、状态、风险确认、结果及 Automation 摘要支持简中/繁中/英语；路径和原生诊断细节按运行时数据保留。扫描与迁移摘要从候选项和类型化结果生成，语言切换后可重新渲染；精确确认短语、批量迁移/取消、断点结果及单项软链接跳转流程不变。144 个词典引用三语和占位符审计、定向 rustfmt、`git diff --check` 与锁定离线 macOS `cargo check --jobs 6 -p app-unified` 通过；该面板受 `#[cfg(windows)]` 限制，本机缺 Windows Rust 标准库目标且没有 rustup，未由 macOS 编译覆盖。未运行测试、扫描、迁移操作或 GUI。
 
 2026-11-15 Windows C Cleaner Plus 规则体积估算页三语补齐：只读说明、安全预算、启用/全部规则估算、停止提示、进度/总计、规则/文件数/状态列、空状态和部分扫描诊断支持简中/繁中/英语。规则名称、路径及系统错误负载保留为数据；进入页面自动估算已启用规则、最多 1,000 条限制、取消和“不执行清理”的契约不变。60 个词典引用三语和占位符审计、定向 rustfmt、`git diff --check`、锁定离线 macOS `cargo check --jobs 6 -p app-unified` 通过；Windows 页面受 cfg 限制，本次 macOS 检查未覆盖其类型编译。未运行测试、扫描或 GUI。
+
+2026-11-15 Windows Kudu 下载目录审查页三语补齐：固定页面说明、安全范围、扫描/取消状态、文件类型/时间/排序筛选、候选统计、选择/定位、回收确认、结果和恢复提示，以及 Automation 动作与摘要支持简中/繁中/英语。Windows provider 的固定错误和错误前缀也映射到三语文案；文件名、下载目录、恢复路径和操作系统错误细节保留为运行时数据，确认短语 `TRASH-SELECTED-DOWNLOADS` 原样不变。扫描入口、10,000 项/30 秒上限、目录/重解析点/硬链接跳过、会话身份复核、分页、取消、回收和恢复逻辑未改。107 个词典键三语值和占位符审计、provider 固定错误映射检查、定向 rustfmt、`git diff --check` 与锁定离线 macOS `cargo check --jobs 6 -p app-unified` 通过；Windows provider 目标编译和 GUI/运行操作未验证。未运行测试、扫描或回收操作。

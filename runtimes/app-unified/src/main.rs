@@ -5400,7 +5400,10 @@ impl eframe::App for UnifiedApp {
                 self.record_automation_action(&event.action, &event.target, &event.detail);
             }
             self.kudu_downloads_review_panel.poll(context);
-            for event in self.kudu_downloads_review_panel.take_history_events() {
+            for event in self
+                .kudu_downloads_review_panel
+                .take_history_events(self.preferences.language)
+            {
                 self.record_automation_action(&event.action, &event.target, &event.detail);
             }
             let disk_analyzer_other_operations_busy =
