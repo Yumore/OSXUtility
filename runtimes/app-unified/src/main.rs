@@ -153,6 +153,9 @@ mod kudu_settings_panel;
 #[path = "features/system/association_restore_panel.rs"]
 mod association_restore_panel;
 #[cfg_attr(not(windows), allow(dead_code))]
+#[path = "features/system/kudu_about_panel.rs"]
+mod kudu_about_panel;
+#[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/automation/kudu_game_mode_panel.rs"]
 mod kudu_game_mode_panel;
 #[cfg(target_os = "macos")]
@@ -383,6 +386,8 @@ enum Page {
     WindowsKuduSettings,
     #[cfg(windows)]
     WindowsAssociationRestore,
+    #[cfg(windows)]
+    KuduAbout,
     #[cfg(windows)]
     WindowsActivation,
     #[cfg(windows)]
@@ -6054,6 +6059,15 @@ impl eframe::App for UnifiedApp {
                         ui,
                         &mut self.page,
                         self.preferences.language,
+                        Page::KuduAbout,
+                        language::text(self.preferences.language, "kudu_about_nav"),
+                        colors.primary,
+                    );
+                    #[cfg(windows)]
+                    navigation_item(
+                        ui,
+                        &mut self.page,
+                        self.preferences.language,
                         Page::WindowsActivation,
                         "Windows activation",
                         colors.primary,
@@ -6427,6 +6441,10 @@ impl eframe::App for UnifiedApp {
                                 .map_err(|error| error.to_string())
                         },
                     );
+                }
+                #[cfg(windows)]
+                Page::KuduAbout => {
+                    kudu_about_panel::show(ui, self.theme, self.preferences.language);
                 }
                 #[cfg(windows)]
                 Page::WindowsActivation => {
