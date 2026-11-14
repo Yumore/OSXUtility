@@ -574,6 +574,7 @@ impl UnifiedApp {
                 self.ccleaner_download_organizer_panel.show(
                     ui,
                     self.theme,
+                    self.preferences.language,
                     cleanup_busy || self.security_operation_running(),
                 );
                 for (action, target, detail) in

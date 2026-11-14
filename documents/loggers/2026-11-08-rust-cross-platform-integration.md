@@ -401,3 +401,5 @@
 2026-11-14 清理历史分享面板三语补齐：对话框固定文案、主题/版式选项、隐私说明、PNG/剪贴板操作和结果、外链打开状态、外部分享标题与复制说明支持简中/繁中/英语；外链服务品牌名和系统诊断按原值显示。分享卡图片保留现有英文品牌文案和类别标签。27 个词典键和占位符三语审计、定向 rustfmt、`git diff --check`、锁定离线 macOS `cargo check --jobs 6 -p app-unified` 通过；未打开外链、保存 PNG、访问剪贴板、运行测试或 GUI。
 
 2026-11-14 Windows Kudu 网络清理页三语补齐：标题、说明、安全确认、DNS 连通性说明/结果、空态、类别、常见扫描警告、逐项详情和清理汇总支持简中/繁中/英语；SSID、网络名、接口名、服务器地址和未映射的 provider 诊断保留原值。Automation 操作名与结果摘要按当前语言记录，并继续只写数量。55 个页面词典引用三语和占位符审计、定向 rustfmt、`git diff --check`、锁定离线 macOS `cargo check --jobs 6 -p app-unified` 通过；未运行 Windows 目标编译、网络操作、测试或 GUI。
+
+2026-11-14 Windows C Cleaner Plus 下载整理页三语补齐：扫描说明/进度、类别与排序筛选、候选建议、扫描结果、定位、清理模式、逐项复核、安全提示、回收站/永久删除结果及 Automation 操作摘要支持简中/繁中/英语；路径、文件名、修改时间和原始 provider 诊断按数据保留。筛选建议根据 provider 返回的既有说明映射翻译；阈值、候选排序、默认选择、扫描会话复核及删除行为未改。确认短语仍要求输入 provider 定义的英文精确字符串。107 个词典引用三语与占位符审计、定向 rustfmt、`git diff --check`、锁定离线 macOS `cargo check --jobs 6 -p app-unified` 通过；未运行 Windows 目标编译、删除操作、测试或 GUI。

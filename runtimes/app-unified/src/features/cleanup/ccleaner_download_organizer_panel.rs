@@ -1,4 +1,4 @@
-use crate::material_card;
+use crate::{language::Language, material_card};
 use app_core::cancellation::CancellationToken;
 use app_core::ccleaner_download_organizer::{
     sort_download_candidates, CCleanerDownloadOrganizerProvider, DownloadCandidate,
@@ -35,6 +35,13 @@ enum RowAction {
     Reveal(String),
 }
 
+enum DeleteReportLine {
+    Recycled(String),
+    Deleted(String),
+    Failed(String, String),
+    Cancelled,
+}
+
 /// Material panel for the frozen C Cleaner Plus download scan and clean flow.
 /// The result list is a read-only preview; cleanup requires a second review area,
 /// a mode-specific phrase, and a backend scan-session/file-identity recheck.
@@ -61,7 +68,7 @@ pub(super) struct CCleanerDownloadOrganizerPanel {
     entry_scan_pending: bool,
     entry_local_drive_roots: Vec<String>,
     pending_delete_count: usize,
-    delete_report: Vec<String>,
+    delete_report: Vec<DeleteReportLine>,
     error: Option<String>,
     notice: Option<String>,
     history_events: Vec<(String, String, String)>,
@@ -112,8 +119,8 @@ impl CCleanerDownloadOrganizerPanel {
         std::mem::take(&mut self.history_events)
     }
 
-    pub(super) fn poll(&mut self, context: &egui::Context) {
-        self.poll_worker();
+    pub(super) fn poll(&mut self, context: &egui::Context, language: Language) {
+        self.poll_worker(language);
         if self.is_busy() {
             context.request_repaint_after(Duration::from_millis(120));
         }
@@ -136,32 +143,42 @@ impl CCleanerDownloadOrganizerPanel {
         self.entry_scan_pending = false;
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, theme: ThemeMode, host_busy: bool) {
-        self.poll(ui.ctx());
-        material_card(ui, theme, |ui| self.show_contents(ui, host_busy));
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: Language,
+        host_busy: bool,
+    ) {
+        self.poll(ui.ctx(), language);
+        material_card(ui, theme, |ui| self.show_contents(ui, language, host_busy));
     }
 
-    fn show_contents(&mut self, ui: &mut egui::Ui, host_busy: bool) {
-        ui.label("Scan the top-level items in the selected download directory and review candidates by category, size, and age.");
-        ui.label("Scanning is read-only. The default root is the first available Downloads or OneDrive directory; the minimum size is 20 MiB, folders are included, and results are capped at 500 items.");
+    fn show_contents(&mut self, ui: &mut egui::Ui, language: Language, host_busy: bool) {
+        let text = |key| crate::language::text(language, key);
+        ui.label(text("download_organizer_intro"));
+        ui.label(text("download_organizer_scan_note"));
         ui.add_space(8.0);
 
         let editing_enabled = !host_busy && !self.is_busy() && !self.pending_confirmation;
         let mut scan_options_changed = false;
         let mut scan_requested = false;
         ui.horizontal_wrapped(|ui| {
-            ui.label("Download directory");
+            ui.label(text("download_organizer_root"));
             let root = ui.add_enabled(
                 editing_enabled,
                 TextEdit::singleline(&mut self.root)
                     .desired_width(300.0)
-                    .hint_text("Enter a directory and press Enter to scan"),
+                    .hint_text(text("download_organizer_root_hint")),
             );
             scan_options_changed |= root.changed();
             scan_requested |=
                 root.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
             if ui
-                .add_enabled(editing_enabled, egui::Button::new("Choose…"))
+                .add_enabled(
+                    editing_enabled,
+                    egui::Button::new(text("download_organizer_choose")),
+                )
                 .clicked()
             {
                 if let Some(path) = rfd::FileDialog::new().pick_folder() {
@@ -172,14 +189,14 @@ impl CCleanerDownloadOrganizerPanel {
             }
         });
         ui.horizontal_wrapped(|ui| {
-            ui.label("Minimum size (MiB)");
+            ui.label(text("download_organizer_min_size"));
             scan_options_changed |= ui
                 .add_enabled(
                     editing_enabled,
                     egui::DragValue::new(&mut self.min_size_mib).range(0..=102_400),
                 )
                 .changed();
-            ui.label("Minimum age (days)");
+            ui.label(text("download_organizer_min_age"));
             scan_options_changed |= ui
                 .add_enabled(
                     editing_enabled,
@@ -190,13 +207,16 @@ impl CCleanerDownloadOrganizerPanel {
         ui.horizontal_wrapped(|ui| {
             ui.add_enabled_ui(editing_enabled, |ui| {
                 scan_options_changed |= ui
-                    .checkbox(&mut self.include_directories, "Include folders")
+                    .checkbox(
+                        &mut self.include_directories,
+                        text("download_organizer_include_folders"),
+                    )
                     .changed();
             });
             if ui
                 .add_enabled(
                     !host_busy && !self.is_busy(),
-                    egui::Button::new("Scan again"),
+                    egui::Button::new(text("download_organizer_scan_again")),
                 )
                 .clicked()
             {
@@ -206,7 +226,7 @@ impl CCleanerDownloadOrganizerPanel {
                 .add_enabled(
                     self.active_operation == Some(ActiveOperation::Scan)
                         || self.active_operation == Some(ActiveOperation::Delete),
-                    egui::Button::new("Stop"),
+                    egui::Button::new(text("download_organizer_stop")),
                 )
                 .clicked()
             {
@@ -224,56 +244,66 @@ impl CCleanerDownloadOrganizerPanel {
 
         match self.active_operation {
             Some(ActiveOperation::Scan) => {
-                crate::loading(ui, "Scanning download candidates...");
+                crate::loading(ui, text("download_organizer_loading_scan"));
                 if let Some(progress) = self.scan_progress.lock().ok().and_then(|slot| slot.clone())
                 {
-                    ui.small(format!(
-                        "{} · {} entries scanned · {} candidates",
-                        progress.current_root, progress.scanned_entries, progress.candidates_found
-                    ));
+                    ui.small(
+                        text("download_organizer_scan_progress")
+                            .replace("{path}", &progress.current_root)
+                            .replace("{scanned}", &progress.scanned_entries.to_string())
+                            .replace("{candidates}", &progress.candidates_found.to_string()),
+                    );
                 }
             }
             Some(ActiveOperation::Delete) => {
-                crate::loading(ui, "Processing selected downloads...");
+                crate::loading(ui, text("download_organizer_loading_delete"));
                 if let Some(progress) = self
                     .delete_progress
                     .lock()
                     .ok()
                     .and_then(|slot| slot.clone())
                 {
-                    ui.small(format!(
-                        "{}/{} · {}",
-                        progress.completed, progress.total, progress.current_path
-                    ));
+                    ui.small(
+                        text("download_organizer_delete_progress")
+                            .replace("{completed}", &progress.completed.to_string())
+                            .replace("{total}", &progress.total.to_string())
+                            .replace("{path}", &progress.current_path),
+                    );
                 }
             }
-            Some(ActiveOperation::Reveal) => crate::loading(ui, "Opening the selected location..."),
+            Some(ActiveOperation::Reveal) => {
+                crate::loading(ui, text("download_organizer_loading_reveal"))
+            }
             None => {}
         }
 
         if let Some(error) = &self.error {
-            ui.colored_label(app_material::error(), error);
+            ui.colored_label(
+                app_material::error(),
+                localize_download_notice(language, error),
+            );
         }
         if let Some(notice) = &self.notice {
-            ui.colored_label(app_material::warning(), notice);
+            ui.colored_label(
+                app_material::warning(),
+                localize_download_notice(language, notice),
+            );
         }
         if !self.delete_report.is_empty() {
             ui.group(|ui| {
-                ui.label(RichText::new("上次清理结果").strong());
+                ui.label(RichText::new(text("download_organizer_previous_result")).strong());
                 for line in self.delete_report.iter().take(20) {
-                    ui.label(line);
+                    ui.label(render_delete_report_line(language, line));
                 }
             });
         }
         if let Some(result) = self.result.clone() {
-            self.render_scan_result(ui, result, host_busy);
+            self.render_scan_result(ui, result, language, host_busy);
         } else if self.active_operation != Some(ActiveOperation::Scan) {
-            ui.label(
-                "当前目录尚无扫描结果；选择或确认目录后自动分析。清理操作仍需逐项勾选并复核。",
-            );
+            ui.label(text("download_organizer_no_results"));
         }
         if self.pending_confirmation {
-            self.render_confirmation(ui, host_busy);
+            self.render_confirmation(ui, language, host_busy);
         }
     }
 
@@ -281,42 +311,55 @@ impl CCleanerDownloadOrganizerPanel {
         &mut self,
         ui: &mut egui::Ui,
         result: DownloadScanResult,
+        language: Language,
         host_busy: bool,
     ) {
+        let text = |key| crate::language::text(language, key);
         ui.separator();
         ui.horizontal_wrapped(|ui| {
-            ui.label(format!(
-                "{} · 扫描 {} 项 · 跳过 {} 项 · 候选 {} 项 · 合计 {}",
-                result.message,
-                result.scanned_entries,
-                result.skipped_entries,
-                result.candidates.len(),
-                format_size(result.total_bytes)
-            ));
+            ui.label(
+                text("download_organizer_scan_summary")
+                    .replace("{notice}", &scan_notice(language, &result))
+                    .replace("{scanned}", &result.scanned_entries.to_string())
+                    .replace("{skipped}", &result.skipped_entries.to_string())
+                    .replace("{candidates}", &result.candidates.len().to_string())
+                    .replace("{size}", &format_size(result.total_bytes)),
+            );
             if result.limited {
-                ui.colored_label(Color32::from_rgb(168, 105, 0), "已达到结果数量上限");
+                ui.colored_label(
+                    Color32::from_rgb(168, 105, 0),
+                    text("download_organizer_result_limited"),
+                );
             }
             if result.cancelled {
-                ui.colored_label(Color32::from_rgb(168, 105, 0), "扫描结果为部分结果");
+                ui.colored_label(
+                    Color32::from_rgb(168, 105, 0),
+                    text("download_organizer_result_partial"),
+                );
             }
         });
         for issue in result.errors.iter().take(8) {
             ui.colored_label(
                 Color32::from_rgb(168, 105, 0),
-                format!("跳过：{} · {}", issue.path, issue.message),
+                text("download_organizer_skipped_issue")
+                    .replace("{path}", &issue.path)
+                    .replace("{detail}", &issue.message),
             );
         }
         if result.errors_truncated > 0 {
-            ui.label(format!(
-                "另有 {} 个扫描问题未展开。",
-                result.errors_truncated
-            ));
+            ui.label(
+                text("download_organizer_more_issues")
+                    .replace("{count}", &result.errors_truncated.to_string()),
+            );
         }
 
         let operation_blocked = host_busy || self.is_busy() || self.pending_confirmation;
         ui.horizontal_wrapped(|ui| {
             if ui
-                .add_enabled(!operation_blocked, egui::Button::new("全选筛选结果"))
+                .add_enabled(
+                    !operation_blocked,
+                    egui::Button::new(text("download_organizer_select_all")),
+                )
                 .clicked()
             {
                 let selection = result
@@ -330,39 +373,46 @@ impl CCleanerDownloadOrganizerPanel {
                 self.confirmation.clear();
             }
             if ui
-                .add_enabled(!operation_blocked, egui::Button::new("清除选择"))
+                .add_enabled(
+                    !operation_blocked,
+                    egui::Button::new(text("download_organizer_clear_selection")),
+                )
                 .clicked()
             {
                 self.selected.clear();
                 self.confirmation.clear();
             }
-            ui.label(format!(
-                "已选 {} / {} 项",
-                self.selected.len(),
-                CCLEANER_DOWNLOAD_MAX_SELECTION
-            ));
+            ui.label(
+                text("download_organizer_selected_count")
+                    .replace("{selected}", &self.selected.len().to_string())
+                    .replace("{max}", &CCLEANER_DOWNLOAD_MAX_SELECTION.to_string()),
+            );
         });
         ui.horizontal_wrapped(|ui| {
-            ui.label("Category");
+            ui.label(text("download_organizer_category"));
             egui::ComboBox::from_id_salt("ccleaner_download_category_filter")
                 .selected_text(
                     self.category_filter
-                        .map(DownloadCategory::label)
-                        .unwrap_or("全部"),
+                        .map(|category| download_category_label(language, category))
+                        .unwrap_or(text("download_organizer_all_categories")),
                 )
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.category_filter, None, "全部");
+                    ui.selectable_value(
+                        &mut self.category_filter,
+                        None,
+                        text("download_organizer_all_categories"),
+                    );
                     for category in all_categories() {
                         ui.selectable_value(
                             &mut self.category_filter,
                             Some(category),
-                            category.label(),
+                            download_category_label(language, category),
                         );
                     }
                 });
-            ui.label("Sort");
+            ui.label(text("download_organizer_sort"));
             egui::ComboBox::from_id_salt("ccleaner_download_sort")
-                .selected_text(sort_label(self.sort_order))
+                .selected_text(sort_label(language, self.sort_order))
                 .show_ui(ui, |ui| {
                     for sort in [
                         DownloadSortOrder::Recommended,
@@ -370,14 +420,14 @@ impl CCleanerDownloadOrganizerPanel {
                         DownloadSortOrder::Size,
                         DownloadSortOrder::Age,
                     ] {
-                        ui.selectable_value(&mut self.sort_order, sort, sort_label(sort));
+                        ui.selectable_value(&mut self.sort_order, sort, sort_label(language, sort));
                     }
                 });
-            ui.label("Search");
+            ui.label(text("download_organizer_search"));
             ui.add(
                 TextEdit::singleline(&mut self.query)
                     .desired_width(220.0)
-                    .hint_text("Name or path"),
+                    .hint_text(text("download_organizer_search_hint")),
             );
         });
 
@@ -388,49 +438,49 @@ impl CCleanerDownloadOrganizerPanel {
             .cloned()
             .collect::<Vec<_>>();
         sort_download_candidates(&mut visible, self.sort_order);
-        ui.label(format!(
-            "当前显示 {} / {} 项",
-            visible.len().min(self.shown),
-            visible.len()
-        ));
+        ui.label(
+            text("download_organizer_visible_count")
+                .replace("{shown}", &visible.len().min(self.shown).to_string())
+                .replace("{total}", &visible.len().to_string()),
+        );
         egui::ScrollArea::vertical()
             .max_height(360.0)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.strong("选择");
-                    ui.strong("分类 / 项目");
-                    ui.strong("大小");
-                    ui.strong("修改时间");
-                    ui.strong("天数");
-                    ui.strong("操作");
+                    ui.strong(text("download_organizer_column_select"));
+                    ui.strong(text("download_organizer_column_item"));
+                    ui.strong(text("download_organizer_column_size"));
+                    ui.strong(text("download_organizer_column_modified"));
+                    ui.strong(text("download_organizer_column_age"));
+                    ui.strong(text("download_organizer_column_action"));
                 });
                 for candidate in visible.iter().take(self.shown) {
                     if let RowAction::Reveal(id) =
-                        self.render_candidate_row(ui, candidate, operation_blocked)
+                        self.render_candidate_row(ui, language, candidate, operation_blocked)
                     {
                         self.start_reveal(result.scan_id.clone(), id);
                     }
                 }
             });
-        if self.shown < visible.len() && ui.button("显示后续 50 项").clicked() {
+        if self.shown < visible.len() && ui.button(text("download_organizer_show_more")).clicked() {
             self.shown = self.shown.saturating_add(PAGE_SIZE);
         }
         ui.horizontal(|ui| {
-            ui.label("清理模式");
+            ui.label(text("download_organizer_delete_mode"));
             let previous_mode = self.mode;
             ui.add_enabled_ui(!operation_blocked, |ui| {
                 egui::ComboBox::from_id_salt("ccleaner_download_delete_mode")
-                    .selected_text(delete_mode_label(self.mode))
+                    .selected_text(delete_mode_label(language, self.mode))
                     .show_ui(ui, |ui| {
                         ui.selectable_value(
                             &mut self.mode,
                             DownloadDeleteMode::Recycle,
-                            "移入回收站（可还原）",
+                            text("download_organizer_mode_recycle"),
                         );
                         ui.selectable_value(
                             &mut self.mode,
                             DownloadDeleteMode::Permanent,
-                            "永久删除",
+                            text("download_organizer_mode_permanent"),
                         );
                     });
             });
@@ -441,7 +491,7 @@ impl CCleanerDownloadOrganizerPanel {
             if ui
                 .add_enabled(
                     !operation_blocked && !self.selected.is_empty(),
-                    egui::Button::new("复核并清理已选项目"),
+                    egui::Button::new(text("download_organizer_review_selected")),
                 )
                 .clicked()
             {
@@ -456,9 +506,11 @@ impl CCleanerDownloadOrganizerPanel {
     fn render_candidate_row(
         &mut self,
         ui: &mut egui::Ui,
+        language: Language,
         candidate: &DownloadCandidate,
         blocked: bool,
     ) -> RowAction {
+        let text = |key| crate::language::text(language, key);
         let mut reveal = false;
         ui.group(|ui| {
             ui.horizontal_wrapped(|ui| {
@@ -481,7 +533,10 @@ impl CCleanerDownloadOrganizerPanel {
                     }
                     self.confirmation.clear();
                 }
-                ui.colored_label(app_material::primary(), candidate.category.label());
+                ui.colored_label(
+                    app_material::primary(),
+                    download_category_label(language, candidate.category),
+                );
                 ui.label(RichText::new(&candidate.name).strong());
                 ui.label(format_size(candidate.size_bytes));
                 ui.label(if candidate.modified_text.is_empty() {
@@ -489,16 +544,25 @@ impl CCleanerDownloadOrganizerPanel {
                 } else {
                     &candidate.modified_text
                 });
-                ui.label(format!("{} 天", candidate.age_days));
+                ui.label(
+                    text("download_organizer_age_days")
+                        .replace("{days}", &candidate.age_days.to_string()),
+                );
                 if ui
-                    .add_enabled(!blocked, egui::Button::new("定位"))
+                    .add_enabled(
+                        !blocked,
+                        egui::Button::new(text("download_organizer_reveal")),
+                    )
                     .clicked()
                 {
                     reveal = true;
                 }
             });
-            ui.label(format!("路径：{}", candidate.path));
-            ui.label(RichText::new(&candidate.suggestion).color(app_material::warning()));
+            ui.label(text("download_organizer_path").replace("{path}", &candidate.path));
+            ui.label(
+                RichText::new(localized_download_suggestion(language, candidate))
+                    .color(app_material::warning()),
+            );
         });
         if reveal {
             RowAction::Reveal(candidate.id.clone())
@@ -507,7 +571,8 @@ impl CCleanerDownloadOrganizerPanel {
         }
     }
 
-    fn render_confirmation(&mut self, ui: &mut egui::Ui, host_busy: bool) {
+    fn render_confirmation(&mut self, ui: &mut egui::Ui, language: Language, host_busy: bool) {
+        let text = |key| crate::language::text(language, key);
         let selected = self.selected_candidates();
         let total = selected
             .iter()
@@ -515,28 +580,50 @@ impl CCleanerDownloadOrganizerPanel {
             .fold(0u64, u64::saturating_add);
         ui.group(|ui| {
             let title = if self.mode == DownloadDeleteMode::Permanent {
-                "永久删除复核"
+                text("download_organizer_confirm_permanent_title")
             } else {
-                "移入回收站复核"
+                text("download_organizer_confirm_recycle_title")
             };
-            ui.heading(RichText::new(title).strong().color(if self.mode == DownloadDeleteMode::Permanent {
-                app_material::error()
-            } else {
-                app_material::primary()
-            }));
-            ui.label(format!("将处理 {} 项，约 {}。请核对下面每一个完整路径。", selected.len(), format_size(total)));
+            ui.heading(RichText::new(title).strong().color(
+                if self.mode == DownloadDeleteMode::Permanent {
+                    app_material::error()
+                } else {
+                    app_material::primary()
+                },
+            ));
+            ui.label(
+                text("download_organizer_confirm_summary")
+                    .replace("{count}", &selected.len().to_string())
+                    .replace("{size}", &format_size(total)),
+            );
             if self.mode == DownloadDeleteMode::Permanent {
-                ui.colored_label(app_material::error(), "Permanent deletion cannot be undone. Folders are deleted recursively. The provider rechecks the scan session and file identities before acting.");
+                ui.colored_label(
+                    app_material::error(),
+                    text("download_organizer_permanent_warning"),
+                );
             } else {
-                ui.label("选中项目将通过 Windows 回收站处理；失败项目会保留并显示错误，成功项目不会回滚。");
+                ui.label(text("download_organizer_recycle_warning"));
             }
-            egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
-                for candidate in &selected {
-                    ui.label(format!("{} · {} · {}", candidate.category.label(), candidate.name, candidate.path));
-                }
-            });
+            egui::ScrollArea::vertical()
+                .max_height(180.0)
+                .show(ui, |ui| {
+                    for candidate in &selected {
+                        ui.label(
+                            text("download_organizer_candidate_summary")
+                                .replace(
+                                    "{category}",
+                                    download_category_label(language, candidate.category),
+                                )
+                                .replace("{name}", &candidate.name)
+                                .replace("{path}", &candidate.path),
+                        );
+                    }
+                });
             ui.horizontal(|ui| {
-                ui.label(format!("输入确认短语：{}", self.mode.confirmation()));
+                ui.label(
+                    text("download_organizer_confirmation_phrase")
+                        .replace("{phrase}", self.mode.confirmation()),
+                );
                 ui.add_enabled(
                     !self.is_busy() && !host_busy,
                     TextEdit::singleline(&mut self.confirmation).desired_width(280.0),
@@ -545,11 +632,13 @@ impl CCleanerDownloadOrganizerPanel {
             ui.horizontal(|ui| {
                 if ui
                     .add_enabled(
-                        !self.is_busy() && !host_busy && self.confirmation == self.mode.confirmation(),
+                        !self.is_busy()
+                            && !host_busy
+                            && self.confirmation == self.mode.confirmation(),
                         egui::Button::new(if self.mode == DownloadDeleteMode::Permanent {
-                            "确认并永久删除"
+                            text("download_organizer_confirm_permanent")
                         } else {
-                            "确认并移入回收站"
+                            text("download_organizer_confirm_recycle")
                         }),
                     )
                     .clicked()
@@ -557,7 +646,10 @@ impl CCleanerDownloadOrganizerPanel {
                     self.execute_delete(host_busy);
                 }
                 if ui
-                    .add_enabled(!self.is_busy(), egui::Button::new("取消"))
+                    .add_enabled(
+                        !self.is_busy(),
+                        egui::Button::new(text("download_organizer_cancel")),
+                    )
                     .clicked()
                 {
                     self.pending_confirmation = false;
@@ -729,7 +821,8 @@ impl CCleanerDownloadOrganizerPanel {
         self.error = None;
     }
 
-    fn poll_worker(&mut self) {
+    fn poll_worker(&mut self, language: Language) {
+        let text = |key| crate::language::text(language, key);
         let Some(receiver) = self.receiver.as_ref() else {
             return;
         };
@@ -747,13 +840,17 @@ impl CCleanerDownloadOrganizerPanel {
                     self.start_scan(false, false);
                 }
                 self.error = Some("下载整理后台操作意外结束。".to_owned());
+                let action_key = match previous_operation {
+                    Some(ActiveOperation::Scan) => "download_organizer_history_scan_action",
+                    Some(ActiveOperation::Delete) => "download_organizer_history_delete_action",
+                    Some(ActiveOperation::Reveal) | None => {
+                        "download_organizer_history_reveal_action"
+                    }
+                };
                 self.push_history(
-                    match previous_operation {
-                        Some(ActiveOperation::Scan) => "Scan Download Candidates",
-                        Some(ActiveOperation::Delete) => "Clean Download Candidates",
-                        Some(ActiveOperation::Reveal) | None => "Reveal Download Candidate",
-                    },
-                    "result=worker-disconnected",
+                    language,
+                    action_key,
+                    text("download_organizer_history_worker_disconnected").to_owned(),
                 );
                 return;
             }
@@ -764,20 +861,29 @@ impl CCleanerDownloadOrganizerPanel {
             WorkerMessage::Scan(Ok(result)) => {
                 self.notice = Some(result.message.clone());
                 self.push_history(
-                    "Scan Download Candidates",
-                    &format!(
-                        "result={} candidates={} scanned={} skipped={} bytes={} limited={}",
-                        if result.cancelled {
-                            "partial"
-                        } else {
-                            "complete"
-                        },
-                        result.candidates.len(),
-                        result.scanned_entries,
-                        result.skipped_entries,
-                        result.total_bytes,
-                        result.limited
-                    ),
+                    language,
+                    "download_organizer_history_scan_action",
+                    text("download_organizer_history_scan_complete")
+                        .replace(
+                            "{status}",
+                            text(if result.cancelled {
+                                "download_organizer_history_status_partial"
+                            } else {
+                                "download_organizer_history_status_complete"
+                            }),
+                        )
+                        .replace("{candidates}", &result.candidates.len().to_string())
+                        .replace("{scanned}", &result.scanned_entries.to_string())
+                        .replace("{skipped}", &result.skipped_entries.to_string())
+                        .replace("{bytes}", &result.total_bytes.to_string())
+                        .replace(
+                            "{limited}",
+                            text(if result.limited {
+                                "download_organizer_yes"
+                            } else {
+                                "download_organizer_no"
+                            }),
+                        ),
                 );
                 self.result = Some(result);
                 self.selected.clear();
@@ -787,20 +893,33 @@ impl CCleanerDownloadOrganizerPanel {
             WorkerMessage::Scan(Err(error)) => {
                 self.error = Some(error.clone());
                 self.notice = None;
-                self.push_history("Scan Download Candidates", "result=failed");
+                self.push_history(
+                    language,
+                    "download_organizer_history_scan_action",
+                    text("download_organizer_history_scan_failed").to_owned(),
+                );
             }
             WorkerMessage::Delete(Ok(result)) => {
                 self.push_history(
-                    "Clean Download Candidates",
-                    &format!(
-                        "mode={} selected={} recycled={} permanently_deleted={} failed={} cancelled={}",
-                        delete_mode_label(self.mode),
-                        self.pending_delete_count,
-                        result.recycled_ids.len(),
-                        result.permanently_deleted_ids.len(),
-                        result.failed.len(),
-                        result.cancelled
-                    ),
+                    language,
+                    "download_organizer_history_delete_action",
+                    text("download_organizer_history_delete_complete")
+                        .replace("{mode}", delete_mode_label(language, self.mode))
+                        .replace("{selected}", &self.pending_delete_count.to_string())
+                        .replace("{recycled}", &result.recycled_ids.len().to_string())
+                        .replace(
+                            "{deleted}",
+                            &result.permanently_deleted_ids.len().to_string(),
+                        )
+                        .replace("{failed}", &result.failed.len().to_string())
+                        .replace(
+                            "{cancelled}",
+                            text(if result.cancelled {
+                                "download_organizer_yes"
+                            } else {
+                                "download_organizer_no"
+                            }),
+                        ),
                 );
                 self.prepare_delete_report(&result);
                 self.selected.clear();
@@ -813,12 +932,11 @@ impl CCleanerDownloadOrganizerPanel {
                 self.error = Some(error.clone());
                 self.notice = None;
                 self.push_history(
-                    "Clean Download Candidates",
-                    &format!(
-                        "mode={} selected={} result=failed",
-                        delete_mode_label(self.mode),
-                        self.pending_delete_count
-                    ),
+                    language,
+                    "download_organizer_history_delete_action",
+                    text("download_organizer_history_delete_failed")
+                        .replace("{mode}", delete_mode_label(language, self.mode))
+                        .replace("{selected}", &self.pending_delete_count.to_string()),
                 );
                 self.selected.clear();
                 self.confirmation.clear();
@@ -829,20 +947,28 @@ impl CCleanerDownloadOrganizerPanel {
             }
             WorkerMessage::Reveal(Ok(())) => {
                 self.notice = Some("已打开所选项目的位置。".to_owned());
-                self.push_history("Reveal Download Candidate", "result=opened");
+                self.push_history(
+                    language,
+                    "download_organizer_history_reveal_action",
+                    text("download_organizer_history_reveal_opened").to_owned(),
+                );
             }
             WorkerMessage::Reveal(Err(error)) => {
                 self.error = Some(error.clone());
-                self.push_history("Reveal Download Candidate", "result=failed");
+                self.push_history(
+                    language,
+                    "download_organizer_history_reveal_action",
+                    text("download_organizer_history_reveal_failed").to_owned(),
+                );
             }
         }
     }
 
-    fn push_history(&mut self, action: &str, detail: &str) {
+    fn push_history(&mut self, language: Language, action_key: &str, detail: String) {
         self.history_events.push((
-            action.to_owned(),
-            "C Cleaner Plus Downloads".to_owned(),
-            detail.to_owned(),
+            crate::language::text(language, action_key).to_owned(),
+            crate::language::text(language, "download_organizer_history_target").to_owned(),
+            detail,
         ));
     }
 
@@ -859,36 +985,29 @@ impl CCleanerDownloadOrganizerPanel {
             .unwrap_or_default();
         self.delete_report.clear();
         for id in &result.recycled_ids {
-            self.delete_report.push(format!(
-                "已移入回收站：{}",
-                names
-                    .get(id.as_str())
-                    .map(|item| item.path.as_str())
-                    .unwrap_or(id)
-            ));
+            let path = names
+                .get(id.as_str())
+                .map(|item| item.path.clone())
+                .unwrap_or_else(|| id.clone());
+            self.delete_report.push(DeleteReportLine::Recycled(path));
         }
         for id in &result.permanently_deleted_ids {
-            self.delete_report.push(format!(
-                "已永久删除：{}",
-                names
-                    .get(id.as_str())
-                    .map(|item| item.path.as_str())
-                    .unwrap_or(id)
-            ));
+            let path = names
+                .get(id.as_str())
+                .map(|item| item.path.clone())
+                .unwrap_or_else(|| id.clone());
+            self.delete_report.push(DeleteReportLine::Deleted(path));
         }
         for (id, error) in &result.failed {
-            self.delete_report.push(format!(
-                "失败：{} · {}",
-                names
-                    .get(id.as_str())
-                    .map(|item| item.path.as_str())
-                    .unwrap_or(id),
-                error
-            ));
+            let path = names
+                .get(id.as_str())
+                .map(|item| item.path.clone())
+                .unwrap_or_else(|| id.clone());
+            self.delete_report
+                .push(DeleteReportLine::Failed(path, error.clone()));
         }
         if result.cancelled {
-            self.delete_report
-                .push("操作已取消，以上成功项不会回滚。".to_owned());
+            self.delete_report.push(DeleteReportLine::Cancelled);
         }
     }
 }
@@ -907,20 +1026,164 @@ fn all_categories() -> [DownloadCategory; 9] {
     ]
 }
 
-fn sort_label(sort: DownloadSortOrder) -> &'static str {
+fn download_category_label(language: Language, category: DownloadCategory) -> &'static str {
+    crate::language::text(
+        language,
+        match category {
+            DownloadCategory::Installer => "download_organizer_category_installer",
+            DownloadCategory::Archive => "download_organizer_category_archive",
+            DownloadCategory::Document => "download_organizer_category_document",
+            DownloadCategory::Image => "download_organizer_category_image",
+            DownloadCategory::Video => "download_organizer_category_video",
+            DownloadCategory::Audio => "download_organizer_category_audio",
+            DownloadCategory::Temporary => "download_organizer_category_temporary",
+            DownloadCategory::Folder => "download_organizer_category_folder",
+            DownloadCategory::Other => "download_organizer_category_other",
+        },
+    )
+}
+
+fn sort_label(language: Language, sort: DownloadSortOrder) -> &'static str {
     match sort {
-        DownloadSortOrder::Recommended => "推荐顺序",
-        DownloadSortOrder::Category => "按分类",
-        DownloadSortOrder::Size => "按大小",
-        DownloadSortOrder::Age => "按天数",
+        DownloadSortOrder::Recommended => {
+            crate::language::text(language, "download_organizer_sort_recommended")
+        }
+        DownloadSortOrder::Category => {
+            crate::language::text(language, "download_organizer_sort_category")
+        }
+        DownloadSortOrder::Size => crate::language::text(language, "download_organizer_sort_size"),
+        DownloadSortOrder::Age => crate::language::text(language, "download_organizer_sort_age"),
     }
 }
 
-fn delete_mode_label(mode: DownloadDeleteMode) -> &'static str {
+fn delete_mode_label(language: Language, mode: DownloadDeleteMode) -> &'static str {
     match mode {
-        DownloadDeleteMode::Recycle => "移入回收站",
-        DownloadDeleteMode::Permanent => "永久删除",
+        DownloadDeleteMode::Recycle => {
+            crate::language::text(language, "download_organizer_mode_recycle")
+        }
+        DownloadDeleteMode::Permanent => {
+            crate::language::text(language, "download_organizer_mode_permanent")
+        }
     }
+}
+
+fn scan_notice(language: Language, result: &DownloadScanResult) -> String {
+    let text = |key| crate::language::text(language, key);
+    if result.roots.is_empty() {
+        return text("download_organizer_no_download_roots").to_owned();
+    }
+    if result.cancelled {
+        return text("download_organizer_scan_cancelled")
+            .replace("{count}", &result.candidates.len().to_string());
+    }
+    text("download_organizer_scan_complete")
+        .replace("{count}", &result.candidates.len().to_string())
+        .replace("{size}", &format_size(result.total_bytes))
+}
+
+fn render_delete_report_line(language: Language, line: &DeleteReportLine) -> String {
+    let text = |key| crate::language::text(language, key);
+    match line {
+        DeleteReportLine::Recycled(path) => {
+            text("download_organizer_report_recycled").replace("{path}", path)
+        }
+        DeleteReportLine::Deleted(path) => {
+            text("download_organizer_report_deleted").replace("{path}", path)
+        }
+        DeleteReportLine::Failed(path, detail) => text("download_organizer_report_failed")
+            .replace("{path}", path)
+            .replace("{detail}", detail),
+        DeleteReportLine::Cancelled => text("download_organizer_report_cancelled").to_owned(),
+    }
+}
+
+fn localize_download_notice(language: Language, message: &str) -> String {
+    let text = |key| crate::language::text(language, key);
+    let translations = [
+        (
+            "Automatic scanning is limited to existing local download folders. Missing directories and network paths require a manual scan.",
+            "download_organizer_auto_scan_restriction",
+        ),
+        (
+            "扫描设置已变化；请重新扫描后再选择清理项目。",
+            "download_organizer_scan_options_changed",
+        ),
+        (
+            "请先选择有效的下载目录；不会扩大到其他路径。",
+            "download_organizer_invalid_root",
+        ),
+        (
+            "下载扫描已过期，请重新扫描。",
+            "download_organizer_scan_expired",
+        ),
+        (
+            "下载整理后台操作意外结束。",
+            "download_organizer_worker_disconnected",
+        ),
+        ("清理完成。", "download_organizer_cleanup_complete"),
+        (
+            "已打开所选项目的位置。",
+            "download_organizer_location_opened",
+        ),
+        (
+            "Cleanup did not complete. The previous scan is invalid; review fresh results before trying again.",
+            "download_organizer_cleanup_incomplete",
+        ),
+        (
+            "未找到下载目录，请手动选择目录",
+            "download_organizer_no_download_roots",
+        ),
+    ];
+    for (original, key) in translations {
+        if message == original {
+            return text(key).to_owned();
+        }
+    }
+    if let Some(maximum) = message
+        .strip_prefix("一次最多选择 ")
+        .and_then(|message| message.strip_suffix(" 项。"))
+    {
+        return text("download_organizer_max_selection_notice").replace("{max}", maximum);
+    }
+    if let Some(count) = message
+        .strip_prefix("已取消，已列出 ")
+        .and_then(|message| message.strip_suffix(" 个候选项"))
+    {
+        return text("download_organizer_scan_cancelled").replace("{count}", count);
+    }
+    if let Some((count, size)) = message
+        .strip_prefix("已列出 ")
+        .and_then(|message| message.split_once(" 个下载候选项，合计约 "))
+    {
+        return text("download_organizer_scan_complete")
+            .replace("{count}", count)
+            .replace("{size}", size);
+    }
+    message.to_owned()
+}
+
+fn localized_download_suggestion(language: Language, candidate: &DownloadCandidate) -> String {
+    let text = |key| crate::language::text(language, key);
+    if candidate.suggestion.is_empty() || candidate.suggestion == "建议人工确认" {
+        return text("download_organizer_suggestion_review").to_owned();
+    }
+    candidate
+        .suggestion
+        .split('；')
+        .map(|suggestion| {
+            let key = match suggestion {
+                "常见下载残留" => "download_organizer_suggestion_common_residue",
+                "超过 180 天未修改" => "download_organizer_suggestion_age_180",
+                "超过 90 天未修改" => "download_organizer_suggestion_age_90",
+                "体积超过 1 GB" => "download_organizer_suggestion_size_gb",
+                "体积较大" => "download_organizer_suggestion_size_large",
+                "目录占用需确认内容" => "download_organizer_suggestion_folder",
+                _ => return suggestion.to_owned(),
+            };
+            text(key).to_owned()
+        })
+        .collect::<Vec<_>>()
+        .join(text("download_organizer_suggestion_separator"))
 }
 
 fn format_size(bytes: u64) -> String {

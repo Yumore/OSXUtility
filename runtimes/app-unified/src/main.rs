@@ -3733,7 +3733,8 @@ impl UnifiedApp {
         self.ccleaner_space_usage_panel.poll(context);
         #[cfg(windows)]
         {
-            self.ccleaner_download_organizer_panel.poll(context);
+            self.ccleaner_download_organizer_panel
+                .poll(context, self.preferences.language);
             for (action, target, detail) in
                 self.ccleaner_download_organizer_panel.take_history_events()
             {
