@@ -463,3 +463,9 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - The unified definition update panel now localizes its update sequence description, Defender skip option, signature source selector, UNC path label, progress/cancel controls, status summary, component names, and fixed updater errors in simplified Chinese, traditional Chinese, and English. Provider messages, diagnostic details, and command output remain unchanged.
 - Update ordering, Windows elevation checks, Defender skip semantics, cancellation, bounded output, and Automation event format are unchanged. The panel remains egui + app-material and uses the shared theme.
 - Validation: locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified`, targeted Rust formatting, 27 referenced-key/three-locale/placeholder checks, and `git diff --check` passed. No tests, GUI, update/cancel action, or Windows target build was performed.
+
+## 2026-11-14 Windows rootkit audit localization
+
+- The unified rootkit audit card now localizes its read-only description, runtime notice, scan/loading state, summary counts, result statuses, five check categories, five finding types, empty/unavailable states, result messages, fixed errors, and known finding-description templates in simplified Chinese, traditional Chinese, and English. Process IDs, service/startup names, Hosts lines, driver names, paths, and provider diagnostics remain data.
+- The 500-finding display cap, background scan, Windows provider, warning/risk colors, and Automation event format are unchanged. The panel remains egui + app-material and uses the shared theme.
+- Validation: locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified`, targeted Rust formatting, 36 referenced-key/three-locale/placeholder checks, and `git diff --check` passed. No tests, GUI, Windows audit, or Windows target build was performed.

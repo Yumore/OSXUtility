@@ -275,3 +275,5 @@
 2026-11-14 Kudu Cloud 連線卡片三語言補全：連線狀態、API 金鑰輸入、關聯/重新連線/解除關聯控制與確認、威脅共享揭露、本機通知偏好、載入/儲存狀態及洩露監控隱私說明支援簡中/繁中/英語。裝置 ID、時間、Cloud/provider 診斷和密鑰值保留為資料或原始診斷；密鑰仍只在密碼欄位顯示。關聯、重連、解除關聯、偏好持久化/回滾、威脅 Agent 門檻和 Automation 歷史格式不變。鎖定離線 macOS `app-unified` 編譯、定向 rustfmt、40 個詞條三語/占位符靜態核對及 `git diff --check` 通過；未執行測試、GUI、即時 Cloud 連線、密鑰提交、關聯/解除或偏好變更，也未執行 Windows target 建置。
 
 2026-11-14 Windows 安全定義更新面板三語言補全：更新流程說明、Defender 略過、簽章來源選擇器、UNC 路徑標籤、進度/取消控制、狀態摘要、元件名稱及固定錯誤支援簡中/繁中/英語；provider 訊息、診斷細節和命令輸出保持原樣。更新順序、Windows 提權檢查、略過 Defender 的語義、取消、輸出長度限制和 Automation 事件格式不變。鎖定離線 macOS `app-unified` 編譯、定向 rustfmt、27 個詞條三語/占位符靜態核對及 `git diff --check` 通過；未執行測試、GUI、更新/取消操作或 Windows target 建置。
+
+2026-11-14 Windows rootkit 啟發式稽核面板三語言補全：唯讀說明、執行提示、掃描/載入狀態、摘要數量、結果狀態、五類檢查與五種發現、空/不可用狀態、結果訊息、固定錯誤和已知發現描述範本支援簡中/繁中/英語。處理程序 ID、服務/啟動項名稱、Hosts 行、驅動名稱、路徑及 provider 診斷保留為資料。500 項顯示上限、背景掃描、Windows provider、警示/風險顏色和 Automation 事件格式不變。鎖定離線 macOS `app-unified` 編譯、定向 rustfmt、36 個詞條三語/占位符靜態核對及 `git diff --check` 通過；未執行測試、GUI、Windows 稽核或 Windows target 建置。
