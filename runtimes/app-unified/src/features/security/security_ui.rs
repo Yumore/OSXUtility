@@ -1079,6 +1079,8 @@ impl UnifiedApp {
         }
     }
 
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
     fn show_defender_status(&mut self, ui: &mut egui::Ui) {
         ui.heading("Microsoft Defender");
         if !self.defender_loaded {
@@ -1087,33 +1089,50 @@ impl UnifiedApp {
         if ui
             .add_enabled(
                 self.pending_defender_status.is_none(),
-                egui::Button::new("Refresh status"),
+                egui::Button::new(text("defender_status_refresh")),
             )
             .clicked()
         {
             self.refresh_defender_status();
         }
         if self.pending_defender_status.is_some() {
-            loading(ui, "Reading Defender status...");
+            loading(ui, text("defender_status_loading"));
         }
         match &self.defender_status {
             Some(DefenderStatus::Available(status)) => {
                 material_card(ui, self.theme, |ui| {
-                    ui.label(format!("Service: {}", enabled(status.service_enabled)));
-                    ui.label(format!("Antivirus: {}", enabled(status.antivirus_enabled)));
-                    ui.label(format!(
-                        "Real-time protection: {}",
-                        enabled(status.real_time_protection_enabled)
-                    ));
-                    ui.small(format!(
-                        "Signature version: {}",
-                        status.signature_version.as_deref().unwrap_or("Unknown")
-                    ));
+                    ui.label(
+                        text("defender_status_service")
+                            .replace("{status}", enabled(status.service_enabled, language)),
+                    );
+                    ui.label(
+                        text("defender_status_antivirus")
+                            .replace("{status}", enabled(status.antivirus_enabled, language)),
+                    );
+                    ui.label(
+                        text("defender_status_realtime")
+                            .replace(
+                                "{status}",
+                                enabled(status.real_time_protection_enabled, language),
+                            ),
+                    );
+                    ui.small(
+                        text("defender_status_signature_version").replace(
+                            "{version}",
+                            status.signature_version.as_deref().unwrap_or(text("yara_unknown")),
+                        ),
+                    );
                     if let Some(days) = status.quick_scan_age_days {
-                        ui.small(format!("Last quick scan: {days} days ago"));
+                        ui.small(text("defender_status_last_quick_scan").replace(
+                            "{days}",
+                            &days.to_string(),
+                        ));
                     }
                     if let Some(days) = status.full_scan_age_days {
-                        ui.small(format!("Last full scan: {days} days ago"));
+                        ui.small(text("defender_status_last_full_scan").replace(
+                            "{days}",
+                            &days.to_string(),
+                        ));
                     }
                 });
             }
@@ -1125,10 +1144,10 @@ impl UnifiedApp {
     }
 }
 
-fn enabled(value: bool) -> &'static str {
+fn enabled(value: bool, language: crate::language::Language) -> &'static str {
     if value {
-        "Enabled"
+        crate::language::text(language, "enabled")
     } else {
-        "Disabled"
+        crate::language::text(language, "disabled")
     }
 }

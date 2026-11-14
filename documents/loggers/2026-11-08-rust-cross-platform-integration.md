@@ -285,3 +285,5 @@
 2026-11-14 Windows 組合安全掃描面板三語言補全：引擎選擇、Defender 掃描層級/進階選項、定義更新策略/來源、自訂路徑控制、進度階段、結果/狀態摘要、更新步驟、保留項目數和固定組合掃描結果/錯誤支援簡中/繁中/英語。動態引擎訊息、路徑、發現項和 provider 診斷保持原樣。引擎順序、系統管理員要求、先更新再掃描策略、Defender 修復設定、取消、進度事件、100 項顯示上限和 Automation 歷史保持不變。鎖定離線 macOS `app-unified` 編譯、定向 rustfmt、79 個詞條三語/占位符靜態核對及 `git diff --check` 通過；未執行測試、GUI、Windows 掃描/更新/取消或 Windows target 建置。
 
 2026-11-14 Windows Defender 操作面板三語言補全：掃描層級/選項、簽章來源、進度/狀態摘要、12 種管理命令、確認與安全提示、結果摘要、固定掃描訊息和固定管理驗證錯誤支援簡中/繁中/英語。PowerShell/provider 診斷與命令輸出保持原樣。掃描設定、Defender 命令參數、套用/確認要求、取消、唯讀/變更狀態門檻、輸出長度限制和 Automation 操作名稱/歷史保持不變。鎖定離線 macOS `app-unified` 編譯、定向 rustfmt、90 個詞條三語/占位符靜態核對及 `git diff --check` 通過；未執行測試、GUI、Defender 掃描、簽章更新、管理命令或 Windows target 建置。
+
+2026-11-14 Windows Defender 狀態卡片三語言補全：刷新/載入標籤、服務/防毒/即時防護狀態、簽章版本和最近快速/完整掃描時間支援簡中/繁中/英語；provider 不可用原因與版本值保持為資料。狀態刷新時機、首次延遲讀取和唯讀行為不變。鎖定離線 macOS `app-unified` 編譯、八個詞條三語/占位符靜態核對及 `git diff --check` 通過；未執行測試、GUI、Defender 狀態刷新或 Windows target 建置。

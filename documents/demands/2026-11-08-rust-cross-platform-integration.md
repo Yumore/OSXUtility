@@ -493,3 +493,9 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - The unified Defender scan and management panel now localizes scan levels/options, signature sources, progress/status summaries, all 12 management command labels, confirmation and safety prompts, result summaries, fixed scan messages, and fixed management validation errors in simplified Chinese, traditional Chinese, and English. PowerShell/provider diagnostics and command output remain unchanged.
 - Scan configuration, Defender command arguments, apply/confirmation requirement, cancellation, read-only vs state-changing gating, bounded output, and Automation action names/history remain unchanged. The panel remains egui + app-material and uses the shared theme.
 - Validation: locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified`, targeted Rust formatting, 90 referenced-key/three-locale/placeholder checks, and `git diff --check` passed. No tests, GUI, Defender scan, signature update, management command, or Windows target build was performed.
+
+## 2026-11-14 Windows Defender status card localization
+
+- The Defender status card now localizes refresh/loading labels, service/antivirus/real-time protection states, signature version, and last quick/full scan age in simplified Chinese, traditional Chinese, and English. Provider unavailability reasons and version values remain data.
+- Status refresh timing, lazy initial load, and read-only behavior are unchanged. The card remains egui + app-material and uses the shared theme.
+- Validation: locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified`, eight referenced-key/three-locale/placeholder checks, and `git diff --check` passed. No tests, GUI, Defender status refresh, or Windows target build was performed.
