@@ -1,20 +1,22 @@
 use super::high_resource_process_ui::HighResourceProcessPanel;
 use app_core::cancellation::CancellationToken;
 use app_core::process_management::{
-    build_process_management_snapshot, search_process_management, stop_selected_process_trees,
     OpenResourceMatch, OpenResourceSearcher, ProcessActionStatus, ProcessManagementEnvironment,
     ProcessManagementProvider, ProcessManagementRow, ProcessManagementSearchResult,
-    StopProcessTreeResult,
+    StopProcessTreeResult, build_process_management_snapshot, search_process_management,
+    stop_selected_process_trees,
 };
-use app_material::{palette, ThemeMode};
+use app_core::status::OperationStatus;
+use app_material::{ThemeMode, palette};
 use eframe::egui;
 use std::collections::BTreeSet;
-use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
 pub(super) struct ProcessManagementPanel {
+    activity_task_handle: crate::activity_task_handle::ActivityTaskHandle,
     provider: Arc<dyn ProcessManagementProvider>,
     resource_searcher: Arc<dyn OpenResourceSearcher>,
     high_resource: HighResourceProcessPanel,
@@ -26,11 +28,13 @@ pub(super) struct ProcessManagementPanel {
     search_result_loaded: bool,
     search_receiver: Option<Receiver<Result<ProcessManagementSearchResult, String>>>,
     search_cancellation: Option<CancellationToken>,
+    search_activity: Option<crate::activity_task_reporter::ActivityTaskReporter>,
     search_running: bool,
     search_error: Option<String>,
     selected_process_ids: BTreeSet<u32>,
     stop_confirmation_pending: bool,
     stop_receiver: Option<Receiver<Result<StopProcessTreeResult, String>>>,
+    stop_activity: Option<crate::activity_task_reporter::ActivityTaskReporter>,
     stop_running: bool,
     stop_result: Option<StopProcessTreeResult>,
 }
@@ -43,6 +47,7 @@ enum ProcessManagementTab {
 
 impl ProcessManagementPanel {
     pub(super) fn new(
+        activity_task_handle: crate::activity_task_handle::ActivityTaskHandle,
         provider: Arc<dyn ProcessManagementProvider>,
         resource_searcher: Arc<dyn OpenResourceSearcher>,
         high_resource_scanner: Arc<dyn app_core::high_resource_process::HighResourceProcessScanner>,
@@ -50,6 +55,7 @@ impl ProcessManagementPanel {
     ) -> Self {
         let tool_root = provider.tool_root();
         Self {
+            activity_task_handle,
             provider,
             resource_searcher,
             high_resource: HighResourceProcessPanel::new(
@@ -65,11 +71,13 @@ impl ProcessManagementPanel {
             search_result_loaded: false,
             search_receiver: None,
             search_cancellation: None,
+            search_activity: None,
             search_running: false,
             search_error: None,
             selected_process_ids: BTreeSet::new(),
             stop_confirmation_pending: false,
             stop_receiver: None,
+            stop_activity: None,
             stop_running: false,
             stop_result: None,
         }
@@ -347,6 +355,17 @@ impl ProcessManagementPanel {
         let resource_searcher = Arc::clone(&self.resource_searcher);
         let cancellation = CancellationToken::default();
         let worker_cancellation = cancellation.clone();
+        let mut activity = self.activity_task_handle.begin_cancellable(
+            crate::language::text(language, "activity_task_process_search"),
+            crate::language::text(language, "nav_process_management"),
+            cancellation.clone(),
+        );
+        activity.progress(
+            crate::language::text(language, "activity_task_process_search_stage"),
+            None,
+            None,
+            String::new(),
+        );
         let (sender, receiver) = mpsc::channel();
         thread::spawn(move || {
             let result = (|| {
@@ -395,6 +414,7 @@ impl ProcessManagementPanel {
         });
         self.search_receiver = Some(receiver);
         self.search_cancellation = Some(cancellation);
+        self.search_activity = Some(activity);
         self.search_running = true;
         self.search_result_loaded = false;
         self.search_error = None;
@@ -420,17 +440,63 @@ impl ProcessManagementPanel {
                 self.resource_error = result.resource_error;
                 self.search_error = None;
                 self.search_result_loaded = true;
+                if let Some(activity) = self.search_activity.as_mut() {
+                    let summary = crate::language::text_with_values(
+                        language,
+                        "activity_task_process_search_result",
+                        &[
+                            ("processes", self.rows.len().to_string()),
+                            ("resources", self.resources.len().to_string()),
+                        ],
+                    );
+                    activity.finish(
+                        if self.resource_error.is_some() {
+                            OperationStatus::Partial
+                        } else {
+                            OperationStatus::Success
+                        },
+                        summary,
+                    );
+                }
+                self.search_activity = None;
             }
             Some(Ok(Err(error))) => {
                 self.search_receiver = None;
                 self.search_cancellation = None;
                 self.search_running = false;
+                if let Some(activity) = self.search_activity.as_mut() {
+                    let cancelled = error
+                        == crate::language::text(language, "process_management_search_cancelled");
+                    activity.finish(
+                        if cancelled {
+                            OperationStatus::Cancelled
+                        } else {
+                            OperationStatus::Failure
+                        },
+                        crate::language::text(
+                            language,
+                            if cancelled {
+                                "activity_task_process_search_cancelled"
+                            } else {
+                                "activity_task_process_failed"
+                            },
+                        ),
+                    );
+                }
+                self.search_activity = None;
                 self.search_error = Some(error);
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
                 self.search_receiver = None;
                 self.search_cancellation = None;
                 self.search_running = false;
+                if let Some(activity) = self.search_activity.as_mut() {
+                    activity.finish(
+                        OperationStatus::Failure,
+                        crate::language::text(language, "activity_task_process_failed"),
+                    );
+                }
+                self.search_activity = None;
                 self.search_error = Some(
                     crate::language::text(language, "process_management_search_stopped").to_owned(),
                 );
@@ -552,6 +618,16 @@ impl ProcessManagementPanel {
             return;
         }
         let provider = Arc::clone(&self.provider);
+        let mut activity = self.activity_task_handle.begin(
+            crate::language::text(language, "activity_task_process_stop"),
+            crate::language::text(language, "nav_process_management"),
+        );
+        activity.progress(
+            crate::language::text(language, "activity_task_process_stop_stage"),
+            None,
+            None,
+            String::new(),
+        );
         let (sender, receiver) = mpsc::channel();
         thread::spawn(move || {
             let result = stop_selected_process_trees(provider.as_ref(), &selected)
@@ -559,6 +635,7 @@ impl ProcessManagementPanel {
             let _ = sender.send(result);
         });
         self.stop_receiver = Some(receiver);
+        self.stop_activity = Some(activity);
         self.stop_running = true;
         self.search_error = None;
         self.stop_result = None;
@@ -573,17 +650,57 @@ impl ProcessManagementPanel {
             Some(Ok(Ok(result))) => {
                 self.stop_receiver = None;
                 self.stop_running = false;
+                if let Some(activity) = self.stop_activity.as_mut() {
+                    let summary = crate::language::text_with_values(
+                        language,
+                        "process_management_stop_summary",
+                        &[
+                            ("stopped", result.stopped_count.to_string()),
+                            (
+                                "not_stopped",
+                                result
+                                    .results
+                                    .len()
+                                    .saturating_sub(result.stopped_count)
+                                    .to_string(),
+                            ),
+                        ],
+                    );
+                    activity.finish(
+                        if result.failed_count == 0 {
+                            OperationStatus::Success
+                        } else {
+                            OperationStatus::Partial
+                        },
+                        summary,
+                    );
+                }
+                self.stop_activity = None;
                 self.stop_result = Some(result);
                 self.selected_process_ids.clear();
             }
             Some(Ok(Err(error))) => {
                 self.stop_receiver = None;
                 self.stop_running = false;
+                if let Some(activity) = self.stop_activity.as_mut() {
+                    activity.finish(
+                        OperationStatus::Failure,
+                        crate::language::text(language, "activity_task_process_failed"),
+                    );
+                }
+                self.stop_activity = None;
                 self.search_error = Some(error);
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
                 self.stop_receiver = None;
                 self.stop_running = false;
+                if let Some(activity) = self.stop_activity.as_mut() {
+                    activity.finish(
+                        OperationStatus::Failure,
+                        crate::language::text(language, "activity_task_process_failed"),
+                    );
+                }
+                self.stop_activity = None;
                 self.search_error = Some(
                     crate::language::text(language, "process_management_stop_stopped").to_owned(),
                 );

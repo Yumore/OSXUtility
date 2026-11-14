@@ -1840,6 +1840,7 @@ impl UnifiedApp {
             pending_monitoring: None,
             #[cfg(windows)]
             process_management_panel: process_management_ui::ProcessManagementPanel::new(
+                activity_task_handle.clone(),
                 std::sync::Arc::new(app_platform_windows::WindowsProcessProvider),
                 std::sync::Arc::new(app_platform_windows::WindowsOpenResourceSearcher),
                 std::sync::Arc::new(

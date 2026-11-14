@@ -667,3 +667,9 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - Keep application names, target names, file paths, provider diagnostics/output, and the exact provider-required confirmation phrase intact as runtime data.
 - Report application-cache scanning, recycling, and native maintenance through the shared Activity task stream. Scanning and maintenance retain their existing cancellation tokens; activity summaries contain counts/bytes rather than paths or provider output.
 - Validate all referenced locale keys and placeholder sets, format the touched Rust leaves, run `git diff --check`, and compile the host-supported `app-unified` target. Windows UI compilation and runtime appearance remain unverified on this macOS host.
+
+## 2026-11-15 Windows Process Management Activity integration
+
+- The unified Process Management page now reports process/open-resource searches and confirmed process-tree termination to the shared Activity stream, including stage, elapsed time, result status, and a localized summary. Search reuses its existing cancellation token, so the Activity cancel action and page cancel action address the same worker; process termination retains its existing confirmation and remains non-cancellable because its provider exposes no cancellation handle.
+- Activity summaries contain only process/resource counts and termination counts, never the search term, process names, or file paths. Existing sampling, identity revalidation, protected-process checks, and termination behavior are unchanged. High-resource scan/remediation workers remain outside this slice.
+- Validation: three-language translation and placeholder audit for the new task copy, targeted Rust formatting, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified`. The panel is Windows-gated and excluded from this host build; no tests, Windows target build, or process operations were run.
