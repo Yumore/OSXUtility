@@ -632,3 +632,9 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - Archives 页的归档预览、压缩输入预检、归档解压和 ZIP/TAR.GZ 创建现接入共享 Activity 任务流；预览结果显示条目/文件数量，解压和压缩从现有进度快照汇报百分比、阶段、运行时长及终态。任务轮询持续到完成，即使切换页面也会更新 Activity。
 - 解压和压缩继续使用原页面取消令牌及原有安全执行路径。WinZip AES 支持、既有 API 风险提示、认证完成后发布输出和零长度 AES 条目拒绝行为均保留；本次未调整 AES 实现。
 - 验证：27 个 Activity 任务词条的三语值和占位符静态审计、语言叶文件 `rustfmt --check`、`git diff --check` 与锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过。单体 `main.rs` 的 rustfmt 检查会格式化大量未改动模块，因此未对其执行全文件格式化；编译已覆盖本次主程序改动。未运行测试、GUI、归档样例或真实压缩/解压。
+
+## 2026-11-15 Hosts Activity 任务事件接入
+
+- Hosts 来源预览、系统 Hosts 更新和托管区块完整性检查现报告开始、阶段、运行时长和终态；预览摘要复用现有冲突/应用/替换计数。完整性发现状态会按简中/繁中/英语显示，并保留为成功完成的检查结果。
+- 更新操作继续复用原备份、权限授权、内容复核与写入实现；没有改变系统 Hosts 处理逻辑。worker 意外断开时，Hosts 面板和 Activity 均收到三语错误状态。
+- 验证：35 个 Activity 任务词条的三语值和占位符静态审计、语言叶文件 `rustfmt --check`、`git diff --check` 与锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过。未运行测试、GUI、真实 Hosts 下载或系统文件更新。

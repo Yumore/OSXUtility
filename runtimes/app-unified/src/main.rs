@@ -927,10 +927,13 @@ struct UnifiedApp {
         Option<Receiver<Result<community_signatures::UpdateReport, String>>>,
     hosts_preview: Option<HostsUpdatePreview>,
     pending_hosts_preview: Option<Receiver<Result<HostsUpdatePreview, String>>>,
+    hosts_preview_task: Option<activity_task_reporter::ActivityTaskReporter>,
     hosts_integrity_report: Option<hosts::IntegrityReport>,
     hosts_integrity_error: Option<String>,
     pending_hosts_integrity: Option<Receiver<Result<hosts::IntegrityReport, String>>>,
+    hosts_integrity_task: Option<activity_task_reporter::ActivityTaskReporter>,
     pending_hosts_apply: Option<Receiver<Result<String, String>>>,
+    hosts_apply_task: Option<activity_task_reporter::ActivityTaskReporter>,
     hosts_notice: Option<Result<String, String>>,
     confirm_hosts_apply: bool,
     archive_path: String,
@@ -1972,10 +1975,13 @@ impl UnifiedApp {
             pending_community_signature_update: None,
             hosts_preview: None,
             pending_hosts_preview: None,
+            hosts_preview_task: None,
             hosts_integrity_report: None,
             hosts_integrity_error: None,
             pending_hosts_integrity: None,
+            hosts_integrity_task: None,
             pending_hosts_apply: None,
+            hosts_apply_task: None,
             hosts_notice: None,
             confirm_hosts_apply: false,
             archive_path: String::new(),
@@ -3892,10 +3898,23 @@ impl UnifiedApp {
         }
         self.hosts_preview = None;
         self.hosts_notice = None;
+        let language_id = self.preferences.language;
+        let mut task = self.activity_task_handle.begin(
+            language::text(language_id, "activity_task_hosts_preview"),
+            language::text(language_id, "nav_hosts"),
+            false,
+        );
+        task.progress(
+            language::text(language_id, "activity_task_hosts_preview_stage"),
+            None,
+            None,
+            String::new(),
+        );
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = sender.send(hosts::preview());
         });
+        self.hosts_preview_task = Some(task);
         self.pending_hosts_preview = Some(receiver);
     }
 
@@ -3912,10 +3931,23 @@ impl UnifiedApp {
         self.hosts_notice = None;
         self.hosts_integrity_report = None;
         self.hosts_integrity_error = None;
+        let language_id = self.preferences.language;
+        let mut task = self.activity_task_handle.begin(
+            language::text(language_id, "activity_task_hosts_apply"),
+            language::text(language_id, "nav_hosts"),
+            false,
+        );
+        task.progress(
+            language::text(language_id, "activity_task_hosts_apply_stage"),
+            None,
+            None,
+            String::new(),
+        );
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = sender.send(hosts::apply(&preview));
         });
+        self.hosts_apply_task = Some(task);
         self.pending_hosts_apply = Some(receiver);
     }
 
@@ -3925,10 +3957,23 @@ impl UnifiedApp {
         }
         self.hosts_integrity_report = None;
         self.hosts_integrity_error = None;
+        let language_id = self.preferences.language;
+        let mut task = self.activity_task_handle.begin(
+            language::text(language_id, "activity_task_hosts_integrity"),
+            language::text(language_id, "nav_hosts"),
+            false,
+        );
+        task.progress(
+            language::text(language_id, "activity_task_hosts_integrity_stage"),
+            None,
+            None,
+            String::new(),
+        );
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = sender.send(hosts::inspect_integrity());
         });
+        self.hosts_integrity_task = Some(task);
         self.pending_hosts_integrity = Some(receiver);
     }
 
@@ -5695,15 +5740,38 @@ impl UnifiedApp {
         if let Some(receiver) = &self.pending_hosts_preview {
             match receiver.try_recv() {
                 Ok(Ok(preview)) => {
+                    let summary = language::text_with_values(
+                        self.preferences.language,
+                        "hosts_preview_summary",
+                        &[
+                            ("applied", preview.applied.len().to_string()),
+                            ("conflicts", preview.conflicts.len().to_string()),
+                            ("replaced", preview.replaced.len().to_string()),
+                        ],
+                    );
+                    if let Some(mut task) = self.hosts_preview_task.take() {
+                        task.finish(app_core::status::OperationStatus::Preview, summary);
+                    }
                     self.hosts_preview = Some(preview);
                     self.pending_hosts_preview = None;
                 }
                 Ok(Err(error)) => {
+                    if let Some(mut task) = self.hosts_preview_task.take() {
+                        task.finish(app_core::status::OperationStatus::Failure, error.clone());
+                    }
                     self.hosts_notice = Some(Err(error));
                     self.pending_hosts_preview = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    self.hosts_notice = Some(Err("Hosts preview stopped unexpectedly.".to_owned()));
+                    let error = language::text(
+                        self.preferences.language,
+                        "hosts_error_preview_stopped",
+                    )
+                    .to_owned();
+                    if let Some(mut task) = self.hosts_preview_task.take() {
+                        task.finish(app_core::status::OperationStatus::Failure, error.clone());
+                    }
+                    self.hosts_notice = Some(Err(error));
                     self.pending_hosts_preview = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
@@ -5716,8 +5784,13 @@ impl UnifiedApp {
             match receiver.try_recv() {
                 Ok(result) => hosts_integrity_completion = Some(result),
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    hosts_integrity_completion =
-                        Some(Err("Hosts integrity check stopped unexpectedly.".to_owned()));
+                    hosts_integrity_completion = Some(Err(
+                        language::text(
+                            self.preferences.language,
+                            "hosts_error_integrity_stopped",
+                        )
+                        .to_owned(),
+                    ));
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100));
@@ -5726,6 +5799,35 @@ impl UnifiedApp {
         }
         if let Some(result) = hosts_integrity_completion {
             self.pending_hosts_integrity = None;
+            if let Some(mut task) = self.hosts_integrity_task.take() {
+                match &result {
+                    Ok(report) => {
+                        let status = match report.status {
+                            hosts::IntegrityStatus::NotManaged => "hosts_integrity_not_managed",
+                            hosts::IntegrityStatus::InvalidMarkers => {
+                                "hosts_integrity_invalid_markers"
+                            }
+                            hosts::IntegrityStatus::MissingFingerprint => {
+                                "hosts_integrity_missing_fingerprint"
+                            }
+                            hosts::IntegrityStatus::Intact => "hosts_integrity_intact",
+                            hosts::IntegrityStatus::Changed => "hosts_integrity_changed",
+                        };
+                        let summary = language::text_with_values(
+                            self.preferences.language,
+                            "activity_task_hosts_integrity_result",
+                            &[
+                                ("status", language::text(self.preferences.language, status).to_owned()),
+                                ("references", report.saved_references.to_string()),
+                            ],
+                        );
+                        task.finish(app_core::status::OperationStatus::Success, summary);
+                    }
+                    Err(error) => {
+                        task.finish(app_core::status::OperationStatus::Failure, error.clone());
+                    }
+                }
+            }
             match result {
                 Ok(report) => {
                     let detail = format!(
@@ -5749,6 +5851,27 @@ impl UnifiedApp {
         if let Some(receiver) = &self.pending_hosts_apply {
             match receiver.try_recv() {
                 Ok(result) => {
+                    match &result {
+                        Ok(_) => {
+                            if let Some(mut task) = self.hosts_apply_task.take() {
+                                task.finish(
+                                    app_core::status::OperationStatus::Success,
+                                    language::text(
+                                        self.preferences.language,
+                                        "activity_task_hosts_apply_success",
+                                    ),
+                                );
+                            }
+                        }
+                        Err(error) => {
+                            if let Some(mut task) = self.hosts_apply_task.take() {
+                                task.finish(
+                                    app_core::status::OperationStatus::Failure,
+                                    error.clone(),
+                                );
+                            }
+                        }
+                    }
                     let applied = result.is_ok();
                     self.pending_hosts_apply = None;
                     if applied {
@@ -5758,7 +5881,15 @@ impl UnifiedApp {
                     self.hosts_notice = Some(result);
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    self.hosts_notice = Some(Err("Hosts update stopped unexpectedly.".to_owned()));
+                    let error = language::text(
+                        self.preferences.language,
+                        "hosts_error_update_stopped",
+                    )
+                    .to_owned();
+                    if let Some(mut task) = self.hosts_apply_task.take() {
+                        task.finish(app_core::status::OperationStatus::Failure, error.clone());
+                    }
+                    self.hosts_notice = Some(Err(error));
                     self.pending_hosts_apply = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
