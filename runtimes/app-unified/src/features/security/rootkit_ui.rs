@@ -1,7 +1,13 @@
-use crate::{UnifiedApp, loading, material_card};
+use crate::activity_task_handle::ActivityTaskHandle;
+#[cfg(windows)]
+use crate::language;
+use crate::language::Language;
+use crate::{loading, material_card, UnifiedApp};
 #[cfg(windows)]
 use app_core::rootkit_detect::run_rootkit_detection;
 use app_core::rootkit_detect::{RootkitDetectionResult, RootkitStatus};
+#[cfg(windows)]
+use app_core::status::OperationStatus;
 use eframe::egui;
 #[cfg(windows)]
 use std::sync::mpsc;
@@ -32,16 +38,39 @@ impl Operations {
         self.pending_scan.is_some()
     }
 
-    fn start(&mut self) {
+    fn start(&mut self, _activity_tasks: &ActivityTaskHandle, _language_id: Language) {
         if self.is_running() {
             return;
         }
         #[cfg(windows)]
         {
             let provider = self.provider;
+            let mut activity = _activity_tasks.begin(
+                language::text(_language_id, "activity_task_rootkit_audit"),
+                language::text(_language_id, "nav_security"),
+            );
+            activity.progress(
+                language::text(_language_id, "activity_task_rootkit_audit_stage"),
+                None,
+                None,
+                language::text(_language_id, "activity_task_rootkit_audit_running"),
+            );
             let (sender, receiver) = mpsc::channel();
             std::thread::spawn(move || {
                 let result = run_rootkit_detection(&provider);
+                let status = match result.status {
+                    RootkitStatus::Success => OperationStatus::Success,
+                    RootkitStatus::Partial => OperationStatus::Partial,
+                    RootkitStatus::Failure => OperationStatus::Failure,
+                };
+                let summary = language::text(_language_id, "activity_task_rootkit_audit_result")
+                    .replace(
+                        "{status}",
+                        rootkit_status_label(result.status, _language_id),
+                    )
+                    .replace("{checks}", &result.checks.len().to_string())
+                    .replace("{findings}", &result.total_findings.to_string());
+                activity.finish(status, summary);
                 let _ = sender.send(Ok(result));
             });
             self.result = None;
@@ -71,7 +100,7 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
             )
             .clicked()
         {
-            operations.start();
+            operations.start(&app.activity_task_handle, language);
         }
         if operations.is_running() {
             loading(ui, text("rootkit_loading"));
