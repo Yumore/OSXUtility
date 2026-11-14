@@ -297,3 +297,5 @@
 2026-11-14 App Store 與 Linux 套件頁三語言補全：搜尋/安裝/更新控制、已安裝清單、載入/空狀態、授權確認視窗和操作摘要支援簡中/繁中/英語。應用名稱、套件名稱、版本、ID、來源和 provider 結果保持為資料。App Store 驗證/安裝規則、Linux 管理員偵測、`pkexec` 授權、Pacman 全系統升級、套件驗證和操作確認不變。鎖定離線 macOS `app-unified` 編譯、50 個引用鍵三語/占位符核對、重複鍵掃描及 `git diff --check` 通過；未執行測試、GUI、App Store 操作、Linux 套件操作或 Windows target 建置。
 
 2026-11-14 MacPorts 套件頁三語言補全：來源設定/預覽、刷新/搜尋、已安裝與過期清單、安裝佇列、自我更新、批次升級及操作確認視窗支援簡中/繁中/英語。端口名稱、版本、來源 URL、摘要和 provider 診斷保持為資料；MacPorts 來源備份/預覽與套用驗證、管理員授權、佇列上限、個別確認、快取清理和批次升級規劃不變。複核時補齊 App Store `Get` 操作標籤缺少的三語詞條。鎖定離線 macOS `app-unified` 編譯、引用鍵三語/占位符核對、重複鍵掃描和 `git diff --check` 通過；未執行測試、GUI、MacPorts 命令、來源變更、套件操作或 Windows target 建置。
+
+2026-11-14 Homebrew 套件頁三語言補全：執行環境準備/可用狀態、metadata 更新、已安裝與過期清單、套件選取、目錄搜尋、Formula/Cask 標籤、操作進度及單項/批次/metadata 確認視窗支援簡中/繁中/英語。套件名稱、版本、Homebrew 輸出和 provider 診斷保持為資料；名稱驗證、安裝清單重驗、操作互斥門檻、更新規劃、`--zap`/`--greedy` 行為和確認流程不變。鎖定離線 macOS `app-unified` 編譯、179 個 UI 引用鍵及 43 個 Homebrew 詞條三語/占位符核對、重複鍵掃描、Homebrew 區域格式複核與 `git diff --check` 通過。整份 `packages_ui.rs` 的 rustfmt 檢查仍指出其他套件頁已有格式差異；未重排無關區域。未執行測試、GUI、Homebrew 命令、套件操作或 Windows target 建置。

@@ -7,7 +7,7 @@ use crate::{
 };
 use app_core::kudu_software_updater::SoftwareUpdateRequestItem;
 use eframe::egui;
-use homebrew::{BatchUninstall, BatchUpgrade, BrewAction, Operation as BrewOperation};
+use homebrew::{BatchUninstall, BatchUpgrade, BrewAction, Operation as BrewOperation, PackageKind};
 use macports::{PortAction, PortBatchUpgrade, PortOperation};
 
 impl UnifiedApp {
@@ -1260,14 +1260,16 @@ impl UnifiedApp {
     }
 
     fn show_homebrew(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Homebrew packages");
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
+        ui.heading(text("packages_homebrew_title"));
         if self.pending_brew_prepare.is_some() {
-            loading(ui, "Preparing a private Homebrew runtime...");
+            loading(ui, text("packages_homebrew_preparing_runtime"));
             return;
         }
         if platform::homebrew_executable().is_none() {
-            ui.label("Homebrew is unavailable on this system.");
-            ui.small("Prepare a per-user Homebrew runtime to manage formulae and casks here.");
+            ui.label(text("packages_homebrew_unavailable"));
+            ui.small(text("packages_homebrew_prepare_runtime_help"));
             if let Some(result) = &self.brew_notice {
                 match result {
                     Ok(message) => {
@@ -1282,7 +1284,7 @@ impl UnifiedApp {
             if ui
                 .add_enabled(
                     self.pending_brew_prepare.is_none(),
-                    egui::Button::new("Prepare Homebrew for this user"),
+                    egui::Button::new(text("packages_homebrew_prepare_runtime")),
                 )
                 .clicked()
             {
@@ -1302,37 +1304,48 @@ impl UnifiedApp {
                     && self.pending_brew_batch.is_none()
                     && self.pending_brew_search.is_none()
                     && self.pending_brew_update.is_none(),
-                egui::Button::new("Update Homebrew metadata"),
+                egui::Button::new(text("packages_homebrew_update_metadata")),
             )
             .clicked()
         {
             self.confirm_brew_update = true;
         }
         if self.pending_brew_update.is_some() {
-            loading(ui, "Updating Homebrew and formula/cask metadata...");
+            loading(ui, text("packages_homebrew_updating_metadata"));
         }
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.brew_tab, PackageTab::Installed, "Installed");
-            ui.selectable_value(&mut self.brew_tab, PackageTab::Search, "Search catalog");
+            ui.selectable_value(
+                &mut self.brew_tab,
+                PackageTab::Installed,
+                text("packages_installed"),
+            );
+            ui.selectable_value(
+                &mut self.brew_tab,
+                PackageTab::Search,
+                text("packages_search_catalog"),
+            );
         });
         if let Some(operation) = &self.running_brew_operation {
             loading(
                 ui,
-                &format!(
-                    "{} {} {}…",
-                    operation.action.label(),
-                    operation.kind.label(),
-                    operation.name
-                ),
+                &text("packages_homebrew_running_operation")
+                    .replace("{action}", brew_action_label(operation.action, language))
+                    .replace("{kind}", brew_package_kind_label(operation.kind, language))
+                    .replace("{name}", &operation.name),
             );
         }
         if let Some(plan) = &self.running_brew_batch {
-            loading(ui, &format!("Upgrading {} Homebrew packages…", plan.len()));
+            loading(
+                ui,
+                &text("packages_homebrew_upgrading_batch")
+                    .replace("{count}", &plan.len().to_string()),
+            );
         }
         if let Some(plan) = &self.running_brew_uninstall {
             loading(
                 ui,
-                &format!("Uninstalling {} Homebrew packages…", plan.len()),
+                &text("packages_homebrew_uninstalling_batch")
+                    .replace("{count}", &plan.len().to_string()),
             );
         }
         if let Some(result) = &self.brew_notice {
@@ -1352,10 +1365,12 @@ impl UnifiedApp {
     }
 
     fn show_installed_brew(&mut self, ui: &mut egui::Ui) {
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.brew_filter)
-                    .hint_text("Filter installed packages"),
+                    .hint_text(text("packages_homebrew_filter_hint")),
             );
             if ui
                 .add_enabled(
@@ -1365,7 +1380,7 @@ impl UnifiedApp {
                         && self.pending_brew_uninstall.is_none()
                         && !self.homebrew_cask_update_busy()
                         && self.pending_brew_update.is_none(),
-                    egui::Button::new("Refresh"),
+                    egui::Button::new(text("refresh")),
                 )
                 .clicked()
             {
@@ -1376,11 +1391,11 @@ impl UnifiedApp {
             ui.colored_label(app_material::error(), error);
         }
         if self.pending_brew.is_some() && self.brew_packages.is_empty() {
-            loading(ui, "Loading installed Homebrew formulae and casks...");
+            loading(ui, text("packages_homebrew_loading_inventory"));
             return;
         }
         if self.pending_brew.is_some() {
-            loading(ui, "Refreshing Homebrew packages...");
+            loading(ui, text("packages_homebrew_refreshing_inventory"));
         }
         let outdated_count = self
             .brew_packages
@@ -1397,13 +1412,16 @@ impl UnifiedApp {
         ui.horizontal(|ui| {
             ui.checkbox(
                 &mut self.brew_remove_cask_leftovers,
-                "Remove Cask data (--zap)",
+                text("packages_homebrew_remove_cask_data"),
             );
             let selected_count = self.brew_selected_packages.len();
             if ui
                 .add_enabled(
                     operation_idle && selected_count > 0,
-                    egui::Button::new(format!("Uninstall selected ({selected_count})")),
+                    egui::Button::new(
+                        text("packages_homebrew_uninstall_selected")
+                            .replace("{count}", &selected_count.to_string()),
+                    ),
                 )
                 .clicked()
             {
@@ -1416,11 +1434,11 @@ impl UnifiedApp {
                     Err(error) => self.brew_notice = Some(Err(error)),
                 }
             }
-            ui.label(format!(
-                "{} installed · {} outdated",
-                self.brew_packages.len(),
-                outdated_count
-            ));
+            ui.label(
+                text("packages_homebrew_inventory_summary")
+                    .replace("{installed}", &self.brew_packages.len().to_string())
+                    .replace("{outdated}", &outdated_count.to_string()),
+            );
             if ui
                 .add_enabled(
                     outdated_count > 0
@@ -1431,7 +1449,7 @@ impl UnifiedApp {
                         && !self.homebrew_cask_update_busy()
                         && self.pending_brew_batch.is_none()
                         && self.pending_brew_update.is_none(),
-                    egui::Button::new("Upgrade all outdated"),
+                    egui::Button::new(text("packages_homebrew_upgrade_all")),
                 )
                 .clicked()
             {
@@ -1455,7 +1473,10 @@ impl UnifiedApp {
                     let key = (package.kind, package.name.clone());
                     let mut selected = self.brew_selected_packages.contains(&key);
                     if ui
-                        .add_enabled(operation_idle, egui::Checkbox::new(&mut selected, "Select"))
+                        .add_enabled(
+                            operation_idle,
+                            egui::Checkbox::new(&mut selected, text("packages_homebrew_select")),
+                        )
                         .changed()
                     {
                         if selected {
@@ -1467,15 +1488,18 @@ impl UnifiedApp {
                     ui.strong(&package.name);
                     ui.small(format!(
                         "{} · {}",
-                        package.kind.label(),
+                        brew_package_kind_label(package.kind, language),
                         if package.version.is_empty() {
-                            "Unknown version"
+                            text("packages_homebrew_unknown_version")
                         } else {
                             &package.version
                         }
                     ));
                     if package.outdated {
-                        ui.colored_label(app_material::warning(), "Update available");
+                        ui.colored_label(
+                            app_material::warning(),
+                            text("packages_homebrew_update_available"),
+                        );
                     }
                     ui.horizontal(|ui| {
                         for action in [BrewAction::Upgrade, BrewAction::Uninstall] {
@@ -1483,7 +1507,7 @@ impl UnifiedApp {
                                 .add_enabled(
                                     operation_idle
                                         && (action != BrewAction::Upgrade || package.outdated),
-                                    egui::Button::new(action.label()),
+                                    egui::Button::new(brew_action_label(action, language)),
                                 )
                                 .clicked()
                             {
@@ -1506,10 +1530,12 @@ impl UnifiedApp {
     }
 
     fn show_brew_search(&mut self, ui: &mut egui::Ui) {
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
         ui.horizontal(|ui| {
             let response = ui.add(
                 egui::TextEdit::singleline(&mut self.brew_query)
-                    .hint_text("Search Homebrew formulae and casks"),
+                    .hint_text(text("packages_homebrew_search_hint")),
             );
             let submit = ui
                 .add_enabled(
@@ -1519,7 +1545,7 @@ impl UnifiedApp {
                         && !self.homebrew_cask_update_busy()
                         && self.pending_brew_batch.is_none()
                         && self.pending_brew_update.is_none(),
-                    egui::Button::new("Search"),
+                    egui::Button::new(text("packages_search")),
                 )
                 .clicked()
                 || (response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)));
@@ -1531,30 +1557,32 @@ impl UnifiedApp {
             ui.colored_label(app_material::error(), error);
         }
         if self.pending_brew_search.is_some() {
-            loading(ui, "Searching Homebrew catalog...");
+            loading(ui, text("packages_homebrew_searching"));
             return;
         }
         if self.brew_results.is_empty() {
             ui.label(if self.brew_searched && self.brew_search_error.is_none() {
-                "No matching formulae or casks."
+                text("packages_homebrew_no_results")
             } else {
-                "Search Homebrew formulae and casks by name."
+                text("packages_homebrew_search_prompt")
             });
             return;
         }
-        ui.label(format!("{} results", self.brew_results.len()));
+        ui.label(
+            text("packages_results_count").replace("{count}", &self.brew_results.len().to_string()),
+        );
         let mut requested_operation = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
             for result in &self.brew_results {
                 material_card(ui, self.theme, |ui| {
                     ui.strong(&result.name);
-                    ui.small(result.kind.label());
+                    ui.small(brew_package_kind_label(result.kind, language));
                     let installed = self
                         .brew_packages
                         .iter()
                         .any(|package| package.name == result.name && package.kind == result.kind);
                     if installed {
-                        ui.small("Installed");
+                        ui.small(text("packages_homebrew_installed_badge"));
                     }
                     if ui
                         .add_enabled(
@@ -1566,7 +1594,7 @@ impl UnifiedApp {
                                 && self.pending_brew_batch.is_none()
                                 && self.pending_brew_update.is_none()
                                 && !installed,
-                            egui::Button::new("Install"),
+                            egui::Button::new(text("action_install")),
                         )
                         .clicked()
                     {
@@ -1587,31 +1615,31 @@ impl UnifiedApp {
             return;
         };
         let mut open = true;
-        egui::Window::new("Confirm Homebrew operation")
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
+        egui::Window::new(text("packages_homebrew_confirm_operation_title"))
             .collapsible(false)
             .resizable(false)
             .open(&mut open)
             .show(context, |ui| {
-                ui.label(format!(
-                    "{} {} {}?",
-                    operation.action.label(),
-                    operation.kind.label(),
-                    operation.name
-                ));
-                ui.label("Homebrew may change managed files and dependencies.");
+                ui.label(
+                    text("packages_homebrew_confirm_operation_prompt")
+                        .replace("{action}", brew_action_label(operation.action, language))
+                        .replace("{kind}", brew_package_kind_label(operation.kind, language))
+                        .replace("{name}", &operation.name),
+                );
+                ui.label(text("packages_homebrew_operation_impact"));
                 if operation.zap {
                     ui.colored_label(
                         app_material::warning(),
-                        "--zap removes Cask-associated files and may remove files shared with other applications.",
+                        text("packages_homebrew_zap_warning"),
                     );
                 }
                 if operation.greedy {
-                    ui.label(
-                        "--greedy lets Homebrew include Casks marked as auto-updating or using the latest version.",
-                    );
+                    ui.label(text("packages_homebrew_greedy_warning"));
                 }
                 ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
+                    if ui.button(text("cancel")).clicked() {
                         self.confirm_brew_operation = None;
                     }
                     if ui
@@ -1623,7 +1651,7 @@ impl UnifiedApp {
                                 && !self.homebrew_cask_update_busy()
                                 && self.pending_brew_batch.is_none()
                                 && self.pending_brew_update.is_none(),
-                            egui::Button::new(operation.action.label()),
+                            egui::Button::new(brew_action_label(operation.action, language)),
                         )
                         .clicked()
                     {
@@ -1642,25 +1670,30 @@ impl UnifiedApp {
             return;
         };
         let mut open = true;
-        egui::Window::new("Confirm Homebrew batch upgrade")
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
+        egui::Window::new(text("packages_homebrew_confirm_batch_upgrade_title"))
             .collapsible(false)
             .resizable(true)
             .open(&mut open)
             .show(context, |ui| {
-                ui.label(format!("Upgrade {} outdated packages?", plan.len()));
-                ui.label("Homebrew may also change dependencies and managed application files.");
+                ui.label(
+                    text("packages_homebrew_confirm_batch_upgrade_prompt")
+                        .replace("{count}", &plan.len().to_string()),
+                );
+                ui.label(text("packages_homebrew_batch_upgrade_impact"));
                 egui::ScrollArea::vertical()
                     .max_height(240.0)
                     .show(ui, |ui| {
                         for name in &plan.formulae {
-                            ui.label(format!("Formula · {name}"));
+                            ui.label(format!("{} · {name}", text("packages_homebrew_formula")));
                         }
                         for name in &plan.casks {
-                            ui.label(format!("Cask · {name}"));
+                            ui.label(format!("{} · {name}", text("packages_homebrew_cask")));
                         }
                     });
                 ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
+                    if ui.button(text("cancel")).clicked() {
                         self.confirm_brew_batch = None;
                     }
                     if ui
@@ -1672,7 +1705,7 @@ impl UnifiedApp {
                                 && !self.homebrew_cask_update_busy()
                                 && self.pending_brew_batch.is_none()
                                 && self.pending_brew_update.is_none(),
-                            egui::Button::new("Upgrade listed packages"),
+                            egui::Button::new(text("packages_homebrew_upgrade_listed")),
                         )
                         .clicked()
                     {
@@ -1691,34 +1724,40 @@ impl UnifiedApp {
             return;
         };
         let mut open = true;
-        egui::Window::new("Confirm Homebrew batch uninstall")
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
+        egui::Window::new(text("packages_homebrew_confirm_batch_uninstall_title"))
             .collapsible(false)
             .resizable(true)
             .open(&mut open)
             .show(context, |ui| {
-                ui.label(format!("Uninstall {} selected packages?", plan.len()));
-                ui.label("Homebrew may remove dependencies and managed application files.");
+                ui.label(
+                    text("packages_homebrew_confirm_batch_uninstall_prompt")
+                        .replace("{count}", &plan.len().to_string()),
+                );
+                ui.label(text("packages_homebrew_batch_uninstall_impact"));
                 if plan.zap {
                     ui.colored_label(
                         app_material::warning(),
-                        "Cask --zap removes associated files and may remove files shared with other applications.",
+                        text("packages_homebrew_zap_warning"),
                     );
                 }
                 egui::ScrollArea::vertical()
                     .max_height(240.0)
                     .show(ui, |ui| {
                         for name in &plan.formulae {
-                            ui.label(format!("Formula · {name}"));
+                            ui.label(format!("{} · {name}", text("packages_homebrew_formula")));
                         }
                         for name in &plan.casks {
                             ui.label(format!(
-                                "Cask{} · {name}",
-                                if plan.zap { " (--zap)" } else { "" }
+                                "{}{zap} · {name}",
+                                text("packages_homebrew_cask"),
+                                zap = if plan.zap { " (--zap)" } else { "" }
                             ));
                         }
                     });
                 ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
+                    if ui.button(text("cancel")).clicked() {
                         self.confirm_brew_uninstall = None;
                     }
                     if ui
@@ -1730,7 +1769,7 @@ impl UnifiedApp {
                                 && self.pending_brew_uninstall.is_none()
                                 && !self.homebrew_cask_update_busy()
                                 && self.pending_brew_update.is_none(),
-                            egui::Button::new("Uninstall listed packages"),
+                            egui::Button::new(text("packages_homebrew_uninstall_listed")),
                         )
                         .clicked()
                     {
@@ -1749,15 +1788,17 @@ impl UnifiedApp {
             return;
         }
         let mut open = true;
-        egui::Window::new("Confirm Homebrew metadata update")
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
+        egui::Window::new(text("packages_homebrew_confirm_metadata_title"))
             .collapsible(false)
             .resizable(false)
             .open(&mut open)
             .show(context, |ui| {
-                ui.label("Fetch the latest Homebrew, formula, cask, and tap metadata?");
-                ui.label("This may use the network and update Homebrew's local repositories. Installed packages are not upgraded by this action.");
+                ui.label(text("packages_homebrew_confirm_metadata_prompt"));
+                ui.label(text("packages_homebrew_confirm_metadata_description"));
                 ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
+                    if ui.button(text("cancel")).clicked() {
                         self.confirm_brew_update = false;
                     }
                     if ui
@@ -1769,7 +1810,7 @@ impl UnifiedApp {
                                 && self.pending_brew_batch.is_none()
                                 && self.pending_brew_search.is_none()
                                 && self.pending_brew_update.is_none(),
-                            egui::Button::new("Update metadata"),
+                            egui::Button::new(text("packages_homebrew_update_metadata")),
                         )
                         .clicked()
                     {
@@ -2253,6 +2294,23 @@ fn port_action_label(action: PortAction, language: crate::language::Language) ->
         "Uninstall" => "action_uninstall",
         "Upgrade" => "packages_linux_upgrade",
         label => return label,
+    };
+    crate::language::text(language, key)
+}
+
+fn brew_action_label(action: BrewAction, language: crate::language::Language) -> &'static str {
+    let key = match action {
+        BrewAction::Install => "action_install",
+        BrewAction::Upgrade => "packages_linux_upgrade",
+        BrewAction::Uninstall => "action_uninstall",
+    };
+    crate::language::text(language, key)
+}
+
+fn brew_package_kind_label(kind: PackageKind, language: crate::language::Language) -> &'static str {
+    let key = match kind {
+        PackageKind::Formula => "packages_homebrew_formula",
+        PackageKind::Cask => "packages_homebrew_cask",
     };
     crate::language::text(language, key)
 }
