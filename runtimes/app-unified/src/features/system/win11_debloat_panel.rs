@@ -1052,8 +1052,13 @@ impl Win11DebloatPanel {
                                     })
                                     .collect(),
                             );
-                            let summary = format!(
-                                "Start Menu operation finished: {succeeded} profile(s) succeeded, {failed} failed."
+                            let summary = crate::language::text_with_values(
+                                language,
+                                "win11_start_notice_finished",
+                                &[
+                                    ("succeeded", succeeded.to_string()),
+                                    ("failed", failed.to_string()),
+                                ],
                             );
                             if failed == 0 {
                                 self.start_menu.error = None;
@@ -1061,15 +1066,17 @@ impl Win11DebloatPanel {
                                 self.error = None;
                             } else {
                                 self.start_menu.error = Some(
-                                    "Some profiles failed; review the per-profile outcomes below."
+                                    crate::language::text(language, "win11_start_partial_failure")
                                         .to_owned(),
                                 );
                                 self.notice = None;
                                 self.error = Some(summary.clone());
                             }
                             self.history_events.push((
-                                "Win11 Debloat Start Menu".to_owned(),
-                                "Apply selected layout action".to_owned(),
+                                crate::language::text(language, "win11_start_history_title")
+                                    .to_owned(),
+                                crate::language::text(language, "win11_start_history_action")
+                                    .to_owned(),
                                 summary,
                             ));
                         }
@@ -1078,13 +1085,15 @@ impl Win11DebloatPanel {
                             self.start_menu.error = Some(error);
                             self.notice = None;
                             self.error = Some(
-                                "Start Menu operation failed; review its result details on this page."
+                                crate::language::text(language, "win11_start_error_failed")
                                     .to_owned(),
                             );
                             self.history_events.push((
-                                "Win11 Debloat Start Menu".to_owned(),
-                                "Apply selected layout action".to_owned(),
-                                "Failed before profile results were returned; review the Win11 Debloat page for details."
+                                crate::language::text(language, "win11_start_history_title")
+                                    .to_owned(),
+                                crate::language::text(language, "win11_start_history_action")
+                                    .to_owned(),
+                                crate::language::text(language, "win11_start_history_failed")
                                     .to_owned(),
                             ));
                         }
@@ -1838,7 +1847,7 @@ impl Win11DebloatPanel {
         #[cfg(windows)]
         win11_debloat_edge::render(self, ui, other_operations_busy, language);
         #[cfg(windows)]
-        win11_debloat_start_menu::render(self, ui, other_operations_busy);
+        win11_debloat_start_menu::render(self, ui, other_operations_busy, language);
     }
 
     fn render_app_catalog(&mut self, ui: &mut egui::Ui, language: crate::language::Language) {
