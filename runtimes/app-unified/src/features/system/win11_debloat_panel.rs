@@ -337,7 +337,7 @@ impl Win11DebloatPanel {
         }
     }
 
-    pub(super) fn poll(&mut self, context: &egui::Context) {
+    pub(super) fn poll(&mut self, context: &egui::Context, language: crate::language::Language) {
         while let Ok(message) = self.receiver.try_recv() {
             match message {
                 WorkerMessage::Loaded(result) => {
@@ -357,7 +357,8 @@ impl Win11DebloatPanel {
                             self.invalidate_optional_feature();
                             self.error = None;
                             self.notice = Some(
-                                "Win11 Debloat catalog and saved selection loaded.".to_owned(),
+                                crate::language::text(language, "win11_core_notice_loaded")
+                                    .to_owned(),
                             );
                         }
                         Err(error) => self.error = Some(error),
@@ -369,7 +370,8 @@ impl Win11DebloatPanel {
                         Ok(snapshot) => {
                             self.state_snapshot = Some(snapshot);
                             self.notice = Some(
-                                "Read-only system-state inspection completed; unknown probes leave the draft unchanged.".to_owned(),
+                                crate::language::text(language, "win11_core_notice_state_read")
+                                    .to_owned(),
                             );
                             self.error = None;
                         }
@@ -381,7 +383,10 @@ impl Win11DebloatPanel {
                     match result {
                         Ok(preview) => {
                             self.preview = Some(preview);
-                            self.notice = Some("Read-only registry preview is ready. No system settings were changed.".to_owned());
+                            self.notice = Some(
+                                crate::language::text(language, "win11_core_notice_preview")
+                                    .to_owned(),
+                            );
                             self.error = None;
                         }
                         Err(error) => self.error = Some(error),
@@ -1013,6 +1018,7 @@ impl Win11DebloatPanel {
         ui: &mut egui::Ui,
         theme: app_material::ThemeMode,
         other_operations_busy: bool,
+        language: crate::language::Language,
     ) {
         if !self.load_attempted && !self.loading {
             self.start_load();
@@ -1020,14 +1026,21 @@ impl Win11DebloatPanel {
         egui::ScrollArea::vertical()
             .id_salt("unified_win11_debloat_page")
             .show(ui, |ui| {
-                crate::material_card(ui, theme, |ui| self.render_page(ui, other_operations_busy));
+                crate::material_card(ui, theme, |ui| {
+                    self.render_page(ui, other_operations_busy, language)
+                });
             });
         self.show_transfer_dialog(ui.ctx());
     }
 
-    fn render_page(&mut self, ui: &mut egui::Ui, other_operations_busy: bool) {
-        ui.heading("Win11 Debloat");
-        ui.label("Edit a validated Win11 Debloat profile, transfer selected configuration categories, and inspect registry operations before any system changes.");
+    fn render_page(
+        &mut self,
+        ui: &mut egui::Ui,
+        other_operations_busy: bool,
+        language: crate::language::Language,
+    ) {
+        ui.heading(crate::language::text(language, "win11_core_title"));
+        ui.label(crate::language::text(language, "win11_core_description"));
         if let Some(error) = &self.error {
             ui.colored_label(app_material::error(), error);
         }
@@ -1035,12 +1048,18 @@ impl Win11DebloatPanel {
             ui.colored_label(app_material::success(), notice);
         }
         if self.loading {
-            crate::loading(ui, "Loading Win11 Debloat catalog and saved profile…");
+            crate::loading(ui, crate::language::text(language, "win11_core_loading"));
             return;
         }
         let Some(resources) = self.resources.as_ref() else {
-            ui.colored_label(app_material::warning(), "The catalog could not be loaded. Check that the Win11 Debloat resources are installed with the application, then retry.");
-            if ui.button("Retry loading").clicked() {
+            ui.colored_label(
+                app_material::warning(),
+                crate::language::text(language, "win11_core_catalog_missing"),
+            );
+            if ui
+                .button(crate::language::text(language, "win11_core_retry"))
+                .clicked()
+            {
                 self.start_load();
             }
             return;
@@ -1048,20 +1067,20 @@ impl Win11DebloatPanel {
         if self.profile.is_none() {
             ui.colored_label(
                 app_material::error(),
-                "A validated Win11 Debloat profile is unavailable.",
+                crate::language::text(language, "win11_core_profile_missing"),
             );
             return;
         }
-        ui.label(format!(
-            "Catalog {} · {} settings · {} applications · {} choice groups · {} app presets",
-            resources.catalog.version,
-            resources.catalog.features.len(),
-            resources.apps.apps.len(),
-            resources.catalog.ui_groups.len(),
-            resources.apps.presets.len()
-        ));
-        self.render_actions(ui, other_operations_busy);
-        self.render_system_state_controls(ui, other_operations_busy);
+        ui.label(
+            crate::language::text(language, "win11_core_catalog_summary")
+                .replace("{version}", &resources.catalog.version)
+                .replace("{settings}", &resources.catalog.features.len().to_string())
+                .replace("{applications}", &resources.apps.apps.len().to_string())
+                .replace("{groups}", &resources.catalog.ui_groups.len().to_string())
+                .replace("{presets}", &resources.apps.presets.len().to_string()),
+        );
+        self.render_actions(ui, other_operations_busy, language);
+        self.render_system_state_controls(ui, other_operations_busy, language);
         ui.separator();
         #[cfg(windows)]
         let section_navigation_enabled = !self.busy();
@@ -1070,9 +1089,18 @@ impl Win11DebloatPanel {
         ui.add_enabled_ui(section_navigation_enabled, |ui| {
             ui.horizontal_wrapped(|ui| {
                 for (section, label) in [
-                    (Section::Tweaks, "System tweaks"),
-                    (Section::Applications, "Applications"),
-                    (Section::Deployment, "Deployment"),
+                    (
+                        Section::Tweaks,
+                        crate::language::text(language, "win11_core_section_tweaks"),
+                    ),
+                    (
+                        Section::Applications,
+                        crate::language::text(language, "win11_core_section_apps"),
+                    ),
+                    (
+                        Section::Deployment,
+                        crate::language::text(language, "win11_core_section_deployment"),
+                    ),
                 ] {
                     ui.selectable_value(&mut self.section, section, label);
                 }
@@ -1082,22 +1110,30 @@ impl Win11DebloatPanel {
         ui.add_enabled_ui(
             !self.transferring && !self.previewing && !other_operations_busy,
             |ui| match self.section {
-                Section::Tweaks => self.render_tweaks(ui),
+                Section::Tweaks => self.render_tweaks(ui, language),
                 Section::Applications => self.render_apps(ui, other_operations_busy),
                 Section::Deployment => self.render_deployment(ui),
             },
         );
-        self.render_preview(ui);
+        self.render_preview(ui, language);
         #[cfg(windows)]
         self.render_protected_registry_controls(ui, other_operations_busy);
     }
 
-    fn render_actions(&mut self, ui: &mut egui::Ui, other_operations_busy: bool) {
+    fn render_actions(
+        &mut self,
+        ui: &mut egui::Ui,
+        other_operations_busy: bool,
+        language: crate::language::Language,
+    ) {
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(
                     !self.busy() && !other_operations_busy,
-                    egui::Button::new("Restore catalog defaults"),
+                    egui::Button::new(crate::language::text(
+                        language,
+                        "win11_core_restore_defaults",
+                    )),
                 )
                 .clicked()
             {
@@ -1116,13 +1152,15 @@ impl Win11DebloatPanel {
                     self.invalidate_widgets_removal();
                     #[cfg(windows)]
                     self.invalidate_optional_feature();
-                    self.notice = Some("Catalog defaults are selected as a draft. Save or preview them when ready.".to_owned());
+                    self.notice = Some(
+                        crate::language::text(language, "win11_core_notice_defaults").to_owned(),
+                    );
                 }
             }
             if ui
                 .add_enabled(
                     !self.busy() && !other_operations_busy,
-                    egui::Button::new("Save selection"),
+                    egui::Button::new(crate::language::text(language, "win11_core_save")),
                 )
                 .clicked()
             {
@@ -1131,7 +1169,7 @@ impl Win11DebloatPanel {
             if ui
                 .add_enabled(
                     !self.busy() && !other_operations_busy,
-                    egui::Button::new("Import configuration"),
+                    egui::Button::new(crate::language::text(language, "win11_core_import")),
                 )
                 .clicked()
             {
@@ -1140,7 +1178,7 @@ impl Win11DebloatPanel {
             if ui
                 .add_enabled(
                     !self.busy() && !other_operations_busy,
-                    egui::Button::new("Export configuration"),
+                    egui::Button::new(crate::language::text(language, "win11_core_export")),
                 )
                 .clicked()
             {
@@ -1149,7 +1187,7 @@ impl Win11DebloatPanel {
             if ui
                 .add_enabled(
                     !self.busy() && !other_operations_busy,
-                    egui::Button::new("Build registry preview"),
+                    egui::Button::new(crate::language::text(language, "win11_core_build_preview")),
                 )
                 .clicked()
             {
@@ -1157,17 +1195,31 @@ impl Win11DebloatPanel {
             }
             if self.previewing {
                 ui.spinner();
-                ui.label("Building preview…");
+                ui.label(crate::language::text(
+                    language,
+                    "win11_core_building_preview",
+                ));
             }
             if self.transferring {
                 ui.spinner();
-                ui.label("Processing configuration…");
+                ui.label(crate::language::text(
+                    language,
+                    "win11_core_processing_config",
+                ));
             }
         });
-        ui.label("Saving and exporting affect profile files only. The registry preview is read-only; applying a profile will be migrated as a separate protected workflow.");
+        ui.label(crate::language::text(
+            language,
+            "win11_core_profile_files_only",
+        ));
     }
 
-    fn render_system_state_controls(&mut self, ui: &mut egui::Ui, other_operations_busy: bool) {
+    fn render_system_state_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        other_operations_busy: bool,
+        language: crate::language::Language,
+    ) {
         let snapshot = self.state_snapshot.clone();
         let rows = match (&self.resources, &self.profile, &snapshot) {
             (Some(resources), Some(profile), Some(snapshot)) => resources
@@ -1205,82 +1257,116 @@ impl Win11DebloatPanel {
                 if ui
                     .add_enabled(
                         !self.busy() && !other_operations_busy,
-                        egui::Button::new("Read current system state"),
+                        egui::Button::new(crate::language::text(language, "win11_core_read_state")),
                     )
                     .clicked()
                 {
-                    self.start_system_state_read();
+                    self.start_system_state_read(language);
                 }
                 if self.state_loading {
                     ui.spinner();
-                    ui.label("Inspecting registry and Windows feature state…");
+                    ui.label(crate::language::text(language, "win11_core_reading_state"));
                 }
                 if snapshot.is_some()
                     && ui
                         .add_enabled(
                             !self.busy() && !other_operations_busy,
-                            egui::Button::new("Use known states for draft"),
+                            egui::Button::new(crate::language::text(
+                                language,
+                                "win11_core_use_known_states",
+                            )),
                         )
                         .clicked()
                 {
-                    self.use_detected_system_state_for_draft();
+                    self.use_detected_system_state_for_draft(language);
                 }
             });
             if snapshot.is_some() {
-                ui.label(format!(
-                    "Detected {applied_count} applied · {not_applied_count} not applied · {unknown_count} unknown"
-                ));
+                ui.label(
+                    crate::language::text(language, "win11_core_state_counts")
+                        .replace("{applied}", &applied_count.to_string())
+                        .replace("{not_applied}", &not_applied_count.to_string())
+                        .replace("{unknown}", &unknown_count.to_string()),
+                );
                 if unknown_count > 0 {
                     ui.colored_label(
                         app_material::warning(),
-                        "Unknown probes are kept separate; using detected states will preserve those draft selections.",
+                        crate::language::text(language, "win11_core_unknown_preserved"),
                     );
                 }
-                egui::CollapsingHeader::new(format!("Per-feature state · {} entries", rows.len()))
-                    .show(ui, |ui| {
-                        egui::ScrollArea::vertical()
-                            .id_salt("win11_debloat_system_state_rows")
-                            .max_height(280.0)
-                            .show(ui, |ui| {
-                                for (label, state, selected) in &rows {
-                                    ui.horizontal_wrapped(|ui| {
-                                        ui.label(label);
-                                        match state {
-                                            Win11DebloatSystemFeatureState::Applied => {
-                                                ui.colored_label(app_material::success(), "Applied");
-                                            }
-                                            Win11DebloatSystemFeatureState::NotApplied => {
-                                                ui.label("Not applied");
-                                            }
-                                            Win11DebloatSystemFeatureState::Unknown(error) => {
-                                                ui.colored_label(app_material::warning(), "Unknown")
-                                                    .on_hover_text(error);
-                                            }
+                egui::CollapsingHeader::new(
+                    crate::language::text(language, "win11_core_state_entries")
+                        .replace("{count}", &rows.len().to_string()),
+                )
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt("win11_debloat_system_state_rows")
+                        .max_height(280.0)
+                        .show(ui, |ui| {
+                            for (label, state, selected) in &rows {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(label);
+                                    match state {
+                                        Win11DebloatSystemFeatureState::Applied => {
+                                            ui.colored_label(
+                                                app_material::success(),
+                                                crate::language::text(
+                                                    language,
+                                                    "win11_core_state_applied",
+                                                ),
+                                            );
                                         }
-                                        if let (Some(selected), Some(detected)) =
-                                            (selected, state.applied())
-                                        {
-                                            if selected != &detected {
-                                                ui.colored_label(app_material::warning(), "Draft differs");
-                                            }
+                                        Win11DebloatSystemFeatureState::NotApplied => {
+                                            ui.label(crate::language::text(
+                                                language,
+                                                "win11_core_state_not_applied",
+                                            ));
                                         }
-                                    });
-                                }
-                            });
-                    });
+                                        Win11DebloatSystemFeatureState::Unknown(error) => {
+                                            ui.colored_label(
+                                                app_material::warning(),
+                                                crate::language::text(
+                                                    language,
+                                                    "win11_core_state_unknown",
+                                                ),
+                                            )
+                                            .on_hover_text(error);
+                                        }
+                                    }
+                                    if let (Some(selected), Some(detected)) =
+                                        (selected, state.applied())
+                                    {
+                                        if selected != &detected {
+                                            ui.colored_label(
+                                                app_material::warning(),
+                                                crate::language::text(
+                                                    language,
+                                                    "win11_core_draft_differs",
+                                                ),
+                                            );
+                                        }
+                                    }
+                                });
+                            }
+                        });
+                });
             } else {
-                ui.label("System state is read only and is queried only when requested.");
+                ui.label(crate::language::text(
+                    language,
+                    "win11_core_state_read_only",
+                ));
             }
         });
     }
 
-    fn start_system_state_read(&mut self) {
+    fn start_system_state_read(&mut self, language: crate::language::Language) {
         if self.busy() {
             return;
         }
         let Some(resources) = self.resources.clone() else {
-            self.error =
-                Some("Load the Win11 Debloat catalog before inspecting system state.".to_owned());
+            self.error = Some(
+                crate::language::text(language, "win11_core_error_load_before_state").to_owned(),
+            );
             return;
         };
         self.state_loading = true;
@@ -1297,7 +1383,7 @@ impl Win11DebloatPanel {
         });
     }
 
-    fn use_detected_system_state_for_draft(&mut self) {
+    fn use_detected_system_state_for_draft(&mut self, language: crate::language::Language) {
         let (Some(resources), Some(profile), Some(snapshot)) =
             (&self.resources, &self.profile, &self.state_snapshot)
         else {
@@ -1317,15 +1403,20 @@ impl Win11DebloatPanel {
             #[cfg(windows)]
             self.invalidate_optional_feature();
             self.notice = Some(
-                "Known detected states were copied to the unsaved draft; unknown states were preserved.".to_owned(),
+                crate::language::text(language, "win11_core_notice_states_applied").to_owned(),
             );
         } else {
-            self.notice = Some("The draft already matches all known detected states.".to_owned());
+            self.notice = Some(
+                crate::language::text(language, "win11_core_notice_states_unchanged").to_owned(),
+            );
         }
     }
 
-    fn render_tweaks(&mut self, ui: &mut egui::Ui) {
-        ui.label("Search features by name, description, or ID.");
+    fn render_tweaks(&mut self, ui: &mut egui::Ui, language: crate::language::Language) {
+        ui.label(crate::language::text(
+            language,
+            "win11_core_search_features",
+        ));
         ui.text_edit_singleline(&mut self.feature_search);
         let (Some(resources), Some(profile)) = (&self.resources, &self.profile) else {
             return;
@@ -1380,6 +1471,7 @@ impl Win11DebloatPanel {
                             group,
                             &profile.feature_states,
                             &mut feature_updates,
+                            language,
                         );
                     }
                     for feature in features {
@@ -1433,31 +1525,35 @@ impl Win11DebloatPanel {
             })
             .collect::<Vec<_>>();
         if !unlisted.is_empty() || !unlisted_groups.is_empty() {
-            egui::CollapsingHeader::new("Other features")
-                .default_open(!query.is_empty())
-                .show(ui, |ui| {
-                    for group in unlisted_groups {
-                        render_choice_group(
-                            ui,
-                            group,
-                            &profile.feature_states,
-                            &mut feature_updates,
-                        );
+            egui::CollapsingHeader::new(crate::language::text(
+                language,
+                "win11_core_other_features",
+            ))
+            .default_open(!query.is_empty())
+            .show(ui, |ui| {
+                for group in unlisted_groups {
+                    render_choice_group(
+                        ui,
+                        group,
+                        &profile.feature_states,
+                        &mut feature_updates,
+                        language,
+                    );
+                }
+                for feature in unlisted {
+                    let mut enabled = profile
+                        .feature_states
+                        .get(&feature.id)
+                        .copied()
+                        .unwrap_or(false);
+                    if ui.checkbox(&mut enabled, feature.label.as_str()).changed() {
+                        feature_updates.push((feature.id.clone(), enabled));
                     }
-                    for feature in unlisted {
-                        let mut enabled = profile
-                            .feature_states
-                            .get(&feature.id)
-                            .copied()
-                            .unwrap_or(false);
-                        if ui.checkbox(&mut enabled, feature.label.as_str()).changed() {
-                            feature_updates.push((feature.id.clone(), enabled));
-                        }
-                        if !feature.tooltip.is_empty() {
-                            ui.label(egui::RichText::new(feature.tooltip.as_str()).small().weak());
-                        }
+                    if !feature.tooltip.is_empty() {
+                        ui.label(egui::RichText::new(feature.tooltip.as_str()).small().weak());
                     }
-                });
+                }
+            });
         }
         for group in resources.catalog.ui_groups.iter().filter(|group| {
             group.category.is_empty()
@@ -1468,7 +1564,13 @@ impl Win11DebloatPanel {
                         .iter()
                         .any(|value| value.label.to_lowercase().contains(&query)))
         }) {
-            render_choice_group(ui, group, &profile.feature_states, &mut feature_updates);
+            render_choice_group(
+                ui,
+                group,
+                &profile.feature_states,
+                &mut feature_updates,
+                language,
+            );
         }
         if !feature_updates.is_empty() {
             if let Some(profile) = self.profile.as_mut() {
@@ -1807,36 +1909,48 @@ impl Win11DebloatPanel {
         ui.label("Choosing a scope or restore point only edits this profile. It does not remove applications or change the registry.");
     }
 
-    fn render_preview(&self, ui: &mut egui::Ui) {
+    fn render_preview(&self, ui: &mut egui::Ui, language: crate::language::Language) {
         if self.previewing {
-            crate::loading(ui, "Preparing a read-only registry preview…");
+            crate::loading(
+                ui,
+                crate::language::text(language, "win11_core_preview_loading"),
+            );
         }
         let Some(preview) = &self.preview else { return };
         ui.separator();
-        ui.heading(format!("Registry preview · {} operations", preview.len()));
+        ui.heading(
+            crate::language::text(language, "win11_core_preview_title")
+                .replace("{count}", &preview.len().to_string()),
+        );
         if preview.is_empty() {
-            ui.label("The selected profile currently contains no registry operations.");
+            ui.label(crate::language::text(language, "win11_core_preview_empty"));
             return;
         }
-        ui.label("Preview only. No registry keys or values have been changed.");
+        ui.label(crate::language::text(
+            language,
+            "win11_core_preview_read_only",
+        ));
         egui::ScrollArea::vertical()
             .id_salt("win11_debloat_registry_preview")
             .max_height(360.0)
             .show(ui, |ui| {
                 for row in preview.iter().take(500) {
                     let operation = &row.operation;
-                    let value = operation.value_name.as_deref().unwrap_or("(default)");
+                    let value = operation
+                        .value_name
+                        .as_deref()
+                        .unwrap_or(crate::language::text(language, "win11_core_default_value"));
                     ui.group(|ui| {
                         ui.label(egui::RichText::new(row.feature_id.as_str()).strong());
                         ui.label(format!("{}\\{}", operation.key_path, value));
-                        ui.label(describe_operation(&operation.kind));
+                        ui.label(describe_operation(&operation.kind, language));
                     });
                 }
                 if preview.len() > 500 {
-                    ui.label(format!(
-                        "Showing the first 500 of {} operations.",
-                        preview.len()
-                    ));
+                    ui.label(
+                        crate::language::text(language, "win11_core_preview_limit")
+                            .replace("{count}", &preview.len().to_string()),
+                    );
                 }
             });
     }
@@ -2086,19 +2200,33 @@ impl Win11DebloatPanel {
     }
 }
 
-fn describe_operation(kind: &Win11DebloatRegistryOperationKind) -> String {
+fn describe_operation(
+    kind: &Win11DebloatRegistryOperationKind,
+    language: crate::language::Language,
+) -> String {
     match kind {
-        Win11DebloatRegistryOperationKind::CreateKey => "Create key".to_owned(),
-        Win11DebloatRegistryOperationKind::DeleteKey => "Delete key and subkeys".to_owned(),
-        Win11DebloatRegistryOperationKind::DeleteValue => "Delete value".to_owned(),
+        Win11DebloatRegistryOperationKind::CreateKey => {
+            crate::language::text(language, "win11_core_operation_create_key").to_owned()
+        }
+        Win11DebloatRegistryOperationKind::DeleteKey => {
+            crate::language::text(language, "win11_core_operation_delete_key").to_owned()
+        }
+        Win11DebloatRegistryOperationKind::DeleteValue => {
+            crate::language::text(language, "win11_core_operation_delete_value").to_owned()
+        }
         Win11DebloatRegistryOperationKind::SetValue(value) => match value {
             Win11DebloatRegistryValue::String(value) => {
                 let value = value.chars().take(160).collect::<String>();
-                format!("Set string: {value}")
+                crate::language::text(language, "win11_core_operation_set_string")
+                    .replace("{value}", &value)
             }
-            Win11DebloatRegistryValue::DWord(value) => format!("Set DWORD: {value}"),
+            Win11DebloatRegistryValue::DWord(value) => {
+                crate::language::text(language, "win11_core_operation_set_dword")
+                    .replace("{value}", &value.to_string())
+            }
             Win11DebloatRegistryValue::Binary(value) => {
-                format!("Set binary data · {} bytes", value.len())
+                crate::language::text(language, "win11_core_operation_set_binary")
+                    .replace("{count}", &value.len().to_string())
             }
         },
     }
@@ -2121,6 +2249,7 @@ fn render_choice_group(
     group: &app_core::win11_debloat::Win11DebloatUiGroup,
     feature_states: &std::collections::BTreeMap<String, bool>,
     updates: &mut Vec<(String, bool)>,
+    language: crate::language::Language,
 ) {
     ui.group(|ui| {
         ui.label(egui::RichText::new(group.label.as_str()).strong());
@@ -2144,7 +2273,13 @@ fn render_choice_group(
                 }
             }
         }
-        if ui.radio(active.is_none(), "No selection").clicked() {
+        if ui
+            .radio(
+                active.is_none(),
+                crate::language::text(language, "win11_core_no_selection"),
+            )
+            .clicked()
+        {
             if let Some(feature_id) = group
                 .values
                 .iter()

@@ -5391,7 +5391,8 @@ impl eframe::App for UnifiedApp {
             {
                 self.record_automation_action(&action, &target, &detail);
             }
-            self.win11_debloat_panel.poll(context);
+            self.win11_debloat_panel
+                .poll(context, self.preferences.language);
             while let Some((action, target, detail)) =
                 self.win11_debloat_panel.take_history_event()
             {
@@ -6028,7 +6029,7 @@ impl eframe::App for UnifiedApp {
                         || self.security_operation_running()
                         || self.windows_software_operations_busy_excluding_win11_debloat();
                     self.win11_debloat_panel
-                        .show(ui, self.theme, other_operations_busy);
+                        .show(ui, self.theme, other_operations_busy, self.preferences.language);
                 }
             });
         self.show_port_confirmation(context);
