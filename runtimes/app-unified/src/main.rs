@@ -150,6 +150,9 @@ mod kudu_context_menu_panel;
 #[path = "features/system/kudu_settings_panel.rs"]
 mod kudu_settings_panel;
 #[cfg_attr(not(windows), allow(dead_code))]
+#[path = "features/system/association_restore_panel.rs"]
+mod association_restore_panel;
+#[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/automation/kudu_game_mode_panel.rs"]
 mod kudu_game_mode_panel;
 #[cfg(target_os = "macos")]
@@ -379,6 +382,8 @@ enum Page {
     #[cfg(windows)]
     WindowsKuduSettings,
     #[cfg(windows)]
+    WindowsAssociationRestore,
+    #[cfg(windows)]
     WindowsActivation,
     #[cfg(windows)]
     WindowsServiceManager,
@@ -603,6 +608,8 @@ struct UnifiedApp {
     kudu_context_menu_panel: kudu_context_menu_panel::KuduContextMenuPanel,
     #[cfg(windows)]
     kudu_settings_panel: kudu_settings_panel::KuduSettingsPanel,
+    #[cfg(windows)]
+    windows_association_restore_panel: association_restore_panel::AssociationRestorePanel,
     #[cfg(windows)]
     windows_activation_panel: windows_activation_panel::WindowsActivationPanel,
     #[cfg(windows)]
@@ -979,6 +986,7 @@ impl UnifiedApp {
                     || self.kudu_cleanup_receipts.busy()
                     || self.scheduled_cleanup_panel.busy()
                     || self.kudu_context_menu_panel.busy()
+                    || self.windows_association_restore_panel.is_busy()
                     || self.windows_activation_panel.is_busy()
                     || self.kudu_service_manager_panel.busy()
                     || self.kudu_recovery_panel.busy()
@@ -1039,6 +1047,9 @@ impl UnifiedApp {
         #[cfg(windows)]
         let kudu_settings_panel =
             kudu_settings_panel::KuduSettingsPanel::new(std::sync::Arc::clone(&kudu_settings));
+        #[cfg(windows)]
+        let windows_association_restore_panel =
+            association_restore_panel::AssociationRestorePanel::default();
         #[cfg(windows)]
         let kudu_context_menu_panel = kudu_context_menu_panel::KuduContextMenuPanel::new(
             std::sync::Arc::new(app_platform_windows::WindowsKuduContextMenuProvider::default()),
@@ -1516,6 +1527,8 @@ impl UnifiedApp {
             kudu_context_menu_panel,
             #[cfg(windows)]
             kudu_settings_panel,
+            #[cfg(windows)]
+            windows_association_restore_panel,
             #[cfg(windows)]
             windows_activation_panel,
             #[cfg(windows)]
@@ -3085,6 +3098,7 @@ impl UnifiedApp {
                         || self.kudu_cleanup_receipts.busy()
                         || self.scheduled_cleanup_panel.busy()
                         || self.kudu_context_menu_panel.busy()
+                        || self.windows_association_restore_panel.is_busy()
                         || self.windows_activation_panel.is_busy()
                         || self.kudu_service_manager_panel.busy()
                         || self.kudu_recovery_panel.busy()
@@ -3851,6 +3865,23 @@ impl UnifiedApp {
         }
         #[cfg(windows)]
         {
+            self.windows_association_restore_panel.poll(context);
+            if let Some(succeeded) = self.windows_association_restore_panel.take_completed() {
+                let language = self.preferences.language;
+                let detail = crate::language::text(
+                    language,
+                    if succeeded {
+                        "association_restore_history_success"
+                    } else {
+                        "association_restore_history_failed"
+                    },
+                );
+                self.record_automation_action(
+                    crate::language::text(language, "association_restore_title"),
+                    crate::language::text(language, "association_restore_target"),
+                    detail,
+                );
+            }
             if let Some(panel) = self.windows_software_updater_panel.as_mut() {
                 panel.poll(context);
                 if let Some(receipt) = panel.take_completed_update() {
@@ -6014,6 +6045,15 @@ impl eframe::App for UnifiedApp {
                         ui,
                         &mut self.page,
                         self.preferences.language,
+                        Page::WindowsAssociationRestore,
+                        language::text(self.preferences.language, "association_restore_nav"),
+                        colors.primary,
+                    );
+                    #[cfg(windows)]
+                    navigation_item(
+                        ui,
+                        &mut self.page,
+                        self.preferences.language,
                         Page::WindowsActivation,
                         "Windows activation",
                         colors.primary,
@@ -6370,6 +6410,23 @@ impl eframe::App for UnifiedApp {
                         self.kudu_settings_panel
                             .show(ui, language, other_operations_busy)
                     });
+                }
+                #[cfg(windows)]
+                Page::WindowsAssociationRestore => {
+                    let other_operations_busy = self.cleanup_busy()
+                        || self.security_operation_running()
+                        || self.windows_software_operations_busy();
+                    self.windows_association_restore_panel.show(
+                        ui,
+                        self.theme,
+                        self.preferences.language,
+                        other_operations_busy,
+                        app_platform_windows::CCLEANER_ASSOCIATIONS_CONFIRMATION,
+                        |phrase| {
+                            app_platform_windows::restore_default_explorer_associations(&phrase)
+                                .map_err(|error| error.to_string())
+                        },
+                    );
                 }
                 #[cfg(windows)]
                 Page::WindowsActivation => {
