@@ -104,7 +104,8 @@ impl WindowsKuduBreachMonitorPanel {
         }
     }
 
-    pub(super) fn poll(&mut self, context: &egui::Context) {
+    pub(super) fn poll(&mut self, context: &egui::Context, language: crate::language::Language) {
+        let text = |key| crate::language::text(language, key);
         let Some(receiver) = &self.receiver else {
             return;
         };
@@ -120,9 +121,9 @@ impl WindowsKuduBreachMonitorPanel {
                         self.message = None;
                     }
                     Ok(WorkerValue::Acknowledged(result)) => {
-                        let success =
-                            format!("Acknowledged {} breach events.", result.acknowledged);
-                        self.start_fetch();
+                        let success = text("breach_acknowledged")
+                            .replace("{}", &result.acknowledged.to_string());
+                        self.start_fetch(language);
                         self.message = Some((true, success));
                     }
                     Ok(WorkerValue::Changed) => {
@@ -131,8 +132,8 @@ impl WindowsKuduBreachMonitorPanel {
                                 self.email_filter = None;
                             }
                         }
-                        self.start_fetch();
-                        self.message = Some((true, "Kudu Cloud update completed.".to_owned()));
+                        self.start_fetch(language);
+                        self.message = Some((true, text("breach_update_completed").to_owned()));
                     }
                     Err(error) => {
                         self.error = Some(error);
@@ -149,40 +150,44 @@ impl WindowsKuduBreachMonitorPanel {
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.loading = false;
                 self.receiver = None;
-                self.error = Some("Kudu Cloud request stopped unexpectedly.".to_owned());
+                self.error = Some(text("breach_request_stopped_unexpectedly").to_owned());
                 context.request_repaint();
             }
         }
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, context: &egui::Context, theme: ThemeMode) {
-        self.poll(context);
-        ui.heading(format!(
-            "Kudu Cloud breach monitor · {} unacknowledged",
-            self.unacknowledged_count()
-        ));
-        ui.small(
-            "Monitored addresses and breach responses remain in memory for this app session only.",
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        context: &egui::Context,
+        theme: ThemeMode,
+        language: crate::language::Language,
+    ) {
+        let text = |key| crate::language::text(language, key);
+        self.poll(context, language);
+        ui.heading(
+            text("breach_title").replace("{count}", &self.unacknowledged_count().to_string()),
         );
+        ui.small(text("breach_privacy_note"));
         ui.add_space(8.0);
 
         ui.horizontal_wrapped(|ui| {
-            ui.label("Cloud connection");
+            ui.label(text("breach_cloud_connection"));
             ui.colored_label(
                 connection_color(self.cloud_status.state),
-                self.cloud_status.state.label(),
+                connection_label(language, self.cloud_status.state),
             );
             if let Some(device_id) = self.cloud_status.device_id.as_deref() {
-                ui.label(format!("Device {device_id}"));
+                ui.label(text("breach_device").replace("{device}", device_id));
             }
             if ui
                 .add_enabled(
                     !self.loading && self.can_fetch_cloud(),
-                    egui::Button::new("Refresh"),
+                    egui::Button::new(text("breach_refresh")),
                 )
                 .clicked()
             {
-                self.start_fetch();
+                self.start_fetch(language);
             }
         });
 
@@ -196,13 +201,16 @@ impl WindowsKuduBreachMonitorPanel {
                 .as_deref()
                 .is_some_and(|error| error.contains("HTTP 401"));
         if let Some(error) = self.cloud_status.error.as_deref() {
-            ui.colored_label(app_material::error(), format!("Cloud status: {error}"));
+            ui.colored_label(
+                app_material::error(),
+                text("breach_cloud_status_error").replace("{error}", error),
+            );
         }
         if let Some(error) = &self.error {
             ui.colored_label(app_material::error(), error);
         }
         if authorization_failed {
-            ui.small("The saved Kudu Cloud key was rejected. Use the connection controls above to relink this device.");
+            ui.small(text("breach_key_rejected"));
         }
         if self.error.as_deref().is_some_and(is_subscription_error)
             || self
@@ -212,25 +220,22 @@ impl WindowsKuduBreachMonitorPanel {
                 .is_some_and(is_subscription_error)
         {
             ui.horizontal(|ui| {
-                ui.label("This feature requires an active Kudu Cloud subscription or device authorization.");
-                if ui.button("Subscription options").clicked() {
+                ui.label(text("breach_subscription_required"));
+                if ui.button(text("breach_subscription_options")).clicked() {
                     context.open_url(egui::OpenUrl::new_tab(CLOUD_BILLING_URL));
                 }
             });
         }
         if !self.cloud_status.has_saved_key {
             ui.add_space(8.0);
-            ui.label("Link this device in the Kudu Cloud connection card above. No monitoring request is sent while unlinked.");
+            ui.label(text("breach_link_device"));
             return;
         }
         if self.cloud_status.state != KuduCloudConnectionState::Connected {
-            ui.colored_label(
-                app_material::warning(),
-                "The Cloud connection is not ready. Remote actions require the saved key to be valid and the agent to be connected.",
-            );
+            ui.colored_label(app_material::warning(), text("breach_connection_not_ready"));
         }
         if self.loading {
-            crate::loading(ui, "Loading Kudu Cloud breach-monitor data...");
+            crate::loading(ui, text("breach_loading"));
         }
         if let Some((success, message)) = &self.message {
             ui.colored_label(
@@ -242,29 +247,45 @@ impl WindowsKuduBreachMonitorPanel {
                 message,
             );
         }
-        self.render_summary(ui, theme);
-        self.render_email_controls(ui, theme);
-        self.render_breach_list(ui, theme);
+        self.render_summary(ui, theme, language);
+        self.render_email_controls(ui, theme, language);
+        self.render_breach_list(ui, theme, language);
     }
 
-    fn render_summary(&self, ui: &mut egui::Ui, theme: ThemeMode) {
+    fn render_summary(
+        &self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: crate::language::Language,
+    ) {
+        let text = |key| crate::language::text(language, key);
         let breach_count = self.flatten_breaches().len();
         crate::material_card(ui, theme, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.label(format!("Breach events: {breach_count}"));
-                ui.label(format!("Unacknowledged: {}", self.unacknowledged_count()));
-                ui.label(format!(
-                    "Monitored emails: {} / {}",
-                    self.snapshot.usage, self.snapshot.limit
-                ));
+                ui.label(text("breach_event_count").replace("{}", &breach_count.to_string()));
+                ui.label(
+                    text("breach_unacknowledged_count")
+                        .replace("{}", &self.unacknowledged_count().to_string()),
+                );
+                ui.label(
+                    text("breach_monitored_email_count")
+                        .replace("{usage}", &self.snapshot.usage.to_string())
+                        .replace("{limit}", &self.snapshot.limit.to_string()),
+                );
             });
         });
     }
 
-    fn render_email_controls(&mut self, ui: &mut egui::Ui, theme: ThemeMode) {
+    fn render_email_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: crate::language::Language,
+    ) {
+        let text = |key| crate::language::text(language, key);
         ui.add_space(8.0);
-        ui.strong("Add monitored email addresses");
-        ui.small("Enter 1 to 5 addresses separated by commas, semicolons, or newlines. They are sent only when you submit this action.");
+        ui.strong(text("breach_add_emails_title"));
+        ui.small(text("breach_add_emails_description"));
         ui.horizontal(|ui| {
             ui.add_enabled_ui(!self.loading && self.can_mutate_cloud(), |ui| {
                 ui.add(
@@ -279,23 +300,20 @@ impl WindowsKuduBreachMonitorPanel {
             if ui
                 .add_enabled(
                     !self.loading && self.can_mutate_cloud() && !quota_reached,
-                    egui::Button::new("Add emails"),
+                    egui::Button::new(text("breach_add_emails")),
                 )
                 .clicked()
             {
-                self.add_emails_from_input();
+                self.add_emails_from_input(language);
             }
         });
         if self.snapshot.limit > 0 && self.snapshot.usage >= self.snapshot.limit {
-            ui.colored_label(
-                app_material::warning(),
-                "The current monitored-email quota is full.",
-            );
+            ui.colored_label(app_material::warning(), text("breach_quota_full"));
         }
 
         if !self.snapshot.emails.is_empty() {
             ui.add_space(6.0);
-            ui.strong("Monitored email addresses");
+            ui.strong(text("breach_monitored_emails"));
             let mut remove_email = None;
             ui.horizontal_wrapped(|ui| {
                 for email in &self.snapshot.emails {
@@ -305,7 +323,7 @@ impl WindowsKuduBreachMonitorPanel {
                             if ui
                                 .add_enabled(
                                     !self.loading && self.can_mutate_cloud(),
-                                    egui::Button::new("Remove"),
+                                    egui::Button::new(text("breach_remove")),
                                 )
                                 .clicked()
                             {
@@ -316,31 +334,40 @@ impl WindowsKuduBreachMonitorPanel {
                 }
             });
             if let Some(email) = remove_email {
-                self.start_action(WorkerAction::RemoveEmail(email));
+                self.start_action(WorkerAction::RemoveEmail(email), language);
             }
         }
     }
 
-    fn render_breach_list(&mut self, ui: &mut egui::Ui, theme: ThemeMode) {
+    fn render_breach_list(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: crate::language::Language,
+    ) {
+        let text = |key| crate::language::text(language, key);
         let emails = self.snapshot.emails.clone();
         if emails.is_empty() {
             if self.has_fetched && self.error.is_none() {
                 ui.add_space(12.0);
-                ui.label("There are no monitored emails. Add one to view related breach events.");
+                ui.label(text("breach_no_emails"));
             } else if !self.has_fetched && !self.loading {
                 ui.add_space(12.0);
-                ui.label("Refresh to load your existing breach-monitor data.");
+                ui.label(text("breach_refresh_to_load"));
             }
             return;
         }
 
         ui.horizontal_wrapped(|ui| {
-            ui.label("Filter email");
-            let selected_text = self.email_filter.as_deref().unwrap_or("All emails");
+            ui.label(text("breach_filter_email"));
+            let selected_text = self
+                .email_filter
+                .as_deref()
+                .unwrap_or(text("breach_all_emails"));
             egui::ComboBox::from_id_salt("unified_kudu_breach_email_filter")
                 .selected_text(selected_text)
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.email_filter, None, "All emails");
+                    ui.selectable_value(&mut self.email_filter, None, text("breach_all_emails"));
                     for email in &emails {
                         ui.selectable_value(
                             &mut self.email_filter,
@@ -352,10 +379,10 @@ impl WindowsKuduBreachMonitorPanel {
         });
 
         ui.horizontal_wrapped(|ui| {
-            ui.label("Sort");
-            self.render_sort_button(ui, BreachSortField::Date, "Date");
-            self.render_sort_button(ui, BreachSortField::Accounts, "Accounts");
-            self.render_sort_button(ui, BreachSortField::Status, "Status");
+            ui.label(text("breach_sort"));
+            self.render_sort_button(ui, BreachSortField::Date, language);
+            self.render_sort_button(ui, BreachSortField::Accounts, language);
+            self.render_sort_button(ui, BreachSortField::Status, language);
             let pending_ids = self
                 .filtered_breaches()
                 .into_iter()
@@ -366,11 +393,14 @@ impl WindowsKuduBreachMonitorPanel {
                 && ui
                     .add_enabled(
                         !self.loading && self.can_mutate_cloud(),
-                        egui::Button::new(format!("Acknowledge all ({})", pending_ids.len())),
+                        egui::Button::new(
+                            text("breach_acknowledge_all")
+                                .replace("{}", &pending_ids.len().to_string()),
+                        ),
                     )
                     .clicked()
             {
-                self.start_acknowledge(pending_ids);
+                self.start_acknowledge(pending_ids, language);
             }
         });
 
@@ -378,9 +408,9 @@ impl WindowsKuduBreachMonitorPanel {
         if breaches.is_empty() {
             ui.add_space(10.0);
             ui.label(if self.flatten_breaches().is_empty() {
-                "No breach events for monitored emails."
+                text("breach_no_events")
             } else {
-                "No breach events match the selected email."
+                text("breach_no_email_matches")
             });
             return;
         }
@@ -389,21 +419,29 @@ impl WindowsKuduBreachMonitorPanel {
             .max_height(500.0)
             .show(ui, |ui| {
                 for item in breaches {
-                    crate::material_card(ui, theme, |ui| self.render_breach_row(ui, &item));
+                    crate::material_card(ui, theme, |ui| {
+                        self.render_breach_row(ui, &item, language)
+                    });
                     ui.add_space(6.0);
                 }
             });
     }
 
-    fn render_breach_row(&mut self, ui: &mut egui::Ui, item: &FlatBreach) {
+    fn render_breach_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        item: &FlatBreach,
+        language: crate::language::Language,
+    ) {
+        let text = |key| crate::language::text(language, key);
         ui.horizontal_wrapped(|ui| {
             ui.vertical(|ui| {
-                ui.label(egui::RichText::new(display_title(&item.breach)).strong());
+                ui.label(egui::RichText::new(display_title(&item.breach, language)).strong());
                 if let Some(domain) = display_domain(&item.breach) {
                     ui.small(domain);
                 }
                 if item.breach.is_verified {
-                    ui.colored_label(app_material::success(), "Verified");
+                    ui.colored_label(app_material::success(), text("breach_verified"));
                 }
             });
             ui.separator();
@@ -433,23 +471,40 @@ impl WindowsKuduBreachMonitorPanel {
             }
             ui.separator();
             if item.breach.acknowledged_at.is_some() {
-                ui.colored_label(app_material::text_secondary(), "Acknowledged");
+                ui.colored_label(
+                    app_material::text_secondary(),
+                    text("breach_acknowledged_status"),
+                );
             } else {
-                ui.colored_label(app_material::warning(), "Needs acknowledgement");
+                ui.colored_label(
+                    app_material::warning(),
+                    text("breach_needs_acknowledgement"),
+                );
                 if ui
                     .add_enabled(
                         !self.loading && self.can_mutate_cloud(),
-                        egui::Button::new("Acknowledge"),
+                        egui::Button::new(text("breach_acknowledge")),
                     )
                     .clicked()
                 {
-                    self.start_acknowledge(vec![item.breach.name.clone()]);
+                    self.start_acknowledge(vec![item.breach.name.clone()], language);
                 }
             }
         });
     }
 
-    fn render_sort_button(&mut self, ui: &mut egui::Ui, field: BreachSortField, label: &str) {
+    fn render_sort_button(
+        &mut self,
+        ui: &mut egui::Ui,
+        field: BreachSortField,
+        language: crate::language::Language,
+    ) {
+        let key = match field {
+            BreachSortField::Date => "breach_sort_date",
+            BreachSortField::Accounts => "breach_sort_accounts",
+            BreachSortField::Status => "breach_sort_status",
+        };
+        let label = crate::language::text(language, key);
         let active = self.sort_field == field;
         let suffix = if active {
             match self.sort_direction {
@@ -472,7 +527,7 @@ impl WindowsKuduBreachMonitorPanel {
         }
     }
 
-    fn add_emails_from_input(&mut self) {
+    fn add_emails_from_input(&mut self, language: crate::language::Language) {
         let emails = self
             .email_input
             .split([',', ';', '\n', '\r'])
@@ -483,29 +538,30 @@ impl WindowsKuduBreachMonitorPanel {
         let emails = match validate_breach_email_batch(&emails) {
             Ok(emails) => emails,
             Err(error) => {
-                self.error = Some(error);
+                self.error = Some(localize_validation_error(&error, language));
                 return;
             }
         };
         if self.snapshot.limit > 0
             && self.snapshot.usage.saturating_add(emails.len()) > self.snapshot.limit
         {
-            self.error = Some("Adding these addresses would exceed the current quota.".to_owned());
+            self.error =
+                Some(crate::language::text(language, "breach_quota_would_exceed").to_owned());
             return;
         }
         self.email_input.clear();
-        self.start_action(WorkerAction::AddEmails(emails));
+        self.start_action(WorkerAction::AddEmails(emails), language);
     }
 
-    fn start_acknowledge(&mut self, ids: Vec<String>) {
-        self.start_action(WorkerAction::Acknowledge(ids));
+    fn start_acknowledge(&mut self, ids: Vec<String>, language: crate::language::Language) {
+        self.start_action(WorkerAction::Acknowledge(ids), language);
     }
 
-    fn start_fetch(&mut self) {
-        self.start_action(WorkerAction::Fetch);
+    fn start_fetch(&mut self, language: crate::language::Language) {
+        self.start_action(WorkerAction::Fetch, language);
     }
 
-    fn start_action(&mut self, action: WorkerAction) {
+    fn start_action(&mut self, action: WorkerAction, language: crate::language::Language) {
         if self.loading {
             return;
         }
@@ -513,8 +569,9 @@ impl WindowsKuduBreachMonitorPanel {
             return;
         }
         if !matches!(&action, WorkerAction::Fetch) && !self.can_mutate_cloud() {
-            self.error =
-                Some("Kudu Cloud is not connected; this action cannot run yet.".to_owned());
+            self.error = Some(
+                crate::language::text(language, "breach_cloud_action_not_connected").to_owned(),
+            );
             return;
         }
         self.loading = true;
@@ -543,7 +600,12 @@ impl WindowsKuduBreachMonitorPanel {
                             }
                             Err(error) => {
                                 failure = Some(if acknowledged > 0 {
-                                    format!("Acknowledged {acknowledged} events before a later batch failed: {error}")
+                                    crate::language::text(
+                                        language,
+                                        "breach_acknowledge_batch_failed",
+                                    )
+                                    .replace("{count}", &acknowledged.to_string())
+                                    .replace("{error}", &error)
                                 } else {
                                     error
                                 });
@@ -631,12 +693,36 @@ impl WindowsKuduBreachMonitorPanel {
     }
 }
 
-fn display_title(breach: &KuduBreachEntry) -> &str {
+fn display_title(breach: &KuduBreachEntry, language: crate::language::Language) -> String {
     if breach.is_sensitive {
-        "Sensitive breach event"
+        crate::language::text(language, "breach_sensitive_event").to_owned()
     } else {
-        &breach.title
+        breach.title.clone()
     }
+}
+
+fn connection_label(
+    language: crate::language::Language,
+    state: KuduCloudConnectionState,
+) -> &'static str {
+    let key = match state {
+        KuduCloudConnectionState::Dormant => "breach_connection_dormant",
+        KuduCloudConnectionState::Connecting => "breach_connection_connecting",
+        KuduCloudConnectionState::Connected => "breach_connection_connected",
+        KuduCloudConnectionState::Disconnected => "breach_connection_disconnected",
+        KuduCloudConnectionState::Error => "breach_connection_error",
+    };
+    crate::language::text(language, key)
+}
+
+fn localize_validation_error(error: &str, language: crate::language::Language) -> String {
+    let key = match error {
+        "邮箱地址无效或超过 254 个字符。" => "breach_validation_invalid_long",
+        "邮箱地址无效。" => "breach_validation_invalid",
+        "一次只能添加 1 到 5 个邮箱。" => "breach_validation_batch_size",
+        _ => return error.to_owned(),
+    };
+    crate::language::text(language, key).to_owned()
 }
 
 fn display_domain(breach: &KuduBreachEntry) -> Option<&str> {

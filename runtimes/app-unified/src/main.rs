@@ -5438,7 +5438,8 @@ impl eframe::App for UnifiedApp {
             let cloud_status = self.windows_kudu_cloud_agent.status();
             self.windows_kudu_breach_monitor_panel
                 .sync_cloud_status(&cloud_status);
-            self.windows_kudu_breach_monitor_panel.poll(context);
+            self.windows_kudu_breach_monitor_panel
+                .poll(context, language);
             let mut malware_history_events = Vec::new();
             if let Some(panel) = self.kudu_malware_quarantine_panel.as_mut() {
                 panel.poll(context);

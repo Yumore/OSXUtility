@@ -445,3 +445,9 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - The unified threat monitor now localizes its alert heading, scan cadence and readiness notices, blacklist version label, scan times, TCP/DNS summaries and table columns in simplified Chinese, traditional Chinese, and English. Cloud-provided alert text, domains, addresses, rules, and scan-time values remain intact.
 - Monitoring cadence, cloud connection gating, shared-agent use, and notification timing are unchanged. The panel stays within egui + app-material and the shared theme.
 - Validation: locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified`, targeted Rust formatting, 28 referenced-key/three-locale/placeholder checks, and `git diff --check` passed. No tests, GUI, live cloud connection, threat scan, or Windows target build was performed.
+
+## 2026-11-14 Kudu Cloud breach monitor localization
+
+- The unified breach-monitor panel now localizes connection states, privacy/loading notices, quota and subscription messages, email management, filters/sorts, breach counts, acknowledgment controls, and validation errors in simplified Chinese, traditional Chinese, and English. Sensitive event titles use a localized generic label; provider-supplied breach details, addresses, and service errors remain unchanged.
+- This slice changes presentation and fixed client messages only. The session-only in-memory scope, explicit-submit email flow, connection/subscription gates, sorting, acknowledgment batching, and remote provider operations are unchanged.
+- Validation: locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified`, targeted Rust formatting, 51 referenced-key/three-locale/placeholder checks, and `git diff --check` passed. No tests, GUI, live cloud request, email mutation, acknowledgment, or Windows target build was performed.

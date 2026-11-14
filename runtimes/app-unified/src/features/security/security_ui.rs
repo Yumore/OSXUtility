@@ -22,7 +22,7 @@ impl UnifiedApp {
                 let breach_context = ui.ctx().clone();
                 material_card(ui, self.theme, |ui| {
                     self.windows_kudu_breach_monitor_panel
-                        .show(ui, &breach_context, self.theme);
+                        .show(ui, &breach_context, self.theme, self.preferences.language);
                 });
             }
             combined_scan_ui::show(self, ui);
