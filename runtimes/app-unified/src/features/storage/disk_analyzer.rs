@@ -54,6 +54,8 @@ pub(super) struct KuduDiskAnalyzerPanel {
     root: Option<KuduDiskNode>,
     breadcrumb: Vec<String>,
     treemap_path: String,
+    treemap_language: Option<crate::language::Language>,
+    treemap_theme: Option<ThemeMode>,
     treemap_items: Vec<TreemapItem>,
     file_types: Vec<KuduDiskFileType>,
     file_types_loaded: bool,
@@ -79,6 +81,8 @@ impl KuduDiskAnalyzerPanel {
             root: None,
             breadcrumb: Vec::new(),
             treemap_path: String::new(),
+            treemap_language: None,
+            treemap_theme: None,
             treemap_items: Vec::new(),
             file_types: Vec::new(),
             file_types_loaded: false,
@@ -136,49 +140,56 @@ impl KuduDiskAnalyzerPanel {
         &mut self,
         ui: &mut egui::Ui,
         theme: ThemeMode,
+        language: crate::language::Language,
         other_operations_busy: bool,
     ) {
         if !self.entry_scan_started && !other_operations_busy {
             self.entry_scan_started = true;
             self.request_scan_on_entry();
         }
-        crate::material_card(ui, theme, |ui| self.render_header(ui));
+        crate::material_card(ui, theme, |ui| self.render_header(ui, language));
         crate::material_card(ui, theme, |ui| {
-            self.render_toolbar(ui, other_operations_busy)
+            self.render_toolbar(ui, language, other_operations_busy)
         });
-        self.render_feedback(ui, theme);
+        self.render_feedback(ui, theme, language);
         crate::material_card(ui, theme, |ui| {
-            self.render_view_switch(ui, other_operations_busy)
+            self.render_view_switch(ui, language, other_operations_busy)
         });
-        self.render_activity(ui, theme);
+        self.render_activity(ui, theme, language);
 
         match self.view_mode {
-            ViewMode::Folders => self.render_folder_view(ui, theme),
-            ViewMode::FileTypes => self.render_file_type_view(ui, theme),
+            ViewMode::Folders => self.render_folder_view(ui, theme, language),
+            ViewMode::FileTypes => self.render_file_type_view(ui, theme, language),
         }
     }
 
-    fn render_header(&self, ui: &mut egui::Ui) {
-        ui.label("Read-only analysis of fixed-drive folder sizes and file-type distribution. Inaccessible folders and reparse points are skipped.");
+    fn render_header(&self, ui: &mut egui::Ui, language: crate::language::Language) {
+        ui.label(crate::language::text(language, "disk_analyzer_description"));
         ui.add_space(10.0);
     }
 
-    fn render_toolbar(&mut self, ui: &mut egui::Ui, other_operations_busy: bool) {
+    fn render_toolbar(
+        &mut self,
+        ui: &mut egui::Ui,
+        language: crate::language::Language,
+        other_operations_busy: bool,
+    ) {
         ui.horizontal_wrapped(|ui| {
             let selected_text = self
                 .drives
                 .iter()
                 .find(|drive| drive.root == self.selected_drive)
-                .map(drive_summary)
+                .map(|drive| drive_summary(drive, language))
                 .unwrap_or_else(|| {
                     if self.drives_loaded {
-                        "No fixed drives found".to_owned()
+                        crate::language::text(language, "disk_analyzer_no_fixed_drives").to_owned()
                     } else {
-                        "Drive list has not been loaded".to_owned()
+                        crate::language::text(language, "disk_analyzer_drives_not_loaded")
+                            .to_owned()
                     }
                 });
             ui.vertical(|ui| {
-                ui.label("Drive");
+                ui.label(crate::language::text(language, "disk_analyzer_drive"));
                 ui.add_enabled_ui(!self.is_busy() && !other_operations_busy, |ui| {
                     egui::ComboBox::from_id_salt("kudu_disk_analyzer_drive")
                         .width(240.0)
@@ -191,7 +202,10 @@ impl KuduDiskAnalyzerPanel {
                                     drive.root,
                                     drive.label,
                                     if drive.is_system {
-                                        " · system drive"
+                                        crate::language::text(
+                                            language,
+                                            "disk_analyzer_system_drive",
+                                        )
                                     } else {
                                         ""
                                     }
@@ -214,7 +228,10 @@ impl KuduDiskAnalyzerPanel {
             if ui
                 .add_enabled(
                     !self.is_busy() && !other_operations_busy,
-                    egui::Button::new("Refresh drives"),
+                    egui::Button::new(crate::language::text(
+                        language,
+                        "disk_analyzer_refresh_drives",
+                    )),
                 )
                 .clicked()
             {
@@ -224,7 +241,10 @@ impl KuduDiskAnalyzerPanel {
             if ui
                 .add_enabled(
                     !self.is_busy() && !other_operations_busy && !self.selected_drive.is_empty(),
-                    egui::Button::new("Analyze folders"),
+                    egui::Button::new(crate::language::text(
+                        language,
+                        "disk_analyzer_analyze_folders",
+                    )),
                 )
                 .clicked()
             {
@@ -232,7 +252,11 @@ impl KuduDiskAnalyzerPanel {
                 self.start_scan(ScanMode::Directory);
             }
 
-            if self.scan_mode.is_some() && ui.button("Cancel scan").clicked() {
+            if self.scan_mode.is_some()
+                && ui
+                    .button(crate::language::text(language, "disk_analyzer_cancel_scan"))
+                    .clicked()
+            {
                 self.cancellation.cancel();
                 self.notice = None;
             }
@@ -243,21 +267,44 @@ impl KuduDiskAnalyzerPanel {
             .iter()
             .find(|drive| drive.root == self.selected_drive)
         {
-            ui.label(format!(
-                "{:.1} GiB available · {:.1} GiB used · {:.1} GiB total",
-                drive.free_bytes as f64 / 1_073_741_824.0,
-                drive.used_bytes as f64 / 1_073_741_824.0,
-                drive.total_bytes as f64 / 1_073_741_824.0
+            ui.label(disk_analyzer_text(
+                language,
+                "disk_analyzer_drive_capacity",
+                &[
+                    (
+                        "free",
+                        format!("{:.1}", drive.free_bytes as f64 / 1_073_741_824.0),
+                    ),
+                    (
+                        "used",
+                        format!("{:.1}", drive.used_bytes as f64 / 1_073_741_824.0),
+                    ),
+                    (
+                        "total",
+                        format!("{:.1}", drive.total_bytes as f64 / 1_073_741_824.0),
+                    ),
+                ],
             ));
         }
     }
 
-    fn render_feedback(&mut self, ui: &mut egui::Ui, theme: ThemeMode) {
+    fn render_feedback(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: crate::language::Language,
+    ) {
         if let Some(error) = self.error.clone() {
             crate::material_card(ui, theme, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.colored_label(app_material::error(), error);
-                    if ui.small_button("Dismiss").clicked() {
+                    ui.colored_label(
+                        app_material::error(),
+                        localized_disk_analyzer_message(language, &error),
+                    );
+                    if ui
+                        .small_button(crate::language::text(language, "disk_analyzer_dismiss"))
+                        .clicked()
+                    {
                         self.error = None;
                     }
                 });
@@ -265,17 +312,28 @@ impl KuduDiskAnalyzerPanel {
         }
         if let Some(notice) = &self.notice {
             crate::material_card(ui, theme, |ui| {
-                ui.label(RichText::new(notice).color(app_material::text_secondary()));
+                ui.label(
+                    RichText::new(localized_disk_analyzer_message(language, notice))
+                        .color(app_material::text_secondary()),
+                );
             });
         }
     }
 
-    fn render_activity(&self, ui: &mut egui::Ui, theme: ThemeMode) {
+    fn render_activity(
+        &self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: crate::language::Language,
+    ) {
         if self.drives_loading {
             crate::material_card(ui, theme, |ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label("Reading local fixed drives…");
+                    ui.label(crate::language::text(
+                        language,
+                        "disk_analyzer_loading_drives",
+                    ));
                 });
             });
         }
@@ -283,36 +341,57 @@ impl KuduDiskAnalyzerPanel {
             crate::material_card(ui, theme, |ui| {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(match mode {
-                        ScanMode::Directory => "Analyzing folder sizes…",
-                        ScanMode::FileTypes => "Analyzing file types…",
-                    });
+                    ui.label(crate::language::text(
+                        language,
+                        match mode {
+                            ScanMode::Directory => "disk_analyzer_scanning_folders",
+                            ScanMode::FileTypes => "disk_analyzer_scanning_file_types",
+                        },
+                    ));
                     if let Some(progress) = &self.progress {
-                        ui.label(format!(
-                            "{} entries · {} scanned",
-                            progress.items_found,
-                            format_bytes(progress.size_bytes)
+                        ui.label(disk_analyzer_text(
+                            language,
+                            "disk_analyzer_progress_summary",
+                            &[
+                                ("entries", progress.items_found.to_string()),
+                                ("size", format_bytes(progress.size_bytes)),
+                            ],
                         ));
                     }
                 });
                 if let Some(progress) = &self.progress {
-                    ui.small(format!("Current path: {}", progress.current_path));
+                    ui.small(disk_analyzer_text(
+                        language,
+                        "disk_analyzer_current_path",
+                        &[("path", progress.current_path.clone())],
+                    ));
                 }
             });
         }
     }
 
-    fn render_view_switch(&mut self, ui: &mut egui::Ui, other_operations_busy: bool) {
+    fn render_view_switch(
+        &mut self,
+        ui: &mut egui::Ui,
+        language: crate::language::Language,
+        other_operations_busy: bool,
+    ) {
         ui.add_enabled_ui(self.scan_mode.is_none() && !other_operations_busy, |ui| {
             ui.horizontal(|ui| {
                 if ui
-                    .selectable_label(self.view_mode == ViewMode::Folders, "Folder sizes")
+                    .selectable_label(
+                        self.view_mode == ViewMode::Folders,
+                        crate::language::text(language, "disk_analyzer_folder_sizes"),
+                    )
                     .clicked()
                 {
                     self.view_mode = ViewMode::Folders;
                 }
                 if ui
-                    .selectable_label(self.view_mode == ViewMode::FileTypes, "File types")
+                    .selectable_label(
+                        self.view_mode == ViewMode::FileTypes,
+                        crate::language::text(language, "disk_analyzer_file_types"),
+                    )
                     .clicked()
                 {
                     self.view_mode = ViewMode::FileTypes;
@@ -328,13 +407,21 @@ impl KuduDiskAnalyzerPanel {
         ui.separator();
     }
 
-    fn render_folder_view(&mut self, ui: &mut egui::Ui, theme: ThemeMode) {
+    fn render_folder_view(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: crate::language::Language,
+    ) {
         if self.scan_mode == Some(ScanMode::Directory) {
             return;
         }
         if self.root.is_none() {
             if self.error.is_none() && self.drives_loaded && self.scan_mode.is_none() {
-                ui.label("Select a drive and start an analysis. The scan reads directory and file metadata only; it does not modify files.");
+                ui.label(crate::language::text(
+                    language,
+                    "disk_analyzer_empty_folders",
+                ));
             }
             return;
         }
@@ -343,34 +430,54 @@ impl KuduDiskAnalyzerPanel {
             return;
         };
         let current_path = self.breadcrumb.last().cloned().unwrap_or_default();
-        if current_path != self.treemap_path {
-            self.treemap_items = folder_treemap_items(root, &self.breadcrumb, theme);
+        if current_path != self.treemap_path
+            || self.treemap_language != Some(language)
+            || self.treemap_theme != Some(theme)
+        {
+            self.treemap_items = folder_treemap_items(root, &self.breadcrumb, theme, language);
             self.treemap_path = current_path;
+            self.treemap_language = Some(language);
+            self.treemap_theme = Some(theme);
         }
-        match render_folder_contents(ui, root, &self.breadcrumb, &self.treemap_items, theme) {
+        match render_folder_contents(
+            ui,
+            root,
+            &self.breadcrumb,
+            &self.treemap_items,
+            theme,
+            language,
+        ) {
             FolderAction::None => {}
             FolderAction::GoTo(index) => self.breadcrumb.truncate(index + 1),
             FolderAction::Drill(path) => self.breadcrumb.push(path),
         }
     }
 
-    fn render_file_type_view(&mut self, ui: &mut egui::Ui, theme: ThemeMode) {
+    fn render_file_type_view(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: crate::language::Language,
+    ) {
         if self.scan_mode == Some(ScanMode::FileTypes) {
             return;
         }
         if !self.file_types_loaded {
             ui.label(if self.root.is_some() {
-                "Switch to File types to start its scan."
+                crate::language::text(language, "disk_analyzer_switch_file_types")
             } else {
-                "Analyze folders before switching to File types."
+                crate::language::text(language, "disk_analyzer_analyze_before_file_types")
             });
             return;
         }
         if self.file_types.is_empty() {
-            ui.label("No file types were found.");
+            ui.label(crate::language::text(
+                language,
+                "disk_analyzer_no_file_types",
+            ));
             return;
         }
-        render_file_type_contents(ui, &self.file_types, theme);
+        render_file_type_contents(ui, &self.file_types, theme, language);
     }
 
     fn start_drive_load(&mut self) {
@@ -430,6 +537,8 @@ impl KuduDiskAnalyzerPanel {
                 self.root = None;
                 self.breadcrumb.clear();
                 self.treemap_path.clear();
+                self.treemap_language = None;
+                self.treemap_theme = None;
                 self.treemap_items.clear();
                 self.file_types.clear();
                 self.file_types_loaded = false;
@@ -492,6 +601,8 @@ impl KuduDiskAnalyzerPanel {
                     self.breadcrumb = vec![root.path.clone()];
                     self.root = Some(root);
                     self.treemap_path.clear();
+                    self.treemap_language = None;
+                    self.treemap_theme = None;
                     self.treemap_items.clear();
                     self.scan_mode = None;
                     self.progress = None;
@@ -554,12 +665,29 @@ impl KuduDiskAnalyzerPanel {
         self.root = None;
         self.breadcrumb.clear();
         self.treemap_path.clear();
+        self.treemap_language = None;
+        self.treemap_theme = None;
         self.treemap_items.clear();
         self.file_types.clear();
         self.file_types_loaded = false;
         self.error = None;
         self.notice = None;
     }
+}
+
+fn localized_disk_analyzer_message(language: crate::language::Language, message: &str) -> String {
+    let key = match message {
+        "No system drive is available; select a drive before analyzing." => {
+            "disk_analyzer_error_no_system_drive"
+        }
+        "Folder scan cancelled." => "disk_analyzer_folder_scan_cancelled",
+        "File-type scan cancelled." => "disk_analyzer_file_type_scan_cancelled",
+        "The folder analysis worker exited unexpectedly." => "disk_analyzer_error_folder_worker",
+        "The file-type scan worker exited unexpectedly." => "disk_analyzer_error_file_type_worker",
+        "The drive-list worker exited unexpectedly." => "disk_analyzer_error_drive_worker",
+        _ => return message.to_owned(),
+    };
+    crate::language::text(language, key).to_owned()
 }
 
 impl Drop for KuduDiskAnalyzerPanel {
@@ -580,6 +708,7 @@ fn render_folder_contents(
     breadcrumb: &[String],
     treemap_items: &[TreemapItem],
     theme: ThemeMode,
+    language: crate::language::Language,
 ) -> FolderAction {
     let mut path_nodes = vec![root];
     for path in breadcrumb.iter().skip(1) {
@@ -610,26 +739,32 @@ fn render_folder_contents(
         return FolderAction::GoTo(index);
     }
 
-    ui.label(format!(
-        "{} · {} children",
-        format_bytes(node.size_bytes),
-        node.children.len()
+    ui.label(disk_analyzer_text(
+        language,
+        "disk_analyzer_folder_summary",
+        &[
+            ("size", format_bytes(node.size_bytes)),
+            ("count", node.children.len().to_string()),
+        ],
     ));
 
     if !treemap_items.is_empty() {
         ui.add_space(8.0);
-        render_treemap(ui, treemap_items, theme);
+        render_treemap(ui, treemap_items, theme, language);
     }
 
     if node.children.is_empty() {
-        ui.label("This folder has no displayable items.");
+        ui.label(crate::language::text(
+            language,
+            "disk_analyzer_no_folder_items",
+        ));
         return FolderAction::None;
     }
 
     ui.horizontal(|ui| {
-        ui.strong("Name");
+        ui.strong(crate::language::text(language, "disk_analyzer_name"));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.strong("Size · usage");
+            ui.strong(crate::language::text(language, "disk_analyzer_size_usage"));
         });
     });
     ui.separator();
@@ -674,18 +809,33 @@ fn render_folder_contents(
     drill.map(FolderAction::Drill).unwrap_or(FolderAction::None)
 }
 
-fn render_file_type_contents(ui: &mut egui::Ui, file_types: &[KuduDiskFileType], theme: ThemeMode) {
+fn render_file_type_contents(
+    ui: &mut egui::Ui,
+    file_types: &[KuduDiskFileType],
+    theme: ThemeMode,
+    language: crate::language::Language,
+) {
     let total_bytes = file_types
         .iter()
         .fold(0u64, |sum, item| sum.saturating_add(item.total_bytes));
 
     ui.horizontal_wrapped(|ui| {
-        summary_card(ui, theme, "Scanned size", &format_bytes(total_bytes));
-        summary_card(ui, theme, "File types", &file_types.len().to_string());
         summary_card(
             ui,
             theme,
-            "Largest file type",
+            crate::language::text(language, "disk_analyzer_scanned_size"),
+            &format_bytes(total_bytes),
+        );
+        summary_card(
+            ui,
+            theme,
+            crate::language::text(language, "disk_analyzer_file_types"),
+            &file_types.len().to_string(),
+        );
+        summary_card(
+            ui,
+            theme,
+            crate::language::text(language, "disk_analyzer_largest_file_type"),
             file_types
                 .first()
                 .map(|item| item.extension.as_str())
@@ -705,13 +855,16 @@ fn render_file_type_contents(ui: &mut egui::Ui, file_types: &[KuduDiskFileType],
         .collect::<Vec<_>>();
     if !items.is_empty() {
         ui.add_space(8.0);
-        render_treemap(ui, &items, theme);
+        render_treemap(ui, &items, theme, language);
     }
 
     ui.horizontal(|ui| {
-        ui.strong("Extension");
+        ui.strong(crate::language::text(language, "disk_analyzer_extension"));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.strong("Files · size · share");
+            ui.strong(crate::language::text(
+                language,
+                "disk_analyzer_files_size_share",
+            ));
         });
     });
     ui.separator();
@@ -750,6 +903,7 @@ fn folder_treemap_items(
     root: &KuduDiskNode,
     breadcrumb: &[String],
     theme: ThemeMode,
+    language: crate::language::Language,
 ) -> Vec<TreemapItem> {
     let mut node = root;
     for path in breadcrumb.iter().skip(1) {
@@ -784,7 +938,11 @@ fn folder_treemap_items(
     }
     if small_count > 0 {
         items.push(TreemapItem {
-            name: format!("Other ({small_count} items)"),
+            name: disk_analyzer_text(
+                language,
+                "disk_analyzer_other_items",
+                &[("count", small_count.to_string())],
+            ),
             size_bytes: small_bytes,
             color: app_material::palette(theme).text_secondary,
         });
@@ -816,13 +974,18 @@ struct TreemapRect {
     color: Color32,
 }
 
-fn render_treemap(ui: &mut egui::Ui, items: &[TreemapItem], theme: ThemeMode) {
+fn render_treemap(
+    ui: &mut egui::Ui,
+    items: &[TreemapItem],
+    theme: ThemeMode,
+    language: crate::language::Language,
+) {
     let colors = app_material::palette(theme);
     let desired_size = egui::vec2(ui.available_width().max(120.0), 230.0);
     let (rect, _) = ui.allocate_exact_size(desired_size, Sense::hover());
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, egui::CornerRadius::same(8), colors.surface_container);
-    let rectangles = layout_treemap(items, rect, colors.text_secondary);
+    let rectangles = layout_treemap(items, rect, colors.text_secondary, language);
     for item in rectangles {
         painter.rect_filled(item.rect, egui::CornerRadius::same(4), item.color);
         painter.rect_stroke(
@@ -856,6 +1019,7 @@ fn layout_treemap(
     items: &[TreemapItem],
     bounds: egui::Rect,
     small_item_color: Color32,
+    language: crate::language::Language,
 ) -> Vec<TreemapRect> {
     let mut items = items
         .iter()
@@ -883,14 +1047,18 @@ fn layout_treemap(
     }
     if small_count > 0 {
         grouped.push(TreemapItem {
-            name: format!("Other ({small_count} items)"),
+            name: disk_analyzer_text(
+                language,
+                "disk_analyzer_other_items",
+                &[("count", small_count.to_string())],
+            ),
             size_bytes: small_size,
             color: small_item_color,
         });
     }
     grouped.sort_by_key(|item| std::cmp::Reverse(item.size_bytes));
     let mut result = Vec::new();
-    squarify(&grouped, bounds, &mut result, small_item_color);
+    squarify(&grouped, bounds, &mut result, small_item_color, language);
     result
 }
 
@@ -899,6 +1067,7 @@ fn squarify(
     bounds: egui::Rect,
     output: &mut Vec<TreemapRect>,
     small_item_color: Color32,
+    language: crate::language::Language,
 ) {
     if items.is_empty() || bounds.width() <= 0.0 || bounds.height() <= 0.0 {
         return;
@@ -979,7 +1148,7 @@ fn squarify(
             egui::pos2(bounds.left() + row_width, bounds.top()),
             bounds.right_bottom(),
         );
-        squarify(remaining, rest, output, small_item_color);
+        squarify(remaining, rest, output, small_item_color, language);
     } else {
         let row_height = bounds.height() * fraction;
         let mut x = bounds.left();
@@ -1001,18 +1170,54 @@ fn squarify(
             egui::pos2(bounds.left(), bounds.top() + row_height),
             bounds.right_bottom(),
         );
-        squarify(remaining, rest, output, small_item_color);
+        squarify(remaining, rest, output, small_item_color, language);
     }
 }
 
-fn drive_summary(drive: &KuduDiskDrive) -> String {
-    format!(
-        "{}: {} · {:.1} GiB / {:.1} GiB used",
-        drive.root,
-        drive.label,
-        drive.used_bytes as f64 / 1_073_741_824.0,
-        drive.total_bytes as f64 / 1_073_741_824.0
+fn drive_summary(drive: &KuduDiskDrive, language: crate::language::Language) -> String {
+    disk_analyzer_text(
+        language,
+        "disk_analyzer_drive_summary",
+        &[
+            ("root", drive.root.clone()),
+            ("label", drive.label.clone()),
+            (
+                "used",
+                format!("{:.1}", drive.used_bytes as f64 / 1_073_741_824.0),
+            ),
+            (
+                "total",
+                format!("{:.1}", drive.total_bytes as f64 / 1_073_741_824.0),
+            ),
+        ],
     )
+}
+
+fn disk_analyzer_text(
+    language: crate::language::Language,
+    key: &str,
+    values: &[(&str, String)],
+) -> String {
+    let template = crate::language::text(language, key);
+    let mut rendered = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        rendered.push_str(&rest[..open]);
+        rest = &rest[open..];
+        let Some(close) = rest.find('}') else {
+            rendered.push_str(rest);
+            return rendered;
+        };
+        let name = &rest[1..close];
+        if let Some((_, replacement)) = values.iter().find(|(candidate, _)| *candidate == name) {
+            rendered.push_str(replacement);
+        } else {
+            rendered.push_str(&rest[..=close]);
+        }
+        rest = &rest[close + 1..];
+    }
+    rendered.push_str(rest);
+    rendered
 }
 
 fn format_bytes(bytes: u64) -> String {
