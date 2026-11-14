@@ -76,6 +76,10 @@ impl Operations {
         self.preferences.software_order(&WINDOWS_SOFTWARE_MANAGERS)
     }
 
+    pub(super) fn software_default(&self) -> Option<SoftwarePackageManager> {
+        self.preferences.software_default
+    }
+
     pub(super) fn is_busy(&self) -> bool {
         self.pending_save.is_some() || self.pending_readiness.is_some()
     }

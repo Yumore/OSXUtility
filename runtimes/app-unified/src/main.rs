@@ -330,6 +330,9 @@ mod windows_kudu_breach_monitor_panel;
 mod windows_firewall_audit;
 #[path = "features/packages/windows_updates.rs"]
 mod windows_updates;
+#[cfg_attr(not(windows), allow(dead_code))]
+#[path = "features/packages/software_updater.rs"]
+mod software_updater;
 #[path = "features/security/yara_ui.rs"]
 mod yara_ui;
 
@@ -395,6 +398,12 @@ enum Page {
 enum PackageTab {
     Installed,
     Search,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum WindowsPackageView {
+    PackageManager,
+    SoftwareUpdates,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -541,6 +550,11 @@ struct UnifiedApp {
     pending_linux_operation: Option<Receiver<Result<String, String>>>,
     linux_operation_notice: Option<Result<String, String>>,
     windows_updates: Option<app_core::kudu_software_updater::SoftwareUpdateCheckResult>,
+    windows_package_view: WindowsPackageView,
+    windows_software_updater_panel: Option<software_updater::SoftwareUpdaterPanel>,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    windows_software_update_history_receiver: Option<Receiver<Result<(), String>>>,
+    windows_software_update_history_error: Option<String>,
     windows_updates_loaded: bool,
     confirm_windows_scan: bool,
     windows_filter: String,
@@ -927,6 +941,15 @@ impl UnifiedApp {
     }
 
     pub(crate) fn windows_package_operations_busy(&self) -> bool {
+        self.windows_package_manager_operations_busy()
+            || self
+                .windows_software_updater_panel
+                .as_ref()
+                .is_some_and(software_updater::SoftwareUpdaterPanel::is_busy)
+            || self.windows_software_update_history_receiver.is_some()
+    }
+
+    pub(crate) fn windows_package_manager_operations_busy(&self) -> bool {
         self.pending_windows_updates.is_some()
             || self.pending_windows_update.is_some()
             || self.running_windows_update.is_some()
@@ -1133,6 +1156,13 @@ impl UnifiedApp {
         });
         #[cfg(windows)]
         let app_space = app_space::AppSpacePanel::default();
+        #[cfg(windows)]
+        let windows_software_updater_panel = Some(software_updater::SoftwareUpdaterPanel::new(
+            std::sync::Arc::new(app_platform_windows::WindowsKuduSoftwareUpdater::default()),
+            std::sync::Arc::clone(&kudu_settings),
+        ));
+        #[cfg(not(windows))]
+        let windows_software_updater_panel = None;
         #[cfg(windows)]
         let mut ccleaner_rule_load_errors = Vec::new();
         #[cfg(windows)]
@@ -1445,6 +1475,10 @@ impl UnifiedApp {
             pending_linux_operation: None,
             linux_operation_notice: None,
             windows_updates: None,
+            windows_package_view: WindowsPackageView::PackageManager,
+            windows_software_updater_panel,
+            windows_software_update_history_receiver: None,
+            windows_software_update_history_error: None,
             windows_updates_loaded: false,
             confirm_windows_scan: false,
             windows_filter: String::new(),
@@ -3814,6 +3848,68 @@ impl UnifiedApp {
                 "Android",
                 detail,
             );
+        }
+        #[cfg(windows)]
+        {
+            if let Some(panel) = self.windows_software_updater_panel.as_mut() {
+                panel.poll(context);
+                if let Some(receipt) = panel.take_completed_update() {
+                    let detail = crate::language::text(
+                        self.preferences.language,
+                        "software_updater_result",
+                    )
+                    .replace("{succeeded}", &receipt.result.succeeded.to_string())
+                    .replace("{failed}", &receipt.result.failed.to_string());
+                    let action = crate::language::text(
+                        self.preferences.language,
+                        "software_updater_title",
+                    );
+                    let target = crate::language::text(
+                        self.preferences.language,
+                        "software_updater_managers",
+                    );
+                    self.record_automation_action(action, target, &detail);
+
+                    let entry = windows_software_update_history_entry(
+                        receipt,
+                        self.preferences.language,
+                    );
+                    let history = self.app_space.history_provider();
+                    let (sender, receiver) = mpsc::channel();
+                    std::thread::spawn(move || {
+                        let result = app_core::kudu_history::KuduHistoryProvider::record(
+                            history.as_ref(),
+                            entry,
+                        );
+                        let _ = sender.send(result);
+                    });
+                    self.windows_software_update_history_receiver = Some(receiver);
+                    self.windows_software_update_history_error = None;
+                }
+            }
+            if let Some(result) = self
+                .windows_software_update_history_receiver
+                .as_ref()
+                .map(|receiver| receiver.try_recv())
+            {
+                match result {
+                    Ok(Ok(())) => {
+                        self.windows_software_update_history_receiver = None;
+                        self.windows_software_update_history_error = None;
+                    }
+                    Ok(Err(error)) => {
+                        self.windows_software_update_history_receiver = None;
+                        self.windows_software_update_history_error = Some(error);
+                    }
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        self.windows_software_update_history_receiver = None;
+                        self.windows_software_update_history_error = Some(String::new());
+                    }
+                    Err(mpsc::TryRecvError::Empty) => {
+                        context.request_repaint_after(std::time::Duration::from_millis(120));
+                    }
+                }
+            }
         }
         #[cfg(windows)]
         self.ccleaner_rule_estimate_panel.poll(context);
@@ -6408,6 +6504,53 @@ impl eframe::App for UnifiedApp {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.persist_automation();
     }
+}
+
+#[cfg(windows)]
+fn windows_software_update_history_entry(
+    receipt: app_core::kudu_software_updater::SoftwareUpdateBatchReceipt,
+    language: language::Language,
+) -> app_core::kudu_history::ScanHistoryEntry {
+    let total = receipt.apps.len().min(u64::MAX as usize) as u64;
+    let succeeded = (receipt.result.succeeded as u64).min(total);
+    let failed = (receipt.result.failed as u64).min(total.saturating_sub(succeeded));
+    app_core::kudu_history::ScanHistoryEntry {
+        id: app_core::operation_id::OperationId::new().to_string(),
+        entry_type: app_core::kudu_history::HistoryEntryType::SoftwareUpdate,
+        timestamp: windows_kudu_utc_timestamp_now(),
+        duration: receipt.elapsed_milliseconds.min(u64::MAX as u128) as u64,
+        total_items_found: total,
+        total_items_cleaned: succeeded,
+        total_items_skipped: total.saturating_sub(succeeded.saturating_add(failed)),
+        total_space_saved: 0,
+        categories: vec![app_core::kudu_history::HistoryCategory {
+            name: crate::language::text(language, "software_updater_title").to_owned(),
+            category_type: Some("software-update".to_owned()),
+            items_found: total,
+            items_cleaned: succeeded,
+            space_saved: 0,
+        }],
+        error_count: failed,
+        scheduled: None,
+        schedule_name: None,
+        cleaned_from: None,
+        cleaned_to: None,
+    }
+}
+
+#[cfg(windows)]
+fn windows_kudu_utc_timestamp_now() -> String {
+    let time = unsafe { windows::Win32::System::SystemInformation::GetSystemTime() };
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+        time.wYear,
+        time.wMonth,
+        time.wDay,
+        time.wHour,
+        time.wMinute,
+        time.wSecond,
+        time.wMilliseconds
+    )
 }
 
 fn navigation_item(

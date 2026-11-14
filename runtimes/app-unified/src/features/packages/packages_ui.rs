@@ -578,9 +578,51 @@ impl UnifiedApp {
     fn show_windows_packages(&mut self, ui: &mut egui::Ui) {
         let language = self.preferences.language;
         let text = |key| crate::language::text(language, key);
+        let updater_busy = self
+            .windows_software_updater_panel
+            .as_ref()
+            .is_some_and(crate::software_updater::SoftwareUpdaterPanel::is_busy);
         let other_windows_operation_busy =
-            self.security_operation_running() && !self.windows_package_operations_busy();
+            (self.security_operation_running() && !self.windows_package_operations_busy())
+                || updater_busy;
         ui.heading(text("packages_windows_title"));
+        ui.horizontal(|ui| {
+            ui.selectable_value(
+                &mut self.windows_package_view,
+                crate::WindowsPackageView::PackageManager,
+                text("packages_windows_manager_tab"),
+            );
+            ui.selectable_value(
+                &mut self.windows_package_view,
+                crate::WindowsPackageView::SoftwareUpdates,
+                text("software_updater_title"),
+            );
+        });
+        if self.windows_package_view == crate::WindowsPackageView::SoftwareUpdates {
+            let default_manager = self.engine_settings_operations.software_default();
+            let other_operations_busy = (self.security_operation_running()
+                && !self.windows_package_operations_busy())
+                || self.windows_package_manager_operations_busy()
+                || self.windows_software_update_history_receiver.is_some();
+            if let Some(panel) = self.windows_software_updater_panel.as_mut() {
+                panel.set_default_manager(default_manager);
+                panel.show(ui, self.theme, language, other_operations_busy);
+            } else {
+                ui.colored_label(app_material::error(), text("software_updater_unavailable"));
+            }
+            if let Some(error) = &self.windows_software_update_history_error {
+                let message = if error.is_empty() {
+                    text("software_updater_history_stopped").to_owned()
+                } else {
+                    text("software_updater_history_failed").replace("{error}", error)
+                };
+                ui.colored_label(
+                    app_material::error(),
+                    message,
+                );
+            }
+            return;
+        }
         ui.small(text("packages_windows_description"));
         if other_windows_operation_busy {
             loading(ui, text("packages_windows_waiting"));
