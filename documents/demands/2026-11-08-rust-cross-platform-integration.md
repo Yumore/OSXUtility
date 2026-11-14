@@ -55,6 +55,8 @@ Windows 原程序源码继续以 `-p app-ui` 编译；它依赖 Windows API、Mi
 
 2026-11-14 进度：Windows Firewall Audit 页面及 Automation 操作摘要的固定文案已覆盖简中/繁中/英语；规则名称、路径、协议范围和 provider 诊断保留原始内容。锁定离线 macOS `app-unified` 检查、定向格式和 68 个语言键/占位符核对通过；未运行 Windows 构建、防火墙扫描/变更或 UI 验收。
 
+2026-11-14 进度：Windows Security 页的 Kudu Cloud CVE 面板已补齐简中/繁中/英语固定文案，覆盖严重度筛选、扫描状态、分页、计数、漏洞字段和 NVD/软件更新操作。云端漏洞描述、软件名、版本、编号及时间值保持原样。macOS 主机锁定离线 `app-unified` 检查、定向格式和 28 个语言键/占位符核对通过；Windows 构建、云端查询和 UI 验收仍未执行。
+
 每项迁移应完成可工作的 Rust 服务、平台差异检测、统一 UI 接线、验证及平台打包，再替换旧入口。完成全量迁移还需让 macOS 十个主导航功能、Windows 原有功能页和系统扩展均在 Rust 入口达到功能对等，才能移除 SwiftUI 主程序及旧 Windows UI。窗口、安装包及依赖清单须针对每个目标系统分别打包；运行时还需检查系统版本、可执行工具与权限。macOS SwiftUI 程序和原 Windows 程序在功能对等前仍是各自完整功能入口。
 
 ## 本机验证

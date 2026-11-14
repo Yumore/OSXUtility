@@ -261,3 +261,5 @@
 验证：定向 `rustfmt --check`（Finder delegate、归档解析及 Archives UI/语言表）、`bash -n scripts/package_unified_macos.sh`、`git diff --check`、锁定离线 `cargo check --jobs 6 -p app-unified`、Release build 和 macOS `.app` 打包通过。主程序和 Finder 扩展均为 x86_64；19 个归档/ISO UTI、11 个 imported UTI 声明通过 plist 内容检查；主 `.app`、Finder `.appex` 和菜单栏 helper 的嵌套签名验证通过。`main.rs` 全文件 rustfmt 检查仍会报告本次区域以外的历史格式差异，未做全文件重排。未运行测试、Finder 回调、Launch Services 实际分派、预览/解压 UI 或 Windows/Linux 目标构建。license collector 报告 46 个依赖缺少本地许可证文件，此 bundle 仅供本地预览。
 
 2026-11-14 Windows 防火墙审计页三语言补全：统一 Security 卡片标题、扫描状态、风险/程序筛选、规则问题、规则范围字段、批量选择、禁用/删除确认和 Automation 历史摘要现由统一语言表提供简中/繁中/英语。规则数据及 provider 诊断保持原样。`cargo check --locked --offline --jobs 6 -p app-unified`、该页面和语言表的定向 `rustfmt --check`、68 个语言键/占位符静态核对及 `git diff --check` 通过（macOS 主机共享代码）；未运行测试、Windows 构建、防火墙扫描/变更或 UI 验收。
+
+2026-11-14 Windows Kudu Cloud CVE 面板三语言补全：Security 页标题、说明、严重度筛选与徽标、查询忙碌/加载、结果计数、空状态、分页、已安装/修复版本、发现/扫描时间、NVD 链接和软件更新跳转均使用统一语言表；漏洞描述、软件名、版本值、CVE 编号及云端诊断保持原始值。锁定离线 macOS `app-unified` 检查、该页和语言表定向格式、28 个语言键/占位符核对、`git diff --check` 通过；未运行测试、Windows 构建、云端查询或 UI 验收。

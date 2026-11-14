@@ -55,8 +55,8 @@ impl UnifiedApp {
             let mut request_package_scan = false;
             if let Some(panel) = self.windows_cve_scanner_panel.as_mut() {
                 material_card(ui, self.theme, |ui| {
-                    ui.heading("Kudu Cloud vulnerability results");
-                    panel.show(ui, self.theme, cve_host_busy);
+                    ui.heading(crate::language::text(language, "cve_title"));
+                    panel.show(ui, self.theme, cve_host_busy, language);
                 });
                 request_package_scan = panel.take_package_scan_request();
             }

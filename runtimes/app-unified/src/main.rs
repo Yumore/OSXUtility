@@ -5420,7 +5420,7 @@ impl eframe::App for UnifiedApp {
                 }
             }
             if let Some(panel) = self.windows_cve_scanner_panel.as_mut() {
-                panel.poll(context);
+                panel.poll(context, language);
             }
             if let Some(panel) = self.windows_app_privacy_panel.as_mut() {
                 panel.poll(context);

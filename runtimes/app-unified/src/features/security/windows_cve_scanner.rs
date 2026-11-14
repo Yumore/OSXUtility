@@ -56,7 +56,7 @@ impl KuduCveScannerPanel {
         std::mem::take(&mut self.request_package_scan)
     }
 
-    pub(super) fn poll(&mut self, context: &egui::Context) {
+    pub(super) fn poll(&mut self, context: &egui::Context, language: crate::language::Language) {
         let Some(receiver) = &self.receiver else {
             return;
         };
@@ -82,28 +82,39 @@ impl KuduCveScannerPanel {
             }
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.receiver = None;
-                self.error = Some("The CVE query stopped unexpectedly.".to_owned());
+                self.error = Some(
+                    crate::language::text(language, "cve_query_stopped_unexpectedly").to_owned(),
+                );
             }
         }
     }
 
-    pub(super) fn show(&mut self, ui: &mut egui::Ui, theme: ThemeMode, host_busy: bool) {
-        self.poll(ui.ctx());
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        host_busy: bool,
+        language: crate::language::Language,
+    ) {
+        let text = |key| crate::language::text(language, key);
+        self.poll(ui.ctx(), language);
         let busy = host_busy || self.is_busy();
-        ui.label("Reads vulnerability results for this device from the existing Kudu Cloud connection. This page only views and filters results; it does not change installed software.");
+        ui.label(text("cve_description"));
         ui.add_space(8.0);
 
         ui.horizontal_wrapped(|ui| {
             let mut severity_changed = false;
             ui.add_enabled_ui(!self.is_busy(), |ui| {
                 egui::ComboBox::from_id_salt("unified_kudu_cve_severity")
-                    .selected_text(severity_label(&self.severity))
+                    .selected_text(severity_label(language, &self.severity))
                     .show_ui(ui, |ui| {
-                        for (value, label) in
-                            [("all", "All"), ("critical", "Critical"), ("high", "High")]
-                        {
+                        for (value, key) in [
+                            ("all", "cve_severity_all"),
+                            ("critical", "cve_severity_critical"),
+                            ("high", "cve_severity_high"),
+                        ] {
                             severity_changed |= ui
-                                .selectable_value(&mut self.severity, value.to_owned(), label)
+                                .selectable_value(&mut self.severity, value.to_owned(), text(key))
                                 .changed();
                         }
                     });
@@ -111,14 +122,14 @@ impl KuduCveScannerPanel {
             let search = ui.add_enabled(
                 !self.is_busy(),
                 egui::TextEdit::singleline(&mut self.search)
-                    .hint_text("Search CVE or software")
+                    .hint_text(text("cve_search_hint"))
                     .desired_width(220.0),
             );
             let search_entered =
                 search.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
             let search_changed = search.lost_focus() && search.changed();
             let query_clicked = ui
-                .add_enabled(!busy, egui::Button::new("Query cloud results"))
+                .add_enabled(!busy, egui::Button::new(text("cve_query")))
                 .clicked();
             if !busy && (query_clicked || search_entered || search_changed || severity_changed) {
                 self.start_fetch(1);
@@ -126,13 +137,10 @@ impl KuduCveScannerPanel {
         });
 
         if host_busy {
-            ui.colored_label(
-                app_material::warning(),
-                "Another system operation is running; the cloud query is paused.",
-            );
+            ui.colored_label(app_material::warning(), text("cve_busy_advisory"));
         }
         if self.is_busy() {
-            crate::loading(ui, "Querying Kudu Cloud vulnerability results...");
+            crate::loading(ui, text("cve_loading"));
         }
         if let Some(error) = &self.error {
             ui.colored_label(app_material::error(), error);
@@ -142,15 +150,22 @@ impl KuduCveScannerPanel {
                 summary_card(
                     ui,
                     theme,
-                    "Critical",
+                    text("cve_severity_critical"),
                     summary.critical,
                     app_material::error(),
                 );
-                summary_card(ui, theme, "High", summary.high, app_material::warning());
-                ui.label(format!(
-                    "{} filtered result(s) · {} vulnerabilities in library",
-                    self.total, self.library_size
-                ));
+                summary_card(
+                    ui,
+                    theme,
+                    text("cve_severity_high"),
+                    summary.high,
+                    app_material::warning(),
+                );
+                ui.label(
+                    text("cve_result_counts")
+                        .replace("{filtered}", &self.total.to_string())
+                        .replace("{library}", &self.library_size.to_string()),
+                );
             });
         }
         let has_visible_vulnerability = self.vulnerabilities.iter().any(|vulnerability| {
@@ -161,7 +176,7 @@ impl KuduCveScannerPanel {
         });
         if !has_visible_vulnerability && self.has_fetched && self.error.is_none() {
             ui.add_space(12.0);
-            ui.label("No critical or high vulnerabilities match these filters.");
+            ui.label(text("cve_no_matches"));
         }
         let vulnerabilities = self.vulnerabilities.clone();
         for vulnerability in &vulnerabilities {
@@ -171,19 +186,25 @@ impl KuduCveScannerPanel {
             ) {
                 continue;
             }
-            self.render_vulnerability(ui, theme, vulnerability);
+            self.render_vulnerability(ui, theme, vulnerability, language);
         }
         if self.page > 1 || self.has_next_page {
             ui.horizontal(|ui| {
                 if ui
-                    .add_enabled(!busy && self.page > 1, egui::Button::new("Previous"))
+                    .add_enabled(
+                        !busy && self.page > 1,
+                        egui::Button::new(text("cve_previous")),
+                    )
                     .clicked()
                 {
                     self.start_fetch(self.page.saturating_sub(1).max(1));
                 }
-                ui.label(format!("Page {}", self.page));
+                ui.label(text("cve_page").replace("{}", &self.page.to_string()));
                 if ui
-                    .add_enabled(!busy && self.has_next_page, egui::Button::new("Next"))
+                    .add_enabled(
+                        !busy && self.has_next_page,
+                        egui::Button::new(text("cve_next")),
+                    )
                     .clicked()
                 {
                     self.start_fetch(self.page.saturating_add(1));
@@ -216,7 +237,9 @@ impl KuduCveScannerPanel {
         ui: &mut egui::Ui,
         theme: ThemeMode,
         vulnerability: &KuduCveVulnerability,
+        language: crate::language::Language,
     ) {
+        let text = |key| crate::language::text(language, key);
         let expanded = self.expanded_cve_id.as_deref() == Some(vulnerability.cve_id.as_str());
         let accent = match vulnerability.severity {
             KuduCveSeverity::Critical => app_material::error(),
@@ -234,19 +257,22 @@ impl KuduCveScannerPanel {
                 }
                 ui.vertical(|ui| {
                     ui.label(RichText::new(&vulnerability.app_name).strong());
-                    ui.label(format!(
-                        "Installed version: {}",
+                    ui.label(text("cve_installed_version").replace(
+                        "{}",
                         if vulnerability.installed_version.is_empty() {
-                            "unknown"
+                            text("cve_unknown_version")
                         } else {
                             &vulnerability.installed_version
-                        }
+                        },
                     ));
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.colored_label(accent, vulnerability.severity.as_str().to_ascii_uppercase());
+                    ui.colored_label(
+                        accent,
+                        severity_value_label(language, vulnerability.severity),
+                    );
                     if let Some(score) = vulnerability.cvss_score {
-                        ui.label(format!("CVSS {score:.1}"));
+                        ui.label(text("cve_cvss_score").replace("{score}", &format!("{score:.1}")));
                     }
                     ui.monospace(&vulnerability.cve_id);
                 });
@@ -258,24 +284,26 @@ impl KuduCveScannerPanel {
                 }
                 ui.horizontal_wrapped(|ui| {
                     ui.label(match vulnerability.fixed_in.as_deref() {
-                        Some(version) => format!("Fixed in: {version}"),
-                        None => "No known fix version".to_owned(),
+                        Some(version) => text("cve_fixed_in").replace("{}", version),
+                        None => text("cve_no_known_fix").to_owned(),
                     });
-                    ui.label(format!(
-                        "First detected: {}",
-                        vulnerability.first_detected_at
-                    ));
-                    ui.label(format!("Last scanned: {}", vulnerability.last_scanned_at));
+                    ui.label(
+                        text("cve_first_detected").replace("{}", &vulnerability.first_detected_at),
+                    );
+                    ui.label(
+                        text("cve_last_scanned").replace("{}", &vulnerability.last_scanned_at),
+                    );
                 });
                 if let Some(cve_id) = canonical_cve_id(&vulnerability.cve_id) {
-                    if ui.button("Open NVD details").clicked() {
+                    if ui.button(text("cve_open_nvd")).clicked() {
                         let url = format!("https://nvd.nist.gov/vuln/detail/{cve_id}");
                         ui.ctx().open_url(egui::OpenUrl::new_tab(url));
                     }
                 } else {
-                    ui.add_enabled(false, egui::Button::new("Invalid CVE ID"));
+                    ui.add_enabled(false, egui::Button::new(text("cve_invalid_id")));
                 }
-                if vulnerability.fixed_in.is_some() && ui.button("Check software updates").clicked()
+                if vulnerability.fixed_in.is_some()
+                    && ui.button(text("cve_check_updates")).clicked()
                 {
                     self.request_package_scan = true;
                 }
@@ -296,11 +324,25 @@ fn summary_card(ui: &mut egui::Ui, theme: ThemeMode, label: &str, count: usize, 
     });
 }
 
-fn severity_label(severity: &str) -> &'static str {
+fn severity_label(language: crate::language::Language, severity: &str) -> &'static str {
     match severity {
-        "critical" => "Critical",
-        "high" => "High",
-        _ => "All severities",
+        "critical" => crate::language::text(language, "cve_severity_critical"),
+        "high" => crate::language::text(language, "cve_severity_high"),
+        _ => crate::language::text(language, "cve_severity_all"),
+    }
+}
+
+fn severity_value_label(language: crate::language::Language, severity: KuduCveSeverity) -> String {
+    match severity {
+        KuduCveSeverity::Critical => {
+            crate::language::text(language, "cve_severity_critical").to_owned()
+        }
+        KuduCveSeverity::High => crate::language::text(language, "cve_severity_high").to_owned(),
+        KuduCveSeverity::Medium => {
+            crate::language::text(language, "cve_severity_medium").to_owned()
+        }
+        KuduCveSeverity::Low => crate::language::text(language, "cve_severity_low").to_owned(),
+        KuduCveSeverity::None => crate::language::text(language, "cve_severity_none").to_owned(),
     }
 }
 
