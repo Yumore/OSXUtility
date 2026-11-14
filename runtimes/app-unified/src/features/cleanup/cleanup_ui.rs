@@ -664,8 +664,12 @@ impl UnifiedApp {
             CleanupTab::NetworkCleanup => {
                 let other_operations_busy = self.cleanup_busy_excluding_network_cleanup()
                     || self.security_operation_running();
-                self.kudu_network_cleanup_panel
-                    .render(ui, self.theme, other_operations_busy);
+                self.kudu_network_cleanup_panel.render(
+                    ui,
+                    self.theme,
+                    self.preferences.language,
+                    other_operations_busy,
+                );
                 while let Some((action, target, detail)) =
                     self.kudu_network_cleanup_panel.take_history_event()
                 {

@@ -5413,7 +5413,8 @@ impl eframe::App for UnifiedApp {
             {
                 self.record_automation_action(&action, &target, &detail);
             }
-            self.kudu_network_cleanup_panel.poll(context);
+            self.kudu_network_cleanup_panel
+                .poll(context, self.preferences.language);
             while let Some((action, target, detail)) =
                 self.kudu_network_cleanup_panel.take_history_event()
             {

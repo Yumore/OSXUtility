@@ -1,3 +1,4 @@
+use crate::language::Language;
 use app_core::kudu_network_cleanup::{
     DnsAdapterConfiguration, DnsBenchmarkResult, DnsProbeOutcome, KuduNetworkCleanupProvider,
     NetworkCleanupItem, NetworkCleanupKind, NetworkCleanupResult, NetworkCleanupScan,
@@ -68,7 +69,8 @@ impl KuduNetworkCleanupPanel {
         }
     }
 
-    pub(super) fn poll(&mut self, context: &egui::Context) {
+    pub(super) fn poll(&mut self, context: &egui::Context, language: Language) {
+        let text = |key| crate::language::text(language, key);
         let received = self.receiver.as_ref().map(|receiver| receiver.try_recv());
         match received {
             Some(Ok(WorkerMessage::Scan(Ok(scan)))) => {
@@ -81,9 +83,11 @@ impl KuduNetworkCleanupPanel {
                 self.error = None;
                 self.result = None;
                 self.history_events.push((
-                    "Windows network cleanup".to_owned(),
-                    "Scan network data".to_owned(),
-                    format!("Found {item_count} item(s); {warning_count} warning(s)."),
+                    text("network_cleanup_automation_target").to_owned(),
+                    text("network_cleanup_action_scan").to_owned(),
+                    text("network_cleanup_event_scan_complete")
+                        .replace("{items}", &item_count.to_string())
+                        .replace("{warnings}", &warning_count.to_string()),
                 ));
             }
             Some(Ok(WorkerMessage::Scan(Err(error)))) => {
@@ -91,9 +95,9 @@ impl KuduNetworkCleanupPanel {
                 self.operation = None;
                 self.error = Some(error);
                 self.history_events.push((
-                    "Windows network cleanup".to_owned(),
-                    "Scan network data".to_owned(),
-                    "The network data scan failed; review the Cleanup page.".to_owned(),
+                    text("network_cleanup_automation_target").to_owned(),
+                    text("network_cleanup_action_scan").to_owned(),
+                    text("network_cleanup_event_scan_failed").to_owned(),
                 ));
             }
             Some(Ok(WorkerMessage::Clean {
@@ -105,12 +109,11 @@ impl KuduNetworkCleanupPanel {
                 self.selected.clear();
                 self.confirmed = false;
                 self.history_events.push((
-                    "Windows network cleanup".to_owned(),
-                    "Clean selected network data".to_owned(),
-                    format!(
-                        "Cleaned {} item(s); {} item(s) failed.",
-                        result.cleaned, result.failed
-                    ),
+                    text("network_cleanup_automation_target").to_owned(),
+                    text("network_cleanup_action_clean").to_owned(),
+                    text("network_cleanup_event_clean_complete")
+                        .replace("{cleaned}", &result.cleaned.to_string())
+                        .replace("{failed}", &result.failed.to_string()),
                 ));
                 self.result = Some(result);
                 match refreshed_scan {
@@ -120,9 +123,9 @@ impl KuduNetworkCleanupPanel {
                         self.error = None;
                     }
                     Some(Err(error)) => {
-                        self.error = Some(format!(
-                            "Cleanup completed, but refreshing the scan failed: {error}"
-                        ));
+                        self.error = Some(
+                            text("network_cleanup_refresh_failed").replace("{detail}", &error),
+                        );
                     }
                     None => {}
                 }
@@ -134,9 +137,9 @@ impl KuduNetworkCleanupPanel {
                 self.operation = None;
                 self.error = Some(error);
                 self.history_events.push((
-                    "Windows network cleanup".to_owned(),
-                    "Clean selected network data".to_owned(),
-                    "The cleanup action failed; review the Cleanup page.".to_owned(),
+                    text("network_cleanup_automation_target").to_owned(),
+                    text("network_cleanup_action_clean").to_owned(),
+                    text("network_cleanup_event_clean_failed").to_owned(),
                 ));
             }
             Some(Ok(WorkerMessage::DnsBenchmark(Ok(result)))) => {
@@ -148,12 +151,11 @@ impl KuduNetworkCleanupPanel {
                     .filter(|probe| probe.outcome == DnsProbeOutcome::Connected)
                     .count();
                 self.history_events.push((
-                    "Windows network cleanup".to_owned(),
-                    "Check DNS endpoint connectivity".to_owned(),
-                    format!(
-                        "{connected} of {} endpoint(s) connected.",
-                        result.probes.len()
-                    ),
+                    text("network_cleanup_automation_target").to_owned(),
+                    text("network_cleanup_action_dns_test").to_owned(),
+                    text("network_cleanup_event_dns_complete")
+                        .replace("{connected}", &connected.to_string())
+                        .replace("{total}", &result.probes.len().to_string()),
                 ));
                 self.dns_benchmark = Some(result);
                 self.error = None;
@@ -164,28 +166,30 @@ impl KuduNetworkCleanupPanel {
                 self.error = Some(error);
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
-                let (action, error) = match self.operation {
+                let (action_key, error_key) = match self.operation {
                     Some(Operation::Scan) => (
-                        "Scan network data",
-                        "The network cleanup scan exited unexpectedly.",
+                        "network_cleanup_action_scan",
+                        "network_cleanup_scan_worker_exited",
                     ),
                     Some(Operation::Clean) => (
-                        "Clean selected network data",
-                        "The network cleanup worker exited unexpectedly.",
+                        "network_cleanup_action_clean",
+                        "network_cleanup_clean_worker_exited",
                     ),
                     Some(Operation::DnsBenchmark) => (
-                        "Check DNS endpoint connectivity",
-                        "The DNS connectivity check exited unexpectedly.",
+                        "network_cleanup_action_dns_test",
+                        "network_cleanup_dns_worker_exited",
                     ),
                     None => return,
                 };
                 self.receiver = None;
                 self.operation = None;
-                self.error = Some(error.to_owned());
+                let action = text(action_key).to_owned();
+                let error = text(error_key).to_owned();
+                self.error = Some(error.clone());
                 self.history_events.push((
-                    "Windows network cleanup".to_owned(),
-                    action.to_owned(),
-                    error.to_owned(),
+                    text("network_cleanup_automation_target").to_owned(),
+                    action,
+                    error,
                 ));
             }
             Some(Err(mpsc::TryRecvError::Empty)) | None => {}
@@ -199,6 +203,7 @@ impl KuduNetworkCleanupPanel {
         &mut self,
         ui: &mut egui::Ui,
         theme: ThemeMode,
+        language: Language,
         other_operations_busy: bool,
     ) {
         if !self.entry_scan_started && !other_operations_busy {
@@ -206,14 +211,15 @@ impl KuduNetworkCleanupPanel {
             self.start_scan();
         }
         let controls_busy = self.is_busy() || other_operations_busy;
-        ui.heading("Windows network cleanup");
-        ui.label("Review local DNS and ARP caches, saved Wi-Fi profiles, and Windows network history. DNS settings are read-only. Removing a Wi-Fi profile deletes its saved credentials; removing network history cannot be undone.");
-        ui.weak("Provider actions run in the background and cannot be cancelled once started.");
+        let text = |key| crate::language::text(language, key);
+        ui.heading(text("network_cleanup_title"));
+        ui.label(text("network_cleanup_description"));
+        ui.weak(text("network_cleanup_background_note"));
         ui.horizontal(|ui| {
             let label = if self.scan.is_some() {
-                "Rescan network data"
+                text("network_cleanup_rescan")
             } else {
-                "Scan network data"
+                text("network_cleanup_scan")
             };
             if ui
                 .add_enabled(!controls_busy, egui::Button::new(label))
@@ -222,15 +228,18 @@ impl KuduNetworkCleanupPanel {
                 self.start_scan();
             }
             if !self.selected.is_empty() {
-                ui.label(format!("{} item(s) selected", self.selected.len()));
+                ui.label(
+                    text("network_cleanup_selected_count")
+                        .replace("{count}", &self.selected.len().to_string()),
+                );
             }
         });
 
         match self.operation {
-            Some(Operation::Scan) => show_loading(ui, "Scanning local network data…"),
-            Some(Operation::Clean) => show_loading(ui, "Applying the selected network cleanup…"),
+            Some(Operation::Scan) => show_loading(ui, text("network_cleanup_loading_scan")),
+            Some(Operation::Clean) => show_loading(ui, text("network_cleanup_loading_clean")),
             Some(Operation::DnsBenchmark) => {
-                show_loading(ui, "Checking DNS endpoint connectivity…")
+                show_loading(ui, text("network_cleanup_loading_dns_test"))
             }
             None => {}
         }
@@ -240,44 +249,44 @@ impl KuduNetworkCleanupPanel {
 
         if let Some(scan) = self.scan.clone() {
             for warning in &scan.warnings {
-                ui.colored_label(app_material::warning(), warning);
+                ui.colored_label(
+                    app_material::warning(),
+                    localize_network_diagnostic(language, warning),
+                );
             }
-            render_dns_configuration(ui, theme, &scan.dns_configuration);
+            render_dns_configuration(ui, theme, language, &scan.dns_configuration);
             if ui
                 .add_enabled(
                     !controls_busy,
-                    egui::Button::new("Test Google / Cloudflare DNS connectivity"),
+                    egui::Button::new(text("network_cleanup_dns_test_button")),
                 )
                 .clicked()
             {
                 self.start_dns_benchmark();
             }
-            ui.weak("Connects to Google 8.8.8.8 and Cloudflare 1.1.1.1 on TCP port 53 for up to 1.5 seconds each. It sends no DNS query and does not change or save DNS settings.");
+            ui.weak(text("network_cleanup_dns_test_note"));
             if let Some(result) = &self.dns_benchmark {
-                render_dns_benchmark(ui, theme, result);
+                render_dns_benchmark(ui, theme, language, result);
             }
             if scan.items.is_empty() {
-                ui.label("No network data was found for cleanup.");
+                ui.label(text("network_cleanup_empty"));
             }
             egui::ScrollArea::vertical()
                 .max_height(280.0)
                 .show(ui, |ui| {
                     for item in &scan.items {
-                        self.render_item(ui, theme, item, controls_busy);
+                        self.render_item(ui, theme, language, item, controls_busy);
                     }
                 });
             if !self.selected.is_empty() {
                 ui.separator();
                 ui.add_enabled_ui(!controls_busy, |ui| {
-                    ui.checkbox(
-                        &mut self.confirmed,
-                        "I understand this clears local network caches; saved Wi-Fi credentials will be removed and network-history deletion cannot be undone.",
-                    );
+                    ui.checkbox(&mut self.confirmed, text("network_cleanup_confirmation"));
                 });
                 if ui
                     .add_enabled(
                         !controls_busy && self.confirmed,
-                        egui::Button::new("Clean selected network data"),
+                        egui::Button::new(text("network_cleanup_clean_button")),
                     )
                     .clicked()
                 {
@@ -288,10 +297,11 @@ impl KuduNetworkCleanupPanel {
 
         if let Some(result) = &self.result {
             ui.separator();
-            ui.label(format!(
-                "Cleaned {} item(s); {} failed.",
-                result.cleaned, result.failed
-            ));
+            ui.label(
+                text("network_cleanup_result_summary")
+                    .replace("{cleaned}", &result.cleaned.to_string())
+                    .replace("{failed}", &result.failed.to_string()),
+            );
             egui::ScrollArea::vertical()
                 .max_height(140.0)
                 .show(ui, |ui| {
@@ -306,10 +316,21 @@ impl KuduNetworkCleanupPanel {
         &mut self,
         ui: &mut egui::Ui,
         theme: ThemeMode,
+        language: Language,
         item: &NetworkCleanupItem,
         busy: bool,
     ) {
         let mut selected = self.selected.contains(&item.id);
+        let label = match item.kind {
+            NetworkCleanupKind::DnsCache => {
+                crate::language::text(language, "network_cleanup_item_dns_label")
+            }
+            NetworkCleanupKind::ArpCache => {
+                crate::language::text(language, "network_cleanup_item_arp_label")
+            }
+            NetworkCleanupKind::WifiProfile | NetworkCleanupKind::NetworkHistory => &item.label,
+        };
+        let detail = localize_item_detail(language, item);
         crate::material_card(ui, theme, |ui| {
             ui.horizontal(|ui| {
                 if ui
@@ -324,8 +345,12 @@ impl KuduNetworkCleanupPanel {
                     self.confirmed = false;
                 }
                 ui.vertical(|ui| {
-                    ui.strong(format!("{} · {}", category_label(item.kind), item.label));
-                    ui.label(&item.detail);
+                    ui.strong(format!(
+                        "{} · {}",
+                        category_label(language, item.kind),
+                        label
+                    ));
+                    ui.label(detail);
                 });
             });
         });
@@ -397,30 +422,39 @@ fn show_loading(ui: &mut egui::Ui, message: &str) {
     });
 }
 
-fn render_dns_benchmark(ui: &mut egui::Ui, theme: ThemeMode, result: &DnsBenchmarkResult) {
+fn render_dns_benchmark(
+    ui: &mut egui::Ui,
+    theme: ThemeMode,
+    language: Language,
+    result: &DnsBenchmarkResult,
+) {
+    let text = |key| crate::language::text(language, key);
     crate::material_card(ui, theme, |ui| {
-        ui.strong("DNS endpoint connectivity · current session only");
+        ui.strong(text("network_cleanup_dns_result_title"));
         let fastest = result
             .probes
             .iter()
             .filter(|probe| probe.outcome == DnsProbeOutcome::Connected)
             .min_by_key(|probe| probe.connect_time_ms);
         if let Some(fastest) = fastest {
-            ui.label(format!(
-                "Fastest connection: {} ({} ms)",
-                fastest.provider,
-                fastest.connect_time_ms.unwrap_or_default()
-            ));
+            ui.label(
+                text("network_cleanup_dns_fastest")
+                    .replace("{provider}", &fastest.provider)
+                    .replace(
+                        "{ms}",
+                        &fastest.connect_time_ms.unwrap_or_default().to_string(),
+                    ),
+            );
         } else {
-            ui.label("Neither DNS endpoint accepted a TCP connection; keep the current settings and check the network or firewall.");
+            ui.label(text("network_cleanup_dns_no_connection"));
         }
         for probe in &result.probes {
             let status = match probe.outcome {
                 DnsProbeOutcome::Connected => {
                     format!("{} ms", probe.connect_time_ms.unwrap_or_default())
                 }
-                DnsProbeOutcome::TimedOut => "Timed out".to_owned(),
-                DnsProbeOutcome::Failed => "Connection failed".to_owned(),
+                DnsProbeOutcome::TimedOut => text("network_cleanup_dns_timed_out").to_owned(),
+                DnsProbeOutcome::Failed => text("network_cleanup_dns_connection_failed").to_owned(),
             };
             ui.label(format!(
                 "{} · {} · {}",
@@ -433,12 +467,14 @@ fn render_dns_benchmark(ui: &mut egui::Ui, theme: ThemeMode, result: &DnsBenchma
 fn render_dns_configuration(
     ui: &mut egui::Ui,
     theme: ThemeMode,
+    language: Language,
     configuration: &[DnsAdapterConfiguration],
 ) {
+    let text = |key| crate::language::text(language, key);
     crate::material_card(ui, theme, |ui| {
-        ui.strong("Current DNS servers · read only");
+        ui.strong(text("network_cleanup_dns_configuration_title"));
         if configuration.is_empty() {
-            ui.label("No configured DNS servers were found.");
+            ui.label(text("network_cleanup_dns_configuration_empty"));
             return;
         }
         for adapter in configuration {
@@ -450,13 +486,85 @@ fn render_dns_configuration(
     });
 }
 
-fn category_label(kind: NetworkCleanupKind) -> &'static str {
+fn category_label(language: Language, kind: NetworkCleanupKind) -> &'static str {
     match kind {
-        NetworkCleanupKind::DnsCache => "DNS cache",
-        NetworkCleanupKind::WifiProfile => "Wi-Fi profile",
-        NetworkCleanupKind::ArpCache => "ARP cache",
-        NetworkCleanupKind::NetworkHistory => "Network history",
+        NetworkCleanupKind::DnsCache => {
+            crate::language::text(language, "network_cleanup_category_dns")
+        }
+        NetworkCleanupKind::WifiProfile => {
+            crate::language::text(language, "network_cleanup_category_wifi")
+        }
+        NetworkCleanupKind::ArpCache => {
+            crate::language::text(language, "network_cleanup_category_arp")
+        }
+        NetworkCleanupKind::NetworkHistory => {
+            crate::language::text(language, "network_cleanup_category_history")
+        }
     }
+}
+
+fn localize_item_detail(language: Language, item: &NetworkCleanupItem) -> String {
+    let text = |key| crate::language::text(language, key);
+    match item.kind {
+        NetworkCleanupKind::DnsCache => item
+            .detail
+            .split_once(" cached entries")
+            .map(|(count, _)| text("network_cleanup_detail_dns").replace("{count}", count))
+            .unwrap_or_else(|| item.detail.clone()),
+        NetworkCleanupKind::ArpCache => item
+            .detail
+            .split_once(" entries")
+            .map(|(count, _)| text("network_cleanup_detail_arp").replace("{count}", count))
+            .unwrap_or_else(|| item.detail.clone()),
+        NetworkCleanupKind::WifiProfile if item.detail == "Wi-Fi profile" => {
+            text("network_cleanup_detail_wifi").to_owned()
+        }
+        NetworkCleanupKind::NetworkHistory => item
+            .detail
+            .strip_prefix("Saved network profile · ")
+            .map(|guid| text("network_cleanup_detail_history").replace("{id}", guid))
+            .unwrap_or_else(|| item.detail.clone()),
+        _ => item.detail.clone(),
+    }
+}
+
+fn localize_network_diagnostic(language: Language, message: &str) -> String {
+    let text = |key| crate::language::text(language, key);
+    for (prefix, key) in [
+        (
+            "无法读取当前 DNS 服务配置：",
+            "network_cleanup_warning_dns_configuration",
+        ),
+        (
+            "无法确定 DNS 缓存条目数：",
+            "network_cleanup_warning_dns_count",
+        ),
+        (
+            "无法读取 DNS 缓存：",
+            "network_cleanup_warning_dns_cache_detail",
+        ),
+        (
+            "无法读取 Wi-Fi 配置：",
+            "network_cleanup_warning_wifi_detail",
+        ),
+        ("无法读取 ARP 缓存：", "network_cleanup_warning_arp_detail"),
+        (
+            "无法读取 Windows 网络历史记录：",
+            "network_cleanup_warning_history_detail",
+        ),
+    ] {
+        if let Some(detail) = message.strip_prefix(prefix) {
+            return text(key).replace("{detail}", detail);
+        }
+    }
+    let key = match message {
+        "读取 DNS 缓存失败。" => "network_cleanup_warning_dns_cache",
+        "读取 Wi-Fi 配置失败。" => "network_cleanup_warning_wifi",
+        "读取 ARP 缓存失败。" => "network_cleanup_warning_arp",
+        "读取 Windows 网络历史记录失败。" => "network_cleanup_warning_history",
+        _ => return message.to_owned(),
+    };
+    text(key).to_owned()
 }
 
 fn selection_for_scan(scan: &NetworkCleanupScan, select_defaults: bool) -> BTreeSet<String> {
