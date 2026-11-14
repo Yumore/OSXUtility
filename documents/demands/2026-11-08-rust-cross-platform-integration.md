@@ -515,3 +515,8 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 
 - The unified Windows package page now localizes scan and refresh states, manager availability/outdated counts, exact-ID installation, update inventory, and scan/update/install/uninstall confirmation dialogs in simplified Chinese, traditional Chinese, and English. Package IDs, sources, manager names, and provider diagnostics remain data.
 - Manager selection, ID/source validation, installed-package checks, scan and mutation confirmations, administrator/operation gating, and package-manager behavior are unchanged. Validation: locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified`, 37 referenced-key/three-locale/placeholder checks, duplicate-key scan, and `git diff --check` passed. No tests, GUI, WinGet/package-manager operation, or Windows target build was performed.
+
+## 2026-11-14 App Store and Linux package UI localization
+
+- The App Store and Linux package views now localize search/install/update controls, installed-package inventory, progress and empty states, authorization dialogs, and operation summaries in simplified Chinese, traditional Chinese, and English. App names, package names, versions, IDs, sources, and provider results remain data.
+- App Store authentication/install rules, Linux manager detection, `pkexec` authorization, Pacman full-system-upgrade handling, package validation, and operation confirmation are unchanged. Validation: locked offline macOS `cargo check --locked --offline --jobs 6 -p app-unified`, 50 referenced-key/three-locale/placeholder checks, duplicate-key scan, and `git diff --check` passed. No tests, GUI, App Store operation, Linux package operation, or Windows target build was performed.

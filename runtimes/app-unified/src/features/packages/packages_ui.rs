@@ -12,7 +12,9 @@ use macports::{PortAction, PortBatchUpgrade, PortOperation};
 
 impl UnifiedApp {
     pub(super) fn show_packages(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Packages");
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
+        ui.heading(text("packages_title"));
         if cfg!(target_os = "linux") {
             self.show_linux_packages(ui);
             return;
@@ -47,10 +49,14 @@ impl UnifiedApp {
     }
 
     fn show_app_store(&mut self, ui: &mut egui::Ui) {
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
         if let Some(operation) = &self.running_mas_operation {
             loading(
                 ui,
-                &format!("{} {}…", operation.action.label(), operation.name),
+                &text("packages_store_action_running")
+                    .replace("{action}", mas_action_label(operation.action, language))
+                    .replace("{name}", &operation.name),
             );
         }
         if let Some(result) = &self.mas_notice {
@@ -64,11 +70,15 @@ impl UnifiedApp {
             }
         }
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.app_store_tab, PackageTab::Installed, "Installed");
+            ui.selectable_value(
+                &mut self.app_store_tab,
+                PackageTab::Installed,
+                text("packages_installed"),
+            );
             ui.selectable_value(
                 &mut self.app_store_tab,
                 PackageTab::Search,
-                "Search catalog",
+                text("packages_search_catalog"),
             );
         });
         ui.add_space(10.0);
@@ -76,21 +86,21 @@ impl UnifiedApp {
             self.show_mas_installed(ui);
             return;
         }
-        ui.heading("Mac App Store catalog");
-        ui.small("Search results are from Apple's public catalog for the US storefront.");
+        ui.heading(text("packages_store_catalog"));
+        ui.small(text("packages_store_catalog_note"));
         let mas_available = platform::mas_executable().is_some();
         if !mas_available {
-            ui.small("Install actions require mas from Homebrew or MacPorts.");
+            ui.small(text("packages_store_mas_required"));
         }
         ui.horizontal(|ui| {
             let response = ui.add(
                 egui::TextEdit::singleline(&mut self.app_store_query)
-                    .hint_text("Search Mac applications"),
+                    .hint_text(text("packages_store_search_hint")),
             );
             let submit = ui
                 .add_enabled(
                     self.pending_app_store.is_none(),
-                    egui::Button::new("Search"),
+                    egui::Button::new(text("packages_search")),
                 )
                 .clicked()
                 || (response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)));
@@ -102,37 +112,40 @@ impl UnifiedApp {
             ui.colored_label(app_material::error(), error);
         }
         if self.pending_app_store.is_some() {
-            loading(ui, "Searching the Mac App Store...");
+            loading(ui, text("packages_store_searching"));
             return;
         }
         if self.app_store_results.is_empty() {
             ui.label(
                 if self.app_store_searched && self.app_store_error.is_none() {
-                    "No matching Mac applications were found."
+                    text("packages_store_no_results")
                 } else {
-                    "Search the Mac App Store catalog by application name."
+                    text("packages_store_search_prompt")
                 },
             );
             return;
         }
-        ui.label(format!("{} results", self.app_store_results.len()));
+        ui.label(
+            text("packages_results_count")
+                .replace("{count}", &self.app_store_results.len().to_string()),
+        );
         ui.add_space(8.0);
         let mut requested_operation = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
             for result in &self.app_store_results {
                 material_card(ui, self.theme, |ui| {
                     ui.strong(&result.name);
-                    ui.small(format!("App Store ID {}", result.id));
+                    ui.small(text("packages_store_id").replace("{id}", &result.id.to_string()));
                     if !result.version.is_empty() {
-                        ui.label(format!("Version {}", result.version));
+                        ui.label(text("packages_version").replace("{version}", &result.version));
                     }
                     if !result.developer.is_empty() {
                         ui.small(&result.developer);
                     }
                     let (action, label) = if result.is_free {
-                        (MasAction::Get, "Get free app")
+                        (MasAction::Get, text("packages_store_get_free"))
                     } else {
-                        (MasAction::Install, "Install previously obtained app")
+                        (MasAction::Install, text("packages_store_install_obtained"))
                     };
                     if ui
                         .add_enabled(
@@ -156,15 +169,17 @@ impl UnifiedApp {
     }
 
     fn show_mas_installed(&mut self, ui: &mut egui::Ui) {
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
         if !self.mas_loaded {
             self.refresh_mas();
         }
         ui.horizontal(|ui| {
-            ui.heading("Installed App Store apps");
+            ui.heading(text("packages_store_installed_title"));
             if ui
                 .add_enabled(
                     self.pending_mas.is_none() && self.pending_mas_operation.is_none(),
-                    egui::Button::new("Refresh"),
+                    egui::Button::new(text("refresh")),
                 )
                 .clicked()
             {
@@ -175,11 +190,11 @@ impl UnifiedApp {
             ui.colored_label(app_material::error(), error);
         }
         if self.pending_mas_operation.is_some() {
-            loading(ui, "Changing App Store installation...");
+            loading(ui, text("packages_store_changing"));
             return;
         }
         if self.pending_mas.is_some() {
-            loading(ui, "Loading installed App Store apps...");
+            loading(ui, text("packages_store_loading"));
             return;
         }
         let Some(inventory) = &self.mas_inventory else {
@@ -188,20 +203,27 @@ impl UnifiedApp {
         if let Some(error) = &inventory.update_error {
             ui.colored_label(app_material::warning(), error);
         }
-        ui.label(format!(
-            "{} installed · {} updates",
-            inventory.apps.len(),
-            inventory.apps.iter().filter(|app| app.outdated).count()
-        ));
+        ui.label(
+            text("packages_store_installed_summary")
+                .replace("{installed}", &inventory.apps.len().to_string())
+                .replace(
+                    "{updates}",
+                    &inventory.apps.iter().filter(|app| app.outdated).count().to_string(),
+                ),
+        );
         ui.add_space(8.0);
         let mut requested_operation = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
             for app in &inventory.apps {
                 material_card(ui, self.theme, |ui| {
                     ui.strong(&app.name);
-                    ui.small(format!("App Store ID {} · Version {}", app.id, app.version));
+                    ui.small(
+                        text("packages_store_app_version")
+                            .replace("{id}", &app.id.to_string())
+                            .replace("{version}", &app.version),
+                    );
                     if app.outdated {
-                        ui.colored_label(app_material::warning(), "Update available");
+                        ui.colored_label(app_material::warning(), text("packages_updates_available"));
                     }
                     ui.horizontal(|ui| {
                         if ui
@@ -210,7 +232,7 @@ impl UnifiedApp {
                                     && inventory.update_error.is_none()
                                     && self.pending_mas.is_none()
                                     && self.pending_mas_operation.is_none(),
-                                egui::Button::new("Update"),
+                                egui::Button::new(text("action_update")),
                             )
                             .clicked()
                         {
@@ -220,7 +242,7 @@ impl UnifiedApp {
                         if ui
                             .add_enabled(
                                 self.pending_mas.is_none() && self.pending_mas_operation.is_none(),
-                                egui::Button::new("Uninstall"),
+                                egui::Button::new(text("action_uninstall")),
                             )
                             .clicked()
                         {
@@ -242,23 +264,33 @@ impl UnifiedApp {
             return;
         };
         let mut open = true;
-        egui::Window::new("Confirm App Store operation")
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
+        egui::Window::new(text("packages_store_confirm_title"))
             .collapsible(false)
             .resizable(false)
             .open(&mut open)
             .show(context, |ui| {
-                ui.label(format!("{} {} (App Store ID {})?", operation.action.label(), operation.name, operation.id));
-                ui.label("macOS will request administrator authorization. The App Store account may require additional authentication.");
+                ui.label(
+                    text("packages_store_confirm_prompt")
+                        .replace("{action}", mas_action_label(operation.action, language))
+                        .replace("{name}", &operation.name)
+                        .replace("{id}", &operation.id.to_string()),
+                );
+                ui.label(text("packages_store_authorization_note"));
                 if operation.action == MasAction::Install {
-                    ui.label("Install only downloads an app already obtained with your Apple account; it does not purchase an app.");
+                    ui.label(text("packages_store_install_note"));
                 }
                 ui.horizontal(|ui| {
-                    if ui.button("Cancel").clicked() {
+                    if ui.button(text("cancel")).clicked() {
                         self.confirm_mas_operation = None;
                     }
                     if ui.add_enabled(
                         self.pending_mas.is_none() && self.pending_mas_operation.is_none(),
-                        egui::Button::new(format!("{} app", operation.action.label())),
+                        egui::Button::new(
+                            text("packages_store_confirm_action")
+                                .replace("{action}", mas_action_label(operation.action, language)),
+                        ),
                     ).clicked() {
                         self.start_mas_operation(operation.clone());
                         self.confirm_mas_operation = None;
@@ -271,8 +303,10 @@ impl UnifiedApp {
     }
 
     fn show_linux_packages(&mut self, ui: &mut egui::Ui) {
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
         if let Some(operation) = &self.running_linux_operation {
-            loading(ui, &format!("{}…", operation.summary()));
+            loading(ui, &linux_operation_summary(operation, language));
         }
         if let Some(result) = &self.linux_operation_notice {
             match result {
@@ -285,11 +319,19 @@ impl UnifiedApp {
             }
         }
         if platform::pkexec_executable().is_none() {
-            ui.small("Package changes require pkexec for administrator authorization.");
+            ui.small(text("packages_linux_pkexec_required"));
         }
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.linux_tab, PackageTab::Installed, "Installed");
-            ui.selectable_value(&mut self.linux_tab, PackageTab::Search, "Search catalog");
+            ui.selectable_value(
+                &mut self.linux_tab,
+                PackageTab::Installed,
+                text("packages_installed"),
+            );
+            ui.selectable_value(
+                &mut self.linux_tab,
+                PackageTab::Search,
+                text("packages_search_catalog"),
+            );
         });
         ui.add_space(10.0);
         match self.linux_tab {
@@ -299,18 +341,20 @@ impl UnifiedApp {
     }
 
     fn show_linux_installed(&mut self, ui: &mut egui::Ui) {
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
         if !self.linux_loaded && self.pending_linux_operation.is_none() {
             self.refresh_linux_packages();
         }
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.linux_filter)
-                    .hint_text("Filter installed packages"),
+                    .hint_text(text("packages_filter_installed")),
             );
             if ui
                 .add_enabled(
                     self.pending_linux_packages.is_none() && self.pending_linux_operation.is_none(),
-                    egui::Button::new("Refresh"),
+                    egui::Button::new(text("refresh")),
                 )
                 .clicked()
             {
@@ -321,20 +365,20 @@ impl UnifiedApp {
             ui.colored_label(app_material::error(), error);
         }
         if self.pending_linux_packages.is_some() && self.linux_inventory.is_none() {
-            loading(ui, "Loading installed Linux packages...");
+            loading(ui, text("packages_linux_loading"));
             return;
         }
         if self.pending_linux_packages.is_some() {
-            loading(ui, "Refreshing Linux packages...");
+            loading(ui, text("packages_linux_refreshing"));
         }
         let Some(inventory) = &self.linux_inventory else {
             return;
         };
-        ui.label(format!(
-            "{} installed · {} database",
-            inventory.packages.len(),
-            inventory.manager.label()
-        ));
+        ui.label(
+            text("packages_linux_inventory_summary")
+                .replace("{count}", &inventory.packages.len().to_string())
+                .replace("{manager}", inventory.manager.label()),
+        );
         let manager = inventory.manager;
         let can_change = platform::pkexec_executable().is_some()
             && self.pending_linux_packages.is_none()
@@ -342,7 +386,7 @@ impl UnifiedApp {
         let mut requested = None;
         if manager == linux_packages::Manager::Pacman
             && ui
-                .add_enabled(can_change, egui::Button::new("Upgrade entire system"))
+                .add_enabled(can_change, egui::Button::new(text("packages_linux_upgrade_all")))
                 .clicked()
         {
             requested = Some(LinuxOperation::new(manager, LinuxAction::UpgradeAll, ""));
@@ -360,7 +404,7 @@ impl UnifiedApp {
                     ui.horizontal(|ui| {
                         if manager != linux_packages::Manager::Pacman
                             && ui
-                                .add_enabled(can_change, egui::Button::new("Upgrade"))
+                                .add_enabled(can_change, egui::Button::new(text("packages_linux_upgrade")))
                                 .clicked()
                         {
                             requested = Some(LinuxOperation::new(
@@ -370,7 +414,7 @@ impl UnifiedApp {
                             ));
                         }
                         if ui
-                            .add_enabled(can_change, egui::Button::new("Remove"))
+                            .add_enabled(can_change, egui::Button::new(text("packages_linux_remove")))
                             .clicked()
                         {
                             requested = Some(LinuxOperation::new(
@@ -393,15 +437,18 @@ impl UnifiedApp {
     }
 
     fn show_linux_search(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Linux package catalog");
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
+        ui.heading(text("packages_linux_catalog"));
         ui.horizontal(|ui| {
             let response = ui.add(
-                egui::TextEdit::singleline(&mut self.linux_query).hint_text("Search package names"),
+                egui::TextEdit::singleline(&mut self.linux_query)
+                    .hint_text(text("packages_linux_search_hint")),
             );
             let submit = ui
                 .add_enabled(
                     self.pending_linux_search.is_none() && self.pending_linux_operation.is_none(),
-                    egui::Button::new("Search"),
+                    egui::Button::new(text("packages_search")),
                 )
                 .clicked()
                 || (response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)));
@@ -413,20 +460,23 @@ impl UnifiedApp {
             ui.colored_label(app_material::error(), error);
         }
         if self.pending_linux_search.is_some() {
-            loading(ui, "Searching Linux package catalog...");
+            loading(ui, text("packages_linux_searching"));
             return;
         }
         if self.linux_results.is_empty() {
             ui.label(
                 if self.linux_searched && self.linux_search_error.is_none() {
-                    "No matching packages were found."
+                    text("packages_linux_no_results")
                 } else {
-                    "Search the local APT, DNF, or Pacman catalog."
+                    text("packages_linux_search_prompt")
                 },
             );
             return;
         }
-        ui.label(format!("{} results", self.linux_results.len()));
+        ui.label(
+            text("packages_results_count")
+                .replace("{count}", &self.linux_results.len().to_string()),
+        );
         ui.add_space(8.0);
         let manager = linux_packages::available_manager().map(|(manager, _)| manager);
         let can_change = manager.is_some()
@@ -444,7 +494,7 @@ impl UnifiedApp {
                         ui.label(&result.summary);
                     }
                     if ui
-                        .add_enabled(can_change, egui::Button::new("Install"))
+                        .add_enabled(can_change, egui::Button::new(text("action_install")))
                         .clicked()
                     {
                         if let Some(manager) = manager {
@@ -474,12 +524,14 @@ impl UnifiedApp {
         let mut confirm = false;
         let mut cancel = false;
         let mut open = true;
-        egui::Window::new("Confirm Linux package change").collapsible(false).resizable(false).open(&mut open).show(context, |ui| {
-            ui.label(operation.summary());
-            ui.label("Administrator authorization may be requested. Dependencies and installed files may change; the package manager will accept its own confirmation prompts.");
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
+        egui::Window::new(text("packages_linux_confirm_title")).collapsible(false).resizable(false).open(&mut open).show(context, |ui| {
+            ui.label(linux_operation_summary(&operation, language));
+            ui.label(text("packages_linux_confirm_description"));
             ui.horizontal(|ui| {
-                cancel = ui.button("Cancel").clicked();
-                confirm = ui.add_enabled(self.pending_linux_operation.is_none(), egui::Button::new("Authorize and run")).clicked();
+                cancel = ui.button(text("cancel")).clicked();
+                confirm = ui.add_enabled(self.pending_linux_operation.is_none(), egui::Button::new(text("packages_linux_authorize_run"))).clicked();
             });
         });
         if cancel || !open {
@@ -509,7 +561,10 @@ impl UnifiedApp {
                 self.refresh_linux_packages();
             }
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                self.linux_operation_notice = Some(Err("Linux package operation stopped unexpectedly; refresh inventory before retrying.".into()));
+                self.linux_operation_notice = Some(Err(
+                    crate::language::text(self.preferences.language, "packages_linux_operation_stopped")
+                        .to_owned(),
+                ));
                 self.running_linux_operation = None;
                 self.pending_linux_operation = None;
                 self.refresh_linux_packages();
@@ -2113,4 +2168,35 @@ fn windows_package_action_label(
         label => return label,
     };
     crate::language::text(language, key)
+}
+
+fn mas_action_label(action: MasAction, language: crate::language::Language) -> &'static str {
+    let key = match action.label() {
+        "Get" => "packages_store_action_get",
+        "Install" => "action_install",
+        "Update" => "action_update",
+        "Uninstall" => "action_uninstall",
+        label => return label,
+    };
+    crate::language::text(language, key)
+}
+
+fn linux_operation_summary(
+    operation: &LinuxOperation,
+    language: crate::language::Language,
+) -> String {
+    let text = |key| crate::language::text(language, key);
+    if operation.action == LinuxAction::UpgradeAll {
+        return text("packages_linux_upgrade_all_summary").to_owned();
+    }
+    let action = match operation.action {
+        LinuxAction::Install => text("action_install"),
+        LinuxAction::Upgrade => text("packages_linux_upgrade"),
+        LinuxAction::Remove => text("packages_linux_remove"),
+        LinuxAction::UpgradeAll => unreachable!(),
+    };
+    text("packages_linux_operation_summary")
+        .replace("{action}", action)
+        .replace("{name}", &operation.name)
+        .replace("{manager}", operation.manager.label())
 }
