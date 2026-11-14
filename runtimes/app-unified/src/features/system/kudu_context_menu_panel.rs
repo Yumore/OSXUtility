@@ -1,18 +1,18 @@
 use app_core::cancellation::CancellationToken;
 use app_core::kudu_config::KuduSettingsProvider;
 use app_core::kudu_context_menu::{
+    KuduContextMenuAction, KuduContextMenuActionRequest, KuduContextMenuApplyProgress,
+    KuduContextMenuApplyResult, KuduContextMenuEntry, KuduContextMenuFilters,
+    KuduContextMenuProvider, KuduContextMenuScanProgress, KuduContextMenuScanResult,
+    KuduContextMenuScope, KuduContextMenuSource, KuduContextMenuStatus,
     apply_kudu_context_menu_updates, filter_kudu_context_menu_entries,
     group_kudu_context_menu_entries, kudu_context_menu_base_entries,
-    prepare_kudu_context_menu_apply, selected_kudu_context_menu_actions, KuduContextMenuAction,
-    KuduContextMenuActionRequest, KuduContextMenuApplyProgress, KuduContextMenuApplyResult,
-    KuduContextMenuEntry, KuduContextMenuFilters, KuduContextMenuProvider,
-    KuduContextMenuScanProgress, KuduContextMenuScanResult, KuduContextMenuScope,
-    KuduContextMenuSource, KuduContextMenuStatus,
+    prepare_kudu_context_menu_apply, selected_kudu_context_menu_actions,
 };
 use eframe::egui;
 use serde_json::Value;
 use std::collections::HashSet;
-use std::sync::{mpsc, Arc};
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -104,15 +104,20 @@ impl KuduContextMenuPanel {
         self.scan_requested = true;
     }
 
-    pub(super) fn poll(&mut self, context: &egui::Context, other_operations_busy: bool) {
+    pub(super) fn poll(
+        &mut self,
+        context: &egui::Context,
+        other_operations_busy: bool,
+        language: crate::language::Language,
+    ) {
         if !self.notice_load_started {
             self.load_notice_preference();
         }
-        self.poll_notice_preference();
-        self.poll_notice_save();
-        self.poll_scan();
+        self.poll_notice_preference(language);
+        self.poll_notice_save(language);
+        self.poll_scan(language);
         self.poll_scan_progress();
-        self.poll_apply();
+        self.poll_apply(language);
         self.poll_apply_progress();
         if self.scan_requested && !other_operations_busy && !self.busy() {
             self.scan_requested = false;
@@ -128,6 +133,7 @@ impl KuduContextMenuPanel {
         ui: &mut egui::Ui,
         theme: app_material::ThemeMode,
         other_operations_busy: bool,
+        language: crate::language::Language,
     ) {
         if !self.scan_started && !self.busy() {
             self.scan_requested = true;
@@ -136,20 +142,20 @@ impl KuduContextMenuPanel {
             .id_salt("unified_windows_context_menu_page")
             .show(ui, |ui| {
                 crate::material_card(ui, theme, |ui| {
-                    ui.heading("Windows context menu");
-                    ui.label("Review shell extensions installed by applications. Disabling is reversible; deletion removes registry entries and may require reinstalling the source app to undo.");
+                    ui.heading(context_text(language, "context_menu_title"));
+                    ui.label(context_text(language, "context_menu_description"));
                     if let Some(error) = &self.error {
                         ui.colored_label(app_material::error(), error);
                     }
-                    self.render_windows_11_notice(ui);
-                    self.render_scan_controls(ui, other_operations_busy);
-                    self.render_progress(ui);
-                    self.render_apply_result(ui);
+                    self.render_windows_11_notice(ui, language);
+                    self.render_scan_controls(ui, other_operations_busy, language);
+                    self.render_progress(ui, language);
+                    self.render_apply_result(ui, language);
                     ui.separator();
-                    self.render_entries(ui, theme, other_operations_busy);
-                    self.render_admin_prompt(ui, other_operations_busy);
-                    self.render_bulk_actions(ui, other_operations_busy);
-                    self.render_delete_confirmation(ui, theme, other_operations_busy);
+                    self.render_entries(ui, theme, other_operations_busy, language);
+                    self.render_admin_prompt(ui, other_operations_busy, language);
+                    self.render_bulk_actions(ui, other_operations_busy, language);
+                    self.render_delete_confirmation(ui, theme, other_operations_busy, language);
                 });
             });
     }
@@ -173,7 +179,7 @@ impl KuduContextMenuPanel {
         });
     }
 
-    fn poll_notice_preference(&mut self) {
+    fn poll_notice_preference(&mut self, language: crate::language::Language) {
         let Some(receiver) = self.notice_receiver.as_ref() else {
             return;
         };
@@ -189,7 +195,8 @@ impl KuduContextMenuPanel {
                 self.notice_receiver = None;
             }
             Err(mpsc::TryRecvError::Disconnected) => {
-                self.error = Some("Context menu settings reader stopped unexpectedly.".to_owned());
+                self.error =
+                    Some(context_text(language, "context_menu_error_settings_reader").to_owned());
                 self.notice_loaded = true;
                 self.notice_receiver = None;
             }
@@ -197,7 +204,7 @@ impl KuduContextMenuPanel {
         }
     }
 
-    fn poll_notice_save(&mut self) {
+    fn poll_notice_save(&mut self, language: crate::language::Language) {
         let Some(receiver) = self.notice_save_receiver.as_ref() else {
             return;
         };
@@ -206,20 +213,22 @@ impl KuduContextMenuPanel {
                 self.notice_save_receiver = None;
             }
             Ok(Err(error)) => {
-                self.error = Some(format!(
-                    "Could not save the Windows 11 notice preference: {error}"
-                ));
+                self.error = Some(
+                    context_text(language, "context_menu_error_save_notice")
+                        .replace("{error}", &error),
+                );
                 self.notice_save_receiver = None;
             }
             Err(mpsc::TryRecvError::Disconnected) => {
-                self.error = Some("Context menu settings writer stopped unexpectedly.".to_owned());
+                self.error =
+                    Some(context_text(language, "context_menu_error_settings_writer").to_owned());
                 self.notice_save_receiver = None;
             }
             Err(mpsc::TryRecvError::Empty) => {}
         }
     }
 
-    fn poll_scan(&mut self) {
+    fn poll_scan(&mut self, language: crate::language::Language) {
         let Some(receiver) = self.scan_receiver.as_ref() else {
             return;
         };
@@ -241,7 +250,8 @@ impl KuduContextMenuPanel {
                 self.scan_progress = None;
             }
             Err(mpsc::TryRecvError::Disconnected) => {
-                self.error = Some("Context menu scan worker stopped unexpectedly.".to_owned());
+                self.error =
+                    Some(context_text(language, "context_menu_error_scan_worker").to_owned());
                 self.scan_receiver = None;
                 self.scan_progress_receiver = None;
                 self.scan_progress = None;
@@ -258,7 +268,7 @@ impl KuduContextMenuPanel {
         }
     }
 
-    fn poll_apply(&mut self) {
+    fn poll_apply(&mut self, language: crate::language::Language) {
         let Some(receiver) = self.apply_receiver.as_ref() else {
             return;
         };
@@ -272,14 +282,20 @@ impl KuduContextMenuPanel {
                 }
                 let action = self.running_action.take();
                 self.history_events.push((
-                    format!("Windows context menu {}", action_label(action)),
-                    "Windows Context Menu".to_owned(),
-                    format!(
-                        "{} succeeded; {} failed{}.",
-                        result.succeeded,
-                        result.failed,
-                        if result.cancelled { "; cancelled" } else { "" }
-                    ),
+                    context_text(language, "context_menu_history_action")
+                        .replace("{action}", context_action_label(language, action)),
+                    context_text(language, "context_menu_title").to_owned(),
+                    context_text(language, "context_menu_history_result")
+                        .replace("{succeeded}", &result.succeeded.to_string())
+                        .replace("{failed}", &result.failed.to_string())
+                        .replace(
+                            "{cancelled}",
+                            if result.cancelled {
+                                context_text(language, "context_menu_history_cancelled")
+                            } else {
+                                ""
+                            },
+                        ),
                 ));
                 self.apply_result = Some(result);
                 self.apply_receiver = None;
@@ -290,9 +306,9 @@ impl KuduContextMenuPanel {
             Ok(Err(error)) => {
                 self.running_action = None;
                 self.history_events.push((
-                    "Windows context menu operation failed".to_owned(),
-                    "Windows Context Menu".to_owned(),
-                    "Operation failed; see the page for details.".to_owned(),
+                    context_text(language, "context_menu_history_failed").to_owned(),
+                    context_text(language, "context_menu_title").to_owned(),
+                    context_text(language, "context_menu_history_failed_detail").to_owned(),
                 ));
                 self.error = Some(error);
                 self.apply_receiver = None;
@@ -302,11 +318,12 @@ impl KuduContextMenuPanel {
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.running_action = None;
                 self.history_events.push((
-                    "Windows context menu operation failed".to_owned(),
-                    "Windows Context Menu".to_owned(),
-                    "The operation worker stopped unexpectedly.".to_owned(),
+                    context_text(language, "context_menu_history_failed").to_owned(),
+                    context_text(language, "context_menu_title").to_owned(),
+                    context_text(language, "context_menu_error_operation_worker").to_owned(),
                 ));
-                self.error = Some("Context menu operation worker stopped unexpectedly.".to_owned());
+                self.error =
+                    Some(context_text(language, "context_menu_error_operation_worker").to_owned());
                 self.apply_receiver = None;
                 self.apply_progress_receiver = None;
                 self.apply_progress = None;
@@ -397,17 +414,23 @@ impl KuduContextMenuPanel {
         }
     }
 
-    fn render_windows_11_notice(&mut self, ui: &mut egui::Ui) {
+    fn render_windows_11_notice(&mut self, ui: &mut egui::Ui, language: crate::language::Language) {
         if self.notice_dismissed || !self.notice_loaded {
             return;
         }
         ui.group(|ui| {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
-                    ui.strong("Windows 11 note");
-                    ui.label("Classic context menu extensions appear under Show more options (Shift+F10) on Windows 11.");
+                    ui.strong(context_text(language, "context_menu_windows_11_note"));
+                    ui.label(context_text(
+                        language,
+                        "context_menu_windows_11_description",
+                    ));
                 });
-                if ui.button("Got it").clicked() {
+                if ui
+                    .button(context_text(language, "context_menu_got_it"))
+                    .clicked()
+                {
                     self.notice_dismissed = true;
                     let settings = Arc::clone(&self.settings);
                     let (sender, receiver) = mpsc::channel();
@@ -424,12 +447,17 @@ impl KuduContextMenuPanel {
         ui.add_space(8.0);
     }
 
-    fn render_scan_controls(&mut self, ui: &mut egui::Ui, other_operations_busy: bool) {
+    fn render_scan_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        other_operations_busy: bool,
+        language: crate::language::Language,
+    ) {
         ui.horizontal_wrapped(|ui| {
             let label = if self.scan.is_some() {
-                "Rescan"
+                context_text(language, "context_menu_rescan")
             } else {
-                "Scan"
+                context_text(language, "context_menu_scan")
             };
             if ui
                 .add_enabled(
@@ -440,65 +468,74 @@ impl KuduContextMenuPanel {
             {
                 self.start_scan();
             }
-            if self.scan_receiver.is_some() && ui.button("Cancel scan").clicked() {
+            if self.scan_receiver.is_some()
+                && ui
+                    .button(context_text(language, "context_menu_cancel_scan"))
+                    .clicked()
+            {
                 self.cancel_scan();
             }
             if let Some(scan) = &self.scan {
-                ui.small(format!(
-                    "{} scanned · {} ms",
-                    scan.scanned, scan.scan_duration_ms
-                ));
+                ui.small(
+                    context_text(language, "context_menu_scan_summary")
+                        .replace("{count}", &scan.scanned.to_string())
+                        .replace("{duration}", &scan.scan_duration_ms.to_string()),
+                );
             }
         });
         if let Some(scan) = &self.scan {
             if scan.cancelled {
-                ui.colored_label(app_material::error(), "Scan was cancelled. Partial results are read-only; rescan before making changes.");
+                ui.colored_label(
+                    app_material::error(),
+                    context_text(language, "context_menu_scan_cancelled"),
+                );
             }
         } else if self.scan_receiver.is_some() {
-            crate::loading(ui, "Scanning context menu entries...");
+            crate::loading(ui, context_text(language, "context_menu_scanning"));
         } else if !self.scan_started {
-            ui.label("Run a scan to review installed context menu extensions.");
+            ui.label(context_text(language, "context_menu_run_scan_prompt"));
         }
     }
 
-    fn render_progress(&self, ui: &mut egui::Ui) {
+    fn render_progress(&self, ui: &mut egui::Ui, language: crate::language::Language) {
         if let Some(progress) = &self.scan_progress {
             ui.add(
                 egui::ProgressBar::new(progress_ratio(progress.current, progress.total)).text(
-                    format!(
-                        "Scanning {} / {} · {}",
-                        progress.current, progress.total, progress.current_label
-                    ),
+                    context_text(language, "context_menu_scan_progress")
+                        .replace("{current}", &progress.current.to_string())
+                        .replace("{total}", &progress.total.to_string())
+                        .replace("{label}", &progress.current_label),
                 ),
             );
         }
         if let Some(progress) = &self.apply_progress {
             ui.add(
                 egui::ProgressBar::new(progress_ratio(progress.current, progress.total)).text(
-                    format!(
-                        "Updating {} / {} · {}",
-                        progress.current, progress.total, progress.current_label
-                    ),
+                    context_text(language, "context_menu_update_progress")
+                        .replace("{current}", &progress.current.to_string())
+                        .replace("{total}", &progress.total.to_string())
+                        .replace("{label}", &progress.current_label),
                 ),
             );
         }
     }
 
-    fn render_apply_result(&mut self, ui: &mut egui::Ui) {
+    fn render_apply_result(&mut self, ui: &mut egui::Ui, language: crate::language::Language) {
         let Some(result) = self.apply_result.clone() else {
             return;
         };
         ui.horizontal_wrapped(|ui| {
-            ui.strong(format!(
-                "{} updated · {} failed",
-                result.succeeded, result.failed
-            ));
+            ui.strong(
+                context_text(language, "context_menu_result_summary")
+                    .replace("{succeeded}", &result.succeeded.to_string())
+                    .replace("{failed}", &result.failed.to_string()),
+            );
             if result.failed > 0
                 && ui
                     .button(if self.show_errors {
-                        "Hide failure details"
+                        context_text(language, "context_menu_hide_failure_details")
                     } else {
-                        "Show failure details"
+                        context_text(language, "context_menu_show_failure_details")
                     })
                     .clicked()
             {
@@ -520,15 +557,16 @@ impl KuduContextMenuPanel {
         ui: &mut egui::Ui,
         theme: app_material::ThemeMode,
         other_operations_busy: bool,
+        language: crate::language::Language,
     ) {
         let Some(scan) = &self.scan else {
             return;
         };
         let base_entries = kudu_context_menu_base_entries(&scan.entries);
-        self.render_filters(ui, &base_entries);
+        self.render_filters(ui, &base_entries, language);
         let visible = filter_kudu_context_menu_entries(&base_entries, &self.filters);
         if visible.is_empty() {
-            ui.label("No context menu entries match these filters.");
+            ui.label(context_text(language, "context_menu_no_filter_matches"));
             return;
         }
         let groups = group_kudu_context_menu_entries(&visible);
@@ -558,9 +596,16 @@ impl KuduContextMenuPanel {
                         }
                     }
                     ui.strong(&group.binary);
-                    ui.small(format!("{} entries", group.entries.len()));
+                    ui.small(
+                        context_text(language, "context_menu_group_count")
+                            .replace("{count}", &group.entries.len().to_string()),
+                    );
                     if ui
-                        .button(if expanded { "Collapse" } else { "Expand" })
+                        .button(if expanded {
+                            context_text(language, "context_menu_collapse")
+                        } else {
+                            context_text(language, "context_menu_expand")
+                        })
                         .clicked()
                     {
                         if expanded {
@@ -573,7 +618,7 @@ impl KuduContextMenuPanel {
                 if expanded {
                     ui.separator();
                     for entry in &group.entries {
-                        self.render_entry(ui, entry, other_operations_busy);
+                        self.render_entry(ui, entry, other_operations_busy, language);
                     }
                 }
             });
@@ -581,27 +626,36 @@ impl KuduContextMenuPanel {
         }
     }
 
-    fn render_filters(&mut self, ui: &mut egui::Ui, entries: &[KuduContextMenuEntry]) {
+    fn render_filters(
+        &mut self,
+        ui: &mut egui::Ui,
+        entries: &[KuduContextMenuEntry],
+        language: crate::language::Language,
+    ) {
         ui.horizontal_wrapped(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.filters.search)
                     .desired_width(240.0)
-                    .hint_text("Search name, command, or DLL"),
+                    .hint_text(context_text(language, "context_menu_search_hint")),
             );
             egui::ComboBox::from_id_salt("unified_context_menu_scope")
                 .selected_text(
                     self.filters
                         .scope
-                        .map(context_scope_label)
-                        .unwrap_or("All scopes"),
+                        .map(|scope| context_scope_label(language, scope))
+                        .unwrap_or(context_text(language, "context_menu_all_scopes")),
                 )
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.filters.scope, None, "All scopes");
-                    for scope in available_scopes(entries) {
+                    ui.selectable_value(
+                        &mut self.filters.scope,
+                        None,
+                        context_text(language, "context_menu_all_scopes"),
+                    );
+                    for scope in available_scopes(entries, language) {
                         ui.selectable_value(
                             &mut self.filters.scope,
                             Some(scope),
-                            context_scope_label(scope),
+                            context_scope_label(language, scope),
                         );
                     }
                 });
@@ -609,16 +663,20 @@ impl KuduContextMenuPanel {
                 .selected_text(
                     self.filters
                         .source
-                        .map(KuduContextMenuSource::as_str)
-                        .unwrap_or("All sources"),
+                        .map(|source| context_source_label(language, source))
+                        .unwrap_or(context_text(language, "context_menu_all_sources")),
                 )
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.filters.source, None, "All sources");
+                    ui.selectable_value(
+                        &mut self.filters.source,
+                        None,
+                        context_text(language, "context_menu_all_sources"),
+                    );
                     for source in available_sources(entries) {
                         ui.selectable_value(
                             &mut self.filters.source,
                             Some(source),
-                            source.as_str(),
+                            context_source_label(language, source),
                         );
                     }
                 });
@@ -626,20 +684,24 @@ impl KuduContextMenuPanel {
                 .selected_text(
                     self.filters
                         .status
-                        .map(context_status_label)
-                        .unwrap_or("All statuses"),
+                        .map(|status| context_status_label(language, status))
+                        .unwrap_or(context_text(language, "context_menu_all_statuses")),
                 )
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.filters.status, None, "All statuses");
+                    ui.selectable_value(
+                        &mut self.filters.status,
+                        None,
+                        context_text(language, "context_menu_all_statuses"),
+                    );
                     ui.selectable_value(
                         &mut self.filters.status,
                         Some(KuduContextMenuStatus::Enabled),
-                        "Enabled",
+                        context_text(language, "context_menu_enabled"),
                     );
                     ui.selectable_value(
                         &mut self.filters.status,
                         Some(KuduContextMenuStatus::Disabled),
-                        "Disabled",
+                        context_text(language, "context_menu_disabled"),
                     );
                 });
         });
@@ -650,6 +712,7 @@ impl KuduContextMenuPanel {
         ui: &mut egui::Ui,
         entry: &KuduContextMenuEntry,
         other_operations_busy: bool,
+        language: crate::language::Language,
     ) {
         ui.horizontal_wrapped(|ui| {
             let mut selected = self.selected_ids.contains(&entry.id);
@@ -667,15 +730,18 @@ impl KuduContextMenuPanel {
                 }
             }
             ui.strong(&entry.display_name);
-            ui.small(context_scope_label(entry.scope));
+            ui.small(context_scope_label(language, entry.scope));
             if entry.kind == app_core::kudu_context_menu::KuduContextMenuKind::Handler {
-                ui.small("Handler");
+                ui.small(context_text(language, "context_menu_handler"));
             }
             if entry.requires_admin {
-                ui.colored_label(app_material::warning(), "Administrator");
+                ui.colored_label(
+                    app_material::warning(),
+                    context_text(language, "context_menu_administrator"),
+                );
             }
-            ui.small(context_status_label(entry.status));
-            ui.small(entry.source.as_str());
+            ui.small(context_status_label(language, entry.status));
+            ui.small(context_source_label(language, entry.source));
             let detail = entry
                 .command
                 .as_deref()
@@ -689,11 +755,7 @@ impl KuduContextMenuPanel {
                 } else {
                     KuduContextMenuAction::Enable
                 };
-                let action_label = match action {
-                    KuduContextMenuAction::Disable => "Disable",
-                    KuduContextMenuAction::Enable => "Enable",
-                    KuduContextMenuAction::Delete => "Delete",
-                };
+                let action_label = context_action_label(language, Some(action));
                 if ui
                     .add_enabled(
                         !self.busy() && !other_operations_busy,
@@ -709,7 +771,7 @@ impl KuduContextMenuPanel {
                 if ui
                     .add_enabled(
                         !self.busy() && !other_operations_busy,
-                        egui::Button::new("Delete…"),
+                        egui::Button::new(context_text(language, "context_menu_delete_ellipsis")),
                     )
                     .clicked()
                 {
@@ -723,7 +785,12 @@ impl KuduContextMenuPanel {
         ui.separator();
     }
 
-    fn render_admin_prompt(&mut self, ui: &mut egui::Ui, other_operations_busy: bool) {
+    fn render_admin_prompt(
+        &mut self,
+        ui: &mut egui::Ui,
+        other_operations_busy: bool,
+        language: crate::language::Language,
+    ) {
         if self.selected_ids.is_empty() || self.provider.is_elevated() {
             return;
         }
@@ -738,12 +805,12 @@ impl KuduContextMenuPanel {
         ui.horizontal_wrapped(|ui| {
             ui.colored_label(
                 app_material::warning(),
-                "Some selected entries require administrator rights.",
+                context_text(language, "context_menu_admin_required"),
             );
             if ui
                 .add_enabled(
                     !other_operations_busy && !self.busy(),
-                    egui::Button::new("Relaunch as administrator"),
+                    egui::Button::new(context_text(language, "context_menu_relaunch_admin")),
                 )
                 .clicked()
             {
@@ -754,17 +821,34 @@ impl KuduContextMenuPanel {
         });
     }
 
-    fn render_bulk_actions(&mut self, ui: &mut egui::Ui, other_operations_busy: bool) {
+    fn render_bulk_actions(
+        &mut self,
+        ui: &mut egui::Ui,
+        other_operations_busy: bool,
+        language: crate::language::Language,
+    ) {
         let count = self.selected_ids.len();
         if count == 0 {
             return;
         }
         ui.horizontal_wrapped(|ui| {
-            ui.label(format!("{count} selected"));
+            ui.label(
+                context_text(language, "context_menu_selected_count")
+                    .replace("{count}", &count.to_string()),
+            );
             for (label, action) in [
-                ("Disable selected", KuduContextMenuAction::Disable),
-                ("Enable selected", KuduContextMenuAction::Enable),
-                ("Delete selected…", KuduContextMenuAction::Delete),
+                (
+                    context_text(language, "context_menu_disable_selected"),
+                    KuduContextMenuAction::Disable,
+                ),
+                (
+                    context_text(language, "context_menu_enable_selected"),
+                    KuduContextMenuAction::Enable,
+                ),
+                (
+                    context_text(language, "context_menu_delete_selected"),
+                    KuduContextMenuAction::Delete,
+                ),
             ] {
                 if ui
                     .add_enabled(
@@ -792,22 +876,43 @@ impl KuduContextMenuPanel {
         ui: &mut egui::Ui,
         theme: app_material::ThemeMode,
         other_operations_busy: bool,
+        language: crate::language::Language,
     ) {
         let Some(requests) = self.pending_delete.as_ref() else {
             return;
         };
         let count = requests.len();
-        egui::Window::new("Confirm context menu deletion")
+        egui::Window::new(context_text(language, "context_menu_confirm_delete_title"))
             .collapsible(false)
             .resizable(false)
             .show(ui.ctx(), |ui| {
                 crate::material_card(ui, theme, |ui| {
-                    ui.colored_label(app_material::error(), format!("This permanently deletes {count} registry entries. Reinstalling the source app or importing a registry backup may be the only way to restore them."));
+                    ui.colored_label(
+                        app_material::error(),
+                        context_text(language, "context_menu_delete_warning")
+                            .replace("{count}", &count.to_string()),
+                    );
                     ui.horizontal(|ui| {
-                        if ui.add_enabled(!other_operations_busy && !self.busy(), egui::Button::new("Confirm deletion")).clicked() {
-                            if let Some(actions) = self.pending_delete.take() { self.begin_apply(actions, true); }
+                        if ui
+                            .add_enabled(
+                                !other_operations_busy && !self.busy(),
+                                egui::Button::new(context_text(
+                                    language,
+                                    "context_menu_confirm_delete",
+                                )),
+                            )
+                            .clicked()
+                        {
+                            if let Some(actions) = self.pending_delete.take() {
+                                self.begin_apply(actions, true);
+                            }
                         }
-                        if ui.button("Cancel").clicked() { self.pending_delete = None; }
+                        if ui
+                            .button(context_text(language, "context_menu_cancel"))
+                            .clicked()
+                        {
+                            self.pending_delete = None;
+                        }
                     });
                 });
             });
@@ -822,38 +927,68 @@ fn progress_ratio(current: usize, total: usize) -> f32 {
     }
 }
 
-fn action_label(action: Option<KuduContextMenuAction>) -> &'static str {
+fn context_text(language: crate::language::Language, key: &str) -> &'static str {
+    crate::language::text(language, key)
+}
+
+fn context_action_label(
+    language: crate::language::Language,
+    action: Option<KuduContextMenuAction>,
+) -> &'static str {
     match action {
-        Some(KuduContextMenuAction::Disable) => "disable",
-        Some(KuduContextMenuAction::Enable) => "enable",
-        Some(KuduContextMenuAction::Delete) => "delete",
-        None => "update",
+        Some(KuduContextMenuAction::Disable) => context_text(language, "context_menu_disable"),
+        Some(KuduContextMenuAction::Enable) => context_text(language, "context_menu_enable"),
+        Some(KuduContextMenuAction::Delete) => context_text(language, "context_menu_delete"),
+        None => context_text(language, "context_menu_update"),
     }
 }
 
-fn available_scopes(entries: &[KuduContextMenuEntry]) -> Vec<KuduContextMenuScope> {
+fn available_scopes(
+    entries: &[KuduContextMenuEntry],
+    language: crate::language::Language,
+) -> Vec<KuduContextMenuScope> {
     let mut scopes = entries.iter().map(|entry| entry.scope).collect::<Vec<_>>();
-    scopes.sort_by_key(|scope| context_scope_label(*scope));
+    scopes.sort_by_key(|scope| context_scope_label(language, *scope));
     scopes.dedup();
     scopes
 }
 
-fn context_scope_label(scope: KuduContextMenuScope) -> &'static str {
+fn context_scope_label(
+    language: crate::language::Language,
+    scope: KuduContextMenuScope,
+) -> &'static str {
     match scope {
-        KuduContextMenuScope::AllFiles => "All files",
-        KuduContextMenuScope::Directory => "Directories",
-        KuduContextMenuScope::DirectoryBackground => "Directory background",
-        KuduContextMenuScope::Folder => "Folders",
-        KuduContextMenuScope::Drive => "Drives",
-        KuduContextMenuScope::AllFilesystemObjects => "Filesystem objects",
-        KuduContextMenuScope::ProgId => "File types",
+        KuduContextMenuScope::AllFiles => context_text(language, "context_menu_scope_all_files"),
+        KuduContextMenuScope::Directory => context_text(language, "context_menu_scope_directories"),
+        KuduContextMenuScope::DirectoryBackground => {
+            context_text(language, "context_menu_scope_directory_background")
+        }
+        KuduContextMenuScope::Folder => context_text(language, "context_menu_scope_folders"),
+        KuduContextMenuScope::Drive => context_text(language, "context_menu_scope_drives"),
+        KuduContextMenuScope::AllFilesystemObjects => {
+            context_text(language, "context_menu_scope_filesystem_objects")
+        }
+        KuduContextMenuScope::ProgId => context_text(language, "context_menu_scope_file_types"),
     }
 }
 
-fn context_status_label(status: KuduContextMenuStatus) -> &'static str {
+fn context_status_label(
+    language: crate::language::Language,
+    status: KuduContextMenuStatus,
+) -> &'static str {
     match status {
-        KuduContextMenuStatus::Enabled => "Enabled",
-        KuduContextMenuStatus::Disabled => "Disabled",
+        KuduContextMenuStatus::Enabled => context_text(language, "context_menu_enabled"),
+        KuduContextMenuStatus::Disabled => context_text(language, "context_menu_disabled"),
+    }
+}
+
+fn context_source_label(
+    language: crate::language::Language,
+    source: KuduContextMenuSource,
+) -> &'static str {
+    match source {
+        KuduContextMenuSource::Unknown => context_text(language, "context_menu_unknown_source"),
+        _ => source.as_str(),
     }
 }
 
