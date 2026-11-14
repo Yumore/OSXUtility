@@ -1,4 +1,4 @@
-# 2026-11-14 Rust 跨平台整合记录
+# 2026-11-15 Rust 跨平台整合记录
 
 - 从本机 AntiDefender 工作树迁入五个 Rust crate、Cargo 锁文件、配置、图标、许可证、脚本、需求文档与 Win11Debloat 运行资源；逐目录 `diff -qr` 确认五个 crate 与来源一致。本机下载、病毒库、已编译程序、发行包和运行报告也已在根目录保留。
 - 新增 `app-unified` 共用 egui 入口。编译目标决定平台适配分支，运行时探测可选工具；应用列表与单文件 ClamAV 扫描在后台线程执行。
@@ -413,3 +413,6 @@
 2026-11-15 Windows C Cleaner Plus 规则体积估算页三语补齐：只读说明、安全预算、启用/全部规则估算、停止提示、进度/总计、规则/文件数/状态列、空状态和部分扫描诊断支持简中/繁中/英语。规则名称、路径及系统错误负载保留为数据；进入页面自动估算已启用规则、最多 1,000 条限制、取消和“不执行清理”的契约不变。60 个词典引用三语和占位符审计、定向 rustfmt、`git diff --check`、锁定离线 macOS `cargo check --jobs 6 -p app-unified` 通过；Windows 页面受 cfg 限制，本次 macOS 检查未覆盖其类型编译。未运行测试、扫描或 GUI。
 
 2026-11-15 Windows Kudu 下载目录审查页三语补齐：固定页面说明、安全范围、扫描/取消状态、文件类型/时间/排序筛选、候选统计、选择/定位、回收确认、结果和恢复提示，以及 Automation 动作与摘要支持简中/繁中/英语。Windows provider 的固定错误和错误前缀也映射到三语文案；文件名、下载目录、恢复路径和操作系统错误细节保留为运行时数据，确认短语 `TRASH-SELECTED-DOWNLOADS` 原样不变。扫描入口、10,000 项/30 秒上限、目录/重解析点/硬链接跳过、会话身份复核、分页、取消、回收和恢复逻辑未改。107 个词典键三语值和占位符审计、provider 固定错误映射检查、定向 rustfmt、`git diff --check` 与锁定离线 macOS `cargo check --jobs 6 -p app-unified` 通过；Windows provider 目标编译和 GUI/运行操作未验证。未运行测试、扫描或回收操作。
+
+
+2026-11-15 Windows Kudu 卸载残留审查页三语补齐：将当前语言接入扫描、候选清单、路径/时间、确认窗口和回收站结果；本地化固定 provider 错误与 Restart Manager 占用提示，包括超过显示上限的进程数量。候选路径、进程名和系统错误详情按运行时数据保留。扫描会话验证、候选选择、二次确认、busy 锁、文件身份复验与回收站处置流程未改；该页未新增 Automation 历史行为。127 个词典引用的三语值和占位符审计、定向 rustfmt、`git diff --check` 与锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过。Windows 专属路由/provider 未由 macOS 检查覆盖；未运行测试、扫描、回收站操作或 GUI。

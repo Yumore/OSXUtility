@@ -876,7 +876,7 @@ fn render_downloads_template(template: &str, values: &[(&str, &str)]) -> String 
     output
 }
 
-fn localize_downloads_message(language: Language, message: &str) -> String {
+pub(super) fn localize_downloads_message(language: Language, message: &str) -> String {
     let text = |key| downloads_text(language, key);
     for (original, key) in [
         (

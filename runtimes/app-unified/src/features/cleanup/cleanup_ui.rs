@@ -635,6 +635,7 @@ impl UnifiedApp {
             CleanupTab::KuduLeftovers => self.kudu_leftovers_panel.show(
                 ui,
                 self.theme,
+                self.preferences.language,
                 cleanup_busy || self.security_operation_running(),
             ),
             #[cfg(windows)]
