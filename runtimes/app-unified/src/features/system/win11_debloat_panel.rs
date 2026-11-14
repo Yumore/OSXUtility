@@ -400,22 +400,33 @@ impl Win11DebloatPanel {
                             self.registry_protection.current_apply_backup = Some(path.clone());
                             self.registry_protection.apply_confirmed = false;
                             self.registry_protection.apply_confirmation.clear();
-                            self.notice = Some(format!(
-                                "Protected registry backup created for {feature_count} features."
+                            self.notice = Some(win11_debloat_protection::text_with_values(
+                                language,
+                                "win11_protect_backup_created",
+                                &[("count", feature_count.to_string())],
                             ));
                             self.error = None;
                             self.history_events.push((
-                                "Win11 Debloat registry backup".to_owned(),
-                                "Create".to_owned(),
-                                format!("Saved a backup for {feature_count} features."),
+                                crate::language::text(language, "win11_protect_history_backup")
+                                    .to_owned(),
+                                crate::language::text(language, "win11_protect_history_create")
+                                    .to_owned(),
+                                win11_debloat_protection::text_with_values(
+                                    language,
+                                    "win11_protect_backup_saved_history",
+                                    &[("count", feature_count.to_string())],
+                                ),
                             ));
-                            win11_debloat_protection::start_backup_listing(self);
+                            win11_debloat_protection::start_backup_listing(self, language);
                         }
                         Err(error) => {
                             self.history_events.push((
-                                "Win11 Debloat registry backup".to_owned(),
-                                "Create".to_owned(),
-                                "Failed; review the Win11 Debloat page for details.".to_owned(),
+                                crate::language::text(language, "win11_protect_history_backup")
+                                    .to_owned(),
+                                crate::language::text(language, "win11_protect_history_create")
+                                    .to_owned(),
+                                crate::language::text(language, "win11_protect_failure_history")
+                                    .to_owned(),
                             ));
                             self.error = Some(error);
                         }
@@ -428,8 +439,13 @@ impl Win11DebloatPanel {
                     match result {
                         Ok(entries) => {
                             self.registry_protection.backup_entries = entries;
-                            self.notice =
-                                Some("Local Win11 Debloat backup list refreshed.".to_owned());
+                            self.notice = Some(
+                                crate::language::text(
+                                    language,
+                                    "win11_protect_backup_list_refreshed",
+                                )
+                                .to_owned(),
+                            );
                             self.error = None;
                         }
                         Err(error) => self.error = Some(error),
@@ -444,7 +460,10 @@ impl Win11DebloatPanel {
                             self.registry_protection.restore_preview = None;
                             self.registry_protection.restore_confirmed = false;
                             self.registry_protection.restore_confirmation.clear();
-                            self.notice = Some("Backup structure and feature allowlist validated. No registry values were changed.".to_owned());
+                            self.notice = Some(
+                                crate::language::text(language, "win11_protect_inspected_notice")
+                                    .to_owned(),
+                            );
                             self.error = None;
                         }
                         Err(error) => self.error = Some(error),
@@ -478,19 +497,28 @@ impl Win11DebloatPanel {
                             self.registry_protection.delete_target = None;
                             self.registry_protection.delete_confirmed = false;
                             self.registry_protection.delete_confirmation.clear();
-                            self.notice = Some("Backup file permanently deleted. System settings were not changed.".to_owned());
+                            self.notice = Some(
+                                crate::language::text(language, "win11_protect_deleted_notice")
+                                    .to_owned(),
+                            );
                             self.error = None;
                             self.history_events.push((
-                                "Win11 Debloat registry backup".to_owned(),
-                                "Delete".to_owned(),
-                                "Deleted a local backup file.".to_owned(),
+                                crate::language::text(language, "win11_protect_history_backup")
+                                    .to_owned(),
+                                crate::language::text(language, "win11_protect_history_delete")
+                                    .to_owned(),
+                                crate::language::text(language, "win11_protect_deleted_history")
+                                    .to_owned(),
                             ));
                         }
                         Err(error) => {
                             self.history_events.push((
-                                "Win11 Debloat registry backup".to_owned(),
-                                "Delete".to_owned(),
-                                "Failed; review the Win11 Debloat page for details.".to_owned(),
+                                crate::language::text(language, "win11_protect_history_backup")
+                                    .to_owned(),
+                                crate::language::text(language, "win11_protect_history_delete")
+                                    .to_owned(),
+                                crate::language::text(language, "win11_protect_failure_history")
+                                    .to_owned(),
                             ));
                             self.error = Some(error);
                         }
@@ -509,37 +537,62 @@ impl Win11DebloatPanel {
                             self.registry_protection.apply_confirmed = false;
                             self.registry_protection.apply_confirmation.clear();
                             let mut message = if summary.operation_count == 0 {
-                                "System restore point created.".to_owned()
+                                crate::language::text(
+                                    language,
+                                    "win11_protect_restore_point_created",
+                                )
+                                .to_owned()
                             } else if summary.telemetry_selected {
-                                format!(
-                                    "Applied {} registry operations and the selected telemetry task changes; the pre-change state is saved in the local backup.",
-                                    summary.operation_count
+                                win11_debloat_protection::text_with_values(
+                                    language,
+                                    "win11_protect_apply_success_telemetry",
+                                    &[("count", summary.operation_count.to_string())],
                                 )
                             } else {
-                                format!(
-                                    "Applied {} registry operations; the pre-change state is saved in the local backup.",
-                                    summary.operation_count
+                                win11_debloat_protection::text_with_values(
+                                    language,
+                                    "win11_protect_apply_success",
+                                    &[("count", summary.operation_count.to_string())],
                                 )
                             };
                             if let Some(error) = summary.explorer_restart_error {
-                                message.push_str(&format!(" Registry changes succeeded, but Explorer restart failed: {error}"));
+                                message.push_str(&win11_debloat_protection::text_with_values(
+                                    language,
+                                    "win11_protect_explorer_failed",
+                                    &[("error", error)],
+                                ));
                                 self.error = Some(message);
                                 self.notice = None;
                             } else {
                                 if summary.restore_point_created {
-                                    message.push_str(" A system restore point was also created.");
+                                    message.push_str(crate::language::text(
+                                        language,
+                                        "win11_protect_restore_point_suffix",
+                                    ));
                                 }
                                 self.notice = Some(message);
                                 self.error = None;
                             }
                             self.history_events.push((
-                                "Win11 Debloat registry apply".to_owned(),
-                                "Apply".to_owned(),
+                                crate::language::text(language, "win11_protect_history_apply")
+                                    .to_owned(),
+                                crate::language::text(
+                                    language,
+                                    "win11_protect_history_apply_action",
+                                )
+                                .to_owned(),
                                 if explorer_restart_failed {
-                                    "Registry changes completed; Explorer restart failed."
-                                        .to_owned()
+                                    crate::language::text(
+                                        language,
+                                        "win11_protect_apply_history_explorer_failed",
+                                    )
+                                    .to_owned()
                                 } else {
-                                    "Completed successfully.".to_owned()
+                                    crate::language::text(
+                                        language,
+                                        "win11_protect_completed_history",
+                                    )
+                                    .to_owned()
                                 },
                             ));
                         }
@@ -547,14 +600,22 @@ impl Win11DebloatPanel {
                             self.preview = None;
                             self.registry_protection.apply_confirmed = false;
                             self.registry_protection.apply_confirmation.clear();
-                            self.error = Some(format!(
-                                "{error} The apply may have changed system state; inspect the saved backup and read system state before retrying."
+                            self.error = Some(win11_debloat_protection::text_with_values(
+                                language,
+                                "win11_protect_apply_failure_caution",
+                                &[("error", error)],
                             ));
                             self.notice = None;
                             self.history_events.push((
-                                "Win11 Debloat registry apply".to_owned(),
-                                "Apply".to_owned(),
-                                "Failed; review the Win11 Debloat page for details.".to_owned(),
+                                crate::language::text(language, "win11_protect_history_apply")
+                                    .to_owned(),
+                                crate::language::text(
+                                    language,
+                                    "win11_protect_history_apply_action",
+                                )
+                                .to_owned(),
+                                crate::language::text(language, "win11_protect_failure_history")
+                                    .to_owned(),
                             ));
                         }
                     }
@@ -565,7 +626,13 @@ impl Win11DebloatPanel {
                     match result {
                         Ok(diff) => {
                             self.registry_protection.restore_preview = Some(diff);
-                            self.notice = Some("Restore difference preview is ready. No registry values were changed.".to_owned());
+                            self.notice = Some(
+                                crate::language::text(
+                                    language,
+                                    "win11_protect_restore_preview_ready",
+                                )
+                                .to_owned(),
+                            );
                             self.error = None;
                         }
                         Err(error) => {
@@ -586,27 +653,42 @@ impl Win11DebloatPanel {
                             self.registry_protection.restore_preview = None;
                             self.registry_protection.restore_confirmed = false;
                             self.registry_protection.restore_confirmation.clear();
-                            self.notice =
-                                Some(win11_debloat_protection::describe_restore_outcome(&outcome));
+                            self.notice = Some(win11_debloat_protection::describe_restore_outcome(
+                                &outcome, language,
+                            ));
                             self.error = None;
                             self.history_events.push((
-                                "Win11 Debloat registry restore".to_owned(),
-                                "Restore".to_owned(),
-                                "Completed successfully.".to_owned(),
+                                crate::language::text(language, "win11_protect_history_restore")
+                                    .to_owned(),
+                                crate::language::text(
+                                    language,
+                                    "win11_protect_history_restore_action",
+                                )
+                                .to_owned(),
+                                crate::language::text(language, "win11_protect_completed_history")
+                                    .to_owned(),
                             ));
                         }
                         Err(error) => {
                             self.registry_protection.restore_preview = None;
                             self.registry_protection.restore_confirmed = false;
                             self.registry_protection.restore_confirmation.clear();
-                            self.error = Some(format!(
-                                "{error} Restore did not complete cleanly; inspect the backup and read system state before trying again."
+                            self.error = Some(win11_debloat_protection::text_with_values(
+                                language,
+                                "win11_protect_restore_failure_caution",
+                                &[("error", error)],
                             ));
                             self.notice = None;
                             self.history_events.push((
-                                "Win11 Debloat registry restore".to_owned(),
-                                "Restore".to_owned(),
-                                "Failed; review the Win11 Debloat page for details.".to_owned(),
+                                crate::language::text(language, "win11_protect_history_restore")
+                                    .to_owned(),
+                                crate::language::text(
+                                    language,
+                                    "win11_protect_history_restore_action",
+                                )
+                                .to_owned(),
+                                crate::language::text(language, "win11_protect_failure_history")
+                                    .to_owned(),
                             ));
                         }
                     }
@@ -1123,7 +1205,7 @@ impl Win11DebloatPanel {
         );
         self.render_preview(ui, language);
         #[cfg(windows)]
-        self.render_protected_registry_controls(ui, other_operations_busy);
+        self.render_protected_registry_controls(ui, other_operations_busy, language);
     }
 
     fn render_actions(

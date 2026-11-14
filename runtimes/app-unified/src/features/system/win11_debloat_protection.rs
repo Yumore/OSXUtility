@@ -1,11 +1,42 @@
 use super::*;
 
-pub(super) fn start_backup_listing(panel: &mut Win11DebloatPanel) {
+pub(super) fn text_with_values(
+    language: crate::language::Language,
+    key: &str,
+    values: &[(&str, String)],
+) -> String {
+    let template = crate::language::text(language, key);
+    let mut rendered = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        rendered.push_str(&rest[..open]);
+        rest = &rest[open..];
+        let Some(close) = rest.find('}') else {
+            rendered.push_str(rest);
+            return rendered;
+        };
+        let name = &rest[1..close];
+        if let Some((_, replacement)) = values.iter().find(|(candidate, _)| *candidate == name) {
+            rendered.push_str(replacement);
+        } else {
+            rendered.push_str(&rest[..=close]);
+        }
+        rest = &rest[close + 1..];
+    }
+    rendered.push_str(rest);
+    rendered
+}
+
+pub(super) fn start_backup_listing(
+    panel: &mut Win11DebloatPanel,
+    language: crate::language::Language,
+) {
     if panel.busy() {
         return;
     }
     let Some(resources) = panel.resources.clone() else {
-        panel.error = Some("Load the catalog before listing local backups.".to_owned());
+        panel.error =
+            Some(crate::language::text(language, "win11_protect_load_catalog").to_owned());
         return;
     };
     panel.registry_protection.listing_running = true;
@@ -20,16 +51,18 @@ pub(super) fn start_backup_listing(panel: &mut Win11DebloatPanel) {
 
 pub(super) fn describe_restore_outcome(
     outcome: &app_platform_windows::Win11DebloatRegistryRestoreOutcome,
+    language: crate::language::Language,
 ) -> String {
     if !outcome.telemetry_tasks_applicable {
-        "Win11 Debloat registry backup restored.".to_owned()
+        crate::language::text(language, "win11_protect_restore_outcome").to_owned()
     } else if outcome.telemetry_task_snapshot_available {
-        format!(
-            "Win11 Debloat registry backup restored; re-enabled {} scheduled tasks that were enabled in the backup.",
-            outcome.telemetry_tasks_restored
+        text_with_values(
+            language,
+            "win11_protect_restore_outcome_tasks",
+            &[("count", outcome.telemetry_tasks_restored.to_string())],
         )
     } else {
-        "Win11 Debloat registry backup restored. It has no telemetry task snapshot, so scheduled tasks were not changed.".to_owned()
+        crate::language::text(language, "win11_protect_restore_outcome_no_snapshot").to_owned()
     }
 }
 
@@ -38,6 +71,7 @@ impl Win11DebloatPanel {
         &mut self,
         ui: &mut egui::Ui,
         other_operations_busy: bool,
+        language: crate::language::Language,
     ) {
         let enabled = !self.busy() && !other_operations_busy;
         let preview_count = self.preview.as_ref().map_or(0, Vec::len);
@@ -130,10 +164,10 @@ impl Win11DebloatPanel {
         let mut restore_preview_requested = false;
         let mut restore_requested = false;
 
-        egui::CollapsingHeader::new("Protected registry backup, apply and restore")
+        egui::CollapsingHeader::new(crate::language::text(language, "win11_protect_heading"))
             .default_open(true)
             .show(ui, |ui| {
-                ui.label("Editing and previewing never writes registry values. Apply requires an operation-specific confirmation and a matching local backup; the Windows provider captures rollback state before writing.");
+                ui.label(crate::language::text(language, "win11_protect_safety"));
                 if self.registry_protection.inspection_running
                     || self.registry_protection.delete_running
                     || self.registry_protection.apply_running
@@ -142,72 +176,72 @@ impl Win11DebloatPanel {
                     ui.horizontal(|ui| {
                         ui.spinner();
                         ui.label(if self.registry_protection.inspection_running {
-                            "Validating backup structure…"
+                            crate::language::text(language, "win11_protect_validating")
                         } else if self.registry_protection.delete_running {
-                            "Deleting backup file…"
+                            crate::language::text(language, "win11_protect_deleting")
                         } else if self.registry_protection.apply_running {
-                            "Applying the confirmed registry preview…"
+                            crate::language::text(language, "win11_protect_applying")
                         } else {
-                            "Restoring the confirmed registry backup…"
+                            crate::language::text(language, "win11_protect_restoring")
                         });
                     });
                 }
                 if has_registry_operations {
                     ui.colored_label(
                         app_material::error(),
-                        "The current preview contains registry changes. Create its local pre-change backup before applying it.",
+                        crate::language::text(language, "win11_protect_preview_changes"),
                     );
                     if preview_requires_administrator {
                         ui.colored_label(
                             app_material::warning(),
-                            "This preview includes HKLM settings and needs Windows administrator permission. Provider write-back and rollback checks still apply.",
+                            crate::language::text(language, "win11_protect_admin_warning"),
                         );
                     }
                     if let Some(path) = &self.registry_protection.current_apply_backup {
                         ui.colored_label(
                             app_material::success(),
-                            format!("Matching backup: {}", path.display()),
+                            text_with_values(language, "win11_protect_matching_backup", &[("path", path.display().to_string())]),
                         );
                     } else {
-                        ui.label("Generate a fresh preview after profile edits, then create its backup. A backup from a different preview cannot authorize Apply.");
+                        ui.label(crate::language::text(language, "win11_protect_fresh_preview"));
                     }
                     backup_requested = ui
                         .add_enabled(
                             enabled && has_preview && has_registry_operations,
                             egui::Button::new(if self.registry_protection.backup_running {
-                                "Creating pre-change backup…"
+                                crate::language::text(language, "win11_protect_create_backup_busy")
                             } else {
-                                "Create pre-change registry backup"
+                                crate::language::text(language, "win11_protect_create_backup")
                             }),
                         )
                         .clicked();
                 }
                 if restore_point_selected {
-                    ui.label("The selected profile asks Windows to create a system restore point before registry writes. Windows protection settings or frequency limits may reject it.");
+                    ui.label(crate::language::text(language, "win11_protect_restore_point_note"));
                 }
                 if restart_explorer {
                     ui.colored_label(
                         app_material::warning(),
-                        "After a successful apply, this profile requests an Explorer restart; open File Explorer windows can close briefly.",
+                        crate::language::text(language, "win11_protect_explorer_warning"),
                     );
                 }
                 if force_edge_selected {
                     ui.colored_label(
                         app_material::warning(),
-                        "ForceRemoveEdge is a separate removal workflow and is not included in registry Apply.",
+                        crate::language::text(language, "win11_protect_edge_separate"),
                     );
                 }
                 if has_preview && (has_registry_operations || restore_point_selected) {
                     ui.checkbox(
                         &mut self.registry_protection.apply_confirmed,
                         if has_registry_operations {
-                            "I confirm applying the current registry preview."
+                            crate::language::text(language, "win11_protect_confirm_apply")
                         } else {
-                            "I confirm requesting a Windows system restore point."
+                            crate::language::text(language, "win11_protect_confirm_restore_point")
                         },
                     );
                     ui.horizontal_wrapped(|ui| {
-                        ui.label("Apply confirmation phrase:");
+                        ui.label(crate::language::text(language, "win11_protect_apply_phrase"));
                         ui.add(
                             egui::TextEdit::singleline(
                                 &mut self.registry_protection.apply_confirmation,
@@ -227,7 +261,7 @@ impl Win11DebloatPanel {
                                     && self.registry_protection.apply_confirmed
                                     && self.registry_protection.apply_confirmation
                                         == app_platform_windows::WIN11_DEBLOAT_APPLY_CONFIRMATION,
-                                egui::Button::new("Apply current registry preview"),
+                                egui::Button::new(crate::language::text(language, "win11_protect_apply_button")),
                             )
                             .clicked();
                     });
@@ -236,34 +270,31 @@ impl Win11DebloatPanel {
                 ui.separator();
                 ui.horizontal_wrapped(|ui| {
                     if ui
-                        .add_enabled(enabled, egui::Button::new("Refresh local backups"))
+                        .add_enabled(enabled, egui::Button::new(crate::language::text(language, "win11_protect_refresh_backups")))
                         .clicked()
                     {
                         refresh_requested = true;
                     }
                     if ui
-                        .add_enabled(enabled, egui::Button::new("Inspect backup file…"))
+                        .add_enabled(enabled, egui::Button::new(crate::language::text(language, "win11_protect_inspect_file")))
                         .clicked()
                     {
                         inspect_file_requested = true;
                     }
                     if self.registry_protection.listing_running {
                         ui.spinner();
-                        ui.label("Reading local backup files…");
+                        ui.label(crate::language::text(language, "win11_protect_reading_backups"));
                     }
                 });
                 if !self.registry_protection.listing_loaded {
-                    ui.label("The backup list is read only and loads only when requested.");
+                    ui.label(crate::language::text(language, "win11_protect_backup_read_only"));
                 } else if self.registry_protection.backup_entries.is_empty()
                     && !self.registry_protection.listing_running
                 {
-                    ui.label("No managed Win11 Debloat backups were found.");
+                    ui.label(crate::language::text(language, "win11_protect_no_backups"));
                 }
                 if self.registry_protection.backup_entries.len() > 200 {
-                    ui.label(format!(
-                        "Showing 200 of {} local backups.",
-                        self.registry_protection.backup_entries.len()
-                    ));
+                    ui.label(text_with_values(language, "win11_protect_showing_backups", &[("shown", "200".to_owned()), ("total", self.registry_protection.backup_entries.len().to_string())]));
                 }
                 egui::ScrollArea::vertical()
                     .id_salt("win11_debloat_registry_backups")
@@ -271,26 +302,18 @@ impl Win11DebloatPanel {
                     .show(ui, |ui| {
                         for entry in entries.iter().take(200) {
                             ui.group(|ui| {
-                                ui.label(format!(
-                                    "{} bytes · {} · {}",
-                                    entry.byte_count,
-                                    entry.created_at.as_deref().unwrap_or("date unavailable"),
-                                    entry.target.as_deref().unwrap_or("invalid or incompatible backup")
-                                ));
+                                ui.label(text_with_values(language, "win11_protect_bytes_date_target", &[("bytes", entry.byte_count.to_string()), ("date", entry.created_at.as_deref().map(str::to_owned).unwrap_or_else(|| crate::language::text(language, "win11_protect_date_unavailable").to_owned())), ("target", entry.target.as_deref().map(str::to_owned).unwrap_or_else(|| crate::language::text(language, "win11_protect_invalid_backup").to_owned()))]));
                                 ui.monospace(entry.path.display().to_string());
                                 if let Some(error) = &entry.error {
                                     ui.colored_label(app_material::error(), error);
                                 } else {
-                                    ui.label(format!(
-                                        "{} selected features",
-                                        entry.feature_count.unwrap_or_default()
-                                    ));
+                                    ui.label(text_with_values(language, "win11_protect_selected_features_count", &[("count", entry.feature_count.unwrap_or_default().to_string())]));
                                 }
                                 ui.horizontal_wrapped(|ui| {
                                     if ui
                                         .add_enabled(
                                             enabled && entry.error.is_none(),
-                                            egui::Button::new("Inspect"),
+                                            egui::Button::new(crate::language::text(language, "win11_protect_inspect")),
                                         )
                                         .clicked()
                                     {
@@ -299,7 +322,7 @@ impl Win11DebloatPanel {
                                     if ui
                                         .add_enabled(
                                             enabled,
-                                            egui::Button::new("Delete backup file…"),
+                                            egui::Button::new(crate::language::text(language, "win11_protect_delete_backup")),
                                         )
                                         .clicked()
                                     {
@@ -317,17 +340,14 @@ impl Win11DebloatPanel {
                     ui.group(|ui| {
                         ui.colored_label(
                             app_material::error(),
-                            format!(
-                                "Permanently delete this local backup file. Registry state will not change: {}",
-                                path.display()
-                            ),
+                            text_with_values(language, "win11_protect_delete_warning", &[("path", path.display().to_string())]),
                         );
                         ui.checkbox(
                             &mut self.registry_protection.delete_confirmed,
-                            "I confirm permanent deletion of this backup file.",
+                            crate::language::text(language, "win11_protect_confirm_delete"),
                         );
                         ui.horizontal_wrapped(|ui| {
-                            ui.label("Delete confirmation phrase:");
+                            ui.label(crate::language::text(language, "win11_protect_delete_phrase"));
                             ui.add(
                                 egui::TextEdit::singleline(
                                     &mut self.registry_protection.delete_confirmation,
@@ -341,13 +361,13 @@ impl Win11DebloatPanel {
                                         && self.registry_protection.delete_confirmed
                                         && self.registry_protection.delete_confirmation
                                             == app_platform_windows::DELETE_BACKUP_CONFIRMATION,
-                                    egui::Button::new("Confirm permanent deletion"),
+                                    egui::Button::new(crate::language::text(language, "win11_protect_confirm_delete_button")),
                                 )
                                 .clicked();
                             if ui
                                 .add_enabled(
                                     !self.registry_protection.delete_running,
-                                    egui::Button::new("Cancel"),
+                                    egui::Button::new(crate::language::text(language, "win11_protect_cancel")),
                                 )
                                 .clicked()
                             {
@@ -359,29 +379,19 @@ impl Win11DebloatPanel {
 
                 if let Some((path, version, target, computer, created, features, undo_count, key_count, roots, telemetry)) = &inspection {
                     ui.separator();
-                    ui.strong("Backup validated for restore");
-                    ui.label(format!(
-                        "Version {version} · target {target} · computer {} · created {}",
-                        if computer.is_empty() { "not recorded" } else { computer },
-                        if created.is_empty() { "not recorded" } else { created }
-                    ));
+                    ui.strong(crate::language::text(language, "win11_protect_backup_validated"));
+                    ui.label(text_with_values(language, "win11_protect_backup_metadata", &[("version", version.clone()), ("target", target.clone()), ("computer", if computer.is_empty() { crate::language::text(language, "win11_protect_not_recorded").to_owned() } else { computer.clone() }), ("created", if created.is_empty() { crate::language::text(language, "win11_protect_not_recorded").to_owned() } else { created.clone() })]));
                     ui.monospace(path);
-                    ui.label(format!(
-                        "{} selected features · {undo_count} undo features · {key_count} registry roots",
-                        features.len()
-                    ));
+                    ui.label(text_with_values(language, "win11_protect_feature_root_counts", &[("features", features.len().to_string()), ("undo", undo_count.to_string()), ("roots", key_count.to_string())]));
                     if features
                         .iter()
                         .any(|feature| feature.eq_ignore_ascii_case("DisableTelemetry"))
                     {
                         match telemetry {
-                            Some((total, enabled, disabled)) => ui.label(format!(
-                                "Telemetry task snapshot: {total}; originally enabled {enabled}, disabled {disabled}, unresolved {}.",
-                                total.saturating_sub(enabled + disabled)
-                            )),
+                            Some((total, enabled, disabled)) => ui.label(text_with_values(language, "win11_protect_telemetry_snapshot", &[("total", total.to_string()), ("enabled", enabled.to_string()), ("disabled", disabled.to_string()), ("unresolved", total.saturating_sub(enabled + disabled).to_string())])),
                             None => ui.colored_label(
                                 app_material::warning(),
-                                "This older backup has no telemetry task snapshot; restore will not change those scheduled tasks.",
+                                crate::language::text(language, "win11_protect_old_backup_no_snapshot"),
                             ),
                         };
                     }
@@ -389,30 +399,30 @@ impl Win11DebloatPanel {
                         .id_salt("win11_debloat_backup_inspection")
                         .max_height(150.0)
                         .show(ui, |ui| {
-                            ui.label(format!("Selected features: {}", features.join(", ")));
+                            ui.label(text_with_values(language, "win11_protect_selected_features", &[("features", features.join(", "))]));
                             for (root, values, subkeys) in roots {
-                                ui.monospace(format!("{root} · {values} values · {subkeys} direct subkeys"));
+                                ui.monospace(text_with_values(language, "win11_protect_root_summary", &[("root", root.clone()), ("values", values.to_string()), ("subkeys", subkeys.to_string())]));
                             }
                             if *key_count > roots.len() {
-                                ui.label(format!("{} additional registry roots omitted.", key_count - roots.len()));
+                                ui.label(text_with_values(language, "win11_protect_more_roots", &[("count", (key_count - roots.len()).to_string())]));
                             }
                         });
                     ui.colored_label(
                         app_material::warning(),
-                        "Inspection validates the backup structure and feature allowlist. It does not write registry values.",
+                        crate::language::text(language, "win11_protect_inspection_safety"),
                     );
                     ui.colored_label(
                         app_material::error(),
-                        format!("Restore writes backed-up values to target {target}. Keys and values absent from the backup are preserved; the provider captures rollback state before writing. The preview can become stale if Windows changes afterward."),
+                        text_with_values(language, "win11_protect_restore_warning", &[("target", target.clone())]),
                     );
                     ui.horizontal_wrapped(|ui| {
                         restore_preview_requested = ui
                             .add_enabled(
                                 enabled,
                                 egui::Button::new(if self.registry_protection.restore_preview_running {
-                                    "Checking restore differences…"
+                                    crate::language::text(language, "win11_protect_checking_restore")
                                 } else {
-                                    "Check restore differences"
+                                    crate::language::text(language, "win11_protect_check_restore")
                                 }),
                             )
                             .clicked();
@@ -421,20 +431,13 @@ impl Win11DebloatPanel {
                         }
                     });
                     if let Some(diff) = &restore_preview {
-                        ui.label(format!(
-                            "Restore diff: create {} keys · delete {} keys · write {} values · delete {} values · already matching {}",
-                            diff.registry_keys_to_create,
-                            diff.registry_keys_to_delete,
-                            diff.values_to_set,
-                            diff.values_to_delete,
-                            diff.values_already_matching
-                        ));
+                        ui.label(text_with_values(language, "win11_protect_restore_diff", &[("create_keys", diff.registry_keys_to_create.to_string()), ("delete_keys", diff.registry_keys_to_delete.to_string()), ("write_values", diff.values_to_set.to_string()), ("delete_values", diff.values_to_delete.to_string()), ("matching", diff.values_already_matching.to_string())]));
                         if diff.telemetry_task_snapshot_available {
-                            ui.label(format!("The restore would re-enable {} scheduled tasks that were enabled in the backup and are currently disabled.", diff.telemetry_tasks_to_enable));
+                            ui.label(text_with_values(language, "win11_protect_restore_tasks", &[("count", diff.telemetry_tasks_to_enable.to_string())]));
                         } else if features.iter().any(|feature| feature.eq_ignore_ascii_case("DisableTelemetry")) {
-                            ui.colored_label(app_material::warning(), "No telemetry task snapshot is available; scheduled tasks will not be changed.");
+                            ui.colored_label(app_material::warning(), crate::language::text(language, "win11_protect_no_task_snapshot"));
                         }
-                        egui::CollapsingHeader::new(format!("Restore paths · {} changes", diff.total_changes()))
+                        egui::CollapsingHeader::new(text_with_values(language, "win11_protect_restore_paths", &[("count", diff.total_changes().to_string())]))
                             .show(ui, |ui| {
                                 egui::ScrollArea::vertical()
                                     .id_salt("win11_debloat_restore_diff")
@@ -446,17 +449,14 @@ impl Win11DebloatPanel {
                                     });
                             });
                         if diff.total_changes() > diff.changes.len() {
-                            ui.label(format!(
-                                "{} additional changes are omitted from the path list.",
-                                diff.total_changes() - diff.changes.len()
-                            ));
+                            ui.label(text_with_values(language, "win11_protect_more_changes", &[("count", (diff.total_changes() - diff.changes.len()).to_string())]));
                         }
                         ui.checkbox(
                             &mut self.registry_protection.restore_confirmed,
-                            format!("I confirm restoring this backup to {target}."),
+                            text_with_values(language, "win11_protect_confirm_restore", &[("target", target.clone())]),
                         );
                         ui.horizontal_wrapped(|ui| {
-                            ui.label("Restore confirmation phrase:");
+                            ui.label(crate::language::text(language, "win11_protect_restore_phrase"));
                             ui.add(
                                 egui::TextEdit::singleline(
                                     &mut self.registry_protection.restore_confirmation,
@@ -470,35 +470,38 @@ impl Win11DebloatPanel {
                                         && self.registry_protection.restore_confirmed
                                         && self.registry_protection.restore_confirmation
                                             == app_core::win11_debloat::WIN11_DEBLOAT_RESTORE_CONFIRMATION,
-                                    egui::Button::new("Restore this registry backup"),
+                                    egui::Button::new(crate::language::text(language, "win11_protect_restore_button")),
                                 )
                                 .clicked();
                         });
                     } else {
-                        ui.label("Run the read-only difference check before confirming restore.");
+                        ui.label(crate::language::text(language, "win11_protect_run_diff_first"));
                     }
                 }
             });
 
         if refresh_requested {
-            start_backup_listing(self);
+            start_backup_listing(self, language);
         }
         if backup_requested {
-            self.start_registry_backup();
+            self.start_registry_backup(language);
         }
         if apply_requested {
-            self.start_registry_apply();
+            self.start_registry_apply(language);
         }
         if inspect_file_requested {
             if let Some(path) = rfd::FileDialog::new()
-                .add_filter("Win11 Debloat registry backup", &["json"])
+                .add_filter(
+                    crate::language::text(language, "win11_protect_file_filter"),
+                    &["json"],
+                )
                 .pick_file()
             {
                 inspect_path = Some(path);
             }
         }
         if let Some(path) = inspect_path {
-            self.start_backup_inspection(path);
+            self.start_backup_inspection(path, language);
         }
         if let Some(path) = delete_target {
             self.registry_protection.delete_target = Some(path);
@@ -511,17 +514,17 @@ impl Win11DebloatPanel {
             self.registry_protection.delete_confirmation.clear();
         }
         if delete_requested {
-            self.start_backup_delete();
+            self.start_backup_delete(language);
         }
         if restore_preview_requested {
-            self.start_restore_preview();
+            self.start_restore_preview(language);
         }
         if restore_requested {
-            self.start_registry_restore();
+            self.start_registry_restore(language);
         }
     }
 
-    fn start_registry_backup(&mut self) {
+    fn start_registry_backup(&mut self, language: crate::language::Language) {
         if self.busy() {
             return;
         }
@@ -532,7 +535,7 @@ impl Win11DebloatPanel {
         };
         if preview.is_empty() {
             self.error =
-                Some("The current preview has no registry operations to back up.".to_owned());
+                Some(crate::language::text(language, "win11_protect_no_registry_ops").to_owned());
             return;
         }
         let resources = resources.clone();
@@ -557,7 +560,11 @@ impl Win11DebloatPanel {
             .map_err(|error| error.to_string())
             .and_then(|current| {
                 if current != expected_preview {
-                    return Err("The profile changed after preview. Generate a fresh preview before creating a backup.".to_owned());
+                    return Err(crate::language::text(
+                        language,
+                        "win11_protect_profile_changed_before_backup",
+                    )
+                    .to_owned());
                 }
                 app_platform_windows::capture_and_save_registry_backup(&resources, &profile)
                     .map(|path| (path, feature_count))
@@ -567,12 +574,13 @@ impl Win11DebloatPanel {
         });
     }
 
-    fn start_backup_inspection(&mut self, path: PathBuf) {
+    fn start_backup_inspection(&mut self, path: PathBuf, language: crate::language::Language) {
         if self.busy() {
             return;
         }
         let Some(resources) = self.resources.clone() else {
-            self.error = Some("Load the catalog before inspecting a backup.".to_owned());
+            self.error =
+                Some(crate::language::text(language, "win11_protect_load_catalog").to_owned());
             return;
         };
         self.registry_protection.inspection_running = true;
@@ -590,17 +598,20 @@ impl Win11DebloatPanel {
         });
     }
 
-    fn start_backup_delete(&mut self) {
+    fn start_backup_delete(&mut self, language: crate::language::Language) {
         if self.busy() || !self.registry_protection.delete_confirmed {
             return;
         }
         let Some(path) = self.registry_protection.delete_target.clone() else {
-            self.error = Some("Select a local backup file before deleting.".to_owned());
+            self.error =
+                Some(crate::language::text(language, "win11_protect_delete_select").to_owned());
             return;
         };
         let confirmation = self.registry_protection.delete_confirmation.clone();
         if confirmation != app_platform_windows::DELETE_BACKUP_CONFIRMATION {
-            self.error = Some("The backup deletion confirmation phrase does not match.".to_owned());
+            self.error = Some(
+                crate::language::text(language, "win11_protect_delete_phrase_mismatch").to_owned(),
+            );
             return;
         }
         self.registry_protection.delete_running = true;
@@ -615,15 +626,16 @@ impl Win11DebloatPanel {
         });
     }
 
-    fn start_registry_apply(&mut self) {
+    fn start_registry_apply(&mut self, language: crate::language::Language) {
         if self.busy() || !self.registry_protection.apply_confirmed {
             return;
         }
         let (Some(resources), Some(profile), Some(preview)) =
             (&self.resources, &self.profile, &self.preview)
         else {
-            self.error =
-                Some("Generate a current registry preview before applying the profile.".to_owned());
+            self.error = Some(
+                crate::language::text(language, "win11_protect_preview_required_apply").to_owned(),
+            );
             return;
         };
         if profile
@@ -632,12 +644,16 @@ impl Win11DebloatPanel {
             .copied()
             .unwrap_or(false)
         {
-            self.error = Some("ForceRemoveEdge is a separate removal workflow and cannot be included in registry Apply.".to_owned());
+            self.error = Some(
+                crate::language::text(language, "win11_protect_apply_edge_separate").to_owned(),
+            );
             return;
         }
         let confirmation = self.registry_protection.apply_confirmation.clone();
         if confirmation != app_platform_windows::WIN11_DEBLOAT_APPLY_CONFIRMATION {
-            self.error = Some("The registry apply confirmation phrase does not match.".to_owned());
+            self.error = Some(
+                crate::language::text(language, "win11_protect_apply_phrase_mismatch").to_owned(),
+            );
             return;
         }
         let resources = resources.clone();
@@ -645,7 +661,9 @@ impl Win11DebloatPanel {
         let preview = preview.clone();
         let backup_path = self.registry_protection.current_apply_backup.clone();
         if !preview.is_empty() && backup_path.is_none() {
-            self.error = Some("Create a fresh local backup for the current preview before applying registry changes.".to_owned());
+            self.error = Some(
+                crate::language::text(language, "win11_protect_backup_required_apply").to_owned(),
+            );
             return;
         }
         let confirmed = self.registry_protection.apply_confirmed;
@@ -676,7 +694,11 @@ impl Win11DebloatPanel {
                 )
                 .map_err(|error| error.to_string())?;
                 if current_preview != preview {
-                    return Err("The current profile no longer matches the displayed preview. Generate a fresh preview and backup.".to_owned());
+                    return Err(crate::language::text(
+                        language,
+                        "win11_protect_preview_changed_apply",
+                    )
+                    .to_owned());
                 }
                 let mut telemetry_task_snapshot = None;
                 if let Some(path) = backup_path {
@@ -688,13 +710,18 @@ impl Win11DebloatPanel {
                         .map(|feature_id| feature_id.to_ascii_lowercase())
                         .collect::<BTreeSet<_>>();
                     if !backup.target.starts_with("CurrentUser:") {
-                        return Err(
-                            "The selected registry apply requires a current-user backup."
-                                .to_owned(),
-                        );
+                        return Err(crate::language::text(
+                            language,
+                            "win11_protect_current_user_backup_required",
+                        )
+                        .to_owned());
                     }
                     if backup_features != expected_features {
-                        return Err("The backup does not match the current preview features. Create a new backup.".to_owned());
+                        return Err(crate::language::text(
+                            language,
+                            "win11_protect_backup_mismatch",
+                        )
+                        .to_owned());
                     }
                     telemetry_task_snapshot = backup.telemetry_task_states.clone();
                 }
@@ -743,15 +770,16 @@ impl Win11DebloatPanel {
         });
     }
 
-    fn start_restore_preview(&mut self) {
+    fn start_restore_preview(&mut self, language: crate::language::Language) {
         if self.busy() {
             return;
         }
         let (Some(resources), Some((_, backup))) =
             (&self.resources, &self.registry_protection.inspection)
         else {
-            self.error =
-                Some("Inspect a validated backup before checking restore differences.".to_owned());
+            self.error = Some(
+                crate::language::text(language, "win11_protect_inspect_before_diff").to_owned(),
+            );
             return;
         };
         let resources = resources.clone();
@@ -771,7 +799,7 @@ impl Win11DebloatPanel {
         });
     }
 
-    fn start_registry_restore(&mut self) {
+    fn start_registry_restore(&mut self, language: crate::language::Language) {
         if self.busy() || !self.registry_protection.restore_confirmed {
             return;
         }
@@ -781,15 +809,16 @@ impl Win11DebloatPanel {
             &self.registry_protection.restore_preview,
         ) else {
             self.error = Some(
-                "Inspect a backup and check its current restore differences before restoring."
+                crate::language::text(language, "win11_protect_backup_and_diff_required")
                     .to_owned(),
             );
             return;
         };
         let confirmation = self.registry_protection.restore_confirmation.clone();
         if confirmation != app_core::win11_debloat::WIN11_DEBLOAT_RESTORE_CONFIRMATION {
-            self.error =
-                Some("The registry restore confirmation phrase does not match.".to_owned());
+            self.error = Some(
+                crate::language::text(language, "win11_protect_restore_phrase_mismatch").to_owned(),
+            );
             return;
         }
         let resources = resources.clone();
@@ -804,23 +833,32 @@ impl Win11DebloatPanel {
         self.notice = None;
         let sender = self.sender.clone();
         thread::spawn(move || {
-            let result = app_platform_windows::preview_win11_debloat_registry_restore(
-                &backup,
-                &resources,
-            )
-            .map_err(|error| error.to_string())
-            .and_then(|current| {
-                if current != expected_preview {
-                    return Err("The system changed after the displayed restore preview. Run the difference check again before restoring.".to_owned());
-                }
-                if !confirmed
-                    || confirmation != app_core::win11_debloat::WIN11_DEBLOAT_RESTORE_CONFIRMATION
-                {
-                    return Err("The registry restore confirmation is incomplete.".to_owned());
-                }
-                app_platform_windows::restore_win11_debloat_registry_backup(&backup, &resources)
+            let result =
+                app_platform_windows::preview_win11_debloat_registry_restore(&backup, &resources)
                     .map_err(|error| error.to_string())
-            });
+                    .and_then(|current| {
+                        if current != expected_preview {
+                            return Err(crate::language::text(
+                                language,
+                                "win11_protect_restore_preview_stale",
+                            )
+                            .to_owned());
+                        }
+                        if !confirmed
+                            || confirmation
+                                != app_core::win11_debloat::WIN11_DEBLOAT_RESTORE_CONFIRMATION
+                        {
+                            return Err(crate::language::text(
+                                language,
+                                "win11_protect_restore_confirm_incomplete",
+                            )
+                            .to_owned());
+                        }
+                        app_platform_windows::restore_win11_debloat_registry_backup(
+                            &backup, &resources,
+                        )
+                        .map_err(|error| error.to_string())
+                    });
             let _ = sender.send(WorkerMessage::RegistryRestored(result));
         });
     }
