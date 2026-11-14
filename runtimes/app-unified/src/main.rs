@@ -331,6 +331,7 @@ use macports::{Inventory, Port, PortBatchUpgrade, PortOperation, SearchResult};
 use platform::Platform;
 use std::collections::BTreeSet;
 use std::sync::mpsc::{self, Receiver};
+use zeroize::Zeroize;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
@@ -847,6 +848,7 @@ struct UnifiedApp {
     hosts_notice: Option<Result<String, String>>,
     confirm_hosts_apply: bool,
     archive_path: String,
+    archive_password: zeroize::Zeroizing<String>,
     #[cfg(target_os = "macos")]
     open_finder_archive_when_idle: bool,
     archive_preview: Option<archives::ArchivePreview>,
@@ -1694,6 +1696,7 @@ impl UnifiedApp {
             hosts_notice: None,
             confirm_hosts_apply: false,
             archive_path: String::new(),
+            archive_password: zeroize::Zeroizing::new(String::new()),
             #[cfg(target_os = "macos")]
             open_finder_archive_when_idle: false,
             archive_preview: None,
@@ -3520,9 +3523,10 @@ impl UnifiedApp {
             return;
         }
         let path = self.archive_path.clone();
+        let password = self.archive_password.clone();
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(archives::preview(&path));
+            let _ = sender.send(archives::preview_with_password(&path, &password));
         });
         self.archive_preview = None;
         self.archive_notice = None;
@@ -3533,26 +3537,35 @@ impl UnifiedApp {
         let Some(preview) = self.archive_preview.clone() else {
             return;
         };
+        if preview.requires_password && self.archive_password.is_empty() {
+            return;
+        }
         if self.pending_archive_preview.is_some() || self.pending_archive_extract.is_some() {
             return;
         }
         let cancel = archives::CancellationToken::default();
+        let password = self.archive_password.clone();
         let progress =
             std::sync::Arc::new(std::sync::Mutex::new(archives::TaskProgress::default()));
         let worker_cancel = cancel.clone();
         let worker_progress = std::sync::Arc::clone(&progress);
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(archives::extract_with_progress(
+            let _ = sender.send(archives::extract_with_password_progress(
                 &preview,
                 worker_cancel,
                 worker_progress,
+                &password,
             ));
         });
         self.archive_notice = None;
         self.archive_extract_progress = Some(progress);
         self.archive_extract_cancel = Some(cancel);
         self.pending_archive_extract = Some(receiver);
+    }
+
+    fn clear_archive_password(&mut self) {
+        self.archive_password.zeroize();
     }
 
     fn inspect_compression_input(&mut self) {
@@ -5216,6 +5229,7 @@ impl UnifiedApp {
                 Ok(result) => {
                     if result.is_ok() {
                         self.archive_preview = None;
+                        self.clear_archive_password();
                         #[cfg(target_os = "macos")]
                         if finder_uninstall::pending_archive_paths_count() > 0 {
                             self.open_finder_archive_when_idle = true;
@@ -5245,6 +5259,7 @@ impl UnifiedApp {
         {
             self.open_finder_archive_when_idle = false;
             if let Some(path) = finder_uninstall::take_next_archive_path() {
+                self.clear_archive_password();
                 self.archive_path = path.to_string_lossy().into_owned();
                 self.archive_preview = None;
                 self.archive_notice = None;

@@ -25,6 +25,7 @@ brotli-decompressor.workspace = true
 snap.workspace = true
 sevenz-rust2.workspace = true
 rars.workspace = true
+zeroize.workspace = true
 hadris-iso.workspace = true
 url.workspace = true
 serde_json.workspace = true

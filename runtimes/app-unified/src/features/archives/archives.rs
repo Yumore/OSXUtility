@@ -268,6 +268,7 @@ pub struct ArchivePreview {
     pub output_dir: PathBuf,
     pub entries: Vec<String>,
     pub declared_bytes: u64,
+    pub requires_password: bool,
     format: ArchiveFormat,
 }
 
@@ -768,8 +769,13 @@ fn compression_entry_name(parent: &Path, path: &Path) -> Result<String, String> 
     Ok(parts.join("/"))
 }
 
+#[cfg(test)]
 pub fn preview(path: &str) -> Result<ArchivePreview, String> {
-    preview_with_cancel(path, None)
+    preview_with_cancel_and_password(path, None, &[])
+}
+
+pub fn preview_with_password(path: &str, password: &str) -> Result<ArchivePreview, String> {
+    preview_with_cancel_and_password(path, None, password.as_bytes())
 }
 
 pub(crate) fn supports_archive_path(path: &Path) -> bool {
@@ -829,9 +835,10 @@ fn archive_format(path: &Path) -> Option<ArchiveFormat> {
     )
 }
 
-fn preview_with_cancel(
+fn preview_with_cancel_and_password(
     path: &str,
     cancel: Option<&CancellationToken>,
+    password: &[u8],
 ) -> Result<ArchivePreview, String> {
     let source = Path::new(path)
         .canonicalize()
@@ -848,7 +855,9 @@ fn preview_with_cancel(
     })?;
     match format {
         ArchiveFormat::Zip => preview_zip(source, cancel),
-        ArchiveFormat::Rar => preview_rar(source, cancel),
+        ArchiveFormat::Rar => {
+            preview_rar(source, cancel, (!password.is_empty()).then_some(password))
+        }
         ArchiveFormat::SevenZip => preview_sevenz(source, cancel),
         ArchiveFormat::Iso => preview_iso(source, cancel),
         ArchiveFormat::Tar
@@ -1084,6 +1093,7 @@ fn preview_sevenz(
         source,
         entries,
         declared_bytes,
+        requires_password: false,
         format: ArchiveFormat::SevenZip,
     })
 }
@@ -1119,15 +1129,15 @@ impl RarCancellationBridge {
         }
     }
 
-    fn parse_options(&self) -> RarReadOptions<'_> {
-        RarReadOptions::new()
+    fn parse_options_with_password<'a>(&'a self, password: Option<&'a [u8]>) -> RarReadOptions<'a> {
+        RarReadOptions::with_optional_password(password)
             .with_cancellation(&self.cancellation)
             .with_max_header_count(MAX_ENTRIES as u64 * 2 + 2)
             .with_max_header_bytes(MAX_RAR_HEADER_BYTES)
     }
 
-    fn extraction_options(&self) -> RarReadOptions<'_> {
-        self.parse_options()
+    fn extraction_options<'a>(&'a self, password: Option<&'a [u8]>) -> RarReadOptions<'a> {
+        self.parse_options_with_password(password)
             .with_max_member_output_bytes(MAX_EXPANDED_BYTES)
             .with_max_total_output_bytes(MAX_EXPANDED_BYTES)
             .with_max_reader_workspace_bytes(MAX_RAR_READER_WORKSPACE_BYTES)
@@ -1148,9 +1158,30 @@ impl Drop for RarCancellationBridge {
 fn read_rar_archive(
     source: &Path,
     bridge: &RarCancellationBridge,
+    password: Option<&[u8]>,
 ) -> Result<rars::Archive, String> {
-    RarArchiveReader::read_path_with_options(source, bridge.parse_options())
-        .map_err(|error| format!("Could not read RAR archive: {error}"))
+    RarArchiveReader::read_path_with_options(source, bridge.parse_options_with_password(password))
+        .map_err(rar_error_message)
+}
+
+fn rar_error_message(error: rars::Error) -> String {
+    match error.kind() {
+        rars::ErrorKind::PasswordRequired => "RAR archive requires a password.".to_owned(),
+        rars::ErrorKind::BadPassword => {
+            "RAR password is incorrect or archive data is corrupt.".to_owned()
+        }
+        _ => format!("Could not read RAR archive: {error}"),
+    }
+}
+
+fn rar_extraction_error_message(error: rars::Error) -> String {
+    match error.kind() {
+        rars::ErrorKind::PasswordRequired => "RAR archive requires a password.".to_owned(),
+        rars::ErrorKind::BadPassword => {
+            "RAR password is incorrect or archive data is corrupt.".to_owned()
+        }
+        _ => format!("Could not extract RAR archive: {error}"),
+    }
 }
 
 fn rar_archive_is_multivolume(archive: &rars::Archive) -> bool {
@@ -1236,13 +1267,14 @@ fn safe_rar_path(name: &[u8], directory: bool) -> Result<PathBuf, String> {
 fn rar_archive_entries(
     archive: &rars::Archive,
     cancel: Option<&CancellationToken>,
-) -> Result<(Vec<String>, u64), String> {
+) -> Result<(Vec<String>, u64, bool), String> {
     if rar_archive_is_multivolume(archive) {
         return Err("Multi-volume RAR archives are not supported.".to_owned());
     }
     let mut entries = Vec::new();
     let mut names = BTreeSet::new();
     let mut declared_bytes = 0_u64;
+    let mut requires_password = false;
     for member in archive.members() {
         check_cancelled(cancel)?;
         let meta = &member.meta;
@@ -1253,7 +1285,7 @@ fn rar_archive_entries(
             ));
         }
         if meta.is_encrypted {
-            return Err("Encrypted RAR entries are not supported.".to_owned());
+            requires_password = true;
         }
         if meta.is_split_before || meta.is_split_after {
             return Err("Split-volume RAR entries are not supported.".to_owned());
@@ -1285,22 +1317,24 @@ fn rar_archive_entries(
         }
         entries.push(display_name);
     }
-    Ok((entries, declared_bytes))
+    Ok((entries, declared_bytes, requires_password))
 }
 
 fn preview_rar(
     source: PathBuf,
     cancel: Option<&CancellationToken>,
+    password: Option<&[u8]>,
 ) -> Result<ArchivePreview, String> {
     let bridge = RarCancellationBridge::new(cancel);
-    let archive = read_rar_archive(&source, &bridge)?;
+    let archive = read_rar_archive(&source, &bridge, password)?;
     check_cancelled(cancel)?;
-    let (entries, declared_bytes) = rar_archive_entries(&archive, cancel)?;
+    let (entries, declared_bytes, requires_password) = rar_archive_entries(&archive, cancel)?;
     Ok(ArchivePreview {
         output_dir: extraction_folder(&source, ArchiveFormat::Rar)?,
         source,
         entries,
         declared_bytes,
+        requires_password,
         format: ArchiveFormat::Rar,
     })
 }
@@ -1315,6 +1349,7 @@ fn preview_iso(
         source,
         entries,
         declared_bytes,
+        requires_password: false,
         format: ArchiveFormat::Iso,
     })
 }
@@ -1578,6 +1613,7 @@ fn preview_single_stream<R: Read>(
         source,
         entries: vec![name],
         declared_bytes,
+        requires_password: false,
         format,
     })
 }
@@ -1818,6 +1854,7 @@ fn preview_zip(
         output_dir,
         entries,
         declared_bytes,
+        requires_password: false,
         format: ArchiveFormat::Zip,
     })
 }
@@ -1868,6 +1905,7 @@ fn preview_tar(
         source,
         entries,
         declared_bytes,
+        requires_password: false,
         format,
     })
 }
@@ -1996,10 +2034,20 @@ pub fn extract(prepared: &ArchivePreview) -> Result<String, String> {
     )
 }
 
+#[cfg(test)]
 pub fn extract_with_progress(
     prepared: &ArchivePreview,
     cancel: CancellationToken,
     shared: SharedProgress,
+) -> Result<String, String> {
+    extract_with_password_progress(prepared, cancel, shared, "")
+}
+
+pub fn extract_with_password_progress(
+    prepared: &ArchivePreview,
+    cancel: CancellationToken,
+    shared: SharedProgress,
+    password: &str,
 ) -> Result<String, String> {
     let mut progress = ProgressTracker::new(
         prepared.declared_bytes,
@@ -2007,9 +2055,17 @@ pub fn extract_with_progress(
         cancel.clone(),
         shared,
     );
-    let current = preview_with_cancel(&prepared.source.to_string_lossy(), Some(&cancel))?;
+    let password = password.as_bytes();
+    let current = preview_with_cancel_and_password(
+        &prepared.source.to_string_lossy(),
+        Some(&cancel),
+        password,
+    )?;
     check_cancelled(Some(&cancel))?;
-    if current.entries != prepared.entries || current.declared_bytes != prepared.declared_bytes {
+    if current.entries != prepared.entries
+        || current.declared_bytes != prepared.declared_bytes
+        || current.requires_password != prepared.requires_password
+    {
         return Err("Archive contents changed since preview; preview it again.".to_owned());
     }
     let output_parent = prepared
@@ -2030,7 +2086,11 @@ pub fn extract_with_progress(
     fs::create_dir(&prepared.output_dir)
         .map_err(|error| format!("Could not create extraction folder: {error}"))?;
     progress.set_message("Extracting archive...");
-    if let Err(error) = extract_into(prepared, &mut progress) {
+    if let Err(error) = extract_into(
+        prepared,
+        &mut progress,
+        (!password.is_empty()).then_some(password),
+    ) {
         if cancel.is_cancelled() {
             return Err(format!(
                 "Archive extraction cancelled. Partial output may remain in {}.",
@@ -2056,9 +2116,13 @@ pub fn extract_with_progress(
     ))
 }
 
-fn extract_into(prepared: &ArchivePreview, progress: &mut ProgressTracker) -> Result<(), String> {
+fn extract_into(
+    prepared: &ArchivePreview,
+    progress: &mut ProgressTracker,
+    rar_password: Option<&[u8]>,
+) -> Result<(), String> {
     if prepared.format == ArchiveFormat::Rar {
-        return extract_rar_into(prepared, progress);
+        return extract_rar_into(prepared, progress, rar_password);
     }
     if prepared.format == ArchiveFormat::SevenZip {
         return extract_sevenz_into(prepared, progress);
@@ -2289,11 +2353,16 @@ fn rar_callback_error(message: impl Into<String>) -> rars::Error {
 fn extract_rar_into(
     prepared: &ArchivePreview,
     progress: &mut ProgressTracker,
+    password: Option<&[u8]>,
 ) -> Result<(), String> {
     let bridge = RarCancellationBridge::new(Some(&progress.cancel));
-    let archive = read_rar_archive(&prepared.source, &bridge)?;
-    let (entries, declared_bytes) = rar_archive_entries(&archive, Some(&progress.cancel))?;
-    if entries != prepared.entries || declared_bytes != prepared.declared_bytes {
+    let archive = read_rar_archive(&prepared.source, &bridge, password)?;
+    let (entries, declared_bytes, requires_password) =
+        rar_archive_entries(&archive, Some(&progress.cancel))?;
+    if entries != prepared.entries
+        || declared_bytes != prepared.declared_bytes
+        || requires_password != prepared.requires_password
+    {
         return Err("RAR archive contents changed since preview.".to_owned());
     }
     let expected: BTreeSet<String> = entries.iter().map(|name| name.to_lowercase()).collect();
@@ -2304,7 +2373,7 @@ fn extract_rar_into(
     let cancel = progress.cancel.clone();
     let family = archive.family();
     archive
-        .extract_to_with_options(bridge.extraction_options(), |entry| {
+        .extract_to_with_options(bridge.extraction_options(password), |entry| {
             progress
                 .check_cancelled()
                 .map_err(|error| rar_callback_error(error.to_string()))?;
@@ -2357,7 +2426,7 @@ fn extract_rar_into(
                 last_publish: Instant::now(),
             }) as Box<dyn Write>)
         })
-        .map_err(|error| format!("Could not extract RAR archive: {error}"))?;
+        .map_err(rar_extraction_error_message)?;
     if entry_count != entries.len()
         || seen.len() != expected.len()
         || completed.load(Ordering::Relaxed) != prepared.declared_bytes

@@ -71,6 +71,7 @@ impl UnifiedApp {
                 .clicked()
             {
                 if let Some(path) = rfd::FileDialog::new().pick_file() {
+                    self.clear_archive_password();
                     self.archive_path = path.to_string_lossy().into_owned();
                     self.inspect_archive();
                 }
@@ -90,9 +91,32 @@ impl UnifiedApp {
                 .changed();
         });
         if archive_path_changed {
+            self.clear_archive_password();
             self.archive_preview = None;
             self.archive_notice = None;
             self.confirm_archive_extract = false;
+        }
+        if self
+            .archive_path
+            .trim()
+            .to_ascii_lowercase()
+            .ends_with(".rar")
+        {
+            ui.small(crate::language::text(language, "archives_password_label"));
+            let password_changed = ui
+                .add_enabled(
+                    self.pending_archive_preview.is_none()
+                        && self.pending_archive_extract.is_none(),
+                    egui::TextEdit::singleline(&mut *self.archive_password)
+                        .password(true)
+                        .hint_text(crate::language::text(language, "archives_password_hint")),
+                )
+                .changed();
+            if password_changed {
+                self.archive_preview = None;
+                self.archive_notice = None;
+                self.confirm_archive_extract = false;
+            }
         }
         if ui
             .add_enabled(
@@ -139,6 +163,12 @@ impl UnifiedApp {
         let Some(preview) = &self.archive_preview else {
             return;
         };
+        if preview.requires_password && self.archive_password.is_empty() {
+            ui.colored_label(
+                app_material::warning(),
+                crate::language::text(language, "archives_password_required"),
+            );
+        }
         ui.add_space(12.0);
         material_card(ui, self.theme, |ui| {
             ui.strong(
@@ -164,7 +194,8 @@ impl UnifiedApp {
         ui.add_space(8.0);
         if ui
             .add_enabled(
-                self.pending_archive_extract.is_none(),
+                self.pending_archive_extract.is_none()
+                    && (!preview.requires_password || !self.archive_password.is_empty()),
                 egui::Button::new(crate::language::text(
                     language,
                     "archives_extract_new_folder",
@@ -557,8 +588,12 @@ fn localized_archive_message(language: crate::language::Language, message: &str)
             "archives_error_rar_split_volume",
         ),
         (
-            "Encrypted RAR entries are not supported.",
-            "archives_error_rar_encrypted",
+            "RAR archive requires a password.",
+            "archives_error_rar_password_required",
+        ),
+        (
+            "RAR password is incorrect or archive data is corrupt.",
+            "archives_error_rar_password_incorrect",
         ),
         (
             "RAR entry filename cannot be represented safely as Unicode.",
