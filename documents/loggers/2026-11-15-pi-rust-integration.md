@@ -73,6 +73,18 @@
 - `cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 主机通过；仅有既存 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。
 - 未运行测试或 fork UI 流程；Windows/Linux 构建及运行未验证。
 
+## Thinking level 控制续片
+
+- 对话页新增 thinking level 选择器，只呈现当前模型 `supported_thinking_levels()` 返回的值；调用上游 `AgentSession::set_thinking_level` 保存到当前 session，切换模型或 session 后读取对应状态。请求处理中及设置写入期间禁用冲突操作。
+- 当前实际模型从 `AgentSession::model()` 读取，避免恢复的 session 显示成全局默认模型。更高 thinking level 的响应时间和 API 成本提示通过控件 tooltip 展示。
+- 简中、繁中、英语覆盖各级别、变更中和失败文案。
+
+## Thinking level 验证
+
+- `rustfmt --edition 2021 --check` 覆盖本次修改的 Rust 文件；`git diff --check` 通过。
+- `cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 主机通过；仅有既存 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。
+- 未运行测试或 thinking level UI/API 请求；Windows/Linux 构建及运行未验证。
+
 ## 本续片验证
 
 - `rustfmt --edition 2021 --check runtimes/app-agent/src/chat.rs runtimes/app-unified/src/features/agent/agent_chat_ui.rs` 与 `git diff --check` 通过。

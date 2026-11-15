@@ -86,6 +86,7 @@ pub enum ChatFailure {
     Startup,
     Request,
     Model,
+    Thinking,
     Compact,
     Tree,
     Navigate,
@@ -104,8 +105,13 @@ pub enum ChatEvent {
         sessions: Vec<ChatSessionInfo>,
         usage: Option<ChatUsage>,
         retry_supported: bool,
+        thinking_level: ai::types::ThinkingLevel,
     },
-    ModelChanged(ai::Model),
+    ModelChanged {
+        model: ai::Model,
+        thinking_level: ai::types::ThinkingLevel,
+    },
+    ThinkingLevelChanged(ai::types::ThinkingLevel),
     Compacted {
         history: Vec<ChatMessage>,
         sessions: Vec<ChatSessionInfo>,
@@ -130,6 +136,7 @@ pub enum ChatEvent {
         sessions: Vec<ChatSessionInfo>,
         usage: Option<ChatUsage>,
         retry_supported: bool,
+        thinking_level: ai::types::ThinkingLevel,
     },
     Exported {
         path: PathBuf,
@@ -149,6 +156,7 @@ enum ChatCommand {
     Prompt(String),
     Retry,
     SetModel(ai::Model),
+    SetThinkingLevel(ai::types::ThinkingLevel),
     Compact,
     LoadTree,
     NavigateTree(String),
@@ -180,6 +188,12 @@ impl ChatClient {
 
     pub fn set_model(&self, model: ai::Model) -> bool {
         self.commands.send(ChatCommand::SetModel(model)).is_ok()
+    }
+
+    pub fn set_thinking_level(&self, level: ai::types::ThinkingLevel) -> bool {
+        self.commands
+            .send(ChatCommand::SetThinkingLevel(level))
+            .is_ok()
     }
 
     pub fn compact(&self) -> bool {
@@ -337,15 +351,21 @@ async fn run_chat(
     let session_id = session.harness().session_id();
     let sessions = list_sessions(&cwd, &session_root).await.unwrap_or_default();
     let usage = session.usage_stats().await.ok().map(usage_from_stats);
+    let model = session
+        .model()
+        .await
+        .unwrap_or_else(|_| resolved.model.clone());
+    let thinking_level = session.thinking_level().await.unwrap_or_default();
     if events
         .send(ChatEvent::Ready {
             history,
-            model: resolved.model.clone(),
+            model,
             models,
             session_id,
             sessions,
             usage,
             retry_supported,
+            thinking_level,
         })
         .is_err()
     {
@@ -370,6 +390,7 @@ async fn run_chat(
                         ChatCommand::Prompt(_)
                         | ChatCommand::Retry
                         | ChatCommand::SetModel(_)
+                        | ChatCommand::SetThinkingLevel(_)
                         | ChatCommand::Compact
                         | ChatCommand::LoadTree
                         | ChatCommand::NavigateTree(_)
@@ -433,10 +454,27 @@ async fn run_chat(
                     Some(ChatCommand::SetModel(model)) => {
                         match session.set_model(model.clone()).await {
                             Ok(()) => {
-                                let _ = events.send(ChatEvent::ModelChanged(model));
+                                let thinking_level = session
+                                    .thinking_level()
+                                    .await
+                                    .unwrap_or_default();
+                                let _ = events.send(ChatEvent::ModelChanged {
+                                    model,
+                                    thinking_level,
+                                });
                             }
                             Err(_) => {
                                 let _ = events.send(ChatEvent::Failed(ChatFailure::Model));
+                            }
+                        }
+                    }
+                    Some(ChatCommand::SetThinkingLevel(level)) => {
+                        match session.set_thinking_level(level).await {
+                            Ok(()) => {
+                                let _ = events.send(ChatEvent::ThinkingLevelChanged(level));
+                            }
+                            Err(_) => {
+                                let _ = events.send(ChatEvent::Failed(ChatFailure::Thinking));
                             }
                         }
                     }
@@ -541,6 +579,10 @@ async fn run_chat(
                                     .await
                                     .unwrap_or_else(|_| resolved.model.clone());
                                 let models = forked_session.catalog().to_vec();
+                                let thinking_level = forked_session
+                                    .thinking_level()
+                                    .await
+                                    .unwrap_or_default();
                                 let session_id = forked_session.harness().session_id();
                                 let sessions =
                                     list_sessions(&cwd, &session_root).await.unwrap_or_default();
@@ -562,6 +604,7 @@ async fn run_chat(
                                     sessions,
                                     usage,
                                     retry_supported,
+                                    thinking_level,
                                 });
                             }
                             Err(_) => {

@@ -20,6 +20,8 @@ pub(crate) struct AgentChatPanel {
     retry_available: bool,
     model: Option<app_agent::ai::Model>,
     available_models: Vec<app_agent::ai::Model>,
+    thinking_level: Option<app_agent::ai::types::ThinkingLevel>,
+    pending_thinking_level: Option<app_agent::ai::types::ThinkingLevel>,
     pending_model: Option<(String, String)>,
     target: app_agent::ChatSessionTarget,
     current_session_id: Option<String>,
@@ -52,6 +54,7 @@ impl AgentChatPanel {
                 && !self.tree_loading
                 && !self.navigating_tree
                 && self.pending_model.is_none()
+                && self.pending_thinking_level.is_none()
                 && self.client.is_some()
             {
                 if ui
@@ -96,6 +99,7 @@ impl AgentChatPanel {
             ui.add_space(8.0);
             self.show_session_selector(ui, language);
             self.show_model_selector(ui, language);
+            self.show_thinking_selector(ui, language);
             let has_turn = self
                 .messages
                 .iter()
@@ -106,7 +110,8 @@ impl AgentChatPanel {
                 && !self.forking
                 && !self.tree_loading
                 && !self.navigating_tree
-                && self.pending_model.is_none();
+                && self.pending_model.is_none()
+                && self.pending_thinking_level.is_none();
             ui.horizontal(|ui| {
                 if ui
                     .add_enabled(
@@ -199,7 +204,8 @@ impl AgentChatPanel {
                         && !self.forking
                         && !self.tree_loading
                         && !self.navigating_tree
-                        && self.pending_model.is_none();
+                        && self.pending_model.is_none()
+                        && self.pending_thinking_level.is_none();
                     if ui
                         .add_enabled(
                             can_send,
@@ -228,6 +234,7 @@ impl AgentChatPanel {
             || self.forking
             || self.tree_loading
             || self.navigating_tree
+            || self.pending_thinking_level.is_some()
         {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
@@ -460,12 +467,15 @@ impl AgentChatPanel {
                     sessions,
                     usage,
                     retry_supported,
+                    thinking_level,
                 }) => {
                     self.retry_available = retry_supported;
                     self.messages = history;
                     self.model = Some(model);
                     self.available_models = models;
                     self.pending_model = None;
+                    self.pending_thinking_level = None;
+                    self.thinking_level = Some(thinking_level);
                     self.clear_tree();
                     self.target = app_agent::ChatSessionTarget::Resume(session_id.clone());
                     self.current_session_id = Some(session_id);
@@ -474,9 +484,18 @@ impl AgentChatPanel {
                     self.ready = true;
                     self.error = None;
                 }
-                Ok(ChatEvent::ModelChanged(model)) => {
+                Ok(ChatEvent::ModelChanged {
+                    model,
+                    thinking_level,
+                }) => {
                     self.model = Some(model);
                     self.pending_model = None;
+                    self.thinking_level = Some(thinking_level);
+                    self.error = None;
+                }
+                Ok(ChatEvent::ThinkingLevelChanged(level)) => {
+                    self.thinking_level = Some(level);
+                    self.pending_thinking_level = None;
                     self.error = None;
                 }
                 Ok(ChatEvent::Usage(usage)) => {
@@ -541,11 +560,14 @@ impl AgentChatPanel {
                     sessions,
                     usage,
                     retry_supported,
+                    thinking_level,
                 }) => {
                     self.messages = history;
                     self.model = Some(model);
                     self.available_models = models;
                     self.pending_model = None;
+                    self.pending_thinking_level = None;
+                    self.thinking_level = Some(thinking_level);
                     self.target = app_agent::ChatSessionTarget::Resume(session_id.clone());
                     self.current_session_id = Some(session_id);
                     self.sessions = sessions;
@@ -596,6 +618,9 @@ impl AgentChatPanel {
                     if error == ChatFailure::Fork {
                         self.forking = false;
                     }
+                    if error == ChatFailure::Thinking {
+                        self.pending_thinking_level = None;
+                    }
                     if error == ChatFailure::Tree {
                         self.tree_loading = false;
                     }
@@ -627,6 +652,7 @@ impl AgentChatPanel {
                     self.compacting = false;
                     self.exporting = false;
                     self.forking = false;
+                    self.pending_thinking_level = None;
                     self.clear_tree();
                     self.ready = false;
                     self.error = Some(ChatFailure::Runtime);
@@ -704,7 +730,8 @@ impl AgentChatPanel {
                     && !self.forking
                     && !self.tree_loading
                     && !self.navigating_tree
-                    && self.pending_model.is_none(),
+                    && self.pending_model.is_none()
+                    && self.pending_thinking_level.is_none(),
                 |ui| {
                     egui::ComboBox::from_id_salt("agent_chat_model_selector")
                         .selected_text(
@@ -754,6 +781,64 @@ impl AgentChatPanel {
         }
     }
 
+    fn show_thinking_selector(&mut self, ui: &mut egui::Ui, language: Language) {
+        let Some(model) = self.model.as_ref() else {
+            return;
+        };
+        let levels = model.supported_thinking_levels();
+        if levels.is_empty() {
+            return;
+        }
+        let displayed = self
+            .pending_thinking_level
+            .or(self.thinking_level)
+            .unwrap_or_default();
+        let mut selected = displayed;
+        ui.horizontal(|ui| {
+            ui.label(language::text(language, "agent_chat_thinking_level"))
+                .on_hover_text(language::text(language, "agent_chat_thinking_hint"));
+            ui.add_enabled_ui(
+                !self.running
+                    && !self.compacting
+                    && !self.exporting
+                    && !self.forking
+                    && !self.tree_loading
+                    && !self.navigating_tree
+                    && self.pending_model.is_none()
+                    && self.pending_thinking_level.is_none(),
+                |ui| {
+                    egui::ComboBox::from_id_salt("agent_chat_thinking_level")
+                        .selected_text(thinking_level_label(displayed, language))
+                        .show_ui(ui, |ui| {
+                            for level in levels {
+                                ui.selectable_value(
+                                    &mut selected,
+                                    level,
+                                    thinking_level_label(level, language),
+                                );
+                            }
+                        });
+                },
+            );
+            if self.pending_thinking_level.is_some() {
+                ui.spinner();
+                ui.weak(language::text(language, "agent_chat_thinking_changing"));
+            }
+        });
+        if selected != displayed {
+            if self
+                .client
+                .as_ref()
+                .is_some_and(|client| client.set_thinking_level(selected))
+            {
+                self.pending_thinking_level = Some(selected);
+                self.error = None;
+            } else {
+                self.error = Some(ChatFailure::Runtime);
+            }
+        }
+    }
+
     fn show_session_selector(&mut self, ui: &mut egui::Ui, language: Language) {
         let current = self.current_session_id.clone();
         let mut selected = current.clone();
@@ -765,7 +850,8 @@ impl AgentChatPanel {
             && !self.forking
             && !self.tree_loading
             && !self.navigating_tree
-            && self.pending_model.is_none();
+            && self.pending_model.is_none()
+            && self.pending_thinking_level.is_none();
         ui.add_enabled_ui(can_manage_session, |ui| {
             ui.horizontal(|ui| {
                 ui.label(language::text(language, "agent_chat_session"));
@@ -844,6 +930,8 @@ impl AgentChatPanel {
         self.usage = None;
         self.error = None;
         self.exported_path = None;
+        self.thinking_level = None;
+        self.pending_thinking_level = None;
         self.clear_tree();
         self.target = target;
         self.ensure_started();
@@ -884,6 +972,7 @@ fn failure_key(failure: ChatFailure) -> &'static str {
         ChatFailure::Configuration => "agent_chat_configuration_error",
         ChatFailure::Request => "agent_chat_request_error",
         ChatFailure::Model => "agent_chat_model_error",
+        ChatFailure::Thinking => "agent_chat_thinking_error",
         ChatFailure::Compact => "agent_chat_compact_error",
         ChatFailure::Tree => "agent_chat_tree_error",
         ChatFailure::Navigate => "agent_chat_tree_navigate_error",
@@ -920,4 +1009,20 @@ fn with_export_extension(mut path: std::path::PathBuf, extension: &str) -> std::
         path.set_extension(extension);
     }
     path
+}
+
+fn thinking_level_label(
+    level: app_agent::ai::types::ThinkingLevel,
+    language: Language,
+) -> &'static str {
+    let key = match level {
+        app_agent::ai::types::ThinkingLevel::Off => "agent_chat_thinking_off",
+        app_agent::ai::types::ThinkingLevel::Minimal => "agent_chat_thinking_minimal",
+        app_agent::ai::types::ThinkingLevel::Low => "agent_chat_thinking_low",
+        app_agent::ai::types::ThinkingLevel::Medium => "agent_chat_thinking_medium",
+        app_agent::ai::types::ThinkingLevel::High => "agent_chat_thinking_high",
+        app_agent::ai::types::ThinkingLevel::Xhigh => "agent_chat_thinking_xhigh",
+        app_agent::ai::types::ThinkingLevel::Max => "agent_chat_thinking_max",
+    };
+    language::text(language, key)
 }
