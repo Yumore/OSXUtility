@@ -720,3 +720,11 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - Honor pi-rust's protocol-specific environment-variable precedence and explain that changing the saved proxy requires an app restart because the upstream session applies it through process environment variables.
 - Localize the proxy controls and status in Simplified Chinese, Traditional Chinese, and English. Windows/Linux runtime behavior and real proxy connectivity remain unverified.
 - Validation: targeted `rustfmt --check`, a seven-key three-language audit, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. No tests, GUI, proxy connection, or Windows/Linux builds were run.
+
+## 2026-11-15 pi-rust Bash command prefix setting
+
+- Expose the pinned `shellCommandPrefix` setting in Material Agent Settings. The value is prepended to each Bash tool command by pi-rust; saving persists the setting and asks the app to reconnect or start a new session before it takes effect.
+- The UI supports multiline shell setup, clearing the value, and Simplified Chinese, Traditional Chinese, and English. It allows upstream-supported content without an application-specific length/control-character limit; NUL is rejected because it cannot be represented in an operating-system process argument.
+- The card warns that the text executes with every approved Bash call. The existing per-command approval boundary still applies, and this setting does not grant Bash access by itself.
+- Windows/Linux behavior and interactive GUI use remain unverified.
+- Validation: targeted `rustfmt --check`, `git diff --check`, a six-key three-language audit, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. No tests, Bash execution, GUI interaction, or Windows/Linux builds were run.

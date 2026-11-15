@@ -17,6 +17,7 @@ enum Action {
     SaveThinkingBudgets,
     SaveHttpIdleTimeout,
     SaveHttpProxy,
+    SaveShellCommandPrefix,
     SaveCdnBaseUrl,
     SaveRetrySettings,
     SaveCompactionSettings,
@@ -65,6 +66,8 @@ pub(crate) struct AgentSettingsPanel {
     http_proxy: String,
     http_proxy_visible: bool,
     http_proxy_form_error: Option<String>,
+    shell_command_prefix: String,
+    shell_command_prefix_form_error: Option<String>,
     cdn_base_url: String,
     cdn_base_url_form_error: Option<String>,
     steering_mode: Option<app_agent::cli::settings::QueueModeSetting>,
@@ -131,6 +134,7 @@ struct LoadedSettings {
     http_idle_timeout: Option<serde_json::Value>,
     http_idle_timeout_ms: Option<i64>,
     http_proxy: Zeroizing<Option<String>>,
+    shell_command_prefix: Option<String>,
     cdn_base_url: Option<String>,
     steering_mode: app_agent::cli::settings::QueueModeSetting,
     follow_up_mode: app_agent::cli::settings::QueueModeSetting,
@@ -225,6 +229,10 @@ fn valid_http_proxy_url(value: &str) -> bool {
             false
         }
     }
+}
+
+fn valid_shell_command_prefix(value: &str) -> bool {
+    !value.contains('\0')
 }
 
 fn default_thinking_options() -> [(&'static str, &'static str); 7] {
@@ -394,6 +402,8 @@ impl AgentSettingsPanel {
                         .to_owned();
                     self.http_proxy_visible = false;
                     self.http_proxy_form_error = None;
+                    self.shell_command_prefix = settings.shell_command_prefix.unwrap_or_default();
+                    self.shell_command_prefix_form_error = None;
                     self.cdn_base_url = settings.cdn_base_url.unwrap_or_default();
                     self.cdn_base_url_form_error = None;
                     self.steering_mode = Some(settings.steering_mode);
@@ -1007,6 +1017,60 @@ impl AgentSettingsPanel {
         super::material_card(ui, theme, |ui| {
             ui.strong(language::text(
                 language,
+                "agent_settings_shell_command_prefix",
+            ));
+            ui.label(language::text(
+                language,
+                "agent_settings_shell_command_prefix_description",
+            ));
+            ui.colored_label(
+                app_material::warning(),
+                language::text(language, "agent_settings_shell_command_prefix_impact"),
+            );
+            if ui
+                .add(
+                    egui::TextEdit::multiline(&mut self.shell_command_prefix)
+                        .desired_rows(3)
+                        .desired_width(f32::INFINITY),
+                )
+                .changed()
+            {
+                self.shell_command_prefix_form_error = None;
+            }
+            if let Some(error) = self.shell_command_prefix_form_error.as_ref() {
+                ui.colored_label(app_material::warning(), error);
+            }
+            if ui
+                .add_enabled(
+                    self.action.is_none(),
+                    egui::Button::new(language::text(
+                        language,
+                        "agent_settings_save_shell_command_prefix",
+                    )),
+                )
+                .clicked()
+            {
+                let prefix = (!self.shell_command_prefix.trim().is_empty())
+                    .then(|| self.shell_command_prefix.clone());
+                if prefix
+                    .as_deref()
+                    .is_some_and(|prefix| !valid_shell_command_prefix(prefix))
+                {
+                    self.shell_command_prefix_form_error = Some(
+                        language::text(language, "agent_settings_shell_command_prefix_error")
+                            .to_owned(),
+                    );
+                } else {
+                    self.shell_command_prefix_form_error = None;
+                    self.save_shell_command_prefix(prefix);
+                }
+            }
+        });
+
+        ui.add_space(8.0);
+        super::material_card(ui, theme, |ui| {
+            ui.strong(language::text(
+                language,
                 "agent_settings_extension_cdn_default",
             ));
             ui.label(language::text(
@@ -1244,6 +1308,9 @@ impl AgentSettingsPanel {
                             Action::SaveThinkingBudgets => "agent_settings_thinking_budgets_saved",
                             Action::SaveHttpIdleTimeout => "agent_settings_http_idle_timeout_saved",
                             Action::SaveHttpProxy => "agent_settings_http_proxy_saved",
+                            Action::SaveShellCommandPrefix => {
+                                "agent_settings_shell_command_prefix_saved"
+                            }
                             Action::SaveCdnBaseUrl => "agent_settings_extension_cdn_saved",
                             Action::SaveRetrySettings => "agent_settings_retry_saved",
                             Action::SaveCompactionSettings => "agent_settings_compaction_saved",
@@ -2391,6 +2458,7 @@ impl AgentSettingsPanel {
                         http_idle_timeout: settings.http_idle_timeout,
                         http_idle_timeout_ms,
                         http_proxy: Zeroizing::new(settings.http_proxy),
+                        shell_command_prefix: settings.shell_command_prefix,
                         cdn_base_url: settings.cdn_base_url,
                         steering_mode: settings
                             .steering_mode
@@ -2496,6 +2564,15 @@ impl AgentSettingsPanel {
                 value.zeroize();
             }
             result
+        });
+    }
+
+    fn save_shell_command_prefix(&mut self, prefix: Option<String>) {
+        self.run_action(Action::SaveShellCommandPrefix, move || {
+            let mut settings =
+                app_agent::cli::settings::load_settings().map_err(|error| error.to_string())?;
+            settings.shell_command_prefix = prefix;
+            app_agent::cli::settings::save_settings(&settings)
         });
     }
 

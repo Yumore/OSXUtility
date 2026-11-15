@@ -423,3 +423,10 @@
 - Added the saved `httpProxy` setting to Material Agent Settings. Validation uses the pinned pi-rust HTTP client-builder API without making a request; protocol-specific proxy environment variables keep upstream precedence.
 - The URL field hides credentials by default. The UI notes that credentials are stored in the pi-rust settings file and that the app must restart because upstream applies this setting through process environment variables. Blank input clears the saved value.
 - Validation: targeted `rustfmt --check`, a seven-key three-language audit, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. No tests, GUI, proxy connection, or Windows/Linux builds were run.
+
+## 2026-11-15 pi-rust Bash command prefix setting
+
+- Added the saved `shellCommandPrefix` setting to Material Agent Settings. The pinned `rpi-cli` passes it to `BashToolOptions.command_prefix`, and the Bash tool prepends it to each command. Changes apply to a reconnected or new session.
+- The multiline field can be cleared and allows upstream-supported content; it rejects NUL because process arguments cannot contain it. The UI warns that the value executes with each individually approved Bash call. It does not enable Bash or change the existing approval gate.
+- Added Simplified Chinese, Traditional Chinese, and English labels, impact notice, saved status, and validation error.
+- Validation: targeted `rustfmt --check`, `git diff --check`, a six-key three-language audit, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. Existing Android recovery dead-code warnings and the `block 0.1.6` future-incompatibility notice remain. No tests, GUI interaction, Bash execution, or Windows/Linux builds were run.
