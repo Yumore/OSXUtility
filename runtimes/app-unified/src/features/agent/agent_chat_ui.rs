@@ -959,6 +959,7 @@ impl AgentChatPanel {
                     "bash" => Some("agent_chat_tool_approval_bash_impact"),
                     "powershell" => Some("agent_chat_tool_approval_powershell_impact"),
                     "durable" => Some("agent_chat_tool_approval_durable_impact"),
+                    "docs" => Some("agent_chat_tool_approval_docs_impact"),
                     _ => None,
                 };
                 if let Some(impact_key) = impact_key {

@@ -549,7 +549,11 @@ async fn run_chat(
     args.no_prompt_templates = false;
     args.skill = project_skill_paths.clone();
     args.prompt_template = project_template_paths.clone();
-    args.tools = Some(vec!["read".to_owned(), "durable".to_owned()]);
+    args.tools = Some(vec![
+        "read".to_owned(),
+        "durable".to_owned(),
+        "docs".to_owned(),
+    ]);
     match &target {
         ChatSessionTarget::Latest => args.continue_session = !listed_sessions.is_empty(),
         ChatSessionTarget::New => {}
@@ -573,7 +577,7 @@ async fn run_chat(
         return;
     }
     let approval_replies: ApprovalReplies = Arc::default();
-    if install_approved_file_tools(&harness, &cwd, approval_replies.clone(), events.clone())
+    if install_approved_tools(&harness, &cwd, approval_replies.clone(), events.clone())
         .await
         .is_err()
     {
@@ -883,7 +887,11 @@ async fn run_chat(
                         args.no_prompt_templates = false;
                         args.skill = project_skill_paths.clone();
                         args.prompt_template = project_template_paths.clone();
-                        args.tools = Some(vec!["read".to_owned(), "durable".to_owned()]);
+                        args.tools = Some(vec![
+                            "read".to_owned(),
+                            "durable".to_owned(),
+                            "docs".to_owned(),
+                        ]);
                         args.native_durable = true;
                         args.session_dir = Some(session_root.clone());
                         match cli::session::build(&resolved, &args, &cwd, project_trusted).await {
@@ -903,7 +911,7 @@ async fn run_chat(
                                     let _ = events.send(ChatEvent::Failed(failure));
                                     continue;
                                 }
-                                if install_approved_file_tools(
+                                if install_approved_tools(
                                     &harness,
                                     &cwd,
                                     approval_replies.clone(),
@@ -1318,7 +1326,7 @@ async fn install_selected_project_context(
         .map_err(|_| ChatFailure::Startup)
 }
 
-async fn install_approved_file_tools(
+async fn install_approved_tools(
     harness: &crate::harness::agent_harness::AgentHarness,
     workspace: &Path,
     replies: ApprovalReplies,
@@ -1335,7 +1343,12 @@ async fn install_approved_file_tools(
         .filter(|tool| tool.tool.schema().name == "durable")
         .count()
         == 1;
-    if tools.len() != 2 || !has_one_read || !has_one_durable {
+    let has_one_docs = tools
+        .iter()
+        .filter(|tool| tool.tool.schema().name == "docs")
+        .count()
+        == 1;
+    if tools.len() != 3 || !has_one_read || !has_one_durable || !has_one_docs {
         return Err(());
     }
     let os_env = Arc::new(crate::tools::OsExecutionEnv::with_cwd(
@@ -1387,12 +1400,21 @@ async fn install_approved_file_tools(
             .send(ChatEvent::ToolApprovalRequired(request))
             .is_ok()
     });
-    let durable_scope = format!("pi-rust session {} durable journal", harness.session_id());
+    let special_scopes = HashMap::from([
+        (
+            "durable".to_owned(),
+            format!("pi-rust session {} durable journal", harness.session_id()),
+        ),
+        (
+            "docs".to_owned(),
+            "embedded pi-rust documentation".to_owned(),
+        ),
+    ]);
     for tool in &mut tools {
         tool.tool = Arc::new(ApprovalTool::new(
             tool.tool.clone(),
             workspace.to_path_buf(),
-            durable_scope.clone(),
+            special_scopes.clone(),
             replies.clone(),
             notify.clone(),
         ));
@@ -1406,6 +1428,7 @@ async fn install_approved_file_tools(
         "edit".to_owned(),
         "bash".to_owned(),
         "durable".to_owned(),
+        "docs".to_owned(),
     ];
     if cfg!(windows) {
         active_tools.push("powershell".to_owned());
@@ -1424,6 +1447,9 @@ async fn install_approved_file_tools(
     );
     system_prompt.push_str(
         "\n\nThe native durable workflow tool is an experimental, manually operated session journal for workflow status and a queue. Every call, including reads, requires individual user approval. Approved mutations are persisted with this session history. It does not schedule, execute, delegate, or automatically replay work; treat recovery as an explicit intent that requires user review.",
+    );
+    system_prompt.push_str(
+        "\n\nThe docs tool searches only the rpi documentation embedded in this application. Each lookup requires individual approval showing the topic and query; the returned documentation is included in the conversation context.",
     );
     harness
         .set_system_prompt(Some(system_prompt))

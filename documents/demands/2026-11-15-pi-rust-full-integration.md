@@ -30,7 +30,7 @@
 | `rpi-extensions` | 本地 Rust 插件加载、工具/provider/event/resource/renderer/lifecycle 扩展 | 扩展清单、信任/启停、能力声明和诊断 | crate 已作为依赖公开；集成流程未接入 |
 | `rpi-plugin-sdk` | 稳定 C ABI、插件开发协议与可选 provider helper | 扩展 ABI 兼容及管理 | crate 已作为依赖公开；插件管理 UI 未接入 |
 | `rpi-tui` | 终端输入编辑器、Markdown、transcript 与基础组件 | 逐项迁移为 Material 输入、内容/代码块、转录及键盘操作 | 聊天转录已使用上游 Markdown renderer 映射到 Material 文本样式，支持标题、列表、引用、表格、代码高亮和 Mermaid 文本化；终端输入编辑器、键盘组件等仍未迁移；TUI 不作为主 UI |
-| `rpi-cli` | 单次 prompt、text/json/RPC 模式、provider/model/auth/settings/thinking level、resume/session、compact/retry/export/fork、扩展/资源/包管理、server/connect、文档/技能/模板、install/update | 将用户可见命令动作映射成 Material 页、对话操作、后台任务和远程连接设置 | 目录、默认模型、凭据管理、自定义 provider/model 编辑、会话列表/新建/恢复、独立会话 fork、compact、retry、thinking level、历史树定位、steer/follow-up 排队、Markdown/HTML/JSONL 对话导出、用户级 skill/template 浏览与显式调用、用户选择的工作区 Markdown 技能/模板，以及逐项批准的 `read`/`ls`/`grep`/`find`/`write`/`edit`/`bash` 已接入；Windows 构建另有 PowerShell；项目资源自动发现仅在工作区显式信任后启用；扩展目录保持关闭，其他资源/CLI 动作仍待接入 |
+| `rpi-cli` | 单次 prompt、text/json/RPC 模式、provider/model/auth/settings/thinking level、resume/session、compact/retry/export/fork、扩展/资源/包管理、server/connect、文档/技能/模板、install/update | 将用户可见命令动作映射成 Material 页、对话操作、后台任务和远程连接设置 | 目录、默认模型、凭据管理、自定义 provider/model 编辑、会话列表/新建/恢复、独立会话 fork、compact、retry、thinking level、历史树定位、steer/follow-up 排队、Markdown/HTML/JSONL 对话导出、用户级 skill/template 浏览与显式调用、用户选择的工作区 Markdown 技能/模板、嵌入式只读 pi-rust 文档查询，以及逐项批准的 durable 原型和 `read`/`ls`/`grep`/`find`/`write`/`edit`/`bash` 已接入；Windows 构建另有 PowerShell；项目资源自动发现仅在工作区显式信任后启用；扩展目录保持关闭，RPC/server/connect、安装/更新和其余资源动作仍待接入 |
 | `rpi-telemetry` | runtime telemetry 和使用事件 | 隐私设置、诊断/用量视图与受控日志 | crate 已作为依赖公开；产品行为未接入 |
 
 ## 当前实现切片

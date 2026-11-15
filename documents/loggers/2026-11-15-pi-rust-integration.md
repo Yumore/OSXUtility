@@ -212,3 +212,9 @@
 - 扩展现有 `ApprovalTool`，使 durable 混合读写调用也必须逐次批准。卡片标明具体 pi-rust 会话 ID 的 durable 日志范围并显示完整参数；未对参数注入文件路径。审批包装器绑定到创建它的 harness；拒绝、取消和其他文件工具保持原行为。
 - Material 界面以简中、繁中、英语持续披露工作流和队列中的名称、步骤、备注或文本可能随模型请求发送；审批卡说明变更保存在会话历史中，但工具不调度、执行、委托或自动重放任务，恢复请求也不证明外部操作完成。
 - 上游该工具仍为实验性原型；SQLite backend 和独立 durable 历史/诊断页未启用。目标 Rust 文件 `rustfmt --check`、`git diff --check`、`cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 通过；仍有既存 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 提示。未运行测试、模型请求或 GUI；Windows/Linux 构建和运行未验证。
+
+## 内嵌 pi-rust 文档查询续片
+
+- 正常与 fork 对话将上游 `docs` 工具加入活动工具集，使用上游编译时嵌入的六类 pi-rust 指南，支持主题列表、主题查询和关键词检索；不扫描工程或用户文件，不联网。
+- 所有查询逐项经过审批包装器。卡片显示主题/查询完整 JSON 和固定的“内嵌 pi-rust 文档”范围；工具参数不当作工作区路径。三语影响说明披露返回文档会进入模型对话上下文。
+- 目标 Rust 文件 `rustfmt --check`、`git diff --check`、`cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 通过；既存 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 提示仍在。未运行测试、模型请求或 GUI；Windows/Linux 构建和运行未验证。
