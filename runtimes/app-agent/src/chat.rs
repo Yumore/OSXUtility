@@ -27,6 +27,7 @@ const MAX_EXTENSION_RENDER_REQUESTS: usize = 512;
 const MAX_EXTENSION_RENDER_BATCH_BYTES: usize = 16 * 1024 * 1024;
 const MAX_EXTENSION_RENDER_RESULT_BATCH_BYTES: usize = 16 * 1024 * 1024;
 const MAX_CONCURRENT_EXTENSION_RENDER_BATCHES: usize = 2;
+const MAX_DURABLE_RUNS_APPROVAL_BYTES: usize = 64 * 1024;
 const MAX_SESSION_NAME_CHARS: usize = 128;
 const MAX_ENTRY_LABEL_CHARS: usize = 128;
 static ACTIVE_EXTENSION_RENDER_BATCHES: AtomicUsize = AtomicUsize::new(0);
@@ -286,6 +287,10 @@ pub enum ChatEvent {
         request_id: u64,
         result: Result<serde_json::Value, ChatFailure>,
     },
+    DurableRunsPage {
+        request_id: u64,
+        result: Result<serde_json::Value, ChatFailure>,
+    },
     Exported {
         path: PathBuf,
     },
@@ -329,6 +334,10 @@ enum ChatCommand {
     InvokeTemplate(String, Vec<String>),
     ReloadResources,
     InspectDurableStatus(u64),
+    LoadDurableRuns {
+        request_id: u64,
+        cursor: Option<serde_json::Value>,
+    },
     ResolveToolApproval(String, bool),
     ResolveExtensionDialog(String, Option<serde_json::Value>),
     InvokeExtensionCommand(String, String),
@@ -389,6 +398,12 @@ impl ChatClient {
     pub fn inspect_durable_status(&self, request_id: u64) -> bool {
         self.commands
             .send(ChatCommand::InspectDurableStatus(request_id))
+            .is_ok()
+    }
+
+    pub fn load_durable_runs(&self, request_id: u64, cursor: Option<serde_json::Value>) -> bool {
+        self.commands
+            .send(ChatCommand::LoadDurableRuns { request_id, cursor })
             .is_ok()
     }
 
@@ -1293,6 +1308,17 @@ async fn run_chat(
                         start_durable_status_query(session.harness(), &events, request_id).await;
                         active_oauth = Some(active);
                     }
+                    Some(ChatCommand::LoadDurableRuns { request_id, cursor }) => {
+                        start_durable_runs_query(
+                            session.harness(),
+                            &approval_replies,
+                            &events,
+                            request_id,
+                            cursor,
+                        )
+                        .await;
+                        active_oauth = Some(active);
+                    }
                     Some(ChatCommand::ResolveToolApproval(id, approved)) => {
                         resolve_tool_approval(&approval_replies, &id, approved).await;
                         active_oauth = Some(active);
@@ -1386,6 +1412,16 @@ async fn run_chat(
                     }
                     Some(ChatCommand::InspectDurableStatus(request_id)) => {
                         start_durable_status_query(session.harness(), &events, request_id).await;
+                    }
+                    Some(ChatCommand::LoadDurableRuns { request_id, cursor }) => {
+                        start_durable_runs_query(
+                            session.harness(),
+                            &approval_replies,
+                            &events,
+                            request_id,
+                            cursor,
+                        )
+                        .await;
                     }
                     Some(ChatCommand::ResolveExtensionDialog(id, answer)) => {
                         if extension_dialog_host.resolve(&id, answer).is_err() {
@@ -1482,6 +1518,16 @@ async fn run_chat(
                     }
                     Some(ChatCommand::InspectDurableStatus(request_id)) => {
                         start_durable_status_query(session.harness(), &events, request_id).await;
+                    }
+                    Some(ChatCommand::LoadDurableRuns { request_id, cursor }) => {
+                        start_durable_runs_query(
+                            session.harness(),
+                            &approval_replies,
+                            &events,
+                            request_id,
+                            cursor,
+                        )
+                        .await;
                     }
                     Some(ChatCommand::ResolveToolApproval(id, approved)) => {
                         resolve_tool_approval(&approval_replies, &id, approved).await;
@@ -1654,6 +1700,16 @@ async fn run_chat(
                     }
                     Some(ChatCommand::InspectDurableStatus(request_id)) => {
                         start_durable_status_query(session.harness(), &events, request_id).await;
+                    }
+                    Some(ChatCommand::LoadDurableRuns { request_id, cursor }) => {
+                        start_durable_runs_query(
+                            session.harness(),
+                            &approval_replies,
+                            &events,
+                            request_id,
+                            cursor,
+                        )
+                        .await;
                     }
                     Some(ChatCommand::Prompt(prompt, images)) => {
                         let active_session = session.clone();
@@ -2594,6 +2650,103 @@ async fn start_durable_status_query(
             .map(|result| result.details)
             .map_err(|_| ChatFailure::Runtime);
         let _ = events.send(ChatEvent::DurableStatusResult { request_id, result });
+    });
+}
+
+async fn start_durable_runs_query(
+    harness: &crate::harness::agent_harness::AgentHarness,
+    replies: &ApprovalReplies,
+    events: &mpsc::Sender<ChatEvent>,
+    request_id: u64,
+    cursor: Option<serde_json::Value>,
+) {
+    let cursor = match cursor {
+        None | Some(serde_json::Value::Null) => None,
+        Some(value) => {
+            match serde_json::from_value::<crate::harness::durable::DurableExecutionCursor>(value) {
+                Ok(cursor) => Some(cursor),
+                Err(_) => {
+                    let _ = events.send(ChatEvent::DurableRunsPage {
+                        request_id,
+                        result: Err(ChatFailure::Runtime),
+                    });
+                    return;
+                }
+            }
+        }
+    };
+    let cursor_preview = serde_json::to_value(&cursor).unwrap_or(serde_json::Value::Null);
+    let arguments = match serde_json::to_string_pretty(&serde_json::json!({
+        "type": "get_durable_runs",
+        "version": 1,
+        "cursor": cursor_preview,
+    })) {
+        Ok(arguments) if arguments.len() <= MAX_DURABLE_RUNS_APPROVAL_BYTES => arguments,
+        _ => {
+            let _ = events.send(ChatEvent::DurableRunsPage {
+                request_id,
+                result: Err(ChatFailure::Runtime),
+            });
+            return;
+        }
+    };
+    let actor = match crate::harness::durable::DurableActor::child("material-ui-history") {
+        Ok(actor) => actor,
+        Err(_) => {
+            let _ = events.send(ChatEvent::DurableRunsPage {
+                request_id,
+                result: Err(ChatFailure::Runtime),
+            });
+            return;
+        }
+    };
+    let service = crate::harness::durable::DurableService::bind(harness, actor);
+    let lane = harness.lane_name().to_owned();
+    let approval_id = format!("ui-durable-history-{request_id}");
+    let (reply, response) = tokio::sync::oneshot::channel();
+    {
+        let mut pending = replies.lock().await;
+        if pending.contains_key(&approval_id) {
+            let _ = events.send(ChatEvent::DurableRunsPage {
+                request_id,
+                result: Err(ChatFailure::Runtime),
+            });
+            return;
+        }
+        pending.insert(approval_id.clone(), reply);
+    }
+    let request = crate::ToolApprovalRequest {
+        id: approval_id.clone(),
+        tool_name: "durable_history".to_owned(),
+        target_path: format!(
+            "pi-rust session {} lane {lane} durable execution history",
+            harness.session_id(),
+        ),
+        arguments,
+    };
+    if events
+        .send(ChatEvent::ToolApprovalRequired(request))
+        .is_err()
+    {
+        replies.lock().await.remove(&approval_id);
+        return;
+    }
+
+    let replies = replies.clone();
+    let events = events.clone();
+    tokio::spawn(async move {
+        let approved = response.await.unwrap_or(false);
+        replies.lock().await.remove(&approval_id);
+        let result = if !approved {
+            Err(ChatFailure::Runtime)
+        } else {
+            service
+                .execution_page(cursor.as_ref())
+                .await
+                .map_err(|_| ChatFailure::Runtime)
+                .and_then(|page| serde_json::to_value(page).map_err(|_| ChatFailure::Runtime))
+        };
+        let _ = events.send(ChatEvent::DurableRunsPage { request_id, result });
     });
 }
 
