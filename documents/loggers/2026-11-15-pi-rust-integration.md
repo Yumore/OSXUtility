@@ -361,3 +361,9 @@
 - Material 设置页加入自动 compaction 开关、`reserveTokens` 和 `keepRecentTokens` 两个非负整数项；描述区分自动压缩与聊天页现有手动压缩。
 - 固定版本 `save_settings` 不会写回 `compaction`，app-agent 复用 JSONC 局部原子更新器写入三项字段，保留 `modelOverrides` 等现有值。上游 session builder 将 settings accessor 的结果传入 AgentHarness，后者在 token 估算达到模型窗口减去 reserve 的阈值时自动压缩；设置保存后重连或新建会话生效。
 - 独立复核覆盖默认策略、非负输入、预算超过模型窗口、关闭自动压缩、保留其他 compaction 字段与手动压缩入口。定向 rustfmt、`git diff --check` 与 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；既有 Android recovery dead-code 和 `block 0.1.6` future-incompatibility 警告仍在。未运行测试、UI 或 Windows/Linux 构建与运行。
+
+## 流式响应静默超时续片
+
+- Material 设置支持使用 pi-rust 默认值 300 秒，或保存自定义非负秒数；0 表示禁用流式字节静默检测。说明明确这是连续无数据时长，而非整次请求总时长。
+- 固定版本 `settings::save_settings` 会写入 `streamIdleTimeout`，因此无需应用侧 JSONC 更新器。`build_prepared` 的显式参数优先于设置文件；未配置时由上游采用 300 秒。保存值对重连或新建会话生效。
+- 独立复核覆盖缺省/自定义/禁用值、无效及溢出输入、参数优先级、设置读取回显和保存后重连提示，未发现阻塞问题。定向 `rustfmt --check`、`git diff --check` 与 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；未运行测试、UI 或 Windows/Linux 构建与运行。提交和推送状态随后补录。
