@@ -36,6 +36,6 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 ## 2026-11-15 本轮清理复核
 
 - 本轮没有发现可安全新增删除的源码。仓库仍跟踪 138 个产品 Swift 文件和 2 个 Swift smoke-test 文件；Xcode 工程清单在当前 `HEAD` 仍列出各产品 target，工作区内该清单的删除属于既有用户改动，本轮不纳入提交。Rust 迁移计划仍明确留有 legacy parity audit 和多平台映射复核。
-- 仍跟踪的 3 个 C Cleaner Plus Python 文件中，`scripts/cCleanerPlus/upstream/main.py` 仍是 Windows 计划清理的被调用入口；其余两个是该上游目录中的测试源码。Android CleanAd 上游实现保存在 ignored/外部资源目录，不属于 Git 跟踪源码，Rust 迁移计划也明确要求完成安全/功能验收前保留。
+- 仍跟踪的 3 个 C Cleaner Plus Python 文件包括 `scripts/cCleanerPlus/upstream/main.py` 和该上游目录中的两个测试源码。新建 Windows 定时清理任务已由 Rust CLI 执行；Python 命令路径只用于识别和显式迁移旧任务，不能据此认定新任务仍调用 Python。`main.py` 仍是保留在仓库中的旧上游 UI/功能实现，须先完成剩余功能 parity 审计再清理。Android CleanAd 上游实现不属于 Git 跟踪源码，Rust 迁移计划也明确要求完成安全/功能验收前保留。
 - 4 个剩余 C# 文件均有 PowerShell 动态加载点：进程管理加载 open-resource enumerator；进程管理与高资源进程提示加载主题、窗体和对话框类型。它们仍属于可达兼容流程。
 - 因此本轮没有删除 Swift/Python/C# 文件。已删除的 5 个孤立 C# 启动器/终端源码及 Python Cargo 许可证收集脚本继续由先前迁移记录覆盖。
