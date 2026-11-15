@@ -27,6 +27,7 @@ const MAX_EXTENSION_RENDER_REQUESTS: usize = 512;
 const MAX_EXTENSION_RENDER_BATCH_BYTES: usize = 16 * 1024 * 1024;
 const MAX_EXTENSION_RENDER_RESULT_BATCH_BYTES: usize = 16 * 1024 * 1024;
 const MAX_CONCURRENT_EXTENSION_RENDER_BATCHES: usize = 2;
+const MAX_SESSION_NAME_CHARS: usize = 128;
 static ACTIVE_EXTENSION_RENDER_BATCHES: AtomicUsize = AtomicUsize::new(0);
 
 struct ExtensionRenderWorkerPermit;
@@ -206,6 +207,7 @@ pub enum ChatEvent {
         model: ai::Model,
         models: Vec<ai::Model>,
         session_id: String,
+        session_name: Option<String>,
         sessions: Vec<ChatSessionInfo>,
         usage: Option<ChatUsage>,
         retry_supported: bool,
@@ -247,6 +249,7 @@ pub enum ChatEvent {
         model: ai::Model,
         models: Vec<ai::Model>,
         session_id: String,
+        session_name: Option<String>,
         sessions: Vec<ChatSessionInfo>,
         usage: Option<ChatUsage>,
         retry_supported: bool,
@@ -281,6 +284,7 @@ pub enum ChatEvent {
         failure: ChatOAuthFailure,
     },
     OAuthCancelled(String),
+    SessionNameChanged(Result<Option<String>, ChatFailure>),
     Usage(ChatUsage),
     Streaming(String),
     Finished {
@@ -315,6 +319,7 @@ enum ChatCommand {
     LoadTree,
     NavigateTree(String),
     ForkSession,
+    SetSessionName(Option<String>),
     Export(ChatExportFormat, PathBuf),
     Abort,
     Shutdown,
@@ -481,6 +486,17 @@ impl ChatClient {
 
     pub fn fork_session(&self) -> bool {
         self.commands.send(ChatCommand::ForkSession).is_ok()
+    }
+
+    pub fn set_session_name(&self, name: Option<String>) -> bool {
+        if name.as_ref().is_some_and(|name| {
+            name.chars().count() > MAX_SESSION_NAME_CHARS || name.chars().any(char::is_control)
+        }) {
+            return false;
+        }
+        self.commands
+            .send(ChatCommand::SetSessionName(name))
+            .is_ok()
     }
 
     pub fn export(&self, format: ChatExportFormat, path: PathBuf) -> bool {
@@ -1151,6 +1167,7 @@ async fn run_chat(
     let history = history_from_entries(entries, tip.as_deref());
     let models = session.catalog().to_vec();
     let session_id = session.harness().session_id();
+    let session_name = session.harness().get_name().await.ok().flatten();
     let sessions = list_sessions(&cwd, &session_root).await.unwrap_or_default();
     let usage = session.usage_stats().await.ok().map(usage_from_stats);
     let model = session
@@ -1172,6 +1189,7 @@ async fn run_chat(
             model,
             models,
             session_id,
+            session_name,
             sessions,
             usage,
             retry_supported,
@@ -1331,6 +1349,7 @@ async fn run_chat(
                         | ChatCommand::LoadTree
                         | ChatCommand::NavigateTree(_)
                         | ChatCommand::ForkSession
+                        | ChatCommand::SetSessionName(_)
                         | ChatCommand::Export(_, _),
                     ) => {}
                 },
@@ -1821,6 +1840,8 @@ async fn run_chat(
                                     }
                                 };
                                 let session_id = forked_session.harness().session_id();
+                                let session_name =
+                                    forked_session.harness().get_name().await.ok().flatten();
                                 let sessions =
                                     list_sessions(&cwd, &session_root).await.unwrap_or_default();
                                 let usage = forked_session
@@ -1840,6 +1861,7 @@ async fn run_chat(
                                     model,
                                     models,
                                     session_id,
+                                    session_name,
                                     sessions,
                                     usage,
                                     retry_supported,
@@ -1855,6 +1877,15 @@ async fn run_chat(
                                 let _ = events.send(ChatEvent::Failed(ChatFailure::Fork));
                             }
                         }
+                    }
+                    Some(ChatCommand::SetSessionName(name)) => {
+                        let result = session
+                            .harness()
+                            .set_name(name.as_deref())
+                            .await
+                            .map(|()| name)
+                            .map_err(|_| ChatFailure::Runtime);
+                        let _ = events.send(ChatEvent::SessionNameChanged(result));
                     }
                     Some(ChatCommand::Export(format, path)) => {
                         match session.export(format.upstream(), &path).await {

@@ -302,3 +302,10 @@
 - 上游能力审计：固定 revision 的 `rpi-ai::InputModality` 仅含 `Text` 与 `Image`，因此当前聊天 UI 的文本/图片输入已覆盖上游定义；不把不存在的音视频 API 记作集成遗漏。
 - 独立复核覆盖设置缺省值回退、两类 queue mode、保存回读路径、错误反馈和现有会话重连提醒；未发现阻塞遗漏。
 - 验证：macOS `rustfmt --edition 2021 --check runtimes/app-unified/src/features/agent/agent_settings_ui.rs runtimes/app-unified/src/features/platform/language.rs`、`git diff --check`、`cargo check --locked --offline --jobs 6 -p app-unified` 通过。既有 Android recovery dead-code 警告及 `block 0.1.6` future-incompatibility 提示仍存在。未运行测试、UI、Windows/Linux 构建或运行。
+
+## 持久会话命名续片
+
+- app-agent 适配器将 `ChatClient::set_session_name` 接到上游 `AgentHarness::set_name`，名称读取使用 `get_name`；Ready 与 fork 事件携带当前名称。统一聊天页在 session selector 下提供编辑/保存，空值用于清除。
+- 名称限制为最多 128 个 Unicode 字符并拒绝控制字符。扩展对话、工具审批、会话运行和 OAuth 等忙碌状态会禁用会话选择器，因此不会在这些状态下提交改名。存储失败映射为现有本地 runtime 错误提示。
+- 独立复核覆盖新建/恢复/fork 名称回读、清除名称、异步保存、失败和忙碌状态；未改动消息内容、session ID 或 history。
+- 验证：macOS `rustfmt --edition 2021 --check runtimes/app-agent/src/chat.rs runtimes/app-unified/src/features/agent/agent_chat_ui.rs runtimes/app-unified/src/features/platform/language.rs`、`git diff --check` 和 `cargo check --locked --offline --jobs 6 -p app-unified` 通过。保留既有 Android recovery dead-code 警告及 `block 0.1.6` future-incompatibility 提示。未运行测试、GUI、Windows/Linux 构建或运行。

@@ -313,6 +313,9 @@ pub(crate) struct AgentChatPanel {
     pending_model: Option<(String, String)>,
     target: app_agent::ChatSessionTarget,
     current_session_id: Option<String>,
+    session_name: String,
+    saved_session_name: String,
+    session_name_saving: bool,
     workspace: Option<PathBuf>,
     project_trusted: bool,
     project_skill_paths: Vec<PathBuf>,
@@ -2337,6 +2340,7 @@ impl AgentChatPanel {
                     model,
                     models,
                     session_id,
+                    session_name,
                     sessions,
                     usage,
                     retry_supported,
@@ -2367,6 +2371,9 @@ impl AgentChatPanel {
                     self.clear_tree();
                     self.target = app_agent::ChatSessionTarget::Resume(session_id.clone());
                     self.current_session_id = Some(session_id);
+                    self.session_name = session_name.clone().unwrap_or_default();
+                    self.saved_session_name = session_name.unwrap_or_default();
+                    self.session_name_saving = false;
                     self.reset_extension_rendering();
                     self.sessions = sessions;
                     self.usage = usage;
@@ -2574,11 +2581,24 @@ impl AgentChatPanel {
                     self.oauth_prompt = None;
                     self.oauth_notice = None;
                 }
+                Ok(ChatEvent::SessionNameChanged(result)) => {
+                    self.session_name_saving = false;
+                    match result {
+                        Ok(name) => {
+                            let name = name.unwrap_or_default();
+                            self.session_name = name.clone();
+                            self.saved_session_name = name;
+                            self.error = None;
+                        }
+                        Err(error) => self.error = Some(error),
+                    }
+                }
                 Ok(ChatEvent::SessionForked {
                     history,
                     model,
                     models,
                     session_id,
+                    session_name,
                     sessions,
                     usage,
                     retry_supported,
@@ -2607,6 +2627,9 @@ impl AgentChatPanel {
                     self.thinking_level = Some(thinking_level);
                     self.target = app_agent::ChatSessionTarget::Resume(session_id.clone());
                     self.current_session_id = Some(session_id);
+                    self.session_name = session_name.clone().unwrap_or_default();
+                    self.saved_session_name = session_name.unwrap_or_default();
+                    self.session_name_saving = false;
                     self.reset_extension_rendering();
                     self.sessions = sessions;
                     self.usage = usage;
@@ -3033,6 +3056,40 @@ impl AgentChatPanel {
                     fork_current = true;
                 }
             });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(language::text(language, "agent_chat_session_name"));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.session_name)
+                        .desired_width(220.0)
+                        .char_limit(128)
+                        .hint_text(language::text(language, "agent_chat_session_name_hint")),
+                );
+                let name = self.session_name.trim().to_owned();
+                if ui
+                    .add_enabled(
+                        !self.session_name_saving
+                            && name != self.saved_session_name
+                            && self.client.is_some(),
+                        egui::Button::new(language::text(language, "agent_chat_session_name_save")),
+                    )
+                    .clicked()
+                {
+                    let name = (!name.is_empty()).then_some(name);
+                    if self
+                        .client
+                        .as_ref()
+                        .is_some_and(|client| client.set_session_name(name))
+                    {
+                        self.session_name_saving = true;
+                        self.error = None;
+                    } else {
+                        self.error = Some(ChatFailure::Runtime);
+                    }
+                }
+                if self.session_name_saving {
+                    ui.spinner();
+                }
+            });
         });
         if create_new {
             self.switch_session(app_agent::ChatSessionTarget::New);
@@ -3064,6 +3121,9 @@ impl AgentChatPanel {
         self.exporting = false;
         self.forking = false;
         self.retry_available = false;
+        self.session_name.clear();
+        self.saved_session_name.clear();
+        self.session_name_saving = false;
         self.model = None;
         self.available_models.clear();
         self.pending_model = None;
