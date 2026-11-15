@@ -1,4 +1,4 @@
-# 2026-11-08 按功能归并工程源码
+# 2026-11-17 按功能归并工程源码
 
 ## 目标与范围
 
@@ -8,7 +8,7 @@
 
 - `OSXUtility/Features/<功能>/Models|Services|Views`：macOS 功能实现。当前功能为 Applications、Archives、Automation、Cleanup、Downloads、Hosts、MacPorts、Monitoring、Screenshots、Security；跨功能 UI 与服务位于 Shared。
 - `runtimes/<crate>/src/features/<功能>`：Rust 功能实现。当前主要功能为 android、applications、automation、cleanup、debloat、monitoring、network、security、storage、system、updates；入口或集成专用的 platform、release 分组按需存在。跨功能基础类型及 UI 工具位于 shared。
-- Swift 的 `MacPortsUtilityApp.swift`、`ContentView.swift`、`AppIconView.swift`，Rust 的 `lib.rs`、`main.rs`、`release_main.rs` 及 Windows UI 总控 `app.rs` 保留在源根目录，因为它们负责程序入口或全局组合。
+- 原 Swift `MacPortsUtilityApp.swift` 与 `ContentView.swift` 已随旧 Xcode target 退役。`AppIconView.swift` 只是用于 Xcode Preview 导出图标的 SwiftUI 生成器，并非程序入口或全局组合；它没有产品调用点，现已移除。Rust 主程序继续由根目录 `main.rs` 等入口组成，现有 `AppIcon.appiconset` PNG 资源保留并由 Rust 打包脚本直接使用。
 - `app-core` 的对外模块名和其余 Rust crate 的模块名不变；入口文件使用 `#[path]` 指向功能目录。原有 `crate::<module>` 和 `app_core::<module>` 引用因此不需要逐处重写。
 - 系统与平台边界继续由 crate 和 `cfg` 控制：Windows 实现仍位于 `app-platform-windows`；统一入口仍按编译目标选择平台依赖和运行时能力检测。功能目录只表达源码归属，不改变平台选择策略。
 

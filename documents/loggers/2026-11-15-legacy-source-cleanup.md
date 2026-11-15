@@ -67,3 +67,9 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 当前复核：`OSXUtility/` 仍有 100 个受跟踪 Swift 源文件，未迁移/未完成验收的 Swift Archives、Automation、Security 调用链仍依赖部分旧模型与服务；Cleaner Plus 上游仍有 3 个受跟踪 Python 源/测试文件，当前只迁入 Rule Store 页面，尚未完成对整个多页面 `main.py` 的逐页功能及兼容责任审计；受跟踪 C# 源码为 0。此次没有新增删除 Swift/Python 文件，避免将部分页面迁入误判为整个文件已完成迁移。
 - 既有提交已删除 35 个 Rust 已覆盖且不再依赖的 Swift 文件；独立 C# 启动器及不可达进程管理链也已在先前提交清理。Cargo toolchain 内第三方 Python/Swift 文件不属于产品源码，不动。
 - 验证等级：锁定离线 macOS host cargo check、定向格式检查、39 项本地化键静态检查、空白检查通过；Windows Rust target 标准库未安装，Windows UI/provider 目标编译与实机行为未验证。未运行测试或 GUI。
+
+## 2026-11-17 已迁移 Swift 源码清理
+- 删除未被任何产品源码引用的 `OSXUtility/AppIconView.swift`。全仓库符号检索未发现 `AppIconView` 或 `AppIconSimpleView` 调用点；文件只提供旧 Xcode Preview 图标生成器，旧 Xcode target 已退役。
+- 保留 11 个已生成的 `AppIcon.appiconset` 资源文件；`scripts/package_unified_macos.sh` 直接从该资源目录构建图标，不依赖 Swift 生成器。
+- 当前跟踪清单为 99 个 Swift、3 个 Cleaner Plus Python、0 个 C# 源文件。其它剩余 Swift/Python 仍有未完成的功能对等或旧 Swift 跨模块依赖，本次不删除。
+- 复核：Swift 符号引用搜索为空，图标资源仍被跟踪且打包脚本路径存在，`git diff --check` 通过；未运行构建、测试或 GUI。
