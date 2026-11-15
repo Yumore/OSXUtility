@@ -687,6 +687,12 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - Moved the Kudu schedule runner's canonical Rust source into `app-unified`; the legacy `app-ui` crate references that same file for source compatibility. `app-unified` no longer imports any source file from `app-ui`.
 - Validation: targeted formatting, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified` passed. Windows-only schedule-provider wiring and the legacy Windows crate are not compiled on this host; no tests or schedule operations were run.
 
+## 2026-11-15 Legacy source cleanup scope
+
+- Removed the unreferenced C# launcher/terminal source group (`AntiDefenderEngineLauncher`, its PowerShell bootstrap, ConPTY host, terminal control, and generated assembly attributes). The active Windows release path builds and deploys the Rust `app-cli` release tool; no C# project or solution is tracked.
+- Kept the C# sources still loaded by PowerShell process-management compatibility flows: `AntiDefenderOpenFileResourceEnumerator`, `AntiDefenderTheme`, `AntiDefenderMaterialForm`, and `AntiDefenderMaterialDialog`.
+- Swift feature sources remain until their corresponding Rust feature and packaging/compatibility responsibilities are complete. The Xcode project deletion in the current worktree predates this cleanup and remains outside this change; the tracked project manifest is not rewritten. Android CleanAd Python workflows remain active and have not reached Rust parity; vendored C#-independent Python build/upstream sources are not product migrations.
+
 ## 2026-11-15 Kudu Malware Protection localization
 
 - Localized the Windows Kudu Malware Protection panel's fixed controls, scan/quarantine/allowlist descriptions, confirmation dialogs, severity and detection-source labels, and result summaries for Simplified Chinese, Traditional Chinese, and English.
