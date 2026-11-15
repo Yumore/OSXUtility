@@ -10,6 +10,7 @@ members = [
     "runtimes/app-unified",
     "runtimes/app-agent",
     "runtimes/app-material",
+    "runtimes/app-license-collector",
     "runtimes/finder-uninstall-extension",
 ]
 exclude = ["vendor/lz4_flex"]

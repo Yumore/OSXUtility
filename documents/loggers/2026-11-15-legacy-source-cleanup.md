@@ -1,6 +1,6 @@
 # 已迁移旧语言源码清理记录
 
-日期：2026-11-15
+日期：2026-11-15（更新）
 
 ## 本次清理
 
@@ -19,7 +19,7 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - `AntiDefenderOpenFileResourceEnumerator.cs` 仍由 `ProcessManagement.psm1` 动态加载。
 - `AntiDefenderTheme.cs`、`AntiDefenderMaterialForm.cs`、`AntiDefenderMaterialDialog.cs` 仍由进程管理 PowerShell UI 模块动态加载。
 - Swift 源码仍与受跟踪的 Xcode 项目清单关联，且迁移需求仍记录未完成或未验收的功能；当前工作区的 Xcode 项目删除是本次之前的用户改动，本次不提交该删除。
-- Android CleanAd Python 工作流仍在使用且未全部迁移；受跟踪的第三方 Python 源和 Cargo license 收集脚本分别属于上游/构建工具，不作为已迁移产品代码清理。
+- Android CleanAd Python 工作流仍在使用且未全部迁移；受跟踪的第三方 Python 源属于上游，Cargo 许可证收集器已由 Rust CLI 实现并仍作为构建工具使用。
 
 ## 复核
 
@@ -27,4 +27,8 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 
 ## 2026-11-15 后续复核
 
-重新检查后没有发现可再删除且已完成 Rust 替代的 Swift、Python 或 C# 源码，因此本轮没有新增源码删除。Tracked Xcode target 仍引用 Swift 文件；Android CleanAd Python 工具目录不是本仓库跟踪文件，且上游功能仍有未迁移缺口；Cargo 许可证收集 Python 脚本仍由 macOS 打包脚本调用；4 个剩余 C# 文件仍被 PowerShell 模块动态加载。上次移除的 5 个孤立 C# 启动器/终端文件已在 `45fd0b64` 提交中完成。
+重新检查后没有发现可再删除且已完成 Rust 替代的产品功能源码。Tracked Xcode target 仍引用 Swift 文件；Android CleanAd Python 工具目录不是本仓库跟踪文件，且上游功能仍有未迁移缺口；4 个剩余 C# 文件仍被 PowerShell 模块动态加载。上次移除的 5 个孤立 C# 启动器/终端文件已在 `45fd0b64` 提交中完成。
+
+## 2026-11-15 构建工具迁移
+
+将原 `scripts/collect_unified_cargo_licenses.py` 改写为 Rust 工作区工具 `runtimes/app-license-collector`，并让 macOS `.app` 打包脚本调用该工具。保留原有 Cargo 依赖图筛选、许可证文件复制、egui/objc2 回退许可证和缺失报告行为；随后删除已无调用点的 Python 脚本。此项是构建工具迁移，不代表仍在使用的 Swift、CleanAd Python 或 PowerShell C# 兼容代码已完成迁移。
