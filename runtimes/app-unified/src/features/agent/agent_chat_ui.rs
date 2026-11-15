@@ -12,6 +12,7 @@ pub(crate) struct AgentChatPanel {
     running: bool,
     compacting: bool,
     exporting: bool,
+    forking: bool,
     tree_loading: bool,
     navigating_tree: bool,
     tree_visible: bool,
@@ -47,6 +48,7 @@ impl AgentChatPanel {
             if !self.running
                 && !self.compacting
                 && !self.exporting
+                && !self.forking
                 && !self.tree_loading
                 && !self.navigating_tree
                 && self.pending_model.is_none()
@@ -101,6 +103,7 @@ impl AgentChatPanel {
             let can_manage_turn = !self.running
                 && !self.compacting
                 && !self.exporting
+                && !self.forking
                 && !self.tree_loading
                 && !self.navigating_tree
                 && self.pending_model.is_none();
@@ -133,6 +136,10 @@ impl AgentChatPanel {
                 if self.compacting {
                     ui.spinner();
                     ui.weak(language::text(language, "agent_chat_compacting"));
+                }
+                if self.forking {
+                    ui.spinner();
+                    ui.weak(language::text(language, "agent_chat_forking_session"));
                 }
             });
             self.show_export_controls(ui, language, can_manage_turn);
@@ -189,6 +196,7 @@ impl AgentChatPanel {
                     let can_send = !self.input.trim().is_empty()
                         && !self.compacting
                         && !self.exporting
+                        && !self.forking
                         && !self.tree_loading
                         && !self.navigating_tree
                         && self.pending_model.is_none();
@@ -217,6 +225,7 @@ impl AgentChatPanel {
         if self.running
             || self.compacting
             || self.exporting
+            || self.forking
             || self.tree_loading
             || self.navigating_tree
         {
@@ -524,6 +533,29 @@ impl AgentChatPanel {
                     self.exported_path = Some(path.to_string_lossy().into_owned());
                     self.error = None;
                 }
+                Ok(ChatEvent::SessionForked {
+                    history,
+                    model,
+                    models,
+                    session_id,
+                    sessions,
+                    usage,
+                    retry_supported,
+                }) => {
+                    self.messages = history;
+                    self.model = Some(model);
+                    self.available_models = models;
+                    self.pending_model = None;
+                    self.target = app_agent::ChatSessionTarget::Resume(session_id.clone());
+                    self.current_session_id = Some(session_id);
+                    self.sessions = sessions;
+                    self.usage = usage;
+                    self.retry_available = retry_supported;
+                    self.forking = false;
+                    self.exported_path = None;
+                    self.clear_tree();
+                    self.error = None;
+                }
                 Ok(ChatEvent::Streaming(text)) => {
                     if let Some(index) = self.streaming_index {
                         if let Some(message) = self.messages.get_mut(index) {
@@ -561,6 +593,9 @@ impl AgentChatPanel {
                     if error == ChatFailure::Export {
                         self.exporting = false;
                     }
+                    if error == ChatFailure::Fork {
+                        self.forking = false;
+                    }
                     if error == ChatFailure::Tree {
                         self.tree_loading = false;
                     }
@@ -591,6 +626,7 @@ impl AgentChatPanel {
                     self.running = false;
                     self.compacting = false;
                     self.exporting = false;
+                    self.forking = false;
                     self.clear_tree();
                     self.ready = false;
                     self.error = Some(ChatFailure::Runtime);
@@ -665,6 +701,7 @@ impl AgentChatPanel {
                 !self.running
                     && !self.compacting
                     && !self.exporting
+                    && !self.forking
                     && !self.tree_loading
                     && !self.navigating_tree
                     && self.pending_model.is_none(),
@@ -721,40 +758,66 @@ impl AgentChatPanel {
         let current = self.current_session_id.clone();
         let mut selected = current.clone();
         let mut create_new = false;
-        ui.add_enabled_ui(
-            !self.running
-                && !self.compacting
-                && !self.exporting
-                && !self.tree_loading
-                && !self.navigating_tree
-                && self.pending_model.is_none(),
-            |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(language::text(language, "agent_chat_session"));
-                    egui::ComboBox::from_id_salt("agent_chat_session_selector")
-                        .selected_text(current.as_deref().map(short_session_label).unwrap_or_else(
-                            || language::text(language, "agent_chat_session_unknown").to_owned(),
-                        ))
-                        .show_ui(ui, |ui| {
-                            for session in &self.sessions {
-                                ui.selectable_value(
-                                    &mut selected,
-                                    Some(session.id.clone()),
-                                    short_session_label(&session.id),
-                                );
-                            }
-                        });
-                    if ui
-                        .button(language::text(language, "agent_chat_new_session"))
-                        .clicked()
-                    {
-                        create_new = true;
-                    }
-                });
-            },
-        );
+        let mut fork_current = false;
+        let can_manage_session = !self.running
+            && !self.compacting
+            && !self.exporting
+            && !self.forking
+            && !self.tree_loading
+            && !self.navigating_tree
+            && self.pending_model.is_none();
+        ui.add_enabled_ui(can_manage_session, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(language::text(language, "agent_chat_session"));
+                egui::ComboBox::from_id_salt("agent_chat_session_selector")
+                    .selected_text(current.as_deref().map(short_session_label).unwrap_or_else(
+                        || language::text(language, "agent_chat_session_unknown").to_owned(),
+                    ))
+                    .show_ui(ui, |ui| {
+                        for session in &self.sessions {
+                            ui.selectable_value(
+                                &mut selected,
+                                Some(session.id.clone()),
+                                short_session_label(&session.id),
+                            );
+                        }
+                    });
+                if ui
+                    .button(language::text(language, "agent_chat_new_session"))
+                    .clicked()
+                {
+                    create_new = true;
+                }
+                if ui
+                    .add_enabled(
+                        can_manage_session
+                            && self
+                                .messages
+                                .iter()
+                                .any(|message| message.role == ChatRole::User),
+                        egui::Button::new(language::text(language, "agent_chat_fork_session")),
+                    )
+                    .on_hover_text(language::text(language, "agent_chat_fork_session_hint"))
+                    .clicked()
+                {
+                    fork_current = true;
+                }
+            });
+        });
         if create_new {
             self.switch_session(app_agent::ChatSessionTarget::New);
+        } else if fork_current {
+            if self
+                .client
+                .as_ref()
+                .is_some_and(|client| client.fork_session())
+            {
+                self.forking = true;
+                self.exported_path = None;
+                self.error = None;
+            } else {
+                self.error = Some(ChatFailure::Runtime);
+            }
         } else if selected != current {
             if let Some(session_id) = selected {
                 self.switch_session(app_agent::ChatSessionTarget::Resume(session_id));
@@ -769,6 +832,7 @@ impl AgentChatPanel {
         self.running = false;
         self.compacting = false;
         self.exporting = false;
+        self.forking = false;
         self.retry_available = false;
         self.model = None;
         self.available_models.clear();
@@ -823,6 +887,7 @@ fn failure_key(failure: ChatFailure) -> &'static str {
         ChatFailure::Compact => "agent_chat_compact_error",
         ChatFailure::Tree => "agent_chat_tree_error",
         ChatFailure::Navigate => "agent_chat_tree_navigate_error",
+        ChatFailure::Fork => "agent_chat_fork_session_error",
         ChatFailure::Export => "agent_chat_export_error",
         ChatFailure::Startup | ChatFailure::Runtime => "agent_chat_start_error",
     }

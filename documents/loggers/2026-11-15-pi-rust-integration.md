@@ -61,6 +61,18 @@
 - `cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 主机通过；仅有既存 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。
 - 未运行测试或实际导出 UI 流程；Windows/Linux 构建及运行未验证。
 
+## 独立会话 fork 续片
+
+- 会话选择器新增“复制为新会话”，通过上游 CLI `Args::fork` 与 `cli::session::build` 从当前 session 创建独立 JSONL session。上游 repo fork 会为新 session 生成 ID 并记录 parent session ID，按默认 `ForkOptions` 复制活动 main lane；原 session 保持可选。
+- 没有调用存在缺陷的 `AgentSession::fork(label)`。新 session 构建成功后替换 worker 当前会话、事件流和 reload context，刷新模型、转录、usage 与会话列表；fork 期间禁用发送和其他会话操作，失败保留原活动会话并显示通用错误。
+- 简中、繁中、英语覆盖操作、范围说明、进行中与失败文案。
+
+## 独立会话 fork 验证
+
+- `rustfmt --edition 2021 --check` 覆盖本次修改的 Rust 文件；`git diff --check` 通过。
+- `cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 主机通过；仅有既存 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。
+- 未运行测试或 fork UI 流程；Windows/Linux 构建及运行未验证。
+
 ## 本续片验证
 
 - `rustfmt --edition 2021 --check runtimes/app-agent/src/chat.rs runtimes/app-unified/src/features/agent/agent_chat_ui.rs` 与 `git diff --check` 通过。

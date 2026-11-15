@@ -89,6 +89,7 @@ pub enum ChatFailure {
     Compact,
     Tree,
     Navigate,
+    Fork,
     Export,
     Runtime,
 }
@@ -121,6 +122,15 @@ pub enum ChatEvent {
         usage: Option<ChatUsage>,
         retry_supported: bool,
     },
+    SessionForked {
+        history: Vec<ChatMessage>,
+        model: ai::Model,
+        models: Vec<ai::Model>,
+        session_id: String,
+        sessions: Vec<ChatSessionInfo>,
+        usage: Option<ChatUsage>,
+        retry_supported: bool,
+    },
     Exported {
         path: PathBuf,
     },
@@ -142,6 +152,7 @@ enum ChatCommand {
     Compact,
     LoadTree,
     NavigateTree(String),
+    ForkSession,
     Export(ChatExportFormat, PathBuf),
     Abort,
     Shutdown,
@@ -183,6 +194,10 @@ impl ChatClient {
         self.commands
             .send(ChatCommand::NavigateTree(entry_id))
             .is_ok()
+    }
+
+    pub fn fork_session(&self) -> bool {
+        self.commands.send(ChatCommand::ForkSession).is_ok()
     }
 
     pub fn export(&self, format: ChatExportFormat, path: PathBuf) -> bool {
@@ -291,7 +306,7 @@ async fn run_chat(
     args.native_durable = false;
     args.session_dir = Some(session_root.clone());
 
-    let (harness, mut upstream_events, _reload_context) =
+    let (harness, mut upstream_events, mut reload_context) =
         match cli::session::build(&resolved, &args, &cwd, false).await {
             Ok(session) => session,
             Err(_) => {
@@ -300,7 +315,8 @@ async fn run_chat(
             }
         };
     let catalog = cli::provider::authenticated_catalog(&resolved);
-    let session = cli::agent_session::AgentSession::new(harness, catalog, Vec::new(), cwd.clone());
+    let mut session =
+        cli::agent_session::AgentSession::new(harness, catalog, Vec::new(), cwd.clone());
     let entries = match session.entries().await {
         Ok(entries) => entries,
         Err(_) => {
@@ -324,7 +340,7 @@ async fn run_chat(
     if events
         .send(ChatEvent::Ready {
             history,
-            model: resolved.model,
+            model: resolved.model.clone(),
             models,
             session_id,
             sessions,
@@ -357,6 +373,7 @@ async fn run_chat(
                         | ChatCommand::Compact
                         | ChatCommand::LoadTree
                         | ChatCommand::NavigateTree(_)
+                        | ChatCommand::ForkSession
                         | ChatCommand::Export(_, _),
                     ) => {}
                 },
@@ -483,6 +500,72 @@ async fn run_chat(
                             },
                             Err(_) => {
                                 let _ = events.send(ChatEvent::Failed(ChatFailure::Navigate));
+                            }
+                        }
+                    }
+                    Some(ChatCommand::ForkSession) => {
+                        let source_session_id = session.harness().session_id();
+                        let mut args = cli::args::Args::default();
+                        args.fork = Some(source_session_id);
+                        args.no_tools = true;
+                        args.no_builtin_tools = true;
+                        args.no_extensions = true;
+                        args.no_context_files = true;
+                        args.no_skills = true;
+                        args.no_prompt_templates = true;
+                        args.native_durable = false;
+                        args.session_dir = Some(session_root.clone());
+                        match cli::session::build(&resolved, &args, &cwd, false).await {
+                            Ok((harness, fork_events, fork_reload_context)) => {
+                                let forked_session = cli::agent_session::AgentSession::new(
+                                    harness,
+                                    session.catalog().to_vec(),
+                                    Vec::new(),
+                                    cwd.clone(),
+                                );
+                                let (entries, tip) = match (
+                                    forked_session.entries().await,
+                                    forked_session.tip_id().await,
+                                ) {
+                                    (Ok(entries), Ok(tip)) => (entries, tip),
+                                    _ => {
+                                        let _ = events.send(ChatEvent::Failed(ChatFailure::Fork));
+                                        continue;
+                                    }
+                                };
+                                let retry_supported =
+                                    is_retry_supported(&entries, tip.as_deref());
+                                let history = history_from_entries(entries, tip.as_deref());
+                                let model = forked_session
+                                    .model()
+                                    .await
+                                    .unwrap_or_else(|_| resolved.model.clone());
+                                let models = forked_session.catalog().to_vec();
+                                let session_id = forked_session.harness().session_id();
+                                let sessions =
+                                    list_sessions(&cwd, &session_root).await.unwrap_or_default();
+                                let usage = forked_session
+                                    .usage_stats()
+                                    .await
+                                    .ok()
+                                    .map(usage_from_stats);
+                                session = forked_session;
+                                upstream_events = fork_events;
+                                let previous_context =
+                                    std::mem::replace(&mut reload_context, fork_reload_context);
+                                drop(previous_context);
+                                let _ = events.send(ChatEvent::SessionForked {
+                                    history,
+                                    model,
+                                    models,
+                                    session_id,
+                                    sessions,
+                                    usage,
+                                    retry_supported,
+                                });
+                            }
+                            Err(_) => {
+                                let _ = events.send(ChatEvent::Failed(ChatFailure::Fork));
                             }
                         }
                     }
