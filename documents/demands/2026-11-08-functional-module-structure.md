@@ -25,6 +25,12 @@
 - 仍由多个未迁移 Swift 功能调用的 `Port` 模型、`PortsManager`、授权命令构造器及 Monitoring 快照/采样器保留。当前清理后的产品 Swift 源码为 90 个；剩余自更新设置及 Archives、Automation、Security 等功能仍在迁移审计范围内。
 - 此次为静态源码和功能映射清理；没有运行编译、测试或 GUI。三平台运行验收不由 Rust 页面存在本身证明。
 
+## 2026-11-16 已迁移 Swift 界面再次清理
+
+- 删除 5 个没有 Swift 调用点且对应 Rust Material 界面已接入的旧视图：Applications 工作区、Archives 页面、Automation 历史、启动项管理及 OSXClam 专用页。
+- 保留未完成 Rust parity 的 OSXUtility 自更新实现、Cleaner Plus Python 源/测试、菜单栏监控和仍被 Swift 跨功能调用的底层服务与模型。当前产品源码清单为 85 个 Swift、3 个 Cleaner Plus Python、0 个 C#。
+- 此次只做静态引用和 Rust 功能映射复核；未运行构建、测试或 GUI，Windows/Linux 实机行为也未验证。
+
 ## 验证边界
 
 - macOS Xcode 工程文件通过 `plutil -lint` 和 `xcodebuild -list`；`OSXUtility` 的 macOS Debug 构建通过。

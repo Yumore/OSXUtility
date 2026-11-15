@@ -80,3 +80,11 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 保留 `Port.swift`、`PortsManager.swift`、`PrivilegedPortCommandBuilder.swift`、系统指标共享快照/采样器等旧 Swift 类型：仍未迁移的旧 Applications、Archives、Automation、Monitoring、Security 源码存在明确调用点。自更新设置也仍有功能缺口。
 - 当前受跟踪产品源码为 90 个 Swift、3 个 Cleaner Plus Python、0 个 C#。Cleaner Plus 的 Python 主程序和两个测试继续保留：规则商店已迁入，但整套旧 UI/工作流没有完成对等迁移。Cargo toolchain 内 Python/Swift 文件不是产品源码。
 - 复核为静态调用点及功能映射检查；未运行构建、测试或 GUI。Windows/Linux 目标构建和各平台实际 UI 行为仍需单独验收。
+
+## 2026-11-16 已迁移 Swift 界面再次清理
+
+- 删除 5 个没有 Swift 调用点、且 Rust 统一页面已承接相应界面的旧视图：Applications 工作区、OSXUnzip 归档页、BeagleX 自动化历史、启动项管理和 OSXClam 专用页。
+- Rust `app-unified` 的 Applications、Archives、Automation、ClamAV Security 页面分别承接这些界面流程。归档底层 Swift 服务、Automation/Security 共享类型及其他仍存在功能缺口或跨模块调用的 Swift 源码继续保留。
+- OSXUtility 自更新偏好仍未迁入 Rust；Cleaner Plus 的 Python 主界面与两个测试仍有未迁移工作流；菜单栏监控还有 parity 复核项。本次未删除这些文件。Cargo 工具链内第三方语言源码也不属于产品清理范围。
+- 删除后产品源码清单为 85 个 Swift、3 个 Cleaner Plus Python、0 个 C#。全仓 Swift/Python 清单另含 Cargo 工具链中的上游文件，不能作为产品源码数量。
+- 复核了 Swift 符号/文件引用及没有受跟踪的 Xcode project/workspace 构建清单；`git diff --check` 和删除后引用检索通过。未运行构建、测试、GUI 或跨平台实机验收。
