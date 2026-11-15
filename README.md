@@ -1,22 +1,24 @@
 # OSXUtility
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Platform-macOS_14+-blue" alt="Platform: macOS 14+">
-  <img src="https://img.shields.io/badge/Swift-5.9+-orange" alt="Swift 5.9+">
-  <img src="https://img.shields.io/badge/SwiftUI-Native-green" alt="SwiftUI">
+  <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-blue" alt="Platform: macOS, Windows, Linux">
+  <img src="https://img.shields.io/badge/Rust-egui-orange" alt="Rust and egui">
+  <img src="https://img.shields.io/badge/UI-Material-green" alt="Material UI">
 </p>
 
-A native macOS application for managing [MacPorts](https://www.macports.org/) packages with a WhiteSur-inspired, native SwiftUI interface. Search, install, update, and manage your ports without touching the command line.
+A cross-platform desktop utility built in Rust with a shared egui + Material interface. It combines macOS, Windows, and Linux tools behind one application; platform-specific operations are selected by build target and runtime capability checks.
 
 ![OSXUtility Screenshot](screenshot.png)
 
 ## Rust 跨平台迁移（进行中）
 
-工程现已纳入 AntiDefender 的 Rust crate，并在 `runtimes/app-unified` 建立 macOS、Windows、Linux 共用的 egui 入口。入口使用 `app-material` 主题，提供系统能力检测、已安装应用清单、macOS MacPorts 包清单/搜索/单项操作、Homebrew 已安装包清单、目录搜索及单项安装/升级/卸载、Linux 已安装包清单、Windows WinGet 更新扫描和单项更新及 Defender 状态、Hosts 预览与平台适配、ClamAV 文件/目录扫描与官方签名更新、Sparkle 签名归档校验及应用更新安装、兼容导入 OSXMotrix 的下载目录和 aria2 会话、跨平台大文件、重复文件和空目录只读扫描、CPU/内存/磁盘/网络/进程快照，以及 ZIP/JAR/GZIP/BZIP2/XZ/LZIP/LZ4/ZSTD/Brotli/Snappy/7Z/ISO/TAR/TAR.GZ/TAR.BZ2/TAR.XZ/TAR.ZST/TAR.BR/TAR.SZ 预览、解压和 ZIP 创建；其余原工程功能仍在迁移。LZ4 标准帧解码器在本地 vendored `lz4_flex` 副本中拒绝不完整帧头和块头，同时保留旧版 LZ4 帧以 EOF 结束的兼容行为。Zstandard 使用纯 Rust `ruzstd` 流式解码，支持连续帧和 skippable frames，并限制窗口及展开体积。Brotli 使用纯 Rust 流式解码器。macOS 上可运行 `cargo build -p app-unified` 构建 Rust 可执行文件。完整迁移状态及平台限制见 [Rust 跨平台整合文档](documents/demands/2026-11-08-rust-cross-platform-integration.md)。
+工程已将 Rust `app-unified` 设为当前桌面入口，并逐功能迁移原 macOS 与 AntiDefender 能力。本次清除了已由 Rust 覆盖的旧 Swift 应用入口，以及清理、下载、Hosts 和截图模块。Applications、MacPorts、Monitoring Swift 源仍供尚未迁移完的 Swift 档案、自动化和安全模块调用，因此继续保留；档案、自动化、安全、OSXUtility 自更新及 Cleaner Plus 规则商店也仍有迁移差异。`runtimes/app-unified` 使用 `app-material` 主题，主题支持跟随系统、白天模式和黑夜模式，左侧导航左对齐，界面语言支持简体中文、繁体中文和英语。完整迁移状态及平台验证限制见 [Rust 跨平台整合文档](documents/demands/2026-11-08-rust-cross-platform-integration.md) 和 [旧语言源码清理记录](documents/loggers/2026-11-15-legacy-source-cleanup.md)。
 
 统一 Rust UI 使用 egui + Material 风格，主题支持跟随系统、白天模式和黑夜模式，左侧导航左对齐，并支持简体中文、繁体中文和英语。macOS Release app 需同时构建主程序与 Finder 扩展：`cargo build --release -p app-unified -p finder-uninstall-extension`。Windows Release GUI 与 CLI 通过 `scripts/BuildRust.ps1 -Action Release` 编译，GUI 部署时保留 `AntiDefender.exe` 名称并嵌入产品图标；当前 macOS 主机没有 Windows 目标工具链，尚未验证该 Release 构建。迁移进度及平台验证限制见 [Rust 跨平台整合文档](documents/demands/2026-11-08-rust-cross-platform-integration.md)。
 
-## Features
+## Legacy macOS feature reference
+
+以下条目保留旧 macOS Swift 应用的功能背景；当前 Rust 功能和验收状态以跨平台整合文档为准。Swift/Xcode 应用入口已退役。
 
 ### Search & Discover
 - **Real-time Search** find ports by name with instant results
@@ -62,7 +64,7 @@ A native macOS application for managing [MacPorts](https://www.macports.org/) pa
 - **Default file handler** declares archive content types with Launch Services. Use **Set as Default Extractor** to ask macOS to approve OSXUtility for the supported formats; macOS may ask for consent per format
 
 ### User Experience
-- **Native macOS Design** built with SwiftUI using a three-column `NavigationSplitView`
+- **Unified desktop UI** the current application uses egui with Material styling
 - **WhiteSur-inspired appearance** soft neutral surfaces, macOS blue accents, rounded controls, and translucent section headers
 - **Dark Mode** full dark-mode support with automatic or manual switching (System / Light / Dark)
 - **Interface Language** English, Italian, Spanish, French, German, Portuguese, Japanese, Korean, Simplified Chinese, and Traditional Chinese are available. The app follows the macOS system language by default; choose a language in Preferences to override it.
@@ -119,11 +121,10 @@ BeagleX tools are available from the left sidebar. **Automation** and **OSXLaunc
 
 ## Requirements
 
-- **macOS 14.0 (Sonoma)** or later
-- **[MacPorts](https://www.macports.org/install.php)** installed at `/opt/local/bin/port`
-- **Xcode 15+** (for building from source)
+- **Rust stable toolchain** (for building from source)
 - **Git LFS** for the bundled Windows/runtime toolchain files
-- **Optional 7-Zip CLI** (`7zz` or `7z` from MacPorts/Homebrew) for 7Z, RAR, and extended archive formats; ZIP/JAR and common TAR formats use the integrated Swift packages
+- **Optional [MacPorts](https://www.macports.org/install.php) or Homebrew** for platform tools managed by the application
+- **Optional 7-Zip CLI** (`7zz` or `7z`) for 7Z, RAR, and extended archive formats
 
 ## Installation
 
@@ -138,64 +139,29 @@ BeagleX tools are available from the left sidebar. **Automation** and **OSXLaunc
 
 Git LFS must be installed before cloning so the Windows and cross-compilation runtime files are downloaded as real files.
 
-2. Open in Xcode and build:
+2. Build and run the unified Rust application:
    ```bash
-   open OSXUtility.xcodeproj
+   cargo run --locked --package app-unified
    ```
-
-3. Press **⌘R** to build and run.
 
 ### Build Release Package
 
-Build an unsigned universal macOS Release app and package it as a ZIP:
+Build the Rust macOS app and Finder extension, then assemble the `.app` bundle:
 
 ```bash
-xcodebuild -quiet -project OSXUtility.xcodeproj -scheme OSXUtility -configuration Release -destination 'generic/platform=macOS' -derivedDataPath build/DerivedData -jobs 6 CODE_SIGNING_ALLOWED=NO build
-mkdir -p build/Release
-ditto -c -k --sequesterRsrc --keepParent build/DerivedData/Build/Products/Release/OSXUtility.app build/Release/OSXUtility.zip
-unzip -t build/Release/OSXUtility.zip
+cargo build --release --locked --jobs 6 --package app-unified --package finder-uninstall-extension
+bash scripts/package_unified_macos.sh
 ```
 
-The app is built at `build/DerivedData/Build/Products/Release/OSXUtility.app`, and the ZIP package is `build/Release/OSXUtility.zip`. This local package is not code-signed or notarized. Sparkle self-updates also remain disabled until a release is signed with the publisher's key and a signed appcast is published.
+The package script writes `dist/OSXUtility-Unified.app`. Publisher signing and notarization are separate release steps. OSXUtility's own Sparkle self-updater has not yet migrated to Rust.
 
-Finder integration is delivered as a Finder Sync extension. After installing a signed build, enable **OSXUtility Finder Integration** in **System Settings > General > Login Items & Extensions > Finder**. Self-updates require the publisher's Sparkle EdDSA key in `OSXUTILITY_SPARKLE_PUBLIC_ED_KEY` and a signed appcast at the configured HTTPS feed; the repository does not contain a private signing key.
+Finder integration is delivered by the Rust Finder Sync extension. After installing a signed build, enable **OSXUtility Finder Integration** in **System Settings > General > Login Items & Extensions > Finder**. The repository does not contain signing private keys.
 
 Applications remain searchable across the installed app list, and update checks query all detected sources together. Sparkle updates install directly only when the feed archive and embedded EdDSA key pass the app's preflight checks; unsupported formats or signature metadata offer an HTTPS vendor page for manual installation. Homebrew Cask search uses a local SQLite FTS5 index with ranked prefix matching and can fall back to the cached catalog offline. Cask installs use an existing Homebrew when available; otherwise, the app downloads the official Homebrew source tarball into Application Support after the user chooses Install. Homebrew output and download percentages stream to the console. MacPorts remains a separate install dependency.
 
 ## Architecture
 
-The macOS app and Rust runtimes group implementation files by feature. Entry points remain at the source root; shared components are kept in each app's `Shared` or `shared` folder.
-
-```
-OSXUtility/
-├── MacPortsUtilityApp.swift
-├── ContentView.swift
-├── Features/
-│   ├── Applications/       # Discovery, installation, removal, updates
-│   ├── Archives/           # Archive formats, compression, and extraction
-│   ├── Automation/         # Launch items and scheduled work
-│   ├── Cleanup/            # Cache, leftovers, and disk cleanup
-│   ├── Downloads/          # Download engine and queue
-│   ├── Hosts/              # Hosts file management
-│   ├── MacPorts/           # Port search, install, and updates
-│   ├── Monitoring/         # System, process, and menu bar metrics
-│   ├── Screenshots/        # Capture, annotation, and pinned images
-│   ├── Security/           # Scanning, quarantine, and audit
-│   └── Shared/             # Reusable UI and app-wide services
-├── Theme/
-└── Assets.xcassets/
-
-runtimes/
-├── app-material/src/                   # Material theme for the unified UI
-├── app-core/src/features/              # Feature contracts and policy
-├── app-platform-windows/src/features/  # Windows implementations
-├── app-integration/src/features/       # External tools and integrations
-├── app-ui/src/features/                # Legacy Windows egui panels retained for parity review
-├── app-cli/src/features/               # Windows CLI commands
-└── app-unified/src/features/           # Cross-platform egui features
-```
-
-Each Swift feature contains the `Models`, `Services`, and `Views` folders it needs. Rust features retain their original module names through path declarations in each crate's entry point, so existing imports keep working. See the [feature organization record](documents/demands/2026-11-08-functional-module-structure.md) for scope and validation.
+The active desktop application is the Rust workspace. `runtimes/app-unified` owns the shared egui interface; `app-core` contains cross-platform contracts and policy; platform crates provide Windows and macOS system integrations; `app-material` supplies the shared visual system. Some Rust-covered Swift sources remain because unfinished Swift features still call into them; they can be retired after those remaining call paths migrate. See the [feature organization record](documents/demands/2026-11-08-functional-module-structure.md) and [migration status](documents/demands/2026-11-08-rust-cross-platform-integration.md).
 
 ## Keyboard Shortcuts
 

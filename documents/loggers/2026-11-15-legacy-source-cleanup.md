@@ -55,3 +55,9 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 删除上述四个不可达 PowerShell 模块和四个仅由其动态加载的 C# 类型；移除仅针对旧模块的 PowerShell 测试入口/用例。`app-core` 已有进程名归一、高资源候选分组、身份变化、取消和处置边界测试；本次没有运行测试。
 - 复核范围：全仓库源码引用、PowerShell `Import-Module`/`Add-Type` 调用、Release 入口、Rust UI/provider/CLI 入口。尚未运行 Windows target 编译或真实系统进程/句柄操作；因此本次证明的是代码引用退役和 macOS host 编译，不代表 Windows 实机验收。
 - 验证：删除后活动 scripts/Rust 源码中的旧类型/模块引用搜索为空，`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过。额外把 Windows 专用 `app-cli` 强行作为 macOS host 检查时失败，错误来自未改动的 `app-platform-windows` 中 Windows API/条件分支代码；这不构成 Windows target 编译结果。未运行测试或 GUI。
+
+## 2026-11-16 已迁移 Swift 源码清理
+
+- 删除 35 个已由 Rust `app-unified` 功能覆盖且不再需要保留给未迁移 Swift 调用链的文件：旧 SwiftUI `ContentView`/App 入口、Cleanup、Downloads、Hosts、Screenshots 模块，以及两个旧 Swift smoke-test 源文件。未删除 Applications、MacPorts、Monitoring 或 `AppTheme`：未迁移的 Swift Archives、Automation 和 Security 源码仍调用其中的 `PortsManager`、监控快照/采样器及主题类型，需等这些调用路径改为 Rust 后再清理。
+- `OSXUtilityUpdateManager.swift` 和 `SoftwareUpdatePreferencesView.swift` 保留；Rust 统一入口尚未提供 OSXUtility 自身 Sparkle 稳定/Beta/Nightly 更新设置。`scripts/cCleanerPlus/upstream/main.py` 和两个上游 Python 测试也保留：Cleaner Plus 的 Rule Store 页面操作还未进入 Rust UI。当前 Git 跟踪的 C# 源文件为 0；Cargo vendored 依赖中的 3 个 Swift 示例不属于产品代码，保留不动。
+- 静态复核确认：没有活动 Xcode project/workspace 构建入口；删除范围有 Rust UI/provider 对应实现，Rust app-unified 未引用已删除 Swift 文件。README 已把 Rust 标为当前入口并移除过时的 Xcode 构建说明。未运行 Swift 构建、Rust 测试、GUI 或 Windows/Linux 实机验收。

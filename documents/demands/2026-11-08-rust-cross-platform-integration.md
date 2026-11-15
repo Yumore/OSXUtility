@@ -2,7 +2,7 @@
 
 ## 目标
 
-在同一 Rust 界面中提供 macOS、Windows、Linux 共用的导航与功能契约；编译时只链接目标系统的适配器，运行时检查可选工具和服务。迁移期间保留旧 macOS SwiftUI 与 Rust `app-ui` 源码作为对照；Windows 正式 GUI 入口由统一版 `app-unified` 提供。
+在同一 Rust 界面中提供 macOS、Windows、Linux 共用的导航与功能契约；编译时只链接目标系统的适配器，运行时检查可选工具和服务。已完成迁移的旧 macOS SwiftUI 功能源会按功能退役；尚有差异的档案、自动化、安全与自更新实现继续保留供 parity 审查。Windows 正式 GUI 入口由统一版 `app-unified` 提供。
 
 ## 来源与目录
 
@@ -723,7 +723,7 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 
 - Removed the unreferenced C# launcher/terminal source group (`AntiDefenderEngineLauncher`, its PowerShell bootstrap, ConPTY host, terminal control, and generated assembly attributes). The active Windows release path builds and deploys the Rust `app-cli` release tool; no C# project or solution is tracked.
 - Kept the C# sources still loaded by PowerShell process-management compatibility flows: `AntiDefenderOpenFileResourceEnumerator`, `AntiDefenderTheme`, `AntiDefenderMaterialForm`, and `AntiDefenderMaterialDialog`.
-- Swift feature sources remain until their corresponding Rust feature and packaging/compatibility responsibilities are complete. The Xcode project deletion in the current worktree predates this cleanup and remains outside this change; the tracked project manifest is not rewritten. Android CleanAd Python workflows remain active and have not reached Rust parity; vendored C#-independent Python build/upstream sources are not product migrations.
+- As of 2026-11-16, retired the Swift app entry point and standalone Cleanup, Downloads, Hosts, and Screenshots modules after their Rust replacements were present. Applications, MacPorts, and Monitoring have Rust counterparts but their Swift source remains as a dependency of unfinished Swift Archives, Automation, and Security call paths; remove those modules after the remaining Swift callers migrate. No active Xcode project is tracked. The three tracked C Cleaner Plus Python files remain because the Python UI still has a Rule Store feature not mounted in `app-unified`; no tracked C# source remains. Three Swift examples under `runtimes/toolchains` are vendored third-party test fixtures, not product code.
 
 ## 2026-11-15 Kudu Malware Protection localization
 
