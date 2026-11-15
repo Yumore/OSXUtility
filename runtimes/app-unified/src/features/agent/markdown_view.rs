@@ -77,6 +77,17 @@ pub(crate) fn apply_material_theme(mode: ThemeMode) {
     });
 }
 
+pub(crate) fn apply_pi_theme_json(json: &str) -> bool {
+    let Ok(theme_json) = app_agent::tui::theme_json::ThemeJson::parse(json) else {
+        return false;
+    };
+    let Ok(theme) = theme_json.to_theme() else {
+        return false;
+    };
+    app_agent::tui::global_theme_manager().set(theme);
+    true
+}
+
 fn ansi_layout_job(ui: &egui::Ui, text: &str) -> LayoutJob {
     let palette = app_material::palette(if ui.visuals().dark_mode {
         ThemeMode::Dark

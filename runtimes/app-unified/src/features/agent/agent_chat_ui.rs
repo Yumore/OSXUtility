@@ -352,6 +352,10 @@ pub(crate) struct AgentChatPanel {
     extension_render_batch: Option<u64>,
     extension_render_next_batch: u64,
     markdown_theme: Option<ThemeMode>,
+    extension_themes: Vec<app_agent::ChatExtensionTheme>,
+    selected_extension_theme: Option<String>,
+    extension_theme_dirty: bool,
+    extension_theme_error: bool,
     resources: app_agent::ChatResources,
     resources_reloading: bool,
     resource_reload_rejected: bool,
@@ -408,9 +412,21 @@ impl AgentChatPanel {
         self.ensure_started();
         self.poll();
         self.sync_rendered_messages();
-        if self.markdown_theme != Some(theme) {
-            agent_markdown_view::apply_material_theme(theme);
+        if self.markdown_theme != Some(theme) || self.extension_theme_dirty {
+            let selected_theme = self.selected_extension_theme.as_deref().and_then(|name| {
+                self.extension_themes
+                    .iter()
+                    .find(|candidate| candidate.name == name)
+            });
+            let applied = selected_theme
+                .map(|candidate| agent_markdown_view::apply_pi_theme_json(&candidate.json))
+                .unwrap_or(false);
+            if !applied {
+                agent_markdown_view::apply_material_theme(theme);
+            }
+            self.extension_theme_error = selected_theme.is_some() && !applied;
             self.markdown_theme = Some(theme);
+            self.extension_theme_dirty = false;
         }
 
         ui.heading(language::text(language, "agent_chat_title"));
@@ -533,6 +549,7 @@ impl AgentChatPanel {
             self.show_extension_dialog(ui, theme, language);
             self.show_extension_commands(ui, theme, language, can_manage_turn);
             self.show_extension_capabilities(ui, theme, language);
+            self.show_extension_themes(ui, theme, language);
             self.show_extension_oauth(
                 ui,
                 theme,
@@ -2581,6 +2598,71 @@ impl AgentChatPanel {
         });
     }
 
+    fn replace_extension_themes(&mut self, themes: Vec<app_agent::ChatExtensionTheme>) {
+        self.extension_themes = themes;
+        if self
+            .selected_extension_theme
+            .as_ref()
+            .is_some_and(|selected| {
+                !self
+                    .extension_themes
+                    .iter()
+                    .any(|theme| &theme.name == selected)
+            })
+        {
+            self.selected_extension_theme = None;
+        }
+        self.extension_theme_dirty = true;
+        self.extension_theme_error = false;
+    }
+
+    fn show_extension_themes(&mut self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
+        if !self.ready {
+            return;
+        }
+        let names = self
+            .extension_themes
+            .iter()
+            .map(|theme| theme.name.clone())
+            .collect::<Vec<_>>();
+        let mut selected = self.selected_extension_theme.clone();
+        egui::CollapsingHeader::new(language::text(language, "agent_chat_pi_themes_title"))
+            .default_open(false)
+            .show(ui, |ui| {
+                super::material_card(ui, theme, |ui| {
+                    ui.small(language::text(language, "agent_chat_pi_themes_description"));
+                    egui::ComboBox::from_id_salt("agent_chat_pi_theme_picker")
+                        .selected_text(selected.as_deref().unwrap_or_else(|| {
+                            language::text(language, "agent_chat_pi_themes_material")
+                        }))
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(
+                                &mut selected,
+                                None,
+                                language::text(language, "agent_chat_pi_themes_material"),
+                            );
+                            for name in &names {
+                                ui.selectable_value(&mut selected, Some(name.clone()), name);
+                            }
+                        });
+                    if names.is_empty() {
+                        ui.weak(language::text(language, "agent_chat_pi_themes_empty"));
+                    }
+                    if self.extension_theme_error {
+                        ui.colored_label(
+                            app_material::warning(),
+                            language::text(language, "agent_chat_pi_themes_invalid"),
+                        );
+                    }
+                });
+            });
+        if selected != self.selected_extension_theme {
+            self.selected_extension_theme = selected;
+            self.extension_theme_dirty = true;
+            self.extension_theme_error = false;
+        }
+    }
+
     fn show_extension_oauth(
         &mut self,
         ui: &mut egui::Ui,
@@ -2954,6 +3036,7 @@ impl AgentChatPanel {
                     resources,
                     extension_commands,
                     extension_capabilities,
+                    themes,
                     oauth_providers,
                 }) => {
                     self.retry_available = retry_supported;
@@ -2964,6 +3047,7 @@ impl AgentChatPanel {
                     self.clear_durable_views();
                     self.extension_commands = extension_commands;
                     self.extension_capabilities = extension_capabilities;
+                    self.replace_extension_themes(themes);
                     self.oauth_providers = oauth_providers;
                     self.oauth_busy = None;
                     self.oauth_prompt = None;
@@ -3297,6 +3381,7 @@ impl AgentChatPanel {
                     resources,
                     extension_commands,
                     extension_capabilities,
+                    themes,
                     oauth_providers,
                 }) => {
                     self.messages = history;
@@ -3307,6 +3392,7 @@ impl AgentChatPanel {
                     self.resource_reload_result = None;
                     self.extension_commands = extension_commands;
                     self.extension_capabilities = extension_capabilities;
+                    self.replace_extension_themes(themes);
                     self.oauth_providers = oauth_providers;
                     self.oauth_busy = None;
                     self.oauth_prompt = None;
@@ -3346,6 +3432,7 @@ impl AgentChatPanel {
                     thinking_level,
                     extension_commands,
                     extension_capabilities,
+                    themes,
                     oauth_providers,
                     result,
                 }) => {
@@ -3360,6 +3447,7 @@ impl AgentChatPanel {
                     self.pending_thinking_level = None;
                     self.extension_commands = extension_commands;
                     self.extension_capabilities = extension_capabilities;
+                    self.replace_extension_themes(themes);
                     self.oauth_providers = oauth_providers;
                     self.extension_dialog = None;
                     self.extension_command_flow = None;

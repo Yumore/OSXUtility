@@ -30,6 +30,8 @@ const MAX_CONCURRENT_EXTENSION_RENDER_BATCHES: usize = 2;
 const MAX_DURABLE_RUNS_APPROVAL_BYTES: usize = 64 * 1024;
 const MAX_SESSION_NAME_CHARS: usize = 128;
 const MAX_ENTRY_LABEL_CHARS: usize = 128;
+const MAX_CHAT_THEMES: usize = 32;
+const MAX_CHAT_THEME_JSON_BYTES: usize = 128 * 1024;
 static ACTIVE_EXTENSION_RENDER_BATCHES: AtomicUsize = AtomicUsize::new(0);
 
 struct ExtensionRenderWorkerPermit;
@@ -116,6 +118,12 @@ pub struct ChatSessionInfo {
 pub struct ChatExtensionCommand {
     pub name: String,
     pub description: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatExtensionTheme {
+    pub name: String,
+    pub json: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -247,6 +255,7 @@ pub enum ChatEvent {
         resources: ChatResources,
         extension_commands: Vec<ChatExtensionCommand>,
         extension_capabilities: ChatExtensionCapabilitySummary,
+        themes: Vec<ChatExtensionTheme>,
         oauth_providers: Vec<ChatOAuthProvider>,
     },
     ModelChanged {
@@ -290,6 +299,7 @@ pub enum ChatEvent {
         resources: ChatResources,
         extension_commands: Vec<ChatExtensionCommand>,
         extension_capabilities: ChatExtensionCapabilitySummary,
+        themes: Vec<ChatExtensionTheme>,
         oauth_providers: Vec<ChatOAuthProvider>,
     },
     ResourcesReloaded {
@@ -299,6 +309,7 @@ pub enum ChatEvent {
         thinking_level: ai::types::ThinkingLevel,
         extension_commands: Vec<ChatExtensionCommand>,
         extension_capabilities: ChatExtensionCapabilitySummary,
+        themes: Vec<ChatExtensionTheme>,
         oauth_providers: Vec<ChatOAuthProvider>,
         result: ChatResourceReloadResult,
     },
@@ -853,6 +864,71 @@ fn registered_extension_capabilities(
     summary
 }
 
+fn discovered_chat_themes(
+    context: &cli::session::ReloadContext,
+    cwd: &Path,
+    project_trusted: bool,
+    no_themes: bool,
+) -> Vec<ChatExtensionTheme> {
+    if no_themes {
+        return Vec::new();
+    }
+
+    let (mut registry, _) = cli::themes::ThemeRegistry::discover(cwd, project_trusted);
+    let extension_paths = context
+        .discovered_theme_paths
+        .lock()
+        .map(|paths| paths.clone())
+        .unwrap_or_default();
+    registry.merge_discovered(&extension_paths);
+
+    let mut themes = Vec::new();
+    let mut seen_names = HashSet::new();
+    for name in registry.names().take(MAX_CHAT_THEMES.saturating_mul(4)) {
+        if themes.len() >= MAX_CHAT_THEMES {
+            break;
+        }
+        let display_name = name
+            .chars()
+            .filter(|character| !character.is_control())
+            .take(128)
+            .collect::<String>();
+        if display_name.is_empty() || !seen_names.insert(display_name.clone()) {
+            continue;
+        }
+        let Some(path) = registry.get(name) else {
+            continue;
+        };
+        let Ok(metadata) = std::fs::symlink_metadata(path) else {
+            continue;
+        };
+        if metadata.file_type().is_symlink()
+            || !metadata.is_file()
+            || metadata.len() > MAX_CHAT_THEME_JSON_BYTES as u64
+        {
+            continue;
+        }
+        let Ok(file) = std::fs::File::open(path) else {
+            continue;
+        };
+        let mut json = String::new();
+        let Ok(bytes_read) = file
+            .take((MAX_CHAT_THEME_JSON_BYTES + 1) as u64)
+            .read_to_string(&mut json)
+        else {
+            continue;
+        };
+        if bytes_read > MAX_CHAT_THEME_JSON_BYTES {
+            continue;
+        }
+        themes.push(ChatExtensionTheme {
+            name: display_name,
+            json,
+        });
+    }
+    themes
+}
+
 fn bounded_extension_text(value: &str, max_chars: usize) -> String {
     let mut chars = value.chars();
     let text: String = chars.by_ref().take(max_chars).collect();
@@ -1285,6 +1361,7 @@ async fn run_chat(
         };
     let mut extension_commands = registered_extension_commands(&reload_context);
     let mut extension_capabilities = registered_extension_capabilities(&reload_context);
+    let mut themes = discovered_chat_themes(&reload_context, &cwd, project_trusted, args.no_themes);
     let mut oauth_providers = crate::native_oauth::registered_providers(&reload_context);
     let mut project_context_sources =
         match install_selected_project_context(&harness, &cwd, &project_context_paths).await {
@@ -1373,6 +1450,7 @@ async fn run_chat(
             resources,
             extension_commands: extension_commands.clone(),
             extension_capabilities: extension_capabilities.clone(),
+            themes: themes.clone(),
             oauth_providers: oauth_providers.clone(),
         })
         .is_err()
@@ -1702,6 +1780,8 @@ async fn run_chat(
                             &reload_context,
                         )
                         .await;
+                        let resolved_project_trust =
+                            outcome.project_trusted.unwrap_or(project_trusted);
                         if !outcome.had_errors {
                             let refreshed_tools =
                                 match validate_loaded_extensions(&reload_context, &approved_extensions) {
@@ -1728,6 +1808,12 @@ async fn run_chat(
                             extension_commands = registered_extension_commands(&reload_context);
                             extension_capabilities =
                                 registered_extension_capabilities(&reload_context);
+                            themes = discovered_chat_themes(
+                                &reload_context,
+                                &cwd,
+                                resolved_project_trust,
+                                reload_context.args.no_themes,
+                            );
                             oauth_providers = crate::native_oauth::registered_providers(&reload_context);
 
                             let models = reload_context
@@ -1805,6 +1891,7 @@ async fn run_chat(
                             thinking_level,
                             extension_commands: extension_commands.clone(),
                             extension_capabilities: extension_capabilities.clone(),
+                            themes: themes.clone(),
                             oauth_providers: oauth_providers.clone(),
                             result,
                         });
@@ -2157,6 +2244,12 @@ async fn run_chat(
                                     registered_extension_commands(&fork_reload_context);
                                 let extension_capabilities =
                                     registered_extension_capabilities(&fork_reload_context);
+                                let themes = discovered_chat_themes(
+                                    &fork_reload_context,
+                                    &cwd,
+                                    project_trusted,
+                                    fork_reload_context.args.no_themes,
+                                );
                                 let fork_oauth_providers = crate::native_oauth::registered_providers(
                                     &fork_reload_context,
                                 );
@@ -2268,6 +2361,7 @@ async fn run_chat(
                                     resources,
                                     extension_commands,
                                     extension_capabilities,
+                                    themes,
                                     oauth_providers: fork_oauth_providers.clone(),
                                 });
                                 oauth_providers = fork_oauth_providers;
