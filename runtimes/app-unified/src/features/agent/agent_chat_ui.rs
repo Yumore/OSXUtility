@@ -10,7 +10,9 @@ pub(crate) struct AgentChatPanel {
     started: bool,
     ready: bool,
     running: bool,
-    model: Option<String>,
+    model: Option<app_agent::ai::Model>,
+    available_models: Vec<app_agent::ai::Model>,
+    pending_model: Option<(String, String)>,
     messages: Vec<ChatMessage>,
     streaming_index: Option<usize>,
     input: String,
@@ -25,13 +27,7 @@ impl AgentChatPanel {
         ui.heading(language::text(language, "agent_chat_title"));
         ui.label(language::text(language, "agent_chat_description"));
         ui.horizontal(|ui| {
-            if let Some(model) = &self.model {
-                ui.weak(format!(
-                    "{}: {model}",
-                    language::text(language, "agent_chat_model")
-                ));
-            }
-            if !self.running && self.client.is_some() {
+            if !self.running && self.pending_model.is_none() && self.client.is_some() {
                 if ui
                     .button(language::text(language, "agent_chat_reconnect"))
                     .clicked()
@@ -40,6 +36,8 @@ impl AgentChatPanel {
                     self.started = false;
                     self.ready = false;
                     self.model = None;
+                    self.available_models.clear();
+                    self.pending_model = None;
                     self.error = None;
                     self.ensure_started();
                 }
@@ -70,6 +68,7 @@ impl AgentChatPanel {
             });
         } else {
             ui.add_space(8.0);
+            self.show_model_selector(ui, language);
             let transcript_height = (ui.available_height() - 132.0).max(160.0);
             egui::ScrollArea::vertical()
                 .id_salt("agent_chat_transcript")
@@ -157,10 +156,21 @@ impl AgentChatPanel {
         };
         loop {
             match client.try_recv() {
-                Ok(ChatEvent::Ready { history, model }) => {
+                Ok(ChatEvent::Ready {
+                    history,
+                    model,
+                    models,
+                }) => {
                     self.messages = history;
                     self.model = Some(model);
+                    self.available_models = models;
+                    self.pending_model = None;
                     self.ready = true;
+                    self.error = None;
+                }
+                Ok(ChatEvent::ModelChanged(model)) => {
+                    self.model = Some(model);
+                    self.pending_model = None;
                     self.error = None;
                 }
                 Ok(ChatEvent::Streaming(text)) => {
@@ -185,6 +195,9 @@ impl AgentChatPanel {
                 Ok(ChatEvent::Failed(error)) => {
                     self.running = false;
                     self.error = Some(error);
+                    if error == ChatFailure::Model {
+                        self.pending_model = None;
+                    }
                     self.streaming_index = None;
                 }
                 Err(TryRecvError::Empty) => break,
@@ -224,12 +237,78 @@ impl AgentChatPanel {
             self.error = Some(ChatFailure::Runtime);
         }
     }
+
+    fn show_model_selector(&mut self, ui: &mut egui::Ui, language: Language) {
+        if self.available_models.is_empty() {
+            return;
+        }
+        let current = self.model.as_ref().map(model_key);
+        let displayed = self.pending_model.clone().or_else(|| current.clone());
+        let mut selected = displayed.clone();
+        ui.horizontal(|ui| {
+            ui.label(language::text(language, "agent_chat_model"));
+            ui.add_enabled_ui(!self.running && self.pending_model.is_none(), |ui| {
+                egui::ComboBox::from_id_salt("agent_chat_model_selector")
+                    .selected_text(
+                        displayed
+                            .as_ref()
+                            .and_then(|key| {
+                                self.available_models
+                                    .iter()
+                                    .find(|model| model_key(model) == *key)
+                            })
+                            .map(model_label)
+                            .unwrap_or_else(|| "—".to_owned()),
+                    )
+                    .show_ui(ui, |ui| {
+                        for model in &self.available_models {
+                            ui.selectable_value(
+                                &mut selected,
+                                Some(model_key(model)),
+                                model_label(model),
+                            );
+                        }
+                    });
+            });
+            if self.pending_model.is_some() {
+                ui.spinner();
+                ui.weak(language::text(language, "agent_chat_model_changing"));
+            }
+        });
+        if selected != displayed {
+            if let Some(model) = selected.as_ref().and_then(|key| {
+                self.available_models
+                    .iter()
+                    .find(|model| model_key(model) == *key)
+            }) {
+                if self
+                    .client
+                    .as_ref()
+                    .is_some_and(|client| client.set_model(model.clone()))
+                {
+                    self.pending_model = selected;
+                    self.error = None;
+                } else {
+                    self.error = Some(ChatFailure::Runtime);
+                }
+            }
+        }
+    }
+}
+
+fn model_key(model: &app_agent::ai::Model) -> (String, String) {
+    (model.provider.clone(), model.id.clone())
+}
+
+fn model_label(model: &app_agent::ai::Model) -> String {
+    format!("{} · {}/{}", model.name, model.provider, model.id)
 }
 
 fn failure_key(failure: ChatFailure) -> &'static str {
     match failure {
         ChatFailure::Configuration => "agent_chat_configuration_error",
         ChatFailure::Request => "agent_chat_request_error",
+        ChatFailure::Model => "agent_chat_model_error",
         ChatFailure::Startup | ChatFailure::Runtime => "agent_chat_start_error",
     }
 }

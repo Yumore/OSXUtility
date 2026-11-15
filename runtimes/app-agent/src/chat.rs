@@ -28,15 +28,18 @@ pub enum ChatFailure {
     Configuration,
     Startup,
     Request,
+    Model,
     Runtime,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ChatEvent {
     Ready {
         history: Vec<ChatMessage>,
-        model: String,
+        model: ai::Model,
+        models: Vec<ai::Model>,
     },
+    ModelChanged(ai::Model),
     Streaming(String),
     Finished {
         final_text: Option<String>,
@@ -47,6 +50,7 @@ pub enum ChatEvent {
 
 enum ChatCommand {
     Prompt(String),
+    SetModel(ai::Model),
     Abort,
     Shutdown,
 }
@@ -64,6 +68,10 @@ impl ChatClient {
 
     pub fn abort(&self) -> bool {
         self.commands.send(ChatCommand::Abort).is_ok()
+    }
+
+    pub fn set_model(&self, model: ai::Model) -> bool {
+        self.commands.send(ChatCommand::SetModel(model)).is_ok()
     }
 
     pub fn try_recv(&self) -> Result<ChatEvent, TryRecvError> {
@@ -150,10 +158,6 @@ async fn run_chat(
                 return;
             }
         };
-    let model = format!(
-        "{} · {}/{}",
-        resolved.model.name, resolved.model.provider, resolved.model.id
-    );
     let catalog = cli::provider::authenticated_catalog(&resolved);
     let session = cli::agent_session::AgentSession::new(harness, catalog, Vec::new(), cwd);
     let entries = match session.entries().await {
@@ -171,7 +175,15 @@ async fn run_chat(
         }
     };
     let history = history_from_entries(entries, tip.as_deref());
-    if events.send(ChatEvent::Ready { history, model }).is_err() {
+    let models = session.catalog().to_vec();
+    if events
+        .send(ChatEvent::Ready {
+            history,
+            model: resolved.model,
+            models,
+        })
+        .is_err()
+    {
         return;
     }
 
@@ -189,7 +201,7 @@ async fn run_chat(
                         let _ = session.abort().await;
                         break;
                     }
-                    Some(ChatCommand::Prompt(_)) => {}
+                    Some(ChatCommand::Prompt(_) | ChatCommand::SetModel(_)) => {}
                 },
                 result = active => {
                     discard_pending_events(&mut upstream_events);
@@ -223,6 +235,16 @@ async fn run_chat(
                         active_prompt = Some(tokio::spawn(async move {
                             active_session.prompt(&prompt, Vec::new()).await.map_err(|_| ())
                         }));
+                    }
+                    Some(ChatCommand::SetModel(model)) => {
+                        match session.set_model(model.clone()).await {
+                            Ok(()) => {
+                                let _ = events.send(ChatEvent::ModelChanged(model));
+                            }
+                            Err(_) => {
+                                let _ = events.send(ChatEvent::Failed(ChatFailure::Model));
+                            }
+                        }
                     }
                     Some(ChatCommand::Abort) => {}
                     Some(ChatCommand::Shutdown) | None => break,

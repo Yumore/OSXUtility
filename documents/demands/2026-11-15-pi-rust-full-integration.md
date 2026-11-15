@@ -21,9 +21,9 @@
 
 | 上游 crate / 功能面 | 需要接入的能力 | OSXUtility 界面或服务 | 当前进度 |
 |---|---|---|---|
-| `rpi-ai` | Anthropic 和 OpenAI-compatible provider、流式响应、模型/API/输入模态与兼容设置、usage | 模型配置、对话流、模型能力及用量展示 | 模型目录、provider 请求解析和文本流式对话已接入；usage 与高级输入模态未接入 |
-| `rpi-runtime` | provider/model catalog、配置与凭据读取、provider 解析和绑定 | 设置页、凭据存储、provider 状态与模型选择 | 目录、默认模型、已保存凭据管理和聊天会话 provider 解析已接入 |
-| `rpi-agent` | agent loop、工具调用、事件、hooks、queue/steer/follow-up、取消 | 会话视图、事件流、工具审批、取消与排队操作 | 持久聊天、assistant 文本流和取消已接入；工具、hooks、steer/follow-up 未接入 |
+| `rpi-ai` | Anthropic 和 OpenAI-compatible provider、流式响应、模型/API/输入模态与兼容设置、usage | 模型配置、对话流、模型能力及用量展示 | 模型目录、provider 请求解析、文本流式对话和会话内模型切换已接入；usage 与高级输入模态未接入 |
+| `rpi-runtime` | provider/model catalog、配置与凭据读取、provider 解析和绑定 | 设置页、凭据存储、provider 状态与模型选择 | 目录、默认模型、已保存凭据管理、会话 provider 解析及已认证模型切换已接入 |
+| `rpi-agent` | agent loop、工具调用、事件、hooks、queue/steer/follow-up、取消 | 会话视图、事件流、工具审批、取消与排队操作 | 持久聊天、assistant 文本流、会话内模型切换和取消已接入；工具、hooks、steer/follow-up 未接入 |
 | `rpi-tools` | `read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`、Windows PowerShell、执行环境与输出边界 | 受授权工作区约束的工具面板、变更预览、命令确认及结果视图 | 未接入 |
 | `rpi-durable` | durable journal domain/storage，SQLite 可选后端 | 本地会话恢复与任务历史 | 未接入 |
 | `rpi-harness` | JSONL 会话持久化/恢复、branches/lanes、compaction、resources、skills、templates、context | 会话列表、分支、压缩、资源/技能/模板与上下文管理 | 全局 JSONL 会话持久化及最新会话恢复已接入；分支、压缩、资源与项目上下文未接入 |
@@ -39,7 +39,8 @@
 - 统一 UI 增加 AI 助手入口，异步读取 `rpi_cli::provider::catalog_all()`，支持按名称、模型 ID、provider 和 API 过滤，并显示模型能力摘要。
 - 设置页可保存全局默认 provider/model，并管理目录 provider 的 API 凭据。设置经 pi-rust API 写入 `~/.rpi/agent/settings.json` 与 `auth.json`；Unix 凭据文件为 0600 权限但未加密，Windows 不提供相同 Unix 文件权限保证。界面只显示是否已保存；输入使用遮蔽控件，离开页面或释放面板时清除输入缓冲。
 - 对话页通过上游 provider resolver、`session::build` 和 `AgentSession` 发起用户显式提交的请求，并读取 pi-rust 事件广播呈现 assistant 文本流；JSONL 会话存储在全局 pi-rust 配置目录下的 `osxutility-sessions` 并恢复最近会话。取消按钮调用上游 abort。
-- 当前聊天默认禁用工具、扩展、项目上下文、技能和模板，避免未集成审批 UI 前产生文件、命令或插件副作用；请求错误只呈现通用本地化信息。此阶段尚无多会话选择、分支、模型切换、图片附件或 usage 卡片。
+- 聊天页模型选择器来自上游 authenticated catalog，切换调用 `AgentSession::set_model`，只影响当前 session；全局默认仍由设置页管理。
+- 当前聊天默认禁用工具、扩展、项目上下文、技能和模板，避免未集成审批 UI 前产生文件、命令或插件副作用；请求错误只呈现通用本地化信息。此阶段尚无多会话选择、分支、图片附件或 usage 卡片。
 - 其余功能仍按上表逐片实现，不能据此宣称全功能接入完成。
 
 ## 完成标准

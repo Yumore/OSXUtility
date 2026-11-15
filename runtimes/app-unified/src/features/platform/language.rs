@@ -1601,6 +1601,8 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "agent_chat_title" => ["pi-rust 对话", "pi-rust 對話", "pi-rust chat"],
         "agent_chat_description" => ["对话记录保存在本机。当前阶段不会加载工具、扩展或项目上下文；每次模型请求都由你点击发送。", "對話記錄保存在本機。目前階段不會載入工具、擴充功能或專案上下文；每次模型請求都由你點擊傳送。", "Conversations are saved locally. This stage does not load tools, extensions, or project context; each model request starts only when you select Send."],
         "agent_chat_model" => ["当前模型", "目前模型", "Current model"],
+        "agent_chat_model_changing" => ["正在切换…", "正在切換…", "Switching…"],
+        "agent_chat_model_error" => ["切换模型失败。请重新连接后重试。", "切換模型失敗。請重新連線後重試。", "Could not switch models. Reconnect and try again."],
         "agent_chat_loading" => ["正在恢复本机会话…", "正在還原本機工作階段…", "Restoring the local session…"],
         "agent_chat_empty" => ["发送消息以开始对话。", "傳送訊息以開始對話。", "Send a message to start the conversation."],
         "agent_chat_input_hint" => ["输入消息…", "輸入訊息…", "Enter a message…"],
