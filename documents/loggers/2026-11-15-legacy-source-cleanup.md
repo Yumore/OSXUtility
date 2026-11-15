@@ -32,3 +32,10 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 ## 2026-11-15 构建工具迁移
 
 将原 `scripts/collect_unified_cargo_licenses.py` 改写为 Rust 工作区工具 `runtimes/app-license-collector`，并让 macOS `.app` 打包脚本调用该工具。保留原有 Cargo 依赖图筛选、许可证文件复制、egui/objc2 回退许可证和缺失报告行为；随后删除已无调用点的 Python 脚本。此项是构建工具迁移，不代表仍在使用的 Swift、CleanAd Python 或 PowerShell C# 兼容代码已完成迁移。
+
+## 2026-11-15 本轮清理复核
+
+- 本轮没有发现可安全新增删除的源码。仓库仍跟踪 138 个产品 Swift 文件和 2 个 Swift smoke-test 文件；Xcode 工程清单在当前 `HEAD` 仍列出各产品 target，工作区内该清单的删除属于既有用户改动，本轮不纳入提交。Rust 迁移计划仍明确留有 legacy parity audit 和多平台映射复核。
+- 仍跟踪的 3 个 C Cleaner Plus Python 文件中，`scripts/cCleanerPlus/upstream/main.py` 仍是 Windows 计划清理的被调用入口；其余两个是该上游目录中的测试源码。Android CleanAd 上游实现保存在 ignored/外部资源目录，不属于 Git 跟踪源码，Rust 迁移计划也明确要求完成安全/功能验收前保留。
+- 4 个剩余 C# 文件均有 PowerShell 动态加载点：进程管理加载 open-resource enumerator；进程管理与高资源进程提示加载主题、窗体和对话框类型。它们仍属于可达兼容流程。
+- 因此本轮没有删除 Swift/Python/C# 文件。已删除的 5 个孤立 C# 启动器/终端源码及 Python Cargo 许可证收集脚本继续由先前迁移记录覆盖。
