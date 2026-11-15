@@ -18,6 +18,7 @@ enum Action {
     SaveHttpIdleTimeout,
     SaveHttpProxy,
     SaveShellCommandPrefix,
+    SaveDefaultTools,
     SaveCdnBaseUrl,
     SaveRetrySettings,
     SaveCompactionSettings,
@@ -75,6 +76,9 @@ pub(crate) struct AgentSettingsPanel {
     http_proxy_form_error: Option<String>,
     shell_command_prefix: String,
     shell_command_prefix_form_error: Option<String>,
+    default_tools_follow_upstream_default: bool,
+    default_tools_selected: BTreeSet<String>,
+    default_tools_unmodeled: Vec<String>,
     cdn_base_url: String,
     cdn_base_url_form_error: Option<String>,
     steering_mode: Option<app_agent::cli::settings::QueueModeSetting>,
@@ -142,6 +146,7 @@ struct LoadedSettings {
     http_idle_timeout_ms: Option<i64>,
     http_proxy: Zeroizing<Option<String>>,
     shell_command_prefix: Option<String>,
+    default_tools: Option<Vec<String>>,
     cdn_base_url: Option<String>,
     steering_mode: app_agent::cli::settings::QueueModeSetting,
     follow_up_mode: app_agent::cli::settings::QueueModeSetting,
@@ -420,6 +425,30 @@ impl AgentSettingsPanel {
                     self.http_proxy_form_error = None;
                     self.shell_command_prefix = settings.shell_command_prefix.unwrap_or_default();
                     self.shell_command_prefix_form_error = None;
+                    let available_default_tools = app_agent::builtin_chat_tool_names();
+                    self.default_tools_follow_upstream_default = settings.default_tools.is_none();
+                    self.default_tools_selected = settings
+                        .default_tools
+                        .as_ref()
+                        .map(|tools| {
+                            tools
+                                .iter()
+                                .filter(|tool| available_default_tools.contains(&tool.as_str()))
+                                .cloned()
+                                .collect()
+                        })
+                        .unwrap_or_else(|| {
+                            available_default_tools
+                                .iter()
+                                .map(|tool| (*tool).to_owned())
+                                .collect()
+                        });
+                    self.default_tools_unmodeled = settings
+                        .default_tools
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|tool| !available_default_tools.contains(&tool.as_str()))
+                        .collect();
                     self.cdn_base_url = settings.cdn_base_url.unwrap_or_default();
                     self.cdn_base_url_form_error = None;
                     self.steering_mode = Some(settings.steering_mode);
@@ -1255,6 +1284,64 @@ impl AgentSettingsPanel {
 
         ui.add_space(8.0);
         super::material_card(ui, theme, |ui| {
+            ui.strong(language::text(language, "agent_settings_default_tools"));
+            ui.label(language::text(
+                language,
+                "agent_settings_default_tools_description",
+            ));
+            ui.checkbox(
+                &mut self.default_tools_follow_upstream_default,
+                language::text(language, "agent_settings_default_tools_follow_default"),
+            );
+            ui.add_enabled_ui(!self.default_tools_follow_upstream_default, |ui| {
+                egui::Grid::new("agent-settings-default-tools")
+                    .num_columns(3)
+                    .show(ui, |ui| {
+                        for (index, name) in app_agent::builtin_chat_tool_names().iter().enumerate()
+                        {
+                            let mut selected = self.default_tools_selected.contains(*name);
+                            if ui.checkbox(&mut selected, *name).changed() {
+                                if selected {
+                                    self.default_tools_selected.insert((*name).to_owned());
+                                } else {
+                                    self.default_tools_selected.remove(*name);
+                                }
+                            }
+                            if index % 3 == 2 {
+                                ui.end_row();
+                            }
+                        }
+                    });
+            });
+            ui.add_space(8.0);
+            if ui
+                .add_enabled(
+                    self.action.is_none(),
+                    egui::Button::new(language::text(
+                        language,
+                        "agent_settings_save_default_tools",
+                    )),
+                )
+                .clicked()
+            {
+                let tools = if self.default_tools_follow_upstream_default {
+                    None
+                } else {
+                    let mut tools = self.default_tools_unmodeled.clone();
+                    tools.extend(
+                        app_agent::builtin_chat_tool_names()
+                            .iter()
+                            .filter(|tool| self.default_tools_selected.contains(**tool))
+                            .map(|tool| (*tool).to_owned()),
+                    );
+                    Some(tools)
+                };
+                self.save_default_tools(tools);
+            }
+        });
+
+        ui.add_space(8.0);
+        super::material_card(ui, theme, |ui| {
             ui.strong(language::text(
                 language,
                 "agent_settings_extension_cdn_default",
@@ -1497,6 +1584,7 @@ impl AgentSettingsPanel {
                             Action::SaveShellCommandPrefix => {
                                 "agent_settings_shell_command_prefix_saved"
                             }
+                            Action::SaveDefaultTools => "agent_settings_default_tools_saved",
                             Action::SaveCdnBaseUrl => "agent_settings_extension_cdn_saved",
                             Action::SaveRetrySettings => "agent_settings_retry_saved",
                             Action::SaveCompactionSettings => "agent_settings_compaction_saved",
@@ -2632,6 +2720,7 @@ impl AgentSettingsPanel {
                     Ok(LoadedSettings {
                         default_model,
                         default_thinking_level: settings.default_thinking_level,
+                        default_tools: settings.default_tools,
                         thinking_budgets: settings.thinking_budgets.unwrap_or_default(),
                         retry_enabled: retry_policy.enabled,
                         retry_max_retries: retry_policy.max_retries,
@@ -2758,6 +2847,15 @@ impl AgentSettingsPanel {
             let mut settings =
                 app_agent::cli::settings::load_settings().map_err(|error| error.to_string())?;
             settings.shell_command_prefix = prefix;
+            app_agent::cli::settings::save_settings(&settings)
+        });
+    }
+
+    fn save_default_tools(&mut self, default_tools: Option<Vec<String>>) {
+        self.run_action(Action::SaveDefaultTools, move || {
+            let mut settings =
+                app_agent::cli::settings::load_settings().map_err(|error| error.to_string())?;
+            settings.default_tools = default_tools;
             app_agent::cli::settings::save_settings(&settings)
         });
     }

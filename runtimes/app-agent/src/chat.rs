@@ -138,6 +138,28 @@ const MAX_CHAT_THEME_DIAGNOSTICS: usize = 8;
 const MAX_CHAT_THEME_DIAGNOSTIC_CHARS: usize = 512;
 const MAX_APPENDED_SYSTEM_PROMPT_BYTES: usize = 4 * 1024;
 
+#[cfg(windows)]
+const BUILTIN_CHAT_TOOL_NAMES: &[&str] = &[
+    "read",
+    "write",
+    "edit",
+    "bash",
+    "powershell",
+    "docs",
+    "durable",
+];
+#[cfg(not(windows))]
+const BUILTIN_CHAT_TOOL_NAMES: &[&str] = &["read", "write", "edit", "bash", "docs", "durable"];
+
+/// Built-in tools whose default availability can be configured in pi-rust.
+pub fn builtin_chat_tool_names() -> &'static [&'static str] {
+    BUILTIN_CHAT_TOOL_NAMES
+}
+
+fn default_chat_tool_enabled(name: &str, default_tools: Option<&[String]>) -> bool {
+    default_tools.is_none_or(|tools| tools.iter().any(|tool| tool == name))
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChatExtensionCapabilitySummary {
     pub loaded_extension_count: usize,
@@ -1423,11 +1445,6 @@ async fn run_chat(
     args.no_prompt_templates = false;
     args.skill = project_skill_paths.clone();
     args.prompt_template = project_template_paths.clone();
-    args.tools = Some(vec![
-        "read".to_owned(),
-        "durable".to_owned(),
-        "docs".to_owned(),
-    ]);
     configure_extension_args(&mut args, project_trusted, &approved_extensions);
     match &target {
         ChatSessionTarget::Latest => args.continue_session = !listed_sessions.is_empty(),
@@ -2325,11 +2342,6 @@ async fn run_chat(
                         args.no_prompt_templates = false;
                         args.skill = project_skill_paths.clone();
                         args.prompt_template = project_template_paths.clone();
-                        args.tools = Some(vec![
-                            "read".to_owned(),
-                            "durable".to_owned(),
-                            "docs".to_owned(),
-                        ]);
                         configure_extension_args(&mut args, project_trusted, &approved_extensions);
                         args.native_durable = true;
                         args.session_dir = Some(session_root.clone());
@@ -3155,22 +3167,25 @@ async fn install_approved_tools(
     events: mpsc::Sender<ChatEvent>,
 ) -> Result<(), ()> {
     let mut tools = harness.get_tools().await.map_err(|_| ())?;
-    let has_one_read = tools
+    let settings = cli::settings::load_settings().ok();
+    let default_tools = settings
+        .as_ref()
+        .and_then(|settings| settings.default_tools.clone());
+    let command_prefix = settings.and_then(|settings| settings.shell_command_prefix);
+    let enabled = |name: &str| default_chat_tool_enabled(name, default_tools.as_deref());
+    let expected_builtin_tools = builtin_chat_tool_names()
         .iter()
-        .filter(|tool| tool.tool.schema().name == "read")
-        .count()
-        == 1;
-    let has_one_durable = tools
+        .copied()
+        .filter(|name| enabled(name))
+        .collect::<HashSet<_>>();
+    let available_builtin_tools = tools
         .iter()
-        .filter(|tool| tool.tool.schema().name == "durable")
-        .count()
-        == 1;
-    let has_one_docs = tools
+        .map(|tool| tool.tool.schema().name.as_str())
+        .collect::<HashSet<_>>();
+    if expected_builtin_tools
         .iter()
-        .filter(|tool| tool.tool.schema().name == "docs")
-        .count()
-        == 1;
-    if approved_extensions.is_empty() && (!has_one_read || !has_one_durable || !has_one_docs) {
+        .any(|name| !available_builtin_tools.contains(name))
+    {
         return Err(());
     }
     let upstream_tool_names = [
@@ -3197,10 +3212,9 @@ async fn install_approved_tools(
         return Err(());
     }
     tools.retain(|tool| {
-        matches!(
-            tool.tool.schema().name.as_str(),
-            "read" | "durable" | "docs"
-        ) || extension_tool_names.contains(&tool.tool.schema().name)
+        let name = tool.tool.schema().name.as_str();
+        (matches!(name, "read" | "durable" | "docs") && enabled(name))
+            || extension_tool_names.contains(name)
     });
     let os_env = Arc::new(crate::tools::OsExecutionEnv::with_cwd(
         workspace.to_path_buf(),
@@ -3208,26 +3222,33 @@ async fn install_approved_tools(
     let env: Arc<dyn crate::tools::ExecutionEnv> = os_env.clone();
     let mutating_env: Arc<dyn crate::tools::MutatingEnv> = os_env;
     let tool_context = crate::tools::ExecutionToolContext::new(env, Some(mutating_env));
-    tools.push(crate::harness::types::HarnessTool::new(
-        crate::tools::create_write_tool(&tool_context),
-    ));
-    tools.push(crate::harness::types::HarnessTool::new(
-        crate::tools::create_edit_tool(&tool_context),
-    ));
-    if cfg!(windows) {
+    if enabled("write") {
+        tools.push(crate::harness::types::HarnessTool::new(
+            crate::tools::create_write_tool(&tool_context),
+        ));
+    }
+    if enabled("edit") {
+        tools.push(crate::harness::types::HarnessTool::new(
+            crate::tools::create_edit_tool(&tool_context),
+        ));
+    }
+    if cfg!(windows) && enabled("powershell") {
         tools.push(crate::harness::types::HarnessTool::new(
             crate::tools::create_powershell_tool(&tool_context),
         ));
     }
-    tools.push(crate::harness::types::HarnessTool::new(
-        crate::tools::create_bash_tool(
-            &tool_context,
-            Some(crate::tools::BashToolOptions {
-                default_timeout: Some(120.0),
-                ..Default::default()
-            }),
-        ),
-    ));
+    if enabled("bash") {
+        tools.push(crate::harness::types::HarnessTool::new(
+            crate::tools::create_bash_tool(
+                &tool_context,
+                Some(crate::tools::BashToolOptions {
+                    command_prefix,
+                    default_timeout: Some(120.0),
+                    ..Default::default()
+                }),
+            ),
+        ));
+    }
     tools.push(
         crate::harness::types::HarnessTool::new(crate::tools::create_ls_tool(&tool_context, None))
             .with_replay(crate::harness::types::ToolReplay::Safe),

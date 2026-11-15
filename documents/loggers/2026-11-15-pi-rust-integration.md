@@ -462,3 +462,16 @@
 - Added a Material Agent Settings field persisted in OSXUtility's cross-platform UI preferences because the pinned pi-rust settings schema has no app-level prompt key. Blank clears it; inputs over 4096 UTF-8 bytes or containing NUL are rejected.
 - The prompt is appended after upstream prompt composition and explicitly selected workspace context, preserving upstream `APPEND_SYSTEM.md` discovery. Normal startup, successful `/reload`, and fork startup apply it. Re-appending the exact configured suffix is idempotent across reload. Saving a changed value requests reconnect; new/reconnected sessions use it.
 - The three-language UI explains that the text is sent with model requests. Validation: targeted Rust formatting, three-language key audit, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. No tests, GUI, or Windows/Linux builds were run. Existing Android recovery dead-code and `block 0.1.6` future-incompatibility warnings remain.
+
+
+## 2026-11-15 pi-rust defaultTools
+
+- Added a Material Agent Settings selector backed by upstream `Settings.default_tools`. The upstream default keeps every available built-in tool enabled; a custom list filters the upstream built-ins in ordinary and fork sessions. PowerShell appears only on Windows.
+- The app preserves per-call tool approvals. Native extension tools remain governed by explicit extension approval, and OSXUtility's extra `ls`/`grep`/`find` helpers remain available because they are not part of upstream `defaultTools`. Unknown names in an imported list are retained when the user edits the known built-in selection.
+- Targeted formatting, a three-language key audit, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. No tests, GUI, or Windows/Linux builds were run. Existing Android recovery dead-code and `block 0.1.6` future-incompatibility warnings remain.
+
+
+## 2026-11-15 pi-rust defaultTools and Bash prefix runtime wiring
+
+- The approved app-owned Bash tool now receives the saved `shellCommandPrefix`. The settings UI had persisted this upstream field already, but the custom app tool constructor bypassed upstream `bash_options()`; this closes that runtime gap without changing the per-call approval gate.
+- `defaultTools` now selects the pinned upstream built-in tool set for ordinary and fork sessions. Verification confirmed OSXUtility's extra `ls`/`grep`/`find` helpers and explicitly approved native extension tools remain on their separate policies.
