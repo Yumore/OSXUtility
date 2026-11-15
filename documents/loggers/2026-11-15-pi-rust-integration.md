@@ -316,3 +316,10 @@
 - Material 历史树提供标签编辑/保存。空白输入映射为移除标签；非空最多 128 个 Unicode 字符并拒绝控制字符。保存后重新加载树并保留仍存在的选择；初次加载、保存返回和历史导航都会同步对应条目的标签草稿。保存期间锁定树选择与输入，切换会话时清除状态。
 - 独立复核覆盖初始加载、树选择变化、创建/清除标签、重载选择保留、导航、存储错误和会话切换；未更改消息、分支定位或其他条目。
 - 验证：macOS `rustfmt --edition 2021 --check runtimes/app-agent/src/chat.rs runtimes/app-unified/src/features/agent/agent_chat_ui.rs runtimes/app-unified/src/features/platform/language.rs`、`git diff --check` 和 `cargo check --locked --offline --jobs 6 -p app-unified` 通过。保留既有 app-integration Android recovery dead-code 警告及 `block 0.1.6` future-incompatibility 提示。未运行测试、GUI、Windows/Linux 构建或运行。
+
+## 系统提示资源来源续片
+
+- app-agent 保留上游 `AgentHarnessResources.context_files`，并在资源事件投影中附加用户显式选择且加入系统提示的工作区 Markdown 路径；不改写 harness 资源集合，避免触发上游 exact-resources 模式的 restart-required 限制。
+- Material 资源面板展示自动/手动加载到系统提示的文件来源，最多渲染 128 条并标明未显示数量；同时修正旧文案，准确描述当前会话资源和显式调用行为。
+- 独立复核覆盖无资源时的空态、仅上下文来源、技能/模板与上下文并存、用户手选上下文去重、fork 投影，以及 exact-resources 模式下不调用 `set_resources`；不重复读取或注入上下文正文。
+- 验证：macOS `rustfmt --edition 2021 --check runtimes/app-agent/src/chat.rs runtimes/app-unified/src/features/agent/agent_chat_ui.rs runtimes/app-unified/src/features/platform/language.rs`、`git diff --check` 和 `cargo check --locked --offline --jobs 6 -p app-unified` 通过；保留既有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、Windows/Linux 构建或运行。

@@ -156,6 +156,7 @@ pub struct ChatUsage {
 pub struct ChatResources {
     pub skills: Vec<ChatSkill>,
     pub prompt_templates: Vec<ChatPromptTemplate>,
+    pub context_files: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1127,12 +1128,14 @@ async fn run_chat(
         };
     let extension_commands = registered_extension_commands(&reload_context);
     let mut oauth_providers = crate::native_oauth::registered_providers(&reload_context);
-    if let Err(error) =
-        install_selected_project_context(&harness, &cwd, &project_context_paths).await
-    {
-        let _ = events.send(ChatEvent::Failed(error));
-        return;
-    }
+    let project_context_sources =
+        match install_selected_project_context(&harness, &cwd, &project_context_paths).await {
+            Ok(paths) => paths,
+            Err(error) => {
+                let _ = events.send(ChatEvent::Failed(error));
+                return;
+            }
+        };
     let approval_replies: ApprovalReplies = Arc::default();
     if install_approved_tools(
         &harness,
@@ -1154,7 +1157,7 @@ async fn run_chat(
         return;
     }
     let resources = match harness.get_resources().await {
-        Ok(resources) => chat_resources_from_upstream(resources),
+        Ok(resources) => chat_resources_from_upstream(resources, project_context_sources),
         Err(_) => {
             let _ = events.send(ChatEvent::Failed(ChatFailure::Startup));
             return;
@@ -1804,21 +1807,24 @@ async fn run_chat(
                                 let fork_oauth_providers = crate::native_oauth::registered_providers(
                                     &fork_reload_context,
                                 );
-                                if let Err(error) = install_selected_project_context(
+                                let project_context_sources = match install_selected_project_context(
                                     &harness,
                                     &cwd,
                                     &project_context_paths,
                                 )
                                 .await
                                 {
-                                    let failure = if error == ChatFailure::WorkspaceResources {
-                                        error
-                                    } else {
-                                        ChatFailure::Fork
-                                    };
-                                    let _ = events.send(ChatEvent::Failed(failure));
-                                    continue;
-                                }
+                                    Ok(paths) => paths,
+                                    Err(error) => {
+                                        let failure = if error == ChatFailure::WorkspaceResources {
+                                            error
+                                        } else {
+                                            ChatFailure::Fork
+                                        };
+                                        let _ = events.send(ChatEvent::Failed(failure));
+                                        continue;
+                                    }
+                                };
                                 if install_approved_tools(
                                     &harness,
                                     &approved_extensions,
@@ -1869,7 +1875,10 @@ async fn run_chat(
                                 let queued_messages =
                                     queue_snapshot(&forked_session).await.unwrap_or_default();
                                 let resources = match forked_session.harness().get_resources().await {
-                                    Ok(resources) => chat_resources_from_upstream(resources),
+                                    Ok(resources) => chat_resources_from_upstream(
+                                        resources,
+                                        project_context_sources,
+                                    ),
                                     Err(_) => {
                                         let _ = events.send(ChatEvent::Failed(ChatFailure::Fork));
                                         continue;
@@ -2182,9 +2191,9 @@ async fn install_selected_project_context(
     harness: &crate::harness::agent_harness::AgentHarness,
     workspace_root: &Path,
     context_paths: &[PathBuf],
-) -> Result<(), ChatFailure> {
+) -> Result<Vec<String>, ChatFailure> {
     if context_paths.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let already_loaded = harness
         .get_resources()
@@ -2248,6 +2257,9 @@ async fn install_selected_project_context(
         });
     }
     let context = crate::harness::context_files::format_project_context(&files);
+    if files.is_empty() {
+        return Ok(Vec::new());
+    }
     let mut system_prompt = harness
         .get_system_prompt()
         .await
@@ -2257,7 +2269,11 @@ async fn install_selected_project_context(
     harness
         .set_system_prompt(Some(system_prompt))
         .await
-        .map_err(|_| ChatFailure::Startup)
+        .map_err(|_| ChatFailure::Startup)?;
+    Ok(files
+        .iter()
+        .filter_map(|file| workspace_root.join(&file.path).to_str().map(str::to_owned))
+        .collect())
 }
 
 fn app_agent_approved_extensions() -> Vec<crate::NativeExtension> {
@@ -2551,7 +2567,10 @@ async fn reject_pending_tool_approvals(replies: &ApprovalReplies) {
 
 fn chat_resources_from_upstream(
     resources: crate::harness::types::AgentHarnessResources,
+    selected_context_files: Vec<String>,
 ) -> ChatResources {
+    let mut context_files = resources.context_files;
+    context_files.extend(selected_context_files);
     ChatResources {
         skills: resources
             .skills
@@ -2571,6 +2590,7 @@ fn chat_resources_from_upstream(
                 description: template.description,
             })
             .collect(),
+        context_files,
     }
 }
 

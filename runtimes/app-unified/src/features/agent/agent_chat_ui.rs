@@ -889,7 +889,10 @@ impl AgentChatPanel {
             .default_open(false)
             .show(ui, |ui| {
                 ui.small(language::text(language, "agent_chat_resources_description"));
-                if resources.skills.is_empty() && resources.prompt_templates.is_empty() {
+                if resources.skills.is_empty()
+                    && resources.prompt_templates.is_empty()
+                    && resources.context_files.is_empty()
+                {
                     ui.weak(language::text(language, "agent_chat_resources_empty"));
                     return;
                 }
@@ -963,6 +966,26 @@ impl AgentChatPanel {
                                         Some(ResourceInvocation::Template(template.name.clone()));
                                 }
                             });
+                        }
+                    });
+                }
+                if !resources.context_files.is_empty() {
+                    super::material_card(ui, theme, |ui| {
+                        ui.label(
+                            RichText::new(language::text(language, "agent_chat_context_sources"))
+                                .strong(),
+                        );
+                        for path in resources.context_files.iter().take(128) {
+                            ui.small(path);
+                        }
+                        if resources.context_files.len() > 128 {
+                            ui.weak(
+                                language::text(language, "agent_chat_context_sources_more")
+                                    .replace(
+                                        "{count}",
+                                        &(resources.context_files.len() - 128).to_string(),
+                                    ),
+                            );
                         }
                     });
                 }
