@@ -348,3 +348,10 @@
 - 读取/保存使用固定版本 `rpi-cli::settings`；保存经上游 JSON 合并逻辑保留其他未知字段。大小写不敏感识别已存在值；未知值会显示原值，直到用户手动选择，避免加载设置时覆盖它。
 - 默认值按上游规则应用于保存的默认模型；受信任项目设置可覆盖它。设置仅在重连或新建会话后生效，既有会话仍由聊天页的会话内思考级别控制。三种语言的描述、保存反馈和重连提示已更新。
 - 独立复核覆盖模型支持级别筛选、provider 默认清除、未知历史值保留、设置保存/回读、项目覆盖与活动会话边界。验证：定向 `rustfmt --check`、`git diff --check` 和 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；保留既有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI 或 Windows/Linux 构建与运行。
+
+## Harness 自动重试策略续片
+
+- Material 设置页提供自动重试开关和三个整数参数：最大重试次数、指数退避基础延迟、累计 agent 延迟上限。重试次数限制在 0–64 以保证上游 `1u64 << attempt` 位移安全，延迟单位为毫秒且要求非负整数；保存后重连或新建会话生效。
+- 独立复核发现固定版本的上游 `save_settings` 没有序列化 `retry`。app-agent 复用已有 JSONC 解析及同目录原子替换，仅更新 `retry.enabled`、`retry.maxRetries`、`retry.baseDelayMs`、`retry.maxAgentDelayMs`，原有 `retry.provider` 子字段会保留。上游 `RetrySettings::retry_policy()` 已将这些设置接入 `AgentHarnessOptions.retry`，自动重试只针对上游判定为 retryable 的 assistant 错误。
+- 独立复核覆盖默认值读取、非对象/损坏配置拒绝写入、数值解析失败、64 次位移上限、provider 子字段保留、禁用重试及新旧 session 生效边界。JSONC 注释会在局部更新时标准化移除，其余配置字段值保留。
+- 定向 rustfmt、`git diff --check` 与 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；既有 Android recovery dead-code 和 `block 0.1.6` future-incompatibility 警告仍在。未运行测试、UI 或 Windows/Linux 构建与运行。

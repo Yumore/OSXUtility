@@ -36,6 +36,57 @@ pub fn save_global_resource_dirs(
     atomic_write(&path, &text)
 }
 
+/// Persist the harness retry policy, which the pinned upstream `save_settings`
+/// currently parses but does not serialize.
+pub fn save_global_retry_settings(
+    enabled: bool,
+    max_retries: u32,
+    base_delay_ms: u64,
+    max_agent_delay_ms: u64,
+) -> Result<(), String> {
+    let path = crate::cli::config::settings_path().map_err(|error| error.to_string())?;
+    let mut settings = match fs::read_to_string(&path) {
+        Ok(text) => parse_settings_value(&text).map_err(|error| {
+            format!(
+                "cannot parse existing settings file {}: {error}",
+                path.display()
+            )
+        })?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            serde_json::Value::Object(Default::default())
+        }
+        Err(error) => {
+            return Err(format!(
+                "cannot read existing settings file {}: {error}",
+                path.display()
+            ));
+        }
+    };
+    let object = settings
+        .as_object_mut()
+        .ok_or_else(|| format!("settings file {} is not a JSON object", path.display()))?;
+    let retry = object
+        .entry("retry".to_owned())
+        .or_insert_with(|| serde_json::Value::Object(Default::default()))
+        .as_object_mut()
+        .ok_or_else(|| format!("retry setting in {} is not an object", path.display()))?;
+    retry.insert("enabled".to_owned(), serde_json::Value::Bool(enabled));
+    retry.insert(
+        "maxRetries".to_owned(),
+        serde_json::Value::Number(max_retries.into()),
+    );
+    retry.insert(
+        "baseDelayMs".to_owned(),
+        serde_json::Value::Number(base_delay_ms.into()),
+    );
+    retry.insert(
+        "maxAgentDelayMs".to_owned(),
+        serde_json::Value::Number(max_agent_delay_ms.into()),
+    );
+    let text = serde_json::to_vec_pretty(&settings).map_err(|error| error.to_string())?;
+    atomic_write(&path, &text)
+}
+
 fn set_string_list(
     object: &mut serde_json::Map<String, serde_json::Value>,
     key: &str,

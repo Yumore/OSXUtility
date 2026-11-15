@@ -13,6 +13,7 @@ const API_KEY_FIELD_ID: &str = "agent_api_key";
 enum Action {
     SaveDefault,
     SaveDefaultThinkingLevel,
+    SaveRetrySettings,
     SaveQueueModes,
     SaveResourceDirs,
     SaveCredential,
@@ -32,6 +33,11 @@ pub(crate) struct AgentSettingsPanel {
     loading: Option<Receiver<Result<LoadedSettings, String>>>,
     selected_model: Option<(String, String)>,
     default_thinking_level: Option<String>,
+    retry_enabled: bool,
+    retry_max_retries: String,
+    retry_base_delay_ms: String,
+    retry_max_agent_delay_ms: String,
+    retry_form_error: Option<String>,
     steering_mode: Option<app_agent::cli::settings::QueueModeSetting>,
     follow_up_mode: Option<app_agent::cli::settings::QueueModeSetting>,
     skill_dirs: Vec<String>,
@@ -81,6 +87,10 @@ pub(crate) struct AgentSettingsPanel {
 struct LoadedSettings {
     default_model: Option<(String, String)>,
     default_thinking_level: Option<String>,
+    retry_enabled: bool,
+    retry_max_retries: u32,
+    retry_base_delay_ms: u64,
+    retry_max_agent_delay_ms: u64,
     steering_mode: app_agent::cli::settings::QueueModeSetting,
     follow_up_mode: app_agent::cli::settings::QueueModeSetting,
     skill_dirs: Vec<String>,
@@ -247,6 +257,11 @@ impl AgentSettingsPanel {
                 Ok(Ok(settings)) => {
                     self.selected_model = settings.default_model;
                     self.default_thinking_level = settings.default_thinking_level;
+                    self.retry_enabled = settings.retry_enabled;
+                    self.retry_max_retries = settings.retry_max_retries.to_string();
+                    self.retry_base_delay_ms = settings.retry_base_delay_ms.to_string();
+                    self.retry_max_agent_delay_ms = settings.retry_max_agent_delay_ms.to_string();
+                    self.retry_form_error = None;
                     self.steering_mode = Some(settings.steering_mode);
                     self.follow_up_mode = Some(settings.follow_up_mode);
                     self.skill_dirs = settings.skill_dirs;
@@ -448,6 +463,73 @@ impl AgentSettingsPanel {
             }
         });
 
+        ui.add_space(8.0);
+        super::material_card(ui, theme, |ui| {
+            ui.strong(language::text(language, "agent_settings_retry"));
+            ui.label(language::text(language, "agent_settings_retry_description"));
+            ui.checkbox(
+                &mut self.retry_enabled,
+                language::text(language, "agent_settings_retry_enabled"),
+            );
+            egui::Grid::new("agent_retry_settings_grid")
+                .num_columns(2)
+                .spacing([12.0, 8.0])
+                .show(ui, |ui| {
+                    ui.label(language::text(language, "agent_settings_retry_max_retries"));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.retry_max_retries)
+                            .desired_width(100.0),
+                    );
+                    ui.end_row();
+                    ui.label(language::text(language, "agent_settings_retry_base_delay"));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.retry_base_delay_ms)
+                            .desired_width(100.0),
+                    );
+                    ui.end_row();
+                    ui.label(language::text(language, "agent_settings_retry_max_delay"));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.retry_max_agent_delay_ms)
+                            .desired_width(100.0),
+                    );
+                    ui.end_row();
+                });
+            if let Some(error) = self.retry_form_error.as_ref() {
+                ui.colored_label(app_material::warning(), error);
+            }
+            ui.add_space(8.0);
+            if ui
+                .add_enabled(
+                    self.action.is_none(),
+                    egui::Button::new(language::text(language, "agent_settings_save_retry")),
+                )
+                .clicked()
+            {
+                let max_retries = self.retry_max_retries.parse::<u32>();
+                let base_delay_ms = self.retry_base_delay_ms.parse::<u64>();
+                let max_agent_delay_ms = self.retry_max_agent_delay_ms.parse::<u64>();
+                match (max_retries, base_delay_ms, max_agent_delay_ms) {
+                    (Ok(max_retries), Ok(base_delay_ms), Ok(max_agent_delay_ms))
+                        if max_retries <= 64 =>
+                    {
+                        self.retry_form_error = None;
+                        self.save_retry_settings(
+                            self.retry_enabled,
+                            max_retries,
+                            base_delay_ms,
+                            max_agent_delay_ms,
+                        );
+                    }
+                    _ => {
+                        self.retry_form_error = Some(
+                            language::text(language, "agent_settings_retry_values_error")
+                                .to_owned(),
+                        );
+                    }
+                }
+            }
+        });
+
         self.show_resource_directories(ui, theme, language);
 
         self.show_configured_providers(ui, theme, language);
@@ -629,6 +711,7 @@ impl AgentSettingsPanel {
                             Action::SaveDefaultThinkingLevel => {
                                 "agent_settings_default_thinking_level_saved"
                             }
+                            Action::SaveRetrySettings => "agent_settings_retry_saved",
                             Action::SaveQueueModes => "agent_settings_queue_modes_saved",
                             Action::SaveResourceDirs => "agent_settings_resource_dirs_saved",
                             Action::SaveCredential => "agent_settings_key_saved",
@@ -1681,6 +1764,7 @@ impl AgentSettingsPanel {
                             Ok(packages) => (packages, false),
                             Err(_) => (Vec::new(), true),
                         };
+                    let retry_policy = settings.retry_policy();
                     let mut auth =
                         app_agent::cli::config::read_auth().map_err(|error| error.to_string())?;
                     let default_model = settings.default_provider.zip(settings.default_model);
@@ -1691,6 +1775,10 @@ impl AgentSettingsPanel {
                     Ok(LoadedSettings {
                         default_model,
                         default_thinking_level: settings.default_thinking_level,
+                        retry_enabled: retry_policy.enabled,
+                        retry_max_retries: retry_policy.max_retries,
+                        retry_base_delay_ms: retry_policy.base_delay_ms,
+                        retry_max_agent_delay_ms: retry_policy.max_agent_delay_ms,
                         steering_mode: settings
                             .steering_mode
                             .unwrap_or(app_agent::cli::settings::QueueModeSetting::OneAtATime),
@@ -1728,6 +1816,23 @@ impl AgentSettingsPanel {
                 app_agent::cli::settings::load_settings().map_err(|error| error.to_string())?;
             settings.default_thinking_level = thinking_level;
             app_agent::cli::settings::save_settings(&settings)
+        });
+    }
+
+    fn save_retry_settings(
+        &mut self,
+        enabled: bool,
+        max_retries: u32,
+        base_delay_ms: u64,
+        max_agent_delay_ms: u64,
+    ) {
+        self.run_action(Action::SaveRetrySettings, move || {
+            app_agent::save_global_retry_settings(
+                enabled,
+                max_retries,
+                base_delay_ms,
+                max_agent_delay_ms,
+            )
         });
     }
 
