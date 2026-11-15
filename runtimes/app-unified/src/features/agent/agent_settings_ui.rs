@@ -13,6 +13,7 @@ const API_KEY_FIELD_ID: &str = "agent_api_key";
 enum Action {
     SaveDefault,
     SaveQueueModes,
+    SaveResourceDirs,
     SaveCredential,
     RemoveCredential,
     SaveProvider,
@@ -31,6 +32,9 @@ pub(crate) struct AgentSettingsPanel {
     selected_model: Option<(String, String)>,
     steering_mode: Option<app_agent::cli::settings::QueueModeSetting>,
     follow_up_mode: Option<app_agent::cli::settings::QueueModeSetting>,
+    skill_dirs: Vec<String>,
+    prompt_dirs: Vec<String>,
+    resource_dirs_dirty: bool,
     providers_with_credentials: BTreeSet<String>,
     selected_provider: String,
     api_key: String,
@@ -76,12 +80,21 @@ struct LoadedSettings {
     default_model: Option<(String, String)>,
     steering_mode: app_agent::cli::settings::QueueModeSetting,
     follow_up_mode: app_agent::cli::settings::QueueModeSetting,
+    skill_dirs: Vec<String>,
+    prompt_dirs: Vec<String>,
     providers_with_credentials: BTreeSet<String>,
     configured_providers: Vec<app_agent::ConfiguredProvider>,
     native_extensions: Vec<app_agent::NativeExtension>,
     native_extensions_error: bool,
     native_packages: Vec<app_agent::NativeExtensionPackage>,
     native_packages_error: bool,
+}
+
+#[derive(Clone, Copy)]
+enum ResourcePathKind {
+    Skill,
+    PromptDirectory,
+    PromptFile,
 }
 
 #[derive(Clone)]
@@ -193,6 +206,9 @@ impl AgentSettingsPanel {
                     self.selected_model = settings.default_model;
                     self.steering_mode = Some(settings.steering_mode);
                     self.follow_up_mode = Some(settings.follow_up_mode);
+                    self.skill_dirs = settings.skill_dirs;
+                    self.prompt_dirs = settings.prompt_dirs;
+                    self.resource_dirs_dirty = false;
                     self.providers_with_credentials = settings.providers_with_credentials;
                     let selected_id = self
                         .selected_configured_provider
@@ -330,6 +346,8 @@ impl AgentSettingsPanel {
                 }
             }
         });
+
+        self.show_resource_directories(ui, theme, language);
 
         self.show_configured_providers(ui, theme, language);
         self.show_native_extensions(ui, theme, language);
@@ -508,6 +526,7 @@ impl AgentSettingsPanel {
                         match action {
                             Action::SaveDefault => "agent_settings_default_saved",
                             Action::SaveQueueModes => "agent_settings_queue_modes_saved",
+                            Action::SaveResourceDirs => "agent_settings_resource_dirs_saved",
                             Action::SaveCredential => "agent_settings_key_saved",
                             Action::RemoveCredential => "agent_settings_key_removed",
                             Action::SaveProvider => "agent_settings_provider_saved",
@@ -534,6 +553,202 @@ impl AgentSettingsPanel {
                     ui.small(error);
                 }
             };
+        }
+    }
+
+    fn show_resource_directories(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: Language,
+    ) {
+        let actions_enabled = self.action.is_none();
+        let mut choose_skill_dir = false;
+        let mut choose_prompt_dir = false;
+        let mut choose_prompt_file = false;
+        let mut remove_skill_dir = None;
+        let mut remove_prompt_dir = None;
+        super::material_card(ui, theme, |ui| {
+            ui.strong(language::text(language, "agent_settings_resource_dirs"));
+            ui.label(language::text(
+                language,
+                "agent_settings_resource_dirs_description",
+            ));
+            ui.small(language::text(
+                language,
+                "agent_settings_resource_dirs_notice",
+            ));
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(
+                        actions_enabled,
+                        egui::Button::new(language::text(language, "agent_settings_add_skill_dir")),
+                    )
+                    .clicked()
+                {
+                    choose_skill_dir = true;
+                }
+                if ui
+                    .add_enabled(
+                        actions_enabled,
+                        egui::Button::new(language::text(
+                            language,
+                            "agent_settings_add_prompt_dir",
+                        )),
+                    )
+                    .clicked()
+                {
+                    choose_prompt_dir = true;
+                }
+                if ui
+                    .add_enabled(
+                        actions_enabled,
+                        egui::Button::new(language::text(
+                            language,
+                            "agent_settings_add_prompt_file",
+                        )),
+                    )
+                    .clicked()
+                {
+                    choose_prompt_file = true;
+                }
+            });
+            if self.skill_dirs.is_empty() {
+                ui.weak(language::text(language, "agent_settings_skill_dirs_empty"));
+            } else {
+                ui.collapsing(
+                    language::text(language, "agent_settings_skill_dirs"),
+                    |ui| {
+                        for (index, path) in self.skill_dirs.iter().enumerate() {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.small(path);
+                                if ui
+                                    .add_enabled(
+                                        actions_enabled,
+                                        egui::Button::new(language::text(
+                                            language,
+                                            "agent_settings_remove_resource_dir",
+                                        )),
+                                    )
+                                    .clicked()
+                                {
+                                    remove_skill_dir = Some(index);
+                                }
+                            });
+                        }
+                    },
+                );
+            }
+            if self.prompt_dirs.is_empty() {
+                ui.weak(language::text(language, "agent_settings_prompt_dirs_empty"));
+            } else {
+                ui.collapsing(
+                    language::text(language, "agent_settings_prompt_dirs"),
+                    |ui| {
+                        for (index, path) in self.prompt_dirs.iter().enumerate() {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.small(path);
+                                if ui
+                                    .add_enabled(
+                                        actions_enabled,
+                                        egui::Button::new(language::text(
+                                            language,
+                                            "agent_settings_remove_resource_dir",
+                                        )),
+                                    )
+                                    .clicked()
+                                {
+                                    remove_prompt_dir = Some(index);
+                                }
+                            });
+                        }
+                    },
+                );
+            }
+            ui.add_enabled_ui(actions_enabled, |ui| {
+                if ui
+                    .add_enabled(
+                        self.resource_dirs_dirty,
+                        egui::Button::new(language::text(
+                            language,
+                            "agent_settings_save_resource_dirs",
+                        )),
+                    )
+                    .clicked()
+                {
+                    self.save_resource_dirs();
+                }
+            });
+        });
+        if let Some(index) = remove_skill_dir {
+            self.skill_dirs.remove(index);
+            self.resource_dirs_dirty = true;
+        }
+        if let Some(index) = remove_prompt_dir {
+            self.prompt_dirs.remove(index);
+            self.resource_dirs_dirty = true;
+        }
+        if choose_skill_dir {
+            self.choose_resource_path(ResourcePathKind::Skill, language);
+        } else if choose_prompt_dir {
+            self.choose_resource_path(ResourcePathKind::PromptDirectory, language);
+        } else if choose_prompt_file {
+            self.choose_resource_path(ResourcePathKind::PromptFile, language);
+        }
+    }
+
+    fn choose_resource_path(&mut self, kind: ResourcePathKind, language: Language) {
+        let dialog = rfd::FileDialog::new();
+        let selected = match kind {
+            ResourcePathKind::Skill | ResourcePathKind::PromptDirectory => dialog.pick_folder(),
+            ResourcePathKind::PromptFile => dialog.add_filter("Markdown", &["md"]).pick_file(),
+        };
+        let Some(path) = selected else {
+            return;
+        };
+        let Ok(path) = std::fs::canonicalize(path) else {
+            self.notice = Some(Err(language::text(
+                language,
+                "agent_settings_resource_dir_error",
+            )
+            .to_owned()));
+            return;
+        };
+        let valid_path = match kind {
+            ResourcePathKind::Skill | ResourcePathKind::PromptDirectory => path.is_dir(),
+            ResourcePathKind::PromptFile => {
+                path.is_file()
+                    && path.extension().is_some_and(|extension| {
+                        extension.to_string_lossy().eq_ignore_ascii_case("md")
+                    })
+            }
+        };
+        if !valid_path {
+            self.notice = Some(Err(language::text(
+                language,
+                "agent_settings_resource_dir_error",
+            )
+            .to_owned()));
+            return;
+        }
+        let Some(path) = path.to_str().map(str::to_owned) else {
+            self.notice = Some(Err(language::text(
+                language,
+                "agent_settings_resource_dir_error",
+            )
+            .to_owned()));
+            return;
+        };
+        let directories = match kind {
+            ResourcePathKind::Skill => &mut self.skill_dirs,
+            ResourcePathKind::PromptDirectory | ResourcePathKind::PromptFile => {
+                &mut self.prompt_dirs
+            }
+        };
+        if !directories.contains(&path) {
+            directories.push(path);
+            self.resource_dirs_dirty = true;
+            self.notice = None;
         }
     }
 
@@ -1377,6 +1592,8 @@ impl AgentSettingsPanel {
                         follow_up_mode: settings
                             .follow_up_mode
                             .unwrap_or(app_agent::cli::settings::QueueModeSetting::OneAtATime),
+                        skill_dirs: settings.skill_dirs.unwrap_or_default(),
+                        prompt_dirs: settings.prompt_dirs.unwrap_or_default(),
                         providers_with_credentials,
                         configured_providers,
                         native_extensions,
@@ -1411,6 +1628,14 @@ impl AgentSettingsPanel {
             settings.steering_mode = Some(steering_mode);
             settings.follow_up_mode = Some(follow_up_mode);
             app_agent::cli::settings::save_settings(&settings)
+        });
+    }
+
+    fn save_resource_dirs(&mut self) {
+        let skill_dirs = self.skill_dirs.clone();
+        let prompt_dirs = self.prompt_dirs.clone();
+        self.run_action(Action::SaveResourceDirs, move || {
+            app_agent::save_global_resource_dirs(&skill_dirs, &prompt_dirs)
         });
     }
 

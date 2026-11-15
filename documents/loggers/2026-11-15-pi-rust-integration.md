@@ -323,3 +323,11 @@
 - Material 资源面板展示自动/手动加载到系统提示的文件来源，最多渲染 128 条并标明未显示数量；同时修正旧文案，准确描述当前会话资源和显式调用行为。
 - 独立复核覆盖无资源时的空态、仅上下文来源、技能/模板与上下文并存、用户手选上下文去重、fork 投影，以及 exact-resources 模式下不调用 `set_resources`；不重复读取或注入上下文正文。
 - 验证：macOS `rustfmt --edition 2021 --check runtimes/app-agent/src/chat.rs runtimes/app-unified/src/features/agent/agent_chat_ui.rs runtimes/app-unified/src/features/platform/language.rs`、`git diff --check` 和 `cargo check --locked --offline --jobs 6 -p app-unified` 通过；保留既有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、Windows/Linux 构建或运行。
+
+## 全局技能与提示模板路径续片
+
+- 设置页允许用户逐目录添加/移除额外全局技能目录和提示模板目录，并选择单个 `.md` 提示模板文件；所选目录规范化为绝对路径。保存值写入 pi-rust `settings.json` 的 `skillDirs` / `promptDirs`，清空列表会移除对应键，操作完成后触发既有重连提示。
+- 固定版本的 `Settings` 能反序列化这两个字段，但上游 `save_settings` 没有写回它们。本工程新增 app-agent JSONC 更新器，只修改这两个键、兼容上游支持的 `//` 行注释、保留其他字段，并用同目录临时文件原子替换；旧 `skills` / `prompts` 别名在保存时规范化为标准字段。
+- 设置解释路径读取和模型发送边界：启动会扫描所选路径来列出资源；技能说明用于模型选择，技能/模板正文仅在用户显式调用后进入会话。目录可在任意本地位置，受信任项目资源仍遵循原有 pi-rust 搜索规则。
+- 独立复核覆盖添加/移除/清空路径、目录与 Markdown 文件类型、注释解析、非对象/损坏配置拒绝写入、未知字段保留、别名规范化、临时文件失败清理和重连状态；没有自动读取资源正文或发送模型请求。
+- 验证：macOS `rustfmt --edition 2021 --check runtimes/app-agent/src/resource_settings.rs runtimes/app-agent/src/lib.rs runtimes/app-unified/src/features/agent/agent_settings_ui.rs runtimes/app-unified/src/features/platform/language.rs`、`git diff --check` 与 `cargo check --locked --offline --jobs 6 -p app-unified` 通过；既有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告保留。未运行测试、真实 JSONC 写入、GUI、Windows/Linux 构建或运行。

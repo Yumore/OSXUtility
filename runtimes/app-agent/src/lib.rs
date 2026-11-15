@@ -25,6 +25,7 @@ mod native_oauth;
 mod native_renderers;
 mod project_trust;
 mod provider_settings;
+mod resource_settings;
 mod tool_approval;
 pub use chat::{
     start_chat, start_chat_in, start_chat_in_with_context, validate_project_resource_paths,
@@ -52,6 +53,7 @@ pub use provider_settings::{
     load_configured_providers, remove_configured_provider, save_configured_provider,
     ConfiguredProvider,
 };
+pub use resource_settings::save_global_resource_dirs;
 pub use tool_approval::ToolApprovalRequest;
 
 /// Returns the model catalog resolved by pi-rust from its local configuration.
