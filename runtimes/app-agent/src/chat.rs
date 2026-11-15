@@ -39,6 +39,12 @@ pub struct ChatSessionInfo {
     pub modified_at: i64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatTreeTarget {
+    pub id: String,
+    pub label: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChatUsage {
     pub message_count: u64,
@@ -55,7 +61,8 @@ pub enum ChatFailure {
     Request,
     Model,
     Compact,
-    Fork,
+    Tree,
+    Navigate,
     Runtime,
 }
 
@@ -68,16 +75,24 @@ pub enum ChatEvent {
         session_id: String,
         sessions: Vec<ChatSessionInfo>,
         usage: Option<ChatUsage>,
+        retry_supported: bool,
     },
     ModelChanged(ai::Model),
     Compacted {
         history: Vec<ChatMessage>,
         sessions: Vec<ChatSessionInfo>,
         usage: Option<ChatUsage>,
+        retry_supported: bool,
     },
-    Forked {
+    TreeLoaded {
+        targets: Vec<ChatTreeTarget>,
+        current_entry_id: Option<String>,
+    },
+    Navigated {
         history: Option<Vec<ChatMessage>>,
+        current_entry_id: Option<String>,
         usage: Option<ChatUsage>,
+        retry_supported: bool,
     },
     Usage(ChatUsage),
     Streaming(String),
@@ -85,6 +100,7 @@ pub enum ChatEvent {
         final_text: Option<String>,
         failed: bool,
         history: Option<Vec<ChatMessage>>,
+        retry_supported: bool,
     },
     Failed(ChatFailure),
 }
@@ -94,7 +110,8 @@ enum ChatCommand {
     Retry,
     SetModel(ai::Model),
     Compact,
-    Fork(Option<String>),
+    LoadTree,
+    NavigateTree(String),
     Abort,
     Shutdown,
 }
@@ -127,8 +144,14 @@ impl ChatClient {
         self.commands.send(ChatCommand::Compact).is_ok()
     }
 
-    pub fn fork(&self, label: Option<String>) -> bool {
-        self.commands.send(ChatCommand::Fork(label)).is_ok()
+    pub fn load_tree(&self) -> bool {
+        self.commands.send(ChatCommand::LoadTree).is_ok()
+    }
+
+    pub fn navigate_tree(&self, entry_id: String) -> bool {
+        self.commands
+            .send(ChatCommand::NavigateTree(entry_id))
+            .is_ok()
     }
 
     pub fn try_recv(&self) -> Result<ChatEvent, TryRecvError> {
@@ -255,6 +278,7 @@ async fn run_chat(
             return;
         }
     };
+    let retry_supported = is_retry_supported(&entries, tip.as_deref());
     let history = history_from_entries(entries, tip.as_deref());
     let models = session.catalog().to_vec();
     let session_id = session.harness().session_id();
@@ -268,6 +292,7 @@ async fn run_chat(
             session_id,
             sessions,
             usage,
+            retry_supported,
         })
         .is_err()
     {
@@ -293,7 +318,8 @@ async fn run_chat(
                         | ChatCommand::Retry
                         | ChatCommand::SetModel(_)
                         | ChatCommand::Compact
-                        | ChatCommand::Fork(_),
+                        | ChatCommand::LoadTree
+                        | ChatCommand::NavigateTree(_),
                     ) => {}
                 },
                 result = active => {
@@ -301,13 +327,14 @@ async fn run_chat(
                     active_prompt = None;
                     match result {
                         Ok(Ok(result)) => {
-                            let history = match (session.entries().await, session.tip_id().await) {
+                            let (history, retry_supported) = match (session.entries().await, session.tip_id().await) {
                                 (Ok(entries), Ok(tip)) => {
-                                    Some(history_from_entries(entries, tip.as_deref()))
+                                    let retry_supported = is_retry_supported(&entries, tip.as_deref());
+                                    (Some(history_from_entries(entries, tip.as_deref())), retry_supported)
                                 }
-                                _ => None,
+                                _ => (None, false),
                             };
-                            let _ = events.send(completion_event(result, history));
+                            let _ = events.send(completion_event(result, history, retry_supported));
                             if let Ok(usage) = session.usage_stats().await {
                                 let _ = events.send(ChatEvent::Usage(usage_from_stats(usage)));
                             }
@@ -362,10 +389,11 @@ async fn run_chat(
                         Ok(()) => {
                             match (session.entries().await, session.tip_id().await) {
                                 (Ok(entries), Ok(tip)) => {
+                                    let retry_supported = is_retry_supported(&entries, tip.as_deref());
                                     let history = history_from_entries(entries, tip.as_deref());
                                     let usage = session.usage_stats().await.ok().map(usage_from_stats);
                                     let sessions = list_sessions(&cwd, &session_root).await.unwrap_or_default();
-                                    let _ = events.send(ChatEvent::Compacted { history, sessions, usage });
+                                    let _ = events.send(ChatEvent::Compacted { history, sessions, usage, retry_supported });
                                 }
                                 _ => {
                                     let _ = events.send(ChatEvent::Failed(ChatFailure::Compact));
@@ -376,21 +404,50 @@ async fn run_chat(
                             let _ = events.send(ChatEvent::Failed(ChatFailure::Compact));
                         }
                     },
-                    Some(ChatCommand::Fork(label)) => match session.fork(label.as_deref()).await {
-                        Ok(()) => {
-                            let history = match (session.entries().await, session.tip_id().await) {
-                                (Ok(entries), Ok(tip)) => {
-                                    Some(history_from_entries(entries, tip.as_deref()))
-                                }
-                                _ => None,
-                            };
-                            let usage = session.usage_stats().await.ok().map(usage_from_stats);
-                            let _ = events.send(ChatEvent::Forked { history, usage });
+                    Some(ChatCommand::LoadTree) => match list_tree_targets(&session).await {
+                        Ok((targets, current_entry_id)) => {
+                            let _ = events.send(ChatEvent::TreeLoaded {
+                                targets,
+                                current_entry_id,
+                            });
                         }
                         Err(_) => {
-                            let _ = events.send(ChatEvent::Failed(ChatFailure::Fork));
+                            let _ = events.send(ChatEvent::Failed(ChatFailure::Tree));
                         }
                     },
+                    Some(ChatCommand::NavigateTree(entry_id)) => {
+                        let lane = session.lane();
+                        match lane.navigate_tree(Some(&entry_id), false, None, None).await {
+                            Ok(result) => match result.outcome {
+                                crate::harness::agent_harness::NavigationOutcome::Completed {
+                                    new_leaf_id,
+                                    ..
+                                } => {
+                                    let (history, retry_supported) = match (session.entries().await, session.tip_id().await) {
+                                        (Ok(entries), Ok(tip)) => {
+                                            let retry_supported =
+                                                is_retry_supported(&entries, tip.as_deref());
+                                            (Some(history_from_entries(entries, tip.as_deref())), retry_supported)
+                                        }
+                                        _ => (None, false),
+                                    };
+                                    let usage = session.usage_stats().await.ok().map(usage_from_stats);
+                                    let _ = events.send(ChatEvent::Navigated {
+                                        history,
+                                        current_entry_id: new_leaf_id,
+                                        usage,
+                                        retry_supported,
+                                    });
+                                }
+                                _ => {
+                                    let _ = events.send(ChatEvent::Failed(ChatFailure::Navigate));
+                                }
+                            },
+                            Err(_) => {
+                                let _ = events.send(ChatEvent::Failed(ChatFailure::Navigate));
+                            }
+                        }
+                    }
                     Some(ChatCommand::Abort) => {}
                     Some(ChatCommand::Shutdown) | None => break,
                 },
@@ -442,6 +499,94 @@ async fn list_sessions(cwd: &Path, session_root: &Path) -> Result<Vec<ChatSessio
         .map_err(|_| ())
 }
 
+async fn list_tree_targets(
+    session: &cli::agent_session::AgentSession,
+) -> Result<(Vec<ChatTreeTarget>, Option<String>), ()> {
+    use crate::harness::session::types::{EntryOrder, EntryQuery};
+
+    let entries = session
+        .harness()
+        .find_entries(&EntryQuery {
+            order: Some(EntryOrder::OldestFirst),
+            ..Default::default()
+        })
+        .await
+        .map_err(|_| ())?;
+    let current_entry_id = session.tip_id().await.map_err(|_| ())?;
+    let labels = session
+        .harness()
+        .snapshot()
+        .await
+        .ok()
+        .map(|snapshot| snapshot.labels)
+        .unwrap_or_default();
+    let targets = entries
+        .into_iter()
+        .map(|entry| {
+            let id = entry.id().to_owned();
+            let short_id: String = id.chars().take(12).collect();
+            let label = labels
+                .get(&id)
+                .map(|label| format!("{} · ", short_tree_label(label)))
+                .unwrap_or_default();
+            ChatTreeTarget {
+                id,
+                label: format!(
+                    "{label}{} #{} · {short_id}",
+                    entry.entry_type(),
+                    entry.seq()
+                ),
+            }
+        })
+        .collect();
+    Ok((targets, current_entry_id))
+}
+
+fn is_retry_supported(
+    entries: &[crate::harness::session::types::Entry],
+    tip: Option<&str>,
+) -> bool {
+    use crate::agent::message::AgentMessageRole;
+
+    let is_user = |entry: &&crate::harness::session::types::Entry| {
+        matches!(entry.message_role(), Some(AgentMessageRole::User))
+    };
+    let latest_user = entries
+        .iter()
+        .filter(is_user)
+        .max_by_key(|entry| entry.seq())
+        .map(|entry| entry.id());
+    let Some(mut current_id) = tip else {
+        return false;
+    };
+    let by_id: HashMap<&str, &crate::harness::session::types::Entry> =
+        entries.iter().map(|entry| (entry.id(), entry)).collect();
+    while let Some(entry) = by_id.get(current_id) {
+        if matches!(entry.message_role(), Some(AgentMessageRole::User)) {
+            return latest_user == Some(entry.id());
+        }
+        let Some(parent_id) = entry.parent_id() else {
+            break;
+        };
+        current_id = parent_id;
+    }
+    false
+}
+
+fn short_tree_label(label: &str) -> String {
+    label
+        .chars()
+        .map(|character| {
+            if character.is_control() {
+                ' '
+            } else {
+                character
+            }
+        })
+        .take(48)
+        .collect()
+}
+
 fn discard_pending_events(events: &mut tokio::sync::broadcast::Receiver<agent::AgentEvent>) {
     loop {
         match events.try_recv() {
@@ -455,6 +600,7 @@ fn discard_pending_events(events: &mut tokio::sync::broadcast::Receiver<agent::A
 fn completion_event(
     result: crate::harness::agent_harness::RunResult,
     history: Option<Vec<ChatMessage>>,
+    retry_supported: bool,
 ) -> ChatEvent {
     use crate::harness::agent_harness::HarnessRunOutcome;
     let (final_message, failed) = match result.outcome {
@@ -469,6 +615,7 @@ fn completion_event(
         final_text,
         failed,
         history,
+        retry_supported,
     }
 }
 

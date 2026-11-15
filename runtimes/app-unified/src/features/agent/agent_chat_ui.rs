@@ -11,7 +11,10 @@ pub(crate) struct AgentChatPanel {
     ready: bool,
     running: bool,
     compacting: bool,
-    branching: bool,
+    tree_loading: bool,
+    navigating_tree: bool,
+    tree_visible: bool,
+    tree_loaded: bool,
     retry_available: bool,
     model: Option<app_agent::ai::Model>,
     available_models: Vec<app_agent::ai::Model>,
@@ -22,7 +25,10 @@ pub(crate) struct AgentChatPanel {
     messages: Vec<ChatMessage>,
     streaming_index: Option<usize>,
     input: String,
-    branch_label: String,
+    tree_targets: Vec<app_agent::ChatTreeTarget>,
+    tree_filter: String,
+    tree_selected: Option<String>,
+    current_tree_entry_id: Option<String>,
     error: Option<ChatFailure>,
     usage: Option<app_agent::ChatUsage>,
 }
@@ -37,7 +43,8 @@ impl AgentChatPanel {
         ui.horizontal(|ui| {
             if !self.running
                 && !self.compacting
-                && !self.branching
+                && !self.tree_loading
+                && !self.navigating_tree
                 && self.pending_model.is_none()
                 && self.client.is_some()
             {
@@ -83,15 +90,16 @@ impl AgentChatPanel {
             ui.add_space(8.0);
             self.show_session_selector(ui, language);
             self.show_model_selector(ui, language);
+            let has_turn = self
+                .messages
+                .iter()
+                .any(|message| message.role == ChatRole::User);
+            let can_manage_turn = !self.running
+                && !self.compacting
+                && !self.tree_loading
+                && !self.navigating_tree
+                && self.pending_model.is_none();
             ui.horizontal(|ui| {
-                let has_turn = self
-                    .messages
-                    .iter()
-                    .any(|message| message.role == ChatRole::User);
-                let can_manage_turn = !self.running
-                    && !self.compacting
-                    && !self.branching
-                    && self.pending_model.is_none();
                 if ui
                     .add_enabled(
                         can_manage_turn && has_turn,
@@ -122,43 +130,7 @@ impl AgentChatPanel {
                     ui.weak(language::text(language, "agent_chat_compacting"));
                 }
             });
-            let has_turn = self
-                .messages
-                .iter()
-                .any(|message| message.role == ChatRole::User);
-            let mut create_branch = false;
-            ui.add_enabled_ui(
-                has_turn
-                    && !self.running
-                    && !self.compacting
-                    && !self.branching
-                    && self.pending_model.is_none(),
-                |ui| {
-                    ui.horizontal(|ui| {
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.branch_label)
-                                .desired_width(180.0)
-                                .hint_text(language::text(language, "agent_chat_fork_label")),
-                        );
-                        if ui
-                            .button(language::text(language, "agent_chat_fork"))
-                            .on_hover_text(language::text(language, "agent_chat_fork_hint"))
-                            .clicked()
-                        {
-                            create_branch = true;
-                        }
-                    });
-                },
-            );
-            if create_branch {
-                self.fork_branch();
-            }
-            if self.branching {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.weak(language::text(language, "agent_chat_forking"));
-                });
-            }
+            self.show_tree_controls(ui, language, can_manage_turn);
             if let Some(usage) = &self.usage {
                 ui.small(
                     language::text(language, "agent_chat_usage")
@@ -210,7 +182,8 @@ impl AgentChatPanel {
                 } else {
                     let can_send = !self.input.trim().is_empty()
                         && !self.compacting
-                        && !self.branching
+                        && !self.tree_loading
+                        && !self.navigating_tree
                         && self.pending_model.is_none();
                     if ui
                         .add_enabled(
@@ -234,7 +207,7 @@ impl AgentChatPanel {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
         }
-        if self.running || self.compacting || self.branching {
+        if self.running || self.compacting || self.tree_loading || self.navigating_tree {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
         }
@@ -251,12 +224,146 @@ impl AgentChatPanel {
         }
     }
 
-    fn poll(&mut self) {
-        let Some(client) = &self.client else {
-            return;
+    fn show_tree_controls(&mut self, ui: &mut egui::Ui, language: Language, can_manage: bool) {
+        let has_turn = self
+            .messages
+            .iter()
+            .any(|message| message.role == ChatRole::User);
+        let button_label = if self.tree_visible {
+            "agent_chat_tree_hide"
+        } else {
+            "agent_chat_tree_browse"
         };
+        if ui
+            .add_enabled(
+                can_manage && has_turn,
+                egui::Button::new(language::text(language, button_label)),
+            )
+            .clicked()
+        {
+            if self.tree_loaded {
+                self.tree_visible = !self.tree_visible;
+            } else if self
+                .client
+                .as_ref()
+                .is_some_and(|client| client.load_tree())
+            {
+                self.tree_loading = true;
+                self.error = None;
+            } else {
+                self.error = Some(ChatFailure::Runtime);
+            }
+        }
+
+        if self.tree_loading || self.navigating_tree {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                let status = if self.navigating_tree {
+                    "agent_chat_tree_navigating"
+                } else {
+                    "agent_chat_tree_loading"
+                };
+                ui.weak(language::text(language, status));
+            });
+        }
+
+        if !self.tree_visible || !self.tree_loaded {
+            return;
+        }
+
+        ui.small(language::text(language, "agent_chat_tree_hint"));
+        let filter = self.tree_filter.trim().to_lowercase();
+        let options: Vec<(String, String)> = self
+            .tree_targets
+            .iter()
+            .filter(|target| {
+                filter.is_empty()
+                    || target.label.to_lowercase().contains(&filter)
+                    || target.id.to_lowercase().contains(&filter)
+            })
+            .map(|target| (target.id.clone(), target.label.clone()))
+            .collect();
+        let current_id = self.current_tree_entry_id.clone();
+        let mut selected = self.tree_selected.clone();
+        let mut navigate = false;
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.tree_filter)
+                    .desired_width(150.0)
+                    .hint_text(language::text(language, "agent_chat_tree_filter")),
+            );
+            let selected_label = selected
+                .as_ref()
+                .and_then(|id| options.iter().find(|(target_id, _)| target_id == id))
+                .map(|(_, label)| {
+                    if current_id.as_deref() == selected.as_deref() {
+                        format!(
+                            "{label} · {}",
+                            language::text(language, "agent_chat_tree_current")
+                        )
+                    } else {
+                        label.clone()
+                    }
+                })
+                .unwrap_or_else(|| language::text(language, "agent_chat_tree_select").to_owned());
+            egui::ComboBox::from_id_salt("agent_chat_tree_selector")
+                .selected_text(selected_label)
+                .show_ui(ui, |ui| {
+                    for (target_id, label) in &options {
+                        let label = if current_id.as_deref() == Some(target_id.as_str()) {
+                            format!(
+                                "{label} · {}",
+                                language::text(language, "agent_chat_tree_current")
+                            )
+                        } else {
+                            label.clone()
+                        };
+                        ui.selectable_value(&mut selected, Some(target_id.clone()), label);
+                    }
+                });
+            let can_navigate = can_manage
+                && selected
+                    .as_deref()
+                    .is_some_and(|id| current_id.as_deref() != Some(id));
+            if ui
+                .add_enabled(
+                    can_navigate,
+                    egui::Button::new(language::text(language, "agent_chat_tree_navigate")),
+                )
+                .clicked()
+            {
+                navigate = true;
+            }
+        });
+        if selected != self.tree_selected {
+            self.tree_selected = selected.clone();
+        }
+        if navigate {
+            if let Some(entry_id) = selected {
+                if self
+                    .client
+                    .as_ref()
+                    .is_some_and(|client| client.navigate_tree(entry_id))
+                {
+                    self.navigating_tree = true;
+                    self.error = None;
+                } else {
+                    self.error = Some(ChatFailure::Runtime);
+                }
+            }
+        }
+        if options.is_empty() {
+            ui.weak(language::text(language, "agent_chat_tree_empty"));
+        }
+    }
+
+    fn poll(&mut self) {
         loop {
-            match client.try_recv() {
+            let received = match self.client.as_ref() {
+                Some(client) => client.try_recv(),
+                None => return,
+            };
+            match received {
                 Ok(ChatEvent::Ready {
                     history,
                     model,
@@ -264,14 +371,14 @@ impl AgentChatPanel {
                     session_id,
                     sessions,
                     usage,
+                    retry_supported,
                 }) => {
-                    self.retry_available =
-                        history.iter().any(|message| message.role == ChatRole::User);
+                    self.retry_available = retry_supported;
                     self.messages = history;
                     self.model = Some(model);
                     self.available_models = models;
                     self.pending_model = None;
-                    self.branching = false;
+                    self.clear_tree();
                     self.target = app_agent::ChatSessionTarget::Resume(session_id.clone());
                     self.current_session_id = Some(session_id);
                     self.sessions = sessions;
@@ -291,32 +398,46 @@ impl AgentChatPanel {
                     history,
                     sessions,
                     usage,
+                    retry_supported,
                 }) => {
                     self.messages = history;
                     self.sessions = sessions;
                     if usage.is_some() {
                         self.usage = usage;
                     }
-                    self.retry_available = self
-                        .messages
-                        .iter()
-                        .any(|message| message.role == ChatRole::User);
+                    self.retry_available = retry_supported;
                     self.compacting = false;
+                    self.clear_tree();
                     self.error = None;
                 }
-                Ok(ChatEvent::Forked { history, usage }) => {
+                Ok(ChatEvent::TreeLoaded {
+                    targets,
+                    current_entry_id,
+                }) => {
+                    self.tree_targets = targets;
+                    self.current_tree_entry_id = current_entry_id.clone();
+                    self.tree_selected = current_entry_id;
+                    self.tree_loading = false;
+                    self.tree_loaded = true;
+                    self.tree_visible = true;
+                    self.error = None;
+                }
+                Ok(ChatEvent::Navigated {
+                    history,
+                    current_entry_id,
+                    usage,
+                    retry_supported,
+                }) => {
                     if let Some(history) = history {
                         self.messages = history;
                     }
+                    self.current_tree_entry_id = current_entry_id.clone();
+                    self.tree_selected = current_entry_id;
                     if usage.is_some() {
                         self.usage = usage;
                     }
-                    self.retry_available = self
-                        .messages
-                        .iter()
-                        .any(|message| message.role == ChatRole::User);
-                    self.branching = false;
-                    self.branch_label.clear();
+                    self.retry_available = retry_supported;
+                    self.navigating_tree = false;
                     self.error = None;
                 }
                 Ok(ChatEvent::Streaming(text)) => {
@@ -330,6 +451,7 @@ impl AgentChatPanel {
                     final_text,
                     failed,
                     history,
+                    retry_supported,
                 }) => {
                     if let Some(history) = history {
                         self.messages = history;
@@ -340,10 +462,8 @@ impl AgentChatPanel {
                     }
                     self.running = false;
                     self.streaming_index = None;
-                    self.retry_available = self
-                        .messages
-                        .iter()
-                        .any(|message| message.role == ChatRole::User);
+                    self.clear_tree();
+                    self.retry_available = retry_supported;
                     if failed {
                         self.error = Some(ChatFailure::Request);
                     }
@@ -352,11 +472,16 @@ impl AgentChatPanel {
                     self.running = false;
                     if error == ChatFailure::Compact {
                         self.compacting = false;
+                        self.clear_tree();
                     }
-                    if error == ChatFailure::Fork {
-                        self.branching = false;
+                    if error == ChatFailure::Tree {
+                        self.tree_loading = false;
+                    }
+                    if error == ChatFailure::Navigate {
+                        self.navigating_tree = false;
                     }
                     if error == ChatFailure::Request {
+                        self.clear_tree();
                         if let Some(index) = self.streaming_index {
                             if self
                                 .messages
@@ -366,10 +491,7 @@ impl AgentChatPanel {
                                 self.messages.remove(index);
                             }
                         }
-                        self.retry_available = self
-                            .messages
-                            .iter()
-                            .any(|message| message.role == ChatRole::User);
+                        self.retry_available = false;
                     }
                     self.error = Some(error);
                     if error == ChatFailure::Model {
@@ -381,7 +503,7 @@ impl AgentChatPanel {
                 Err(TryRecvError::Disconnected) => {
                     self.running = false;
                     self.compacting = false;
-                    self.branching = false;
+                    self.clear_tree();
                     self.ready = false;
                     self.error = Some(ChatFailure::Runtime);
                     break;
@@ -442,21 +564,6 @@ impl AgentChatPanel {
         }
     }
 
-    fn fork_branch(&mut self) {
-        let label = self.branch_label.trim();
-        let label = (!label.is_empty()).then(|| label.to_owned());
-        if self
-            .client
-            .as_ref()
-            .is_some_and(|client| client.fork(label))
-        {
-            self.branching = true;
-            self.error = None;
-        } else {
-            self.error = Some(ChatFailure::Runtime);
-        }
-    }
-
     fn show_model_selector(&mut self, ui: &mut egui::Ui, language: Language) {
         if self.available_models.is_empty() {
             return;
@@ -469,7 +576,8 @@ impl AgentChatPanel {
             ui.add_enabled_ui(
                 !self.running
                     && !self.compacting
-                    && !self.branching
+                    && !self.tree_loading
+                    && !self.navigating_tree
                     && self.pending_model.is_none(),
                 |ui| {
                     egui::ComboBox::from_id_salt("agent_chat_model_selector")
@@ -525,7 +633,11 @@ impl AgentChatPanel {
         let mut selected = current.clone();
         let mut create_new = false;
         ui.add_enabled_ui(
-            !self.running && !self.compacting && !self.branching && self.pending_model.is_none(),
+            !self.running
+                && !self.compacting
+                && !self.tree_loading
+                && !self.navigating_tree
+                && self.pending_model.is_none(),
             |ui| {
                 ui.horizontal(|ui| {
                     ui.label(language::text(language, "agent_chat_session"));
@@ -566,7 +678,6 @@ impl AgentChatPanel {
         self.ready = false;
         self.running = false;
         self.compacting = false;
-        self.branching = false;
         self.retry_available = false;
         self.model = None;
         self.available_models.clear();
@@ -575,11 +686,22 @@ impl AgentChatPanel {
         self.messages.clear();
         self.streaming_index = None;
         self.input.clear();
-        self.branch_label.clear();
         self.usage = None;
         self.error = None;
+        self.clear_tree();
         self.target = target;
         self.ensure_started();
+    }
+
+    fn clear_tree(&mut self) {
+        self.tree_loading = false;
+        self.navigating_tree = false;
+        self.tree_visible = false;
+        self.tree_loaded = false;
+        self.tree_targets.clear();
+        self.tree_filter.clear();
+        self.tree_selected = None;
+        self.current_tree_entry_id = None;
     }
 
     fn stop_client(&mut self) {
@@ -607,7 +729,8 @@ fn failure_key(failure: ChatFailure) -> &'static str {
         ChatFailure::Request => "agent_chat_request_error",
         ChatFailure::Model => "agent_chat_model_error",
         ChatFailure::Compact => "agent_chat_compact_error",
-        ChatFailure::Fork => "agent_chat_fork_error",
+        ChatFailure::Tree => "agent_chat_tree_error",
+        ChatFailure::Navigate => "agent_chat_tree_navigate_error",
         ChatFailure::Startup | ChatFailure::Runtime => "agent_chat_start_error",
     }
 }

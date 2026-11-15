@@ -41,11 +41,13 @@
 - 两项操作共用通用错误映射，不回显上游请求或 provider 原文。压缩失败会退出 busy 状态，可继续操作；重试失败保留最后一轮并再次开放重试。
 - 简中、繁中、英语文案已覆盖按钮、费用提示、忙碌状态与压缩错误。
 
-## 当前会话分叉续片
+## 会话历史树浏览与定位续片
 
-- 添加可选分支标签和显式分叉按钮，调用 `AgentSession::fork(label)` 在当前 tip 分叉并切换同一 JSONL session 的活动分支；这不会创建新的 session ID。UI 提示明确说明其作用范围。
-- 分叉期间禁用发送、模型/会话切换、压缩、重试与重连。成功后从当前 tip parent 链刷新转录与 usage；失败保留标签并展示通用本地化错误。
-- 简中、繁中、英语文案覆盖分支标签、按钮、范围说明、忙碌状态和错误。
+- 对话页显式加载 pi-rust `AgentHarness::find_entries` 会话树，按 entry kind、序号、保存标签和短 ID 展示历史定位项；可筛选并调用 `AgentLane::navigate_tree(Some(entry_id), ...)` 从所选历史位置继续。后续 entry 不删除，之后发送的消息以所选 tip 为 parent 创建分支。
+- 导航期间禁用发送、模型/会话切换、压缩、重试与重连；成功后从当前 tip parent 链刷新转录和 usage。失败保留界面所选目标以便重试，并显示通用本地化错误。
+- 重试按钮仅在活动分支最近一条 user entry 与全局最近 user entry 相同的情况下开放，避免上游 `AgentSession::retry()` 跨分支取错消息。发送新消息后会重新检查该条件。
+- API 复核发现固定版本 `AgentSession::fork(label)` 实际调用 `navigate_tree(None, ...)`，而其 JSONL `move_lane(None)` 会将活动 tip 设为空；同一实现也忽略 label 参数。界面因此不调用该 helper，改用上游 TUI 的明确 entry-ID 导航；独立 session fork 仍待接入。
+- 简中、繁中、英语文案覆盖历史树按钮、筛选、当前位置、导航进度、错误和保留后续历史的说明。导航错误文案不推断操作失败前后的存储状态。
 
 ## 本续片验证
 
