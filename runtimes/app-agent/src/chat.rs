@@ -21,7 +21,9 @@ use std::thread;
 use tokio::sync::mpsc as async_mpsc;
 use tokio::task::JoinHandle;
 
-use crate::tool_approval::{ApprovalReplies, ApprovalTool};
+use crate::tool_approval::{
+    ApprovalReplies, ApprovalTool, ExtensionActivityNotifier, ExtensionToolActivity,
+};
 
 const MAX_EXTENSION_RENDER_REQUESTS: usize = 512;
 const MAX_EXTENSION_RENDER_BATCH_BYTES: usize = 16 * 1024 * 1024;
@@ -332,6 +334,7 @@ pub enum ChatEvent {
         path: PathBuf,
     },
     ToolApprovalRequired(crate::ToolApprovalRequest),
+    ExtensionToolActivity(ExtensionToolActivity),
     ExtensionDialogRequested(crate::extensions::UiDialogRequest),
     ExtensionDialogClosed,
     ExtensionCommandResult {
@@ -3124,9 +3127,16 @@ async fn install_approved_tools(
         ))
         .with_replay(crate::harness::types::ToolReplay::Safe),
     );
+    let approval_events = events.clone();
     let notify = Arc::new(move |request| {
-        events
+        approval_events
             .send(ChatEvent::ToolApprovalRequired(request))
+            .is_ok()
+    });
+    let activity_events = events.clone();
+    let extension_activity_notify: ExtensionActivityNotifier = Arc::new(move |activity| {
+        activity_events
+            .send(ChatEvent::ExtensionToolActivity(activity))
             .is_ok()
     });
     let mut special_scopes = HashMap::from([
@@ -3159,12 +3169,17 @@ async fn install_approved_tools(
         );
     }
     for tool in &mut tools {
+        let tool_name = tool.tool.schema().name.clone();
+        let extension_activity = extension_tool_names
+            .contains(&tool_name)
+            .then(|| extension_activity_notify.clone());
         tool.tool = Arc::new(ApprovalTool::new(
             tool.tool.clone(),
             workspace.to_path_buf(),
             special_scopes.clone(),
             replies.clone(),
             notify.clone(),
+            extension_activity,
         ));
     }
     let active_tools = tools

@@ -59,7 +59,7 @@ pub use resource_settings::{
     save_global_compaction_settings, save_global_resource_dirs, save_global_retry_settings,
     save_global_thinking_budgets,
 };
-pub use tool_approval::ToolApprovalRequest;
+pub use tool_approval::{ExtensionToolActivity, ExtensionToolActivityState, ToolApprovalRequest};
 
 /// Returns the model catalog resolved by pi-rust from its local configuration.
 pub fn catalog_all() -> Result<Vec<ai::Model>, cli::config::ConfigError> {

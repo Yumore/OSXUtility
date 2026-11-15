@@ -378,6 +378,7 @@ pub(crate) struct AgentChatPanel {
     extension_dialog: Option<ExtensionDialogDraft>,
     extension_commands: Vec<app_agent::ChatExtensionCommand>,
     extension_capabilities: app_agent::ChatExtensionCapabilitySummary,
+    extension_tool_activity: Vec<app_agent::ExtensionToolActivity>,
     extension_command_args: String,
     extension_command_running: bool,
     extension_command_flow: Option<ExtensionCommandFlow>,
@@ -571,6 +572,7 @@ impl AgentChatPanel {
             self.show_extension_dialog(ui, theme, language);
             self.show_extension_commands(ui, theme, language, can_manage_turn);
             self.show_extension_capabilities(ui, theme, language);
+            self.show_extension_tool_activity(ui, theme, language);
             self.show_extension_themes(ui, theme, language, preferences);
             self.show_extension_oauth(
                 ui,
@@ -2620,6 +2622,69 @@ impl AgentChatPanel {
         });
     }
 
+    fn show_extension_tool_activity(
+        &self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: Language,
+    ) {
+        if !self.ready {
+            return;
+        }
+        egui::CollapsingHeader::new(language::text(
+            language,
+            "agent_chat_extension_activity_title",
+        ))
+        .default_open(false)
+        .show(ui, |ui| {
+            super::material_card(ui, theme, |ui| {
+                ui.small(language::text(
+                    language,
+                    "agent_chat_extension_activity_description",
+                ));
+                if self.extension_tool_activity.is_empty() {
+                    ui.weak(language::text(
+                        language,
+                        "agent_chat_extension_activity_empty",
+                    ));
+                    return;
+                }
+                for activity in self.extension_tool_activity.iter().rev() {
+                    let state_key = match activity.state {
+                        app_agent::ExtensionToolActivityState::ApprovalPending => {
+                            "agent_chat_extension_activity_pending"
+                        }
+                        app_agent::ExtensionToolActivityState::Running => {
+                            "agent_chat_extension_activity_running"
+                        }
+                        app_agent::ExtensionToolActivityState::Denied => {
+                            "agent_chat_extension_activity_denied"
+                        }
+                        app_agent::ExtensionToolActivityState::Cancelled => {
+                            "agent_chat_extension_activity_cancelled"
+                        }
+                        app_agent::ExtensionToolActivityState::Succeeded => {
+                            "agent_chat_extension_activity_succeeded"
+                        }
+                        app_agent::ExtensionToolActivityState::Failed => {
+                            "agent_chat_extension_activity_failed"
+                        }
+                    };
+                    ui.horizontal_wrapped(|ui| {
+                        ui.strong(&activity.tool_name);
+                        ui.label(language::text(language, state_key));
+                        if let Some(milliseconds) = activity.execution_ms {
+                            ui.weak(
+                                language::text(language, "agent_chat_extension_activity_duration")
+                                    .replace("{ms}", &milliseconds.to_string()),
+                            );
+                        }
+                    });
+                }
+            });
+        });
+    }
+
     fn replace_extension_themes(
         &mut self,
         themes: Vec<app_agent::ChatExtensionTheme>,
@@ -3109,6 +3174,7 @@ impl AgentChatPanel {
                     self.clear_durable_views();
                     self.extension_commands = extension_commands;
                     self.extension_capabilities = extension_capabilities;
+                    self.extension_tool_activity.clear();
                     self.replace_extension_themes(themes, theme_diagnostics);
                     self.oauth_providers = oauth_providers;
                     self.oauth_busy = None;
@@ -3268,6 +3334,20 @@ impl AgentChatPanel {
                         .any(|pending| pending.id == request.id)
                     {
                         self.tool_approvals.push(request);
+                    }
+                }
+                Ok(ChatEvent::ExtensionToolActivity(activity)) => {
+                    if let Some(existing) = self
+                        .extension_tool_activity
+                        .iter_mut()
+                        .find(|existing| existing.id == activity.id)
+                    {
+                        *existing = activity;
+                    } else {
+                        self.extension_tool_activity.push(activity);
+                        if self.extension_tool_activity.len() > 64 {
+                            self.extension_tool_activity.remove(0);
+                        }
                     }
                 }
                 Ok(ChatEvent::DurableStatusResult { request_id, result }) => {
@@ -3455,6 +3535,7 @@ impl AgentChatPanel {
                     self.resource_reload_result = None;
                     self.extension_commands = extension_commands;
                     self.extension_capabilities = extension_capabilities;
+                    self.extension_tool_activity.clear();
                     self.replace_extension_themes(themes, theme_diagnostics);
                     self.oauth_providers = oauth_providers;
                     self.oauth_busy = None;

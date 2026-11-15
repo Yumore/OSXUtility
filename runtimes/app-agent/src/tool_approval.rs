@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::Instant;
 
 use async_trait::async_trait;
 use tokio::sync::{oneshot, Mutex};
@@ -12,6 +14,9 @@ use crate::agent::types::{AgentToolResult, ToolResultPartial};
 use crate::ai::types::Tool;
 
 const MAX_APPROVAL_ARGUMENT_BYTES: usize = 256 * 1024;
+const MAX_EXTENSION_TOOL_NAME_CHARS: usize = 128;
+
+static NEXT_EXTENSION_TOOL_ACTIVITY_ID: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ToolApprovalRequest {
@@ -21,8 +26,28 @@ pub struct ToolApprovalRequest {
     pub arguments: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExtensionToolActivityState {
+    ApprovalPending,
+    Running,
+    Denied,
+    Cancelled,
+    Succeeded,
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExtensionToolActivity {
+    pub id: u64,
+    pub tool_name: String,
+    pub state: ExtensionToolActivityState,
+    pub execution_ms: Option<u64>,
+}
+
 pub(crate) type ApprovalReplies = Arc<Mutex<HashMap<String, oneshot::Sender<bool>>>>;
 pub(crate) type ApprovalNotifier = Arc<dyn Fn(ToolApprovalRequest) -> bool + Send + Sync>;
+pub(crate) type ExtensionActivityNotifier =
+    Arc<dyn Fn(ExtensionToolActivity) -> bool + Send + Sync>;
 
 pub(crate) struct ApprovalTool {
     inner: Arc<dyn AgentTool>,
@@ -30,6 +55,7 @@ pub(crate) struct ApprovalTool {
     special_scopes: HashMap<String, String>,
     replies: ApprovalReplies,
     notify: ApprovalNotifier,
+    extension_activity: Option<ExtensionActivityNotifier>,
 }
 
 impl ApprovalTool {
@@ -39,6 +65,7 @@ impl ApprovalTool {
         special_scopes: HashMap<String, String>,
         replies: ApprovalReplies,
         notify: ApprovalNotifier,
+        extension_activity: Option<ExtensionActivityNotifier>,
     ) -> Self {
         Self {
             inner,
@@ -46,7 +73,31 @@ impl ApprovalTool {
             special_scopes,
             replies,
             notify,
+            extension_activity,
         }
+    }
+
+    fn report_extension_activity(
+        &self,
+        id: Option<u64>,
+        tool_name: &str,
+        state: ExtensionToolActivityState,
+        execution_ms: Option<u64>,
+    ) {
+        let (Some(id), Some(notify)) = (id, self.extension_activity.as_ref()) else {
+            return;
+        };
+        let tool_name = tool_name
+            .chars()
+            .filter(|character| !character.is_control())
+            .take(MAX_EXTENSION_TOOL_NAME_CHARS)
+            .collect();
+        let _ = notify(ExtensionToolActivity {
+            id,
+            tool_name,
+            state,
+            execution_ms,
+        });
     }
 }
 
@@ -91,6 +142,8 @@ impl AgentTool for ApprovalTool {
         );
         let special_scope = self.special_scopes.get(&tool_name);
         let native_extension_tool = !built_in_tool && special_scope.is_some();
+        let activity_id = native_extension_tool
+            .then(|| NEXT_EXTENSION_TOOL_ACTIVITY_ID.fetch_add(1, Ordering::Relaxed));
         if !built_in_tool && !native_extension_tool {
             return Err(AgentError::Tool(
                 "This tool is not enabled for workspace approval".into(),
@@ -126,6 +179,12 @@ impl AgentTool for ApprovalTool {
         let arguments = serde_json::to_string_pretty(&authorized_params)
             .map_err(|_| AgentError::Tool("Could not prepare the approval preview".into()))?;
         if arguments.len() > MAX_APPROVAL_ARGUMENT_BYTES {
+            self.report_extension_activity(
+                activity_id,
+                &tool_name,
+                ExtensionToolActivityState::Failed,
+                None,
+            );
             return Err(AgentError::Tool(
                 "Tool arguments exceed the approval preview limit".into(),
             ));
@@ -135,6 +194,13 @@ impl AgentTool for ApprovalTool {
         {
             let mut pending = self.replies.lock().await;
             if pending.contains_key(tool_call_id) {
+                drop(pending);
+                self.report_extension_activity(
+                    activity_id,
+                    &tool_name,
+                    ExtensionToolActivityState::Failed,
+                    None,
+                );
                 return Err(AgentError::Tool(
                     "Duplicate pending tool approval identifier".into(),
                 ));
@@ -147,8 +213,20 @@ impl AgentTool for ApprovalTool {
             target_path: target_path.to_string_lossy().into_owned(),
             arguments,
         };
+        self.report_extension_activity(
+            activity_id,
+            &tool_name,
+            ExtensionToolActivityState::ApprovalPending,
+            None,
+        );
         if !(self.notify)(request) {
             self.replies.lock().await.remove(tool_call_id);
+            self.report_extension_activity(
+                activity_id,
+                &tool_name,
+                ExtensionToolActivityState::Failed,
+                None,
+            );
             return Err(AgentError::Tool("The approval panel is unavailable".into()));
         }
 
@@ -158,11 +236,27 @@ impl AgentTool for ApprovalTool {
         };
         self.replies.lock().await.remove(tool_call_id);
         if !approved {
+            self.report_extension_activity(
+                activity_id,
+                &tool_name,
+                if signal.is_cancelled() {
+                    ExtensionToolActivityState::Cancelled
+                } else {
+                    ExtensionToolActivityState::Denied
+                },
+                None,
+            );
             return Err(AgentError::Tool(
                 "The user denied or cancelled this tool operation".into(),
             ));
         }
         if signal.is_cancelled() {
+            self.report_extension_activity(
+                activity_id,
+                &tool_name,
+                ExtensionToolActivityState::Cancelled,
+                None,
+            );
             return Err(AgentError::Abort);
         }
         let current_target = if let Some(scope) = special_scope {
@@ -173,6 +267,12 @@ impl AgentTool for ApprovalTool {
             resolve_workspace_target(&self.workspace, &authorized_params, allow_new_target)?
         };
         if current_target != target_path {
+            self.report_extension_activity(
+                activity_id,
+                &tool_name,
+                ExtensionToolActivityState::Failed,
+                None,
+            );
             return Err(AgentError::Tool(
                 "The requested path changed after approval; request approval again".into(),
             ));
@@ -187,9 +287,28 @@ impl AgentTool for ApprovalTool {
             );
         }
 
-        self.inner
+        self.report_extension_activity(
+            activity_id,
+            &tool_name,
+            ExtensionToolActivityState::Running,
+            None,
+        );
+        let execution_started = Instant::now();
+        let result = self
+            .inner
             .execute(tool_call_id, authorized_params, signal, on_update)
-            .await
+            .await;
+        let execution_ms = execution_started
+            .elapsed()
+            .as_millis()
+            .min(u64::MAX as u128) as u64;
+        let state = match &result {
+            Ok(_) => ExtensionToolActivityState::Succeeded,
+            Err(AgentError::Abort) => ExtensionToolActivityState::Cancelled,
+            Err(_) => ExtensionToolActivityState::Failed,
+        };
+        self.report_extension_activity(activity_id, &tool_name, state, Some(execution_ms));
+        result
     }
 }
 
