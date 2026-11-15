@@ -81,12 +81,26 @@ pub struct ChatUsage {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChatQueueKind {
+    Steering,
+    FollowUp,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatQueuedMessage {
+    pub kind: ChatQueueKind,
+    pub text: String,
+    pub image_count: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChatFailure {
     Configuration,
     Startup,
     Request,
     Model,
     Thinking,
+    Queue,
     Compact,
     Tree,
     Navigate,
@@ -106,12 +120,19 @@ pub enum ChatEvent {
         usage: Option<ChatUsage>,
         retry_supported: bool,
         thinking_level: ai::types::ThinkingLevel,
+        queued_messages: Vec<ChatQueuedMessage>,
     },
     ModelChanged {
         model: ai::Model,
         thinking_level: ai::types::ThinkingLevel,
     },
     ThinkingLevelChanged(ai::types::ThinkingLevel),
+    QueueUpdated(Vec<ChatQueuedMessage>),
+    QueueAccepted {
+        kind: ChatQueueKind,
+        text: String,
+    },
+    QueueCleared,
     Compacted {
         history: Vec<ChatMessage>,
         sessions: Vec<ChatSessionInfo>,
@@ -137,6 +158,7 @@ pub enum ChatEvent {
         usage: Option<ChatUsage>,
         retry_supported: bool,
         thinking_level: ai::types::ThinkingLevel,
+        queued_messages: Vec<ChatQueuedMessage>,
     },
     Exported {
         path: PathBuf,
@@ -157,6 +179,9 @@ enum ChatCommand {
     Retry,
     SetModel(ai::Model),
     SetThinkingLevel(ai::types::ThinkingLevel),
+    Steer(String),
+    FollowUp(String),
+    ClearQueue,
     Compact,
     LoadTree,
     NavigateTree(String),
@@ -194,6 +219,18 @@ impl ChatClient {
         self.commands
             .send(ChatCommand::SetThinkingLevel(level))
             .is_ok()
+    }
+
+    pub fn steer(&self, text: String) -> bool {
+        self.commands.send(ChatCommand::Steer(text)).is_ok()
+    }
+
+    pub fn follow_up(&self, text: String) -> bool {
+        self.commands.send(ChatCommand::FollowUp(text)).is_ok()
+    }
+
+    pub fn clear_queue(&self) -> bool {
+        self.commands.send(ChatCommand::ClearQueue).is_ok()
     }
 
     pub fn compact(&self) -> bool {
@@ -356,6 +393,7 @@ async fn run_chat(
         .await
         .unwrap_or_else(|_| resolved.model.clone());
     let thinking_level = session.thinking_level().await.unwrap_or_default();
+    let queued_messages = queue_snapshot(&session).await.unwrap_or_default();
     if events
         .send(ChatEvent::Ready {
             history,
@@ -366,6 +404,7 @@ async fn run_chat(
             usage,
             retry_supported,
             thinking_level,
+            queued_messages,
         })
         .is_err()
     {
@@ -385,6 +424,23 @@ async fn run_chat(
                     Some(ChatCommand::Shutdown) | None => {
                         let _ = session.abort().await;
                         break;
+                    }
+                    Some(ChatCommand::Steer(text)) => {
+                        submit_queue_message(&session, &events, ChatQueueKind::Steering, text).await;
+                    }
+                    Some(ChatCommand::FollowUp(text)) => {
+                        submit_queue_message(&session, &events, ChatQueueKind::FollowUp, text).await;
+                    }
+                    Some(ChatCommand::ClearQueue) => {
+                        match session.lane().clear_queue().await {
+                            Ok(_) => {
+                                let _ = events.send(ChatEvent::QueueCleared);
+                                send_queue_update(&events, &session).await;
+                            }
+                            Err(_) => {
+                                let _ = events.send(ChatEvent::Failed(ChatFailure::Queue));
+                            }
+                        }
                     }
                     Some(
                         ChatCommand::Prompt(_)
@@ -414,6 +470,7 @@ async fn run_chat(
                             if let Ok(usage) = session.usage_stats().await {
                                 let _ = events.send(ChatEvent::Usage(usage_from_stats(usage)));
                             }
+                            send_queue_update(&events, &session).await;
                         }
                         Ok(Err(())) | Err(_) => {
                             let _ = events.send(ChatEvent::Failed(ChatFailure::Request));
@@ -421,6 +478,9 @@ async fn run_chat(
                     }
                 },
                 event = upstream_events.recv() => match event {
+                    Ok(agent::AgentEvent::MessageStart { message: agent::message::AgentMessage::User(_), .. }) => {
+                        send_queue_update(&events, &session).await;
+                    }
                     Ok(agent::AgentEvent::MessageUpdate { message, .. }) => {
                         let text = ai::types::Content::text_only(&message.content, "\n");
                         let _ = events.send(ChatEvent::Streaming(text));
@@ -475,6 +535,23 @@ async fn run_chat(
                             }
                             Err(_) => {
                                 let _ = events.send(ChatEvent::Failed(ChatFailure::Thinking));
+                            }
+                        }
+                    }
+                    Some(ChatCommand::Steer(text)) => {
+                        submit_queue_message(&session, &events, ChatQueueKind::Steering, text).await;
+                    }
+                    Some(ChatCommand::FollowUp(text)) => {
+                        submit_queue_message(&session, &events, ChatQueueKind::FollowUp, text).await;
+                    }
+                    Some(ChatCommand::ClearQueue) => {
+                        match session.lane().clear_queue().await {
+                            Ok(_) => {
+                                let _ = events.send(ChatEvent::QueueCleared);
+                                send_queue_update(&events, &session).await;
+                            }
+                            Err(_) => {
+                                let _ = events.send(ChatEvent::Failed(ChatFailure::Queue));
                             }
                         }
                     }
@@ -583,6 +660,8 @@ async fn run_chat(
                                     .thinking_level()
                                     .await
                                     .unwrap_or_default();
+                                let queued_messages =
+                                    queue_snapshot(&forked_session).await.unwrap_or_default();
                                 let session_id = forked_session.harness().session_id();
                                 let sessions =
                                     list_sessions(&cwd, &session_root).await.unwrap_or_default();
@@ -605,6 +684,7 @@ async fn run_chat(
                                     usage,
                                     retry_supported,
                                     thinking_level,
+                                    queued_messages,
                                 });
                             }
                             Err(_) => {
@@ -639,6 +719,66 @@ async fn run_chat(
     if active_prompt.is_some() {
         let _ = session.abort_and_reconcile().await;
     }
+}
+
+async fn submit_queue_message(
+    session: &cli::agent_session::AgentSession,
+    events: &mpsc::Sender<ChatEvent>,
+    kind: ChatQueueKind,
+    text: String,
+) {
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or_default();
+    let message = agent::message::AgentMessage::User(ai::types::UserMessage::new(
+        ai::types::UserContent::Text(text.clone()),
+        timestamp,
+    ));
+    let result = match kind {
+        ChatQueueKind::Steering => session.steer(message).await,
+        ChatQueueKind::FollowUp => session.follow_up(message).await,
+    };
+    if result.is_ok() {
+        let _ = events.send(ChatEvent::QueueAccepted { kind, text });
+        send_queue_update(events, session).await;
+    } else {
+        let _ = events.send(ChatEvent::Failed(ChatFailure::Queue));
+    }
+}
+
+async fn send_queue_update(
+    events: &mpsc::Sender<ChatEvent>,
+    session: &cli::agent_session::AgentSession,
+) {
+    if let Ok(messages) = queue_snapshot(session).await {
+        let _ = events.send(ChatEvent::QueueUpdated(messages));
+    }
+}
+
+async fn queue_snapshot(
+    session: &cli::agent_session::AgentSession,
+) -> Result<Vec<ChatQueuedMessage>, ()> {
+    let queue = session.lane().queued_messages().await.map_err(|_| ())?;
+    Ok(queue
+        .steering
+        .into_iter()
+        .map(|message| ChatQueuedMessage {
+            kind: ChatQueueKind::Steering,
+            text: message.text,
+            image_count: message.images.len(),
+        })
+        .chain(
+            queue
+                .follow_up
+                .into_iter()
+                .map(|message| ChatQueuedMessage {
+                    kind: ChatQueueKind::FollowUp,
+                    text: message.text,
+                    image_count: message.images.len(),
+                }),
+        )
+        .collect())
 }
 
 async fn list_sessions(cwd: &Path, session_root: &Path) -> Result<Vec<ChatSessionInfo>, ()> {

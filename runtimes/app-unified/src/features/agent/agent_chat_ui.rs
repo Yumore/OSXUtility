@@ -27,6 +27,9 @@ pub(crate) struct AgentChatPanel {
     current_session_id: Option<String>,
     sessions: Vec<app_agent::ChatSessionInfo>,
     messages: Vec<ChatMessage>,
+    queued_messages: Vec<app_agent::ChatQueuedMessage>,
+    pending_queue_submission: Option<(app_agent::ChatQueueKind, String)>,
+    queue_clear_pending: bool,
     streaming_index: Option<usize>,
     input: String,
     tree_targets: Vec<app_agent::ChatTreeTarget>,
@@ -55,6 +58,8 @@ impl AgentChatPanel {
                 && !self.navigating_tree
                 && self.pending_model.is_none()
                 && self.pending_thinking_level.is_none()
+                && self.pending_queue_submission.is_none()
+                && !self.queue_clear_pending
                 && self.client.is_some()
             {
                 if ui
@@ -66,6 +71,9 @@ impl AgentChatPanel {
                     self.ready = false;
                     self.model = None;
                     self.available_models.clear();
+                    self.queued_messages.clear();
+                    self.pending_queue_submission = None;
+                    self.queue_clear_pending = false;
                     self.pending_model = None;
                     self.error = None;
                     self.ensure_started();
@@ -111,7 +119,9 @@ impl AgentChatPanel {
                 && !self.tree_loading
                 && !self.navigating_tree
                 && self.pending_model.is_none()
-                && self.pending_thinking_level.is_none();
+                && self.pending_thinking_level.is_none()
+                && self.pending_queue_submission.is_none()
+                && !self.queue_clear_pending;
             ui.horizontal(|ui| {
                 if ui
                     .add_enabled(
@@ -180,11 +190,14 @@ impl AgentChatPanel {
                     }
                 });
 
-            ui.add(
-                egui::TextEdit::multiline(&mut self.input)
-                    .desired_rows(3)
-                    .hint_text(language::text(language, "agent_chat_input_hint")),
-            );
+            self.show_queue_panel(ui, theme, language);
+            ui.add_enabled_ui(self.pending_queue_submission.is_none(), |ui| {
+                ui.add(
+                    egui::TextEdit::multiline(&mut self.input)
+                        .desired_rows(3)
+                        .hint_text(language::text(language, "agent_chat_input_hint")),
+                );
+            });
             ui.horizontal(|ui| {
                 if self.running {
                     ui.spinner();
@@ -197,6 +210,27 @@ impl AgentChatPanel {
                             let _ = client.abort();
                         }
                     }
+                    let can_queue = !self.input.trim().is_empty()
+                        && self.pending_queue_submission.is_none()
+                        && !self.queue_clear_pending;
+                    if ui
+                        .add_enabled(
+                            can_queue,
+                            egui::Button::new(language::text(language, "agent_chat_steer")),
+                        )
+                        .clicked()
+                    {
+                        self.queue_message(app_agent::ChatQueueKind::Steering);
+                    }
+                    if ui
+                        .add_enabled(
+                            can_queue,
+                            egui::Button::new(language::text(language, "agent_chat_follow_up")),
+                        )
+                        .clicked()
+                    {
+                        self.queue_message(app_agent::ChatQueueKind::FollowUp);
+                    }
                 } else {
                     let can_send = !self.input.trim().is_empty()
                         && !self.compacting
@@ -205,7 +239,9 @@ impl AgentChatPanel {
                         && !self.tree_loading
                         && !self.navigating_tree
                         && self.pending_model.is_none()
-                        && self.pending_thinking_level.is_none();
+                        && self.pending_thinking_level.is_none()
+                        && self.pending_queue_submission.is_none()
+                        && !self.queue_clear_pending;
                     if ui
                         .add_enabled(
                             can_send,
@@ -217,6 +253,12 @@ impl AgentChatPanel {
                     }
                 }
             });
+            if self.pending_queue_submission.is_some() {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.weak(language::text(language, "agent_chat_queue_submitting"));
+                });
+            }
             if let Some(error) = self.error {
                 ui.colored_label(
                     app_material::warning(),
@@ -235,6 +277,8 @@ impl AgentChatPanel {
             || self.tree_loading
             || self.navigating_tree
             || self.pending_thinking_level.is_some()
+            || self.pending_queue_submission.is_some()
+            || self.queue_clear_pending
         {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
@@ -249,6 +293,94 @@ impl AgentChatPanel {
         match app_agent::start_chat(self.target.clone()) {
             Ok(client) => self.client = Some(client),
             Err(error) => self.error = Some(error),
+        }
+    }
+
+    fn show_queue_panel(&mut self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
+        if self.queued_messages.is_empty() && !self.queue_clear_pending {
+            return;
+        }
+        let mut clear_clicked = false;
+        let can_clear = self.pending_queue_submission.is_none() && !self.queue_clear_pending;
+        super::material_card(ui, theme, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(language::text(language, "agent_chat_queue_title")).strong(),
+                );
+                if ui
+                    .add_enabled(
+                        can_clear,
+                        egui::Button::new(language::text(language, "agent_chat_queue_clear")),
+                    )
+                    .clicked()
+                {
+                    clear_clicked = true;
+                }
+                if self.queue_clear_pending {
+                    ui.spinner();
+                    ui.weak(language::text(language, "agent_chat_queue_clearing"));
+                }
+            });
+            egui::ScrollArea::vertical()
+                .id_salt("agent_chat_pending_queue")
+                .max_height(96.0)
+                .show(ui, |ui| {
+                    for message in &self.queued_messages {
+                        let kind_key = match message.kind {
+                            app_agent::ChatQueueKind::Steering => "agent_chat_queue_steering",
+                            app_agent::ChatQueueKind::FollowUp => "agent_chat_queue_follow_up",
+                        };
+                        ui.horizontal_wrapped(|ui| {
+                            ui.weak(language::text(language, kind_key));
+                            if message.text.trim().is_empty() {
+                                ui.label(language::text(
+                                    language,
+                                    "agent_chat_queue_attachment_only",
+                                ));
+                            } else {
+                                ui.label(&message.text);
+                            }
+                            if message.image_count > 0 {
+                                ui.weak(
+                                    language::text(language, "agent_chat_queue_images")
+                                        .replace("{count}", &message.image_count.to_string()),
+                                );
+                            }
+                        });
+                    }
+                });
+        });
+        if clear_clicked {
+            if self
+                .client
+                .as_ref()
+                .is_some_and(|client| client.clear_queue())
+            {
+                self.queue_clear_pending = true;
+                self.error = None;
+            } else {
+                self.error = Some(ChatFailure::Runtime);
+            }
+        }
+    }
+
+    fn queue_message(&mut self, kind: app_agent::ChatQueueKind) {
+        if self.pending_queue_submission.is_some() {
+            return;
+        }
+        let text = self.input.trim().to_owned();
+        if text.is_empty() {
+            return;
+        }
+        let sent = self.client.as_ref().is_some_and(|client| match kind {
+            app_agent::ChatQueueKind::Steering => client.steer(text.clone()),
+            app_agent::ChatQueueKind::FollowUp => client.follow_up(text.clone()),
+        });
+        if sent {
+            self.pending_queue_submission = Some((kind, text));
+            self.error = None;
+        } else {
+            self.error = Some(ChatFailure::Runtime);
         }
     }
 
@@ -468,6 +600,7 @@ impl AgentChatPanel {
                     usage,
                     retry_supported,
                     thinking_level,
+                    queued_messages,
                 }) => {
                     self.retry_available = retry_supported;
                     self.messages = history;
@@ -481,6 +614,9 @@ impl AgentChatPanel {
                     self.current_session_id = Some(session_id);
                     self.sessions = sessions;
                     self.usage = usage;
+                    self.queued_messages = queued_messages;
+                    self.pending_queue_submission = None;
+                    self.queue_clear_pending = false;
                     self.ready = true;
                     self.error = None;
                 }
@@ -497,6 +633,26 @@ impl AgentChatPanel {
                     self.thinking_level = Some(level);
                     self.pending_thinking_level = None;
                     self.error = None;
+                }
+                Ok(ChatEvent::QueueUpdated(messages)) => {
+                    self.queued_messages = messages;
+                }
+                Ok(ChatEvent::QueueAccepted { kind, text }) => {
+                    if self.pending_queue_submission.as_ref().is_some_and(
+                        |(pending_kind, pending_text)| {
+                            *pending_kind == kind && pending_text == &text
+                        },
+                    ) {
+                        self.pending_queue_submission = None;
+                        if self.input.trim() == text {
+                            self.input.clear();
+                        }
+                        self.error = None;
+                    }
+                }
+                Ok(ChatEvent::QueueCleared) => {
+                    self.queued_messages.clear();
+                    self.queue_clear_pending = false;
                 }
                 Ok(ChatEvent::Usage(usage)) => {
                     self.usage = Some(usage);
@@ -561,6 +717,7 @@ impl AgentChatPanel {
                     usage,
                     retry_supported,
                     thinking_level,
+                    queued_messages,
                 }) => {
                     self.messages = history;
                     self.model = Some(model);
@@ -572,6 +729,9 @@ impl AgentChatPanel {
                     self.current_session_id = Some(session_id);
                     self.sessions = sessions;
                     self.usage = usage;
+                    self.queued_messages = queued_messages;
+                    self.pending_queue_submission = None;
+                    self.queue_clear_pending = false;
                     self.retry_available = retry_supported;
                     self.forking = false;
                     self.exported_path = None;
@@ -607,7 +767,9 @@ impl AgentChatPanel {
                     }
                 }
                 Ok(ChatEvent::Failed(error)) => {
-                    self.running = false;
+                    if error != ChatFailure::Queue {
+                        self.running = false;
+                    }
                     if error == ChatFailure::Compact {
                         self.compacting = false;
                         self.clear_tree();
@@ -620,6 +782,10 @@ impl AgentChatPanel {
                     }
                     if error == ChatFailure::Thinking {
                         self.pending_thinking_level = None;
+                    }
+                    if error == ChatFailure::Queue {
+                        self.pending_queue_submission = None;
+                        self.queue_clear_pending = false;
                     }
                     if error == ChatFailure::Tree {
                         self.tree_loading = false;
@@ -644,7 +810,9 @@ impl AgentChatPanel {
                     if error == ChatFailure::Model {
                         self.pending_model = None;
                     }
-                    self.streaming_index = None;
+                    if error != ChatFailure::Queue {
+                        self.streaming_index = None;
+                    }
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
@@ -653,6 +821,9 @@ impl AgentChatPanel {
                     self.exporting = false;
                     self.forking = false;
                     self.pending_thinking_level = None;
+                    self.pending_queue_submission = None;
+                    self.queue_clear_pending = false;
+                    self.queued_messages.clear();
                     self.clear_tree();
                     self.ready = false;
                     self.error = Some(ChatFailure::Runtime);
@@ -731,7 +902,9 @@ impl AgentChatPanel {
                     && !self.tree_loading
                     && !self.navigating_tree
                     && self.pending_model.is_none()
-                    && self.pending_thinking_level.is_none(),
+                    && self.pending_thinking_level.is_none()
+                    && self.pending_queue_submission.is_none()
+                    && !self.queue_clear_pending,
                 |ui| {
                     egui::ComboBox::from_id_salt("agent_chat_model_selector")
                         .selected_text(
@@ -805,7 +978,9 @@ impl AgentChatPanel {
                     && !self.tree_loading
                     && !self.navigating_tree
                     && self.pending_model.is_none()
-                    && self.pending_thinking_level.is_none(),
+                    && self.pending_thinking_level.is_none()
+                    && self.pending_queue_submission.is_none()
+                    && !self.queue_clear_pending,
                 |ui| {
                     egui::ComboBox::from_id_salt("agent_chat_thinking_level")
                         .selected_text(thinking_level_label(displayed, language))
@@ -851,7 +1026,9 @@ impl AgentChatPanel {
             && !self.tree_loading
             && !self.navigating_tree
             && self.pending_model.is_none()
-            && self.pending_thinking_level.is_none();
+            && self.pending_thinking_level.is_none()
+            && self.pending_queue_submission.is_none()
+            && !self.queue_clear_pending;
         ui.add_enabled_ui(can_manage_session, |ui| {
             ui.horizontal(|ui| {
                 ui.label(language::text(language, "agent_chat_session"));
@@ -925,6 +1102,9 @@ impl AgentChatPanel {
         self.pending_model = None;
         self.current_session_id = None;
         self.messages.clear();
+        self.queued_messages.clear();
+        self.pending_queue_submission = None;
+        self.queue_clear_pending = false;
         self.streaming_index = None;
         self.input.clear();
         self.usage = None;
@@ -973,6 +1153,7 @@ fn failure_key(failure: ChatFailure) -> &'static str {
         ChatFailure::Request => "agent_chat_request_error",
         ChatFailure::Model => "agent_chat_model_error",
         ChatFailure::Thinking => "agent_chat_thinking_error",
+        ChatFailure::Queue => "agent_chat_queue_error",
         ChatFailure::Compact => "agent_chat_compact_error",
         ChatFailure::Tree => "agent_chat_tree_error",
         ChatFailure::Navigate => "agent_chat_tree_navigate_error",

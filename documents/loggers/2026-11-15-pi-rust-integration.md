@@ -91,6 +91,19 @@
 - `cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 通过；保留既存 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。
 - 未运行测试、真实模型请求或 GUI；Windows/Linux 构建与运行仍未验证。
 
+## Steering 与 follow-up 队列续片
+
+- 对话生成期间新增“引导当前回复”与“排队为后续消息”动作，分别调用固定版本 `AgentSession::steer` / `follow_up`；命令也在 prompt 刚结束的 worker 空闲分支处理，避免 UI 与 worker 状态交界时丢弃提交。
+- UI 从上游 `AgentLane::queued_messages` 展示 steering/follow-up 文本，并显示已排队图片条目的附件数量；调用 `clear_queue` 清空队列。文本草稿仅在上游确认写入队列后清除，队列 API 失败时保留草稿和当前生成状态。
+- worker 在上游用户消息开始、prompt 完成、队列提交及清空后刷新快照。简中、繁中、英语覆盖操作、队列类别、附件计数、忙碌与错误提示。
+- 当前 composer 只接受文本；图片队列只显示附件数，未支持编辑/重新提交图片，也未支持单条删除和排序。工具与 hooks 仍未接入。
+
+## Steering 与 follow-up 队列验证
+
+- `rustfmt --edition 2021 --check` 覆盖 `app-agent/src/chat.rs`、`app-agent/src/lib.rs`、统一聊天 UI 与语言表；`git diff --check` 通过。
+- `cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 主机通过。仅有既存 Android recovery dead-code 警告和 `block 0.1.6` future-incompatibility 提示。
+- 未运行测试、真实模型请求或 GUI；Windows/Linux 构建与运行未验证。
+
 ## 复核与验证
 
 - `cargo check --locked --offline --jobs 6 -p app-unified`：macOS 主机通过；仅有既存 Android recovery dead-code 警告和 `block 0.1.6` future-incompat 提示。
