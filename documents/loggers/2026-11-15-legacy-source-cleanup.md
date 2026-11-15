@@ -117,3 +117,11 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - Kept `MenuBarMetricsWindow.swift` and `MonitoringPreferencesView.swift`: the detailed memory/process display and full preferences surface still have behaviors not matched feature-for-feature in Rust. Kept Cleaner Plus `main.py` and both Python tests because rule editing and safe rule-driven execution remain incomplete. No tracked C# sources remain.
 - Product source inventory after cleanup: 74 Swift files, 3 Cleaner Plus Python files, and 0 C# files. Vendored toolchain examples are excluded.
 - Validation: full-repository symbol search for the deleted Swift types, tracked-source inventory, and `git diff --check` passed. No build, tests, GUI, or cross-platform runtime validation was run.
+
+
+## 2026-11-16 已迁移 Applications 与 ClamAV 界面清理
+
+- 删除旧 Applications 的 5 个 SwiftUI 视图（应用管理、卸载审阅、Homebrew 软件包、最近卸载记录和更新徽标）；Rust `app-unified` 已提供应用列表/集合、包管理、受审阅卸载、App Group 残留复核、更新与卸载历史页面。
+- 删除旧独立 `ClamAVView.swift`；Rust Security 页已承接 ClamAV 状态、扫描、签名更新、隔离及计划任务界面。ClamAV Swift 服务仍被未退役的旧 BeagleX 安全调度/扫描调用，因此保留服务和调用方，不把单页迁移误判为整条 Swift 安全链完成。
+- 全仓库 Swift 引用检查确认旧 Applications 页面之间的引用随页面组一并删除，Rust 入口不引用旧 Swift 文件；没有受跟踪的产品 Xcode 项目/工作区。清理后受跟踪产品源码为 74 个 Swift、3 个 Cleaner Plus Python、0 个 C#。Cleaner Plus 规则执行功能仍未完全迁移，Python 主程序及测试保留。
+- 验证：Rust 替代模块、旧页面符号引用、产品源码数量及 `git diff --check` 静态检查；未运行测试、GUI 或平台实机验证。

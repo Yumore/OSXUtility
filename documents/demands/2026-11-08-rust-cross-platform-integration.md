@@ -723,7 +723,7 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 
 - Removed the unreferenced C# launcher/terminal source group (`AntiDefenderEngineLauncher`, its PowerShell bootstrap, ConPTY host, terminal control, and generated assembly attributes). The active Windows release path builds and deploys the Rust `app-cli` release tool; no C# project or solution is tracked.
 - Kept the C# sources still loaded by PowerShell process-management compatibility flows: `AntiDefenderOpenFileResourceEnumerator`, `AntiDefenderTheme`, `AntiDefenderMaterialForm`, and `AntiDefenderMaterialDialog`.
-- As of 2026-11-16, the retired Swift app entry point and completed Cleanup, Downloads, Hosts, Screenshots, Archives, and self-update source have Rust replacements. Applications, MacPorts, Monitoring, Automation, and Security still retain Swift models/services with references from unfinished legacy call paths; continue removing them file by file after their callers migrate. No product Xcode project/workspace is tracked; the tracked Xcode fixture is inside Cargo's vendored test sources. The three tracked Cleaner Plus Python files remain while its full UI/workflows undergo parity migration; the Rule Store page itself is now in Rust. No product C# source remains. Three Swift examples under `runtimes/toolchains` are vendored third-party test fixtures, not product code.
+- As of 2026-11-16, the retired Swift app entry point and completed Cleanup, Downloads, Hosts, Screenshots, Archives, self-update, Applications UI, and standalone ClamAV UI have Rust replacements. Applications, MacPorts, Monitoring, Automation, and Security still retain Swift models/services with references from unfinished legacy call paths; continue removing them file by file after their callers migrate. No product Xcode project/workspace is tracked; the tracked Xcode fixture is inside Cargo's vendored test sources. The three tracked Cleaner Plus Python files remain while its rule execution and full workflows undergo parity migration; the Rule Store and rule-management UI are now in Rust. No product C# source remains. Three Swift examples under `runtimes/toolchains` are vendored third-party test fixtures, not product code.
 
 ## 2026-11-15 Kudu Malware Protection localization
 
@@ -805,3 +805,9 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - 用户点击 GitHub 链接由 egui 系统链接处理器打开默认浏览器。About 作为统一导航页提供，不再依赖 SwiftUI 弹窗。
 - 已删除只定义该页面的旧 Swift `AboutView.swift`；产品源码引用检查确认除旧文件自身 Preview 外没有调用点。
 - Cleaner Plus 的规则编辑/持久化和执行流程仍由 Python 主程序负责，规则商店迁移并不代表 Python 主程序及测试可删除。下一迁移切片先补 Rust 规则管理与执行契约。
+
+
+## 2026-11-16 Applications 与 ClamAV 界面源码清理
+
+- 删除已由 Rust 统一入口承接的 5 个 Applications SwiftUI 页面及独立 ClamAV SwiftUI 页面。Applications 服务/模型和 ClamAV manager 仍存在于旧 Swift 调用链中，本次不删未完成迁移或仍被调用的后端文件。
+- 规则商店和规则管理已迁入 Rust，但 Cleaner Plus 的规则执行仍待迁移；3 个 Python 主程序/测试继续保留。当前受跟踪产品源码为 74 个 Swift、3 个 Python、0 个 C#；Cargo toolchain/vendor 下的第三方源码不计入产品源码。
