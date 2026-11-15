@@ -240,5 +240,6 @@
 - 已安装的预编译包可在用户点击后查询最新兼容版本；查询使用上游 `latest_compatible_version`，不在启动或列表刷新时联网。明确确认后安装查到的精确版本，未启用强制降级。新增或变化的当前二进制会清除该路径的遗留批准；原样重复安装不会更改其批准。新二进制仍须在列表中单独核对路径和 SHA-256 并批准。
 - 已登记包可二次确认卸载；调用上游卸载前撤销当前已批准文件。只有预编译来源显示更新检查；本地构建包仍能卸载。若注册表损坏则管理操作禁用。上游 `uninstall` 只返回退出码且将详细错误写入 stderr，Material 页只显示状态码，无法呈现具体诊断。
 - 使用 app-agent 暴露窄 API，并在后台线程创建 Tokio current-thread runtime；为更新查询新增 reqwest 直接依赖，功能仍沿用固定上游实现。三语 UI 披露联网时点、哈希校验、二次确认及新二进制需单独批准。
-- 尚未实现源码构建 (`--build`)、自定义 CDN、签名校验、扩展命令及扩展专属 UI。安装流程依赖上游清单/归档摘要，不验证发布者签名；源代码构建和其他管理能力仍是后续工作。
+- 另有“使用 Cargo 从 crates.io 源码构建”选项，支持可选版本，不与 GitHub 仓库覆盖同时启用。确认前展示构建脚本以当前用户权限运行、可访问文件/网络和启动进程的警告；构建成功后对新/变化文件清除路径审批，要求用户重新核对 SHA-256 并批准。
+- 源码构建调用上游 `install::run_async`，在后台 worker 中经 Tokio `spawn_blocking` 调用 Cargo；失败状态只返回退出码，详细 stderr 没有结构化传到 Material，构建暂不提供取消和超时。尚未实现本地 `--path`、自定义 CDN、签名校验、扩展命令及扩展专属 UI。预编译归档摘要不验证发布者签名；原生库仍无沙箱。
 - 验证：`rustfmt --edition 2021`、`git diff --check` 与 `cargo check --locked --offline --jobs 6 -p app-unified` 通过（macOS）；保留既存 app-integration Android recovery dead-code 警告和 `block 0.1.6` future-incompatibility 提示。未运行测试、真实下载、GUI 或插件加载；Windows/Linux 构建和运行未验证。

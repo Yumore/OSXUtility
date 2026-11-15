@@ -39,11 +39,7 @@ pub fn install_prebuilt_native_extension(
     }
     let version = version.filter(|value| !value.trim().is_empty());
     let repository = repository.filter(|value| !value.trim().is_empty());
-    let previous: BTreeSet<_> = crate::installed_native_extensions()?
-        .into_iter()
-        .filter(|extension| extension.name == name)
-        .map(|extension| extension_identity(&extension))
-        .collect();
+    let previous = installed_extension_identities(name)?;
     runtime()?.block_on(crate::cli::prebuilt_extensions::install(
         name,
         version.map(str::trim),
@@ -51,15 +47,31 @@ pub fn install_prebuilt_native_extension(
         false,
         None,
     ))?;
-    for extension in crate::installed_native_extensions()?
-        .into_iter()
-        .filter(|extension| {
-            extension.name == name && !previous.contains(&extension_identity(extension))
-        })
-    {
-        crate::set_native_extension_approval(&extension.path, &extension.sha256, false)?;
-    }
+    revoke_new_extension_approvals(name, &previous)?;
     Ok(())
+}
+
+pub fn install_native_extension_from_source(
+    name: &str,
+    version: Option<&str>,
+) -> Result<(), String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("native extension package name is empty".to_owned());
+    }
+    let previous = installed_extension_identities(name)?;
+    let mut args = vec![name.to_owned(), "--build".to_owned()];
+    if let Some(version) = version.filter(|value| !value.trim().is_empty()) {
+        args.push("--version".to_owned());
+        args.push(version.trim().to_owned());
+    }
+    let status = runtime()?.block_on(crate::cli::install::run_async(&args));
+    if status != 0 {
+        return Err(format!(
+            "pi-rust Cargo source installation failed with exit code {status}"
+        ));
+    }
+    revoke_new_extension_approvals(name, &previous)
 }
 
 pub fn check_prebuilt_native_extension_update(name: &str) -> Result<Option<String>, String> {
@@ -118,6 +130,31 @@ fn extension_identity(extension: &NativeExtension) -> (std::path::PathBuf, Strin
         extension.sha256.clone(),
         extension.version.clone(),
     )
+}
+
+fn installed_extension_identities(
+    name: &str,
+) -> Result<BTreeSet<(std::path::PathBuf, String, String)>, String> {
+    Ok(crate::installed_native_extensions()?
+        .into_iter()
+        .filter(|extension| extension.name == name)
+        .map(|extension| extension_identity(&extension))
+        .collect())
+}
+
+fn revoke_new_extension_approvals(
+    name: &str,
+    previous: &BTreeSet<(std::path::PathBuf, String, String)>,
+) -> Result<(), String> {
+    for extension in crate::installed_native_extensions()?
+        .into_iter()
+        .filter(|extension| {
+            extension.name == name && !previous.contains(&extension_identity(extension))
+        })
+    {
+        crate::set_native_extension_approval(&extension.path, &extension.sha256, false)?;
+    }
+    Ok(())
 }
 
 fn runtime() -> Result<tokio::runtime::Runtime, String> {

@@ -60,6 +60,7 @@ pub(crate) struct AgentSettingsPanel {
     package_name: String,
     package_version: String,
     package_repository: String,
+    package_build_from_source: bool,
     pending_package_action: Option<PendingExtensionPackageAction>,
     package_update_check: Option<Receiver<(String, Result<Option<String>, String>)>>,
     package_update_name: Option<String>,
@@ -82,6 +83,7 @@ enum PendingExtensionPackageAction {
         name: String,
         version: Option<String>,
         repository: Option<String>,
+        build_from_source: bool,
     },
     Update {
         name: String,
@@ -103,10 +105,18 @@ fn package_action_summary(action: &PendingExtensionPackageAction, language: Lang
             name,
             version,
             repository,
-        } => language::text(language, "agent_settings_extension_package_install_summary")
-            .replace("{name}", name)
-            .replace("{version}", version.as_deref().unwrap_or("latest"))
-            .replace("{repository}", repository.as_deref().unwrap_or("default")),
+            build_from_source,
+        } => {
+            let key = if *build_from_source {
+                "agent_settings_extension_package_build_summary"
+            } else {
+                "agent_settings_extension_package_install_summary"
+            };
+            language::text(language, key)
+                .replace("{name}", name)
+                .replace("{version}", version.as_deref().unwrap_or("latest"))
+                .replace("{repository}", repository.as_deref().unwrap_or("default"))
+        }
         PendingExtensionPackageAction::Update { name, version } => {
             language::text(language, "agent_settings_extension_package_update_summary")
                 .replace("{name}", name)
@@ -731,14 +741,32 @@ impl AgentSettingsPanel {
                         language,
                         "agent_settings_extension_package_repository",
                     ));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.package_repository)
-                            .desired_width(190.0),
-                    );
+                    ui.add_enabled_ui(!self.package_build_from_source, |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.package_repository)
+                                .desired_width(190.0),
+                        );
+                    });
                 });
+                let source_build_changed = ui
+                    .checkbox(
+                        &mut self.package_build_from_source,
+                        language::text(
+                            language,
+                            "agent_settings_extension_package_build_from_source",
+                        ),
+                    )
+                    .changed();
+                if source_build_changed && self.package_build_from_source {
+                    self.package_repository.clear();
+                }
                 ui.small(language::text(
                     language,
-                    "agent_settings_extension_package_install_note",
+                    if self.package_build_from_source {
+                        "agent_settings_extension_package_build_note"
+                    } else {
+                        "agent_settings_extension_package_install_note"
+                    },
                 ));
                 if ui
                     .add_enabled(
@@ -855,7 +883,20 @@ impl AgentSettingsPanel {
                 ui.separator();
                 ui.colored_label(
                     app_material::warning(),
-                    language::text(language, "agent_settings_extension_package_action_warning"),
+                    language::text(
+                        language,
+                        if matches!(
+                            action,
+                            PendingExtensionPackageAction::Install {
+                                build_from_source: true,
+                                ..
+                            }
+                        ) {
+                            "agent_settings_extension_package_build_warning"
+                        } else {
+                            "agent_settings_extension_package_action_warning"
+                        },
+                    ),
                 );
                 ui.label(package_action_summary(action, language));
                 ui.horizontal(|ui| {
@@ -898,11 +939,15 @@ impl AgentSettingsPanel {
         if review_install {
             let name = self.package_name.trim().to_owned();
             let version = nonempty_string(&self.package_version);
-            let repository = nonempty_string(&self.package_repository);
+            let build_from_source = self.package_build_from_source;
+            let repository = (!build_from_source)
+                .then(|| nonempty_string(&self.package_repository))
+                .flatten();
             self.pending_package_action = Some(PendingExtensionPackageAction::Install {
                 name,
                 version,
                 repository,
+                build_from_source,
             });
         }
         if let Some(action) = pending_action {
@@ -918,12 +963,20 @@ impl AgentSettingsPanel {
                         name,
                         version,
                         repository,
+                        build_from_source,
                     } => self.run_action(Action::InstallExtensionPackage, move || {
-                        app_agent::install_prebuilt_native_extension(
-                            &name,
-                            version.as_deref(),
-                            repository.as_deref(),
-                        )
+                        if build_from_source {
+                            app_agent::install_native_extension_from_source(
+                                &name,
+                                version.as_deref(),
+                            )
+                        } else {
+                            app_agent::install_prebuilt_native_extension(
+                                &name,
+                                version.as_deref(),
+                                repository.as_deref(),
+                            )
+                        }
                     }),
                     PendingExtensionPackageAction::Update { name, version } => {
                         self.run_action(Action::UpdateExtensionPackage, move || {
