@@ -18,12 +18,17 @@ pub use rpi_tools as tools;
 pub use rpi_tui as tui;
 
 mod chat;
+mod provider_settings;
 mod tool_approval;
 pub use chat::{
     start_chat, start_chat_in, start_chat_in_with_context, validate_project_resource_paths,
     validate_project_resource_paths_with_context, ChatClient, ChatEvent, ChatExportFormat,
     ChatFailure, ChatMessage, ChatPromptTemplate, ChatQueueKind, ChatQueuedMessage, ChatResources,
     ChatRole, ChatSessionInfo, ChatSessionTarget, ChatSkill, ChatTreeTarget, ChatUsage,
+};
+pub use provider_settings::{
+    load_configured_providers, remove_configured_provider, save_configured_provider,
+    ConfiguredProvider,
 };
 pub use tool_approval::ToolApprovalRequest;
 

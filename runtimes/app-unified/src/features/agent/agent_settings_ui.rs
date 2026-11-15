@@ -13,23 +13,35 @@ enum Action {
     SaveDefault,
     SaveCredential,
     RemoveCredential,
+    SaveProvider,
+    RemoveProvider,
 }
 
 #[derive(Default)]
 pub(crate) struct AgentSettingsPanel {
     loaded: bool,
-    loading: Option<Receiver<Result<LoadedSettings, ()>>>,
+    loading: Option<Receiver<Result<LoadedSettings, String>>>,
     selected_model: Option<(String, String)>,
     providers_with_credentials: BTreeSet<String>,
     selected_provider: String,
     api_key: String,
-    action: Option<Receiver<Result<Action, ()>>>,
-    notice: Option<Result<Action, ()>>,
+    configured_providers: Vec<app_agent::ConfiguredProvider>,
+    selected_configured_provider: Option<String>,
+    pending_provider_selection: Option<String>,
+    pending_provider_removal: Option<String>,
+    provider_form: app_agent::ConfiguredProvider,
+    provider_context_window: String,
+    provider_max_tokens: String,
+    provider_form_error: Option<String>,
+    settings_changed: bool,
+    action: Option<Receiver<Result<Action, String>>>,
+    notice: Option<Result<Action, String>>,
 }
 
 struct LoadedSettings {
     default_model: Option<(String, String)>,
     providers_with_credentials: BTreeSet<String>,
+    configured_providers: Vec<app_agent::ConfiguredProvider>,
 }
 
 impl AgentSettingsPanel {
@@ -49,13 +61,25 @@ impl AgentSettingsPanel {
                 Ok(Ok(settings)) => {
                     self.selected_model = settings.default_model;
                     self.providers_with_credentials = settings.providers_with_credentials;
+                    let selected_id = self
+                        .selected_configured_provider
+                        .take()
+                        .filter(|id| settings.configured_providers.iter().any(|p| &p.id == id))
+                        .or_else(|| settings.configured_providers.first().map(|p| p.id.clone()));
+                    self.configured_providers = settings.configured_providers;
+                    self.select_configured_provider(selected_id);
                     self.loading = None;
                     self.loaded = true;
                 }
-                Ok(Err(())) | Err(TryRecvError::Disconnected) => {
+                Ok(Err(error)) => {
                     self.loading = None;
                     self.loaded = true;
-                    self.notice = Some(Err(()));
+                    self.notice = Some(Err(error));
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.loading = None;
+                    self.loaded = true;
+                    self.notice = Some(Err("Settings worker stopped unexpectedly.".to_owned()));
                 }
                 Err(TryRecvError::Empty) => {}
             }
@@ -118,6 +142,8 @@ impl AgentSettingsPanel {
                 }
             }
         });
+
+        self.show_configured_providers(ui, theme, language);
 
         ui.add_space(8.0);
         super::material_card(ui, theme, |ui| {
@@ -207,23 +233,342 @@ impl AgentSettingsPanel {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
         }
-        if let Some(notice) = self.notice {
+        if let Some(notice) = self.notice.as_ref() {
             ui.add_space(8.0);
             match notice {
-                Ok(action) => ui.label(language::text(
-                    language,
-                    match action {
-                        Action::SaveDefault => "agent_settings_default_saved",
-                        Action::SaveCredential => "agent_settings_key_saved",
-                        Action::RemoveCredential => "agent_settings_key_removed",
-                    },
-                )),
-                Err(()) => ui.colored_label(
-                    app_material::warning(),
-                    language::text(language, "agent_settings_error"),
-                ),
+                Ok(action) => {
+                    ui.label(language::text(
+                        language,
+                        match action {
+                            Action::SaveDefault => "agent_settings_default_saved",
+                            Action::SaveCredential => "agent_settings_key_saved",
+                            Action::RemoveCredential => "agent_settings_key_removed",
+                            Action::SaveProvider => "agent_settings_provider_saved",
+                            Action::RemoveProvider => "agent_settings_provider_removed",
+                        },
+                    ));
+                }
+                Err(_) => {
+                    ui.colored_label(
+                        app_material::warning(),
+                        language::text(language, "agent_settings_error"),
+                    );
+                }
             };
         }
+    }
+
+    fn show_configured_providers(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: Language,
+    ) {
+        let mut selected_provider = self.selected_configured_provider.clone();
+        let mut add_provider = false;
+        let mut remove_provider = false;
+        let mut confirm_remove_provider = false;
+        let mut cancel_remove_provider = false;
+        let mut save_provider = false;
+        super::material_card(ui, theme, |ui| {
+            ui.strong(language::text(language, "agent_settings_custom_providers"));
+            ui.label(language::text(
+                language,
+                "agent_settings_custom_provider_description",
+            ));
+            ui.small(language::text(
+                language,
+                "agent_settings_custom_provider_notice",
+            ));
+            ui.horizontal_wrapped(|ui| {
+                let selected_label = selected_provider
+                    .as_ref()
+                    .and_then(|id| {
+                        self.configured_providers
+                            .iter()
+                            .find(|provider| &provider.id == id)
+                    })
+                    .map(|provider| {
+                        if provider.name.is_empty() {
+                            provider.id.clone()
+                        } else {
+                            format!("{} · {}", provider.name, provider.id)
+                        }
+                    })
+                    .unwrap_or_else(|| {
+                        language::text(language, "agent_settings_new_provider").to_owned()
+                    });
+                egui::ComboBox::from_id_salt("agent_custom_provider_select")
+                    .selected_text(selected_label)
+                    .show_ui(ui, |ui| {
+                        for provider in &self.configured_providers {
+                            let label = if provider.name.is_empty() {
+                                provider.id.clone()
+                            } else {
+                                format!("{} · {}", provider.name, provider.id)
+                            };
+                            ui.selectable_value(
+                                &mut selected_provider,
+                                Some(provider.id.clone()),
+                                label,
+                            );
+                        }
+                    });
+                if ui
+                    .add_enabled(
+                        self.action.is_none(),
+                        egui::Button::new(language::text(language, "agent_settings_add_provider")),
+                    )
+                    .clicked()
+                {
+                    add_provider = true;
+                }
+            });
+
+            if selected_provider != self.selected_configured_provider {
+                // The selected form is refreshed after this card is drawn.
+            }
+            let editing = selected_provider.is_some();
+            ui.horizontal_wrapped(|ui| {
+                ui.label(language::text(language, "agent_settings_provider_id"));
+                ui.add_enabled(
+                    !editing && self.action.is_none(),
+                    egui::TextEdit::singleline(&mut self.provider_form.id)
+                        .hint_text(language::text(language, "agent_settings_provider_id_hint")),
+                );
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(language::text(language, "agent_settings_provider_name"));
+                ui.add_enabled(
+                    self.action.is_none(),
+                    egui::TextEdit::singleline(&mut self.provider_form.name)
+                        .hint_text(language::text(language, "agent_settings_optional")),
+                );
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(language::text(language, "agent_settings_protocol"));
+                egui::ComboBox::from_id_salt("agent_custom_provider_protocol")
+                    .selected_text(&self.provider_form.api)
+                    .show_ui(ui, |ui| {
+                        for protocol in [
+                            "anthropic-messages",
+                            "openai-completions",
+                            "openai-responses",
+                        ] {
+                            ui.selectable_value(
+                                &mut self.provider_form.api,
+                                protocol.to_owned(),
+                                protocol,
+                            );
+                        }
+                    });
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(language::text(language, "agent_settings_provider_base_url"));
+                ui.add_enabled(
+                    self.action.is_none(),
+                    egui::TextEdit::singleline(&mut self.provider_form.base_url)
+                        .desired_width(320.0)
+                        .hint_text("https://api.example.com/v1"),
+                );
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(language::text(language, "agent_settings_model_id"));
+                ui.add_enabled(
+                    self.action.is_none(),
+                    egui::TextEdit::singleline(&mut self.provider_form.model_id),
+                );
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(language::text(language, "agent_settings_model_name"));
+                ui.add_enabled(
+                    self.action.is_none(),
+                    egui::TextEdit::singleline(&mut self.provider_form.model_name)
+                        .hint_text(language::text(language, "agent_settings_optional")),
+                );
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(language::text(language, "agent_settings_model_base_url"));
+                ui.add_enabled(
+                    self.action.is_none(),
+                    egui::TextEdit::singleline(&mut self.provider_form.model_base_url)
+                        .desired_width(320.0)
+                        .hint_text(language::text(language, "agent_settings_optional")),
+                );
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(language::text(language, "agent_settings_context_window"));
+                ui.add_enabled(
+                    self.action.is_none(),
+                    egui::TextEdit::singleline(&mut self.provider_context_window)
+                        .hint_text(language::text(language, "agent_settings_optional")),
+                );
+                ui.label(language::text(language, "agent_settings_max_tokens"));
+                ui.add_enabled(
+                    self.action.is_none(),
+                    egui::TextEdit::singleline(&mut self.provider_max_tokens)
+                        .hint_text(language::text(language, "agent_settings_optional")),
+                );
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(
+                    &mut self.provider_form.reasoning,
+                    language::text(language, "agent_settings_supports_reasoning"),
+                );
+                ui.checkbox(
+                    &mut self.provider_form.supports_images,
+                    language::text(language, "agent_settings_supports_images"),
+                );
+                ui.checkbox(
+                    &mut self.provider_form.auth_header,
+                    language::text(language, "agent_settings_bearer_auth"),
+                );
+            });
+            if self.provider_form.has_inline_api_key {
+                ui.colored_label(
+                    app_material::warning(),
+                    language::text(language, "agent_settings_inline_key_notice"),
+                );
+            }
+            if let Some(error) = &self.provider_form_error {
+                ui.colored_label(app_material::warning(), error);
+            }
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(
+                        self.action.is_none(),
+                        egui::Button::new(language::text(language, "agent_settings_save_provider")),
+                    )
+                    .clicked()
+                {
+                    save_provider = true;
+                }
+                if editing {
+                    if self.pending_provider_removal.as_deref() == selected_provider.as_deref() {
+                        ui.label(language::text(
+                            language,
+                            "agent_settings_confirm_provider_removal",
+                        ));
+                        if ui
+                            .add_enabled(
+                                self.action.is_none(),
+                                egui::Button::new(language::text(
+                                    language,
+                                    "agent_settings_confirm_remove_provider",
+                                )),
+                            )
+                            .clicked()
+                        {
+                            confirm_remove_provider = true;
+                        }
+                        if ui
+                            .add_enabled(
+                                self.action.is_none(),
+                                egui::Button::new(language::text(
+                                    language,
+                                    "agent_settings_cancel_provider_removal",
+                                )),
+                            )
+                            .clicked()
+                        {
+                            cancel_remove_provider = true;
+                        }
+                    } else if ui
+                        .add_enabled(
+                            self.action.is_none(),
+                            egui::Button::new(language::text(
+                                language,
+                                "agent_settings_remove_provider",
+                            )),
+                        )
+                        .clicked()
+                    {
+                        remove_provider = true;
+                    }
+                }
+            });
+        });
+
+        if add_provider {
+            self.select_configured_provider(None);
+            self.provider_form = app_agent::ConfiguredProvider::new_draft();
+        } else if selected_provider != self.selected_configured_provider {
+            self.select_configured_provider(selected_provider);
+        } else if save_provider {
+            self.save_configured_provider(language);
+        } else if remove_provider {
+            self.pending_provider_removal = self.selected_configured_provider.clone();
+        } else if cancel_remove_provider {
+            self.pending_provider_removal = None;
+        } else if confirm_remove_provider {
+            if let Some(provider_id) = self.selected_configured_provider.clone() {
+                self.run_action(Action::RemoveProvider, move || {
+                    app_agent::remove_configured_provider(&provider_id)
+                });
+            }
+        }
+    }
+
+    fn select_configured_provider(&mut self, provider_id: Option<String>) {
+        self.selected_configured_provider = provider_id.clone();
+        self.pending_provider_removal = None;
+        self.provider_form_error = None;
+        if let Some(provider) = provider_id.and_then(|id| {
+            self.configured_providers
+                .iter()
+                .find(|provider| provider.id == id)
+                .cloned()
+        }) {
+            self.provider_context_window = provider
+                .context_window
+                .map_or_else(String::new, |n| n.to_string());
+            self.provider_max_tokens = provider
+                .max_tokens
+                .map_or_else(String::new, |n| n.to_string());
+            self.provider_form = provider;
+        } else {
+            self.provider_context_window.clear();
+            self.provider_max_tokens.clear();
+            self.provider_form = app_agent::ConfiguredProvider::new_draft();
+        }
+    }
+
+    fn save_configured_provider(&mut self, language: Language) {
+        let context_window = parse_optional_limit(&self.provider_context_window);
+        let max_tokens = parse_optional_limit(&self.provider_max_tokens);
+        let (Ok(context_window), Ok(max_tokens)) = (context_window, max_tokens) else {
+            self.provider_form_error =
+                Some(language::text(language, "agent_settings_provider_limit_error").to_owned());
+            return;
+        };
+        if self.provider_form.id.trim().is_empty()
+            || self.provider_form.base_url.trim().is_empty()
+            || self.provider_form.model_id.trim().is_empty()
+        {
+            self.provider_form_error =
+                Some(language::text(language, "agent_settings_provider_required_error").to_owned());
+            return;
+        }
+        let update_existing = self.selected_configured_provider.is_some();
+        if !update_existing
+            && self
+                .configured_providers
+                .iter()
+                .any(|provider| provider.id == self.provider_form.id.trim())
+        {
+            self.provider_form_error =
+                Some(language::text(language, "agent_settings_provider_exists_error").to_owned());
+            return;
+        }
+        self.provider_form.context_window = context_window;
+        self.provider_form.max_tokens = max_tokens;
+        let provider_id = self.provider_form.id.trim().to_owned();
+        let draft = self.provider_form.clone();
+        self.pending_provider_selection = Some(provider_id);
+        self.provider_form_error = None;
+        self.run_action(Action::SaveProvider, move || {
+            app_agent::save_configured_provider(draft, update_existing)
+        });
     }
 
     fn load(&mut self) {
@@ -232,27 +577,34 @@ impl AgentSettingsPanel {
         let _ = std::thread::Builder::new()
             .name("pi-rust-agent-settings".to_owned())
             .spawn(move || {
-                let settings = app_agent::cli::settings::load_settings().map_err(|_| ())?;
-                let mut auth = app_agent::cli::config::read_auth().map_err(|_| ())?;
-                let default_model = settings.default_provider.zip(settings.default_model);
-                let providers_with_credentials = auth.keys().cloned().collect();
-                for credential in auth.values_mut() {
-                    zeroize_credential(credential);
-                }
-                let _ = sender.send(Ok(LoadedSettings {
-                    default_model,
-                    providers_with_credentials,
-                }));
-                Ok::<(), ()>(())
+                let result: Result<LoadedSettings, String> = (|| {
+                    let settings = app_agent::cli::settings::load_settings()
+                        .map_err(|error| error.to_string())?;
+                    let configured_providers = app_agent::load_configured_providers()?;
+                    let mut auth =
+                        app_agent::cli::config::read_auth().map_err(|error| error.to_string())?;
+                    let default_model = settings.default_provider.zip(settings.default_model);
+                    let providers_with_credentials = auth.keys().cloned().collect();
+                    for credential in auth.values_mut() {
+                        zeroize_credential(credential);
+                    }
+                    Ok(LoadedSettings {
+                        default_model,
+                        providers_with_credentials,
+                        configured_providers,
+                    })
+                })();
+                let _ = sender.send(result);
             });
     }
 
     fn save_default(&mut self, provider: String, model: String) {
         self.run_action(Action::SaveDefault, move || {
-            let mut settings = app_agent::cli::settings::load_settings().map_err(|_| ())?;
+            let mut settings =
+                app_agent::cli::settings::load_settings().map_err(|error| error.to_string())?;
             settings.default_provider = Some(provider);
             settings.default_model = Some(model);
-            app_agent::cli::settings::save_settings(&settings).map_err(|_| ())?;
+            app_agent::cli::settings::save_settings(&settings)?;
             Ok(())
         });
     }
@@ -270,7 +622,7 @@ impl AgentSettingsPanel {
                     env: None,
                 };
                 let result = app_agent::cli::config::upsert_credential(&provider, credential)
-                    .map_err(|_| ());
+                    .map_err(|error| error.to_string());
                 let _ = sender.send(result.map(|()| Action::SaveCredential));
             });
     }
@@ -279,14 +631,14 @@ impl AgentSettingsPanel {
         self.run_action(Action::RemoveCredential, move || {
             app_agent::cli::config::delete_credential(&provider)
                 .map(|_| ())
-                .map_err(|_| ())
+                .map_err(|error| error.to_string())
         });
     }
 
     fn run_action(
         &mut self,
         action: Action,
-        operation: impl FnOnce() -> Result<(), ()> + Send + 'static,
+        operation: impl FnOnce() -> Result<(), String> + Send + 'static,
     ) {
         self.notice = None;
         let (sender, receiver) = mpsc::channel();
@@ -303,12 +655,26 @@ impl AgentSettingsPanel {
         let result = match self.action.as_ref().map(Receiver::try_recv) {
             Some(Ok(result)) => Some(result),
             Some(Err(TryRecvError::Empty)) | None => None,
-            Some(Err(TryRecvError::Disconnected)) => Some(Err(())),
+            Some(Err(TryRecvError::Disconnected)) => {
+                Some(Err("Settings worker stopped unexpectedly.".to_owned()))
+            }
         };
         if let Some(result) = result {
             self.action = None;
+            let succeeded = result.is_ok();
+            if matches!(&result, Ok(Action::SaveProvider)) {
+                if let Some(provider_id) = self.pending_provider_selection.take() {
+                    self.selected_configured_provider = Some(provider_id);
+                }
+            } else {
+                self.pending_provider_selection = None;
+            }
+            if matches!(&result, Ok(Action::RemoveProvider)) {
+                self.pending_provider_removal = None;
+            }
             self.notice = Some(result);
-            if result.is_ok() {
+            if succeeded {
+                self.settings_changed = true;
                 self.loaded = false;
                 self.load();
             }
@@ -320,6 +686,10 @@ impl AgentSettingsPanel {
         context.data_mut(|data| {
             data.remove::<egui::text_edit::TextEditState>(egui::Id::new(API_KEY_FIELD_ID))
         });
+    }
+
+    pub(crate) fn take_settings_changed(&mut self) -> bool {
+        std::mem::take(&mut self.settings_changed)
     }
 }
 
@@ -357,5 +727,14 @@ fn zeroize_credential(credential: &mut app_agent::cli::config::Credential) {
             access.zeroize();
             refresh.zeroize();
         }
+    }
+}
+
+fn parse_optional_limit(value: &str) -> Result<Option<u64>, ()> {
+    let value = value.trim();
+    if value.is_empty() {
+        Ok(None)
+    } else {
+        value.parse::<u64>().map(Some).map_err(|_| ())
     }
 }

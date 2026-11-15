@@ -188,3 +188,11 @@
 - 继续保持 `project_trusted=false`、`no_context_files=true`、`no_extensions=true`。三语界面明确说明上下文正文会进入系统提示并随模型请求发送；没有自动发现项目说明文件，也没有启用 `.rpi/settings.json` 或扩展。
 - 限额为 skill/template/context 合计 32 个文件、每文件最多 1 MiB、总计最多 8 MiB。读取时限制实际字节数并拒绝非 UTF-8；会话启动前还会复核路径。路径校验与文件打开之间仍有本机并发替换的窄 TOCTOU 窗口。
 - `cargo check --locked --offline --jobs 6 -p app-unified`、目标文件 `rustfmt --check`、`git diff --check` 在 macOS 通过；仅有既存 app-integration Android recovery dead-code 警告及 `block 0.1.6` future-incompatibility 提示。未运行测试、GUI、provider 请求、Windows/Linux 构建或运行。
+
+
+## 自定义 provider/model 设置续片
+- 新增 `app-agent` secret-free provider 摘要 API 与设置页表单，可新建、编辑自定义 provider，移除前二次确认，支持 Anthropic Messages、OpenAI Chat Completions、OpenAI Responses；配置 URL、首个模型、上下文/输出 token 限制、图片/推理能力和 Bearer 鉴权。编辑保留同 provider 的其他模型与高级字段；不覆盖凭据面板写入的 `auth.json`。
+- 移除 provider 时清除匹配的全局默认 provider/model，保留独立凭据；成功保存/移除后刷新目录，并提示运行中的 session 重连。
+- 审查 upstream `rpi-runtime` 凭据解析后确认 `auth.json` 凭据优先于 `models.json` 内联 key。为避免复制密钥和扩大备份暴露面，取消“自动迁移 inline key”的做法：编辑时保留该字段，三语界面提示其仍在 `models.json`，另存凭据优先使用。
+- 配置保存调用 upstream `save_models_config`，会先做时间戳备份，并可能丢失注释和未建模 JSON 字段；该行为已写入设置说明。高级 provider/model headers、compat、cost 仍需手工编辑配置文件。
+- 验证：`cargo check --locked --offline --jobs 6 -p app-unified`、本次 Rust 文件 rustfmt 检查、`git diff --check` 均通过。未运行测试、UI/真实 provider 调用；只验证 macOS 主机构建，Windows/Linux 尚未验证。

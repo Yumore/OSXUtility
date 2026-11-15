@@ -60,6 +60,10 @@ impl AgentCatalogPanel {
 
         if self.view == AgentView::Settings {
             self.settings.show(ui, theme, language, &self.models);
+            if self.settings.take_settings_changed() {
+                self.load();
+                self.chat.mark_settings_changed();
+            }
             return;
         }
         if self.view == AgentView::Chat {

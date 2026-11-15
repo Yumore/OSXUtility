@@ -35,6 +35,7 @@ pub(crate) struct AgentChatPanel {
     client: Option<app_agent::ChatClient>,
     started: bool,
     ready: bool,
+    needs_settings_reconnect: bool,
     running: bool,
     compacting: bool,
     exporting: bool,
@@ -91,6 +92,12 @@ impl AgentChatPanel {
 
         ui.heading(language::text(language, "agent_chat_title"));
         ui.label(language::text(language, "agent_chat_description"));
+        if self.needs_settings_reconnect {
+            ui.colored_label(
+                app_material::warning(),
+                language::text(language, "agent_chat_settings_changed"),
+            );
+        }
         ui.horizontal(|ui| {
             if !self.running
                 && !self.compacting
@@ -369,6 +376,7 @@ impl AgentChatPanel {
             return;
         }
         self.started = true;
+        self.needs_settings_reconnect = false;
         let workspace = self
             .workspace
             .clone()
@@ -398,6 +406,7 @@ impl AgentChatPanel {
         self.stop_client();
         self.started = false;
         self.ready = false;
+        self.needs_settings_reconnect = false;
         self.model = None;
         self.available_models.clear();
         self.queued_messages.clear();
@@ -409,6 +418,10 @@ impl AgentChatPanel {
         self.resources = app_agent::ChatResources::default();
         self.error = None;
         self.ensure_started();
+    }
+
+    pub(crate) fn mark_settings_changed(&mut self) {
+        self.needs_settings_reconnect = self.client.is_some();
     }
 
     fn supports_image_input(&self) -> bool {
