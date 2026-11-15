@@ -484,6 +484,10 @@ struct UnifiedApp {
     #[cfg(target_os = "macos")]
     pending_homebrew_cask_update: Option<Receiver<homebrew_cask_updates::CaskUpdateReport>>,
     #[cfg(target_os = "macos")]
+    homebrew_cask_activity_task: Option<activity_task_reporter::ActivityTaskReporter>,
+    #[cfg(target_os = "macos")]
+    homebrew_cask_activity_language: Option<language::Language>,
+    #[cfg(target_os = "macos")]
     pending_sparkle_install: Option<Receiver<sparkle_installer::InstallEvent>>,
     #[cfg(target_os = "macos")]
     sparkle_install_path: Option<String>,
@@ -1562,6 +1566,10 @@ impl UnifiedApp {
             #[cfg(target_os = "macos")]
             pending_homebrew_cask_update: None,
             #[cfg(target_os = "macos")]
+            homebrew_cask_activity_task: None,
+            #[cfg(target_os = "macos")]
+            homebrew_cask_activity_language: None,
+            #[cfg(target_os = "macos")]
             pending_sparkle_install: None,
             #[cfg(target_os = "macos")]
             sparkle_install_path: None,
@@ -2162,13 +2170,52 @@ impl UnifiedApp {
         if self.sparkle_update_busy() {
             return;
         }
+        let language_id = self.preferences.language;
+        let mut activity = self.activity_task_handle.begin(
+            language::text(language_id, "activity_task_homebrew_cask_check"),
+            language::text(language_id, "nav_applications"),
+        );
+        activity.progress(
+            language::text(language_id, "activity_task_homebrew_cask_check_stage"),
+            None,
+            None,
+            "",
+        );
         let applications = self.applications.clone();
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = sender.send(homebrew_cask_updates::check(&applications));
         });
         self.homebrew_cask_update_report = None;
+        self.homebrew_cask_activity_task = Some(activity);
+        self.homebrew_cask_activity_language = Some(language_id);
         self.pending_homebrew_cask_update = Some(receiver);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn finish_homebrew_cask_activity(&mut self, report: &homebrew_cask_updates::CaskUpdateReport) {
+        let status = if report.failed == 0 {
+            app_core::status::OperationStatus::Success
+        } else if report.checked > 0 {
+            app_core::status::OperationStatus::Partial
+        } else {
+            app_core::status::OperationStatus::Failure
+        };
+        let summary = language::text_with_values(
+            self.homebrew_cask_activity_language
+                .unwrap_or(self.preferences.language),
+            "activity_task_homebrew_cask_check_result",
+            &[
+                ("checked", report.checked.to_string()),
+                ("updates", report.updates.len().to_string()),
+                ("errors", report.failed.to_string()),
+            ],
+        );
+        if let Some(task) = &mut self.homebrew_cask_activity_task {
+            task.finish(status, summary);
+        }
+        self.homebrew_cask_activity_task = None;
+        self.homebrew_cask_activity_language = None;
     }
 
     #[cfg(target_os = "macos")]
@@ -4845,18 +4892,20 @@ impl UnifiedApp {
         if let Some(receiver) = &self.pending_homebrew_cask_update {
             match receiver.try_recv() {
                 Ok(report) => {
+                    self.finish_homebrew_cask_activity(&report);
                     self.homebrew_cask_update_report = Some(report);
                     self.pending_homebrew_cask_update = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    self.homebrew_cask_update_report =
-                        Some(homebrew_cask_updates::CaskUpdateReport {
-                            failed: 1,
-                            errors: vec![
-                                "Homebrew Cask update check stopped unexpectedly.".to_owned()
-                            ],
-                            ..homebrew_cask_updates::CaskUpdateReport::default()
-                        });
+                    let report = homebrew_cask_updates::CaskUpdateReport {
+                        failed: 1,
+                        errors: vec![
+                            "Homebrew Cask update check stopped unexpectedly.".to_owned()
+                        ],
+                        ..homebrew_cask_updates::CaskUpdateReport::default()
+                    };
+                    self.finish_homebrew_cask_activity(&report);
+                    self.homebrew_cask_update_report = Some(report);
                     self.pending_homebrew_cask_update = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
