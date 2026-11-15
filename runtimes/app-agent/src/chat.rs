@@ -7,10 +7,14 @@
 //! be added without trusting the workspace. Native extensions require per-file
 //! approval and explicit workspace trust.
 
+use crate::native_renderers::{
+    ChatExtensionRenderKind, ChatExtensionRenderRequest, ChatExtensionRenderResult,
+};
 use crate::{agent, ai, cli, ChatOAuthFailure, ChatOAuthPrompt, ChatOAuthProvider};
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::thread;
@@ -19,10 +23,42 @@ use tokio::task::JoinHandle;
 
 use crate::tool_approval::{ApprovalReplies, ApprovalTool};
 
+const MAX_EXTENSION_RENDER_REQUESTS: usize = 512;
+const MAX_EXTENSION_RENDER_BATCH_BYTES: usize = 16 * 1024 * 1024;
+const MAX_EXTENSION_RENDER_RESULT_BATCH_BYTES: usize = 16 * 1024 * 1024;
+const MAX_CONCURRENT_EXTENSION_RENDER_BATCHES: usize = 2;
+static ACTIVE_EXTENSION_RENDER_BATCHES: AtomicUsize = AtomicUsize::new(0);
+
+struct ExtensionRenderWorkerPermit;
+
+impl ExtensionRenderWorkerPermit {
+    fn acquire() -> Option<Self> {
+        loop {
+            let active = ACTIVE_EXTENSION_RENDER_BATCHES.load(Ordering::Acquire);
+            if active >= MAX_CONCURRENT_EXTENSION_RENDER_BATCHES {
+                return None;
+            }
+            if ACTIVE_EXTENSION_RENDER_BATCHES
+                .compare_exchange_weak(active, active + 1, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+            {
+                return Some(Self);
+            }
+        }
+    }
+}
+
+impl Drop for ExtensionRenderWorkerPermit {
+    fn drop(&mut self) {
+        ACTIVE_EXTENSION_RENDER_BATCHES.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChatRole {
     User,
     Assistant,
+    Extension,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,6 +66,7 @@ pub struct ChatMessage {
     pub role: ChatRole,
     pub text: String,
     pub images: Vec<ai::types::ImageContent>,
+    pub extension_render: Option<ChatExtensionRenderRequest>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -229,6 +266,10 @@ pub enum ChatEvent {
         name: String,
         result: Result<Option<serde_json::Value>, String>,
     },
+    ExtensionRenderBatch {
+        batch_id: u64,
+        results: Vec<ChatExtensionRenderResult>,
+    },
     OAuthInteraction {
         provider: String,
         prompt: ChatOAuthPrompt,
@@ -258,6 +299,7 @@ enum ChatCommand {
     ResolveToolApproval(String, bool),
     ResolveExtensionDialog(String, Option<serde_json::Value>),
     InvokeExtensionCommand(String, String),
+    RenderExtensions(u64, Vec<ChatExtensionRenderRequest>),
     BeginOAuth(String),
     ExchangeOAuth(String, String),
     RefreshOAuth(String),
@@ -324,6 +366,31 @@ impl ChatClient {
     pub fn invoke_extension_command(&self, name: String, callback_args: String) -> bool {
         self.commands
             .send(ChatCommand::InvokeExtensionCommand(name, callback_args))
+            .is_ok()
+    }
+
+    pub fn render_extensions(
+        &self,
+        batch_id: u64,
+        requests: Vec<ChatExtensionRenderRequest>,
+    ) -> bool {
+        if requests.len() > MAX_EXTENSION_RENDER_REQUESTS {
+            return false;
+        }
+        let mut encoded_bytes = 0usize;
+        for request in &requests {
+            let Ok(payload) = serde_json::to_vec(&request.payload) else {
+                return false;
+            };
+            encoded_bytes = encoded_bytes
+                .saturating_add(payload.len())
+                .saturating_add(request.key.len());
+            if request.key.len() > 512 || encoded_bytes > MAX_EXTENSION_RENDER_BATCH_BYTES {
+                return false;
+            }
+        }
+        self.commands
+            .send(ChatCommand::RenderExtensions(batch_id, requests))
             .is_ok()
     }
 
@@ -467,6 +534,49 @@ fn set_oauth_cancellation(
     *slot
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = cancel;
+}
+
+fn spawn_extension_render_batch(
+    extension_session: cli::session::ExtensionSessionCell,
+    batch_id: u64,
+    requests: Vec<ChatExtensionRenderRequest>,
+    events: mpsc::Sender<ChatEvent>,
+) {
+    let Some(permit) = ExtensionRenderWorkerPermit::acquire() else {
+        let _ = events.send(ChatEvent::ExtensionRenderBatch {
+            batch_id,
+            results: Vec::new(),
+        });
+        return;
+    };
+    let result_events = events.clone();
+    let worker = thread::Builder::new()
+        .name("extension-renderers".to_owned())
+        .spawn(move || {
+            let _permit = permit;
+            let mut result_bytes = 0usize;
+            let mut results = Vec::new();
+            for request in &requests {
+                if let Some(result) =
+                    crate::native_renderers::render_extension_request(&extension_session, request)
+                {
+                    result_bytes = result_bytes
+                        .saturating_add(result.key.len())
+                        .saturating_add(result.text.len());
+                    if result_bytes > MAX_EXTENSION_RENDER_RESULT_BATCH_BYTES {
+                        break;
+                    }
+                    results.push(result);
+                }
+            }
+            let _ = result_events.send(ChatEvent::ExtensionRenderBatch { batch_id, results });
+        });
+    if worker.is_err() {
+        let _ = events.send(ChatEvent::ExtensionRenderBatch {
+            batch_id,
+            results: Vec::new(),
+        });
+    }
 }
 
 fn start_oauth_operation(
@@ -1099,6 +1209,15 @@ async fn run_chat(
                     active_oauth = Some(active);
                 }
                 command = commands.recv() => match command {
+                    Some(ChatCommand::RenderExtensions(batch_id, requests)) => {
+                        spawn_extension_render_batch(
+                            reload_context.extension_session.clone(),
+                            batch_id,
+                            requests,
+                            events.clone(),
+                        );
+                        active_oauth = Some(active);
+                    }
                     Some(ChatCommand::ResolveExtensionDialog(id, answer)) => {
                         if extension_dialog_host.resolve(&id, answer).is_err() {
                             let _ = events.send(ChatEvent::ExtensionDialogClosed);
@@ -1187,6 +1306,14 @@ async fn run_chat(
                             let _ = events.send(ChatEvent::ExtensionDialogClosed);
                         }
                     }
+                    Some(ChatCommand::RenderExtensions(batch_id, requests)) => {
+                        spawn_extension_render_batch(
+                            reload_context.extension_session.clone(),
+                            batch_id,
+                            requests,
+                            events.clone(),
+                        );
+                    }
                     Some(
                         ChatCommand::Prompt(_, _)
                         | ChatCommand::InvokeSkill(_, _)
@@ -1254,6 +1381,14 @@ async fn run_chat(
                     extension_dialog_host.poll(&events);
                 }
                 command = commands.recv() => match command {
+                    Some(ChatCommand::RenderExtensions(batch_id, requests)) => {
+                        spawn_extension_render_batch(
+                            reload_context.extension_session.clone(),
+                            batch_id,
+                            requests,
+                            events.clone(),
+                        );
+                    }
                     Some(ChatCommand::ResolveExtensionDialog(id, answer)) => {
                         if extension_dialog_host.resolve(&id, answer).is_err() {
                             let _ = events.send(ChatEvent::ExtensionDialogClosed);
@@ -1291,6 +1426,14 @@ async fn run_chat(
                     extension_dialog_host.poll(&events);
                 }
                 command = commands.recv() => match command {
+                    Some(ChatCommand::RenderExtensions(batch_id, requests)) => {
+                        spawn_extension_render_batch(
+                            reload_context.extension_session.clone(),
+                            batch_id,
+                            requests,
+                            events.clone(),
+                        );
+                    }
                     Some(ChatCommand::Prompt(prompt, images)) => {
                         let active_session = session.clone();
                         active_prompt = Some(tokio::spawn(async move {
@@ -2396,49 +2539,122 @@ fn history_from_entries(
     path.into_iter()
         .rev()
         .filter_map(|id| by_id.remove(&id))
-        .filter_map(|entry| match entry {
-            crate::harness::session::types::Entry::Message(entry) => match entry.message {
-                agent::message::AgentMessage::User(message) => {
-                    let (text, images) = match message.content {
-                        ai::types::UserContent::Text(text) => (text, Vec::new()),
-                        ai::types::UserContent::Blocks(blocks) => {
-                            let text = ai::types::Content::text_only(&blocks, "\n");
-                            let images = blocks
-                                .into_iter()
-                                .filter_map(|block| match block {
-                                    ai::types::Content::Image(image) => Some(image),
-                                    _ => None,
-                                })
-                                .collect();
-                            (text, images)
-                        }
-                    };
-                    (!text.is_empty() || !images.is_empty()).then_some(ChatMessage {
-                        role: ChatRole::User,
-                        text,
-                        images,
-                    })
-                }
-                agent::message::AgentMessage::Assistant(message) => {
-                    let text = ai::types::Content::text_only(&message.content, "\n");
-                    let images: Vec<ai::types::ImageContent> = message
-                        .content
-                        .into_iter()
-                        .filter_map(|block| match block {
-                            ai::types::Content::Image(image) => Some(image),
-                            _ => None,
+        .filter_map(|entry| {
+            let entry_id = entry.id().to_owned();
+            match entry {
+                crate::harness::session::types::Entry::Message(entry) => match entry.message {
+                    agent::message::AgentMessage::User(message) => {
+                        let (text, images) = match message.content {
+                            ai::types::UserContent::Text(text) => (text, Vec::new()),
+                            ai::types::UserContent::Blocks(blocks) => {
+                                let text = ai::types::Content::text_only(&blocks, "\n");
+                                let images = blocks
+                                    .into_iter()
+                                    .filter_map(|block| match block {
+                                        ai::types::Content::Image(image) => Some(image),
+                                        _ => None,
+                                    })
+                                    .collect();
+                                (text, images)
+                            }
+                        };
+                        (!text.is_empty() || !images.is_empty()).then_some(ChatMessage {
+                            role: ChatRole::User,
+                            text,
+                            images,
+                            extension_render: None,
                         })
-                        .collect();
-                    (!text.is_empty() || !images.is_empty()).then_some(ChatMessage {
-                        role: ChatRole::Assistant,
+                    }
+                    agent::message::AgentMessage::Assistant(message) => {
+                        let text = ai::types::Content::text_only(&message.content, "\n");
+                        let images: Vec<ai::types::ImageContent> = message
+                            .content
+                            .into_iter()
+                            .filter_map(|block| match block {
+                                ai::types::Content::Image(image) => Some(image),
+                                _ => None,
+                            })
+                            .collect();
+                        (!text.is_empty() || !images.is_empty()).then_some(ChatMessage {
+                            role: ChatRole::Assistant,
+                            extension_render: Some(ChatExtensionRenderRequest {
+                                key: format!("{entry_id}:markdown"),
+                                kind: ChatExtensionRenderKind::Markdown,
+                                payload: serde_json::json!({ "markdown": text }),
+                            }),
+                            text,
+                            images,
+                        })
+                    }
+                    agent::message::AgentMessage::Custom(message) => {
+                        let text = custom_message_fallback(&message);
+                        let payload = serde_json::json!({
+                            "customType": message.role,
+                            "content": message.content,
+                            "details": message.data,
+                        });
+                        Some(ChatMessage {
+                            role: ChatRole::Extension,
+                            text,
+                            images: Vec::new(),
+                            extension_render: Some(ChatExtensionRenderRequest {
+                                key: format!("{entry_id}:message"),
+                                kind: ChatExtensionRenderKind::Message,
+                                payload,
+                            }),
+                        })
+                    }
+                    agent::message::AgentMessage::ToolResult(_) => None,
+                },
+                crate::harness::session::types::Entry::Custom(entry)
+                    if !matches!(
+                        entry.custom_type.as_str(),
+                        "plan-mode" | "todo" | "todo-state"
+                    ) =>
+                {
+                    let custom_type = entry.custom_type;
+                    let text = custom_entry_fallback(&custom_type, entry.data.as_ref());
+                    let payload = serde_json::json!({
+                        "customType": custom_type,
+                        "data": entry.data,
+                    });
+                    Some(ChatMessage {
+                        role: ChatRole::Extension,
                         text,
-                        images,
+                        images: Vec::new(),
+                        extension_render: Some(ChatExtensionRenderRequest {
+                            key: format!("{entry_id}:entry"),
+                            kind: ChatExtensionRenderKind::Entry,
+                            payload,
+                        }),
                     })
                 }
-                agent::message::AgentMessage::ToolResult(_)
-                | agent::message::AgentMessage::Custom(_) => None,
-            },
-            _ => None,
+                _ => None,
+            }
         })
         .collect()
+}
+
+fn custom_message_fallback(message: &agent::message::CustomMessage) -> String {
+    let content = ai::types::Content::text_only(&message.content, "\n");
+    if content.is_empty() {
+        format!("{}: {}", message.role, message.data)
+    } else {
+        format!("{}: {}", message.role, content)
+    }
+}
+
+fn custom_entry_fallback(custom_type: &str, data: Option<&serde_json::Value>) -> String {
+    let Some(text) = data
+        .and_then(|data| {
+            data.get("summary")
+                .or_else(|| data.get("text"))
+                .or_else(|| data.get("output"))
+        })
+        .and_then(serde_json::Value::as_str)
+        .filter(|text| !text.trim().is_empty())
+    else {
+        return custom_type.to_owned();
+    };
+    text.to_owned()
 }

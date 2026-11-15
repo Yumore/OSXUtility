@@ -2,7 +2,7 @@ use crate::language::{self, Language};
 use app_agent::{ChatEvent, ChatFailure, ChatMessage, ChatRole};
 use app_material::ThemeMode;
 use eframe::egui::{self, RichText};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::mpsc::TryRecvError;
 
@@ -11,6 +11,7 @@ use crate::agent_markdown_view::{self, MarkdownMessage};
 const MAX_CHAT_IMAGES: usize = 4;
 const MAX_CHAT_IMAGE_BYTES: usize = 5 * 1024 * 1024;
 const MAX_CHAT_IMAGE_TOTAL_BYTES: usize = 16 * 1024 * 1024;
+const MAX_RENDERED_TRANSCRIPT_ITEMS: usize = 512;
 
 #[derive(Clone)]
 struct ChatAttachment {
@@ -235,6 +236,10 @@ fn bounded_extension_output(value: &str) -> String {
     }
 }
 
+fn extension_render_key(session_id: Option<&str>, request_key: &str) -> String {
+    format!("{}:{request_key}", session_id.unwrap_or("session"))
+}
+
 fn parse_extension_dialog_options(value: &serde_json::Value) -> (Vec<ExtensionDialogOption>, bool) {
     let Some(items) = value.get("options").and_then(serde_json::Value::as_array) else {
         return (Vec::new(), false);
@@ -316,6 +321,10 @@ pub(crate) struct AgentChatPanel {
     sessions: Vec<app_agent::ChatSessionInfo>,
     messages: Vec<ChatMessage>,
     rendered_messages: Vec<MarkdownMessage>,
+    extension_render_results: HashMap<String, app_agent::ChatExtensionRenderResult>,
+    extension_render_requests: Option<Vec<app_agent::ChatExtensionRenderRequest>>,
+    extension_render_batch: Option<u64>,
+    extension_render_next_batch: u64,
     markdown_theme: Option<ThemeMode>,
     resources: app_agent::ChatResources,
     tool_approvals: Vec<app_agent::ToolApprovalRequest>,
@@ -535,10 +544,29 @@ impl AgentChatPanel {
                             let role_key = match message.role {
                                 ChatRole::User => "agent_chat_user",
                                 ChatRole::Assistant => "agent_chat_assistant",
+                                ChatRole::Extension => "agent_chat_extension",
                             };
                             ui.label(RichText::new(language::text(language, role_key)).strong());
                             ui.add_space(4.0);
-                            rendered.show(ui);
+                            let extension_result =
+                                message.extension_render.as_ref().and_then(|request| {
+                                    let key = extension_render_key(
+                                        self.current_session_id.as_deref(),
+                                        &request.key,
+                                    );
+                                    self.extension_render_results.get(&key)
+                                });
+                            if message.role == ChatRole::Extension {
+                                if let Some(result) =
+                                    extension_result.filter(|result| !result.markdown)
+                                {
+                                    ui.label(&result.text);
+                                } else {
+                                    rendered.show(ui);
+                                }
+                            } else {
+                                rendered.show(ui);
+                            }
                             if !message.images.is_empty() {
                                 ui.weak(
                                     language::text(language, "agent_chat_image_count")
@@ -2339,6 +2367,7 @@ impl AgentChatPanel {
                     self.clear_tree();
                     self.target = app_agent::ChatSessionTarget::Resume(session_id.clone());
                     self.current_session_id = Some(session_id);
+                    self.reset_extension_rendering();
                     self.sessions = sessions;
                     self.usage = usage;
                     self.queued_messages = queued_messages;
@@ -2493,6 +2522,14 @@ impl AgentChatPanel {
                         }
                     }
                 }
+                Ok(ChatEvent::ExtensionRenderBatch { batch_id, results }) => {
+                    if self.extension_render_batch == Some(batch_id) {
+                        self.extension_render_results = results
+                            .into_iter()
+                            .map(|result| (result.key.clone(), result))
+                            .collect();
+                    }
+                }
                 Ok(ChatEvent::OAuthInteraction { provider, prompt }) => {
                     self.oauth_busy = None;
                     self.oauth_prompt = Some(OAuthInteractionDraft {
@@ -2570,6 +2607,7 @@ impl AgentChatPanel {
                     self.thinking_level = Some(thinking_level);
                     self.target = app_agent::ChatSessionTarget::Resume(session_id.clone());
                     self.current_session_id = Some(session_id);
+                    self.reset_extension_rendering();
                     self.sessions = sessions;
                     self.usage = usage;
                     self.queued_messages = queued_messages;
@@ -2685,12 +2723,64 @@ impl AgentChatPanel {
     }
 
     fn sync_rendered_messages(&mut self) {
+        if !self.running {
+            let mut requests = self
+                .messages
+                .iter()
+                .filter_map(|message| message.extension_render.clone())
+                .map(|mut request| {
+                    request.key =
+                        extension_render_key(self.current_session_id.as_deref(), &request.key);
+                    request
+                })
+                .collect::<Vec<_>>();
+            if requests.len() > MAX_RENDERED_TRANSCRIPT_ITEMS {
+                requests = requests.split_off(requests.len() - MAX_RENDERED_TRANSCRIPT_ITEMS);
+            }
+            if self.extension_render_requests.as_ref() != Some(&requests) {
+                self.extension_render_results.clear();
+                self.extension_render_batch = None;
+                if requests.is_empty() {
+                    self.extension_render_requests = Some(requests);
+                } else {
+                    self.extension_render_next_batch =
+                        self.extension_render_next_batch.wrapping_add(1);
+                    let batch_id = self.extension_render_next_batch;
+                    if self
+                        .client
+                        .as_ref()
+                        .is_some_and(|client| client.render_extensions(batch_id, requests.clone()))
+                    {
+                        self.extension_render_batch = Some(batch_id);
+                    }
+                    self.extension_render_requests = Some(requests);
+                }
+            }
+        }
         self.rendered_messages
             .resize_with(self.messages.len(), MarkdownMessage::new);
         self.rendered_messages.truncate(self.messages.len());
         for (message, rendered) in self.messages.iter().zip(&mut self.rendered_messages) {
-            rendered.set_content(&message.text);
+            let rendered_text = message
+                .extension_render
+                .as_ref()
+                .and_then(|request| {
+                    let key =
+                        extension_render_key(self.current_session_id.as_deref(), &request.key);
+                    self.extension_render_results
+                        .get(&key)
+                        .filter(|result| result.markdown)
+                        .map(|result| result.text.as_str())
+                })
+                .unwrap_or(&message.text);
+            rendered.set_content(rendered_text);
         }
+    }
+
+    fn reset_extension_rendering(&mut self) {
+        self.extension_render_results.clear();
+        self.extension_render_requests = None;
+        self.extension_render_batch = None;
     }
 
     fn send(&mut self) {
@@ -2712,11 +2802,13 @@ impl AgentChatPanel {
                 role: ChatRole::User,
                 text: prompt,
                 images,
+                extension_render: None,
             });
             self.messages.push(ChatMessage {
                 role: ChatRole::Assistant,
                 text: String::new(),
                 images: Vec::new(),
+                extension_render: None,
             });
             self.streaming_index = Some(self.messages.len() - 1);
             self.input.clear();
@@ -2744,6 +2836,7 @@ impl AgentChatPanel {
                 role: ChatRole::Assistant,
                 text: String::new(),
                 images: Vec::new(),
+                extension_render: None,
             });
             self.streaming_index = Some(self.messages.len() - 1);
             self.running = true;

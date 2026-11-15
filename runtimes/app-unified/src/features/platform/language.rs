@@ -1762,6 +1762,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "agent_chat_sending" => ["正在生成回复…", "正在產生回覆…", "Generating a response…"],
         "agent_chat_user" => ["你", "你", "You"],
         "agent_chat_assistant" => ["助手", "助理", "Assistant"],
+        "agent_chat_extension" => ["扩展", "擴充功能", "Extension"],
         "agent_chat_reconnect" => ["重新连接", "重新連線", "Reconnect"],
         "agent_chat_retry" => ["重试连接", "重試連線", "Retry connection"],
         "agent_chat_configuration_error" => ["无法解析模型配置。请先在设置中选择默认模型并保存对应 API 凭据。", "無法解析模型設定。請先在設定中選擇預設模型並儲存對應 API 憑據。", "Could not resolve a model configuration. Choose a default model and save its API credential in Settings."],

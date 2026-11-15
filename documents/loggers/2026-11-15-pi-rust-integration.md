@@ -278,3 +278,10 @@
 - `credential` envelope 使用 pi-rust `config::upsert_oauth_token` 原子保存；刷新请求带上原 access/refresh/expiry，按 `replace_oauth_token_if_unchanged` 防止覆盖期间被另一个操作更新的凭据。若 provider 未轮换 refresh token，沿用原值；expiry/refresh 字段类型与上游 auth refresh 校验一致。revoke 只有收到标准 `success` 后才调用 `delete_credential`。状态页仅显示凭据是否存在，授权输入为 password field。
 - 独立复核范围：普通与 fork Ready provider 清单、登录 interaction/exchange、登录/refresh credential 写入、refresh 原 token 对比、revoke success/error、本地密钥不进入事件、插件原始错误不展示、取消/关闭会话与 UI busy 状态。未发现阻塞遗漏；保留上游 legacy callback 无法强制取消的限制，以及登录后当前 provider factory 需新建/重连会话的限制。
 - 验证：`rustfmt --edition 2021`（新增/修改 app-agent 和 Material UI 文件）、`git diff --check`、`cargo check --locked --offline --jobs 6 -p app-unified` 通过（macOS）。编译先后发现并修复 `rpi-extensions` API 门面路径及内部凭据类型重导出可见性；最终检查通过。保留既存 Android recovery dead-code 警告和 `block 0.1.6` future-incompatibility 提示。未运行测试、真实 OAuth provider、GUI、Windows/Linux 构建或运行。
+
+## 原生扩展 Material renderer 续片
+
+- app-agent 将上游 registered Markdown、Message、Entry renderer 接到 Material 转录。Assistant Markdown 按注册顺序串联；自定义 AgentMessage 和 session custom entry 分别走 Message/Entry renderer；`text`、`lines` 结果显示为 Material 内容，缺少有效 renderer 时保留文本或 custom type 回退。
+- 回调在线程上执行，session handle 在调用期间持有；最多两个批次并行，达到并发上限时安全回退到普通内容显示。逐项输入/输出最多 1 MiB，每批最多 512 项、16 MiB 请求和 16 MiB 结果。UI 通过 batch id 丢弃旧会话/旧转录结果；Markdown 处理在消息完成后进行，长历史只渲染最近 512 个可渲染项。
+- 审计确认 startup/reload 的 resources_discover、skills/template loader 和 lifecycle dispatch 已由 pi-rust session 管线执行，不重复派发。`themePaths` 目前只用于上游 TUI theme registry，pi-rust 没有一般 theme ABI；Material 主题扩展仍待设计。计划/其他 TUI 专属 component 也未迁移。
+- 独立复核覆盖 renderer ABI 输入输出、plugin-owned string 回收、panic/error fallback、Markdown chain、Message/Entry 回退、会话切换的 stale batch 丢弃与上限。验证：`rustfmt --edition 2021 --check`、`git diff --check` 与 `cargo check --locked --offline --jobs 6 -p app-unified` 通过（macOS）；既有 Android recovery dead-code 和 `block 0.1.6` future-incompatibility 警告保留。未运行测试、真实插件、GUI 或 Windows/Linux 验证。
