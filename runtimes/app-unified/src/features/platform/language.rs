@@ -59,6 +59,12 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
             "Show desktop notifications when downloads complete or fail.",
         ],
         "overview" => ["概览", "概覽", "Overview"],
+        "about_title" => ["关于 OSXUtility", "關於 OSXUtility", "About OSXUtility"],
+        "about_version" => ["版本 {version}（构建 {build}）", "版本 {version}（建置 {build}）", "Version {version} (build {build})"],
+        "about_created_by" => ["作者", "作者", "Created by"],
+        "about_description" => ["面向 macOS 的现代化 MacPorts 软件包管理工具。", "面向 macOS 的現代化 MacPorts 套件管理工具。", "A modern GUI for managing MacPorts packages on macOS."],
+        "about_github" => ["在 GitHub 上查看", "在 GitHub 上檢視", "View on GitHub"],
+        "about_copyright" => ["版权所有 © {year} Nathaniel。保留所有权利。", "著作權所有 © {year} Nathaniel。保留所有權利。", "Copyright © {year} Nathaniel. All rights reserved."],
         "kudu_dashboard" => ["Kudu 控制台", "Kudu 控制台", "Kudu dashboard"],
         "system_overview" => ["系统概览", "系統概覽", "System overview"],
         "system_audit_title" => ["设备资源与清理审计", "裝置資源與清理稽核", "Device resource and cleanup audit"],
@@ -1599,6 +1605,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "context_menu_history_failed" => ["Windows 右键菜单操作失败", "Windows 快顯功能表操作失敗", "Windows context menu operation failed"],
         "context_menu_history_failed_detail" => ["操作失败；请查看页面详情。", "操作失敗；請查看頁面詳細資料。", "Operation failed; see the page for details."],
         "nav_overview" => ["概览", "概覽", "Overview"],
+        "nav_about" => ["关于", "關於", "About"],
         "nav_activity" => ["任务中心", "任務中心", "Activity"],
         "nav_ai_agent" => ["AI 助手", "AI 助理", "AI agent"],
         "agent_page_title" => ["pi-rust AI 助手", "pi-rust AI 助理", "pi-rust AI assistant"],
@@ -7555,6 +7562,7 @@ pub(crate) fn navigation_label(language: Language, label: &str) -> String {
     }
     let key = match label {
         "Overview" => "nav_overview",
+        "About" => "nav_about",
         "Activity" => "nav_activity",
         "AI agent" => "nav_ai_agent",
         "Android help" => "nav_android_help",

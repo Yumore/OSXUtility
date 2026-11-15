@@ -11,6 +11,7 @@ app-material.workspace = true
 app-agent.workspace = true
 tokio.workspace = true
 eframe.workspace = true
+image.workspace = true
 ab_glyph.workspace = true
 serde.workspace = true
 notify-rust.workspace = true

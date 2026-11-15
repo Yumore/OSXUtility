@@ -102,3 +102,10 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 删除旧 `OSXUtilityUpdateManager.swift` 与 `SoftwareUpdatePreferencesView.swift`，并移除旧 Swift Monitoring Preferences 中对应的注入和调用。Rust detached helper 会等待主程序退出后重用现有 installer；安装目录须允许当前用户写入，不会请求管理员权限。
 - 清理后受跟踪产品源码为 78 个 Swift、3 个 Cleaner Plus Python、0 个 C#。Python UI 的其他旧工作流仍未迁完，因此保留其主程序和测试。
 - 验证：macOS host 锁定离线 `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified`、新 Rust 模块定向 `rustfmt --check`、打包脚本 `bash -n`、更新文案静态检查和 `git diff --check` 通过。未运行测试、网络 appcast 查询、GUI、真实安装/重启、Release `.app` 打包或 Windows/Linux 构建。
+
+## 2026-11-16 OSXUtility About 页面迁入 Rust
+
+- Rust 统一应用新增 About 导航页，展示应用图标、版本/构建号、作者、用途说明、GitHub 链接和版权信息，文案支持简中、繁中、英语。
+- 删除旧 Swift `AboutView.swift`。删除前检查产品源码引用；该视图只有自身 Preview，没有其他调用点，About 内容现由 Rust 页面承接。
+- 当前产品源码清单：77 个 Swift、3 个 Cleaner Plus Python 源/测试、0 个受跟踪 C#。Cleaner Plus 主 UI 的规则管理和清理执行仍未迁完，故保留 Python 文件。
+- 验证：`cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified`、新 About 模块 `rustfmt --check`、三语文案键/调用点复核、`AboutView` 旧引用检索和 `git diff --check` 通过。整文件 rustfmt 检查会触及多个既有格式差异，未对大型共享源码执行批量格式化。未运行测试、GUI、Release 打包或 Windows/Linux 构建。

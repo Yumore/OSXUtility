@@ -798,3 +798,10 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - 删除旧 Swift `OSXUtilityUpdateManager` 与更新偏好视图，清除旧 Monitoring Preferences 中的依赖。旧 Swift 更新源与 Rust 逻辑不再双重维护。
 - 渠道筛选遵循 Sparkle 默认频道与 `sparkle:channel` 约定；自动检查间隔沿用 Sparkle 的每日默认值。参考：[Sparkle appcast publishing](https://sparkle-project.org/documentation/publishing/) 与 [Sparkle customization](https://sparkle-project.org/documentation/customization/)。
 - 验证：定向 `rustfmt --check`、更新文案三语静态检查、`bash -n scripts/package_unified_macos.sh`、`git diff --check` 与锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、联网 appcast、GUI、真实更新/重启、Release `.app` 打包或 Windows/Linux 构建。
+
+## 2026-11-16 OSXUtility About 页面
+
+- `app-unified` 新增跨平台 egui About 页，展示仓库图标、Cargo 版本/构建信息、作者、产品说明、GitHub 链接及版权信息；界面文案覆盖简中、繁中和英语。
+- 用户点击 GitHub 链接由 egui 系统链接处理器打开默认浏览器。About 作为统一导航页提供，不再依赖 SwiftUI 弹窗。
+- 已删除只定义该页面的旧 Swift `AboutView.swift`；产品源码引用检查确认除旧文件自身 Preview 外没有调用点。
+- Cleaner Plus 的规则编辑/持久化和执行流程仍由 Python 主程序负责，规则商店迁移并不代表 Python 主程序及测试可删除。下一迁移切片先补 Rust 规则管理与执行契约。

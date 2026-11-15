@@ -183,6 +183,8 @@ mod association_restore_panel;
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/system/kudu_about_panel.rs"]
 mod kudu_about_panel;
+#[path = "features/system/about_panel.rs"]
+mod about_panel;
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/automation/kudu_game_mode_panel.rs"]
 mod kudu_game_mode_panel;
@@ -400,6 +402,7 @@ use zeroize::Zeroize;
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
     Overview,
+    About,
     Activity,
     Agent,
     AndroidHelp,
@@ -7228,6 +7231,14 @@ impl eframe::App for UnifiedApp {
                         "Screenshots",
                         colors.primary,
                     );
+                    navigation_item(
+                        ui,
+                        &mut self.page,
+                        self.preferences.language,
+                        Page::About,
+                        "About",
+                        colors.primary,
+                    );
                 });
             });
         if self.page != Page::Monitoring {
@@ -7246,6 +7257,7 @@ impl eframe::App for UnifiedApp {
             )
             .show(context, |ui| match self.page {
                 Page::Overview => self.show_overview(ui),
+                Page::About => about_panel::show(ui, self.theme, self.preferences.language),
                 Page::Activity => self.show_activity(ui),
                 Page::Agent => self.agent_catalog_panel.show(
                     ui,
