@@ -1,8 +1,8 @@
 //! Product chat adapter over pi-rust's persisted AgentSession and event stream.
 //!
-//! The first UI integration deliberately disables tools, extensions, project
-//! context, skills, and templates. A later tool integration can add explicit
-//! per-operation approvals without changing this transport boundary.
+//! Workspace file operations use explicit per-call approval. Shell tools,
+//! extensions, and project context remain disabled unless a later UI slice
+//! supplies their corresponding authorization flows.
 
 use crate::{agent, ai, cli};
 use std::collections::{HashMap, HashSet};
@@ -411,7 +411,12 @@ async fn run_chat(
     // user's global resource directories. Project-local resources stay off.
     args.no_skills = false;
     args.no_prompt_templates = false;
-    args.tools = Some(vec!["read".to_owned()]);
+    args.tools = Some(
+        ["read", "write", "edit"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+    );
     match &target {
         ChatSessionTarget::Latest => args.continue_session = !listed_sessions.is_empty(),
         ChatSessionTarget::New => {}
@@ -736,7 +741,12 @@ async fn run_chat(
                         args.no_context_files = true;
                         args.no_skills = false;
                         args.no_prompt_templates = false;
-                        args.tools = Some(vec!["read".to_owned()]);
+                        args.tools = Some(
+                            ["read", "write", "edit"]
+                                .into_iter()
+                                .map(str::to_owned)
+                                .collect(),
+                        );
                         args.native_durable = false;
                         args.session_dir = Some(session_root.clone());
                         match cli::session::build(&resolved, &args, &cwd, false).await {
@@ -1081,13 +1091,25 @@ async fn install_approved_file_tools(
     events: mpsc::Sender<ChatEvent>,
 ) -> Result<(), ()> {
     let mut tools = harness.get_tools().await.map_err(|_| ())?;
-    if tools.len() != 1 || tools[0].tool.schema().name != "read" {
+    if tools.len() != 3
+        || !["read", "write", "edit"]
+            .iter()
+            .all(|name| tools.iter().any(|tool| tool.tool.schema().name == *name))
+    {
         return Err(());
     }
-    let env: Arc<dyn crate::tools::ExecutionEnv> = Arc::new(
-        crate::tools::OsExecutionEnv::with_cwd(workspace.to_path_buf()),
-    );
-    let tool_context = crate::tools::ExecutionToolContext::new(env, None);
+    let os_env = Arc::new(crate::tools::OsExecutionEnv::with_cwd(
+        workspace.to_path_buf(),
+    ));
+    let env: Arc<dyn crate::tools::ExecutionEnv> = os_env.clone();
+    let mutating_env: Arc<dyn crate::tools::MutatingEnv> = os_env;
+    let tool_context = crate::tools::ExecutionToolContext::new(env, Some(mutating_env));
+    tools.push(crate::harness::types::HarnessTool::new(
+        crate::tools::create_write_tool(&tool_context),
+    ));
+    tools.push(crate::harness::types::HarnessTool::new(
+        crate::tools::create_edit_tool(&tool_context),
+    ));
     tools.push(
         crate::harness::types::HarnessTool::new(crate::tools::create_ls_tool(&tool_context, None))
             .with_replay(crate::harness::types::ToolReplay::Safe),
@@ -1123,7 +1145,7 @@ async fn install_approved_file_tools(
         .set_tools(
             tools,
             Some(
-                ["read", "ls", "grep", "find"]
+                ["read", "ls", "grep", "find", "write", "edit"]
                     .into_iter()
                     .map(str::to_owned)
                     .collect(),
@@ -1137,7 +1159,7 @@ async fn install_approved_file_tools(
         .map_err(|_| ())?
         .unwrap_or_default();
     system_prompt.push_str(
-        "\n\nWorkspace file tools available: read, ls, grep, and find. Use only paths inside the approved workspace. The host shows the canonical target and full arguments and requires approval for every call; approval applies to one call only.",
+        "\n\nWorkspace file tools available: read, ls, grep, find, write, and edit. Use only paths inside the approved workspace. The host shows the canonical target and full arguments and requires approval for every call. Write creates files or overwrites existing content and may create parent directories; edit performs exact text replacements. Approval applies to one call only. Bash, PowerShell, and other command execution remain unavailable.",
     );
     harness
         .set_system_prompt(Some(system_prompt))

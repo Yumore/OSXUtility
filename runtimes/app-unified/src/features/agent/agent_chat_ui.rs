@@ -683,6 +683,14 @@ impl AgentChatPanel {
                     language::text(language, "agent_chat_tool_approval_target")
                         .replace("{path}", &approval.target_path),
                 );
+                let impact_key = match approval.tool_name.as_str() {
+                    "write" => Some("agent_chat_tool_approval_write_impact"),
+                    "edit" => Some("agent_chat_tool_approval_edit_impact"),
+                    _ => None,
+                };
+                if let Some(impact_key) = impact_key {
+                    ui.small(language::text(language, impact_key));
+                }
                 egui::ScrollArea::vertical()
                     .id_salt(("agent_chat_tool_approval", &approval.id))
                     .max_height(96.0)

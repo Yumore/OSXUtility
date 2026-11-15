@@ -152,3 +152,11 @@
 - 将 renderer ANSI SGR 前景色、背景色、斜体、下划线和删除线转换为 egui `LayoutJob`，使用当前 Material 浅色/深色调色板；egui 没有原生粗体字段，粗体标记改用轻微字号与字距强调。每条聊天消息持有 renderer 缓存，流式文本变更时更新对应 renderer；复用上游 `RenderedDocument` 行块，避免每帧复制完整行列表。
 - 链接以可读文本和 URL 展示，尚未接入点击跳转；终端编辑器、键盘操作及其它 TUI 专属组件仍待迁移。未改动会话存储、provider 或工具授权流程。
 - 验证：`cargo check --locked --offline --jobs 6 -p app-unified` 通过；本续片 `markdown_view.rs`、聊天 UI 的 rustfmt 检查与 `git diff --check` 通过。构建保留既有 Android recovery dead-code 警告及 `block 0.1.6` future-incompatibility 提示。未运行测试、真实模型请求或 GUI；Windows/Linux 构建与运行未验证。
+
+## 工作区 write/edit 工具续片
+
+- 将 pi-rust `write` 和 `edit` 加入 workspace 工具集，使用 `OsExecutionEnv` 的只读/可变 trait view，并沿用逐次审批包装。用户批准前不执行写入；卡片显示工具名、规范化目标、写入/覆盖或精确替换影响说明和完整 JSON 参数，单次参数上限 256 KiB，超限则 fail closed。批准按钮和提示已覆盖简中、繁中、英语。
+- `write` 允许目标文件及父目录尚不存在，先规范化 `.`/`..`，再解析最近的存在路径，并拒绝解析到工作区外、符号链接不可安全解析或最终目标为目录的请求；`edit` 及读取/搜索工具要求路径存在。批准后再次解析目标并要求规范路径一致，随后仅将规范绝对路径交给上游工具。
+- 更新模型系统提示，说明写入/编辑会修改文件、write 可创建父目录、每个调用都要单独批准；Bash、PowerShell 和其他命令执行仍关闭。工作区外拒绝、批准等待取消和目录重选流程继续复用既有实现。
+- 安全边界仍存在本地并发文件系统变动的 TOCTOU 可能；审批后重新解析缩小窗口，但 pi-rust 工具接口不提供基于目录句柄的原子边界。尚未对真实写入、符号链接竞态、模型工具调用或 UI 做运行验证。
+- 验证：`cargo check --locked --offline --jobs 6 -p app-unified`、本续片 Rust 文件 rustfmt 检查及 `git diff --check` 通过；输出包含 `block 0.1.6` future-incompatibility 提示。未运行测试、真实 provider 工具调用或 GUI；Windows/Linux 构建与运行未验证。

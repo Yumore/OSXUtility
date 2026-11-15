@@ -11,7 +11,7 @@ use crate::agent::error::AgentError;
 use crate::agent::types::{AgentToolResult, ToolResultPartial};
 use crate::ai::types::Tool;
 
-const MAX_APPROVAL_ARGUMENT_BYTES: usize = 16 * 1024;
+const MAX_APPROVAL_ARGUMENT_BYTES: usize = 256 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ToolApprovalRequest {
@@ -72,7 +72,17 @@ impl AgentTool for ApprovalTool {
         signal: CancellationToken,
         on_update: Arc<dyn Fn(ToolResultPartial) + Send + Sync>,
     ) -> Result<AgentToolResult, AgentError> {
-        let target_path = resolve_workspace_target(&self.workspace, &params)?;
+        let tool_name = self.inner.schema().name.clone();
+        if !matches!(
+            tool_name.as_str(),
+            "read" | "ls" | "grep" | "find" | "write" | "edit"
+        ) {
+            return Err(AgentError::Tool(
+                "This tool is not enabled for workspace approval".into(),
+            ));
+        }
+        let allow_new_target = tool_name == "write";
+        let target_path = resolve_workspace_target(&self.workspace, &params, allow_new_target)?;
         let arguments = serde_json::to_string_pretty(&params)
             .map_err(|_| AgentError::Tool("Could not prepare the approval preview".into()))?;
         if arguments.len() > MAX_APPROVAL_ARGUMENT_BYTES {
@@ -109,13 +119,13 @@ impl AgentTool for ApprovalTool {
         self.replies.lock().await.remove(tool_call_id);
         if !approved {
             return Err(AgentError::Tool(
-                "The user denied or cancelled this read operation".into(),
+                "The user denied or cancelled this tool operation".into(),
             ));
         }
         if signal.is_cancelled() {
             return Err(AgentError::Abort);
         }
-        if resolve_workspace_target(&self.workspace, &params)? != target_path {
+        if resolve_workspace_target(&self.workspace, &params, allow_new_target)? != target_path {
             return Err(AgentError::Tool(
                 "The requested path changed after approval; request approval again".into(),
             ));
@@ -138,6 +148,7 @@ impl AgentTool for ApprovalTool {
 fn resolve_workspace_target(
     workspace: &Path,
     params: &serde_json::Value,
+    allow_new_target: bool,
 ) -> Result<PathBuf, AgentError> {
     let raw_path = params
         .get("path")
@@ -160,13 +171,77 @@ fn resolve_workspace_target(
     } else {
         workspace.join(supplied)
     };
-    let canonical = std::fs::canonicalize(&candidate).map_err(|_| {
-        AgentError::Tool("The requested path is unavailable in the approved workspace".into())
-    })?;
+    let candidate = normalize_lexically(&candidate);
+    let canonical = if allow_new_target {
+        canonicalize_new_target(&candidate)?
+    } else {
+        std::fs::canonicalize(&candidate).map_err(|_| {
+            AgentError::Tool("The requested path is unavailable in the approved workspace".into())
+        })?
+    };
     if !canonical.starts_with(workspace) {
         return Err(AgentError::Tool(
             "The requested path is outside the approved workspace".into(),
         ));
     }
+    if allow_new_target && canonical.is_dir() {
+        return Err(AgentError::Tool(
+            "The write target must be a file inside the approved workspace".into(),
+        ));
+    }
     Ok(canonical)
+}
+
+fn canonicalize_new_target(candidate: &Path) -> Result<PathBuf, AgentError> {
+    let mut probe = candidate.to_path_buf();
+    let mut missing = Vec::new();
+    loop {
+        match std::fs::canonicalize(&probe) {
+            Ok(mut canonical) => {
+                for component in missing.iter().rev() {
+                    canonical.push(component);
+                }
+                return Ok(canonical);
+            }
+            Err(_) => {
+                if std::fs::symlink_metadata(&probe).is_ok() {
+                    return Err(AgentError::Tool(
+                        "The write target could not be resolved safely".into(),
+                    ));
+                }
+                let Some(name) = probe.file_name() else {
+                    return Err(AgentError::Tool(
+                        "The write target is unavailable in the approved workspace".into(),
+                    ));
+                };
+                missing.push(name.to_os_string());
+                if !probe.pop() {
+                    return Err(AgentError::Tool(
+                        "The write target is unavailable in the approved workspace".into(),
+                    ));
+                }
+            }
+        }
+    }
+}
+
+fn normalize_lexically(path: &Path) -> PathBuf {
+    let mut normalized = PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                if normalized.file_name().is_some() {
+                    normalized.pop();
+                } else if !path.is_absolute() {
+                    normalized.push(component.as_os_str());
+                }
+            }
+            std::path::Component::Prefix(_) | std::path::Component::RootDir => {
+                normalized.push(component.as_os_str());
+            }
+            std::path::Component::Normal(_) => normalized.push(component.as_os_str()),
+        }
+    }
+    normalized
 }

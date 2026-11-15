@@ -24,7 +24,7 @@
 | `rpi-ai` | Anthropic 和 OpenAI-compatible provider、流式响应、模型/API/输入模态与兼容设置、usage | 模型配置、对话流、模型能力及用量展示 | 模型目录、provider 请求解析、文本/图片输入对话、会话内模型切换和消息数/token/费用汇总已接入；其他高级输入模态未接入 |
 | `rpi-runtime` | provider/model catalog、配置与凭据读取、provider 解析和绑定 | 设置页、凭据存储、provider 状态与模型选择 | 目录、默认模型、已保存凭据管理、会话 provider 解析及已认证模型切换已接入 |
 | `rpi-agent` | agent loop、工具调用、事件、hooks、queue/steer/follow-up、thinking level、取消 | 会话视图、事件流、思考级别、工具审批、取消与排队操作 | 持久聊天、assistant 文本流、图片输入、会话内模型和 thinking level 切换、取消、上一轮重试、含图片的 steer/follow-up、待处理队列显示与清空、逐项批准工具调用已接入；其余 hooks 未接入 |
-| `rpi-tools` | `read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`、Windows PowerShell、执行环境与输出边界 | 受授权工作区约束的工具面板、变更预览、命令确认及结果视图 | `read`、`ls`、`grep`、`find` 已接入并限制在用户选择的工作区；每次调用展示规范化目标和完整参数，批准后才读取/搜索/列目录。写入、编辑、命令及 PowerShell 未接入 |
+| `rpi-tools` | `read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`、Windows PowerShell、执行环境与输出边界 | 受授权工作区约束的工具面板、变更预览、命令确认及结果视图 | `read`、`ls`、`grep`、`find`、`write`、`edit` 已接入并限制在用户选择的工作区；每次调用展示规范化目标和参数，写入/编辑批准后才执行，审批参数上限 256 KiB。命令及 PowerShell 未接入 |
 | `rpi-durable` | durable journal domain/storage，SQLite 可选后端 | 本地会话恢复与任务历史 | 未接入 |
 | `rpi-harness` | JSONL 会话持久化/恢复、branches/lanes、compaction、queue、resources、skills、templates、context | 会话列表、分支、压缩、待处理消息队列、资源/技能/模板与上下文管理 | 全局 JSONL 持久化、最近会话恢复、多会话列表/新建/切换、独立会话 fork、token/费用汇总、显式压缩、历史树浏览/定位、对话导出、steer/follow-up 队列、全局技能和模板浏览及显式调用已接入；项目资源与上下文未接入 |
 | `rpi-extensions` | 本地 Rust 插件加载、工具/provider/event/resource/renderer/lifecycle 扩展 | 扩展清单、信任/启停、能力声明和诊断 | crate 已作为依赖公开；集成流程未接入 |
@@ -44,6 +44,7 @@
 - 生成期间可将文本和图片作为 steering 消息注入当前轮，或排队为 follow-up；面板读取并显示 steering/follow-up 队列、保留图片条目的附件数量，并可清空整条队列。队列提交成功后才清除编辑器草稿；当前未提供单条删除或拖动排序。
 - 只读文件工具的工作区路径目前只保存在聊天面板运行期间；应用重启后从进程工作目录开始，用户可重新选择工作区。
 - 聊天用户与 assistant 消息现在均经固定版本的 `rpi-tui::Markdown` 渲染；ANSI 样式映射到当前 Material 浅色/深色调色板，并缓存每条消息的 renderer。上游 Markdown 支持标题、列表、引用、表格、代码块语法色、常见 Mermaid 流程/时序图的文本化表达，以及链接文本/URL 展示；链接目前不提供点击跳转。
+- 工作区工具现包含 `read`、`ls`、`grep`、`find`、`write`、`edit`，统一逐调用批准。写入目标允许创建缺失文件/父目录，编辑目标须存在；审批界面展示规范路径、JSON 参数及写入覆盖/精确替换影响说明，参数预览/审批限制 256 KiB，超限时拒绝调用。批准后重新解析路径并要求目标不变。Bash、PowerShell 仍关闭。
 - 其余功能仍按上表逐片实现，不能据此宣称全功能接入完成。
 
 ## 完成标准
