@@ -18,6 +18,13 @@
 - Rust：`app-core` 127 个、`app-platform-windows` 124 个、`app-integration` 39 个、`app-ui` 60 个、`app-cli` 31 个、`app-unified` 3 个实现文件迁入功能目录；相对 `include_str!`、`include_bytes!` 路径按原目标重算，独立测试的 `#[path]` 引用同步更新。
 - 活跃的第三方声明 `ThirdPartyNotices.md` 更新了 XStats 适配文件位置。历史需求、排查与日志文档保留其当时记录的旧路径；查找当前文件应以本文件和 README 的目录约定为准。
 
+## 2026-11-17 已迁移 Swift 界面源码清理
+
+- Rust `app-unified` 已承接 MacPorts 的安装清单、更新、搜索、详情、安装队列和操作；据此删除旧 Swift MacPorts 的五个 Views 源和仅供搜索页使用的 `SearchState`。
+- Rust Monitoring 已提供统一统计页、进程排序与安全处置、高内存进程建议；据此删除旧 `OSXStatsView`、`BeagleXMemoryInsightsView` 和仅被其使用的 `BeagleXProcessActionService`。
+- 仍由多个未迁移 Swift 功能调用的 `Port` 模型、`PortsManager`、授权命令构造器及 Monitoring 快照/采样器保留。当前清理后的产品 Swift 源码为 90 个；剩余自更新设置及 Archives、Automation、Security 等功能仍在迁移审计范围内。
+- 此次为静态源码和功能映射清理；没有运行编译、测试或 GUI。三平台运行验收不由 Rust 页面存在本身证明。
+
 ## 验证边界
 
 - macOS Xcode 工程文件通过 `plutil -lint` 和 `xcodebuild -list`；`OSXUtility` 的 macOS Debug 构建通过。

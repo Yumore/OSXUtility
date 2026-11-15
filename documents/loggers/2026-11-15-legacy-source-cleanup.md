@@ -1,6 +1,6 @@
 # 已迁移旧语言源码清理记录
 
-日期：2026-11-16（更新）
+日期：2026-11-17（更新）
 
 ## 本次清理
 
@@ -73,3 +73,10 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 保留 11 个已生成的 `AppIcon.appiconset` 资源文件；`scripts/package_unified_macos.sh` 直接从该资源目录构建图标，不依赖 Swift 生成器。
 - 当前跟踪清单为 99 个 Swift、3 个 Cleaner Plus Python、0 个 C# 源文件。其它剩余 Swift/Python 仍有未完成的功能对等或旧 Swift 跨模块依赖，本次不删除。
 - 复核：Swift 符号引用搜索为空，图标资源仍被跟踪且打包脚本路径存在，`git diff --check` 通过；未运行构建、测试或 GUI。
+
+## 2026-11-17 已迁移 Swift 界面清理
+- 删除 Rust `app-unified` 已承接的 5 个 MacPorts Swift 页面视图与专用 `SearchState`，以及 Rust Monitoring 已承接的 `OSXStatsView`、高内存建议视图和旧进程操作服务，共 9 个 Swift 源文件。
+- MacPorts 包清单、搜索、端口详情、安装队列、更新/卸载与源管理已有 Rust 包页面和 provider；监控统计、前 30 个进程及带确认的进程处置已有 Rust Monitoring 页面。Rust 进程处置会重新核对进程身份。
+- 保留 `Port.swift`、`PortsManager.swift`、`PrivilegedPortCommandBuilder.swift`、系统指标共享快照/采样器等旧 Swift 类型：仍未迁移的旧 Applications、Archives、Automation、Monitoring、Security 源码存在明确调用点。自更新设置也仍有功能缺口。
+- 当前受跟踪产品源码为 90 个 Swift、3 个 Cleaner Plus Python、0 个 C#。Cleaner Plus 的 Python 主程序和两个测试继续保留：规则商店已迁入，但整套旧 UI/工作流没有完成对等迁移。Cargo toolchain 内 Python/Swift 文件不是产品源码。
+- 复核为静态调用点及功能映射检查；未运行构建、测试或 GUI。Windows/Linux 目标构建和各平台实际 UI 行为仍需单独验收。
