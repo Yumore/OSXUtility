@@ -1,4 +1,4 @@
-# Uninstally 能力集成与卸载流程收敛（2026-10-31）
+# Uninstally 能力集成与卸载流程收敛（2026-11-16 更新）
 
 ## 目标
 
@@ -42,11 +42,17 @@
 ## Leftover Scanner 集成 AppCleaner 与包管理器（2026-10-31）
 
 - 在现有 OSXClear > Leftover Scanner 页面汇总可卸载的普通应用、Homebrew Cask/Formula、MacPorts Port，以及手动删除应用留下的孤儿文件；不新增 OSXClear 分段或侧边栏入口。
-- 普通应用沿用 `BeagleXApplicationService` 的 Bundle ID、应用名、签名 Team ID/App Group 匹配和路径复核，并打开现有 `ApplicationUninstallReviewSheet` 逐项审核，继续移入废纸篓并写入历史。
+- 普通应用由 Rust `macos_app_uninstall.rs` 执行 Bundle ID、应用名、签名 Team ID/App Group 匹配和路径复核，并通过统一 Applications 审阅界面逐项确认移入废纸篓和历史记录。
 - Homebrew 清单从已安装 Cask 与 Formula 读取；MacPorts 清单从已安装 Port 登记读取。执行卸载时分别调用 `PortsManager` 中的原生包管理器流程，不直接删除其管理的安装目录。
 - Homebrew Cask 的包格式与卸载步骤由其 Cask 配方管理；上游配方包含 app、pkg、zip/tar、binary 等 artifact 类型。这里复用 Homebrew 已登记的 Cask/Formula 清单和卸载流程，不自行解析或执行安装包。
 - 能从已安装来源信息确认由 Homebrew Cask 或 MacPorts 拥有的应用从普通应用清单排除，避免重复目标。Homebrew Cask 与应用包的关联需依赖 Cask 元数据；元数据不可用时写入日志，关联不确定的应用仍需谨慎选择。
 - [AppCleaner](https://github.com/feherk/AppCleaner) 仅作为应用与关联残留先审阅再移除的行为参考；没有复制其源代码。Homebrew Cask/Formula 与 MacPorts 能管理的是各自登记的包；未通过这两个管理器执行的任意命令行安装、自解压脚本不具备通用的安装文件清单，仍不纳入包管理器卸载清单。Homebrew Cask 格式说明见 [Cask Cookbook](https://github.com/Homebrew/brew/blob/main/docs/Cask-Cookbook.md)。
+
+## 2026-11-16 Rust 卸载流程与旧 Swift 源码清理
+
+- macOS 普通应用发现、卸载审阅、残留复核、移入废纸篓、历史恢复及忘记记录已由统一 Rust Applications 页面承接，相关实现位于 `runtimes/app-unified/src/features/applications/`。
+- Rust 兼容读取原 `~/Library/Application Support/OSXUtility/uninstall-history.json`，包括 Swift `Date` 使用的参考时钟格式。旧 `BeagleXApplicationService`、`BeagleXManagedApp`、`ApplicationUninstallRecord` 和 `ApplicationUninstallHistoryStore` 已删除，不再作为实现入口。
+- 验证限于静态代码/调用点和数据格式兼容复核；未运行构建、测试、GUI 或真实文件卸载/恢复操作。
 
 ## 验收与验证
 

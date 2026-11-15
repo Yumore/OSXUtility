@@ -139,3 +139,10 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 保留 `AppTheme.swift`，因为仍保留作迁移对照的 `BeagleXSecurityView.swift` 使用其颜色样式。其他 Applications/Automation/Security/Monitoring Swift 源码仍存在未迁移调用链或功能缺口，也继续保留。
 - Cleaner Plus 的 3 个 Python 文件仍包含未迁移的规则执行/安全流程，本次未删；受跟踪 C# 源码数量为 0，没有可清理的 C# 源码。Cargo/toolchain 内第三方语言源码不属于产品源码。
 - 清理后受跟踪产品源码为 57 个 Swift、3 个 Cleaner Plus Python、0 个 C#。复核包括全仓产品调用点、旧数据导入、Finder URL 路由、Homebrew 包清单及 macOS 启动项操作映射；未运行构建、测试或 GUI。
+
+## 2026-11-16 macOS 应用卸载服务迁入 Rust 后清理
+
+- 删除旧 Swift `BeagleXApplicationService.swift`、`BeagleXManagedApp.swift`、`ApplicationUninstallRecord.swift` 和 `ApplicationUninstallHistoryStore.swift`。全仓源码检索确认这些实现只在旧服务内部互相引用，没有其他 Swift、Rust 或脚本调用方。
+- 对应能力由 Rust `macos_app_uninstall.rs`、`macos_app_uninstall_ui.rs`、`app_group_ownership.rs` 和 `uninstall_history.rs` 承担：应用发现、Bundle ID/Team ID/App Group 残留候选、执行前重新核验、移入用户废纸篓、历史记录、恢复和遗忘操作均已有统一入口实现。Rust 继续读取 `~/Library/Application Support/OSXUtility/uninstall-history.json`，并按 Swift 日期参考时钟转换旧记录时间，保留本地历史兼容。
+- 同步更新 Uninstally 集成需求文档中指向 Swift 服务和审阅弹窗的过时实现路径。保留其它仍由旧 Swift 调用链使用或尚未达到 Rust 对等的 Applications、Monitoring、Automation、Security 和 MacPorts 源码；Cleaner Plus 的 3 个 Python 源/测试仍待清理执行与完整工作流迁移，无受跟踪 C# 产品源码。
+- 当前受跟踪产品源码为 53 个 Swift、3 个 Cleaner Plus Python、0 个 C#。复核包含删除后类型引用扫描、历史文件路径/日期兼容检查和 `git diff --check`；没有运行构建、测试或 GUI，不能据此宣称真实卸载/恢复或跨平台 UI 已验收。
