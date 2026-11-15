@@ -17,6 +17,9 @@ pub use rpi_telemetry as telemetry;
 pub use rpi_tools as tools;
 pub use rpi_tui as tui;
 
+mod chat;
+pub use chat::{start_chat, ChatClient, ChatEvent, ChatFailure, ChatMessage, ChatRole};
+
 /// Returns the model catalog resolved by pi-rust from its local configuration.
 pub fn catalog_all() -> Result<Vec<ai::Model>, cli::config::ConfigError> {
     cli::provider::catalog_all()

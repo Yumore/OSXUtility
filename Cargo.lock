@@ -248,6 +248,7 @@ dependencies = [
  "rpi-telemetry",
  "rpi-tools",
  "rpi-tui",
+ "tokio",
 ]
 
 [[package]]

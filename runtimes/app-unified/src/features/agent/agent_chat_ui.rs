@@ -1,0 +1,235 @@
+use crate::language::{self, Language};
+use app_agent::{ChatEvent, ChatFailure, ChatMessage, ChatRole};
+use app_material::ThemeMode;
+use eframe::egui::{self, RichText};
+use std::sync::mpsc::TryRecvError;
+
+#[derive(Default)]
+pub(crate) struct AgentChatPanel {
+    client: Option<app_agent::ChatClient>,
+    started: bool,
+    ready: bool,
+    running: bool,
+    model: Option<String>,
+    messages: Vec<ChatMessage>,
+    streaming_index: Option<usize>,
+    input: String,
+    error: Option<ChatFailure>,
+}
+
+impl AgentChatPanel {
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
+        self.ensure_started();
+        self.poll();
+
+        ui.heading(language::text(language, "agent_chat_title"));
+        ui.label(language::text(language, "agent_chat_description"));
+        ui.horizontal(|ui| {
+            if let Some(model) = &self.model {
+                ui.weak(format!(
+                    "{}: {model}",
+                    language::text(language, "agent_chat_model")
+                ));
+            }
+            if !self.running && self.client.is_some() {
+                if ui
+                    .button(language::text(language, "agent_chat_reconnect"))
+                    .clicked()
+                {
+                    self.client = None;
+                    self.started = false;
+                    self.ready = false;
+                    self.model = None;
+                    self.error = None;
+                    self.ensure_started();
+                }
+            }
+        });
+
+        if !self.ready {
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if self.started && self.error.is_none() {
+                    ui.spinner();
+                    ui.label(language::text(language, "agent_chat_loading"));
+                } else if let Some(error) = self.error {
+                    ui.colored_label(
+                        app_material::warning(),
+                        language::text(language, failure_key(error)),
+                    );
+                    if ui
+                        .button(language::text(language, "agent_chat_retry"))
+                        .clicked()
+                    {
+                        self.client = None;
+                        self.started = false;
+                        self.error = None;
+                        self.ensure_started();
+                    }
+                }
+            });
+        } else {
+            ui.add_space(8.0);
+            let transcript_height = (ui.available_height() - 132.0).max(160.0);
+            egui::ScrollArea::vertical()
+                .id_salt("agent_chat_transcript")
+                .max_height(transcript_height)
+                .stick_to_bottom(true)
+                .show(ui, |ui| {
+                    if self.messages.is_empty() {
+                        ui.weak(language::text(language, "agent_chat_empty"));
+                    }
+                    for message in &self.messages {
+                        super::material_card(ui, theme, |ui| {
+                            let role_key = match message.role {
+                                ChatRole::User => "agent_chat_user",
+                                ChatRole::Assistant => "agent_chat_assistant",
+                            };
+                            ui.label(RichText::new(language::text(language, role_key)).strong());
+                            ui.add_space(4.0);
+                            ui.label(&message.text);
+                        });
+                        ui.add_space(8.0);
+                    }
+                });
+
+            ui.add(
+                egui::TextEdit::multiline(&mut self.input)
+                    .desired_rows(3)
+                    .hint_text(language::text(language, "agent_chat_input_hint")),
+            );
+            ui.horizontal(|ui| {
+                if self.running {
+                    ui.spinner();
+                    ui.label(language::text(language, "agent_chat_sending"));
+                    if ui
+                        .button(language::text(language, "agent_chat_cancel"))
+                        .clicked()
+                    {
+                        if let Some(client) = &self.client {
+                            let _ = client.abort();
+                        }
+                    }
+                } else {
+                    let can_send = !self.input.trim().is_empty();
+                    if ui
+                        .add_enabled(
+                            can_send,
+                            egui::Button::new(language::text(language, "agent_chat_send")),
+                        )
+                        .clicked()
+                    {
+                        self.send();
+                    }
+                }
+            });
+            if let Some(error) = self.error {
+                ui.colored_label(
+                    app_material::warning(),
+                    language::text(language, failure_key(error)),
+                );
+            }
+        }
+        if self.started && !self.ready && self.error.is_none() {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        if self.running {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(100));
+        }
+    }
+
+    fn ensure_started(&mut self) {
+        if self.started {
+            return;
+        }
+        self.started = true;
+        match app_agent::start_chat() {
+            Ok(client) => self.client = Some(client),
+            Err(error) => self.error = Some(error),
+        }
+    }
+
+    fn poll(&mut self) {
+        let Some(client) = &self.client else {
+            return;
+        };
+        loop {
+            match client.try_recv() {
+                Ok(ChatEvent::Ready { history, model }) => {
+                    self.messages = history;
+                    self.model = Some(model);
+                    self.ready = true;
+                    self.error = None;
+                }
+                Ok(ChatEvent::Streaming(text)) => {
+                    if let Some(index) = self.streaming_index {
+                        if let Some(message) = self.messages.get_mut(index) {
+                            message.text = text;
+                        }
+                    }
+                }
+                Ok(ChatEvent::Finished { final_text, failed }) => {
+                    if let (Some(index), Some(text)) = (self.streaming_index, final_text) {
+                        if let Some(message) = self.messages.get_mut(index) {
+                            message.text = text;
+                        }
+                    }
+                    self.running = false;
+                    self.streaming_index = None;
+                    if failed {
+                        self.error = Some(ChatFailure::Request);
+                    }
+                }
+                Ok(ChatEvent::Failed(error)) => {
+                    self.running = false;
+                    self.error = Some(error);
+                    self.streaming_index = None;
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    self.running = false;
+                    self.ready = false;
+                    self.error = Some(ChatFailure::Runtime);
+                    break;
+                }
+            }
+        }
+    }
+
+    fn send(&mut self) {
+        let prompt = self.input.trim().to_owned();
+        if prompt.is_empty() {
+            return;
+        }
+        let sent = self
+            .client
+            .as_ref()
+            .is_some_and(|client| client.send_prompt(prompt.clone()));
+        if sent {
+            self.messages.push(ChatMessage {
+                role: ChatRole::User,
+                text: prompt,
+            });
+            self.messages.push(ChatMessage {
+                role: ChatRole::Assistant,
+                text: String::new(),
+            });
+            self.streaming_index = Some(self.messages.len() - 1);
+            self.input.clear();
+            self.running = true;
+            self.error = None;
+        } else {
+            self.error = Some(ChatFailure::Runtime);
+        }
+    }
+}
+
+fn failure_key(failure: ChatFailure) -> &'static str {
+    match failure {
+        ChatFailure::Configuration => "agent_chat_configuration_error",
+        ChatFailure::Request => "agent_chat_request_error",
+        ChatFailure::Startup | ChatFailure::Runtime => "agent_chat_start_error",
+    }
+}

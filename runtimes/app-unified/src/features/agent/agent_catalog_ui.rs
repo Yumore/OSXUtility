@@ -8,6 +8,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 enum AgentView {
     #[default]
     Catalog,
+    Chat,
     Settings,
 }
 
@@ -19,6 +20,7 @@ pub(crate) struct AgentCatalogPanel {
     loaded: bool,
     error: bool,
     view: AgentView,
+    chat: super::agent_chat_ui::AgentChatPanel,
     settings: super::agent_settings_ui::AgentSettingsPanel,
 }
 
@@ -43,6 +45,11 @@ impl AgentCatalogPanel {
             );
             ui.selectable_value(
                 &mut self.view,
+                AgentView::Chat,
+                language::text(language, "agent_view_chat"),
+            );
+            ui.selectable_value(
+                &mut self.view,
                 AgentView::Settings,
                 language::text(language, "agent_view_settings"),
             );
@@ -53,6 +60,10 @@ impl AgentCatalogPanel {
 
         if self.view == AgentView::Settings {
             self.settings.show(ui, theme, language, &self.models);
+            return;
+        }
+        if self.view == AgentView::Chat {
+            self.chat.show(ui, theme, language);
             return;
         }
 

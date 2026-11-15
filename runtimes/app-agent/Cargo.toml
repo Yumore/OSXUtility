@@ -17,3 +17,4 @@ rpi-runtime.workspace = true
 rpi-telemetry.workspace = true
 rpi-tools.workspace = true
 rpi-tui.workspace = true
+tokio.workspace = true
