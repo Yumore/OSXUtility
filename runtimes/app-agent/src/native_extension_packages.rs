@@ -1,5 +1,6 @@
 use crate::NativeExtension;
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
@@ -39,7 +40,7 @@ pub fn install_prebuilt_native_extension(
     }
     let version = version.filter(|value| !value.trim().is_empty());
     let repository = repository.filter(|value| !value.trim().is_empty());
-    let previous = installed_extension_identities(name)?;
+    let previous = installed_extension_identities(Some(name))?;
     runtime()?.block_on(crate::cli::prebuilt_extensions::install(
         name,
         version.map(str::trim),
@@ -47,7 +48,7 @@ pub fn install_prebuilt_native_extension(
         false,
         None,
     ))?;
-    revoke_new_extension_approvals(name, &previous)?;
+    revoke_new_extension_approvals(Some(name), &previous)?;
     Ok(())
 }
 
@@ -59,7 +60,7 @@ pub fn install_native_extension_from_source(
     if name.is_empty() {
         return Err("native extension package name is empty".to_owned());
     }
-    let previous = installed_extension_identities(name)?;
+    let previous = installed_extension_identities(Some(name))?;
     let mut args = vec![name.to_owned(), "--build".to_owned()];
     if let Some(version) = version.filter(|value| !value.trim().is_empty()) {
         args.push("--version".to_owned());
@@ -71,7 +72,44 @@ pub fn install_native_extension_from_source(
             "pi-rust Cargo source installation failed with exit code {status}"
         ));
     }
-    revoke_new_extension_approvals(name, &previous)
+    revoke_new_extension_approvals(Some(name), &previous)
+}
+
+pub fn canonicalize_native_extension_source_path(path: &Path) -> Result<PathBuf, String> {
+    let path = path
+        .canonicalize()
+        .map_err(|error| format!("could not resolve local extension path: {error}"))?;
+    if !path.is_dir() {
+        return Err("local extension path is not a directory".to_owned());
+    }
+    let manifest = path.join("Cargo.toml");
+    if !manifest
+        .metadata()
+        .map_err(|error| format!("could not read local extension Cargo.toml: {error}"))?
+        .is_file()
+    {
+        return Err("local extension Cargo.toml is not a regular file".to_owned());
+    }
+    Ok(path)
+}
+
+pub fn install_native_extension_from_path(
+    path: &Path,
+    package_name: Option<&str>,
+) -> Result<(), String> {
+    let path = canonicalize_native_extension_source_path(path)?;
+    let previous = installed_extension_identities(None)?;
+    let mut args = vec!["--path".to_owned(), path.to_string_lossy().into_owned()];
+    if let Some(package_name) = package_name.filter(|name| !name.trim().is_empty()) {
+        args.push(package_name.trim().to_owned());
+    }
+    let status = runtime()?.block_on(crate::cli::install::run_async(&args));
+    if status != 0 {
+        return Err(format!(
+            "pi-rust local Cargo extension installation failed with exit code {status}"
+        ));
+    }
+    revoke_new_extension_approvals(None, &previous)
 }
 
 pub fn check_prebuilt_native_extension_update(name: &str) -> Result<Option<String>, String> {
@@ -133,23 +171,24 @@ fn extension_identity(extension: &NativeExtension) -> (std::path::PathBuf, Strin
 }
 
 fn installed_extension_identities(
-    name: &str,
+    name: Option<&str>,
 ) -> Result<BTreeSet<(std::path::PathBuf, String, String)>, String> {
     Ok(crate::installed_native_extensions()?
         .into_iter()
-        .filter(|extension| extension.name == name)
+        .filter(|extension| name.is_none_or(|name| extension.name == name))
         .map(|extension| extension_identity(&extension))
         .collect())
 }
 
 fn revoke_new_extension_approvals(
-    name: &str,
+    name: Option<&str>,
     previous: &BTreeSet<(std::path::PathBuf, String, String)>,
 ) -> Result<(), String> {
     for extension in crate::installed_native_extensions()?
         .into_iter()
         .filter(|extension| {
-            extension.name == name && !previous.contains(&extension_identity(extension))
+            name.is_none_or(|name| extension.name == name)
+                && !previous.contains(&extension_identity(extension))
         })
     {
         crate::set_native_extension_approval(&extension.path, &extension.sha256, false)?;

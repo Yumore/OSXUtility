@@ -3,6 +3,7 @@ use app_agent::ai::Model;
 use app_material::ThemeMode;
 use eframe::egui;
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -61,6 +62,7 @@ pub(crate) struct AgentSettingsPanel {
     package_version: String,
     package_repository: String,
     package_build_from_source: bool,
+    package_local_path: Option<PathBuf>,
     pending_package_action: Option<PendingExtensionPackageAction>,
     package_update_check: Option<Receiver<(String, Result<Option<String>, String>)>>,
     package_update_name: Option<String>,
@@ -84,6 +86,7 @@ enum PendingExtensionPackageAction {
         version: Option<String>,
         repository: Option<String>,
         build_from_source: bool,
+        local_path: Option<PathBuf>,
     },
     Update {
         name: String,
@@ -106,7 +109,18 @@ fn package_action_summary(action: &PendingExtensionPackageAction, language: Lang
             version,
             repository,
             build_from_source,
+            local_path,
         } => {
+            if let Some(path) = local_path {
+                let name = if name.trim().is_empty() {
+                    language::text(language, "agent_settings_extension_package_manifest_name")
+                } else {
+                    name
+                };
+                return language::text(language, "agent_settings_extension_package_local_summary")
+                    .replace("{path}", &path.display().to_string())
+                    .replace("{name}", name);
+            }
             let key = if *build_from_source {
                 "agent_settings_extension_package_build_summary"
             } else {
@@ -708,6 +722,8 @@ impl AgentSettingsPanel {
         let mut cancel_pending = false;
         let mut update_check = None;
         let mut pending_action = None;
+        let mut choose_local_path = false;
+        let mut clear_local_path = false;
         ui.add_space(8.0);
         super::material_card(ui, theme, |ui| {
             ui.strong(language::text(
@@ -734,7 +750,8 @@ impl AgentSettingsPanel {
                         language,
                         "agent_settings_extension_package_version",
                     ));
-                    ui.add(
+                    ui.add_enabled(
+                        self.package_local_path.is_none(),
                         egui::TextEdit::singleline(&mut self.package_version).desired_width(105.0),
                     );
                     ui.label(language::text(
@@ -759,10 +776,39 @@ impl AgentSettingsPanel {
                     .changed();
                 if source_build_changed && self.package_build_from_source {
                     self.package_repository.clear();
+                } else if source_build_changed {
+                    self.package_local_path = None;
+                }
+                if self.package_build_from_source {
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .button(language::text(
+                                language,
+                                "agent_settings_extension_package_choose_local",
+                            ))
+                            .clicked()
+                        {
+                            choose_local_path = true;
+                        }
+                        if let Some(path) = self.package_local_path.as_ref() {
+                            ui.small(path.display().to_string());
+                            if ui
+                                .button(language::text(
+                                    language,
+                                    "agent_settings_extension_package_clear_local",
+                                ))
+                                .clicked()
+                            {
+                                clear_local_path = true;
+                            }
+                        }
+                    });
                 }
                 ui.small(language::text(
                     language,
-                    if self.package_build_from_source {
+                    if self.package_local_path.is_some() {
+                        "agent_settings_extension_package_local_note"
+                    } else if self.package_build_from_source {
                         "agent_settings_extension_package_build_note"
                     } else {
                         "agent_settings_extension_package_install_note"
@@ -773,7 +819,8 @@ impl AgentSettingsPanel {
                         actions_enabled
                             && !package_check_running
                             && self.pending_package_action.is_none()
-                            && !self.package_name.trim().is_empty(),
+                            && (self.package_local_path.is_some()
+                                || !self.package_name.trim().is_empty()),
                         egui::Button::new(language::text(
                             language,
                             "agent_settings_extension_package_review_install",
@@ -885,16 +932,16 @@ impl AgentSettingsPanel {
                     app_material::warning(),
                     language::text(
                         language,
-                        if matches!(
-                            action,
+                        match action {
+                            PendingExtensionPackageAction::Install {
+                                local_path: Some(_),
+                                ..
+                            } => "agent_settings_extension_package_local_warning",
                             PendingExtensionPackageAction::Install {
                                 build_from_source: true,
                                 ..
-                            }
-                        ) {
-                            "agent_settings_extension_package_build_warning"
-                        } else {
-                            "agent_settings_extension_package_action_warning"
+                            } => "agent_settings_extension_package_build_warning",
+                            _ => "agent_settings_extension_package_action_warning",
                         },
                     ),
                 );
@@ -936,6 +983,22 @@ impl AgentSettingsPanel {
                 });
             }
         });
+        if choose_local_path {
+            if let Some(path) = rfd::FileDialog::new().pick_folder() {
+                match app_agent::canonicalize_native_extension_source_path(&path) {
+                    Ok(path) => {
+                        self.package_local_path = Some(path);
+                        self.package_build_from_source = true;
+                        self.package_version.clear();
+                        self.package_repository.clear();
+                    }
+                    Err(error) => self.notice = Some(Err(error)),
+                }
+            }
+        }
+        if clear_local_path {
+            self.package_local_path = None;
+        }
         if review_install {
             let name = self.package_name.trim().to_owned();
             let version = nonempty_string(&self.package_version);
@@ -948,6 +1011,7 @@ impl AgentSettingsPanel {
                 version,
                 repository,
                 build_from_source,
+                local_path: self.package_local_path.clone(),
             });
         }
         if let Some(action) = pending_action {
@@ -964,8 +1028,14 @@ impl AgentSettingsPanel {
                         version,
                         repository,
                         build_from_source,
+                        local_path,
                     } => self.run_action(Action::InstallExtensionPackage, move || {
-                        if build_from_source {
+                        if let Some(path) = local_path {
+                            app_agent::install_native_extension_from_path(
+                                &path,
+                                nonempty_string(&name).as_deref(),
+                            )
+                        } else if build_from_source {
                             app_agent::install_native_extension_from_source(
                                 &name,
                                 version.as_deref(),

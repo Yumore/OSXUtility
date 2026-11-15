@@ -32,7 +32,8 @@ pub use chat::{
 };
 pub use native_extension::NativeExtension;
 pub use native_extension_packages::{
-    check_prebuilt_native_extension_update, install_native_extension_from_source,
+    canonicalize_native_extension_source_path, check_prebuilt_native_extension_update,
+    install_native_extension_from_path, install_native_extension_from_source,
     install_prebuilt_native_extension, native_extension_packages,
     uninstall_native_extension_package, NativeExtensionPackage,
 };
