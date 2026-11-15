@@ -4159,12 +4159,13 @@ impl UnifiedApp {
             return;
         }
         let query = self.app_store_query.clone();
+        let region = self.preferences.app_store_region;
         self.app_store_error = None;
         self.app_store_results.clear();
         self.app_store_searched = true;
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(app_store::search(&query));
+            let _ = sender.send(app_store::search(&query, region));
         });
         self.pending_app_store = Some(receiver);
     }

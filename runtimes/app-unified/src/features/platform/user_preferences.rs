@@ -28,6 +28,76 @@ impl UpdateChannel {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub(crate) enum AppStoreRegion {
+    #[default]
+    #[serde(rename = "us")]
+    UnitedStates,
+    #[serde(rename = "cn")]
+    MainlandChina,
+    #[serde(rename = "tw")]
+    Taiwan,
+    #[serde(rename = "jp")]
+    Japan,
+    #[serde(rename = "gb")]
+    UnitedKingdom,
+    #[serde(rename = "ca")]
+    Canada,
+    #[serde(rename = "au")]
+    Australia,
+}
+
+impl AppStoreRegion {
+    pub(crate) const ALL: [Self; 7] = [
+        Self::UnitedStates,
+        Self::MainlandChina,
+        Self::Taiwan,
+        Self::Japan,
+        Self::UnitedKingdom,
+        Self::Canada,
+        Self::Australia,
+    ];
+
+    pub(crate) fn code(self) -> &'static str {
+        match self {
+            Self::UnitedStates => "us",
+            Self::MainlandChina => "cn",
+            Self::Taiwan => "tw",
+            Self::Japan => "jp",
+            Self::UnitedKingdom => "gb",
+            Self::Canada => "ca",
+            Self::Australia => "au",
+        }
+    }
+
+    pub(crate) fn label_key(self) -> &'static str {
+        match self {
+            Self::UnitedStates => "packages_store_region_us",
+            Self::MainlandChina => "packages_store_region_cn",
+            Self::Taiwan => "packages_store_region_tw",
+            Self::Japan => "packages_store_region_jp",
+            Self::UnitedKingdom => "packages_store_region_gb",
+            Self::Canada => "packages_store_region_ca",
+            Self::Australia => "packages_store_region_au",
+        }
+    }
+
+    fn from_code(code: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|region| region.code() == code)
+    }
+}
+
+fn deserialize_app_store_region<'de, D>(deserializer: D) -> Result<AppStoreRegion, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value
+        .as_str()
+        .and_then(AppStoreRegion::from_code)
+        .unwrap_or_default())
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct UserPreferences {
@@ -37,6 +107,8 @@ pub(crate) struct UserPreferences {
     pub(crate) download_notifications_enabled: bool,
     pub(crate) automatic_update_checks: bool,
     pub(crate) update_channel: UpdateChannel,
+    #[serde(deserialize_with = "deserialize_app_store_region")]
+    pub(crate) app_store_region: AppStoreRegion,
     pub(crate) last_update_check_epoch_seconds: Option<u64>,
     pub(crate) pi_markdown_theme: Option<String>,
     pub(crate) pi_request_timeout_seconds: Option<u64>,
@@ -57,6 +129,7 @@ impl Default for UserPreferences {
             download_notifications_enabled: true,
             automatic_update_checks: true,
             update_channel: UpdateChannel::Stable,
+            app_store_region: AppStoreRegion::default(),
             last_update_check_epoch_seconds: None,
             pi_markdown_theme: None,
             pi_request_timeout_seconds: None,
@@ -77,7 +150,13 @@ impl UserPreferences {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 #[cfg(target_os = "macos")]
-                return Ok(import_legacy_preferences(Self::default(), true, true, true)?);
+                return Ok(import_legacy_preferences(
+                    Self::default(),
+                    true,
+                    true,
+                    true,
+                    true,
+                )?);
                 #[cfg(not(target_os = "macos"))]
                 return Ok(Self::default());
             }
@@ -98,6 +177,11 @@ impl UserPreferences {
             values.get("desktop_overlay_enabled").is_none(),
             values.get("automatic_update_checks").is_none(),
             values.get("update_channel").is_none(),
+            values
+                .get("app_store_region")
+                .and_then(serde_json::Value::as_str)
+                .and_then(AppStoreRegion::from_code)
+                .is_none(),
         );
         let preferences = serde_json::from_value(values)
             .map_err(|error| format!("UI preferences are invalid: {error}"))?;
@@ -107,6 +191,7 @@ impl UserPreferences {
             missing_legacy_settings.0,
             missing_legacy_settings.1,
             missing_legacy_settings.2,
+            missing_legacy_settings.3,
         )?;
         Ok(preferences)
     }
@@ -158,11 +243,13 @@ fn import_legacy_preferences(
     import_overlay: bool,
     import_automatic_checks: bool,
     import_channel: bool,
+    import_store_region: bool,
 ) -> Result<UserPreferences, String> {
-    let (overlay, automatic_checks, channel) = load_legacy_preferences(
+    let (overlay, automatic_checks, update_channel, store_region) = load_legacy_preferences(
         import_overlay,
         import_automatic_checks,
         import_channel,
+        import_store_region,
     )?;
     let mut imported = false;
     if import_overlay {
@@ -178,8 +265,14 @@ fn import_legacy_preferences(
         }
     }
     if import_channel {
-        if let Some(channel) = channel {
+        if let Some(channel) = update_channel {
             preferences.update_channel = channel;
+            imported = true;
+        }
+    }
+    if import_store_region {
+        if let Some(region) = store_region {
+            preferences.app_store_region = region;
             imported = true;
         }
     }
@@ -194,9 +287,18 @@ fn load_legacy_preferences(
     import_overlay: bool,
     import_automatic_checks: bool,
     import_channel: bool,
-) -> Result<(Option<bool>, Option<bool>, Option<UpdateChannel>), String> {
-    if !import_overlay && !import_automatic_checks && !import_channel {
-        return Ok((None, None, None));
+    import_store_region: bool,
+) -> Result<
+    (
+        Option<bool>,
+        Option<bool>,
+        Option<UpdateChannel>,
+        Option<AppStoreRegion>,
+    ),
+    String,
+> {
+    if !import_overlay && !import_automatic_checks && !import_channel && !import_store_region {
+        return Ok((None, None, None, None));
     }
     use core_foundation::base::TCFType;
     use core_foundation::boolean::CFBoolean;
@@ -239,7 +341,14 @@ fn load_legacy_preferences(
     } else {
         None
     };
-    Ok((overlay, automatic_checks, channel))
+    let store_region = if import_store_region {
+        copy_legacy_value("applicationUpdateStoreRegion", &domain)
+            .and_then(|value| value.downcast::<CFString>())
+            .and_then(|value| AppStoreRegion::from_code(&value.to_string()))
+    } else {
+        None
+    };
+    Ok((overlay, automatic_checks, channel, store_region))
 }
 
 #[cfg(target_os = "macos")]

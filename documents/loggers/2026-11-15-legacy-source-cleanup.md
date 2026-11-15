@@ -167,3 +167,9 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - Repo Store 搜索和 GitHub Release 安装已迁入 Rust Packages 后，删除对应旧 Swift `ApplicationsSourceSearchService.swift` 和 `ApplicationPackageInstaller.swift`，并移除 `PortsManager.swift` 中仅服务于该安装器的入口、进度集合和互斥检查。全仓产品源码及脚本检索未发现这些旧类型/方法的剩余调用。
 - 清理后受跟踪产品源码为 51 个 Swift、3 个 Cleaner Plus Python 文件、0 个 C# 文件；Python 主程序和两项测试仍覆盖未迁完的页面与兼容行为，未删除。受跟踪 C# 已为 0，无 C# 源码可清理。
 - 复核：锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过，`rustfmt` 新 Repo Store 模块及旧符号引用扫描通过；未运行测试、GUI、Release 打包或 Windows/Linux 构建。工作区原有 `.DS_Store` 与 `security_ui.rs` 修改未纳入本次变更。
+
+## 2026-11-16 App Store storefront 偏好迁移及源码清理复核
+
+- Rust UI 偏好现支持美国、中国大陆、台湾、日本、英国、加拿大、澳大利亚七个 App Store storefront。macOS 首次读取时从旧 `applicationUpdateStoreRegion` 偏好兼容导入；持久化值采用地区白名单，缺失或无效值回退美国。Packages 的 App Store 目录可切换地区，搜索请求使用选择的 `country` 参数；切换时清除旧结果，搜索运行期间禁用地区控件。
+- 清理复核未发现可新增整份删除的 Swift/Python 源码：产品 Swift 仍有未迁完的 Monitoring Preferences、BeagleX Security 和旧跨功能依赖；Cleaner Plus `main.py` 和两个 Python 测试仍覆盖尚未完整迁入 Rust 的页面/兼容流程。当前 Git 跟踪数仍为 51 个 Swift、3 个 Python、0 个 C#。Cargo/vendor/toolchain 内第三方源码不属于产品清理范围。
+- 编译：锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI、App Store 网络请求、Release 打包或 Windows/Linux 构建；本次没有删除旧源码，工作区原有 `.DS_Store` 与 `security_ui.rs` 修改继续保留且未纳入改动。

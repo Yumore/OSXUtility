@@ -1,4 +1,5 @@
 use crate::platform;
+use crate::user_preferences::AppStoreRegion;
 use serde_json::Value;
 use std::io::Read;
 use std::path::Path;
@@ -288,7 +289,7 @@ fn parse_mas_list(output: &str) -> Vec<InstalledStoreApp> {
         .collect()
 }
 
-pub fn search(input: &str) -> Result<Vec<StoreResult>, String> {
+pub fn search(input: &str, region: AppStoreRegion) -> Result<Vec<StoreResult>, String> {
     let query = input.trim();
     if query.is_empty() || query.len() > 100 || query.chars().any(char::is_control) {
         return Err("Enter an App Store search term of 1–100 characters.".to_owned());
@@ -298,6 +299,7 @@ pub fn search(input: &str) -> Result<Vec<StoreResult>, String> {
     }
     let curl = platform::curl_executable()
         .ok_or_else(|| "curl is unavailable on this system.".to_owned())?;
+    let country = format!("country={}", region.code());
     let output = Command::new(curl)
         .args([
             "--fail",
@@ -324,7 +326,7 @@ pub fn search(input: &str) -> Result<Vec<StoreResult>, String> {
             "--data-urlencode",
             "media=software",
             "--data-urlencode",
-            "country=us",
+            country.as_str(),
             "--data-urlencode",
             "limit=40",
             "https://itunes.apple.com/search",

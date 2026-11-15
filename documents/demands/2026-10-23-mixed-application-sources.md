@@ -22,6 +22,7 @@ Applications 使用单一列表和 Filter 选择来源：All、MacPorts、HomeBr
 - MacPorts 应用通过本地 port registry 归属和 `port search` 查询识别。
 - HomeBrew 通过 Homebrew Cask 公共目录查询和本地 Caskroom 安装状态识别。
 - App Store 通过 iTunes Search API 查询，使用 ADAM ID 和价格判断 `mas` 的操作参数；安装状态通过应用收据和 Bundle ID 匹配。`mas` 命令从 Homebrew、MacPorts 或用户 PATH 的标准位置发现，安装/更新/卸载复用应用的管理员授权流程，并在结束后刷新应用及更新状态。缺少 `mas` 时提示使用 `brew install mas` 或 `sudo port install mas`。
+- App Store storefront 支持美国、中国大陆、台湾、日本、英国、加拿大和澳大利亚；偏好默认美国并持久化。macOS 首次迁移时兼容导入 `applicationUpdateStoreRegion`，目录搜索将所选地区传给 iTunes Search API 的 `country` 参数。
 - Repo Store 使用 Komi Store 的 `/v1/search` 接口并指定 `platform=macos`，只展示带 macOS 安装包的仓库；安装时通过 GitHub Releases API 下载 macOS 资产。本机带 GitHub Sparkle feed 的应用也归入该来源。统一 Rust 实现位于 `runtimes/app-unified/src/features/packages/repo_store.rs`，界面接入 `packages_ui.rs`。
 - Repo Store 安装根据下载资产判断 ZIP、TAR、DMG、PKG 或 MPKG：ZIP/TAR 解压后继续识别唯一的 `.app`、DMG 或 PKG/MPKG；`.app` 安装到 `/Applications`，PKG/MPKG 通过 macOS `installer` 命令安装，DMG 只读挂载后再安装其中的 `.app` 或包。支持系统 `tar` 可读的 gzip、bzip2、xz、lzma 和 compress TAR 变体。安装成功后删除本次临时下载源文件及解压目录；清理失败要明确记录“安装已完成、源文件未清理”，并仍刷新已安装应用列表。安装流程失败时也尽力清理本次临时工作区。
 - 未能归属具体来源的本机应用仍显示在 All 中。

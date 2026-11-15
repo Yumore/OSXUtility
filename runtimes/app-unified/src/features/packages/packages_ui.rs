@@ -327,6 +327,30 @@ impl UnifiedApp {
         }
         ui.heading(text("packages_store_catalog"));
         ui.small(text("packages_store_catalog_note"));
+        let previous_region = self.preferences.app_store_region;
+        ui.horizontal(|ui| {
+            ui.label(text("packages_store_region"));
+            ui.add_enabled_ui(self.pending_app_store.is_none(), |ui| {
+                egui::ComboBox::from_id_salt("app_store_storefront_region")
+                    .selected_text(text(self.preferences.app_store_region.label_key()))
+                    .show_ui(ui, |ui| {
+                        for region in crate::user_preferences::AppStoreRegion::ALL {
+                            ui.selectable_value(
+                                &mut self.preferences.app_store_region,
+                                region,
+                                text(region.label_key()),
+                            );
+                        }
+                    });
+            });
+        });
+        ui.small(text("packages_store_region_description"));
+        if previous_region != self.preferences.app_store_region {
+            self.app_store_results.clear();
+            self.app_store_searched = false;
+            self.app_store_error = None;
+            self.preferences_error = self.preferences.save().err();
+        }
         let mas_available = platform::mas_executable().is_some();
         if !mas_available {
             ui.small(text("packages_store_mas_required"));
