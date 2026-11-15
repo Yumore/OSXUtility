@@ -16,6 +16,8 @@ mod application_collections_ui;
 mod applications;
 #[path = "features/agent/agent_catalog_ui.rs"]
 mod agent_catalog_ui;
+#[path = "features/agent/agent_settings_ui.rs"]
+mod agent_settings_ui;
 #[path = "features/applications/applications_ui.rs"]
 mod applications_ui;
 #[path = "features/archives/archives.rs"]
@@ -6153,6 +6155,9 @@ impl UnifiedApp {
 impl eframe::App for UnifiedApp {
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         self.theme = theme_mode(context.theme());
+        if self.page != Page::Agent {
+            self.agent_catalog_panel.clear_secret(context);
+        }
         #[cfg(target_os = "macos")]
         self.update_archive_default_handler(context);
         if self.page != Page::AndroidDevices {

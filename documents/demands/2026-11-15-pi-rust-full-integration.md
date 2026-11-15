@@ -22,7 +22,7 @@
 | 上游 crate / 功能面 | 需要接入的能力 | OSXUtility 界面或服务 | 当前进度 |
 |---|---|---|---|
 | `rpi-ai` | Anthropic 和 OpenAI-compatible provider、流式响应、模型/API/输入模态与兼容设置、usage | 模型配置、对话流、模型能力及用量展示 | 模型目录只读浏览已接入；请求与流式对话未接入 |
-| `rpi-runtime` | provider/model catalog、配置与凭据读取、provider 解析和绑定 | 设置页、凭据存储、provider 状态与模型选择 | 目录读取已接入；凭据和解析流程未接入 |
+| `rpi-runtime` | provider/model catalog、配置与凭据读取、provider 解析和绑定 | 设置页、凭据存储、provider 状态与模型选择 | 目录、默认模型和已保存凭据管理已接入；agent 会话中的 provider 解析未接入 |
 | `rpi-agent` | agent loop、工具调用、事件、hooks、queue/steer/follow-up、取消 | 会话视图、事件流、工具审批、取消与排队操作 | 未接入 |
 | `rpi-tools` | `read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`、Windows PowerShell、执行环境与输出边界 | 受授权工作区约束的工具面板、变更预览、命令确认及结果视图 | 未接入 |
 | `rpi-durable` | durable journal domain/storage，SQLite 可选后端 | 本地会话恢复与任务历史 | 未接入 |
@@ -30,14 +30,15 @@
 | `rpi-extensions` | 本地 Rust 插件加载、工具/provider/event/resource/renderer/lifecycle 扩展 | 扩展清单、信任/启停、能力声明和诊断 | crate 已作为依赖公开；集成流程未接入 |
 | `rpi-plugin-sdk` | 稳定 C ABI、插件开发协议与可选 provider helper | 扩展 ABI 兼容及管理 | crate 已作为依赖公开；插件管理 UI 未接入 |
 | `rpi-tui` | 终端输入编辑器、Markdown、transcript 与基础组件 | 逐项迁移为 Material 输入、内容/代码块、转录及键盘操作 | crate 已作为依赖公开；不作为主 UI；尚未迁移 |
-| `rpi-cli` | 单次 prompt、text/json/RPC 模式、provider/model/auth/settings、resume/session、compact/retry/export/fork、扩展/资源/包管理、server/connect、文档/技能/模板、install/update | 将用户可见命令动作映射成 Material 页、对话操作、后台任务和远程连接设置 | crate 已作为依赖公开；目录功能已调用；其他动作未接入 |
+| `rpi-cli` | 单次 prompt、text/json/RPC 模式、provider/model/auth/settings、resume/session、compact/retry/export/fork、扩展/资源/包管理、server/connect、文档/技能/模板、install/update | 将用户可见命令动作映射成 Material 页、对话操作、后台任务和远程连接设置 | crate 已作为依赖公开；目录、默认模型和凭据管理已调用；其余动作未接入 |
 | `rpi-telemetry` | runtime telemetry 和使用事件 | 隐私设置、诊断/用量视图与受控日志 | crate 已作为依赖公开；产品行为未接入 |
 
 ## 当前实现切片
 
 - 新建 `runtimes/app-agent` 门面 crate，并将 11 个上游 crate 固定到同一 Git revision；`rpi-cli` 关闭终端 clipboard 默认特性，保留 provider 和 runtime API。
 - 统一 UI 增加 AI 助手入口，异步读取 `rpi_cli::provider::catalog_all()`，支持按名称、模型 ID、provider 和 API 过滤，并显示模型能力摘要。
-- 当前模型页只读取本机模型配置；不会调用模型、读取并展示密钥或执行工具。其余功能仍按上表逐片实现，不能据此宣称全功能接入完成。
+- 设置页可保存全局默认 provider/model，并管理目录 provider 的 API 凭据。设置经 pi-rust API 写入 `~/.rpi/agent/settings.json` 与 `auth.json`；Unix 凭据文件为 0600 权限但未加密，Windows 不提供相同 Unix 文件权限保证。界面只显示是否已保存；输入使用遮蔽控件，离开页面或释放面板时清除输入缓冲。
+- 当前尚未建立 agent 会话，默认模型和凭据尚未用于本 app 的模型请求；也不会执行工具。其余功能仍按上表逐片实现，不能据此宣称全功能接入完成。
 
 ## 完成标准
 

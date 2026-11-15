@@ -4,6 +4,13 @@ use app_material::ThemeMode;
 use eframe::egui::{self, RichText};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum AgentView {
+    #[default]
+    Catalog,
+    Settings,
+}
+
 #[derive(Default)]
 pub(crate) struct AgentCatalogPanel {
     models: Vec<Model>,
@@ -11,16 +18,44 @@ pub(crate) struct AgentCatalogPanel {
     pending: Option<Receiver<Result<Vec<Model>, ()>>>,
     loaded: bool,
     error: bool,
+    view: AgentView,
+    settings: super::agent_settings_ui::AgentSettingsPanel,
 }
 
 impl AgentCatalogPanel {
+    pub(crate) fn clear_secret(&mut self, context: &egui::Context) {
+        self.settings.clear_secret(context);
+    }
+
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
         self.poll();
         if !self.loaded && self.pending.is_none() {
             self.load();
         }
 
-        ui.heading(language::text(language, "agent_catalog_title"));
+        ui.heading(language::text(language, "agent_page_title"));
+        let previous_view = self.view;
+        ui.horizontal(|ui| {
+            ui.selectable_value(
+                &mut self.view,
+                AgentView::Catalog,
+                language::text(language, "agent_view_catalog"),
+            );
+            ui.selectable_value(
+                &mut self.view,
+                AgentView::Settings,
+                language::text(language, "agent_view_settings"),
+            );
+        });
+        if previous_view != self.view {
+            self.settings.clear_secret(ui.ctx());
+        }
+
+        if self.view == AgentView::Settings {
+            self.settings.show(ui, theme, language, &self.models);
+            return;
+        }
+
         ui.label(language::text(language, "agent_catalog_description"));
         ui.add_space(12.0);
         ui.horizontal(|ui| {
