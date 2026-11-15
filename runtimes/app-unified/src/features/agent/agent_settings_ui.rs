@@ -97,6 +97,7 @@ pub(crate) struct AgentSettingsPanel {
     package_name: String,
     package_version: String,
     package_repository: String,
+    package_cdn_base_url: String,
     package_build_from_source: bool,
     package_local_path: Option<PathBuf>,
     pending_package_action: Option<PendingExtensionPackageAction>,
@@ -144,12 +145,14 @@ enum PendingExtensionPackageAction {
         name: String,
         version: Option<String>,
         repository: Option<String>,
+        cdn_base_url: Option<String>,
         build_from_source: bool,
         local_path: Option<PathBuf>,
     },
     Update {
         name: String,
         version: String,
+        cdn_base_url: Option<String>,
     },
     Uninstall {
         name: String,
@@ -252,6 +255,7 @@ fn package_action_summary(action: &PendingExtensionPackageAction, language: Lang
             name,
             version,
             repository,
+            cdn_base_url,
             build_from_source,
             local_path,
         } => {
@@ -274,12 +278,16 @@ fn package_action_summary(action: &PendingExtensionPackageAction, language: Lang
                 .replace("{name}", name)
                 .replace("{version}", version.as_deref().unwrap_or("latest"))
                 .replace("{repository}", repository.as_deref().unwrap_or("default"))
+                .replace("{cdn}", cdn_base_url.as_deref().unwrap_or("inherited"))
         }
-        PendingExtensionPackageAction::Update { name, version } => {
-            language::text(language, "agent_settings_extension_package_update_summary")
-                .replace("{name}", name)
-                .replace("{version}", version)
-        }
+        PendingExtensionPackageAction::Update {
+            name,
+            version,
+            cdn_base_url,
+        } => language::text(language, "agent_settings_extension_package_update_summary")
+            .replace("{name}", name)
+            .replace("{version}", version)
+            .replace("{cdn}", cdn_base_url.as_deref().unwrap_or("inherited")),
         PendingExtensionPackageAction::Uninstall { name } => language::text(
             language,
             "agent_settings_extension_package_uninstall_summary",
@@ -1616,6 +1624,7 @@ impl AgentSettingsPanel {
                     .changed();
                 if source_build_changed && self.package_build_from_source {
                     self.package_repository.clear();
+                    self.package_cdn_base_url.clear();
                 } else if source_build_changed {
                     self.package_local_path = None;
                 }
@@ -1643,6 +1652,18 @@ impl AgentSettingsPanel {
                             }
                         }
                     });
+                } else {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(language::text(
+                            language,
+                            "agent_settings_extension_package_cdn",
+                        ));
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.package_cdn_base_url)
+                                .desired_width(310.0)
+                                .hint_text("https://cdn.example.com"),
+                        );
+                    });
                 }
                 ui.small(language::text(
                     language,
@@ -1651,7 +1672,7 @@ impl AgentSettingsPanel {
                     } else if self.package_build_from_source {
                         "agent_settings_extension_package_build_note"
                     } else {
-                        "agent_settings_extension_package_install_note"
+                        "agent_settings_extension_package_cdn_note"
                     },
                 ));
                 if ui
@@ -1718,9 +1739,14 @@ impl AgentSettingsPanel {
                                     )
                                     .clicked()
                                 {
+                                    let cdn_base_url = (!self.package_build_from_source
+                                        && self.package_local_path.is_none())
+                                    .then(|| nonempty_string(&self.package_cdn_base_url))
+                                    .flatten();
                                     pending_action = Some(PendingExtensionPackageAction::Update {
                                         name: package.name.clone(),
                                         version: version.clone(),
+                                        cdn_base_url,
                                     });
                                 }
                             }
@@ -1831,6 +1857,7 @@ impl AgentSettingsPanel {
                         self.package_build_from_source = true;
                         self.package_version.clear();
                         self.package_repository.clear();
+                        self.package_cdn_base_url.clear();
                     }
                     Err(error) => self.notice = Some(Err(error)),
                 }
@@ -1846,10 +1873,14 @@ impl AgentSettingsPanel {
             let repository = (!build_from_source)
                 .then(|| nonempty_string(&self.package_repository))
                 .flatten();
+            let cdn_base_url = (!build_from_source && self.package_local_path.is_none())
+                .then(|| nonempty_string(&self.package_cdn_base_url))
+                .flatten();
             self.pending_package_action = Some(PendingExtensionPackageAction::Install {
                 name,
                 version,
                 repository,
+                cdn_base_url,
                 build_from_source,
                 local_path: self.package_local_path.clone(),
             });
@@ -1867,6 +1898,7 @@ impl AgentSettingsPanel {
                         name,
                         version,
                         repository,
+                        cdn_base_url,
                         build_from_source,
                         local_path,
                     } => self.run_action(Action::InstallExtensionPackage, move || {
@@ -1885,18 +1917,22 @@ impl AgentSettingsPanel {
                                 &name,
                                 version.as_deref(),
                                 repository.as_deref(),
+                                cdn_base_url.as_deref(),
                             )
                         }
                     }),
-                    PendingExtensionPackageAction::Update { name, version } => {
-                        self.run_action(Action::UpdateExtensionPackage, move || {
-                            app_agent::install_prebuilt_native_extension(
-                                &name,
-                                Some(&version),
-                                None,
-                            )
-                        })
-                    }
+                    PendingExtensionPackageAction::Update {
+                        name,
+                        version,
+                        cdn_base_url,
+                    } => self.run_action(Action::UpdateExtensionPackage, move || {
+                        app_agent::install_prebuilt_native_extension(
+                            &name,
+                            Some(&version),
+                            None,
+                            cdn_base_url.as_deref(),
+                        )
+                    }),
                     PendingExtensionPackageAction::Uninstall { name } => self
                         .run_action(Action::UninstallExtensionPackage, move || {
                             app_agent::uninstall_native_extension_package(&name)

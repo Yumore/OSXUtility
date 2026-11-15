@@ -244,6 +244,13 @@
 - 源码构建调用上游 `install::run_async`，在后台 worker 中经 Tokio `spawn_blocking` 调用 Cargo；失败状态只返回退出码，详细 stderr 没有结构化传到 Material，构建暂不提供取消和超时。自定义 CDN、签名校验和发布者签名验证仍未接入。预编译归档摘要不验证发布者签名；原生库仍无沙箱。
 - 验证：`rustfmt --edition 2021`、`git diff --check` 与 `cargo check --locked --offline --jobs 6 -p app-unified` 通过（macOS）；保留既存 app-integration Android recovery dead-code 警告和 `block 0.1.6` future-incompatibility 提示。未运行测试、真实下载、GUI 或插件加载；Windows/Linux 构建和运行未验证。
 
+## 原生扩展 CDN 覆盖续片
+
+- 预编译包安装表单增加可选 CDN base URL，并在安装/更新确认卡显示 CDN 覆盖值。留空使用 pi-rust 的 `cdnBaseUrl` 设置或 `RPI_CDN_BASE_URL` 环境变量。只在用户确认后联网。
+- 安装与更新继续调用固定 revision 的 `prebuilt_extensions::install`，app-agent 对照上游私有 CDN resolver 实现 URL/path 校验及明确参数 > 环境变量 > pi-rust 设置的优先级，然后将规范化 URL 交给上游安装 API。manifest 仍从 GitHub 获取，归档下载先尝试受限大小/哈希校验的 CDN 传输，失败后回退 GitHub；安装 API 的详细错误仍返回 UI。上游 CDN 仅为官方 pi-rust 与 rpi-package 仓库映射归档路径，自定义 GitHub 仓库仍直接下载。Cargo `--build` 和本地 `--path` 不接受 GitHub override，CDN 不作用于源码构建。
+- 安装 worker 仍先记录旧包身份，成功后撤销新身份的既有加载批准，避免新二进制自动加载。上游只返回状态码的失败诊断维持为有限错误提示；publisher signature verification、真实网络下载及取消/超时仍未接入。
+- 更新需求矩阵与三语 Material 文案。定向 rustfmt、`git diff --check` 和 macOS 锁定离线 app-unified cargo check 通过；未运行测试、真实下载、GUI、插件加载或 Windows/Linux 构建与运行。
+
 ## 本地原生扩展 Cargo 项目安装续片
 
 - 设置页可选择本地 Cargo 项目目录；选定后显示规范化路径、清空并禁用 registry version，允许包名留空让上游从 `Cargo.toml` 推导，也支持按上游参数传入包名覆盖。用户可清除目录选择并回到 crates.io 源码构建。

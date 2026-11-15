@@ -8,6 +8,7 @@ rust-version.workspace = true
 async-trait.workspace = true
 fs2.workspace = true
 ignore.workspace = true
+percent-encoding = "2.3.2"
 rpi-ai.workspace = true
 rpi-agent.workspace = true
 rpi-cli.workspace = true

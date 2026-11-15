@@ -1,7 +1,9 @@
 use crate::NativeExtension;
+use percent_encoding::percent_decode_str;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use url::Url;
 
 const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -33,23 +35,85 @@ pub fn install_prebuilt_native_extension(
     name: &str,
     version: Option<&str>,
     repository: Option<&str>,
+    cdn_base_url: Option<&str>,
 ) -> Result<(), String> {
     let name = name.trim();
     if name.is_empty() {
         return Err("native extension package name is empty".to_owned());
     }
-    let version = version.filter(|value| !value.trim().is_empty());
-    let repository = repository.filter(|value| !value.trim().is_empty());
     let previous = installed_extension_identities(Some(name))?;
+    let cdn_base_url = resolve_cdn_base_url(cdn_base_url)?;
     runtime()?.block_on(crate::cli::prebuilt_extensions::install(
         name,
-        version.map(str::trim),
-        repository.map(str::trim),
+        version
+            .filter(|value| !value.trim().is_empty())
+            .map(str::trim),
+        repository
+            .filter(|value| !value.trim().is_empty())
+            .map(str::trim),
         false,
-        None,
+        cdn_base_url.as_ref(),
     ))?;
     revoke_new_extension_approvals(Some(name), &previous)?;
     Ok(())
+}
+
+/// Mirror the pinned rpi-cli CDN base resolution because its helper is private.
+/// Keep validation aligned with that revision so the Material installer retains
+/// the same precedence and unsafe-path rejection while preserving API errors.
+fn resolve_cdn_base_url(cli_value: Option<&str>) -> Result<Option<Url>, String> {
+    let configured_setting = crate::cli::settings::load_settings()
+        .ok()
+        .and_then(|settings| settings.cdn_base_url);
+    let value = cli_value
+        .map(str::to_owned)
+        .or_else(|| std::env::var("RPI_CDN_BASE_URL").ok())
+        .or(configured_setting)
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let mut url = Url::parse(&value).map_err(|_| "invalid CDN base URL".to_owned())?;
+    if url.scheme() != "https"
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err("CDN base URL must be HTTPS without credentials, query, or fragment".into());
+    }
+
+    let segments = url
+        .path()
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .map(|segment| {
+            percent_decode_str(segment)
+                .decode_utf8()
+                .map(|value| value.into_owned())
+                .map_err(|_| "invalid encoded CDN base path".to_owned())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if segments.iter().any(|segment| {
+        segment == "."
+            || segment == ".."
+            || segment.contains(['/', '\\'])
+            || segment.chars().any(char::is_control)
+    }) {
+        return Err("CDN base URL contains an unsafe path".into());
+    }
+    {
+        let mut path = url
+            .path_segments_mut()
+            .map_err(|_| "invalid CDN base URL".to_owned())?;
+        path.clear();
+        for segment in &segments {
+            path.push(segment);
+        }
+    }
+    Ok(Some(url))
 }
 
 pub fn install_native_extension_from_source(
