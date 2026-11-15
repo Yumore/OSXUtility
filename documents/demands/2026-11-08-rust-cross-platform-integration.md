@@ -734,3 +734,9 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - Preserve diagnostics returned by the pinned `ThemeRegistry::discover` API and report rejected or unreadable theme files through the chat session snapshot. The Material theme panel shows them after startup, resource reload, and session fork.
 - Diagnostics are capped at eight entries and 512 characters each, with control characters removed. Theme JSON parsing still uses the existing generic “could not apply” fallback notice.
 - Validation: targeted `rustfmt --check`, `git diff --check`, a three-language localization audit, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. No tests, theme directory failure injection, GUI interaction, or Windows/Linux builds were run.
+
+## 2026-11-15 macOS pinned screenshot Spaces behavior
+
+- The unified screenshot preview already uses an always-on-top egui viewport on all desktop targets. On macOS, the Rust window now joins all Spaces and full-screen Spaces, remains stationary, and stays visible when OSXUtility loses focus, matching the legacy AppKit pinned panel behavior.
+- Windows/Linux continue using the cross-platform always-on-top viewport with their native desktop/workspace semantics.
+- Validation: targeted `rustfmt --check`, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. No GUI or live Spaces/focus behavior was exercised; Windows/Linux builds and runtime behavior were not verified.

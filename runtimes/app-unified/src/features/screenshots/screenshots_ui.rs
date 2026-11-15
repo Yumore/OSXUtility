@@ -6,6 +6,10 @@ use crate::{
 use eframe::egui;
 use std::sync::{mpsc, Arc};
 
+#[cfg(target_os = "macos")]
+#[path = "screenshots_macos.rs"]
+mod screenshots_macos;
+
 const INKS: [[u8; 4]; 8] = [
     [255, 56, 51, 255],
     [255, 158, 13, 255],
@@ -860,14 +864,12 @@ impl UnifiedApp {
             (source_size.x * scale).max(240.0),
             (source_size.y * scale).max(160.0),
         ];
+        let window_title = crate::language::text(language, "screenshots_pinned_window_title");
         let mut close_requested = false;
         context.show_viewport_immediate(
             egui::ViewportId::from_hash_of("screenshot-pinned-preview"),
             egui::ViewportBuilder::default()
-                .with_title(crate::language::text(
-                    language,
-                    "screenshots_pinned_window_title",
-                ))
+                .with_title(window_title)
                 .with_inner_size(window_size)
                 .with_min_inner_size([200.0, 120.0])
                 .with_always_on_top(),
@@ -878,11 +880,7 @@ impl UnifiedApp {
                     return;
                 }
                 if class == egui::ViewportClass::Embedded {
-                    egui::Window::new(crate::language::text(
-                        language,
-                        "screenshots_pinned_window_title",
-                    ))
-                    .show(viewport_context, |ui| {
+                    egui::Window::new(window_title).show(viewport_context, |ui| {
                         show_pinned_image(ui, &texture);
                     });
                 } else {
@@ -894,6 +892,11 @@ impl UnifiedApp {
         );
         if close_requested {
             self.screenshot_pinned_texture = None;
+            #[cfg(target_os = "macos")]
+            screenshots_macos::reset();
+        } else {
+            #[cfg(target_os = "macos")]
+            screenshots_macos::configure(window_title);
         }
     }
 }

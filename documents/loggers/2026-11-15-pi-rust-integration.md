@@ -436,3 +436,9 @@
 - Retained directory diagnostics from upstream `ThemeRegistry::discover` and added app-agent diagnostics for theme files skipped because they are non-regular, too large, or cannot be inspected, opened, or decoded as UTF-8. Diagnostics travel with Ready, resource-reload, and fork events.
 - The Material theme panel displays the current session's bounded diagnostics. Entries remove control characters and are capped at eight entries of at most 512 characters. Invalid theme JSON continues to use the existing generic fallback notice.
 - Validation: targeted `rustfmt --check`, `git diff --check`, a three-language localization audit, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. Existing Android recovery dead-code warnings and the `block 0.1.6` future-incompatibility notice remain. No tests, filesystem failure injection, GUI, or Windows/Linux builds were run.
+
+## 2026-11-15 macOS pinned screenshot Spaces behavior
+
+- The unified screenshot page already opened the preview in a cross-platform always-on-top egui viewport. Added a macOS AppKit adapter that configures its native window to join all Spaces and full-screen Spaces, remain stationary, and stay visible when the main application deactivates, preserving the former `OSXSnapPinWindowManager` behavior.
+- The adapter matches the localized viewport title, retries until the native window appears, and resets its configured state when the pinned viewport closes. Other platforms retain the egui always-on-top behavior.
+- Validation: targeted Rust formatting, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. No GUI or live Spaces/focus behavior was exercised; Windows/Linux builds and runtime behavior were not verified.
