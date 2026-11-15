@@ -14,6 +14,7 @@ enum Action {
     SaveDefault,
     SaveDefaultThinkingLevel,
     SaveThinkingBudgets,
+    SaveHttpIdleTimeout,
     SaveRetrySettings,
     SaveCompactionSettings,
     SaveStreamIdleTimeout,
@@ -55,6 +56,9 @@ pub(crate) struct AgentSettingsPanel {
     stream_idle_timeout_use_default: bool,
     stream_idle_timeout_seconds: String,
     stream_idle_timeout_form_error: Option<String>,
+    http_idle_timeout_use_default: bool,
+    http_idle_timeout_ms: String,
+    http_idle_timeout_form_error: Option<String>,
     steering_mode: Option<app_agent::cli::settings::QueueModeSetting>,
     follow_up_mode: Option<app_agent::cli::settings::QueueModeSetting>,
     skill_dirs: Vec<String>,
@@ -113,6 +117,8 @@ struct LoadedSettings {
     compaction_reserve_tokens: i64,
     compaction_keep_recent_tokens: i64,
     stream_idle_timeout: Option<u64>,
+    http_idle_timeout: Option<serde_json::Value>,
+    http_idle_timeout_ms: Option<i64>,
     steering_mode: app_agent::cli::settings::QueueModeSetting,
     follow_up_mode: app_agent::cli::settings::QueueModeSetting,
     skill_dirs: Vec<String>,
@@ -166,6 +172,18 @@ fn parse_optional_budget(value: &str) -> Result<Option<u64>, ()> {
 
 fn optional_budget_text(value: Option<u64>) -> String {
     value.map(|value| value.to_string()).unwrap_or_default()
+}
+
+fn http_idle_timeout_text(raw: Option<&serde_json::Value>, parsed_ms: Option<i64>) -> String {
+    parsed_ms
+        .map(|value| value.to_string())
+        .or_else(|| {
+            raw.map(|value| match value {
+                serde_json::Value::String(value) => value.clone(),
+                value => value.to_string(),
+            })
+        })
+        .unwrap_or_else(|| "300000".to_owned())
 }
 
 fn default_thinking_options() -> [(&'static str, &'static str); 7] {
@@ -317,6 +335,12 @@ impl AgentSettingsPanel {
                     self.stream_idle_timeout_seconds =
                         settings.stream_idle_timeout.unwrap_or(300).to_string();
                     self.stream_idle_timeout_form_error = None;
+                    self.http_idle_timeout_use_default = settings.http_idle_timeout.is_none();
+                    self.http_idle_timeout_ms = http_idle_timeout_text(
+                        settings.http_idle_timeout.as_ref(),
+                        settings.http_idle_timeout_ms,
+                    );
+                    self.http_idle_timeout_form_error = None;
                     self.steering_mode = Some(settings.steering_mode);
                     self.follow_up_mode = Some(settings.follow_up_mode);
                     self.skill_dirs = settings.skill_dirs;
@@ -799,6 +823,65 @@ impl AgentSettingsPanel {
             }
         });
 
+        ui.add_space(8.0);
+        super::material_card(ui, theme, |ui| {
+            ui.strong(language::text(language, "agent_settings_http_idle_timeout"));
+            ui.label(language::text(
+                language,
+                "agent_settings_http_idle_timeout_description",
+            ));
+            ui.checkbox(
+                &mut self.http_idle_timeout_use_default,
+                language::text(language, "agent_settings_http_idle_timeout_default"),
+            );
+            ui.add_enabled_ui(!self.http_idle_timeout_use_default, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(language::text(
+                        language,
+                        "agent_settings_http_idle_timeout_milliseconds",
+                    ));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.http_idle_timeout_ms)
+                            .desired_width(140.0),
+                    );
+                });
+            });
+            if let Some(error) = self.http_idle_timeout_form_error.as_ref() {
+                ui.colored_label(app_material::warning(), error);
+            }
+            ui.add_space(8.0);
+            if ui
+                .add_enabled(
+                    self.action.is_none(),
+                    egui::Button::new(language::text(
+                        language,
+                        "agent_settings_save_http_idle_timeout",
+                    )),
+                )
+                .clicked()
+            {
+                let timeout = if self.http_idle_timeout_use_default {
+                    Some(None)
+                } else {
+                    self.http_idle_timeout_ms
+                        .trim()
+                        .parse::<i64>()
+                        .ok()
+                        .filter(|value| *value >= 0)
+                        .map(Some)
+                };
+                if let Some(timeout) = timeout {
+                    self.http_idle_timeout_form_error = None;
+                    self.save_http_idle_timeout(timeout);
+                } else {
+                    self.http_idle_timeout_form_error = Some(
+                        language::text(language, "agent_settings_http_idle_timeout_error")
+                            .to_owned(),
+                    );
+                }
+            }
+        });
+
         self.show_resource_directories(ui, theme, language);
 
         self.show_configured_providers(ui, theme, language);
@@ -981,6 +1064,7 @@ impl AgentSettingsPanel {
                                 "agent_settings_default_thinking_level_saved"
                             }
                             Action::SaveThinkingBudgets => "agent_settings_thinking_budgets_saved",
+                            Action::SaveHttpIdleTimeout => "agent_settings_http_idle_timeout_saved",
                             Action::SaveRetrySettings => "agent_settings_retry_saved",
                             Action::SaveCompactionSettings => "agent_settings_compaction_saved",
                             Action::SaveStreamIdleTimeout => {
@@ -2040,6 +2124,7 @@ impl AgentSettingsPanel {
                         };
                     let retry_policy = settings.retry_policy();
                     let compaction = settings.compaction_settings();
+                    let http_idle_timeout_ms = settings.http_idle_timeout_ms();
                     let mut auth =
                         app_agent::cli::config::read_auth().map_err(|error| error.to_string())?;
                     let default_model = settings.default_provider.zip(settings.default_model);
@@ -2059,6 +2144,8 @@ impl AgentSettingsPanel {
                         compaction_reserve_tokens: compaction.reserve_tokens,
                         compaction_keep_recent_tokens: compaction.keep_recent_tokens,
                         stream_idle_timeout: settings.stream_idle_timeout,
+                        http_idle_timeout: settings.http_idle_timeout,
+                        http_idle_timeout_ms,
                         steering_mode: settings
                             .steering_mode
                             .unwrap_or(app_agent::cli::settings::QueueModeSetting::OneAtATime),
@@ -2138,6 +2225,16 @@ impl AgentSettingsPanel {
             let mut settings =
                 app_agent::cli::settings::load_settings().map_err(|error| error.to_string())?;
             settings.stream_idle_timeout = timeout_seconds;
+            app_agent::cli::settings::save_settings(&settings)
+        });
+    }
+
+    fn save_http_idle_timeout(&mut self, timeout_ms: Option<i64>) {
+        self.run_action(Action::SaveHttpIdleTimeout, move || {
+            let mut settings =
+                app_agent::cli::settings::load_settings().map_err(|error| error.to_string())?;
+            settings.http_idle_timeout =
+                timeout_ms.map(|value| serde_json::Value::Number(value.into()));
             app_agent::cli::settings::save_settings(&settings)
         });
     }

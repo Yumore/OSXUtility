@@ -373,3 +373,9 @@
 - 设置页为 `minimal`、`low`、`medium`、`high`、`xhigh` 和 `max` 增加独立 token 预算项。留空采用 pinned pi-rust 的默认预算；xhigh/max 只有在模型支持对应 thinking level 时才会用到。
 - pinned `build_prepared` 将设置传给 provider；Anthropic budget-based reasoning 会依思考级别调整请求 token ceiling，provider 也可忽略不适用的预算。已核对 upstream `save_settings` 未写 `thinkingBudgets`，应用侧将只改六个已建模字段并保留同一对象中的未知字段。
 - 独立复核覆盖六字段读回/保存、空白默认、0 和溢出输入、同对象未知字段保留、非对象配置拒绝写入及重连提示，未发现阻塞问题。定向 rustfmt、`git diff --check` 与 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；未运行测试、GUI 或 Windows/Linux 构建与运行。JSONC 注释在写入时会被标准化移除。
+
+## HTTP 连接池空闲超时设置续片
+
+- Material 设置支持恢复 pi-rust 默认 300000 毫秒、输入自定义非负毫秒数或输入 0 禁用连接池空闲回收；说明将它与流式响应静默超时及整次请求超时区分。
+- 上游 `save_settings` 会写入 `httpIdleTimeout`，`Settings::http_idle_timeout_ms()` 将非负整数或 `disabled` 解析成毫秒/0，provider HTTP builder 在 client 构造时应用该值。保存后需重建 provider/client 才会影响请求。
+- 无法解析的历史值保留在输入文本中；保存时拒绝写入，用户可以纠正值或选择恢复默认。独立复核覆盖缺省/自定义/禁用、无效历史值、负数/溢出输入、保存与 provider 重建生效边界，未发现阻塞问题。定向 rustfmt、`git diff --check` 与 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；未运行测试、GUI 或 Windows/Linux 构建与运行。
