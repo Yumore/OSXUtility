@@ -168,3 +168,9 @@
 - 命令以用户选定工作区作为当前目录，但并未被系统级沙箱限制在该目录，批准后仍可访问其他文件、启动进程和使用网络。审批卡明确提示此范围；审批只授权该次命令。命令不接受模型指定的 cwd，防止审批显示目录与实际执行目录不一致。
 - Bash / PowerShell 不通过文件路径解析器（它们可能操作非工作区目标）；只对命令字符串、超时和工作目录做逐次授权。PowerShell 在非 Windows 构建不注册；缺失时上游进程启动会失败，不尝试静默切换到其他 shell。
 - 验证：`cargo check --locked --offline --jobs 6 -p app-unified`、本续片 Rust 文件 rustfmt 检查及 `git diff --check` 通过。未运行测试或真实命令；本次仅验证 macOS 主机构建，Windows/Linux 构建及运行未验证。上游 Bash shell 检测仍在每次命令执行时进行；Windows PowerShell 不可用时由上游进程启动返回错误。
+
+## 用量缓存明细续片
+
+- 聊天用量摘要可展开显示上游已有的 cached/uncached token 数及缓存命中率；分母为两类输入 token 之和，无输入 token 时显示不可用，不展示虚假的 0%。所有文案覆盖简中、繁中、英语。
+- 仅复用现有 usage 快照，不增加 session I/O。上游 TUI `/usage` 还显示累计输入/输出和 lane 元数据；这些字段尚未加入 app-agent 门面，留待后续 detail-fetch 续片。
+- `rustfmt --edition 2021 --check`（聊天 UI 与语言表）、`git diff --check` 和 `cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 通过；有既存 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 提示。未运行测试、真实模型请求或 GUI；Windows/Linux 未验证。

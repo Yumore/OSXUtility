@@ -200,6 +200,31 @@ impl AgentChatPanel {
                         .replace("{tokens}", &usage.total_tokens.to_string())
                         .replace("{cost}", &format!("{:.4}", usage.cost_total)),
                 );
+                ui.collapsing(language::text(language, "agent_chat_usage_details"), |ui| {
+                    ui.small(
+                        language::text(language, "agent_chat_usage_cached")
+                            .replace("{tokens}", &usage.cached_tokens.to_string()),
+                    );
+                    ui.small(
+                        language::text(language, "agent_chat_usage_uncached")
+                            .replace("{tokens}", &usage.uncached_tokens.to_string()),
+                    );
+                    let input_tokens = usage.cached_tokens.saturating_add(usage.uncached_tokens);
+                    if input_tokens > 0 {
+                        let ratio = (usage.cached_tokens.max(0) as f64 / input_tokens as f64)
+                            .clamp(0.0, 1.0)
+                            * 100.0;
+                        ui.small(
+                            language::text(language, "agent_chat_usage_cache_hit")
+                                .replace("{ratio}", &format!("{ratio:.1}%")),
+                        );
+                    } else {
+                        ui.small(language::text(
+                            language,
+                            "agent_chat_usage_cache_unavailable",
+                        ));
+                    }
+                });
             }
             self.show_resources(ui, theme, language, can_manage_turn);
             let transcript_height = (ui.available_height() - 164.0).max(160.0);

@@ -21,7 +21,7 @@
 
 | 上游 crate / 功能面 | 需要接入的能力 | OSXUtility 界面或服务 | 当前进度 |
 |---|---|---|---|
-| `rpi-ai` | Anthropic 和 OpenAI-compatible provider、流式响应、模型/API/输入模态与兼容设置、usage | 模型配置、对话流、模型能力及用量展示 | 模型目录、provider 请求解析、文本/图片输入对话、会话内模型切换和消息数/token/费用汇总已接入；其他高级输入模态未接入 |
+| `rpi-ai` | Anthropic 和 OpenAI-compatible provider、流式响应、模型/API/输入模态与兼容设置、usage | 模型配置、对话流、模型能力及用量展示 | 模型目录、provider 请求解析、文本/图片输入对话、会话内模型切换和消息数/token/费用汇总已接入；缓存/未缓存 token 与缓存命中率明细可展开查看；其他高级输入模态未接入 |
 | `rpi-runtime` | provider/model catalog、配置与凭据读取、provider 解析和绑定 | 设置页、凭据存储、provider 状态与模型选择 | 目录、默认模型、已保存凭据管理、会话 provider 解析及已认证模型切换已接入 |
 | `rpi-agent` | agent loop、工具调用、事件、hooks、queue/steer/follow-up、thinking level、取消 | 会话视图、事件流、思考级别、工具审批、取消与排队操作 | 持久聊天、assistant 文本流、图片输入、会话内模型和 thinking level 切换、取消、上一轮重试、含图片的 steer/follow-up、待处理队列显示与清空、逐项批准工具调用已接入；其余 hooks 未接入 |
 | `rpi-tools` | `read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`、Windows PowerShell、执行环境与输出边界 | 受授权工作区约束的工具面板、变更预览、命令确认及结果视图 | `read`、`ls`、`grep`、`find`、`write`、`edit`、`bash` 已接入；Windows 构建另提供 PowerShell。文件操作限制在用户选择的工作区并逐项批准，审批参数上限 256 KiB。命令在工作区目录启动且逐项批准，但不受工作区沙箱约束，可访问其他文件/网络；Bash 默认超时 120 秒 |
@@ -40,7 +40,7 @@
 - 设置页可保存全局默认 provider/model，并管理目录 provider 的 API 凭据。设置经 pi-rust API 写入 `~/.rpi/agent/settings.json` 与 `auth.json`；Unix 凭据文件为 0600 权限但未加密，Windows 不提供相同 Unix 文件权限保证。界面只显示是否已保存；输入使用遮蔽控件，离开页面或释放面板时清除输入缓冲。
 - 对话页通过上游 provider resolver、`session::build` 和 `AgentSession` 发起用户显式提交的请求，并读取 pi-rust 事件广播呈现 assistant 文本流；JSONL 会话存储在全局 pi-rust 配置目录下的 `osxutility-sessions` 并恢复最近会话。取消按钮调用上游 abort。
 - 聊天页模型选择器来自上游 authenticated catalog，切换调用 `AgentSession::set_model`，只影响当前 session；思考强度选择器按当前模型的 supported levels 展示，并调用 `AgentSession::set_thinking_level`；全局默认仍由设置页管理。会话选择器使用上游 JSONL repo 列出全局 pi-rust 配置目录下的会话，支持新建和恢复指定 session；会话转录沿当前 tip 的 parent 链读取。
-- 完成 prompt 后显示上游累积的消息数、token 和费用统计；对话页支持通过上游 retry API 重试最后一轮，并在每轮完成后从 JSONL tip parent 链刷新转录以匹配持久历史。用户可显式调用 compaction，完成后也会刷新会话列表与 usage。会话树可浏览历史条目并从所选位置继续，后续记录仍保留；切换后仅当上游 retry 会选择当前分支的最后一条 user 消息时才开放重试。可将当前活动分支 fork 成具有独立 session ID 的新会话，原 session 保留。压缩入口提示可能产生 API 费用。对话可按上游导出器写为 Markdown、HTML 或 JSONL；导出包含会话内容/条目元数据，不导出 provider 凭据或设置，界面提醒分享前检查敏感信息。支持选择最多 4 张图片，总大小不超过 16 MiB；按上游 MIME 签名识别，单张上限 5 MiB，并仅对声明支持图片输入的模型开放。图片会随消息和排队消息保存到上游 JSONL；composer 显示附件文件名/大小，转录显示附件数量，当前不显示缩略图。聊天只发现 pi-rust 用户级技能与提示模板，不扫描项目资源；页面展示资源名称/说明，用户点击后调用上游 skill/template 接口，将资源内容提交到当前会话。模板参数按空格拆分，不支持带空格引号参数。工具调用错误只呈现通用本地化信息。项目资源/上下文和其他 usage 明细尚未接入。
+- 完成 prompt 后显示上游累积的消息数、token 和费用统计，并可展开查看缓存/未缓存 token 与缓存命中率；对话页支持通过上游 retry API 重试最后一轮，并在每轮完成后从 JSONL tip parent 链刷新转录以匹配持久历史。用户可显式调用 compaction，完成后也会刷新会话列表与 usage。会话树可浏览历史条目并从所选位置继续，后续记录仍保留；切换后仅当上游 retry 会选择当前分支的最后一条 user 消息时才开放重试。可将当前活动分支 fork 成具有独立 session ID 的新会话，原 session 保留。压缩入口提示可能产生 API 费用。对话可按上游导出器写为 Markdown、HTML 或 JSONL；导出包含会话内容/条目元数据，不导出 provider 凭据或设置，界面提醒分享前检查敏感信息。支持选择最多 4 张图片，总大小不超过 16 MiB；按上游 MIME 签名识别，单张上限 5 MiB，并仅对声明支持图片输入的模型开放。图片会随消息和排队消息保存到上游 JSONL；composer 显示附件文件名/大小，转录显示附件数量，当前不显示缩略图。聊天只发现 pi-rust 用户级技能与提示模板，不扫描项目资源；页面展示资源名称/说明，用户点击后调用上游 skill/template 接口，将资源内容提交到当前会话。模板参数按空格拆分，不支持带空格引号参数。工具调用错误只呈现通用本地化信息。项目资源/上下文和其他 usage 明细尚未接入。
 - 生成期间可将文本和图片作为 steering 消息注入当前轮，或排队为 follow-up；面板读取并显示 steering/follow-up 队列、保留图片条目的附件数量，并可清空整条队列。队列提交成功后才清除编辑器草稿；当前未提供单条删除或拖动排序。
 - 只读文件工具的工作区路径目前只保存在聊天面板运行期间；应用重启后从进程工作目录开始，用户可重新选择工作区。
 - 聊天用户与 assistant 消息现在均经固定版本的 `rpi-tui::Markdown` 渲染；ANSI 样式映射到当前 Material 浅色/深色调色板，并缓存每条消息的 renderer。上游 Markdown 支持标题、列表、引用、表格、代码块语法色、常见 Mermaid 流程/时序图的文本化表达，以及链接文本/URL 展示；链接目前不提供点击跳转。
