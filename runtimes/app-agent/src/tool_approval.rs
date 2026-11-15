@@ -27,6 +27,7 @@ pub(crate) type ApprovalNotifier = Arc<dyn Fn(ToolApprovalRequest) -> bool + Sen
 pub(crate) struct ApprovalTool {
     inner: Arc<dyn AgentTool>,
     workspace: PathBuf,
+    durable_scope: String,
     replies: ApprovalReplies,
     notify: ApprovalNotifier,
 }
@@ -35,12 +36,14 @@ impl ApprovalTool {
     pub(crate) fn new(
         inner: Arc<dyn AgentTool>,
         workspace: PathBuf,
+        durable_scope: String,
         replies: ApprovalReplies,
         notify: ApprovalNotifier,
     ) -> Self {
         Self {
             inner,
             workspace,
+            durable_scope,
             replies,
             notify,
         }
@@ -75,7 +78,7 @@ impl AgentTool for ApprovalTool {
         let tool_name = self.inner.schema().name.clone();
         if !matches!(
             tool_name.as_str(),
-            "read" | "ls" | "grep" | "find" | "write" | "edit" | "bash" | "powershell"
+            "read" | "ls" | "grep" | "find" | "write" | "edit" | "bash" | "powershell" | "durable"
         ) {
             return Err(AgentError::Tool(
                 "This tool is not enabled for workspace approval".into(),
@@ -83,6 +86,7 @@ impl AgentTool for ApprovalTool {
         }
         let allow_new_target = tool_name == "write";
         let command_tool = matches!(tool_name.as_str(), "bash" | "powershell");
+        let durable_tool = tool_name == "durable";
         let mut authorized_params = params;
         if command_tool
             && matches!(
@@ -95,7 +99,9 @@ impl AgentTool for ApprovalTool {
             };
             arguments.insert("timeout".to_owned(), serde_json::json!(120.0));
         }
-        let target_path = if command_tool {
+        let target_path = if durable_tool {
+            PathBuf::from(&self.durable_scope)
+        } else if command_tool {
             self.workspace.clone()
         } else {
             resolve_workspace_target(&self.workspace, &authorized_params, allow_new_target)?
@@ -142,7 +148,9 @@ impl AgentTool for ApprovalTool {
         if signal.is_cancelled() {
             return Err(AgentError::Abort);
         }
-        let current_target = if command_tool {
+        let current_target = if durable_tool {
+            PathBuf::from(&self.durable_scope)
+        } else if command_tool {
             self.workspace.clone()
         } else {
             resolve_workspace_target(&self.workspace, &authorized_params, allow_new_target)?
@@ -152,7 +160,7 @@ impl AgentTool for ApprovalTool {
                 "The requested path changed after approval; request approval again".into(),
             ));
         }
-        if !command_tool {
+        if !command_tool && !durable_tool {
             let Some(arguments) = authorized_params.as_object_mut() else {
                 return Err(AgentError::Tool("Invalid file arguments".into()));
             };

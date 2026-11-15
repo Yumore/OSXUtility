@@ -549,13 +549,13 @@ async fn run_chat(
     args.no_prompt_templates = false;
     args.skill = project_skill_paths.clone();
     args.prompt_template = project_template_paths.clone();
-    args.tools = Some(vec!["read".to_owned()]);
+    args.tools = Some(vec!["read".to_owned(), "durable".to_owned()]);
     match &target {
         ChatSessionTarget::Latest => args.continue_session = !listed_sessions.is_empty(),
         ChatSessionTarget::New => {}
         ChatSessionTarget::Resume(id) => args.session = Some(id.clone()),
     }
-    args.native_durable = false;
+    args.native_durable = true;
     args.session_dir = Some(session_root.clone());
 
     let (harness, mut upstream_events, mut reload_context) =
@@ -883,8 +883,8 @@ async fn run_chat(
                         args.no_prompt_templates = false;
                         args.skill = project_skill_paths.clone();
                         args.prompt_template = project_template_paths.clone();
-                        args.tools = Some(vec!["read".to_owned()]);
-                        args.native_durable = false;
+                        args.tools = Some(vec!["read".to_owned(), "durable".to_owned()]);
+                        args.native_durable = true;
                         args.session_dir = Some(session_root.clone());
                         match cli::session::build(&resolved, &args, &cwd, project_trusted).await {
                             Ok((harness, fork_events, fork_reload_context)) => {
@@ -1325,7 +1325,17 @@ async fn install_approved_file_tools(
     events: mpsc::Sender<ChatEvent>,
 ) -> Result<(), ()> {
     let mut tools = harness.get_tools().await.map_err(|_| ())?;
-    if tools.len() != 1 || tools[0].tool.schema().name != "read" {
+    let has_one_read = tools
+        .iter()
+        .filter(|tool| tool.tool.schema().name == "read")
+        .count()
+        == 1;
+    let has_one_durable = tools
+        .iter()
+        .filter(|tool| tool.tool.schema().name == "durable")
+        .count()
+        == 1;
+    if tools.len() != 2 || !has_one_read || !has_one_durable {
         return Err(());
     }
     let os_env = Arc::new(crate::tools::OsExecutionEnv::with_cwd(
@@ -1377,10 +1387,12 @@ async fn install_approved_file_tools(
             .send(ChatEvent::ToolApprovalRequired(request))
             .is_ok()
     });
+    let durable_scope = format!("pi-rust session {} durable journal", harness.session_id());
     for tool in &mut tools {
         tool.tool = Arc::new(ApprovalTool::new(
             tool.tool.clone(),
             workspace.to_path_buf(),
+            durable_scope.clone(),
             replies.clone(),
             notify.clone(),
         ));
@@ -1393,6 +1405,7 @@ async fn install_approved_file_tools(
         "write".to_owned(),
         "edit".to_owned(),
         "bash".to_owned(),
+        "durable".to_owned(),
     ];
     if cfg!(windows) {
         active_tools.push("powershell".to_owned());
@@ -1408,6 +1421,9 @@ async fn install_approved_file_tools(
         .unwrap_or_default();
     system_prompt.push_str(
         "\n\nWorkspace tools available: read, ls, grep, find, write, edit, and bash. On Windows, PowerShell is also available. Every file operation and command requires its own user approval. File operations are checked against the selected workspace. Commands start in that workspace but are not sandboxed and can access other files and network resources; the approval card shows the complete command and timeout before execution. Bash defaults to a 120-second timeout. PowerShell stages the approved script in a temporary file and is available only on Windows.",
+    );
+    system_prompt.push_str(
+        "\n\nThe native durable workflow tool is an experimental, manually operated session journal for workflow status and a queue. Every call, including reads, requires individual user approval. Approved mutations are persisted with this session history. It does not schedule, execute, delegate, or automatically replay work; treat recovery as an explicit intent that requires user review.",
     );
     harness
         .set_system_prompt(Some(system_prompt))

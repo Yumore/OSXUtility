@@ -205,3 +205,10 @@
 - `no_extensions=true` 在信任状态下仍保持；工具 allowlist 仍由 app 设置，所有文件和命令工具继续逐调用审批。界面说明项目设置可引用其他本地路径，内容会影响模型请求和 token 用量。
 - 自动 context 与用户显式选中文件若指向同一规范路径，则只使用上游已加载版本，避免重复写入 system prompt。
 - 验证待本续片完成后补录；未运行测试。
+
+## Durable 工作流与队列续片
+
+- 普通与 fork 会话均设置 `Args.native_durable`，并将上游 `durable` 工具放入活动工具集；启动时复用 pi-rust 的 JSONL 会话后端。模型可请求上游原型支持的工作流状态/检查点/状态转换、手动队列、显式 run 观察与恢复意图。
+- 扩展现有 `ApprovalTool`，使 durable 混合读写调用也必须逐次批准。卡片标明具体 pi-rust 会话 ID 的 durable 日志范围并显示完整参数；未对参数注入文件路径。审批包装器绑定到创建它的 harness；拒绝、取消和其他文件工具保持原行为。
+- Material 界面以简中、繁中、英语持续披露工作流和队列中的名称、步骤、备注或文本可能随模型请求发送；审批卡说明变更保存在会话历史中，但工具不调度、执行、委托或自动重放任务，恢复请求也不证明外部操作完成。
+- 上游该工具仍为实验性原型；SQLite backend 和独立 durable 历史/诊断页未启用。目标 Rust 文件 `rustfmt --check`、`git diff --check`、`cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 通过；仍有既存 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 提示。未运行测试、模型请求或 GUI；Windows/Linux 构建和运行未验证。

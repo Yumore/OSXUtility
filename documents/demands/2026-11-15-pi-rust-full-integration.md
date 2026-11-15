@@ -25,7 +25,7 @@
 | `rpi-runtime` | provider/model catalog、配置与凭据读取、provider 解析和绑定 | 设置页、凭据存储、provider 状态与模型选择 | 目录、默认模型、已保存凭据管理、会话 provider 解析及已认证模型切换已接入；自定义 provider/model 三协议表单和按工作区显式信任的项目模型设置已接入 |
 | `rpi-agent` | agent loop、工具调用、事件、hooks、queue/steer/follow-up、thinking level、取消 | 会话视图、事件流、思考级别、工具审批、取消与排队操作 | 持久聊天、assistant 文本流、图片输入、会话内模型和 thinking level 切换、取消、上一轮重试、含图片的 steer/follow-up、待处理队列显示与清空、逐项批准工具调用已接入；其余 hooks 未接入 |
 | `rpi-tools` | `read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`、Windows PowerShell、执行环境与输出边界 | 受授权工作区约束的工具面板、变更预览、命令确认及结果视图 | `read`、`ls`、`grep`、`find`、`write`、`edit`、`bash` 已接入；Windows 构建另提供 PowerShell。文件操作限制在用户选择的工作区并逐项批准，审批参数上限 256 KiB。命令在工作区目录启动且逐项批准，但不受工作区沙箱约束，可访问其他文件/网络；Bash 默认超时 120 秒 |
-| `rpi-durable` | durable journal domain/storage，SQLite 可选后端 | 本地会话恢复与任务历史 | 未接入 |
+| `rpi-durable` | durable journal domain/storage，SQLite 可选后端 | 会话内可审查的手动工作流/队列工具与本地日志 | 上游实验性 durable 工具已加入普通及 fork 会话；每次调用（包括读取）先逐项批准，完整参数写入审批卡，日志随当前会话持久保存。支持工作流状态、步骤检查点、暂停/恢复/完成/失败、手动队列、显式 run 状态与恢复意图；不调度、不执行、不委托、不自动重放。SQLite 后端和独立 durable 历史/诊断视图未接入 |
 | `rpi-harness` | JSONL 会话持久化/恢复、branches/lanes、compaction、queue、resources、skills、templates、context | 会话列表、分支、压缩、待处理消息队列、资源/技能/模板与上下文管理 | 全局 JSONL 持久化、最近会话恢复、多会话列表/新建/切换、独立会话 fork、token/费用汇总、显式压缩、历史树浏览/定位、对话导出、steer/follow-up 队列、全局技能和模板浏览及显式调用已接入；用户可选择工作区内 Markdown 技能/模板/上下文文件，所选上下文加入系统提示；自动项目资源发现仅在工作区显式信任后启用，项目资源路径和完整设置覆盖仍待补齐 |
 | `rpi-extensions` | 本地 Rust 插件加载、工具/provider/event/resource/renderer/lifecycle 扩展 | 扩展清单、信任/启停、能力声明和诊断 | crate 已作为依赖公开；集成流程未接入 |
 | `rpi-plugin-sdk` | 稳定 C ABI、插件开发协议与可选 provider helper | 扩展 ABI 兼容及管理 | crate 已作为依赖公开；插件管理 UI 未接入 |
@@ -75,3 +75,10 @@
 - 受信任后，provider resolver 和 session builder 使用 pi-rust 的 project settings/resource discovery：支持 `.rpi/settings.json` 中当前 runtime 消费的项目模型默认项、项目 `SYSTEM.md`/`APPEND_SYSTEM.md`、目录链上的 `AGENTS`/`CLAUDE` 指令、项目技能/模板及自动上下文；原生 extensions 始终由 `no_extensions` 关闭。模型工具集仍由应用指定，文件和 shell 调用继续逐项审批。
 - UI 说明信任效果：项目设置可能引用工作区以外的本地资源路径；被加载内容会进入模型请求并增加 token 用量。原先明确选择的上下文若已被上游自动加载，会跳过二次注入，避免重复进入系统提示。
 - 该 trust 是本机配置目录下的按工作区决定，不等于沙箱；信任的项目提示与资源可影响模型行为。跨平台运行、错误配置及外部路径组合仍需验证。
+
+## Durable 工作流与队列续片
+
+- 普通会话和 fork 会话均启用固定版本 pi-rust 的实验性 `durable` 工具，并由 app-agent 的现有逐项审批包装器拦截。审批卡显示会话日志范围与完整 JSON 参数；拒绝、取消仍沿用相同审批和取消流程。
+- 可显式观察/变更会话工作流、步骤检查点、暂停/恢复/完成/失败状态和手动队列，并查看指定 run、提交恢复意图或遗忘 run。变更落在当前会话 JSONL 的 durable 日志中；有记录时，上游会把有界状态视图及队列文本加入模型请求。界面持续披露名称、步骤、备注和队列文本可能发送给模型。
+- 此上游接口仍标记为实验性原型。它不调度、执行、委托或自动重放任务；恢复只是意图，不证明外部副作用成功。每次读取也要求批准，便于用户审查完整请求参数。可选 SQLite backend 和独立 durable 历史/诊断页面尚未接入。
+- 验证：目标 Rust 文件 `rustfmt --check`、`git diff --check`、`cargo check --locked --offline --jobs 6 -p app-unified` 通过（macOS）。未运行测试、模型请求或 GUI；Windows/Linux 构建及运行未验证。详见 `documents/loggers/2026-11-15-pi-rust-integration.md`。
