@@ -55,6 +55,7 @@ pub use provider_settings::{
 };
 pub use resource_settings::{
     save_global_compaction_settings, save_global_resource_dirs, save_global_retry_settings,
+    save_global_thinking_budgets,
 };
 pub use tool_approval::ToolApprovalRequest;
 

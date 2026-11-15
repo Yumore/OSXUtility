@@ -366,4 +366,10 @@
 
 - Material 设置支持使用 pi-rust 默认值 300 秒，或保存自定义非负秒数；0 表示禁用流式字节静默检测。说明明确这是连续无数据时长，而非整次请求总时长。
 - 固定版本 `settings::save_settings` 会写入 `streamIdleTimeout`，因此无需应用侧 JSONC 更新器。`build_prepared` 的显式参数优先于设置文件；未配置时由上游采用 300 秒。保存值对重连或新建会话生效。
-- 独立复核覆盖缺省/自定义/禁用值、无效及溢出输入、参数优先级、设置读取回显和保存后重连提示，未发现阻塞问题。定向 `rustfmt --check`、`git diff --check` 与 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；未运行测试、UI 或 Windows/Linux 构建与运行。提交和推送状态随后补录。
+- 独立复核覆盖缺省/自定义/禁用值、无效及溢出输入、参数优先级、设置读取回显和保存后重连提示，未发现阻塞问题。定向 `rustfmt --check`、`git diff --check` 与 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；未运行测试、UI 或 Windows/Linux 构建与运行。已提交并推送为 `7bed4667`。
+
+## Thinking token 预算设置续片
+
+- 设置页为 `minimal`、`low`、`medium`、`high`、`xhigh` 和 `max` 增加独立 token 预算项。留空采用 pinned pi-rust 的默认预算；xhigh/max 只有在模型支持对应 thinking level 时才会用到。
+- pinned `build_prepared` 将设置传给 provider；Anthropic budget-based reasoning 会依思考级别调整请求 token ceiling，provider 也可忽略不适用的预算。已核对 upstream `save_settings` 未写 `thinkingBudgets`，应用侧将只改六个已建模字段并保留同一对象中的未知字段。
+- 独立复核覆盖六字段读回/保存、空白默认、0 和溢出输入、同对象未知字段保留、非对象配置拒绝写入及重连提示，未发现阻塞问题。定向 rustfmt、`git diff --check` 与 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；未运行测试、GUI 或 Windows/Linux 构建与运行。JSONC 注释在写入时会被标准化移除。

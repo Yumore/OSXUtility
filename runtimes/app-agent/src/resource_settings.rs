@@ -73,6 +73,58 @@ pub fn save_global_compaction_settings(
     })
 }
 
+/// Persist optional per-level token budgets without replacing unknown values
+/// under `thinkingBudgets`. The pinned upstream settings serializer currently
+/// reads this object but does not write it back.
+pub fn save_global_thinking_budgets(budgets: rpi_ai::ThinkingBudgets) -> Result<(), String> {
+    update_global_settings(|object| {
+        let any_configured = [
+            budgets.minimal,
+            budgets.low,
+            budgets.medium,
+            budgets.high,
+            budgets.xhigh,
+            budgets.max,
+        ]
+        .into_iter()
+        .any(|value| value.is_some());
+        if !any_configured && !object.contains_key("thinkingBudgets") {
+            return Ok(());
+        }
+
+        let is_empty = {
+            let thinking_budgets = object
+                .entry("thinkingBudgets".to_owned())
+                .or_insert_with(|| serde_json::Value::Object(Default::default()))
+                .as_object_mut()
+                .ok_or_else(|| "thinkingBudgets setting must be a JSON object".to_owned())?;
+            for (key, value) in [
+                ("minimal", budgets.minimal),
+                ("low", budgets.low),
+                ("medium", budgets.medium),
+                ("high", budgets.high),
+                ("xhigh", budgets.xhigh),
+                ("max", budgets.max),
+            ] {
+                match value {
+                    Some(value) => {
+                        thinking_budgets
+                            .insert(key.to_owned(), serde_json::Value::Number(value.into()));
+                    }
+                    None => {
+                        thinking_budgets.remove(key);
+                    }
+                }
+            }
+            thinking_budgets.is_empty()
+        };
+        if is_empty {
+            object.remove("thinkingBudgets");
+        }
+        Ok(())
+    })
+}
+
 fn update_global_settings(
     update: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>) -> Result<(), String>,
 ) -> Result<(), String> {

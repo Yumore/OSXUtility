@@ -13,6 +13,7 @@ const API_KEY_FIELD_ID: &str = "agent_api_key";
 enum Action {
     SaveDefault,
     SaveDefaultThinkingLevel,
+    SaveThinkingBudgets,
     SaveRetrySettings,
     SaveCompactionSettings,
     SaveStreamIdleTimeout,
@@ -35,6 +36,13 @@ pub(crate) struct AgentSettingsPanel {
     loading: Option<Receiver<Result<LoadedSettings, String>>>,
     selected_model: Option<(String, String)>,
     default_thinking_level: Option<String>,
+    thinking_budget_minimal: String,
+    thinking_budget_low: String,
+    thinking_budget_medium: String,
+    thinking_budget_high: String,
+    thinking_budget_xhigh: String,
+    thinking_budget_max: String,
+    thinking_budgets_form_error: Option<String>,
     retry_enabled: bool,
     retry_max_retries: String,
     retry_base_delay_ms: String,
@@ -96,6 +104,7 @@ pub(crate) struct AgentSettingsPanel {
 struct LoadedSettings {
     default_model: Option<(String, String)>,
     default_thinking_level: Option<String>,
+    thinking_budgets: app_agent::ai::ThinkingBudgets,
     retry_enabled: bool,
     retry_max_retries: u32,
     retry_base_delay_ms: u64,
@@ -144,6 +153,19 @@ enum PendingExtensionPackageAction {
 fn nonempty_string(value: &str) -> Option<String> {
     let trimmed = value.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+fn parse_optional_budget(value: &str) -> Result<Option<u64>, ()> {
+    let value = value.trim();
+    if value.is_empty() {
+        Ok(None)
+    } else {
+        value.parse::<u64>().map(Some).map_err(|_| ())
+    }
+}
+
+fn optional_budget_text(value: Option<u64>) -> String {
+    value.map(|value| value.to_string()).unwrap_or_default()
 }
 
 fn default_thinking_options() -> [(&'static str, &'static str); 7] {
@@ -270,6 +292,17 @@ impl AgentSettingsPanel {
                 Ok(Ok(settings)) => {
                     self.selected_model = settings.default_model;
                     self.default_thinking_level = settings.default_thinking_level;
+                    self.thinking_budget_minimal =
+                        optional_budget_text(settings.thinking_budgets.minimal);
+                    self.thinking_budget_low = optional_budget_text(settings.thinking_budgets.low);
+                    self.thinking_budget_medium =
+                        optional_budget_text(settings.thinking_budgets.medium);
+                    self.thinking_budget_high =
+                        optional_budget_text(settings.thinking_budgets.high);
+                    self.thinking_budget_xhigh =
+                        optional_budget_text(settings.thinking_budgets.xhigh);
+                    self.thinking_budget_max = optional_budget_text(settings.thinking_budgets.max);
+                    self.thinking_budgets_form_error = None;
                     self.retry_enabled = settings.retry_enabled;
                     self.retry_max_retries = settings.retry_max_retries.to_string();
                     self.retry_base_delay_ms = settings.retry_base_delay_ms.to_string();
@@ -431,6 +464,92 @@ impl AgentSettingsPanel {
                 .clicked()
             {
                 self.save_default_thinking_level(self.default_thinking_level.clone());
+            }
+        });
+
+        ui.add_space(8.0);
+        super::material_card(ui, theme, |ui| {
+            ui.strong(language::text(language, "agent_settings_thinking_budgets"));
+            ui.label(language::text(
+                language,
+                "agent_settings_thinking_budgets_description",
+            ));
+            egui::Grid::new("agent_thinking_budgets_grid")
+                .num_columns(2)
+                .spacing([12.0, 8.0])
+                .show(ui, |ui| {
+                    for (label_key, value) in [
+                        (
+                            "agent_settings_thinking_budget_minimal",
+                            &mut self.thinking_budget_minimal,
+                        ),
+                        (
+                            "agent_settings_thinking_budget_low",
+                            &mut self.thinking_budget_low,
+                        ),
+                        (
+                            "agent_settings_thinking_budget_medium",
+                            &mut self.thinking_budget_medium,
+                        ),
+                        (
+                            "agent_settings_thinking_budget_high",
+                            &mut self.thinking_budget_high,
+                        ),
+                        (
+                            "agent_settings_thinking_budget_xhigh",
+                            &mut self.thinking_budget_xhigh,
+                        ),
+                        (
+                            "agent_settings_thinking_budget_max",
+                            &mut self.thinking_budget_max,
+                        ),
+                    ] {
+                        ui.label(language::text(language, label_key));
+                        ui.add(egui::TextEdit::singleline(value).desired_width(120.0));
+                        ui.end_row();
+                    }
+                });
+            if let Some(error) = self.thinking_budgets_form_error.as_ref() {
+                ui.colored_label(app_material::warning(), error);
+            }
+            ui.add_space(8.0);
+            if ui
+                .add_enabled(
+                    self.action.is_none(),
+                    egui::Button::new(language::text(
+                        language,
+                        "agent_settings_save_thinking_budgets",
+                    )),
+                )
+                .clicked()
+            {
+                let budgets = (
+                    parse_optional_budget(&self.thinking_budget_minimal),
+                    parse_optional_budget(&self.thinking_budget_low),
+                    parse_optional_budget(&self.thinking_budget_medium),
+                    parse_optional_budget(&self.thinking_budget_high),
+                    parse_optional_budget(&self.thinking_budget_xhigh),
+                    parse_optional_budget(&self.thinking_budget_max),
+                );
+                match budgets {
+                    (Ok(minimal), Ok(low), Ok(medium), Ok(high), Ok(xhigh), Ok(max)) => {
+                        self.thinking_budgets_form_error = None;
+                        self.save_thinking_budgets(app_agent::ai::ThinkingBudgets {
+                            minimal,
+                            low,
+                            medium,
+                            high,
+                            xhigh,
+                            max,
+                        });
+                    }
+                    _ => {
+                        self.thinking_budgets_form_error = Some(
+                            language::text(language, "agent_settings_thinking_budgets_error")
+                                .to_owned(),
+                        );
+                    }
+                }
             }
         });
 
@@ -861,6 +980,7 @@ impl AgentSettingsPanel {
                             Action::SaveDefaultThinkingLevel => {
                                 "agent_settings_default_thinking_level_saved"
                             }
+                            Action::SaveThinkingBudgets => "agent_settings_thinking_budgets_saved",
                             Action::SaveRetrySettings => "agent_settings_retry_saved",
                             Action::SaveCompactionSettings => "agent_settings_compaction_saved",
                             Action::SaveStreamIdleTimeout => {
@@ -1930,6 +2050,7 @@ impl AgentSettingsPanel {
                     Ok(LoadedSettings {
                         default_model,
                         default_thinking_level: settings.default_thinking_level,
+                        thinking_budgets: settings.thinking_budgets.unwrap_or_default(),
                         retry_enabled: retry_policy.enabled,
                         retry_max_retries: retry_policy.max_retries,
                         retry_base_delay_ms: retry_policy.base_delay_ms,
@@ -1975,6 +2096,12 @@ impl AgentSettingsPanel {
                 app_agent::cli::settings::load_settings().map_err(|error| error.to_string())?;
             settings.default_thinking_level = thinking_level;
             app_agent::cli::settings::save_settings(&settings)
+        });
+    }
+
+    fn save_thinking_budgets(&mut self, budgets: app_agent::ai::ThinkingBudgets) {
+        self.run_action(Action::SaveThinkingBudgets, move || {
+            app_agent::save_global_thinking_budgets(budgets)
         });
     }
 
