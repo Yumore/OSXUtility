@@ -33,9 +33,17 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 
 将原 `scripts/collect_unified_cargo_licenses.py` 改写为 Rust 工作区工具 `runtimes/app-license-collector`，并让 macOS `.app` 打包脚本调用该工具。保留原有 Cargo 依赖图筛选、许可证文件复制、egui/objc2 回退许可证和缺失报告行为；随后删除已无调用点的 Python 脚本。此项是构建工具迁移，不代表仍在使用的 Swift、CleanAd Python 或 PowerShell C# 兼容代码已完成迁移。
 
-## 2026-11-15 本轮清理复核
+## 2026-11-15 前次清理复核
 
-- 本轮没有发现可安全新增删除的源码。仓库仍跟踪 138 个产品 Swift 文件和 2 个 Swift smoke-test 文件；Xcode 工程清单在当前 `HEAD` 仍列出各产品 target，工作区内该清单的删除属于既有用户改动，本轮不纳入提交。Rust 迁移计划仍明确留有 legacy parity audit 和多平台映射复核。
+- 该次复核时没有发现可安全新增删除的源码。仓库仍跟踪 138 个产品 Swift 文件和 2 个 Swift smoke-test 文件；当时 Xcode 工程清单仍列出各产品 target。Rust 迁移计划仍明确留有 legacy parity audit 和多平台映射复核。
 - 仍跟踪的 3 个 C Cleaner Plus Python 文件包括 `scripts/cCleanerPlus/upstream/main.py` 和该上游目录中的两个测试源码。新建 Windows 定时清理任务已由 Rust CLI 执行；Python 命令路径只用于识别和显式迁移旧任务，不能据此认定新任务仍调用 Python。`main.py` 仍是保留在仓库中的旧上游 UI/功能实现，须先完成剩余功能 parity 审计再清理。Android CleanAd 上游实现不属于 Git 跟踪源码，Rust 迁移计划也明确要求完成安全/功能验收前保留。
 - 4 个剩余 C# 文件均有 PowerShell 动态加载点：进程管理加载 open-resource enumerator；进程管理与高资源进程提示加载主题、窗体和对话框类型。它们仍属于可达兼容流程。
 - 因此本轮没有删除 Swift/Python/C# 文件。已删除的 5 个孤立 C# 启动器/终端源码及 Python Cargo 许可证收集脚本继续由先前迁移记录覆盖。
+
+## 2026-11-15 已迁移 Swift target 清理
+
+- 删除旧 Finder Sync target 的 Swift 实现及其专属 Info.plist/entitlement；Rust `runtimes/finder-uninstall-extension` 已实现 Finder 右键菜单与卸载 URL 转交，并由 `scripts/package_unified_macos.sh` 构建、嵌入和签名。
+- 删除旧菜单栏 helper 的 4 个 Swift 源文件；统一 Rust app 的 `--menu-bar-agent` 入口已替代该 target，并由同一 macOS 打包脚本嵌入为登录项 helper。
+- 主应用 Swift 源码仍含未完成的功能对等；C Cleaner Plus Python UI 尚未完成 parity；4 个 C# 文件仍由 PowerShell 动态装载。这些文件继续保留。
+- 将工作区已有的 Xcode project/workspace 删除与对应旧 target 源码清理一并纳入本次变更，避免保留指向已删除文件的旧 target 引用。旧 Swift 主应用构建入口因此退役；其他尚未迁移的 Swift 源码仍保留作功能对照，不能据此宣称 Rust 已完成全量功能对等。
+- 复核 Rust target、打包脚本和迁移记录中的运行职责后清理。未运行 Swift 构建；本机 Rust app 检查不覆盖 Finder 回调、Launch Services 或登录项实机行为。
