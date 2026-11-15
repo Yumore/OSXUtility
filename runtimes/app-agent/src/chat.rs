@@ -2,12 +2,13 @@
 //!
 //! Workspace file operations and shell commands use explicit per-call
 //! approval. Shell commands start in the selected workspace but are not
-//! sandboxed to it. Project skills and templates are loaded only from Markdown
-//! files the user selects inside the workspace; project settings, automatic
-//! context discovery, and extensions remain disabled.
+//! sandboxed to it. Project skills, templates, and context are loaded only from
+//! Markdown files the user selects inside the workspace; project settings,
+//! automatic context discovery, and extensions remain disabled.
 
 use crate::{agent, ai, cli};
 use std::collections::{HashMap, HashSet};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
@@ -333,7 +334,7 @@ impl Drop for ChatClient {
 /// session recovery, and provider calls never block the egui frame.
 pub fn start_chat(target: ChatSessionTarget) -> Result<ChatClient, ChatFailure> {
     let cwd = std::env::current_dir().map_err(|_| ChatFailure::Startup)?;
-    start_chat_in(target, cwd, Vec::new(), Vec::new())
+    start_chat_in_with_context(target, cwd, Vec::new(), Vec::new(), Vec::new())
 }
 
 /// Starts pi-rust in the selected workspace, with bounded approved resource
@@ -344,15 +345,36 @@ pub fn start_chat_in(
     project_skill_paths: Vec<PathBuf>,
     project_template_paths: Vec<PathBuf>,
 ) -> Result<ChatClient, ChatFailure> {
+    start_chat_in_with_context(
+        target,
+        workspace_root,
+        project_skill_paths,
+        project_template_paths,
+        Vec::new(),
+    )
+}
+
+/// Starts pi-rust with explicitly selected workspace context Markdown files.
+/// Their contents are added to the system prompt and sent with model requests;
+/// automatic project context discovery remains disabled.
+pub fn start_chat_in_with_context(
+    target: ChatSessionTarget,
+    workspace_root: PathBuf,
+    project_skill_paths: Vec<PathBuf>,
+    project_template_paths: Vec<PathBuf>,
+    project_context_paths: Vec<PathBuf>,
+) -> Result<ChatClient, ChatFailure> {
     let workspace_root = std::fs::canonicalize(workspace_root).map_err(|_| ChatFailure::Startup)?;
     if !workspace_root.is_dir() {
         return Err(ChatFailure::Startup);
     }
-    let (project_skill_paths, project_template_paths) = validate_project_resource_paths(
-        &workspace_root,
-        &project_skill_paths,
-        &project_template_paths,
-    )?;
+    let (project_skill_paths, project_template_paths, project_context_paths) =
+        validate_project_resource_paths_with_context(
+            &workspace_root,
+            &project_skill_paths,
+            &project_template_paths,
+            &project_context_paths,
+        )?;
     let (command_sender, command_receiver) = async_mpsc::unbounded_channel();
     let (event_sender, event_receiver) = mpsc::channel();
     let worker = thread::Builder::new()
@@ -370,6 +392,7 @@ pub fn start_chat_in(
                     workspace_root,
                     project_skill_paths,
                     project_template_paths,
+                    project_context_paths,
                 )),
                 Err(_) => {
                     let _ = event_sender.send(ChatEvent::Failed(ChatFailure::Runtime));
@@ -397,7 +420,28 @@ pub fn validate_project_resource_paths(
     skill_paths: &[PathBuf],
     template_paths: &[PathBuf],
 ) -> Result<(Vec<PathBuf>, Vec<PathBuf>), ChatFailure> {
-    if skill_paths.len().saturating_add(template_paths.len()) > MAX_SELECTED_PROJECT_RESOURCE_FILES
+    let (skills, templates, _) = validate_project_resource_paths_with_context(
+        workspace_root,
+        skill_paths,
+        template_paths,
+        &[],
+    )?;
+    Ok((skills, templates))
+}
+
+/// Validate selected skills, templates, and context files under one shared
+/// file-count and aggregate-size budget.
+pub fn validate_project_resource_paths_with_context(
+    workspace_root: &Path,
+    skill_paths: &[PathBuf],
+    template_paths: &[PathBuf],
+    context_paths: &[PathBuf],
+) -> Result<(Vec<PathBuf>, Vec<PathBuf>, Vec<PathBuf>), ChatFailure> {
+    if skill_paths
+        .len()
+        .saturating_add(template_paths.len())
+        .saturating_add(context_paths.len())
+        > MAX_SELECTED_PROJECT_RESOURCE_FILES
     {
         return Err(ChatFailure::WorkspaceResources);
     }
@@ -413,7 +457,13 @@ pub fn validate_project_resource_paths(
         &mut seen,
         &mut total_bytes,
     )?;
-    Ok((skills, templates))
+    let contexts = validate_project_resource_group(
+        &workspace_root,
+        context_paths,
+        &mut seen,
+        &mut total_bytes,
+    )?;
+    Ok((skills, templates, contexts))
 }
 
 fn validate_project_resource_group(
@@ -457,6 +507,7 @@ async fn run_chat(
     cwd: PathBuf,
     project_skill_paths: Vec<PathBuf>,
     project_template_paths: Vec<PathBuf>,
+    project_context_paths: Vec<PathBuf>,
 ) {
     let session_root = match cli::config::agent_dir() {
         Ok(path) => path.join("osxutility-sessions"),
@@ -510,6 +561,12 @@ async fn run_chat(
                 return;
             }
         };
+    if let Err(error) =
+        install_selected_project_context(&harness, &cwd, &project_context_paths).await
+    {
+        let _ = events.send(ChatEvent::Failed(error));
+        return;
+    }
     let approval_replies: ApprovalReplies = Arc::default();
     if install_approved_file_tools(&harness, &cwd, approval_replies.clone(), events.clone())
         .await
@@ -825,6 +882,21 @@ async fn run_chat(
                         args.session_dir = Some(session_root.clone());
                         match cli::session::build(&resolved, &args, &cwd, false).await {
                             Ok((harness, fork_events, fork_reload_context)) => {
+                                if let Err(error) = install_selected_project_context(
+                                    &harness,
+                                    &cwd,
+                                    &project_context_paths,
+                                )
+                                .await
+                                {
+                                    let failure = if error == ChatFailure::WorkspaceResources {
+                                        error
+                                    } else {
+                                        ChatFailure::Fork
+                                    };
+                                    let _ = events.send(ChatEvent::Failed(failure));
+                                    continue;
+                                }
                                 if install_approved_file_tools(
                                     &harness,
                                     &cwd,
@@ -1156,6 +1228,73 @@ fn completion_event(
         history,
         retry_supported,
     }
+}
+
+async fn install_selected_project_context(
+    harness: &crate::harness::agent_harness::AgentHarness,
+    workspace_root: &Path,
+    context_paths: &[PathBuf],
+) -> Result<(), ChatFailure> {
+    if context_paths.is_empty() {
+        return Ok(());
+    }
+    let workspace_root =
+        std::fs::canonicalize(workspace_root).map_err(|_| ChatFailure::WorkspaceResources)?;
+    let mut total_bytes = 0u64;
+    let mut files = Vec::with_capacity(context_paths.len());
+    for selected_path in context_paths {
+        let path =
+            std::fs::canonicalize(selected_path).map_err(|_| ChatFailure::WorkspaceResources)?;
+        if !path.starts_with(&workspace_root)
+            || !path
+                .extension()
+                .is_some_and(|extension| extension.to_string_lossy().eq_ignore_ascii_case("md"))
+        {
+            return Err(ChatFailure::WorkspaceResources);
+        }
+        let file = std::fs::File::open(&path).map_err(|_| ChatFailure::WorkspaceResources)?;
+        if std::fs::canonicalize(&path).map_err(|_| ChatFailure::WorkspaceResources)? != path {
+            return Err(ChatFailure::WorkspaceResources);
+        }
+        if !file
+            .metadata()
+            .map_err(|_| ChatFailure::WorkspaceResources)?
+            .is_file()
+        {
+            return Err(ChatFailure::WorkspaceResources);
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_PROJECT_RESOURCE_FILE_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| ChatFailure::WorkspaceResources)?;
+        if bytes.len() as u64 > MAX_PROJECT_RESOURCE_FILE_BYTES {
+            return Err(ChatFailure::WorkspaceResources);
+        }
+        total_bytes = total_bytes.saturating_add(bytes.len() as u64);
+        if total_bytes > MAX_PROJECT_RESOURCE_TOTAL_BYTES {
+            return Err(ChatFailure::WorkspaceResources);
+        }
+        let content = String::from_utf8(bytes).map_err(|_| ChatFailure::WorkspaceResources)?;
+        let relative_path = path
+            .strip_prefix(&workspace_root)
+            .map_err(|_| ChatFailure::WorkspaceResources)?
+            .to_path_buf();
+        files.push(crate::harness::context_files::ContextFile {
+            path: relative_path,
+            content,
+        });
+    }
+    let context = crate::harness::context_files::format_project_context(&files);
+    let mut system_prompt = harness
+        .get_system_prompt()
+        .await
+        .map_err(|_| ChatFailure::Startup)?
+        .unwrap_or_default();
+    system_prompt.push_str(&context);
+    harness
+        .set_system_prompt(Some(system_prompt))
+        .await
+        .map_err(|_| ChatFailure::Startup)
 }
 
 async fn install_approved_file_tools(

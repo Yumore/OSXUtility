@@ -180,3 +180,11 @@
 - 对话页新增“添加工作区技能文件/提示模板”，使用文件选择器逐个选择 Markdown 文件，界面展示规范化绝对路径并可移除。用户选择的路径经 app-agent 和启动会话前两次校验，只接受工作区内 regular `.md` 文件；每个最多 1 MiB、总计最多 8 MiB、最多 32 个。
 - 普通会话与 session fork 均将所选路径作为 `Args.skill` / `Args.prompt_template` 交给上游 loader。`project_trusted` 仍为 false，项目设置、自动上下文、项目配置中的外部路径和扩展保持关闭；全局用户资源继续加载。技能完整内容和模板内容仍须在资源面板显式调用后才进入当前对话。
 - 简中、繁中、英语覆盖范围说明、添加/移除控件和路径/大小校验错误。所选路径仅保存在当前应用运行期间；服务启动前会再次 canonicalize 和校验，但上游 loader 仍按路径读取，存在本机并发文件替换的窄 TOCTOU 窗口。验证：`cargo check --locked --offline --jobs 6 -p app-unified`、目标 Rust 文件 rustfmt 检查及 `git diff --check` 通过；没有运行测试、模型调用或 GUI。
+
+## 工作区项目上下文显式选择续片
+
+- 聊天页增加上下文 Markdown 文件选择、规范路径展示与移除；上下文和已有工作区技能/模板共用路径校验和资源限额。切换工作区清空选择，选择不写入磁盘。
+- app-agent 在会话 worker 中再次规范路径并有界读取所选 UTF-8 文件，将上下文路径转换为工作区相对路径（不把本地绝对路径发给模型），再调用固定上游 `rpi_harness::context_files::format_project_context` 格式化 `<project_context>`，追加至 harness system prompt。普通恢复/新建入口与 fork 会话都使用这条流程；上下文在会话建立后加入，不会改变 JSONL 历史内容。
+- 继续保持 `project_trusted=false`、`no_context_files=true`、`no_extensions=true`。三语界面明确说明上下文正文会进入系统提示并随模型请求发送；没有自动发现项目说明文件，也没有启用 `.rpi/settings.json` 或扩展。
+- 限额为 skill/template/context 合计 32 个文件、每文件最多 1 MiB、总计最多 8 MiB。读取时限制实际字节数并拒绝非 UTF-8；会话启动前还会复核路径。路径校验与文件打开之间仍有本机并发替换的窄 TOCTOU 窗口。
+- `cargo check --locked --offline --jobs 6 -p app-unified`、目标文件 `rustfmt --check`、`git diff --check` 在 macOS 通过；仅有既存 app-integration Android recovery dead-code 警告及 `block 0.1.6` future-incompatibility 提示。未运行测试、GUI、provider 请求、Windows/Linux 构建或运行。

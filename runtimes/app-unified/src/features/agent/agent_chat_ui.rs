@@ -23,6 +23,13 @@ enum ResourceInvocation {
     Template(String),
 }
 
+#[derive(Clone, Copy)]
+enum ProjectResourceKind {
+    Skill,
+    Template,
+    Context,
+}
+
 #[derive(Default)]
 pub(crate) struct AgentChatPanel {
     client: Option<app_agent::ChatClient>,
@@ -47,6 +54,7 @@ pub(crate) struct AgentChatPanel {
     workspace: Option<PathBuf>,
     project_skill_paths: Vec<PathBuf>,
     project_template_paths: Vec<PathBuf>,
+    project_context_paths: Vec<PathBuf>,
     sessions: Vec<app_agent::ChatSessionInfo>,
     messages: Vec<ChatMessage>,
     rendered_messages: Vec<MarkdownMessage>,
@@ -374,11 +382,12 @@ impl AgentChatPanel {
             return;
         };
         self.workspace = Some(workspace.clone());
-        match app_agent::start_chat_in(
+        match app_agent::start_chat_in_with_context(
             self.target.clone(),
             workspace,
             self.project_skill_paths.clone(),
             self.project_template_paths.clone(),
+            self.project_context_paths.clone(),
         ) {
             Ok(client) => self.client = Some(client),
             Err(error) => self.error = Some(error),
@@ -658,8 +667,10 @@ impl AgentChatPanel {
         let mut choose_workspace = false;
         let mut choose_skill_files = false;
         let mut choose_template_files = false;
+        let mut choose_context_files = false;
         let mut remove_skill = None;
         let mut remove_template = None;
+        let mut remove_context = None;
         ui.horizontal(|ui| {
             ui.label(language::text(language, "agent_chat_workspace"));
             if let Some(workspace) = &self.workspace {
@@ -688,7 +699,7 @@ impl AgentChatPanel {
             language::text(language, "agent_chat_project_resource_notice")
                 .replace("{workspace}", &workspace_text),
         );
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(
                     can_change,
@@ -706,6 +717,15 @@ impl AgentChatPanel {
                 .clicked()
             {
                 choose_template_files = true;
+            }
+            if ui
+                .add_enabled(
+                    can_change,
+                    egui::Button::new(language::text(language, "agent_chat_project_context_add")),
+                )
+                .clicked()
+            {
+                choose_context_files = true;
             }
         });
         if !self.project_skill_paths.is_empty() {
@@ -756,6 +776,30 @@ impl AgentChatPanel {
                 },
             );
         }
+        if !self.project_context_paths.is_empty() {
+            ui.collapsing(
+                language::text(language, "agent_chat_project_context_files"),
+                |ui| {
+                    for (index, path) in self.project_context_paths.iter().enumerate() {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.small(path.to_string_lossy());
+                            if ui
+                                .add_enabled(
+                                    can_change,
+                                    egui::Button::new(language::text(
+                                        language,
+                                        "agent_chat_project_resource_remove",
+                                    )),
+                                )
+                                .clicked()
+                            {
+                                remove_context = Some(index);
+                            }
+                        });
+                    }
+                },
+            );
+        }
         if let Some(index) = remove_skill {
             self.project_skill_paths.remove(index);
             self.restart_client();
@@ -763,6 +807,11 @@ impl AgentChatPanel {
         }
         if let Some(index) = remove_template {
             self.project_template_paths.remove(index);
+            self.restart_client();
+            return;
+        }
+        if let Some(index) = remove_context {
+            self.project_context_paths.remove(index);
             self.restart_client();
             return;
         }
@@ -788,17 +837,20 @@ impl AgentChatPanel {
             self.workspace = Some(workspace);
             self.project_skill_paths.clear();
             self.project_template_paths.clear();
+            self.project_context_paths.clear();
             self.restart_client();
             return;
         }
         if choose_skill_files {
-            self.choose_project_resource_files(true);
+            self.choose_project_resource_files(ProjectResourceKind::Skill);
         } else if choose_template_files {
-            self.choose_project_resource_files(false);
+            self.choose_project_resource_files(ProjectResourceKind::Template);
+        } else if choose_context_files {
+            self.choose_project_resource_files(ProjectResourceKind::Context);
         }
     }
 
-    fn choose_project_resource_files(&mut self, skills: bool) {
+    fn choose_project_resource_files(&mut self, kind: ProjectResourceKind) {
         let Some(workspace) = self.workspace.clone() else {
             self.error = Some(ChatFailure::Startup);
             return;
@@ -811,16 +863,22 @@ impl AgentChatPanel {
         };
         let mut skill_paths = self.project_skill_paths.clone();
         let mut template_paths = self.project_template_paths.clone();
-        if skills {
-            skill_paths.extend(paths);
-        } else {
-            template_paths.extend(paths);
+        let mut context_paths = self.project_context_paths.clone();
+        match kind {
+            ProjectResourceKind::Skill => skill_paths.extend(paths),
+            ProjectResourceKind::Template => template_paths.extend(paths),
+            ProjectResourceKind::Context => context_paths.extend(paths),
         }
-        match app_agent::validate_project_resource_paths(&workspace, &skill_paths, &template_paths)
-        {
-            Ok((skill_paths, template_paths)) => {
+        match app_agent::validate_project_resource_paths_with_context(
+            &workspace,
+            &skill_paths,
+            &template_paths,
+            &context_paths,
+        ) {
+            Ok((skill_paths, template_paths, context_paths)) => {
                 self.project_skill_paths = skill_paths;
                 self.project_template_paths = template_paths;
+                self.project_context_paths = context_paths;
                 self.restart_client();
             }
             Err(error) => self.error = Some(error),
