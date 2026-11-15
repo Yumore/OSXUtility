@@ -2,9 +2,9 @@
 //!
 //! Workspace file operations and shell commands use explicit per-call
 //! approval. Shell commands start in the selected workspace but are not
-//! sandboxed to it. Project skills, templates, and context are loaded only from
-//! Markdown files the user selects inside the workspace; project settings,
-//! automatic context discovery, and extensions remain disabled.
+//! sandboxed to it. Project settings and automatic project resources require an
+//! explicit workspace trust choice; explicitly selected Markdown resources can
+//! be added without trusting the workspace. Native extensions remain disabled.
 
 use crate::{agent, ai, cli};
 use std::collections::{HashMap, HashSet};
@@ -356,7 +356,7 @@ pub fn start_chat_in(
 
 /// Starts pi-rust with explicitly selected workspace context Markdown files.
 /// Their contents are added to the system prompt and sent with model requests;
-/// automatic project context discovery remains disabled.
+/// automatic project context discovery follows the workspace trust decision.
 pub fn start_chat_in_with_context(
     target: ChatSessionTarget,
     workspace_root: PathBuf,
@@ -525,21 +525,26 @@ async fn run_chat(
         Err(_) => Vec::new(),
     };
 
-    let resolved = match cli::provider::resolve_for_cwd(None, None, None, None, None, &cwd, false) {
-        Ok(resolved) => resolved,
-        Err(_) => {
-            let _ = events.send(ChatEvent::Failed(ChatFailure::Configuration));
-            return;
-        }
-    };
+    let project_trusted = cli::config::project_trust_decision(&cwd)
+        .map(|decision| decision.unwrap_or(false))
+        .unwrap_or(false);
+    let resolved =
+        match cli::provider::resolve_for_cwd(None, None, None, None, None, &cwd, project_trusted) {
+            Ok(resolved) => resolved,
+            Err(_) => {
+                let _ = events.send(ChatEvent::Failed(ChatFailure::Configuration));
+                return;
+            }
+        };
 
     let mut args = cli::args::Args::default();
     args.no_tools = false;
     args.no_builtin_tools = false;
     args.no_extensions = true;
-    args.no_context_files = true;
-    // Keep project settings/config discovery disabled. Only the Markdown
-    // files explicitly selected by the user are added to global resources.
+    args.trust_override = Some(project_trusted);
+    args.no_context_files = !project_trusted;
+    // Project settings and automatic resources require explicit workspace trust.
+    // Native extensions remain disabled even for a trusted workspace.
     args.no_skills = false;
     args.no_prompt_templates = false;
     args.skill = project_skill_paths.clone();
@@ -554,7 +559,7 @@ async fn run_chat(
     args.session_dir = Some(session_root.clone());
 
     let (harness, mut upstream_events, mut reload_context) =
-        match cli::session::build(&resolved, &args, &cwd, false).await {
+        match cli::session::build(&resolved, &args, &cwd, project_trusted).await {
             Ok(session) => session,
             Err(_) => {
                 let _ = events.send(ChatEvent::Failed(ChatFailure::Startup));
@@ -872,7 +877,8 @@ async fn run_chat(
                         args.no_tools = false;
                         args.no_builtin_tools = false;
                         args.no_extensions = true;
-                        args.no_context_files = true;
+                        args.trust_override = Some(project_trusted);
+                        args.no_context_files = !project_trusted;
                         args.no_skills = false;
                         args.no_prompt_templates = false;
                         args.skill = project_skill_paths.clone();
@@ -880,7 +886,7 @@ async fn run_chat(
                         args.tools = Some(vec!["read".to_owned()]);
                         args.native_durable = false;
                         args.session_dir = Some(session_root.clone());
-                        match cli::session::build(&resolved, &args, &cwd, false).await {
+                        match cli::session::build(&resolved, &args, &cwd, project_trusted).await {
                             Ok((harness, fork_events, fork_reload_context)) => {
                                 if let Err(error) = install_selected_project_context(
                                     &harness,
@@ -1238,6 +1244,18 @@ async fn install_selected_project_context(
     if context_paths.is_empty() {
         return Ok(());
     }
+    let already_loaded = harness
+        .get_resources()
+        .await
+        .ok()
+        .map(|resources| {
+            resources
+                .context_files
+                .into_iter()
+                .filter_map(|path| std::fs::canonicalize(path).ok())
+                .collect::<HashSet<_>>()
+        })
+        .unwrap_or_default();
     let workspace_root =
         std::fs::canonicalize(workspace_root).map_err(|_| ChatFailure::WorkspaceResources)?;
     let mut total_bytes = 0u64;
@@ -1251,6 +1269,9 @@ async fn install_selected_project_context(
                 .is_some_and(|extension| extension.to_string_lossy().eq_ignore_ascii_case("md"))
         {
             return Err(ChatFailure::WorkspaceResources);
+        }
+        if already_loaded.contains(&path) {
+            continue;
         }
         let file = std::fs::File::open(&path).map_err(|_| ChatFailure::WorkspaceResources)?;
         if std::fs::canonicalize(&path).map_err(|_| ChatFailure::WorkspaceResources)? != path {

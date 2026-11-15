@@ -53,6 +53,7 @@ pub(crate) struct AgentChatPanel {
     target: app_agent::ChatSessionTarget,
     current_session_id: Option<String>,
     workspace: Option<PathBuf>,
+    project_trusted: bool,
     project_skill_paths: Vec<PathBuf>,
     project_template_paths: Vec<PathBuf>,
     project_context_paths: Vec<PathBuf>,
@@ -389,6 +390,7 @@ impl AgentChatPanel {
             self.error = Some(ChatFailure::Startup);
             return;
         };
+        self.project_trusted = app_agent::workspace_is_trusted(&workspace).unwrap_or(false);
         self.workspace = Some(workspace.clone());
         match app_agent::start_chat_in_with_context(
             self.target.clone(),
@@ -678,6 +680,8 @@ impl AgentChatPanel {
 
     fn show_workspace_controls(&mut self, ui: &mut egui::Ui, language: Language, can_change: bool) {
         let mut choose_workspace = false;
+        let mut trust_changed = false;
+        let mut project_trusted = self.project_trusted;
         let mut choose_skill_files = false;
         let mut choose_template_files = false;
         let mut choose_context_files = false;
@@ -712,6 +716,24 @@ impl AgentChatPanel {
             language::text(language, "agent_chat_project_resource_notice")
                 .replace("{workspace}", &workspace_text),
         );
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(
+                    can_change,
+                    egui::Checkbox::new(
+                        &mut project_trusted,
+                        language::text(language, "agent_chat_trust_workspace"),
+                    ),
+                )
+                .changed()
+            {
+                trust_changed = true;
+            }
+        });
+        ui.small(language::text(
+            language,
+            "agent_chat_trust_workspace_notice",
+        ));
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(
@@ -852,6 +874,18 @@ impl AgentChatPanel {
             self.project_template_paths.clear();
             self.project_context_paths.clear();
             self.restart_client();
+            return;
+        }
+        if trust_changed {
+            if let Some(workspace) = self.workspace.as_ref() {
+                match app_agent::set_workspace_trust(workspace, project_trusted) {
+                    Ok(()) => {
+                        self.project_trusted = project_trusted;
+                        self.restart_client();
+                    }
+                    Err(_) => self.error = Some(ChatFailure::Configuration),
+                }
+            }
             return;
         }
         if choose_skill_files {

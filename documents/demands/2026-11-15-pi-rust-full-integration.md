@@ -22,15 +22,15 @@
 | 上游 crate / 功能面 | 需要接入的能力 | OSXUtility 界面或服务 | 当前进度 |
 |---|---|---|---|
 | `rpi-ai` | Anthropic 和 OpenAI-compatible provider、流式响应、模型/API/输入模态与兼容设置、usage | 模型配置、对话流、模型能力及用量展示 | 模型目录、provider 请求解析、文本/图片输入对话、会话内模型切换和消息数/token/费用汇总已接入；缓存/未缓存 token 与缓存命中率明细可展开查看；其他高级输入模态未接入 |
-| `rpi-runtime` | provider/model catalog、配置与凭据读取、provider 解析和绑定 | 设置页、凭据存储、provider 状态与模型选择 | 目录、默认模型、已保存凭据管理、会话 provider 解析及已认证模型切换已接入；自定义 provider/model 三协议表单已接入 |
+| `rpi-runtime` | provider/model catalog、配置与凭据读取、provider 解析和绑定 | 设置页、凭据存储、provider 状态与模型选择 | 目录、默认模型、已保存凭据管理、会话 provider 解析及已认证模型切换已接入；自定义 provider/model 三协议表单和按工作区显式信任的项目模型设置已接入 |
 | `rpi-agent` | agent loop、工具调用、事件、hooks、queue/steer/follow-up、thinking level、取消 | 会话视图、事件流、思考级别、工具审批、取消与排队操作 | 持久聊天、assistant 文本流、图片输入、会话内模型和 thinking level 切换、取消、上一轮重试、含图片的 steer/follow-up、待处理队列显示与清空、逐项批准工具调用已接入；其余 hooks 未接入 |
 | `rpi-tools` | `read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`、Windows PowerShell、执行环境与输出边界 | 受授权工作区约束的工具面板、变更预览、命令确认及结果视图 | `read`、`ls`、`grep`、`find`、`write`、`edit`、`bash` 已接入；Windows 构建另提供 PowerShell。文件操作限制在用户选择的工作区并逐项批准，审批参数上限 256 KiB。命令在工作区目录启动且逐项批准，但不受工作区沙箱约束，可访问其他文件/网络；Bash 默认超时 120 秒 |
 | `rpi-durable` | durable journal domain/storage，SQLite 可选后端 | 本地会话恢复与任务历史 | 未接入 |
-| `rpi-harness` | JSONL 会话持久化/恢复、branches/lanes、compaction、queue、resources、skills、templates、context | 会话列表、分支、压缩、待处理消息队列、资源/技能/模板与上下文管理 | 全局 JSONL 持久化、最近会话恢复、多会话列表/新建/切换、独立会话 fork、token/费用汇总、显式压缩、历史树浏览/定位、对话导出、steer/follow-up 队列、全局技能和模板浏览及显式调用已接入；用户可选择工作区内 Markdown 技能/模板/上下文文件，所选上下文加入系统提示；自动发现和项目设置仍未接入 |
+| `rpi-harness` | JSONL 会话持久化/恢复、branches/lanes、compaction、queue、resources、skills、templates、context | 会话列表、分支、压缩、待处理消息队列、资源/技能/模板与上下文管理 | 全局 JSONL 持久化、最近会话恢复、多会话列表/新建/切换、独立会话 fork、token/费用汇总、显式压缩、历史树浏览/定位、对话导出、steer/follow-up 队列、全局技能和模板浏览及显式调用已接入；用户可选择工作区内 Markdown 技能/模板/上下文文件，所选上下文加入系统提示；自动项目资源发现仅在工作区显式信任后启用，项目资源路径和完整设置覆盖仍待补齐 |
 | `rpi-extensions` | 本地 Rust 插件加载、工具/provider/event/resource/renderer/lifecycle 扩展 | 扩展清单、信任/启停、能力声明和诊断 | crate 已作为依赖公开；集成流程未接入 |
 | `rpi-plugin-sdk` | 稳定 C ABI、插件开发协议与可选 provider helper | 扩展 ABI 兼容及管理 | crate 已作为依赖公开；插件管理 UI 未接入 |
 | `rpi-tui` | 终端输入编辑器、Markdown、transcript 与基础组件 | 逐项迁移为 Material 输入、内容/代码块、转录及键盘操作 | 聊天转录已使用上游 Markdown renderer 映射到 Material 文本样式，支持标题、列表、引用、表格、代码高亮和 Mermaid 文本化；终端输入编辑器、键盘组件等仍未迁移；TUI 不作为主 UI |
-| `rpi-cli` | 单次 prompt、text/json/RPC 模式、provider/model/auth/settings/thinking level、resume/session、compact/retry/export/fork、扩展/资源/包管理、server/connect、文档/技能/模板、install/update | 将用户可见命令动作映射成 Material 页、对话操作、后台任务和远程连接设置 | 目录、默认模型、凭据管理、自定义 provider/model 编辑、会话列表/新建/恢复、独立会话 fork、compact、retry、thinking level、历史树定位、steer/follow-up 排队、Markdown/HTML/JSONL 对话导出、用户级 skill/template 浏览与显式调用、用户选择的工作区 Markdown 技能/模板，以及逐项批准的 `read`/`ls`/`grep`/`find`/`write`/`edit`/`bash` 已接入；Windows 构建另有 PowerShell；自动资源发现、项目设置、未显式选择的项目上下文及其余动作未接入 |
+| `rpi-cli` | 单次 prompt、text/json/RPC 模式、provider/model/auth/settings/thinking level、resume/session、compact/retry/export/fork、扩展/资源/包管理、server/connect、文档/技能/模板、install/update | 将用户可见命令动作映射成 Material 页、对话操作、后台任务和远程连接设置 | 目录、默认模型、凭据管理、自定义 provider/model 编辑、会话列表/新建/恢复、独立会话 fork、compact、retry、thinking level、历史树定位、steer/follow-up 排队、Markdown/HTML/JSONL 对话导出、用户级 skill/template 浏览与显式调用、用户选择的工作区 Markdown 技能/模板，以及逐项批准的 `read`/`ls`/`grep`/`find`/`write`/`edit`/`bash` 已接入；Windows 构建另有 PowerShell；项目资源自动发现仅在工作区显式信任后启用；扩展目录保持关闭，其他资源/CLI 动作仍待接入 |
 | `rpi-telemetry` | runtime telemetry 和使用事件 | 隐私设置、诊断/用量视图与受控日志 | crate 已作为依赖公开；产品行为未接入 |
 
 ## 当前实现切片
@@ -67,3 +67,11 @@
 - 表单仅编辑首个模型，保留其他模型、高级字段及现有 API key。凭据继续由独立凭据面板管理并写入 `auth.json`；上游运行时中单独凭据优先于 `models.json` 内联 key，界面会提示旧 inline key 仍留在 `models.json`。
 - 保存使用 pi-rust 的 models config API，先创建时间戳备份；上游重写会丢弃 JSON 注释和未建模字段。用户二次确认后移除 provider；操作会清除其全局默认选择，但保留独立凭据供用户从凭据面板单独删除。保存后刷新模型目录，并提示当前 session 需重连应用设置。
 - 高级 headers、兼容参数及价格仍需编辑配置文件；本续片已完成 macOS 主机构建检查，未运行 UI/模型调用，Windows/Linux 构建与运行仍待验证。
+
+
+## 工作区项目信任与资源发现续片
+
+- 聊天页新增按工作区保存的 trust 开关，读写 pi-rust 的 `trust.json`；未作出决定时由 OSXUtility 安全地按未信任处理。改变决定会重连当前会话。
+- 受信任后，provider resolver 和 session builder 使用 pi-rust 的 project settings/resource discovery：支持 `.rpi/settings.json` 中当前 runtime 消费的项目模型默认项、项目 `SYSTEM.md`/`APPEND_SYSTEM.md`、目录链上的 `AGENTS`/`CLAUDE` 指令、项目技能/模板及自动上下文；原生 extensions 始终由 `no_extensions` 关闭。模型工具集仍由应用指定，文件和 shell 调用继续逐项审批。
+- UI 说明信任效果：项目设置可能引用工作区以外的本地资源路径；被加载内容会进入模型请求并增加 token 用量。原先明确选择的上下文若已被上游自动加载，会跳过二次注入，避免重复进入系统提示。
+- 该 trust 是本机配置目录下的按工作区决定，不等于沙箱；信任的项目提示与资源可影响模型行为。跨平台运行、错误配置及外部路径组合仍需验证。

@@ -196,3 +196,12 @@
 - 审查 upstream `rpi-runtime` 凭据解析后确认 `auth.json` 凭据优先于 `models.json` 内联 key。为避免复制密钥和扩大备份暴露面，取消“自动迁移 inline key”的做法：编辑时保留该字段，三语界面提示其仍在 `models.json`，另存凭据优先使用。
 - 配置保存调用 upstream `save_models_config`，会先做时间戳备份，并可能丢失注释和未建模 JSON 字段；该行为已写入设置说明。高级 provider/model headers、compat、cost 仍需手工编辑配置文件。
 - 验证：`cargo check --locked --offline --jobs 6 -p app-unified`、本次 Rust 文件 rustfmt 检查、`git diff --check` 均通过。未运行测试、UI/真实 provider 调用；只验证 macOS 主机构建，Windows/Linux 尚未验证。
+
+
+## 工作区项目信任与资源发现续片
+
+- `app-agent` 增加 trust store 门面，未知 workspace 默认 false；聊天页通过按工作区 trust 开关将显式决定持久化至 pi-rust `trust.json`，修改后重启当前会话。
+- `run_chat` 根据这项决定调用 `resolve_for_cwd` 和 `session::build`，并通过 `Args.trust_override` 固定同一信任快照供 reload 使用；信任开启时启用 pi-rust 项目默认模型/支持的项目 settings、SYSTEM.md/APPEND_SYSTEM.md、技能、模板及自动 context discovery。Windows/Unix 等配置读取都经上游 API。
+- `no_extensions=true` 在信任状态下仍保持；工具 allowlist 仍由 app 设置，所有文件和命令工具继续逐调用审批。界面说明项目设置可引用其他本地路径，内容会影响模型请求和 token 用量。
+- 自动 context 与用户显式选中文件若指向同一规范路径，则只使用上游已加载版本，避免重复写入 system prompt。
+- 验证待本续片完成后补录；未运行测试。

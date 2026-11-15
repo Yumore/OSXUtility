@@ -18,6 +18,7 @@ pub use rpi_tools as tools;
 pub use rpi_tui as tui;
 
 mod chat;
+mod project_trust;
 mod provider_settings;
 mod tool_approval;
 pub use chat::{
@@ -26,6 +27,7 @@ pub use chat::{
     ChatFailure, ChatMessage, ChatPromptTemplate, ChatQueueKind, ChatQueuedMessage, ChatResources,
     ChatRole, ChatSessionInfo, ChatSessionTarget, ChatSkill, ChatTreeTarget, ChatUsage,
 };
+pub use project_trust::{set_workspace_trust, workspace_is_trusted};
 pub use provider_settings::{
     load_configured_providers, remove_configured_provider, save_configured_provider,
     ConfiguredProvider,
