@@ -9,31 +9,11 @@ pub fn save_global_resource_dirs(
     skill_dirs: &[String],
     prompt_dirs: &[String],
 ) -> Result<(), String> {
-    let path = crate::cli::config::settings_path().map_err(|error| error.to_string())?;
-    let mut settings = match fs::read_to_string(&path) {
-        Ok(text) => parse_settings_value(&text).map_err(|error| {
-            format!(
-                "cannot parse existing settings file {}: {error}",
-                path.display()
-            )
-        })?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            serde_json::Value::Object(Default::default())
-        }
-        Err(error) => {
-            return Err(format!(
-                "cannot read existing settings file {}: {error}",
-                path.display()
-            ));
-        }
-    };
-    let object = settings
-        .as_object_mut()
-        .ok_or_else(|| format!("settings file {} is not a JSON object", path.display()))?;
-    set_string_list(object, "skillDirs", "skills", skill_dirs);
-    set_string_list(object, "promptDirs", "prompts", prompt_dirs);
-    let text = serde_json::to_vec_pretty(&settings).map_err(|error| error.to_string())?;
-    atomic_write(&path, &text)
+    update_global_settings(|object| {
+        set_string_list(object, "skillDirs", "skills", skill_dirs);
+        set_string_list(object, "promptDirs", "prompts", prompt_dirs);
+        Ok(())
+    })
 }
 
 /// Persist the harness retry policy, which the pinned upstream `save_settings`
@@ -43,6 +23,58 @@ pub fn save_global_retry_settings(
     max_retries: u32,
     base_delay_ms: u64,
     max_agent_delay_ms: u64,
+) -> Result<(), String> {
+    update_global_settings(|object| {
+        let retry = object
+            .entry("retry".to_owned())
+            .or_insert_with(|| serde_json::Value::Object(Default::default()))
+            .as_object_mut()
+            .ok_or_else(|| "retry setting must be a JSON object".to_owned())?;
+        retry.insert("enabled".to_owned(), serde_json::Value::Bool(enabled));
+        retry.insert(
+            "maxRetries".to_owned(),
+            serde_json::Value::Number(max_retries.into()),
+        );
+        retry.insert(
+            "baseDelayMs".to_owned(),
+            serde_json::Value::Number(base_delay_ms.into()),
+        );
+        retry.insert(
+            "maxAgentDelayMs".to_owned(),
+            serde_json::Value::Number(max_agent_delay_ms.into()),
+        );
+        Ok(())
+    })
+}
+
+/// Persist harness automatic compaction settings without replacing unrelated
+/// pi-rust settings fields.
+pub fn save_global_compaction_settings(
+    enabled: bool,
+    reserve_tokens: i64,
+    keep_recent_tokens: i64,
+) -> Result<(), String> {
+    update_global_settings(|object| {
+        let compaction = object
+            .entry("compaction".to_owned())
+            .or_insert_with(|| serde_json::Value::Object(Default::default()))
+            .as_object_mut()
+            .ok_or_else(|| "compaction setting must be a JSON object".to_owned())?;
+        compaction.insert("enabled".to_owned(), serde_json::Value::Bool(enabled));
+        compaction.insert(
+            "reserveTokens".to_owned(),
+            serde_json::Value::Number(reserve_tokens.into()),
+        );
+        compaction.insert(
+            "keepRecentTokens".to_owned(),
+            serde_json::Value::Number(keep_recent_tokens.into()),
+        );
+        Ok(())
+    })
+}
+
+fn update_global_settings(
+    update: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>) -> Result<(), String>,
 ) -> Result<(), String> {
     let path = crate::cli::config::settings_path().map_err(|error| error.to_string())?;
     let mut settings = match fs::read_to_string(&path) {
@@ -65,24 +97,7 @@ pub fn save_global_retry_settings(
     let object = settings
         .as_object_mut()
         .ok_or_else(|| format!("settings file {} is not a JSON object", path.display()))?;
-    let retry = object
-        .entry("retry".to_owned())
-        .or_insert_with(|| serde_json::Value::Object(Default::default()))
-        .as_object_mut()
-        .ok_or_else(|| format!("retry setting in {} is not an object", path.display()))?;
-    retry.insert("enabled".to_owned(), serde_json::Value::Bool(enabled));
-    retry.insert(
-        "maxRetries".to_owned(),
-        serde_json::Value::Number(max_retries.into()),
-    );
-    retry.insert(
-        "baseDelayMs".to_owned(),
-        serde_json::Value::Number(base_delay_ms.into()),
-    );
-    retry.insert(
-        "maxAgentDelayMs".to_owned(),
-        serde_json::Value::Number(max_agent_delay_ms.into()),
-    );
+    update(object).map_err(|error| format!("settings file {}: {error}", path.display()))?;
     let text = serde_json::to_vec_pretty(&settings).map_err(|error| error.to_string())?;
     atomic_write(&path, &text)
 }

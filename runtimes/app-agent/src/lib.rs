@@ -53,7 +53,9 @@ pub use provider_settings::{
     load_configured_providers, remove_configured_provider, save_configured_provider,
     ConfiguredProvider,
 };
-pub use resource_settings::{save_global_resource_dirs, save_global_retry_settings};
+pub use resource_settings::{
+    save_global_compaction_settings, save_global_resource_dirs, save_global_retry_settings,
+};
 pub use tool_approval::ToolApprovalRequest;
 
 /// Returns the model catalog resolved by pi-rust from its local configuration.

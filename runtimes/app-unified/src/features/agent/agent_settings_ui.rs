@@ -14,6 +14,7 @@ enum Action {
     SaveDefault,
     SaveDefaultThinkingLevel,
     SaveRetrySettings,
+    SaveCompactionSettings,
     SaveQueueModes,
     SaveResourceDirs,
     SaveCredential,
@@ -38,6 +39,10 @@ pub(crate) struct AgentSettingsPanel {
     retry_base_delay_ms: String,
     retry_max_agent_delay_ms: String,
     retry_form_error: Option<String>,
+    compaction_enabled: bool,
+    compaction_reserve_tokens: String,
+    compaction_keep_recent_tokens: String,
+    compaction_form_error: Option<String>,
     steering_mode: Option<app_agent::cli::settings::QueueModeSetting>,
     follow_up_mode: Option<app_agent::cli::settings::QueueModeSetting>,
     skill_dirs: Vec<String>,
@@ -91,6 +96,9 @@ struct LoadedSettings {
     retry_max_retries: u32,
     retry_base_delay_ms: u64,
     retry_max_agent_delay_ms: u64,
+    compaction_enabled: bool,
+    compaction_reserve_tokens: i64,
+    compaction_keep_recent_tokens: i64,
     steering_mode: app_agent::cli::settings::QueueModeSetting,
     follow_up_mode: app_agent::cli::settings::QueueModeSetting,
     skill_dirs: Vec<String>,
@@ -262,6 +270,11 @@ impl AgentSettingsPanel {
                     self.retry_base_delay_ms = settings.retry_base_delay_ms.to_string();
                     self.retry_max_agent_delay_ms = settings.retry_max_agent_delay_ms.to_string();
                     self.retry_form_error = None;
+                    self.compaction_enabled = settings.compaction_enabled;
+                    self.compaction_reserve_tokens = settings.compaction_reserve_tokens.to_string();
+                    self.compaction_keep_recent_tokens =
+                        settings.compaction_keep_recent_tokens.to_string();
+                    self.compaction_form_error = None;
                     self.steering_mode = Some(settings.steering_mode);
                     self.follow_up_mode = Some(settings.follow_up_mode);
                     self.skill_dirs = settings.skill_dirs;
@@ -530,6 +543,74 @@ impl AgentSettingsPanel {
             }
         });
 
+        ui.add_space(8.0);
+        super::material_card(ui, theme, |ui| {
+            ui.strong(language::text(language, "agent_settings_compaction"));
+            ui.label(language::text(
+                language,
+                "agent_settings_compaction_description",
+            ));
+            ui.checkbox(
+                &mut self.compaction_enabled,
+                language::text(language, "agent_settings_compaction_enabled"),
+            );
+            egui::Grid::new("agent_compaction_settings_grid")
+                .num_columns(2)
+                .spacing([12.0, 8.0])
+                .show(ui, |ui| {
+                    ui.label(language::text(
+                        language,
+                        "agent_settings_compaction_reserve",
+                    ));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.compaction_reserve_tokens)
+                            .desired_width(120.0),
+                    );
+                    ui.end_row();
+                    ui.label(language::text(
+                        language,
+                        "agent_settings_compaction_keep_recent",
+                    ));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.compaction_keep_recent_tokens)
+                            .desired_width(120.0),
+                    );
+                    ui.end_row();
+                });
+            if let Some(error) = self.compaction_form_error.as_ref() {
+                ui.colored_label(app_material::warning(), error);
+            }
+            ui.add_space(8.0);
+            if ui
+                .add_enabled(
+                    self.action.is_none(),
+                    egui::Button::new(language::text(language, "agent_settings_save_compaction")),
+                )
+                .clicked()
+            {
+                let reserve_tokens = self.compaction_reserve_tokens.parse::<i64>();
+                let keep_recent_tokens = self.compaction_keep_recent_tokens.parse::<i64>();
+                match (reserve_tokens, keep_recent_tokens) {
+                    (Ok(reserve_tokens), Ok(keep_recent_tokens))
+                        if reserve_tokens >= 0 && keep_recent_tokens >= 0 =>
+                    {
+                        self.compaction_form_error = None;
+                        self.save_compaction_settings(
+                            self.compaction_enabled,
+                            reserve_tokens,
+                            keep_recent_tokens,
+                        );
+                    }
+                    _ => {
+                        self.compaction_form_error = Some(
+                            language::text(language, "agent_settings_compaction_values_error")
+                                .to_owned(),
+                        );
+                    }
+                }
+            }
+        });
+
         self.show_resource_directories(ui, theme, language);
 
         self.show_configured_providers(ui, theme, language);
@@ -712,6 +793,7 @@ impl AgentSettingsPanel {
                                 "agent_settings_default_thinking_level_saved"
                             }
                             Action::SaveRetrySettings => "agent_settings_retry_saved",
+                            Action::SaveCompactionSettings => "agent_settings_compaction_saved",
                             Action::SaveQueueModes => "agent_settings_queue_modes_saved",
                             Action::SaveResourceDirs => "agent_settings_resource_dirs_saved",
                             Action::SaveCredential => "agent_settings_key_saved",
@@ -1765,6 +1847,7 @@ impl AgentSettingsPanel {
                             Err(_) => (Vec::new(), true),
                         };
                     let retry_policy = settings.retry_policy();
+                    let compaction = settings.compaction_settings();
                     let mut auth =
                         app_agent::cli::config::read_auth().map_err(|error| error.to_string())?;
                     let default_model = settings.default_provider.zip(settings.default_model);
@@ -1779,6 +1862,9 @@ impl AgentSettingsPanel {
                         retry_max_retries: retry_policy.max_retries,
                         retry_base_delay_ms: retry_policy.base_delay_ms,
                         retry_max_agent_delay_ms: retry_policy.max_agent_delay_ms,
+                        compaction_enabled: compaction.enabled,
+                        compaction_reserve_tokens: compaction.reserve_tokens,
+                        compaction_keep_recent_tokens: compaction.keep_recent_tokens,
                         steering_mode: settings
                             .steering_mode
                             .unwrap_or(app_agent::cli::settings::QueueModeSetting::OneAtATime),
@@ -1833,6 +1919,17 @@ impl AgentSettingsPanel {
                 base_delay_ms,
                 max_agent_delay_ms,
             )
+        });
+    }
+
+    fn save_compaction_settings(
+        &mut self,
+        enabled: bool,
+        reserve_tokens: i64,
+        keep_recent_tokens: i64,
+    ) {
+        self.run_action(Action::SaveCompactionSettings, move || {
+            app_agent::save_global_compaction_settings(enabled, reserve_tokens, keep_recent_tokens)
         });
     }
 

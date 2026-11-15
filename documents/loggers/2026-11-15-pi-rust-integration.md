@@ -355,3 +355,9 @@
 - 独立复核发现固定版本的上游 `save_settings` 没有序列化 `retry`。app-agent 复用已有 JSONC 解析及同目录原子替换，仅更新 `retry.enabled`、`retry.maxRetries`、`retry.baseDelayMs`、`retry.maxAgentDelayMs`，原有 `retry.provider` 子字段会保留。上游 `RetrySettings::retry_policy()` 已将这些设置接入 `AgentHarnessOptions.retry`，自动重试只针对上游判定为 retryable 的 assistant 错误。
 - 独立复核覆盖默认值读取、非对象/损坏配置拒绝写入、数值解析失败、64 次位移上限、provider 子字段保留、禁用重试及新旧 session 生效边界。JSONC 注释会在局部更新时标准化移除，其余配置字段值保留。
 - 定向 rustfmt、`git diff --check` 与 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；既有 Android recovery dead-code 和 `block 0.1.6` future-incompatibility 警告仍在。未运行测试、UI 或 Windows/Linux 构建与运行。
+
+## Harness 自动上下文压缩策略续片
+
+- Material 设置页加入自动 compaction 开关、`reserveTokens` 和 `keepRecentTokens` 两个非负整数项；描述区分自动压缩与聊天页现有手动压缩。
+- 固定版本 `save_settings` 不会写回 `compaction`，app-agent 复用 JSONC 局部原子更新器写入三项字段，保留 `modelOverrides` 等现有值。上游 session builder 将 settings accessor 的结果传入 AgentHarness，后者在 token 估算达到模型窗口减去 reserve 的阈值时自动压缩；设置保存后重连或新建会话生效。
+- 独立复核覆盖默认策略、非负输入、预算超过模型窗口、关闭自动压缩、保留其他 compaction 字段与手动压缩入口。定向 rustfmt、`git diff --check` 与 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；既有 Android recovery dead-code 和 `block 0.1.6` future-incompatibility 警告仍在。未运行测试、UI 或 Windows/Linux 构建与运行。
