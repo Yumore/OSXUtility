@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use tempfile::Builder;
 
-const MAX_PREFERENCES_BYTES: u64 = 32 * 1024;
+const MAX_PREFERENCES_BYTES: u64 = 64 * 1024;
 pub(crate) const MAX_PI_SYSTEM_PROMPT_BYTES: usize = 4 * 1024;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -18,6 +18,7 @@ pub(crate) struct UserPreferences {
     pub(crate) download_notifications_enabled: bool,
     pub(crate) pi_markdown_theme: Option<String>,
     pub(crate) pi_request_timeout_seconds: Option<u64>,
+    pub(crate) pi_system_prompt_override: Option<String>,
     pub(crate) pi_system_prompt: Option<String>,
 }
 
@@ -30,6 +31,7 @@ impl Default for UserPreferences {
             download_notifications_enabled: true,
             pi_markdown_theme: None,
             pi_request_timeout_seconds: None,
+            pi_system_prompt_override: None,
             pi_system_prompt: None,
         }
     }
@@ -52,7 +54,7 @@ impl UserPreferences {
             return Err("UI preferences must be stored in a regular file.".to_owned());
         }
         if metadata.len() > MAX_PREFERENCES_BYTES {
-            return Err("UI preferences exceed the 32 KiB safety limit.".to_owned());
+            return Err("UI preferences exceed the 64 KiB safety limit.".to_owned());
         }
         let bytes =
             fs::read(&path).map_err(|error| format!("Could not read UI preferences: {error}"))?;
@@ -87,7 +89,7 @@ impl UserPreferences {
         let bytes = serde_json::to_vec(&self)
             .map_err(|error| format!("Could not encode UI preferences: {error}"))?;
         if bytes.len() as u64 > MAX_PREFERENCES_BYTES {
-            return Err("UI preferences exceed the 32 KiB safety limit.".to_owned());
+            return Err("UI preferences exceed the 64 KiB safety limit.".to_owned());
         }
         let mut temporary = Builder::new()
             .prefix(".ui-preferences-")

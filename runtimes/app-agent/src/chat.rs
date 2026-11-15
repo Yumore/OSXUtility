@@ -87,6 +87,7 @@ pub enum ChatSessionTarget {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChatStartupOptions {
     pub request_timeout_seconds: Option<u64>,
+    pub system_prompt_override: Option<String>,
     pub appended_system_prompt: Option<String>,
 }
 
@@ -136,7 +137,7 @@ pub struct ChatExtensionTheme {
 
 const MAX_CHAT_THEME_DIAGNOSTICS: usize = 8;
 const MAX_CHAT_THEME_DIAGNOSTIC_CHARS: usize = 512;
-const MAX_APPENDED_SYSTEM_PROMPT_BYTES: usize = 4 * 1024;
+const MAX_APP_SYSTEM_PROMPT_BYTES: usize = 4 * 1024;
 
 #[cfg(windows)]
 const BUILTIN_CHAT_TOOL_NAMES: &[&str] = &[
@@ -1229,14 +1230,16 @@ pub fn start_chat_in_with_context_and_request_timeout(
         project_context_paths,
         ChatStartupOptions {
             request_timeout_seconds,
+            system_prompt_override: None,
             appended_system_prompt: None,
         },
     )
 }
 
-/// Starts pi-rust with application-level request settings. The appended prompt
-/// is applied after upstream resource composition so `APPEND_SYSTEM.md`
-/// discovery keeps its normal precedence.
+/// Starts pi-rust with application-level request settings. The optional base
+/// prompt maps to `Args.system_prompt`; the additional prompt is applied after
+/// upstream resource composition so `APPEND_SYSTEM.md` discovery keeps its
+/// normal precedence.
 pub fn start_chat_in_with_context_and_options(
     target: ChatSessionTarget,
     workspace_root: PathBuf,
@@ -1247,10 +1250,16 @@ pub fn start_chat_in_with_context_and_options(
 ) -> Result<ChatClient, ChatFailure> {
     if startup_options.request_timeout_seconds == Some(0)
         || startup_options
+            .system_prompt_override
+            .as_ref()
+            .is_some_and(|prompt| {
+                prompt.len() > MAX_APP_SYSTEM_PROMPT_BYTES || prompt.contains('\0')
+            })
+        || startup_options
             .appended_system_prompt
             .as_ref()
             .is_some_and(|prompt| {
-                prompt.len() > MAX_APPENDED_SYSTEM_PROMPT_BYTES || prompt.contains('\0')
+                prompt.len() > MAX_APP_SYSTEM_PROMPT_BYTES || prompt.contains('\0')
             })
     {
         return Err(ChatFailure::Configuration);
@@ -1432,6 +1441,7 @@ async fn run_chat(
         Vec::new()
     };
     let mut args = cli::args::Args::default();
+    args.system_prompt = startup_options.system_prompt_override.clone();
     args.timeout = startup_options
         .request_timeout_seconds
         .map(std::time::Duration::from_secs);
@@ -2325,6 +2335,7 @@ async fn run_chat(
                     Some(ChatCommand::ForkSession) => {
                         let source_session_id = session.harness().session_id();
                         let mut args = cli::args::Args::default();
+                        args.system_prompt = startup_options.system_prompt_override.clone();
                         args.timeout = startup_options
                             .request_timeout_seconds
                             .map(std::time::Duration::from_secs);

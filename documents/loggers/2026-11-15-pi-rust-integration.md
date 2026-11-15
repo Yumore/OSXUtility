@@ -475,3 +475,10 @@
 
 - The approved app-owned Bash tool now receives the saved `shellCommandPrefix`. The settings UI had persisted this upstream field already, but the custom app tool constructor bypassed upstream `bash_options()`; this closes that runtime gap without changing the per-call approval gate.
 - `defaultTools` now selects the pinned upstream built-in tool set for ordinary and fork sessions. Verification confirmed OSXUtility's extra `ls`/`grep`/`find` helpers and explicitly approved native extension tools remain on their separate policies.
+
+
+## 2026-11-15 pi-rust base system prompt override
+
+- Added a 4096-byte app-level base-prompt override in Material Agent Settings and cross-platform UI preferences. It maps to `Args.system_prompt`; blank restores upstream prompt selection. The shared preferences file limit is 64 KiB to accommodate JSON escaping for both app prompt fields.
+- Startup and fork pass the override to pi-rust; `/reload` uses the captured args. Upstream `APPEND_SYSTEM.md` discovery remains active because `append_system_prompt` stays unset, and selected workspace context plus the app-level additional prompt are appended afterward. Tool approvals are unchanged.
+- Targeted formatting, an eight-key three-language audit, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. No tests, GUI, or Windows/Linux builds were run.

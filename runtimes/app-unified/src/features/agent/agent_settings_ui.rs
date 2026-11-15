@@ -65,6 +65,9 @@ pub(crate) struct AgentSettingsPanel {
     request_timeout_seconds: String,
     request_timeout_form_error: Option<String>,
     request_timeout_notice: Option<Result<(), String>>,
+    system_prompt_override: String,
+    system_prompt_override_form_error: Option<String>,
+    system_prompt_override_notice: Option<Result<(), String>>,
     appended_system_prompt: String,
     appended_system_prompt_form_error: Option<String>,
     appended_system_prompt_notice: Option<Result<(), String>>,
@@ -368,6 +371,10 @@ impl AgentSettingsPanel {
                 .pi_request_timeout_seconds
                 .map(|seconds| seconds.to_string())
                 .unwrap_or_default();
+            self.system_prompt_override = preferences
+                .pi_system_prompt_override
+                .clone()
+                .unwrap_or_default();
             self.appended_system_prompt = preferences.pi_system_prompt.clone().unwrap_or_default();
             self.request_timeout_loaded = true;
         }
@@ -548,6 +555,98 @@ impl AgentSettingsPanel {
                 .iter()
                 .find(|model| &model.provider == provider && &model.id == id)
                 .map(Model::supported_thinking_levels)
+        });
+
+        ui.add_space(8.0);
+        super::material_card(ui, theme, |ui| {
+            ui.strong(language::text(
+                language,
+                "agent_settings_system_prompt_override",
+            ));
+            ui.label(language::text(
+                language,
+                "agent_settings_system_prompt_override_description",
+            ));
+            let response = ui.add(
+                egui::TextEdit::multiline(&mut self.system_prompt_override)
+                    .desired_rows(5)
+                    .hint_text(language::text(
+                        language,
+                        "agent_settings_system_prompt_override_hint",
+                    )),
+            );
+            if response.changed() {
+                self.system_prompt_override_form_error = None;
+                self.system_prompt_override_notice = None;
+            }
+            ui.small(
+                language::text(language, "agent_settings_system_prompt_override_bytes")
+                    .replace("{bytes}", &self.system_prompt_override.len().to_string())
+                    .replace(
+                        "{limit}",
+                        &crate::user_preferences::MAX_PI_SYSTEM_PROMPT_BYTES.to_string(),
+                    ),
+            );
+            if let Some(error) = self.system_prompt_override_form_error.as_ref() {
+                ui.colored_label(app_material::warning(), error);
+            }
+            if let Some(Err(error)) = self.system_prompt_override_notice.as_ref() {
+                ui.colored_label(
+                    app_material::warning(),
+                    language::text(language, "agent_settings_system_prompt_override_save_error"),
+                )
+                .on_hover_text(error);
+            } else if self
+                .system_prompt_override_notice
+                .as_ref()
+                .is_some_and(Result::is_ok)
+            {
+                ui.label(language::text(
+                    language,
+                    "agent_settings_system_prompt_override_saved",
+                ));
+            }
+            ui.add_space(8.0);
+            if ui
+                .button(language::text(
+                    language,
+                    "agent_settings_save_system_prompt_override",
+                ))
+                .clicked()
+            {
+                let prompt = if self.system_prompt_override.trim().is_empty() {
+                    Some(None)
+                } else if self.system_prompt_override.len()
+                    <= crate::user_preferences::MAX_PI_SYSTEM_PROMPT_BYTES
+                    && !self.system_prompt_override.contains('\0')
+                {
+                    Some(Some(self.system_prompt_override.clone()))
+                } else {
+                    None
+                };
+                if let Some(prompt) = prompt {
+                    self.system_prompt_override_form_error = None;
+                    let previous = preferences.clone();
+                    let prompt_changed = previous.pi_system_prompt_override != prompt;
+                    preferences.pi_system_prompt_override = prompt;
+                    self.system_prompt_override_notice = Some(match preferences.save() {
+                        Ok(()) => {
+                            self.settings_changed |= prompt_changed;
+                            Ok(())
+                        }
+                        Err(error) => {
+                            *preferences = previous;
+                            Err(error)
+                        }
+                    });
+                } else {
+                    self.system_prompt_override_notice = None;
+                    self.system_prompt_override_form_error = Some(
+                        language::text(language, "agent_settings_system_prompt_override_error")
+                            .to_owned(),
+                    );
+                }
+            }
         });
 
         ui.add_space(8.0);

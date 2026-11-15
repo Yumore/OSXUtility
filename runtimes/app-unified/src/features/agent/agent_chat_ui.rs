@@ -336,6 +336,7 @@ pub(crate) struct AgentChatPanel {
     pending_model: Option<(String, String)>,
     target: app_agent::ChatSessionTarget,
     request_timeout_seconds: Option<u64>,
+    system_prompt_override: Option<String>,
     appended_system_prompt: Option<String>,
     current_session_id: Option<String>,
     session_name: String,
@@ -421,6 +422,7 @@ impl AgentChatPanel {
         preferences: &mut crate::user_preferences::UserPreferences,
     ) {
         self.request_timeout_seconds = preferences.pi_request_timeout_seconds;
+        self.system_prompt_override = preferences.pi_system_prompt_override.clone();
         self.appended_system_prompt = preferences.pi_system_prompt.clone();
         self.ensure_started();
         self.poll();
@@ -813,6 +815,7 @@ impl AgentChatPanel {
             self.project_context_paths.clone(),
             app_agent::ChatStartupOptions {
                 request_timeout_seconds: self.request_timeout_seconds,
+                system_prompt_override: self.system_prompt_override.clone(),
                 appended_system_prompt: self.appended_system_prompt.clone(),
             },
         ) {
