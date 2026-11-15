@@ -3,8 +3,10 @@ use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+#[cfg(target_os = "macos")]
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tempfile::NamedTempFile;
@@ -41,9 +43,13 @@ pub struct UpdateReport {
 
 pub fn active_database_directory() -> Option<PathBuf> {
     let versions = versions_directory()?;
+    let metadata = fs::symlink_metadata(&versions).ok()?;
+    if !metadata.is_dir() || metadata.file_type().is_symlink() {
+        return None;
+    }
     let canonical_versions = versions.canonicalize().ok()?;
     let entries = fs::read_dir(&canonical_versions).ok()?;
-    entries
+    let current_database = entries
         .filter_map(Result::ok)
         .filter_map(|entry| {
             let metadata = fs::symlink_metadata(entry.path()).ok()?;
@@ -60,7 +66,47 @@ pub fn active_database_directory() -> Option<PathBuf> {
             Some((entry.file_name(), canonical))
         })
         .max_by_key(|(name, _)| name.clone())
-        .map(|(_, path)| path)
+        .map(|(_, path)| path);
+    current_database.or_else(|| legacy_active_database_directory(&canonical_versions))
+}
+
+fn legacy_active_database_directory(canonical_versions: &Path) -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        static LEGACY_DATABASE_PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
+        let configured = LEGACY_DATABASE_PATH
+            .get_or_init(|| {
+                let output = Command::new("/usr/bin/defaults")
+                    .args([
+                        "read",
+                        "com.yumore.OSXUtility",
+                        "ClamAV.communityDatabaseDirectory",
+                    ])
+                    .output()
+                    .ok()?;
+                if !output.status.success() {
+                    return None;
+                }
+                let path = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
+                (!path.as_os_str().is_empty()).then_some(path)
+            })
+            .as_ref()?;
+        // Swift stored UUID-named directories and the active path in UserDefaults.
+        let metadata = fs::symlink_metadata(&configured).ok()?;
+        if !metadata.is_dir() || metadata.file_type().is_symlink() {
+            return None;
+        }
+        let canonical = configured.canonicalize().ok()?;
+        if canonical.parent() != Some(canonical_versions) || !has_signature_files(&canonical) {
+            return None;
+        }
+        return Some(canonical);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = canonical_versions;
+        None
+    }
 }
 
 pub fn update() -> Result<UpdateReport, String> {

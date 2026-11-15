@@ -181,3 +181,11 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 删除已由 Rust Settings、Monitoring 和 Packages 页面承接的 `MonitoringPreferencesView.swift`，以及只服务于该视图/旧菜单栏链路的 `MenuBarAgentService.swift`、`LocalMenuBarAgentService.swift`、`BeagleXDesktopOverlayManager.swift`、`BeagleXDesktopOverlayView.swift`。继续保留仍被旧监控与自动化源调用的指标、采样和快照类型。
 - 清理后 Git 跟踪产品源码为 46 个 Swift、3 个 Cleaner Plus Python 源/测试、0 个 C#。Cleaner Plus 主界面及两项测试仍有未迁移流程；当前没有可删的 C# 源码。第三方 toolchain/vendor 语言文件不计入产品源码。
 - 复核：锁定离线 macOS `cargo build --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 成功，包含 Security/CoreFoundation 原生符号链接；新增 Rust 模块定向 `rustfmt --check`、删除类型活动源码引用检索和 `git diff --check` 通过。未运行测试、钥匙串读写/授权实机操作、GUI、Release 打包或 Windows/Linux 目标构建。原有 `.DS_Store` 与 `security_ui.rs` 用户改动未纳入。
+
+## 2026-11-16 已迁移安全功能 Swift 源码清理
+
+- 删除 Rust `app-unified` 已承接的 15 个旧 Swift 文件：BeagleX 安全视图、综合调度器、扫描/签名/权限/网络/启动项/进程可见性/Machunt 实现、ClamAV 与 TwinClams 管理器、Finding 模型，以及仅供旧安全视图使用的 `AppTheme.swift`。
+- Rust 安全页已提供 ClamAV 文件扫描与复核后隔离、官方及 TwinClams 签名更新、单目标和 BeagleX 综合审计的每日/每周计划，以及 macOS 文件/启动项/网络进程/敏感权限/路径标记/进程可见性/Hosts/Machunt 检查。新隔离流程会在操作前重新验证指纹并用 ClamAV 复扫；不保留旧视图对未经复核的路径标记直接移入废纸篓的操作。
+- Rust 现在也会回读旧 macOS `ClamAV.communityDatabaseDirectory` 偏好；仅当配置路径是旧签名库版本目录的直接子级、不是符号链接且数据库文件有效时，才将其作为旧版目录加载，保证 Swift 下载的现存 TwinClams 库继续可用。
+- 全仓活动 Swift/Rust/scripts 引用检索未发现已删除类型的剩余调用。保留 `BeagleXAlertEvent.swift`，因为仍被保留的旧 Swift Automation manager 引用；Cleaner Plus Python 主程序和两个测试仍含未迁完工作流；受跟踪 C# 源码为 0。
+- 清理后受跟踪产品源码为 31 个 Swift、3 个 Cleaner Plus Python、0 个 C#。`cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过，存在未改动 Android integration dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、安全扫描/隔离操作、Release 打包或 Windows/Linux 构建；工作区既有 `.DS_Store` 与 `security_ui.rs` 修改未纳入。

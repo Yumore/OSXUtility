@@ -723,7 +723,7 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 
 - Removed the unreferenced C# launcher/terminal source group (`AntiDefenderEngineLauncher`, its PowerShell bootstrap, ConPTY host, terminal control, and generated assembly attributes). The active Windows release path builds and deploys the Rust `app-cli` release tool; no C# project or solution is tracked.
 - Kept the C# sources still loaded by PowerShell process-management compatibility flows: `AntiDefenderOpenFileResourceEnumerator`, `AntiDefenderTheme`, `AntiDefenderMaterialForm`, and `AntiDefenderMaterialDialog`.
-- As of 2026-11-16, the retired Swift app entry point and completed Cleanup, Downloads, Hosts, Screenshots, Archives, self-update, Applications UI, and standalone ClamAV UI have Rust replacements. Applications, MacPorts, Monitoring, Automation, and Security still retain Swift models/services with references from unfinished legacy call paths; continue removing them file by file after their callers migrate. No product Xcode project/workspace is tracked; the tracked Xcode fixture is inside Cargo's vendored test sources. The three tracked Cleaner Plus Python files remain while its rule execution and full workflows undergo parity migration; the Rule Store and rule-management UI are now in Rust. No product C# source remains. Three Swift examples under `runtimes/toolchains` are vendored third-party test fixtures, not product code.
+- As of 2026-11-16, the retired Swift app entry point and completed Cleanup, Downloads, Hosts, Screenshots, Archives, self-update, Applications UI, standalone ClamAV UI, and BeagleX/ClamAV security scan chain have Rust replacements. Applications, MacPorts, Monitoring, and Automation still retain Swift models/services with references from unfinished legacy call paths; continue removing them file by file after their callers migrate. The Swift `BeagleXAlertEvent` compatibility model remains referenced by the legacy Automation manager. No product Xcode project/workspace is tracked; the tracked Xcode fixture is inside Cargo's vendored test sources. The three tracked Cleaner Plus Python files remain while its full workflows undergo parity migration; the Rule Store, rule management, and rule-driven cleanup are now in Rust. No product C# source remains. Three Swift examples under `runtimes/toolchains` are vendored third-party test fixtures, not product code.
 
 ## 2026-11-15 Kudu Malware Protection localization
 
@@ -825,3 +825,11 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - Rust Monitoring/Settings 和 Packages 页已承接旧 `MonitoringPreferencesView.swift` 的主题、语言、App Store storefront、菜单栏指标、自动 purge、桌面浮窗、安全扫描计划、登录项、MacPorts 来源与密码设置。对应删除该视图及旧 `MenuBarAgentService.swift`、`LocalMenuBarAgentService.swift`、`BeagleXDesktopOverlayManager.swift`、`BeagleXDesktopOverlayView.swift`；仍有 Swift 调用点的共享指标/采样源继续保留。
 - 清理后产品 Swift 46 个，Cleaner Plus Python 源/测试 3 个，受跟踪 C# 0 个。Python 页面/测试仍未整文件完成 Rust 对等；C# 无可删源码。
 - 验证：锁定离线 macOS `cargo build --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 和新凭据模块 `rustfmt --check` 通过；删除符号活动源码检索为空。未运行测试、钥匙串实际读写、管理员授权、GUI、Release 包或 Windows/Linux 目标构建。
+
+## 2026-11-16 已迁移安全功能 Swift 源码清理
+
+- Rust `app-unified` 已接管旧 BeagleX/ClamAV Swift 安全链中的扫描、签名库管理、综合审计、隔离与计划任务；综合审计包括 ClamAV、启动项、网络进程、敏感权限、已知路径标记、进程可见性、Hosts 和 MIT Machunt。macOS 综合审计及单目标 ClamAV 扫描分别支持关闭/每日/每周计划，设置与旧 UserDefaults 数据已兼容导入自动化状态。
+- 删除已迁移且无外部调用的 15 个 Swift 实现/展示文件，并清除只服务于旧安全视图的 `AppTheme.swift`。Rust 隔离仅对 ClamAV 确认的命中开放，执行前复核文件指纹并单项复扫；旧路径标记直接移入废纸篓的宽松操作不再保留。
+- macOS 社区签名目录会兼容读取旧 `ClamAV.communityDatabaseDirectory` 偏好；Rust 校验路径必须位于原 TwinClams 版本目录之下、拒绝符号链接并检查数据库文件后才使用，因此旧 Swift 已下载的有效签名库仍可被复用。
+- 当前受跟踪产品源码为 31 个 Swift、3 个 Cleaner Plus Python 源/测试、0 个 C#。Cleaner Plus 尚有未迁移工作流；`BeagleXAlertEvent.swift` 继续由旧 Automation manager 使用。Cargo/toolchain/vendor 内第三方语言源码不计入。
+- 锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；未运行测试、GUI、安全操作、Release 打包或 Windows/Linux 构建，不能据此认定跨平台实机行为已验收。
