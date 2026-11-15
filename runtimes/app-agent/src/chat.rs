@@ -81,6 +81,24 @@ pub struct ChatUsage {
     pub cost_total: f64,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChatResources {
+    pub skills: Vec<ChatSkill>,
+    pub prompt_templates: Vec<ChatPromptTemplate>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatSkill {
+    pub name: String,
+    pub description: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatPromptTemplate {
+    pub name: String,
+    pub description: Option<String>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChatQueueKind {
     Steering,
@@ -123,6 +141,7 @@ pub enum ChatEvent {
         retry_supported: bool,
         thinking_level: ai::types::ThinkingLevel,
         queued_messages: Vec<ChatQueuedMessage>,
+        resources: ChatResources,
     },
     ModelChanged {
         model: ai::Model,
@@ -161,6 +180,7 @@ pub enum ChatEvent {
         retry_supported: bool,
         thinking_level: ai::types::ThinkingLevel,
         queued_messages: Vec<ChatQueuedMessage>,
+        resources: ChatResources,
     },
     Exported {
         path: PathBuf,
@@ -178,6 +198,8 @@ pub enum ChatEvent {
 
 enum ChatCommand {
     Prompt(String, Vec<ai::types::ImageContent>),
+    InvokeSkill(String, String),
+    InvokeTemplate(String, Vec<String>),
     Retry,
     SetModel(ai::Model),
     SetThinkingLevel(ai::types::ThinkingLevel),
@@ -204,6 +226,18 @@ impl ChatClient {
     pub fn send_prompt(&self, prompt: String, images: Vec<ai::types::ImageContent>) -> bool {
         self.commands
             .send(ChatCommand::Prompt(prompt, images))
+            .is_ok()
+    }
+
+    pub fn invoke_skill(&self, name: String, instructions: String) -> bool {
+        self.commands
+            .send(ChatCommand::InvokeSkill(name, instructions))
+            .is_ok()
+    }
+
+    pub fn invoke_template(&self, name: String, arguments: Vec<String>) -> bool {
+        self.commands
+            .send(ChatCommand::InvokeTemplate(name, arguments))
             .is_ok()
     }
 
@@ -353,8 +387,10 @@ async fn run_chat(
     args.no_builtin_tools = true;
     args.no_extensions = true;
     args.no_context_files = true;
-    args.no_skills = true;
-    args.no_prompt_templates = true;
+    // `project_trusted` is false below, so pi-rust limits discovery to the
+    // user's global resource directories. Project-local resources stay off.
+    args.no_skills = false;
+    args.no_prompt_templates = false;
     match &target {
         ChatSessionTarget::Latest => args.continue_session = !listed_sessions.is_empty(),
         ChatSessionTarget::New => {}
@@ -371,6 +407,13 @@ async fn run_chat(
                 return;
             }
         };
+    let resources = match harness.get_resources().await {
+        Ok(resources) => chat_resources_from_upstream(resources),
+        Err(_) => {
+            let _ = events.send(ChatEvent::Failed(ChatFailure::Startup));
+            return;
+        }
+    };
     let catalog = cli::provider::authenticated_catalog(&resolved);
     let mut session =
         cli::agent_session::AgentSession::new(harness, catalog, Vec::new(), cwd.clone());
@@ -411,6 +454,7 @@ async fn run_chat(
             retry_supported,
             thinking_level,
             queued_messages,
+            resources,
         })
         .is_err()
     {
@@ -450,6 +494,8 @@ async fn run_chat(
                     }
                     Some(
                         ChatCommand::Prompt(_, _)
+                        | ChatCommand::InvokeSkill(_, _)
+                        | ChatCommand::InvokeTemplate(_, _)
                         | ChatCommand::Retry
                         | ChatCommand::SetModel(_)
                         | ChatCommand::SetThinkingLevel(_)
@@ -505,6 +551,26 @@ async fn run_chat(
                         let active_session = session.clone();
                         active_prompt = Some(tokio::spawn(async move {
                             active_session.prompt(&prompt, images).await.map_err(|_| ())
+                        }));
+                    }
+                    Some(ChatCommand::InvokeSkill(name, instructions)) => {
+                        let active_session = session.clone();
+                        active_prompt = Some(tokio::spawn(async move {
+                            active_session
+                                .lane()
+                                .skill(&name, Some(&instructions))
+                                .await
+                                .map_err(|_| ())
+                        }));
+                    }
+                    Some(ChatCommand::InvokeTemplate(name, arguments)) => {
+                        let active_session = session.clone();
+                        active_prompt = Some(tokio::spawn(async move {
+                            active_session
+                                .lane()
+                                .prompt_from_template(&name, &arguments)
+                                .await
+                                .map_err(|_| ())
                         }));
                     }
                     Some(ChatCommand::Retry) => {
@@ -632,8 +698,8 @@ async fn run_chat(
                         args.no_builtin_tools = true;
                         args.no_extensions = true;
                         args.no_context_files = true;
-                        args.no_skills = true;
-                        args.no_prompt_templates = true;
+                        args.no_skills = false;
+                        args.no_prompt_templates = false;
                         args.native_durable = false;
                         args.session_dir = Some(session_root.clone());
                         match cli::session::build(&resolved, &args, &cwd, false).await {
@@ -668,6 +734,13 @@ async fn run_chat(
                                     .unwrap_or_default();
                                 let queued_messages =
                                     queue_snapshot(&forked_session).await.unwrap_or_default();
+                                let resources = match forked_session.harness().get_resources().await {
+                                    Ok(resources) => chat_resources_from_upstream(resources),
+                                    Err(_) => {
+                                        let _ = events.send(ChatEvent::Failed(ChatFailure::Fork));
+                                        continue;
+                                    }
+                                };
                                 let session_id = forked_session.harness().session_id();
                                 let sessions =
                                     list_sessions(&cwd, &session_root).await.unwrap_or_default();
@@ -691,6 +764,7 @@ async fn run_chat(
                                     retry_supported,
                                     thinking_level,
                                     queued_messages,
+                                    resources,
                                 });
                             }
                             Err(_) => {
@@ -948,6 +1022,31 @@ fn completion_event(
         failed,
         history,
         retry_supported,
+    }
+}
+
+fn chat_resources_from_upstream(
+    resources: crate::harness::types::AgentHarnessResources,
+) -> ChatResources {
+    ChatResources {
+        skills: resources
+            .skills
+            .unwrap_or_default()
+            .into_iter()
+            .map(|skill| ChatSkill {
+                name: skill.name,
+                description: skill.description,
+            })
+            .collect(),
+        prompt_templates: resources
+            .prompt_templates
+            .unwrap_or_default()
+            .into_iter()
+            .map(|template| ChatPromptTemplate {
+                name: template.name,
+                description: template.description,
+            })
+            .collect(),
     }
 }
 

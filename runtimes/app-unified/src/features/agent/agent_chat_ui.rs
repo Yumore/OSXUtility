@@ -15,6 +15,11 @@ struct ChatAttachment {
     bytes_len: usize,
 }
 
+enum ResourceInvocation {
+    Skill(String),
+    Template(String),
+}
+
 #[derive(Default)]
 pub(crate) struct AgentChatPanel {
     client: Option<app_agent::ChatClient>,
@@ -38,6 +43,9 @@ pub(crate) struct AgentChatPanel {
     current_session_id: Option<String>,
     sessions: Vec<app_agent::ChatSessionInfo>,
     messages: Vec<ChatMessage>,
+    resources: app_agent::ChatResources,
+    resource_instructions: String,
+    template_arguments: String,
     attachments: Vec<ChatAttachment>,
     queued_messages: Vec<app_agent::ChatQueuedMessage>,
     pending_queue_submission: Option<(app_agent::ChatQueueKind, String)>,
@@ -179,6 +187,7 @@ impl AgentChatPanel {
                         .replace("{cost}", &format!("{:.4}", usage.cost_total)),
                 );
             }
+            self.show_resources(ui, theme, language, can_manage_turn);
             let transcript_height = (ui.available_height() - 164.0).max(160.0);
             egui::ScrollArea::vertical()
                 .id_salt("agent_chat_transcript")
@@ -442,6 +451,136 @@ impl AgentChatPanel {
             self.error = Some(ChatFailure::Attachment);
         } else {
             self.error = None;
+        }
+    }
+
+    fn show_resources(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: Language,
+        can_invoke: bool,
+    ) {
+        let resources = self.resources.clone();
+        let mut invocation = None;
+        egui::CollapsingHeader::new(language::text(language, "agent_chat_resources"))
+            .default_open(false)
+            .show(ui, |ui| {
+                ui.small(language::text(language, "agent_chat_resources_description"));
+                if resources.skills.is_empty() && resources.prompt_templates.is_empty() {
+                    ui.weak(language::text(language, "agent_chat_resources_empty"));
+                    return;
+                }
+                if !resources.skills.is_empty() {
+                    super::material_card(ui, theme, |ui| {
+                        ui.label(
+                            RichText::new(language::text(language, "agent_chat_skills")).strong(),
+                        );
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.resource_instructions).hint_text(
+                                language::text(language, "agent_chat_skill_instructions_hint"),
+                            ),
+                        );
+                        for skill in &resources.skills {
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.label(RichText::new(&skill.name).strong());
+                                    if !skill.description.is_empty() {
+                                        ui.small(&skill.description);
+                                    }
+                                });
+                                if ui
+                                    .add_enabled(
+                                        can_invoke,
+                                        egui::Button::new(language::text(
+                                            language,
+                                            "agent_chat_resource_invoke",
+                                        )),
+                                    )
+                                    .clicked()
+                                {
+                                    invocation =
+                                        Some(ResourceInvocation::Skill(skill.name.clone()));
+                                }
+                            });
+                        }
+                    });
+                }
+                if !resources.prompt_templates.is_empty() {
+                    super::material_card(ui, theme, |ui| {
+                        ui.label(
+                            RichText::new(language::text(language, "agent_chat_templates"))
+                                .strong(),
+                        );
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.template_arguments).hint_text(
+                                language::text(language, "agent_chat_template_arguments_hint"),
+                            ),
+                        );
+                        for template in &resources.prompt_templates {
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.label(RichText::new(&template.name).strong());
+                                    if let Some(description) = &template.description {
+                                        if !description.is_empty() {
+                                            ui.small(description);
+                                        }
+                                    }
+                                });
+                                if ui
+                                    .add_enabled(
+                                        can_invoke,
+                                        egui::Button::new(language::text(
+                                            language,
+                                            "agent_chat_resource_invoke",
+                                        )),
+                                    )
+                                    .clicked()
+                                {
+                                    invocation =
+                                        Some(ResourceInvocation::Template(template.name.clone()));
+                                }
+                            });
+                        }
+                    });
+                }
+            });
+        match invocation {
+            Some(ResourceInvocation::Skill(name)) => {
+                let instructions = self.resource_instructions.trim().to_owned();
+                if self
+                    .client
+                    .as_ref()
+                    .is_some_and(|client| client.invoke_skill(name, instructions))
+                {
+                    self.running = true;
+                    self.streaming_index = None;
+                    self.retry_available = false;
+                    self.error = None;
+                } else {
+                    self.error = Some(ChatFailure::Runtime);
+                }
+            }
+            Some(ResourceInvocation::Template(name)) => {
+                let arguments = self
+                    .template_arguments
+                    .split_whitespace()
+                    .map(str::to_owned)
+                    .collect();
+                if self
+                    .client
+                    .as_ref()
+                    .is_some_and(|client| client.invoke_template(name, arguments))
+                {
+                    self.running = true;
+                    self.streaming_index = None;
+                    self.retry_available = false;
+                    self.error = None;
+                } else {
+                    self.error = Some(ChatFailure::Runtime);
+                }
+            }
+            None => {}
         }
     }
 
@@ -755,6 +894,7 @@ impl AgentChatPanel {
                     retry_supported,
                     thinking_level,
                     queued_messages,
+                    resources,
                 }) => {
                     self.retry_available = retry_supported;
                     self.messages = history;
@@ -769,6 +909,7 @@ impl AgentChatPanel {
                     self.sessions = sessions;
                     self.usage = usage;
                     self.queued_messages = queued_messages;
+                    self.resources = resources;
                     self.pending_queue_submission = None;
                     self.queue_clear_pending = false;
                     self.ready = true;
@@ -873,6 +1014,7 @@ impl AgentChatPanel {
                     retry_supported,
                     thinking_level,
                     queued_messages,
+                    resources,
                 }) => {
                     self.messages = history;
                     self.model = Some(model);
@@ -885,6 +1027,7 @@ impl AgentChatPanel {
                     self.sessions = sessions;
                     self.usage = usage;
                     self.queued_messages = queued_messages;
+                    self.resources = resources;
                     self.pending_queue_submission = None;
                     self.queue_clear_pending = false;
                     self.retry_available = retry_supported;

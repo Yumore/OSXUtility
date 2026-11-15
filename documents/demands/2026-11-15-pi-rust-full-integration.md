@@ -26,11 +26,11 @@
 | `rpi-agent` | agent loop、工具调用、事件、hooks、queue/steer/follow-up、thinking level、取消 | 会话视图、事件流、思考级别、工具审批、取消与排队操作 | 持久聊天、assistant 文本流、图片输入、会话内模型和 thinking level 切换、取消、上一轮重试、含图片的 steer/follow-up、待处理队列显示与清空已接入；工具与 hooks 未接入 |
 | `rpi-tools` | `read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`、Windows PowerShell、执行环境与输出边界 | 受授权工作区约束的工具面板、变更预览、命令确认及结果视图 | 未接入 |
 | `rpi-durable` | durable journal domain/storage，SQLite 可选后端 | 本地会话恢复与任务历史 | 未接入 |
-| `rpi-harness` | JSONL 会话持久化/恢复、branches/lanes、compaction、queue、resources、skills、templates、context | 会话列表、分支、压缩、待处理消息队列、资源/技能/模板与上下文管理 | 全局 JSONL 持久化、最近会话恢复、多会话列表/新建/切换、独立会话 fork、token/费用汇总、显式压缩、历史树浏览/定位、对话导出及 steer/follow-up 队列读取和清空已接入；资源与项目上下文未接入 |
+| `rpi-harness` | JSONL 会话持久化/恢复、branches/lanes、compaction、queue、resources、skills、templates、context | 会话列表、分支、压缩、待处理消息队列、资源/技能/模板与上下文管理 | 全局 JSONL 持久化、最近会话恢复、多会话列表/新建/切换、独立会话 fork、token/费用汇总、显式压缩、历史树浏览/定位、对话导出、steer/follow-up 队列、全局技能和模板浏览及显式调用已接入；项目资源与上下文未接入 |
 | `rpi-extensions` | 本地 Rust 插件加载、工具/provider/event/resource/renderer/lifecycle 扩展 | 扩展清单、信任/启停、能力声明和诊断 | crate 已作为依赖公开；集成流程未接入 |
 | `rpi-plugin-sdk` | 稳定 C ABI、插件开发协议与可选 provider helper | 扩展 ABI 兼容及管理 | crate 已作为依赖公开；插件管理 UI 未接入 |
 | `rpi-tui` | 终端输入编辑器、Markdown、transcript 与基础组件 | 逐项迁移为 Material 输入、内容/代码块、转录及键盘操作 | crate 已作为依赖公开；不作为主 UI；尚未迁移 |
-| `rpi-cli` | 单次 prompt、text/json/RPC 模式、provider/model/auth/settings/thinking level、resume/session、compact/retry/export/fork、扩展/资源/包管理、server/connect、文档/技能/模板、install/update | 将用户可见命令动作映射成 Material 页、对话操作、后台任务和远程连接设置 | 目录、默认模型、凭据管理、会话列表/新建/恢复、独立会话 fork、compact、retry、thinking level、历史树定位、steer/follow-up 排队及 Markdown/HTML/JSONL 对话导出已接入；其余动作未接入 |
+| `rpi-cli` | 单次 prompt、text/json/RPC 模式、provider/model/auth/settings/thinking level、resume/session、compact/retry/export/fork、扩展/资源/包管理、server/connect、文档/技能/模板、install/update | 将用户可见命令动作映射成 Material 页、对话操作、后台任务和远程连接设置 | 目录、默认模型、凭据管理、会话列表/新建/恢复、独立会话 fork、compact、retry、thinking level、历史树定位、steer/follow-up 排队、Markdown/HTML/JSONL 对话导出，以及用户级 skill/template 浏览与显式调用已接入；其余动作未接入 |
 | `rpi-telemetry` | runtime telemetry 和使用事件 | 隐私设置、诊断/用量视图与受控日志 | crate 已作为依赖公开；产品行为未接入 |
 
 ## 当前实现切片
@@ -40,7 +40,7 @@
 - 设置页可保存全局默认 provider/model，并管理目录 provider 的 API 凭据。设置经 pi-rust API 写入 `~/.rpi/agent/settings.json` 与 `auth.json`；Unix 凭据文件为 0600 权限但未加密，Windows 不提供相同 Unix 文件权限保证。界面只显示是否已保存；输入使用遮蔽控件，离开页面或释放面板时清除输入缓冲。
 - 对话页通过上游 provider resolver、`session::build` 和 `AgentSession` 发起用户显式提交的请求，并读取 pi-rust 事件广播呈现 assistant 文本流；JSONL 会话存储在全局 pi-rust 配置目录下的 `osxutility-sessions` 并恢复最近会话。取消按钮调用上游 abort。
 - 聊天页模型选择器来自上游 authenticated catalog，切换调用 `AgentSession::set_model`，只影响当前 session；思考强度选择器按当前模型的 supported levels 展示，并调用 `AgentSession::set_thinking_level`；全局默认仍由设置页管理。会话选择器使用上游 JSONL repo 列出全局 pi-rust 配置目录下的会话，支持新建和恢复指定 session；会话转录沿当前 tip 的 parent 链读取。
-- 完成 prompt 后显示上游累积的消息数、token 和费用统计；对话页支持通过上游 retry API 重试最后一轮，并在每轮完成后从 JSONL tip parent 链刷新转录以匹配持久历史。用户可显式调用 compaction，完成后也会刷新会话列表与 usage。会话树可浏览历史条目并从所选位置继续，后续记录仍保留；切换后仅当上游 retry 会选择当前分支的最后一条 user 消息时才开放重试。可将当前活动分支 fork 成具有独立 session ID 的新会话，原 session 保留。压缩入口提示可能产生 API 费用。对话可按上游导出器写为 Markdown、HTML 或 JSONL；导出包含会话内容/条目元数据，不导出 provider 凭据或设置，界面提醒分享前检查敏感信息。支持选择最多 4 张图片，总大小不超过 16 MiB；按上游 MIME 签名识别，单张上限 5 MiB，并仅对声明支持图片输入的模型开放。图片会随消息和排队消息保存到上游 JSONL；composer 显示附件文件名/大小，转录显示附件数量，当前不显示缩略图。当前聊天默认禁用工具、扩展、项目上下文、技能和模板，避免未集成审批 UI 前产生文件、命令或插件副作用；请求错误只呈现通用本地化信息。资源/项目上下文和其他 usage 明细尚未接入。
+- 完成 prompt 后显示上游累积的消息数、token 和费用统计；对话页支持通过上游 retry API 重试最后一轮，并在每轮完成后从 JSONL tip parent 链刷新转录以匹配持久历史。用户可显式调用 compaction，完成后也会刷新会话列表与 usage。会话树可浏览历史条目并从所选位置继续，后续记录仍保留；切换后仅当上游 retry 会选择当前分支的最后一条 user 消息时才开放重试。可将当前活动分支 fork 成具有独立 session ID 的新会话，原 session 保留。压缩入口提示可能产生 API 费用。对话可按上游导出器写为 Markdown、HTML 或 JSONL；导出包含会话内容/条目元数据，不导出 provider 凭据或设置，界面提醒分享前检查敏感信息。支持选择最多 4 张图片，总大小不超过 16 MiB；按上游 MIME 签名识别，单张上限 5 MiB，并仅对声明支持图片输入的模型开放。图片会随消息和排队消息保存到上游 JSONL；composer 显示附件文件名/大小，转录显示附件数量，当前不显示缩略图。聊天只发现 pi-rust 用户级技能与提示模板，不扫描项目资源；页面展示资源名称/说明，用户点击后调用上游 skill/template 接口，将资源内容提交到当前会话。模板参数按空格拆分，不支持带空格引号参数。工具、扩展、项目上下文仍禁用，避免未集成审批 UI 前产生文件、命令或插件副作用；请求错误只呈现通用本地化信息。项目资源/上下文和其他 usage 明细尚未接入。
 - 生成期间可将文本和图片作为 steering 消息注入当前轮，或排队为 follow-up；面板读取并显示 steering/follow-up 队列、保留图片条目的附件数量，并可清空整条队列。队列提交成功后才清除编辑器草稿；当前未提供单条删除或拖动排序。
 - 其余功能仍按上表逐片实现，不能据此宣称全功能接入完成。
 

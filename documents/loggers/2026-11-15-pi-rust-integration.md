@@ -122,3 +122,15 @@
 - 本次新增 Rust 源 `rustfmt --check` 通过；`git diff --check` 通过；模型目录、provider 设置和对话 UI 文案键覆盖简中/繁中/英语。
 - 上游 MIT 与 NOTICE 文件 SHA-256 与原始克隆文件一致。
 - 未运行测试；无实际模型请求、设备/GUI 运行验证，也没有 Windows/Linux 构建验证。
+
+## 用户级技能与提示模板续片
+
+- `rpi-cli` session build 开启上游用户级 skills 和 prompt templates discovery；通过 `project_trusted=false` 限制为 pi-rust 全局用户目录，仍关闭项目上下文、工具和扩展。会话 fork 使用同一组 flags。
+- 聊天页新增折叠资源列表，显示资源名称和说明。用户点击后，worker 串行调用上游 `AgentLane::skill` 或 `prompt_from_template`；模板参数以空白分隔，技能可附加一段说明。调用以正常 user entry 写入当前 JSONL 会话并计入模型请求。
+- 三种界面语言均补齐说明，明确资源内容会发送给当前模型且项目资源未加载。资源列表不展示本地绝对路径。
+- 项目级 `AGENTS.md`/`CLAUDE.md`、SYSTEM/APPEND_SYSTEM 文件、项目 skills/templates、工具和扩展仍未接入；资源页面也不提供模板参数的引号分词。
+
+## 用户级技能与提示模板验证
+
+- `rustfmt --edition 2021 --check`、`git diff --check` 通过；`cargo check --locked --offline --jobs 6 -p app-unified` 通过。构建输出包含既有 Android recovery dead-code 警告和 `block 0.1.6` future-incompatibility 提示。
+- 未运行测试、真实模型请求或 GUI；Windows/Linux 构建与运行未验证。

@@ -19,8 +19,9 @@ pub use rpi_tui as tui;
 
 mod chat;
 pub use chat::{
-    start_chat, ChatClient, ChatEvent, ChatExportFormat, ChatFailure, ChatMessage, ChatQueueKind,
-    ChatQueuedMessage, ChatRole, ChatSessionInfo, ChatSessionTarget, ChatTreeTarget, ChatUsage,
+    start_chat, ChatClient, ChatEvent, ChatExportFormat, ChatFailure, ChatMessage,
+    ChatPromptTemplate, ChatQueueKind, ChatQueuedMessage, ChatResources, ChatRole, ChatSessionInfo,
+    ChatSessionTarget, ChatSkill, ChatTreeTarget, ChatUsage,
 };
 
 /// Returns the model catalog resolved by pi-rust from its local configuration.
