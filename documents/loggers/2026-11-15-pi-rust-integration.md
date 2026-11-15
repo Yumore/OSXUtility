@@ -34,6 +34,19 @@
 - session 切换和重连只在请求空闲时开放，先关闭并 join 原 worker，确保原 session writer lease 释放后再建立目标会话。
 - 使用 `AgentSession::usage_stats` 显示累计消息数、总 token 与费用；每轮完成后刷新。费用格式按上游累计值显示四位小数。
 
+## 重试与会话压缩续片
+
+- 重试调用上游 `AgentSession::retry()`，重复发送会话最后一条 user 消息；UI 不重复插入 user 消息，并为重试回复显示独立 assistant 气泡。每轮完成后从 JSONL tip parent 链刷新转录，因此界面反映上游实际追加的回复。恢复历史时若存在 user 轮次也可重试。
+- 压缩调用 `AgentSession::compact(None)`；操作明确由用户触发，并提示可能产生 API 费用。执行中锁住发送、会话切换、模型切换和重连；完成后沿当前 tip parent 链刷新转录、session 列表与 usage。usage 读取失败时保留上一次显示值。
+- 两项操作共用通用错误映射，不回显上游请求或 provider 原文。压缩失败会退出 busy 状态，可继续操作；重试失败保留最后一轮并再次开放重试。
+- 简中、繁中、英语文案已覆盖按钮、费用提示、忙碌状态与压缩错误。
+
+## 本续片验证
+
+- `rustfmt --edition 2021 --check runtimes/app-agent/src/chat.rs runtimes/app-unified/src/features/agent/agent_chat_ui.rs` 与 `git diff --check` 通过。
+- `cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 通过；保留既存 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。
+- 未运行测试、真实模型请求或 GUI；Windows/Linux 构建与运行仍未验证。
+
 ## 复核与验证
 
 - `cargo check --locked --offline --jobs 6 -p app-unified`：macOS 主机通过；仅有既存 Android recovery dead-code 警告和 `block 0.1.6` future-incompat 提示。

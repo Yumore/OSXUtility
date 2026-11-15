@@ -10,6 +10,8 @@ pub(crate) struct AgentChatPanel {
     started: bool,
     ready: bool,
     running: bool,
+    compacting: bool,
+    retry_available: bool,
     model: Option<app_agent::ai::Model>,
     available_models: Vec<app_agent::ai::Model>,
     pending_model: Option<(String, String)>,
@@ -31,7 +33,11 @@ impl AgentChatPanel {
         ui.heading(language::text(language, "agent_chat_title"));
         ui.label(language::text(language, "agent_chat_description"));
         ui.horizontal(|ui| {
-            if !self.running && self.pending_model.is_none() && self.client.is_some() {
+            if !self.running
+                && !self.compacting
+                && self.pending_model.is_none()
+                && self.client.is_some()
+            {
                 if ui
                     .button(language::text(language, "agent_chat_reconnect"))
                     .clicked()
@@ -74,6 +80,43 @@ impl AgentChatPanel {
             ui.add_space(8.0);
             self.show_session_selector(ui, language);
             self.show_model_selector(ui, language);
+            ui.horizontal(|ui| {
+                let has_turn = self
+                    .messages
+                    .iter()
+                    .any(|message| message.role == ChatRole::User);
+                let can_manage_turn =
+                    !self.running && !self.compacting && self.pending_model.is_none();
+                if ui
+                    .add_enabled(
+                        can_manage_turn && has_turn,
+                        egui::Button::new(language::text(language, "agent_chat_compact")),
+                    )
+                    .on_hover_text(language::text(language, "agent_chat_compact_hint"))
+                    .clicked()
+                {
+                    if self.client.as_ref().is_some_and(|client| client.compact()) {
+                        self.compacting = true;
+                        self.error = None;
+                    } else {
+                        self.error = Some(ChatFailure::Runtime);
+                    }
+                }
+                if self.retry_available
+                    && ui
+                        .add_enabled(
+                            can_manage_turn,
+                            egui::Button::new(language::text(language, "agent_chat_retry_turn")),
+                        )
+                        .clicked()
+                {
+                    self.retry_turn();
+                }
+                if self.compacting {
+                    ui.spinner();
+                    ui.weak(language::text(language, "agent_chat_compacting"));
+                }
+            });
             if let Some(usage) = &self.usage {
                 ui.small(
                     language::text(language, "agent_chat_usage")
@@ -82,7 +125,7 @@ impl AgentChatPanel {
                         .replace("{cost}", &format!("{:.4}", usage.cost_total)),
                 );
             }
-            let transcript_height = (ui.available_height() - 132.0).max(160.0);
+            let transcript_height = (ui.available_height() - 164.0).max(160.0);
             egui::ScrollArea::vertical()
                 .id_salt("agent_chat_transcript")
                 .max_height(transcript_height)
@@ -123,7 +166,9 @@ impl AgentChatPanel {
                         }
                     }
                 } else {
-                    let can_send = !self.input.trim().is_empty();
+                    let can_send = !self.input.trim().is_empty()
+                        && !self.compacting
+                        && self.pending_model.is_none();
                     if ui
                         .add_enabled(
                             can_send,
@@ -146,7 +191,7 @@ impl AgentChatPanel {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
         }
-        if self.running {
+        if self.running || self.compacting {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
         }
@@ -177,6 +222,8 @@ impl AgentChatPanel {
                     sessions,
                     usage,
                 }) => {
+                    self.retry_available =
+                        history.iter().any(|message| message.role == ChatRole::User);
                     self.messages = history;
                     self.model = Some(model);
                     self.available_models = models;
@@ -196,6 +243,23 @@ impl AgentChatPanel {
                 Ok(ChatEvent::Usage(usage)) => {
                     self.usage = Some(usage);
                 }
+                Ok(ChatEvent::Compacted {
+                    history,
+                    sessions,
+                    usage,
+                }) => {
+                    self.messages = history;
+                    self.sessions = sessions;
+                    if usage.is_some() {
+                        self.usage = usage;
+                    }
+                    self.retry_available = self
+                        .messages
+                        .iter()
+                        .any(|message| message.role == ChatRole::User);
+                    self.compacting = false;
+                    self.error = None;
+                }
                 Ok(ChatEvent::Streaming(text)) => {
                     if let Some(index) = self.streaming_index {
                         if let Some(message) = self.messages.get_mut(index) {
@@ -203,20 +267,48 @@ impl AgentChatPanel {
                         }
                     }
                 }
-                Ok(ChatEvent::Finished { final_text, failed }) => {
-                    if let (Some(index), Some(text)) = (self.streaming_index, final_text) {
+                Ok(ChatEvent::Finished {
+                    final_text,
+                    failed,
+                    history,
+                }) => {
+                    if let Some(history) = history {
+                        self.messages = history;
+                    } else if let (Some(index), Some(text)) = (self.streaming_index, final_text) {
                         if let Some(message) = self.messages.get_mut(index) {
                             message.text = text;
                         }
                     }
                     self.running = false;
                     self.streaming_index = None;
+                    self.retry_available = self
+                        .messages
+                        .iter()
+                        .any(|message| message.role == ChatRole::User);
                     if failed {
                         self.error = Some(ChatFailure::Request);
                     }
                 }
                 Ok(ChatEvent::Failed(error)) => {
                     self.running = false;
+                    if error == ChatFailure::Compact {
+                        self.compacting = false;
+                    }
+                    if error == ChatFailure::Request {
+                        if let Some(index) = self.streaming_index {
+                            if self
+                                .messages
+                                .get(index)
+                                .is_some_and(|message| message.text.is_empty())
+                            {
+                                self.messages.remove(index);
+                            }
+                        }
+                        self.retry_available = self
+                            .messages
+                            .iter()
+                            .any(|message| message.role == ChatRole::User);
+                    }
                     self.error = Some(error);
                     if error == ChatFailure::Model {
                         self.pending_model = None;
@@ -226,6 +318,7 @@ impl AgentChatPanel {
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
                     self.running = false;
+                    self.compacting = false;
                     self.ready = false;
                     self.error = Some(ChatFailure::Runtime);
                     break;
@@ -255,6 +348,31 @@ impl AgentChatPanel {
             self.streaming_index = Some(self.messages.len() - 1);
             self.input.clear();
             self.running = true;
+            self.retry_available = false;
+            self.error = None;
+        } else {
+            self.error = Some(ChatFailure::Runtime);
+        }
+    }
+
+    fn retry_turn(&mut self) {
+        if !self
+            .messages
+            .iter()
+            .any(|message| message.role == ChatRole::User)
+        {
+            self.retry_available = false;
+            return;
+        }
+
+        if self.client.as_ref().is_some_and(|client| client.retry()) {
+            self.messages.push(ChatMessage {
+                role: ChatRole::Assistant,
+                text: String::new(),
+            });
+            self.streaming_index = Some(self.messages.len() - 1);
+            self.running = true;
+            self.retry_available = false;
             self.error = None;
         } else {
             self.error = Some(ChatFailure::Runtime);
@@ -270,29 +388,32 @@ impl AgentChatPanel {
         let mut selected = displayed.clone();
         ui.horizontal(|ui| {
             ui.label(language::text(language, "agent_chat_model"));
-            ui.add_enabled_ui(!self.running && self.pending_model.is_none(), |ui| {
-                egui::ComboBox::from_id_salt("agent_chat_model_selector")
-                    .selected_text(
-                        displayed
-                            .as_ref()
-                            .and_then(|key| {
-                                self.available_models
-                                    .iter()
-                                    .find(|model| model_key(model) == *key)
-                            })
-                            .map(model_label)
-                            .unwrap_or_else(|| "—".to_owned()),
-                    )
-                    .show_ui(ui, |ui| {
-                        for model in &self.available_models {
-                            ui.selectable_value(
-                                &mut selected,
-                                Some(model_key(model)),
-                                model_label(model),
-                            );
-                        }
-                    });
-            });
+            ui.add_enabled_ui(
+                !self.running && !self.compacting && self.pending_model.is_none(),
+                |ui| {
+                    egui::ComboBox::from_id_salt("agent_chat_model_selector")
+                        .selected_text(
+                            displayed
+                                .as_ref()
+                                .and_then(|key| {
+                                    self.available_models
+                                        .iter()
+                                        .find(|model| model_key(model) == *key)
+                                })
+                                .map(model_label)
+                                .unwrap_or_else(|| "—".to_owned()),
+                        )
+                        .show_ui(ui, |ui| {
+                            for model in &self.available_models {
+                                ui.selectable_value(
+                                    &mut selected,
+                                    Some(model_key(model)),
+                                    model_label(model),
+                                );
+                            }
+                        });
+                },
+            );
             if self.pending_model.is_some() {
                 ui.spinner();
                 ui.weak(language::text(language, "agent_chat_model_changing"));
@@ -322,30 +443,33 @@ impl AgentChatPanel {
         let current = self.current_session_id.clone();
         let mut selected = current.clone();
         let mut create_new = false;
-        ui.add_enabled_ui(!self.running && self.pending_model.is_none(), |ui| {
-            ui.horizontal(|ui| {
-                ui.label(language::text(language, "agent_chat_session"));
-                egui::ComboBox::from_id_salt("agent_chat_session_selector")
-                    .selected_text(current.as_deref().map(short_session_label).unwrap_or_else(
-                        || language::text(language, "agent_chat_session_unknown").to_owned(),
-                    ))
-                    .show_ui(ui, |ui| {
-                        for session in &self.sessions {
-                            ui.selectable_value(
-                                &mut selected,
-                                Some(session.id.clone()),
-                                short_session_label(&session.id),
-                            );
-                        }
-                    });
-                if ui
-                    .button(language::text(language, "agent_chat_new_session"))
-                    .clicked()
-                {
-                    create_new = true;
-                }
-            });
-        });
+        ui.add_enabled_ui(
+            !self.running && !self.compacting && self.pending_model.is_none(),
+            |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(language::text(language, "agent_chat_session"));
+                    egui::ComboBox::from_id_salt("agent_chat_session_selector")
+                        .selected_text(current.as_deref().map(short_session_label).unwrap_or_else(
+                            || language::text(language, "agent_chat_session_unknown").to_owned(),
+                        ))
+                        .show_ui(ui, |ui| {
+                            for session in &self.sessions {
+                                ui.selectable_value(
+                                    &mut selected,
+                                    Some(session.id.clone()),
+                                    short_session_label(&session.id),
+                                );
+                            }
+                        });
+                    if ui
+                        .button(language::text(language, "agent_chat_new_session"))
+                        .clicked()
+                    {
+                        create_new = true;
+                    }
+                });
+            },
+        );
         if create_new {
             self.switch_session(app_agent::ChatSessionTarget::New);
         } else if selected != current {
@@ -360,6 +484,8 @@ impl AgentChatPanel {
         self.started = false;
         self.ready = false;
         self.running = false;
+        self.compacting = false;
+        self.retry_available = false;
         self.model = None;
         self.available_models.clear();
         self.pending_model = None;
@@ -397,6 +523,7 @@ fn failure_key(failure: ChatFailure) -> &'static str {
         ChatFailure::Configuration => "agent_chat_configuration_error",
         ChatFailure::Request => "agent_chat_request_error",
         ChatFailure::Model => "agent_chat_model_error",
+        ChatFailure::Compact => "agent_chat_compact_error",
         ChatFailure::Startup | ChatFailure::Runtime => "agent_chat_start_error",
     }
 }

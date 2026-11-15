@@ -54,6 +54,7 @@ pub enum ChatFailure {
     Startup,
     Request,
     Model,
+    Compact,
     Runtime,
 }
 
@@ -68,18 +69,26 @@ pub enum ChatEvent {
         usage: Option<ChatUsage>,
     },
     ModelChanged(ai::Model),
+    Compacted {
+        history: Vec<ChatMessage>,
+        sessions: Vec<ChatSessionInfo>,
+        usage: Option<ChatUsage>,
+    },
     Usage(ChatUsage),
     Streaming(String),
     Finished {
         final_text: Option<String>,
         failed: bool,
+        history: Option<Vec<ChatMessage>>,
     },
     Failed(ChatFailure),
 }
 
 enum ChatCommand {
     Prompt(String),
+    Retry,
     SetModel(ai::Model),
+    Compact,
     Abort,
     Shutdown,
 }
@@ -96,12 +105,20 @@ impl ChatClient {
         self.commands.send(ChatCommand::Prompt(prompt)).is_ok()
     }
 
+    pub fn retry(&self) -> bool {
+        self.commands.send(ChatCommand::Retry).is_ok()
+    }
+
     pub fn abort(&self) -> bool {
         self.commands.send(ChatCommand::Abort).is_ok()
     }
 
     pub fn set_model(&self, model: ai::Model) -> bool {
         self.commands.send(ChatCommand::SetModel(model)).is_ok()
+    }
+
+    pub fn compact(&self) -> bool {
+        self.commands.send(ChatCommand::Compact).is_ok()
     }
 
     pub fn try_recv(&self) -> Result<ChatEvent, TryRecvError> {
@@ -261,14 +278,25 @@ async fn run_chat(
                         let _ = session.abort().await;
                         break;
                     }
-                    Some(ChatCommand::Prompt(_) | ChatCommand::SetModel(_)) => {}
+                    Some(
+                        ChatCommand::Prompt(_)
+                        | ChatCommand::Retry
+                        | ChatCommand::SetModel(_)
+                        | ChatCommand::Compact,
+                    ) => {}
                 },
                 result = active => {
                     discard_pending_events(&mut upstream_events);
                     active_prompt = None;
                     match result {
                         Ok(Ok(result)) => {
-                            let _ = events.send(completion_event(result));
+                            let history = match (session.entries().await, session.tip_id().await) {
+                                (Ok(entries), Ok(tip)) => {
+                                    Some(history_from_entries(entries, tip.as_deref()))
+                                }
+                                _ => None,
+                            };
+                            let _ = events.send(completion_event(result, history));
                             if let Ok(usage) = session.usage_stats().await {
                                 let _ = events.send(ChatEvent::Usage(usage_from_stats(usage)));
                             }
@@ -299,6 +327,16 @@ async fn run_chat(
                             active_session.prompt(&prompt, Vec::new()).await.map_err(|_| ())
                         }));
                     }
+                    Some(ChatCommand::Retry) => {
+                        let active_session = session.clone();
+                        active_prompt = Some(tokio::spawn(async move {
+                            active_session
+                                .retry()
+                                .await
+                                .map_err(|_| ())?
+                                .ok_or(())
+                        }));
+                    }
                     Some(ChatCommand::SetModel(model)) => {
                         match session.set_model(model.clone()).await {
                             Ok(()) => {
@@ -309,6 +347,24 @@ async fn run_chat(
                             }
                         }
                     }
+                    Some(ChatCommand::Compact) => match session.compact(None).await {
+                        Ok(()) => {
+                            match (session.entries().await, session.tip_id().await) {
+                                (Ok(entries), Ok(tip)) => {
+                                    let history = history_from_entries(entries, tip.as_deref());
+                                    let usage = session.usage_stats().await.ok().map(usage_from_stats);
+                                    let sessions = list_sessions(&cwd, &session_root).await.unwrap_or_default();
+                                    let _ = events.send(ChatEvent::Compacted { history, sessions, usage });
+                                }
+                                _ => {
+                                    let _ = events.send(ChatEvent::Failed(ChatFailure::Compact));
+                                }
+                            }
+                        }
+                        Err(_) => {
+                            let _ = events.send(ChatEvent::Failed(ChatFailure::Compact));
+                        }
+                    },
                     Some(ChatCommand::Abort) => {}
                     Some(ChatCommand::Shutdown) | None => break,
                 },
@@ -370,7 +426,10 @@ fn discard_pending_events(events: &mut tokio::sync::broadcast::Receiver<agent::A
     }
 }
 
-fn completion_event(result: crate::harness::agent_harness::RunResult) -> ChatEvent {
+fn completion_event(
+    result: crate::harness::agent_harness::RunResult,
+    history: Option<Vec<ChatMessage>>,
+) -> ChatEvent {
     use crate::harness::agent_harness::HarnessRunOutcome;
     let (final_message, failed) = match result.outcome {
         HarnessRunOutcome::Completed { final_message, .. }
@@ -380,7 +439,11 @@ fn completion_event(result: crate::harness::agent_harness::RunResult) -> ChatEve
     };
     let final_text =
         final_message.map(|message| ai::types::Content::text_only(&message.content, "\n"));
-    ChatEvent::Finished { final_text, failed }
+    ChatEvent::Finished {
+        final_text,
+        failed,
+        history,
+    }
 }
 
 fn usage_from_stats(stats: cli::agent_session::SessionUsageStats) -> ChatUsage {
