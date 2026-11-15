@@ -13,10 +13,14 @@ pub(crate) struct AgentChatPanel {
     model: Option<app_agent::ai::Model>,
     available_models: Vec<app_agent::ai::Model>,
     pending_model: Option<(String, String)>,
+    target: app_agent::ChatSessionTarget,
+    current_session_id: Option<String>,
+    sessions: Vec<app_agent::ChatSessionInfo>,
     messages: Vec<ChatMessage>,
     streaming_index: Option<usize>,
     input: String,
     error: Option<ChatFailure>,
+    usage: Option<app_agent::ChatUsage>,
 }
 
 impl AgentChatPanel {
@@ -32,7 +36,7 @@ impl AgentChatPanel {
                     .button(language::text(language, "agent_chat_reconnect"))
                     .clicked()
                 {
-                    self.client = None;
+                    self.stop_client();
                     self.started = false;
                     self.ready = false;
                     self.model = None;
@@ -59,7 +63,7 @@ impl AgentChatPanel {
                         .button(language::text(language, "agent_chat_retry"))
                         .clicked()
                     {
-                        self.client = None;
+                        self.stop_client();
                         self.started = false;
                         self.error = None;
                         self.ensure_started();
@@ -68,7 +72,16 @@ impl AgentChatPanel {
             });
         } else {
             ui.add_space(8.0);
+            self.show_session_selector(ui, language);
             self.show_model_selector(ui, language);
+            if let Some(usage) = &self.usage {
+                ui.small(
+                    language::text(language, "agent_chat_usage")
+                        .replace("{messages}", &usage.message_count.to_string())
+                        .replace("{tokens}", &usage.total_tokens.to_string())
+                        .replace("{cost}", &format!("{:.4}", usage.cost_total)),
+                );
+            }
             let transcript_height = (ui.available_height() - 132.0).max(160.0);
             egui::ScrollArea::vertical()
                 .id_salt("agent_chat_transcript")
@@ -144,7 +157,7 @@ impl AgentChatPanel {
             return;
         }
         self.started = true;
-        match app_agent::start_chat() {
+        match app_agent::start_chat(self.target.clone()) {
             Ok(client) => self.client = Some(client),
             Err(error) => self.error = Some(error),
         }
@@ -160,11 +173,18 @@ impl AgentChatPanel {
                     history,
                     model,
                     models,
+                    session_id,
+                    sessions,
+                    usage,
                 }) => {
                     self.messages = history;
                     self.model = Some(model);
                     self.available_models = models;
                     self.pending_model = None;
+                    self.target = app_agent::ChatSessionTarget::Resume(session_id.clone());
+                    self.current_session_id = Some(session_id);
+                    self.sessions = sessions;
+                    self.usage = usage;
                     self.ready = true;
                     self.error = None;
                 }
@@ -172,6 +192,9 @@ impl AgentChatPanel {
                     self.model = Some(model);
                     self.pending_model = None;
                     self.error = None;
+                }
+                Ok(ChatEvent::Usage(usage)) => {
+                    self.usage = Some(usage);
                 }
                 Ok(ChatEvent::Streaming(text)) => {
                     if let Some(index) = self.streaming_index {
@@ -294,6 +317,67 @@ impl AgentChatPanel {
             }
         }
     }
+
+    fn show_session_selector(&mut self, ui: &mut egui::Ui, language: Language) {
+        let current = self.current_session_id.clone();
+        let mut selected = current.clone();
+        let mut create_new = false;
+        ui.add_enabled_ui(!self.running && self.pending_model.is_none(), |ui| {
+            ui.horizontal(|ui| {
+                ui.label(language::text(language, "agent_chat_session"));
+                egui::ComboBox::from_id_salt("agent_chat_session_selector")
+                    .selected_text(current.as_deref().map(short_session_label).unwrap_or_else(
+                        || language::text(language, "agent_chat_session_unknown").to_owned(),
+                    ))
+                    .show_ui(ui, |ui| {
+                        for session in &self.sessions {
+                            ui.selectable_value(
+                                &mut selected,
+                                Some(session.id.clone()),
+                                short_session_label(&session.id),
+                            );
+                        }
+                    });
+                if ui
+                    .button(language::text(language, "agent_chat_new_session"))
+                    .clicked()
+                {
+                    create_new = true;
+                }
+            });
+        });
+        if create_new {
+            self.switch_session(app_agent::ChatSessionTarget::New);
+        } else if selected != current {
+            if let Some(session_id) = selected {
+                self.switch_session(app_agent::ChatSessionTarget::Resume(session_id));
+            }
+        }
+    }
+
+    fn switch_session(&mut self, target: app_agent::ChatSessionTarget) {
+        self.stop_client();
+        self.started = false;
+        self.ready = false;
+        self.running = false;
+        self.model = None;
+        self.available_models.clear();
+        self.pending_model = None;
+        self.current_session_id = None;
+        self.messages.clear();
+        self.streaming_index = None;
+        self.input.clear();
+        self.usage = None;
+        self.error = None;
+        self.target = target;
+        self.ensure_started();
+    }
+
+    fn stop_client(&mut self) {
+        if let Some(client) = self.client.take() {
+            client.shutdown();
+        }
+    }
 }
 
 fn model_key(model: &app_agent::ai::Model) -> (String, String) {
@@ -302,6 +386,10 @@ fn model_key(model: &app_agent::ai::Model) -> (String, String) {
 
 fn model_label(model: &app_agent::ai::Model) -> String {
     format!("{} · {}/{}", model.name, model.provider, model.id)
+}
+
+fn short_session_label(id: &str) -> String {
+    id.chars().take(12).collect()
 }
 
 fn failure_key(failure: ChatFailure) -> &'static str {

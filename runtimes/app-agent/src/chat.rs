@@ -6,7 +6,9 @@
 
 use crate::{agent, ai, cli};
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::Arc;
 use std::thread;
 use tokio::sync::mpsc as async_mpsc;
 use tokio::task::JoinHandle;
@@ -21,6 +23,29 @@ pub enum ChatRole {
 pub struct ChatMessage {
     pub role: ChatRole,
     pub text: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ChatSessionTarget {
+    #[default]
+    Latest,
+    New,
+    Resume(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatSessionInfo {
+    pub id: String,
+    pub modified_at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChatUsage {
+    pub message_count: u64,
+    pub total_tokens: i64,
+    pub cached_tokens: i64,
+    pub uncached_tokens: i64,
+    pub cost_total: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,8 +63,12 @@ pub enum ChatEvent {
         history: Vec<ChatMessage>,
         model: ai::Model,
         models: Vec<ai::Model>,
+        session_id: String,
+        sessions: Vec<ChatSessionInfo>,
+        usage: Option<ChatUsage>,
     },
     ModelChanged(ai::Model),
+    Usage(ChatUsage),
     Streaming(String),
     Finished {
         final_text: Option<String>,
@@ -59,6 +88,7 @@ enum ChatCommand {
 pub struct ChatClient {
     commands: async_mpsc::UnboundedSender<ChatCommand>,
     events: Receiver<ChatEvent>,
+    worker: Option<thread::JoinHandle<()>>,
 }
 
 impl ChatClient {
@@ -77,6 +107,14 @@ impl ChatClient {
     pub fn try_recv(&self) -> Result<ChatEvent, TryRecvError> {
         self.events.try_recv()
     }
+
+    /// Stops an idle session worker before a reconnect or session switch.
+    pub fn shutdown(mut self) {
+        let _ = self.commands.send(ChatCommand::Shutdown);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
 }
 
 impl Drop for ChatClient {
@@ -87,10 +125,10 @@ impl Drop for ChatClient {
 
 /// Starts pi-rust on a dedicated runtime thread so configuration reads,
 /// session recovery, and provider calls never block the egui frame.
-pub fn start_chat() -> Result<ChatClient, ChatFailure> {
+pub fn start_chat(target: ChatSessionTarget) -> Result<ChatClient, ChatFailure> {
     let (command_sender, command_receiver) = async_mpsc::unbounded_channel();
     let (event_sender, event_receiver) = mpsc::channel();
-    thread::Builder::new()
+    let worker = thread::Builder::new()
         .name("osxutility-pi-rust-chat".to_owned())
         .spawn(move || {
             let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -98,7 +136,9 @@ pub fn start_chat() -> Result<ChatClient, ChatFailure> {
                 .enable_all()
                 .build();
             match runtime {
-                Ok(runtime) => runtime.block_on(run_chat(command_receiver, event_sender.clone())),
+                Ok(runtime) => {
+                    runtime.block_on(run_chat(command_receiver, event_sender.clone(), target))
+                }
                 Err(_) => {
                     let _ = event_sender.send(ChatEvent::Failed(ChatFailure::Runtime));
                 }
@@ -109,12 +149,14 @@ pub fn start_chat() -> Result<ChatClient, ChatFailure> {
     Ok(ChatClient {
         commands: command_sender,
         events: event_receiver,
+        worker: Some(worker),
     })
 }
 
 async fn run_chat(
     mut commands: async_mpsc::UnboundedReceiver<ChatCommand>,
     events: mpsc::Sender<ChatEvent>,
+    target: ChatSessionTarget,
 ) {
     let cwd = match std::env::current_dir() {
         Ok(path) => path,
@@ -129,6 +171,14 @@ async fn run_chat(
             let _ = events.send(ChatEvent::Failed(ChatFailure::Startup));
             return;
         }
+    };
+    let listed_sessions = match list_sessions(&cwd, &session_root).await {
+        Ok(sessions) => sessions,
+        Err(_) if matches!(&target, ChatSessionTarget::Latest) => {
+            let _ = events.send(ChatEvent::Failed(ChatFailure::Startup));
+            return;
+        }
+        Err(_) => Vec::new(),
     };
 
     let resolved = match cli::provider::resolve_for_cwd(None, None, None, None, None, &cwd, false) {
@@ -146,9 +196,13 @@ async fn run_chat(
     args.no_context_files = true;
     args.no_skills = true;
     args.no_prompt_templates = true;
-    args.continue_session = true;
+    match &target {
+        ChatSessionTarget::Latest => args.continue_session = !listed_sessions.is_empty(),
+        ChatSessionTarget::New => {}
+        ChatSessionTarget::Resume(id) => args.session = Some(id.clone()),
+    }
     args.native_durable = false;
-    args.session_dir = Some(session_root);
+    args.session_dir = Some(session_root.clone());
 
     let (harness, mut upstream_events, _reload_context) =
         match cli::session::build(&resolved, &args, &cwd, false).await {
@@ -159,7 +213,7 @@ async fn run_chat(
             }
         };
     let catalog = cli::provider::authenticated_catalog(&resolved);
-    let session = cli::agent_session::AgentSession::new(harness, catalog, Vec::new(), cwd);
+    let session = cli::agent_session::AgentSession::new(harness, catalog, Vec::new(), cwd.clone());
     let entries = match session.entries().await {
         Ok(entries) => entries,
         Err(_) => {
@@ -176,11 +230,17 @@ async fn run_chat(
     };
     let history = history_from_entries(entries, tip.as_deref());
     let models = session.catalog().to_vec();
+    let session_id = session.harness().session_id();
+    let sessions = list_sessions(&cwd, &session_root).await.unwrap_or_default();
+    let usage = session.usage_stats().await.ok().map(usage_from_stats);
     if events
         .send(ChatEvent::Ready {
             history,
             model: resolved.model,
             models,
+            session_id,
+            sessions,
+            usage,
         })
         .is_err()
     {
@@ -209,6 +269,9 @@ async fn run_chat(
                     match result {
                         Ok(Ok(result)) => {
                             let _ = events.send(completion_event(result));
+                            if let Ok(usage) = session.usage_stats().await {
+                                let _ = events.send(ChatEvent::Usage(usage_from_stats(usage)));
+                            }
                         }
                         Ok(Err(())) | Err(_) => {
                             let _ = events.send(ChatEvent::Failed(ChatFailure::Request));
@@ -265,6 +328,38 @@ async fn run_chat(
     }
 }
 
+async fn list_sessions(cwd: &Path, session_root: &Path) -> Result<Vec<ChatSessionInfo>, ()> {
+    use crate::harness::session::jsonl::{
+        JsonlSessionListOptions, JsonlSessionRepo, JsonlSessionRepoOptions,
+    };
+
+    let fs = Arc::new(crate::tools::os_env::OsExecutionEnv::with_cwd(
+        cwd.to_path_buf(),
+    ));
+    let fs: Arc<dyn crate::tools::FileSystem> = fs;
+    let repo = JsonlSessionRepo::new(
+        JsonlSessionRepoOptions {
+            fs,
+            sessions_root: session_root.to_string_lossy().into_owned(),
+            clock: Arc::new(crate::harness::session::SystemClock),
+            ids: Arc::new(crate::harness::session::DefaultIdGenerator::new()),
+        },
+        cwd.to_string_lossy().into_owned(),
+    );
+    repo.list_typed(&JsonlSessionListOptions::default())
+        .await
+        .map(|sessions| {
+            sessions
+                .into_iter()
+                .map(|session| ChatSessionInfo {
+                    id: session.id,
+                    modified_at: session.modified_at,
+                })
+                .collect()
+        })
+        .map_err(|_| ())
+}
+
 fn discard_pending_events(events: &mut tokio::sync::broadcast::Receiver<agent::AgentEvent>) {
     loop {
         match events.try_recv() {
@@ -286,6 +381,16 @@ fn completion_event(result: crate::harness::agent_harness::RunResult) -> ChatEve
     let final_text =
         final_message.map(|message| ai::types::Content::text_only(&message.content, "\n"));
     ChatEvent::Finished { final_text, failed }
+}
+
+fn usage_from_stats(stats: cli::agent_session::SessionUsageStats) -> ChatUsage {
+    ChatUsage {
+        message_count: stats.message_count,
+        total_tokens: stats.total_tokens,
+        cached_tokens: stats.cached_tokens,
+        uncached_tokens: stats.uncached_tokens,
+        cost_total: stats.cost_total,
+    }
 }
 
 fn history_from_entries(

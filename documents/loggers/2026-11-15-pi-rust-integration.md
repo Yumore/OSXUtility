@@ -20,7 +20,7 @@
 
 - 新增 Material 对话页，使用上游 provider resolver、`rpi_cli::session::build`、`AgentSession` 和 broadcast 事件流。session 恢复/保存目录位于 pi-rust 全局配置目录下的 `osxutility-sessions`，会在启动时恢复最近一次会话。
 - 对话运行在独立 Tokio runtime 线程；UI 发送按钮提交 prompt，事件流更新 assistant 文本，取消按钮调用上游 abort。JSONL 历史按当前 tip 的 parent 链恢复，避免把其他分支混入转录。网络请求只在用户发送后开始；配置与请求错误均映射为本地化通用提示，不回显上游原始诊断。
-- 当前阶段显式关闭工具、插件、上下文文件、技能和模板；尚未接入文件/命令审批、对话列表与切换、分支、图片附件或 usage 显示。
+- 当前阶段显式关闭工具、插件、上下文文件、技能和模板；尚未接入文件/命令审批、分支操作、图片附件、导出或 usage 明细。
 
 ## 会话内模型切换续片
 
@@ -28,10 +28,15 @@
 - 切换期间只接收当前 session 已认证的模型项；切换失败不回显上游错误原文，显示本地化提示。
 - 复核发现上游 broadcast 事件可能在 prompt future 完成后仍留在接收队列。现由会话 worker 在活动 prompt 期间独占消费流事件，并在完成时清空旧事件，再接受下一条 prompt，避免上一轮尾部文本串入下一轮。
 
+## 多会话和用量续片
+
+- 使用 pi-rust `JsonlSessionRepo::list_typed` 枚举全局 session 目录，提供会话 ID 选择、新建、指定 ID 恢复。首次没有历史时自动创建首个会话；当前 JSONL tip parent 链投影为转录，不把其他分支混入。
+- session 切换和重连只在请求空闲时开放，先关闭并 join 原 worker，确保原 session writer lease 释放后再建立目标会话。
+- 使用 `AgentSession::usage_stats` 显示累计消息数、总 token 与费用；每轮完成后刷新。费用格式按上游累计值显示四位小数。
+
 ## 复核与验证
 
-- `cargo check --locked --offline --jobs 6 -p app-unified`：macOS 主机通过。输出有 app-integration 已存在的 Android recovery dead-code 警告；没有 Windows/Linux 交叉构建或运行验证。
-- 新增 Rust 源通过 `rustfmt`；`git diff --check` 通过；模型目录、provider 设置和对话 UI 文案键均检查三语覆盖。
-- 上游 MIT 与 NOTICE 文件 SHA-256 与原始克隆文件一致。
 - `cargo check --locked --offline --jobs 6 -p app-unified`：macOS 主机通过；仅有既存 Android recovery dead-code 警告和 `block 0.1.6` future-incompat 提示。
+- 本次新增 Rust 源 `rustfmt --check` 通过；`git diff --check` 通过；模型目录、provider 设置和对话 UI 文案键覆盖简中/繁中/英语。
+- 上游 MIT 与 NOTICE 文件 SHA-256 与原始克隆文件一致。
 - 未运行测试；无实际模型请求、设备/GUI 运行验证，也没有 Windows/Linux 构建验证。

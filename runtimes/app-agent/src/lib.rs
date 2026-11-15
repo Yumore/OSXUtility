@@ -18,7 +18,10 @@ pub use rpi_tools as tools;
 pub use rpi_tui as tui;
 
 mod chat;
-pub use chat::{start_chat, ChatClient, ChatEvent, ChatFailure, ChatMessage, ChatRole};
+pub use chat::{
+    start_chat, ChatClient, ChatEvent, ChatFailure, ChatMessage, ChatRole, ChatSessionInfo,
+    ChatSessionTarget, ChatUsage,
+};
 
 /// Returns the model catalog resolved by pi-rust from its local configuration.
 pub fn catalog_all() -> Result<Vec<ai::Model>, cli::config::ConfigError> {
