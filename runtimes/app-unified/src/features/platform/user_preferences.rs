@@ -16,6 +16,7 @@ pub(crate) struct UserPreferences {
     pub(crate) desktop_overlay_enabled: bool,
     pub(crate) download_notifications_enabled: bool,
     pub(crate) pi_markdown_theme: Option<String>,
+    pub(crate) pi_request_timeout_seconds: Option<u64>,
 }
 
 impl Default for UserPreferences {
@@ -26,6 +27,7 @@ impl Default for UserPreferences {
             desktop_overlay_enabled: false,
             download_notifications_enabled: true,
             pi_markdown_theme: None,
+            pi_request_timeout_seconds: None,
         }
     }
 }

@@ -60,6 +60,10 @@ pub(crate) struct AgentSettingsPanel {
     stream_idle_timeout_use_default: bool,
     stream_idle_timeout_seconds: String,
     stream_idle_timeout_form_error: Option<String>,
+    request_timeout_loaded: bool,
+    request_timeout_seconds: String,
+    request_timeout_form_error: Option<String>,
+    request_timeout_notice: Option<Result<(), String>>,
     http_idle_timeout_use_default: bool,
     http_idle_timeout_ms: String,
     http_idle_timeout_form_error: Option<String>,
@@ -349,7 +353,15 @@ impl AgentSettingsPanel {
         theme: ThemeMode,
         language: Language,
         models: &[Model],
+        preferences: &mut crate::user_preferences::UserPreferences,
     ) {
+        if !self.request_timeout_loaded {
+            self.request_timeout_seconds = preferences
+                .pi_request_timeout_seconds
+                .map(|seconds| seconds.to_string())
+                .unwrap_or_default();
+            self.request_timeout_loaded = true;
+        }
         self.poll();
         self.poll_provider_probe();
         if self.package_update_check.is_some() {
@@ -824,6 +836,84 @@ impl AgentSettingsPanel {
                                 .to_owned(),
                         );
                     }
+                }
+            }
+        });
+
+        ui.add_space(8.0);
+        super::material_card(ui, theme, |ui| {
+            ui.strong(language::text(language, "agent_settings_request_timeout"));
+            ui.label(language::text(
+                language,
+                "agent_settings_request_timeout_description",
+            ));
+            ui.horizontal(|ui| {
+                ui.label(language::text(
+                    language,
+                    "agent_settings_request_timeout_seconds",
+                ));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.request_timeout_seconds)
+                        .desired_width(120.0),
+                );
+            });
+            if let Some(error) = self.request_timeout_form_error.as_ref() {
+                ui.colored_label(app_material::warning(), error);
+            }
+            if let Some(Err(error)) = self.request_timeout_notice.as_ref() {
+                ui.colored_label(
+                    app_material::warning(),
+                    language::text(language, "agent_settings_request_timeout_save_error"),
+                )
+                .on_hover_text(error);
+            } else if self
+                .request_timeout_notice
+                .as_ref()
+                .is_some_and(Result::is_ok)
+            {
+                ui.label(language::text(
+                    language,
+                    "agent_settings_request_timeout_saved",
+                ));
+            }
+            ui.add_space(8.0);
+            if ui
+                .button(language::text(
+                    language,
+                    "agent_settings_save_request_timeout",
+                ))
+                .clicked()
+            {
+                let timeout = if self.request_timeout_seconds.trim().is_empty() {
+                    Some(None)
+                } else {
+                    self.request_timeout_seconds
+                        .trim()
+                        .parse::<u64>()
+                        .ok()
+                        .filter(|seconds| *seconds > 0)
+                        .map(Some)
+                };
+                if let Some(timeout) = timeout {
+                    self.request_timeout_form_error = None;
+                    let previous = preferences.clone();
+                    let request_timeout_changed = previous.pi_request_timeout_seconds != timeout;
+                    preferences.pi_request_timeout_seconds = timeout;
+                    self.request_timeout_notice = Some(match preferences.save() {
+                        Ok(()) => {
+                            self.settings_changed |= request_timeout_changed;
+                            Ok(())
+                        }
+                        Err(error) => {
+                            *preferences = previous;
+                            Err(error)
+                        }
+                    });
+                } else {
+                    self.request_timeout_notice = None;
+                    self.request_timeout_form_error = Some(
+                        language::text(language, "agent_settings_request_timeout_error").to_owned(),
+                    );
                 }
             }
         });

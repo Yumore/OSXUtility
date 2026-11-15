@@ -1172,6 +1172,29 @@ pub fn start_chat_in_with_context(
     project_template_paths: Vec<PathBuf>,
     project_context_paths: Vec<PathBuf>,
 ) -> Result<ChatClient, ChatFailure> {
+    start_chat_in_with_context_and_request_timeout(
+        target,
+        workspace_root,
+        project_skill_paths,
+        project_template_paths,
+        project_context_paths,
+        None,
+    )
+}
+
+/// Starts pi-rust with an optional per-request deadline, in seconds.
+/// `None` preserves the pinned pi-rust default.
+pub fn start_chat_in_with_context_and_request_timeout(
+    target: ChatSessionTarget,
+    workspace_root: PathBuf,
+    project_skill_paths: Vec<PathBuf>,
+    project_template_paths: Vec<PathBuf>,
+    project_context_paths: Vec<PathBuf>,
+    request_timeout_seconds: Option<u64>,
+) -> Result<ChatClient, ChatFailure> {
+    if request_timeout_seconds == Some(0) {
+        return Err(ChatFailure::Configuration);
+    }
     let workspace_root = std::fs::canonicalize(workspace_root).map_err(|_| ChatFailure::Startup)?;
     if !workspace_root.is_dir() {
         return Err(ChatFailure::Startup);
@@ -1203,6 +1226,7 @@ pub fn start_chat_in_with_context(
                     project_skill_paths,
                     project_template_paths,
                     project_context_paths,
+                    request_timeout_seconds,
                     worker_oauth_cancel,
                 )),
                 Err(_) => {
@@ -1320,6 +1344,7 @@ async fn run_chat(
     project_skill_paths: Vec<PathBuf>,
     project_template_paths: Vec<PathBuf>,
     project_context_paths: Vec<PathBuf>,
+    request_timeout_seconds: Option<u64>,
     oauth_cancel: OAuthCancellationSlot,
 ) {
     let session_root = match cli::config::agent_dir() {
@@ -1347,6 +1372,7 @@ async fn run_chat(
         Vec::new()
     };
     let mut args = cli::args::Args::default();
+    args.timeout = request_timeout_seconds.map(std::time::Duration::from_secs);
     args.no_tools = false;
     args.no_builtin_tools = false;
     args.no_extensions = true;
@@ -2225,6 +2251,7 @@ async fn run_chat(
                     Some(ChatCommand::ForkSession) => {
                         let source_session_id = session.harness().session_id();
                         let mut args = cli::args::Args::default();
+                        args.timeout = request_timeout_seconds.map(std::time::Duration::from_secs);
                         args.fork = Some(source_session_id);
                         if let Ok(current_model) = session.model().await {
                             args.provider = Some(current_model.provider);

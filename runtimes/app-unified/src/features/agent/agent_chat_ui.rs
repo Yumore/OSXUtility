@@ -335,6 +335,7 @@ pub(crate) struct AgentChatPanel {
     pending_thinking_level: Option<app_agent::ai::types::ThinkingLevel>,
     pending_model: Option<(String, String)>,
     target: app_agent::ChatSessionTarget,
+    request_timeout_seconds: Option<u64>,
     current_session_id: Option<String>,
     session_name: String,
     saved_session_name: String,
@@ -418,6 +419,7 @@ impl AgentChatPanel {
         language: Language,
         preferences: &mut crate::user_preferences::UserPreferences,
     ) {
+        self.request_timeout_seconds = preferences.pi_request_timeout_seconds;
         self.ensure_started();
         self.poll();
         self.sync_rendered_messages();
@@ -801,12 +803,13 @@ impl AgentChatPanel {
         };
         self.project_trusted = app_agent::workspace_is_trusted(&workspace).unwrap_or(false);
         self.workspace = Some(workspace.clone());
-        match app_agent::start_chat_in_with_context(
+        match app_agent::start_chat_in_with_context_and_request_timeout(
             self.target.clone(),
             workspace,
             self.project_skill_paths.clone(),
             self.project_template_paths.clone(),
             self.project_context_paths.clone(),
+            self.request_timeout_seconds,
         ) {
             Ok(client) => self.client = Some(client),
             Err(error) => self.error = Some(error),

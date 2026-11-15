@@ -33,6 +33,12 @@
 | `rpi-cli` | 单次 prompt、text/json/RPC 模式、provider/model/auth/settings/thinking level、resume/session、compact/retry/export/fork、扩展/资源/包管理、server/connect、文档/技能/模板、install/update | 将用户可见命令动作映射成 Material 页、对话操作、后台任务和远程连接设置 | 目录、默认模型与 `defaultThinkingLevel`、harness retry/compaction policy、`streamIdleTimeout`、`httpIdleTimeout` 和 `thinkingBudgets` 设置、凭据管理与 Material OAuth begin/exchange/refresh/revoke、compare-before-replace 刷新、自定义 provider/model 编辑、受用户点击触发的 provider 模型列表 GET 连通性诊断、会话列表/新建/恢复、独立会话 fork、compact、retry、thinking level、历史树定位、steer/follow-up 排队、Markdown/HTML/JSONL 对话导出、用户级 skill/template 浏览与显式调用、额外 `skillDirs` / `promptDirs` 路径管理、用户选择的工作区 Markdown 技能/模板、嵌入式只读 pi-rust 文档查询，以及逐项批准的 durable 原型和 `read`/`ls`/`grep`/`find`/`write`/`edit`/`bash` 已接入；Windows 构建另有 PowerShell；项目资源自动发现仅在工作区显式信任后启用；原生扩展包支持预编译、crates.io 源码和本地 `--path` 构建、自定义 GitHub 仓库、CDN 覆盖、更新检查、更新和卸载，CDN URL 解析由 app-agent 对齐上游，归档传输和校验回退使用上游实现；扩展 provider 已纳入普通/fork 会话模型解析；会话内 `/reload` 可重载已批准扩展、skills/templates、系统提示和工具，并刷新 Material 资源/provider/command/model 状态；RPC 远程客户端和 Material 会话控制已接入，服务端依赖上游 `rpi-package` 的 `rpi-server` 扩展且协议为明文 TCP；本地 resource 的 list/inspect/install/update/reinstall/remove/recover 已接入 Material 快照管理器：隔离 helper 调用上游 JSON v1 API，显式选择 project/global 范围并逐次确认；SQLite durable journal 和独立历史/诊断视图仍未接入，其他 CLI 功能继续审计 |
 | `rpi-telemetry` | runtime telemetry 和使用事件 | 隐私设置、诊断/用量视图与受控日志 | 上游仅提供本地 span 接口和 JSON writer；默认 no-op，固定版本的其他 crate 没有生产调用点，也没有远程 exporter、遥测端点或偏好设置。本工程未加无效开关 |
 
+## 2026-11-15 请求超时设置
+
+- 将固定版本 `rpi-cli::Args.timeout` 接入 Material Agent Settings。该值是每次模型 API 请求的总时限，与流式响应静默超时和 HTTP 连接池空闲超时分别配置。
+- 空值沿用 pi-rust 默认值 600 秒；自定义值必须为正整数秒，写入本工程跨平台 UI 偏好，并同时传给普通及 fork 会话。保存后重新连接或新建会话生效。
+- 请求超时设置没有伪装成上游 `settings.json` 字段。三语界面说明配置来源及生效边界。
+
 - 资源面板现在会列出本会话系统提示实际使用的文件来源，包括上游发现的 system/context 文件和用户显式选择的工作区上下文；这只展示路径，不会再次读取或重复注入内容。最多显示 128 条，超出部分显示剩余数量。
 
 - 设置页支持添加或移除全局额外技能目录、提示模板目录及单个 Markdown 模板文件，配置写入 pi-rust `settings.json` 的 `skillDirs` / `promptDirs`，与 CLI 共用；保存后重连或新建会话生效。
