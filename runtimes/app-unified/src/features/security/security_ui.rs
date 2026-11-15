@@ -1,6 +1,7 @@
 use crate::{
-    combined_scan_ui, community_signatures, defender_ui, definition_update_ui, engine_settings_ui,
-    loading, material_card, memory_automation, platform, rootkit_ui, security, yara_ui, UnifiedApp,
+    UnifiedApp, combined_scan_ui, community_signatures, defender_ui, definition_update_ui,
+    engine_settings_ui, loading, material_card, memory_automation, platform, rootkit_ui, security,
+    yara_ui,
 };
 use app_core::defender_status::DefenderStatus;
 use eframe::egui;
@@ -14,17 +15,29 @@ impl UnifiedApp {
             #[cfg(windows)]
             {
                 let cloud_context = ui.ctx().clone();
-                self.windows_kudu_cloud_panel
-                    .show(ui, &cloud_context, self.theme, self.preferences.language);
+                self.windows_kudu_cloud_panel.show(
+                    ui,
+                    &cloud_context,
+                    self.theme,
+                    self.preferences.language,
+                );
                 let threat_context = ui.ctx().clone();
                 material_card(ui, self.theme, |ui| {
-                    self.windows_kudu_threat_monitor_panel
-                        .show(ui, &threat_context, self.theme, self.preferences.language);
+                    self.windows_kudu_threat_monitor_panel.show(
+                        ui,
+                        &threat_context,
+                        self.theme,
+                        self.preferences.language,
+                    );
                 });
                 let breach_context = ui.ctx().clone();
                 material_card(ui, self.theme, |ui| {
-                    self.windows_kudu_breach_monitor_panel
-                        .show(ui, &breach_context, self.theme, self.preferences.language);
+                    self.windows_kudu_breach_monitor_panel.show(
+                        ui,
+                        &breach_context,
+                        self.theme,
+                        self.preferences.language,
+                    );
                 });
             }
             combined_scan_ui::show(self, ui);
@@ -78,10 +91,9 @@ impl UnifiedApp {
                 });
             }
             let privacy_settings_host_busy = self.security_operation_running()
-                && !self
-                    .windows_privacy_settings_panel
-                    .as_ref()
-                    .is_some_and(crate::windows_privacy_settings_panel::WindowsPrivacySettingsPanel::is_busy);
+                && !self.windows_privacy_settings_panel.as_ref().is_some_and(
+                    crate::windows_privacy_settings_panel::WindowsPrivacySettingsPanel::is_busy,
+                );
             if let Some(panel) = self.windows_privacy_settings_panel.as_mut() {
                 material_card(ui, self.theme, |ui| {
                     ui.heading(crate::language::text(language, "privacy_title"));
@@ -190,10 +202,7 @@ impl UnifiedApp {
                             .iter()
                             .all(|section| section.status == "complete")
                     {
-                        ui.colored_label(
-                            app_material::success(),
-                            text("beaglex_all_checks_clean"),
-                        );
+                        ui.colored_label(app_material::success(), text("beaglex_all_checks_clean"));
                     }
                     let displayed_findings = report.findings.iter().take(300);
                     if report.findings.is_empty() {
@@ -279,10 +288,7 @@ impl UnifiedApp {
                             text("beaglex_process_no_differences"),
                         );
                     } else {
-                        ui.colored_label(
-                            app_material::warning(),
-                            text("beaglex_process_review"),
-                        );
+                        ui.colored_label(app_material::warning(), text("beaglex_process_review"));
                         egui::ScrollArea::vertical()
                             .max_height(220.0)
                             .show(ui, |ui| {
@@ -300,10 +306,7 @@ impl UnifiedApp {
                             });
                     }
                     if report.truncated {
-                        ui.colored_label(
-                            app_material::warning(),
-                            text("beaglex_process_limit"),
-                        );
+                        ui.colored_label(app_material::warning(), text("beaglex_process_limit"));
                     }
                 });
             }
@@ -596,16 +599,10 @@ impl UnifiedApp {
                         );
                     }
                     if report.truncated {
-                        ui.colored_label(
-                            app_material::warning(),
-                            text("machunt_findings_limit"),
-                        );
+                        ui.colored_label(app_material::warning(), text("machunt_findings_limit"));
                     }
                     if report.findings.is_empty() && !report.truncated {
-                        ui.colored_label(
-                            app_material::success(),
-                            text("machunt_no_findings"),
-                        );
+                        ui.colored_label(app_material::success(), text("machunt_no_findings"));
                     } else if report.findings.is_empty() {
                         ui.colored_label(
                             app_material::warning(),
@@ -848,9 +845,7 @@ impl UnifiedApp {
             self.start_community_signature_update();
         }
         if platform::curl_executable().is_none() {
-            ui.small(
-                text("clamav_curl_unavailable"),
-            );
+            ui.small(text("clamav_curl_unavailable"));
         } else if platform::clamav_executable().is_none() {
             ui.small(text("clamav_install_clamscan_community"));
         }
@@ -874,8 +869,7 @@ impl UnifiedApp {
         ui.label(text("clamav_scan_target_description"));
         material_card(ui, self.theme, |ui| {
             ui.add(
-                egui::TextEdit::singleline(&mut self.scan_path)
-                    .hint_text(text("clamav_path_hint")),
+                egui::TextEdit::singleline(&mut self.scan_path).hint_text(text("clamav_path_hint")),
             );
             let ready = self.pending_security_scan.is_none()
                 && !self.windows_software_operations_busy()
@@ -982,7 +976,10 @@ impl UnifiedApp {
                     text("clamav_scan_summary")
                         .replace("{scanned}", &report.summary.scanned_files.to_string())
                         .replace("{infected}", &report.summary.infected_files.to_string())
-                        .replace("{directories}", &report.summary.scanned_directories.to_string()),
+                        .replace(
+                            "{directories}",
+                            &report.summary.scanned_directories.to_string(),
+                        ),
                 );
                 if report.truncated {
                     ui.colored_label(
@@ -1033,10 +1030,10 @@ impl UnifiedApp {
                         ui.monospace(&report.output);
                     });
                 if report.quarantine_unavailable_count > 0 {
-                    ui.small(text("clamav_quarantine_unavailable").replace(
-                        "{count}",
-                        &report.quarantine_unavailable_count.to_string(),
-                    ));
+                    ui.small(
+                        text("clamav_quarantine_unavailable")
+                            .replace("{count}", &report.quarantine_unavailable_count.to_string()),
+                    );
                 }
             });
             if let Some(candidate) = selected_candidate {
@@ -1074,7 +1071,8 @@ impl UnifiedApp {
                                 && self.pending_network_process_scan.is_none()
                                 && self.pending_permission_audit.is_none()
                                 && self.pending_machunt_audit.is_none()
-                                && self.pending_launch_item_audit.is_none() && self.pending_composite_security_scan.is_none()
+                                && self.pending_launch_item_audit.is_none()
+                                && self.pending_composite_security_scan.is_none()
                                 && self.pending_security_scan.is_none()
                                 && !self.defender_operations.is_running()
                                 && !self.yara_operations.is_running()
@@ -1132,30 +1130,30 @@ impl UnifiedApp {
                         text("defender_status_antivirus")
                             .replace("{status}", enabled(status.antivirus_enabled, language)),
                     );
-                    ui.label(
-                        text("defender_status_realtime")
-                            .replace(
+                    ui.label(text("defender_status_realtime").replace(
                                 "{status}",
                                 enabled(status.real_time_protection_enabled, language),
-                            ),
-                    );
+                    ));
                     ui.small(
                         text("defender_status_signature_version").replace(
                             "{version}",
-                            status.signature_version.as_deref().unwrap_or(text("yara_unknown")),
+                            status
+                                .signature_version
+                                .as_deref()
+                                .unwrap_or(text("yara_unknown")),
                         ),
                     );
                     if let Some(days) = status.quick_scan_age_days {
-                        ui.small(text("defender_status_last_quick_scan").replace(
-                            "{days}",
-                            &days.to_string(),
-                        ));
+                        ui.small(
+                            text("defender_status_last_quick_scan")
+                                .replace("{days}", &days.to_string()),
+                        );
                     }
                     if let Some(days) = status.full_scan_age_days {
-                        ui.small(text("defender_status_last_full_scan").replace(
-                            "{days}",
-                            &days.to_string(),
-                        ));
+                        ui.small(
+                            text("defender_status_last_full_scan")
+                                .replace("{days}", &days.to_string()),
+                        );
                     }
                 });
             }
