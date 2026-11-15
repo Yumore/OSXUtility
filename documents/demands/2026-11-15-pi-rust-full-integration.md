@@ -235,3 +235,9 @@
 - Material 设置页提供 project/global 范围的资源清单与检查，以及 package、skill、extension 的本地安装、更新、重装、移除和未完成事务恢复。每次写入前显示操作、范围、标识、来源与目标并要求确认。
 - 通过应用自身的隐藏 helper 进程调用 pinned `resource_management::run`，在 UI 进程之外解析上游 JSON v1 响应；限制响应为 256 KiB。上游 scope lease、文件/字节上限及事务逻辑保持不变；pi-rust 会话持有范围锁时写操作会立即拒绝，用户可结束会话后重试。操作不联网、不构建、不热加载；原生扩展仍须另行审核批准。上游没有 dry-run，因此界面明确说明不提供逐文件差异预览。
 - 验证：定向 `rustfmt`、`git diff --check` 与 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI、实际资源变更或 Windows/Linux 构建与运行。
+
+## 2026-11-15 pi-rust `@file` 文本附件续片
+
+- Material 聊天页允许用户显式选择 UTF-8 文本文件，显示文件名和大小，可逐个移除；图片附件继续使用独立入口和模型能力检查。
+- 每条消息最多 32 个文本文件、单个最多 1 MiB、合计最多 8 MiB；拒绝非 regular 文件、非 UTF-8 内容和 NUL。发送或排队时按上游 `<file name="…">…</file>` 形式将内容放在用户消息前，并随用户主动提交发送给模型。
+- 文案披露文件内容会进入模型消息；选择文件阶段只在当前进程内保留内容，不持久化附件草稿。排队成功后清理草稿，失败则保留供重试。此上限与逐项错误提示属于 Material 交互边界，上游 CLI 本身未限制 `@file` 大小。

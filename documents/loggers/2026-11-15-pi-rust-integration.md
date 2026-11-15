@@ -490,3 +490,11 @@
 - `app-agent` exposes this through a request-ID-tagged event and reads `AgentSession::total_usage` plus `snapshot` only after the user asks. The UI shows loading/failure states, drops stale responses after session or usage changes, and localizes all labels in simplified Chinese, traditional Chinese, and English.
 - The scan does not run for every usage refresh, which avoids adding a full-history scan to normal chat completion. The run ID comes from pi-rust's session snapshot; no provider credentials or prompt content are included.
 - Targeted formatting, three-language key audit, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. No tests, GUI, or Windows/Linux builds were run. Existing Android recovery dead-code and `block 0.1.6` future-incompatibility warnings remain.
+
+
+## 2026-11-15 pi-rust `@file` text attachments
+
+- The Material composer now accepts explicitly selected UTF-8 text files alongside the existing image flow. It shows each file name and size, allows removal, and includes the file contents in the user message before the typed prompt for both direct sends and steering/follow-up queue submissions.
+- The UI caps text attachments at 32 files, 1 MiB per file, and 8 MiB total; it rejects non-regular files, invalid UTF-8, and NUL. File contents remain in memory only until send/queue acceptance or session switch. The localized disclosure says the content is sent to the selected model.
+- Reads are size-bounded even if the file grows after its initial metadata check. These UI caps are stricter than the pinned CLI `@file` reader, which has no corresponding size bound.
+- Targeted formatting, a four-key three-language audit, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. No tests, GUI, or Windows/Linux builds were run; existing Android recovery dead-code and `block 0.1.6` future-incompatibility warnings remain.
