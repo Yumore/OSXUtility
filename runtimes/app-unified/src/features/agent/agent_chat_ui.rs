@@ -11,6 +11,7 @@ pub(crate) struct AgentChatPanel {
     ready: bool,
     running: bool,
     compacting: bool,
+    branching: bool,
     retry_available: bool,
     model: Option<app_agent::ai::Model>,
     available_models: Vec<app_agent::ai::Model>,
@@ -21,6 +22,7 @@ pub(crate) struct AgentChatPanel {
     messages: Vec<ChatMessage>,
     streaming_index: Option<usize>,
     input: String,
+    branch_label: String,
     error: Option<ChatFailure>,
     usage: Option<app_agent::ChatUsage>,
 }
@@ -35,6 +37,7 @@ impl AgentChatPanel {
         ui.horizontal(|ui| {
             if !self.running
                 && !self.compacting
+                && !self.branching
                 && self.pending_model.is_none()
                 && self.client.is_some()
             {
@@ -85,8 +88,10 @@ impl AgentChatPanel {
                     .messages
                     .iter()
                     .any(|message| message.role == ChatRole::User);
-                let can_manage_turn =
-                    !self.running && !self.compacting && self.pending_model.is_none();
+                let can_manage_turn = !self.running
+                    && !self.compacting
+                    && !self.branching
+                    && self.pending_model.is_none();
                 if ui
                     .add_enabled(
                         can_manage_turn && has_turn,
@@ -117,6 +122,43 @@ impl AgentChatPanel {
                     ui.weak(language::text(language, "agent_chat_compacting"));
                 }
             });
+            let has_turn = self
+                .messages
+                .iter()
+                .any(|message| message.role == ChatRole::User);
+            let mut create_branch = false;
+            ui.add_enabled_ui(
+                has_turn
+                    && !self.running
+                    && !self.compacting
+                    && !self.branching
+                    && self.pending_model.is_none(),
+                |ui| {
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.branch_label)
+                                .desired_width(180.0)
+                                .hint_text(language::text(language, "agent_chat_fork_label")),
+                        );
+                        if ui
+                            .button(language::text(language, "agent_chat_fork"))
+                            .on_hover_text(language::text(language, "agent_chat_fork_hint"))
+                            .clicked()
+                        {
+                            create_branch = true;
+                        }
+                    });
+                },
+            );
+            if create_branch {
+                self.fork_branch();
+            }
+            if self.branching {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.weak(language::text(language, "agent_chat_forking"));
+                });
+            }
             if let Some(usage) = &self.usage {
                 ui.small(
                     language::text(language, "agent_chat_usage")
@@ -168,6 +210,7 @@ impl AgentChatPanel {
                 } else {
                     let can_send = !self.input.trim().is_empty()
                         && !self.compacting
+                        && !self.branching
                         && self.pending_model.is_none();
                     if ui
                         .add_enabled(
@@ -191,7 +234,7 @@ impl AgentChatPanel {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
         }
-        if self.running || self.compacting {
+        if self.running || self.compacting || self.branching {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
         }
@@ -228,6 +271,7 @@ impl AgentChatPanel {
                     self.model = Some(model);
                     self.available_models = models;
                     self.pending_model = None;
+                    self.branching = false;
                     self.target = app_agent::ChatSessionTarget::Resume(session_id.clone());
                     self.current_session_id = Some(session_id);
                     self.sessions = sessions;
@@ -258,6 +302,21 @@ impl AgentChatPanel {
                         .iter()
                         .any(|message| message.role == ChatRole::User);
                     self.compacting = false;
+                    self.error = None;
+                }
+                Ok(ChatEvent::Forked { history, usage }) => {
+                    if let Some(history) = history {
+                        self.messages = history;
+                    }
+                    if usage.is_some() {
+                        self.usage = usage;
+                    }
+                    self.retry_available = self
+                        .messages
+                        .iter()
+                        .any(|message| message.role == ChatRole::User);
+                    self.branching = false;
+                    self.branch_label.clear();
                     self.error = None;
                 }
                 Ok(ChatEvent::Streaming(text)) => {
@@ -294,6 +353,9 @@ impl AgentChatPanel {
                     if error == ChatFailure::Compact {
                         self.compacting = false;
                     }
+                    if error == ChatFailure::Fork {
+                        self.branching = false;
+                    }
                     if error == ChatFailure::Request {
                         if let Some(index) = self.streaming_index {
                             if self
@@ -319,6 +381,7 @@ impl AgentChatPanel {
                 Err(TryRecvError::Disconnected) => {
                     self.running = false;
                     self.compacting = false;
+                    self.branching = false;
                     self.ready = false;
                     self.error = Some(ChatFailure::Runtime);
                     break;
@@ -379,6 +442,21 @@ impl AgentChatPanel {
         }
     }
 
+    fn fork_branch(&mut self) {
+        let label = self.branch_label.trim();
+        let label = (!label.is_empty()).then(|| label.to_owned());
+        if self
+            .client
+            .as_ref()
+            .is_some_and(|client| client.fork(label))
+        {
+            self.branching = true;
+            self.error = None;
+        } else {
+            self.error = Some(ChatFailure::Runtime);
+        }
+    }
+
     fn show_model_selector(&mut self, ui: &mut egui::Ui, language: Language) {
         if self.available_models.is_empty() {
             return;
@@ -389,7 +467,10 @@ impl AgentChatPanel {
         ui.horizontal(|ui| {
             ui.label(language::text(language, "agent_chat_model"));
             ui.add_enabled_ui(
-                !self.running && !self.compacting && self.pending_model.is_none(),
+                !self.running
+                    && !self.compacting
+                    && !self.branching
+                    && self.pending_model.is_none(),
                 |ui| {
                     egui::ComboBox::from_id_salt("agent_chat_model_selector")
                         .selected_text(
@@ -444,7 +525,7 @@ impl AgentChatPanel {
         let mut selected = current.clone();
         let mut create_new = false;
         ui.add_enabled_ui(
-            !self.running && !self.compacting && self.pending_model.is_none(),
+            !self.running && !self.compacting && !self.branching && self.pending_model.is_none(),
             |ui| {
                 ui.horizontal(|ui| {
                     ui.label(language::text(language, "agent_chat_session"));
@@ -485,6 +566,7 @@ impl AgentChatPanel {
         self.ready = false;
         self.running = false;
         self.compacting = false;
+        self.branching = false;
         self.retry_available = false;
         self.model = None;
         self.available_models.clear();
@@ -493,6 +575,7 @@ impl AgentChatPanel {
         self.messages.clear();
         self.streaming_index = None;
         self.input.clear();
+        self.branch_label.clear();
         self.usage = None;
         self.error = None;
         self.target = target;
@@ -524,6 +607,7 @@ fn failure_key(failure: ChatFailure) -> &'static str {
         ChatFailure::Request => "agent_chat_request_error",
         ChatFailure::Model => "agent_chat_model_error",
         ChatFailure::Compact => "agent_chat_compact_error",
+        ChatFailure::Fork => "agent_chat_fork_error",
         ChatFailure::Startup | ChatFailure::Runtime => "agent_chat_start_error",
     }
 }

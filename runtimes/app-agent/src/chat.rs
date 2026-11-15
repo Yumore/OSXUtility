@@ -55,6 +55,7 @@ pub enum ChatFailure {
     Request,
     Model,
     Compact,
+    Fork,
     Runtime,
 }
 
@@ -74,6 +75,10 @@ pub enum ChatEvent {
         sessions: Vec<ChatSessionInfo>,
         usage: Option<ChatUsage>,
     },
+    Forked {
+        history: Option<Vec<ChatMessage>>,
+        usage: Option<ChatUsage>,
+    },
     Usage(ChatUsage),
     Streaming(String),
     Finished {
@@ -89,6 +94,7 @@ enum ChatCommand {
     Retry,
     SetModel(ai::Model),
     Compact,
+    Fork(Option<String>),
     Abort,
     Shutdown,
 }
@@ -119,6 +125,10 @@ impl ChatClient {
 
     pub fn compact(&self) -> bool {
         self.commands.send(ChatCommand::Compact).is_ok()
+    }
+
+    pub fn fork(&self, label: Option<String>) -> bool {
+        self.commands.send(ChatCommand::Fork(label)).is_ok()
     }
 
     pub fn try_recv(&self) -> Result<ChatEvent, TryRecvError> {
@@ -282,7 +292,8 @@ async fn run_chat(
                         ChatCommand::Prompt(_)
                         | ChatCommand::Retry
                         | ChatCommand::SetModel(_)
-                        | ChatCommand::Compact,
+                        | ChatCommand::Compact
+                        | ChatCommand::Fork(_),
                     ) => {}
                 },
                 result = active => {
@@ -363,6 +374,21 @@ async fn run_chat(
                         }
                         Err(_) => {
                             let _ = events.send(ChatEvent::Failed(ChatFailure::Compact));
+                        }
+                    },
+                    Some(ChatCommand::Fork(label)) => match session.fork(label.as_deref()).await {
+                        Ok(()) => {
+                            let history = match (session.entries().await, session.tip_id().await) {
+                                (Ok(entries), Ok(tip)) => {
+                                    Some(history_from_entries(entries, tip.as_deref()))
+                                }
+                                _ => None,
+                            };
+                            let usage = session.usage_stats().await.ok().map(usage_from_stats);
+                            let _ = events.send(ChatEvent::Forked { history, usage });
+                        }
+                        Err(_) => {
+                            let _ = events.send(ChatEvent::Failed(ChatFailure::Fork));
                         }
                     },
                     Some(ChatCommand::Abort) => {}

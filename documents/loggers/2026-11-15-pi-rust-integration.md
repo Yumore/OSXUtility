@@ -41,6 +41,12 @@
 - 两项操作共用通用错误映射，不回显上游请求或 provider 原文。压缩失败会退出 busy 状态，可继续操作；重试失败保留最后一轮并再次开放重试。
 - 简中、繁中、英语文案已覆盖按钮、费用提示、忙碌状态与压缩错误。
 
+## 当前会话分叉续片
+
+- 添加可选分支标签和显式分叉按钮，调用 `AgentSession::fork(label)` 在当前 tip 分叉并切换同一 JSONL session 的活动分支；这不会创建新的 session ID。UI 提示明确说明其作用范围。
+- 分叉期间禁用发送、模型/会话切换、压缩、重试与重连。成功后从当前 tip parent 链刷新转录与 usage；失败保留标签并展示通用本地化错误。
+- 简中、繁中、英语文案覆盖分支标签、按钮、范围说明、忙碌状态和错误。
+
 ## 本续片验证
 
 - `rustfmt --edition 2021 --check runtimes/app-agent/src/chat.rs runtimes/app-unified/src/features/agent/agent_chat_ui.rs` 与 `git diff --check` 通过。
