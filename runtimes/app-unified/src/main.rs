@@ -584,6 +584,8 @@ struct UnifiedApp {
     confirm_brew_operation: Option<BrewOperation>,
     running_brew_operation: Option<BrewOperation>,
     pending_brew_operation: Option<Receiver<Result<String, String>>>,
+    brew_operation_activity_task: Option<activity_task_reporter::ActivityTaskReporter>,
+    brew_operation_activity_language: Option<language::Language>,
     confirm_brew_batch: Option<BatchUpgrade>,
     running_brew_batch: Option<BatchUpgrade>,
     pending_brew_batch: Option<Receiver<Result<String, String>>>,
@@ -1677,6 +1679,8 @@ impl UnifiedApp {
             confirm_brew_operation: None,
             running_brew_operation: None,
             pending_brew_operation: None,
+            brew_operation_activity_task: None,
+            brew_operation_activity_language: None,
             confirm_brew_batch: None,
             running_brew_batch: None,
             pending_brew_batch: None,
@@ -3825,6 +3829,12 @@ impl UnifiedApp {
         {
             return;
         }
+        let title_key = match operation.action {
+            homebrew::BrewAction::Install => "activity_task_homebrew_install_package",
+            homebrew::BrewAction::Upgrade => "activity_task_homebrew_upgrade_package",
+            homebrew::BrewAction::Uninstall => "activity_task_homebrew_uninstall_package",
+        };
+        self.begin_brew_operation_activity(title_key);
         let (sender, receiver) = mpsc::channel();
         let task = operation.clone();
         std::thread::spawn(move || {
@@ -3846,6 +3856,7 @@ impl UnifiedApp {
         {
             return;
         }
+        self.begin_brew_operation_activity("activity_task_homebrew_batch_upgrade");
         let (sender, receiver) = mpsc::channel();
         let task = plan.clone();
         std::thread::spawn(move || {
@@ -3867,6 +3878,7 @@ impl UnifiedApp {
         {
             return;
         }
+        self.begin_brew_operation_activity("activity_task_homebrew_batch_uninstall");
         let (sender, receiver) = mpsc::channel();
         let task = plan.clone();
         std::thread::spawn(move || {
@@ -3875,6 +3887,44 @@ impl UnifiedApp {
         self.running_brew_uninstall = Some(plan);
         self.pending_brew_uninstall = Some(receiver);
         self.brew_notice = None;
+    }
+
+    fn begin_brew_operation_activity(&mut self, title_key: &str) {
+        let language_id = self.preferences.language;
+        let mut activity = self.activity_task_handle.begin(
+            language::text(language_id, title_key),
+            language::text(language_id, "nav_packages"),
+        );
+        activity.progress(
+            language::text(language_id, "activity_task_homebrew_operation_stage"),
+            None,
+            None,
+            "",
+        );
+        self.brew_operation_activity_task = Some(activity);
+        self.brew_operation_activity_language = Some(language_id);
+    }
+
+    fn finish_brew_operation_activity(&mut self, succeeded: bool) {
+        let language_id = self
+            .brew_operation_activity_language
+            .unwrap_or(self.preferences.language);
+        let (status, summary_key) = if succeeded {
+            (
+                app_core::status::OperationStatus::Success,
+                "activity_task_homebrew_operation_success",
+            )
+        } else {
+            (
+                app_core::status::OperationStatus::Failure,
+                "activity_task_homebrew_operation_failure",
+            )
+        };
+        if let Some(task) = &mut self.brew_operation_activity_task {
+            task.finish(status, language::text(language_id, summary_key));
+        }
+        self.brew_operation_activity_task = None;
+        self.brew_operation_activity_language = None;
     }
 
     fn start_brew_update(&mut self) {
@@ -5263,6 +5313,7 @@ impl UnifiedApp {
         if let Some(receiver) = &self.pending_brew_operation {
             match receiver.try_recv() {
                 Ok(result) => {
+                    self.finish_brew_operation_activity(result.is_ok());
                     #[cfg(target_os = "macos")]
                     let refresh_cask_updates = self
                         .running_brew_operation
@@ -5278,6 +5329,7 @@ impl UnifiedApp {
                     }
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
+                    self.finish_brew_operation_activity(false);
                     #[cfg(target_os = "macos")]
                     let refresh_cask_updates = self
                         .running_brew_operation
@@ -5301,12 +5353,14 @@ impl UnifiedApp {
         if let Some(receiver) = &self.pending_brew_batch {
             match receiver.try_recv() {
                 Ok(result) => {
+                    self.finish_brew_operation_activity(result.is_ok());
                     self.brew_notice = Some(result);
                     self.pending_brew_batch = None;
                     self.running_brew_batch = None;
                     self.refresh_brew();
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
+                    self.finish_brew_operation_activity(false);
                     self.brew_notice = Some(Err(
                         "Homebrew batch upgrade stopped unexpectedly.".to_owned()
                     ));
@@ -5322,12 +5376,14 @@ impl UnifiedApp {
         if let Some(receiver) = &self.pending_brew_uninstall {
             match receiver.try_recv() {
                 Ok(result) => {
+                    self.finish_brew_operation_activity(result.is_ok());
                     self.brew_notice = Some(result);
                     self.pending_brew_uninstall = None;
                     self.running_brew_uninstall = None;
                     self.refresh_brew();
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
+                    self.finish_brew_operation_activity(false);
                     self.brew_notice = Some(Err(
                         "Homebrew batch uninstall stopped unexpectedly.".to_owned()
                     ));

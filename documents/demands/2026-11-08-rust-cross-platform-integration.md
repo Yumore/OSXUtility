@@ -676,6 +676,12 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - Activity 不复制 Homebrew 命令输出或诊断；原软件包页继续显示命令结果并在结束后刷新清单。任务文案支持简中、繁中和英语。
 - 验证：4 个新增任务词条通过三语值/占位符审计；Homebrew 更新/轮询方法片段与语言叶文件 `rustfmt --check`、`git diff --check` 及锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI或 Homebrew 更新命令。
 
+## 2026-11-15 Homebrew 软件包操作 Activity 接入
+
+- 经确认的单项安装/升级/卸载、批量升级和批量卸载现进入共享 Activity，显示本地化操作类型、执行阶段、耗时与成功/失败终态；worker 意外断开也结束任务。
+- Activity 不写入软件包名、Homebrew 命令输出或诊断。原软件包页结果和操作后清单刷新保持不变。
+- 验证：8 个新任务词条三语值审计、定向 `rustfmt --check`、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；仅有既存 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI或软件包操作。
+
 
 ## 2026-11-15 Unified multi-volume RAR extraction
 
