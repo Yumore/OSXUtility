@@ -490,6 +490,10 @@ struct UnifiedApp {
     #[cfg(target_os = "macos")]
     sparkle_install_progress: Option<u8>,
     #[cfg(target_os = "macos")]
+    sparkle_install_activity_task: Option<activity_task_reporter::ActivityTaskReporter>,
+    #[cfg(target_os = "macos")]
+    sparkle_install_activity_stage: Option<String>,
+    #[cfg(target_os = "macos")]
     sparkle_install_message: Option<String>,
     #[cfg(target_os = "macos")]
     sparkle_install_logs: Vec<String>,
@@ -1564,6 +1568,10 @@ impl UnifiedApp {
             #[cfg(target_os = "macos")]
             sparkle_install_progress: None,
             #[cfg(target_os = "macos")]
+            sparkle_install_activity_task: None,
+            #[cfg(target_os = "macos")]
+            sparkle_install_activity_stage: None,
+            #[cfg(target_os = "macos")]
             sparkle_install_message: None,
             #[cfg(target_os = "macos")]
             sparkle_install_logs: Vec::new(),
@@ -2204,6 +2212,14 @@ impl UnifiedApp {
             ));
             return;
         }
+        let language_id = self.preferences.language;
+        let activity_stage =
+            language::text(language_id, "activity_task_sparkle_update_stage").to_owned();
+        let mut activity_task = self.activity_task_handle.begin(
+            language::text(language_id, "activity_task_sparkle_update"),
+            language::text(language_id, "nav_applications"),
+        );
+        activity_task.progress(activity_stage.clone(), Some(0), Some(100), "");
         let install_path = update.app.location.clone();
         let (sender, receiver) = mpsc::channel();
         let worker_sender = sender.clone();
@@ -2213,6 +2229,8 @@ impl UnifiedApp {
         });
         self.sparkle_install_path = Some(install_path);
         self.sparkle_install_progress = Some(0);
+        self.sparkle_install_activity_task = Some(activity_task);
+        self.sparkle_install_activity_stage = Some(activity_stage);
         self.sparkle_install_message = Some("Preparing signed update…".to_owned());
         self.sparkle_install_logs.clear();
         self.sparkle_install_error = None;
@@ -2229,6 +2247,12 @@ impl UnifiedApp {
             match result {
                 Some(Ok(sparkle_installer::InstallEvent::Progress(progress))) => {
                     self.sparkle_install_progress = progress;
+                    if let (Some(task), Some(stage)) = (
+                        self.sparkle_install_activity_task.as_mut(),
+                        self.sparkle_install_activity_stage.as_deref(),
+                    ) {
+                        task.progress(stage, progress.map(u64::from), progress.map(|_| 100), "");
+                    }
                 }
                 Some(Ok(sparkle_installer::InstallEvent::Log(message))) => {
                     self.sparkle_install_message = Some(message);
@@ -2241,13 +2265,33 @@ impl UnifiedApp {
                 }
                 Some(Ok(sparkle_installer::InstallEvent::Finished(result))) => {
                     self.pending_sparkle_install = None;
-                    self.sparkle_install_progress = result.is_ok().then_some(100);
-                    self.sparkle_install_message = Some(if result.is_ok() {
+                    let succeeded = result.is_ok();
+                    self.sparkle_install_progress = succeeded.then_some(100);
+                    self.sparkle_install_message = Some(if succeeded {
                         "Update installed. Refreshing applications…".to_owned()
                     } else {
                         "Update installation failed.".to_owned()
                     });
                     self.sparkle_install_error = result.err();
+                    if let Some(task) = &mut self.sparkle_install_activity_task {
+                        let (status, summary_key) = if succeeded {
+                            (
+                                app_core::status::OperationStatus::Success,
+                                "activity_task_sparkle_update_success",
+                            )
+                        } else {
+                            (
+                                app_core::status::OperationStatus::Failure,
+                                "activity_task_sparkle_update_failure",
+                            )
+                        };
+                        task.finish(
+                            status,
+                            language::text(self.preferences.language, summary_key),
+                        );
+                    }
+                    self.sparkle_install_activity_task = None;
+                    self.sparkle_install_activity_stage = None;
                     if self.sparkle_install_error.is_none() {
                         self.refresh_applications();
                     }
@@ -2258,6 +2302,17 @@ impl UnifiedApp {
                     self.sparkle_install_error =
                         Some("Sparkle update worker stopped unexpectedly.".to_owned());
                     self.sparkle_install_message = Some("Update installation failed.".to_owned());
+                    if let Some(task) = &mut self.sparkle_install_activity_task {
+                        task.finish(
+                            app_core::status::OperationStatus::Failure,
+                            language::text(
+                                self.preferences.language,
+                                "activity_task_sparkle_update_failure",
+                            ),
+                        );
+                    }
+                    self.sparkle_install_activity_task = None;
+                    self.sparkle_install_activity_stage = None;
                     break;
                 }
                 Some(Err(mpsc::TryRecvError::Empty)) => {

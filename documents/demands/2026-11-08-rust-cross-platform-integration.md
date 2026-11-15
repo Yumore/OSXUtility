@@ -652,6 +652,12 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - Archives 复用 `app-core::CancellationToken`，WindowsClear 沿用同一令牌实现；各业务操作仍通过原来的检查点处理取消，Activity 只发出请求，不执行文件或系统更改。
 - 验证：37 个 Activity 任务词条的三语值和占位符静态审计、相关叶文件定向 `rustfmt --check`、`git diff --check` 与锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过。未从 GUI 发起取消或运行测试。
 
+## 2026-11-15 Sparkle 更新 Activity 接入
+
+- macOS 签名应用更新安装现向共享 Activity 任务流报告开始、百分比进度、运行时长和成功/失败终态；保留原应用页的进度与日志显示。
+- Activity 摘要只包含通用任务名称和结果，不包含安装路径、更新日志或错误详情。任务标题、阶段和终态文案支持简中、繁中和英语。
+- 验证：4 个新增任务词条均有三语值；Sparkle 安装/轮询方法片段及语言叶文件的 `rustfmt --check`、`git diff --check` 与锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过。主程序全文件格式化会重排大量与本次无关的旧代码，因此仅格式检查本次方法片段。未运行测试、GUI或真实更新安装。
+
 
 ## 2026-11-15 Unified multi-volume RAR extraction
 
