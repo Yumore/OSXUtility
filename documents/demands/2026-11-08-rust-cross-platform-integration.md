@@ -778,3 +778,8 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - The unified screenshot preview already uses an always-on-top egui viewport on all desktop targets. On macOS, the Rust window now joins all Spaces and full-screen Spaces, remains stationary, and stays visible when OSXUtility loses focus, matching the legacy AppKit pinned panel behavior.
 - Windows/Linux continue using the cross-platform always-on-top viewport with their native desktop/workspace semantics.
 - Validation: targeted `rustfmt --check`, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. No GUI or live Spaces/focus behavior was exercised; Windows/Linux builds and runtime behavior were not verified.
+
+## 2026-11-16 C Cleaner Plus 规则商店
+- Windows 统一 Cleanup 增加规则商店 Material 页面：后台加载与刷新远程索引；显示规则包名称、来源、说明、文件名和详情；支持下载并导入自定义清理规则、有效本地缓存/内置包回退、停止请求；缓存管理可打开目录、刷新列表、逐包确认删除或确认清空有效缓存。
+- 规则导入沿用旧版精确 `(名称, 路径, 类型, 规范化 glob)` 去重，统计跳过数量，应用可识别的规则状态/顺序，并把自定义规则原子保存到用户数据目录；导入后刷新规则估算页的数据。初始列表加载时右侧详情面板显示 loading。
+- 固定界面、加载状态、确认、结果和导航文案支持简中、繁中、英语。验证：macOS host 锁定离线 `cargo check`、定向 `rustfmt --check`、39 个翻译键静态审计及 `git diff --check` 通过。Windows target 编译、Windows UI/缓存实机行为、测试和 GUI 尚未验证。

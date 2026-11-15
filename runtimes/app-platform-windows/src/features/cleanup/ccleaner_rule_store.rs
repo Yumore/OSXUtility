@@ -5,7 +5,9 @@ use app_core::ccleaner_rule_store::{
     normalize_rule_pack_filename, parse_rule_store_index, CcleanerRuleStoreItem,
     MAX_RULE_STORE_INDEX_BYTES,
 };
-use app_core::ccleaner_rules::{parse_rule_pack, MAX_RULE_PACK_BYTES};
+use app_core::ccleaner_rules::{
+    parse_rule_pack, parse_rule_pack_for_import, CcleanerRule, MAX_RULE_PACK_BYTES,
+};
 use app_core::error::AppError;
 use app_core::operation_id::OperationId;
 
@@ -25,6 +27,16 @@ pub struct CachedRulePack {
 pub struct RulePackDownloadOutcome {
     pub path: PathBuf,
     pub used_cached_fallback: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct RulePackImportOutcome {
+    pub custom_rules: Vec<CcleanerRule>,
+    pub added_rules: usize,
+    pub skipped_duplicates: usize,
+    pub used_cached_fallback: bool,
+    pub state_applied: bool,
+    pub warning: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -155,6 +167,93 @@ impl WindowsCcleanerRuleStore {
             used_cached_fallback: false,
         })
     }
+
+    pub fn download_and_import_rule_pack(
+        &self,
+        item: &CcleanerRuleStoreItem,
+        cancellation: &CancellationToken,
+    ) -> Result<RulePackImportOutcome, AppError> {
+        let download = self.download_rule_pack(item, cancellation)?;
+        if cancellation.is_cancelled() {
+            return Err(AppError::new("规则包导入已取消。"));
+        }
+        validate_cached_rule_pack(&download.path)?;
+        let bytes = std::fs::read(&download.path)
+            .map_err(|error| AppError::new(format!("读取下载规则包失败：{error}")))?;
+        let json = std::str::from_utf8(&bytes)
+            .map_err(|error| AppError::new(format!("规则包不是有效 UTF-8：{error}")))?;
+        let (imported, saved_state, pack_duplicates) = parse_rule_pack_for_import(json)?;
+
+        let mut all_rules = crate::load_default_ccleaner_rules_with_state()?;
+        let existing_custom = crate::load_custom_ccleaner_rules()?;
+        all_rules.extend(existing_custom);
+        let mut identities = crate::default_ccleaner_rule_import_identities()?;
+        identities.extend(
+            all_rules
+                .iter()
+                .filter(|rule| rule.is_custom)
+                .map(rule_import_identity),
+        );
+        let mut added_rules = 0;
+        let mut skipped_duplicates = pack_duplicates;
+        for mut rule in imported {
+            rule.is_custom = true;
+            if identities.insert(rule_import_identity(&rule)) {
+                all_rules.push(rule);
+                added_rules += 1;
+            } else {
+                skipped_duplicates += 1;
+            }
+        }
+
+        let state_applied = saved_state.is_some();
+        if let Some(state) = saved_state.as_ref() {
+            crate::apply_imported_ccleaner_rule_state(&mut all_rules, state)?;
+        }
+        let custom_rules = all_rules
+            .iter()
+            .filter(|rule| rule.is_custom)
+            .cloned()
+            .collect::<Vec<_>>();
+        let builtin_rules = all_rules
+            .iter()
+            .filter(|rule| !rule.is_custom)
+            .cloned()
+            .collect::<Vec<_>>();
+
+        if cancellation.is_cancelled() {
+            return Err(AppError::new("规则包导入已取消。"));
+        }
+        if added_rules > 0 || state_applied {
+            crate::save_custom_ccleaner_rules(&custom_rules)?;
+        }
+        let warning = if state_applied {
+            crate::save_default_ccleaner_rule_state(&builtin_rules)
+                .err()
+                .map(|error| error.to_string())
+        } else {
+            None
+        };
+
+        Ok(RulePackImportOutcome {
+            custom_rules,
+            added_rules,
+            skipped_duplicates,
+            used_cached_fallback: download.used_cached_fallback,
+            state_applied,
+            warning,
+        })
+    }
+}
+
+fn rule_import_identity(rule: &CcleanerRule) -> String {
+    serde_json::to_string(&(
+        rule.name.as_str(),
+        rule.path.as_str(),
+        rule.kind.as_str(),
+        rule.pattern.as_str(),
+    ))
+    .unwrap_or_default()
 }
 
 fn list_cached_rule_packs_in(directory: &Path) -> Result<Vec<CachedRulePack>, AppError> {

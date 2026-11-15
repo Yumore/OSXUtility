@@ -65,6 +65,23 @@ pub fn build_saved_rule_state(rules: &[CcleanerRule]) -> serde_json::Value {
 }
 
 pub fn parse_rule_pack(json: &str) -> Result<Vec<CcleanerRule>, AppError> {
+    parse_rule_pack_inner(json, false, false).map(|(rules, _, _)| rules)
+}
+
+/// Parses an imported pack using the legacy UI's exact rule identity and
+/// returns its optional saved ordering/enablement state. Imported rules are
+/// always marked custom before that state is applied, matching the Python UI.
+pub fn parse_rule_pack_for_import(
+    json: &str,
+) -> Result<(Vec<CcleanerRule>, Option<serde_json::Value>, usize), AppError> {
+    parse_rule_pack_inner(json, true, true)
+}
+
+fn parse_rule_pack_inner(
+    json: &str,
+    exact_identity: bool,
+    force_custom: bool,
+) -> Result<(Vec<CcleanerRule>, Option<serde_json::Value>, usize), AppError> {
     if json.len() > MAX_RULE_PACK_BYTES {
         return Err(AppError::new("规则集超过 4 MiB 大小限制。"));
     }
@@ -96,18 +113,35 @@ pub fn parse_rule_pack(json: &str) -> Result<Vec<CcleanerRule>, AppError> {
     }
     let mut parsed = Vec::with_capacity(rules.len());
     let mut keys = std::collections::BTreeSet::new();
+    let mut duplicate_count = 0;
     for value in rules {
-        let Some(rule) = parse_rule(value) else {
+        let Some(mut rule) = parse_rule(value) else {
             continue;
         };
+        if force_custom {
+            rule.is_custom = true;
+        }
         let key = format!(
             "{}\0{}\0{}\0{}",
-            rule.name.to_lowercase(),
-            rule.path.to_lowercase(),
+            if exact_identity {
+                rule.name.clone()
+            } else {
+                rule.name.to_lowercase()
+            },
+            if exact_identity {
+                rule.path.clone()
+            } else {
+                rule.path.to_lowercase()
+            },
             rule.kind.as_str(),
-            rule.pattern.to_lowercase()
+            if exact_identity {
+                rule.pattern.clone()
+            } else {
+                rule.pattern.to_lowercase()
+            }
         );
         if !keys.insert(key) {
+            duplicate_count += 1;
             continue;
         }
         parsed.push(rule);
@@ -115,7 +149,7 @@ pub fn parse_rule_pack(json: &str) -> Result<Vec<CcleanerRule>, AppError> {
     if let Some(state) = saved_state.as_ref() {
         restore_imported_rule_state(&mut parsed, state);
     }
-    Ok(parsed)
+    Ok((parsed, saved_state, duplicate_count))
 }
 
 fn restore_imported_rule_state(rules: &mut Vec<CcleanerRule>, state: &serde_json::Value) {

@@ -267,8 +267,10 @@ pub use audit_report::WindowsAuditReportWriter;
 pub use auto_update_task::WindowsAutoUpdateTaskManager;
 pub use background_task_log::WindowsBackgroundTaskLogWriter;
 pub use ccleaner_builtin_rules::{
+    apply_imported_ccleaner_rule_state, default_ccleaner_rule_import_identities,
     import_legacy_ccleaner_rule_state, load_custom_ccleaner_rules, load_default_ccleaner_rules,
-    load_default_ccleaner_rules_with_state, save_default_ccleaner_rule_state,
+    load_default_ccleaner_rules_with_state, save_custom_ccleaner_rules,
+    save_default_ccleaner_rule_state,
 };
 pub use ccleaner_cache_migration::WindowsCcleanerCacheMigration;
 pub use ccleaner_default_associations::{
@@ -276,7 +278,9 @@ pub use ccleaner_default_associations::{
 };
 pub use ccleaner_download_organizer::WindowsCCleanerDownloadOrganizer;
 pub use ccleaner_rule_estimate::WindowsCcleanerRuleEstimator;
-pub use ccleaner_rule_store::{CachedRulePack, RulePackDownloadOutcome, WindowsCcleanerRuleStore};
+pub use ccleaner_rule_store::{
+    CachedRulePack, RulePackDownloadOutcome, RulePackImportOutcome, WindowsCcleanerRuleStore,
+};
 pub use ccleaner_softlink::WindowsCcleanerSoftlink;
 pub use ccleaner_space_usage::WindowsCCleanerSpaceUsageProvider;
 pub use ccleaner_uninstall_force::{

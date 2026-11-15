@@ -466,3 +466,5 @@
 
 2026-11-15 Windows Process Management Activity 接入扩展：统一进程管理页的进程/打开资源搜索、确认后的进程树结束、高资源扫描及候选目录/持久化引用预览、确认后的进程/引用/目录处置都上报共享 Activity 阶段、时长、终态和本地化摘要。搜索复用原取消令牌；高资源扫描把 Activity 取消桥接到现有 scanner `cancel()`，并让目录预览使用同一令牌。进程结束和处置因 provider 无取消句柄而不声明可取消；原有二次确认、身份复核和受保护进程检查不变。摘要只含进程/资源/引用/目录/失败数量，不写搜索词、名称、路径或诊断。总计 16 个任务词条通过三语及占位符静态审计；定向格式检查、`git diff --check`、锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过，且主机编译包含了两个跨平台面板模块。Windows 专属路由/provider 和运行时行为未验证；未运行测试或真实进程操作。
 - Kudu Malware Protection 固定界面文案已接入简中、繁中和英语目录，覆盖扫描、隔离区、允许列表、确认流程、严重级别及结果摘要；原始路径、命中详情和扫描器/提供器诊断保留为动态数据。103 个引用键占位符审计、定向 rustfmt、`git diff --check` 和锁定离线 macOS `cargo check -p app-unified` 通过。Windows 专属页面路由未在本机 Windows 目标编译或运行。
+
+2026-11-16 C Cleaner Plus 规则商店迁入：统一 Windows Cleanup 新增 egui Material 规则商店页，后台加载/刷新远程规则索引，显示包来源/摘要/详情，支持取消下载并导入、缓存回退、查看/打开/删除/清理通过校验的缓存包。导入保留旧版精确规则身份、重复跳过统计及规则包勾选/排序状态，原子写入自定义规则；导入后刷新规则估算面板。列表未完成加载时右侧详情卡显示 loading，固定文案支持简中/繁中/英语。macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified`、定向 rustfmt、39 个规则商店/导航翻译键检查及 `git diff --check` 通过。Windows Rust target 标准库未安装，故 Windows 专属 UI/provider 未能目标编译；未运行测试、GUI、网络下载或缓存写操作。

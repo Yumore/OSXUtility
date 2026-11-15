@@ -57,6 +57,13 @@ impl CcleanerRuleEstimatePanel {
         self.busy
     }
 
+    pub(super) fn set_custom_rules(&mut self, rules: Vec<CcleanerRule>) {
+        self.custom_rules = rules;
+        self.report = None;
+        self.error = None;
+        self.notice = None;
+    }
+
     pub(super) fn refresh_on_entry(&mut self, host_busy: bool) {
         if host_busy || self.busy {
             return;

@@ -61,3 +61,9 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 删除 35 个已由 Rust `app-unified` 功能覆盖且不再需要保留给未迁移 Swift 调用链的文件：旧 SwiftUI `ContentView`/App 入口、Cleanup、Downloads、Hosts、Screenshots 模块，以及两个旧 Swift smoke-test 源文件。未删除 Applications、MacPorts、Monitoring 或 `AppTheme`：未迁移的 Swift Archives、Automation 和 Security 源码仍调用其中的 `PortsManager`、监控快照/采样器及主题类型，需等这些调用路径改为 Rust 后再清理。
 - `OSXUtilityUpdateManager.swift` 和 `SoftwareUpdatePreferencesView.swift` 保留；Rust 统一入口尚未提供 OSXUtility 自身 Sparkle 稳定/Beta/Nightly 更新设置。`scripts/cCleanerPlus/upstream/main.py` 和两个上游 Python 测试也保留：Cleaner Plus 的 Rule Store 页面操作还未进入 Rust UI。当前 Git 跟踪的 C# 源文件为 0；Cargo vendored 依赖中的 3 个 Swift 示例不属于产品代码，保留不动。
 - 静态复核确认：没有活动 Xcode project/workspace 构建入口；删除范围有 Rust UI/provider 对应实现，Rust app-unified 未引用已删除 Swift 文件。README 已把 Rust 标为当前入口并移除过时的 Xcode 构建说明。未运行 Swift 构建、Rust 测试、GUI 或 Windows/Linux 实机验收。
+
+## 2026-11-16 规则商店接入后的源码清理复核
+- Rust Material Cleanup 已接入规则商店索引加载/刷新、规则包详情、下载导入、缓存回退和有效缓存管理；故旧 Cleaner Plus Rule Store 不再是缺少 UI 的单项功能。
+- 当前复核：`OSXUtility/` 仍有 100 个受跟踪 Swift 源文件，未迁移/未完成验收的 Swift Archives、Automation、Security 调用链仍依赖部分旧模型与服务；Cleaner Plus 上游仍有 3 个受跟踪 Python 源/测试文件，当前只迁入 Rule Store 页面，尚未完成对整个多页面 `main.py` 的逐页功能及兼容责任审计；受跟踪 C# 源码为 0。此次没有新增删除 Swift/Python 文件，避免将部分页面迁入误判为整个文件已完成迁移。
+- 既有提交已删除 35 个 Rust 已覆盖且不再依赖的 Swift 文件；独立 C# 启动器及不可达进程管理链也已在先前提交清理。Cargo toolchain 内第三方 Python/Swift 文件不属于产品源码，不动。
+- 验证等级：锁定离线 macOS host cargo check、定向格式检查、39 项本地化键静态检查、空白检查通过；Windows Rust target 标准库未安装，Windows UI/provider 目标编译与实机行为未验证。未运行测试或 GUI。

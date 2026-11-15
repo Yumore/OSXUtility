@@ -1,6 +1,6 @@
 use app_core::ccleaner_rules::{
-    apply_saved_rule_state, parse_rule_pack, CcleanerRule, RULE_STATE_FILE_VERSION,
-    RULE_STATE_KEY_MODE,
+    apply_saved_rule_state, parse_rule_pack, parse_rule_pack_for_import, serialize_rule_pack,
+    CcleanerRule, MAX_RULE_PACK_BYTES, RULE_STATE_FILE_VERSION, RULE_STATE_KEY_MODE,
 };
 use app_core::error::AppError;
 use std::io::Write;
@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 const BUILTIN_RULES: &str = include_str!("../../../resources/ccleaner_default_rules.json");
 const STATE_FILE_NAME: &str = "ccleaner-default-rule-state.json";
+const CUSTOM_RULES_FILE_NAME: &str = "ccleaner-custom-rules.json";
 const MAX_STATE_BYTES: u64 = 64 * 1024;
 
 pub fn load_default_ccleaner_rules() -> Result<Vec<CcleanerRule>, AppError> {
@@ -21,6 +22,77 @@ pub fn load_default_ccleaner_rules() -> Result<Vec<CcleanerRule>, AppError> {
         rule.path = expand_windows_environment(&rule.path)?;
     }
     Ok(rules)
+}
+
+pub fn default_ccleaner_rule_import_identities(
+) -> Result<std::collections::BTreeSet<String>, AppError> {
+    let rules = parse_rule_pack(BUILTIN_RULES)?;
+    Ok(rules.iter().map(rule_import_identity).collect())
+}
+
+pub fn apply_imported_ccleaner_rule_state(
+    rules: &mut Vec<CcleanerRule>,
+    state: &serde_json::Value,
+) -> Result<(), AppError> {
+    let raw_defaults = parse_rule_pack(BUILTIN_RULES)?;
+    let expanded_defaults = load_default_ccleaner_rules()?;
+    if raw_defaults.len() != expanded_defaults.len() {
+        return Err(AppError::new(
+            "C Cleaner Plus 内置规则目录无法映射旧版状态。",
+        ));
+    }
+
+    let mut raw_to_expanded_path = std::collections::BTreeMap::new();
+    let mut expanded_to_raw_path = std::collections::BTreeMap::new();
+    for (raw, expanded) in raw_defaults.iter().zip(&expanded_defaults) {
+        if rule_identity_without_path(raw) != rule_identity_without_path(expanded) {
+            return Err(AppError::new(
+                "C Cleaner Plus 内置规则顺序无法映射旧版状态。",
+            ));
+        }
+        let raw_identity = rule_identity(raw);
+        let expanded_identity = rule_identity(expanded);
+        if raw_to_expanded_path
+            .insert(raw_identity, expanded.path.clone())
+            .is_some()
+            || expanded_to_raw_path
+                .insert(expanded_identity, raw.path.clone())
+                .is_some()
+        {
+            return Err(AppError::new(
+                "C Cleaner Plus 内置规则身份重复，无法恢复旧版状态。",
+            ));
+        }
+    }
+
+    for rule in rules.iter_mut().filter(|rule| !rule.is_custom) {
+        let Some(raw_path) = expanded_to_raw_path.get(&rule_identity(rule)) else {
+            return Err(AppError::new(
+                "导入状态包含无法映射的 C Cleaner Plus 内置规则。",
+            ));
+        };
+        rule.path = raw_path.clone();
+    }
+    apply_saved_rule_state(rules, state);
+    for rule in rules.iter_mut().filter(|rule| !rule.is_custom) {
+        let Some(expanded_path) = raw_to_expanded_path.get(&rule_identity(rule)) else {
+            return Err(AppError::new(
+                "恢复状态后无法映射 C Cleaner Plus 内置规则路径。",
+            ));
+        };
+        rule.path = expanded_path.clone();
+    }
+    Ok(())
+}
+
+fn rule_identity_without_path(rule: &CcleanerRule) -> String {
+    serde_json::to_string(&(
+        rule.name.as_str(),
+        rule.kind.as_str(),
+        rule.note.as_str(),
+        rule.pattern.as_str(),
+    ))
+    .unwrap_or_default()
 }
 
 pub fn load_default_ccleaner_rules_with_state() -> Result<Vec<CcleanerRule>, AppError> {
@@ -54,12 +126,9 @@ pub fn load_default_ccleaner_rules_with_state() -> Result<Vec<CcleanerRule>, App
 }
 
 pub fn load_custom_ccleaner_rules() -> Result<Vec<CcleanerRule>, AppError> {
-    let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") else {
+    let Some(path) = custom_rules_path() else {
         return Ok(Vec::new());
     };
-    let path = PathBuf::from(local_app_data)
-        .join("AntiDefender")
-        .join("ccleaner-custom-rules.json");
     if !path.is_absolute() {
         return Err(AppError::new(
             "LOCALAPPDATA 必须是绝对路径，无法读取 C Cleaner Plus 自定义规则。",
@@ -87,11 +156,65 @@ pub fn load_custom_ccleaner_rules() -> Result<Vec<CcleanerRule>, AppError> {
         .map_err(|error| AppError::new(format!("读取 C Cleaner Plus 自定义规则失败：{error}")))?;
     let json = std::str::from_utf8(&bytes)
         .map_err(|error| AppError::new(format!("C Cleaner Plus 自定义规则编码无效：{error}")))?;
-    let mut rules = parse_rule_pack(json)?;
-    for rule in &mut rules {
-        rule.is_custom = true;
-    }
+    let (rules, _, _) = parse_rule_pack_for_import(json)?;
     Ok(rules)
+}
+
+pub fn save_custom_ccleaner_rules(rules: &[CcleanerRule]) -> Result<(), AppError> {
+    if rules.iter().any(|rule| !rule.is_custom) {
+        return Err(AppError::new("自定义规则文件包含内置规则。"));
+    }
+    let path =
+        custom_rules_path().ok_or_else(|| AppError::new("当前用户缺少 LOCALAPPDATA 路径。"))?;
+    if !path.is_absolute() {
+        return Err(AppError::new(
+            "LOCALAPPDATA 必须是绝对路径，无法保存 C Cleaner Plus 自定义规则。",
+        ));
+    }
+    let parent = path
+        .parent()
+        .ok_or_else(|| AppError::new("无法解析自定义规则目录。"))?;
+    ensure_no_reparse_ancestors(&path)?;
+    std::fs::create_dir_all(parent)
+        .map_err(|error| AppError::new(format!("创建自定义规则目录失败：{error}")))?;
+    ensure_no_reparse_ancestors(&path)?;
+
+    let json = serialize_rule_pack(rules)?;
+    if json.len() > MAX_RULE_PACK_BYTES {
+        return Err(AppError::new(
+            "C Cleaner Plus 自定义规则超过 4 MiB 大小限制。",
+        ));
+    }
+    let temporary = parent.join(format!(
+        "ccleaner-custom-rules-{}.tmp",
+        app_core::operation_id::OperationId::new()
+    ));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)
+        .map_err(|error| AppError::new(format!("创建自定义规则临时文件失败：{error}")))?;
+    if let Err(error) = file
+        .write_all(json.as_bytes())
+        .and_then(|_| file.sync_all())
+    {
+        drop(file);
+        let _ = std::fs::remove_file(&temporary);
+        return Err(AppError::new(format!(
+            "写入自定义规则临时文件失败：{error}"
+        )));
+    }
+    drop(file);
+    ensure_no_reparse_ancestors(&temporary)?;
+    publish_state_atomically(&temporary, &path)
+}
+
+fn custom_rules_path() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|path| {
+        PathBuf::from(path)
+            .join("AntiDefender")
+            .join(CUSTOM_RULES_FILE_NAME)
+    })
 }
 
 pub fn default_rule_state_path() -> Option<PathBuf> {
@@ -161,6 +284,16 @@ fn rule_identity(rule: &CcleanerRule) -> String {
         rule.kind.as_str(),
         &rule.note,
         &rule.pattern,
+    ))
+    .unwrap_or_default()
+}
+
+fn rule_import_identity(rule: &CcleanerRule) -> String {
+    serde_json::to_string(&(
+        rule.name.as_str(),
+        rule.path.as_str(),
+        rule.kind.as_str(),
+        rule.pattern.as_str(),
     ))
     .unwrap_or_default()
 }

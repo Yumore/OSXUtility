@@ -20,6 +20,8 @@ pub(super) enum CleanupTab {
     #[cfg(windows)]
     CcleanerRuleEstimate,
     #[cfg(windows)]
+    CcleanerRuleStore,
+    #[cfg(windows)]
     CcleanerSpaceUsage,
     #[cfg(windows)]
     CcleanerDownloadOrganizer,
@@ -82,6 +84,19 @@ impl UnifiedApp {
             }
         } else {
             self.ccleaner_rule_estimate_tab_active = false;
+        }
+        #[cfg(windows)]
+        if self.cleanup_tab == CleanupTab::CcleanerRuleStore {
+            if !self.ccleaner_rule_store_tab_active {
+                if self.ccleaner_rule_store_panel.is_busy() {
+                    self.ccleaner_rule_store_tab_active = true;
+                } else if !self.cleanup_busy() && !self.security_operation_running() {
+                    self.ccleaner_rule_store_panel.refresh_on_entry();
+                    self.ccleaner_rule_store_tab_active = true;
+                }
+            }
+        } else {
+            self.ccleaner_rule_store_tab_active = false;
         }
         #[cfg(windows)]
         if self.cleanup_tab == CleanupTab::CcleanerSpaceUsage {
@@ -163,6 +178,10 @@ impl UnifiedApp {
             CleanupTab::CcleanerRuleEstimate => ui.label(crate::language::text(
                 self.preferences.language,
                 "cleanup_overview_rule_estimate",
+            )),
+            CleanupTab::CcleanerRuleStore => ui.label(crate::language::text(
+                self.preferences.language,
+                "cleanup_overview_rule_store",
             )),
             CleanupTab::CcleanerSpaceUsage => ui.label(crate::language::text(
                 self.preferences.language,
@@ -308,6 +327,12 @@ impl UnifiedApp {
             #[cfg(windows)]
             ui.selectable_value(
                 &mut self.cleanup_tab,
+                CleanupTab::CcleanerRuleStore,
+                crate::language::text(self.preferences.language, "cleanup_tab_rule_store"),
+            );
+            #[cfg(windows)]
+            ui.selectable_value(
+                &mut self.cleanup_tab,
                 CleanupTab::CcleanerSpaceUsage,
                 crate::language::text(self.preferences.language, "cleanup_tab_disk_space"),
             );
@@ -407,6 +432,7 @@ impl UnifiedApp {
             && self.cleanup_tab != CleanupTab::WindowsClear
             && self.cleanup_tab != CleanupTab::JustCleanCDrive
             && self.cleanup_tab != CleanupTab::CcleanerRuleEstimate
+            && self.cleanup_tab != CleanupTab::CcleanerRuleStore
             && self.cleanup_tab != CleanupTab::CcleanerSpaceUsage
             && self.cleanup_tab != CleanupTab::CcleanerDownloadOrganizer
             && self.cleanup_tab != CleanupTab::CcleanerCacheMigration
@@ -521,6 +547,8 @@ impl UnifiedApp {
             #[cfg(windows)]
             CleanupTab::CcleanerRuleEstimate => {}
             #[cfg(windows)]
+            CleanupTab::CcleanerRuleStore => {}
+            #[cfg(windows)]
             CleanupTab::CcleanerSpaceUsage => {}
             #[cfg(windows)]
             CleanupTab::CcleanerDownloadOrganizer => {}
@@ -605,6 +633,13 @@ impl UnifiedApp {
             }
             #[cfg(windows)]
             CleanupTab::CcleanerRuleEstimate => self.ccleaner_rule_estimate_panel.show(
+                ui,
+                self.theme,
+                self.preferences.language,
+                cleanup_busy || self.security_operation_running(),
+            ),
+            #[cfg(windows)]
+            CleanupTab::CcleanerRuleStore => self.ccleaner_rule_store_panel.show(
                 ui,
                 self.theme,
                 self.preferences.language,

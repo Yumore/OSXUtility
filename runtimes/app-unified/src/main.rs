@@ -69,6 +69,9 @@ mod windows_clear_panel;
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/cleanup/ccleaner_rule_estimate_panel.rs"]
 mod ccleaner_rule_estimate_panel;
+#[cfg(windows)]
+#[path = "features/cleanup/ccleaner_rule_store_panel.rs"]
+mod ccleaner_rule_store_panel;
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/cleanup/ccleaner_space_usage_panel.rs"]
 mod ccleaner_space_usage_panel;
@@ -702,6 +705,10 @@ struct UnifiedApp {
     ccleaner_rule_estimate_panel: ccleaner_rule_estimate_panel::CcleanerRuleEstimatePanel,
     #[cfg(windows)]
     ccleaner_rule_estimate_tab_active: bool,
+    #[cfg(windows)]
+    ccleaner_rule_store_panel: ccleaner_rule_store_panel::CcleanerRuleStorePanel,
+    #[cfg(windows)]
+    ccleaner_rule_store_tab_active: bool,
     #[cfg(windows)]
     ccleaner_space_usage_panel: ccleaner_space_usage_panel::CCleanerSpaceUsagePanel,
     #[cfg(windows)]
@@ -1409,6 +1416,10 @@ impl UnifiedApp {
                     .then(|| ccleaner_rule_load_errors.join(" ")),
             );
         #[cfg(windows)]
+        let ccleaner_rule_store_panel = ccleaner_rule_store_panel::CcleanerRuleStorePanel::new(
+            std::sync::Arc::new(app_platform_windows::WindowsCcleanerRuleStore::default()),
+        );
+        #[cfg(windows)]
         let ccleaner_space_usage_panel =
             ccleaner_space_usage_panel::CCleanerSpaceUsagePanel::new(std::sync::Arc::new(
                 app_platform_windows::WindowsCCleanerSpaceUsageProvider::default(),
@@ -1784,6 +1795,10 @@ impl UnifiedApp {
             ccleaner_rule_estimate_panel,
             #[cfg(windows)]
             ccleaner_rule_estimate_tab_active: false,
+            #[cfg(windows)]
+            ccleaner_rule_store_panel,
+            #[cfg(windows)]
+            ccleaner_rule_store_tab_active: false,
             #[cfg(windows)]
             ccleaner_space_usage_panel,
             #[cfg(windows)]
@@ -3349,6 +3364,7 @@ impl UnifiedApp {
             #[cfg(windows)]
             {
                 self.ccleaner_rule_estimate_panel.is_busy()
+                    || self.ccleaner_rule_store_panel.is_busy()
                     || self.ccleaner_space_usage_panel.is_busy()
                     || self.ccleaner_download_organizer_panel.is_busy()
                     || self.ccleaner_softlink_panel.is_busy()
@@ -3571,6 +3587,7 @@ impl UnifiedApp {
         self.cleanup_busy_excluding_windows_clear_base()
             || self.kudu_schedule_execution_busy()
             || self.ccleaner_rule_estimate_panel.is_busy()
+            || self.ccleaner_rule_store_panel.is_busy()
             || self.ccleaner_space_usage_panel.is_busy()
             || self.ccleaner_download_organizer_panel.is_busy()
             || self.ccleaner_softlink_panel.is_busy()
@@ -4591,6 +4608,13 @@ impl UnifiedApp {
         }
         #[cfg(windows)]
         self.ccleaner_rule_estimate_panel.poll(context);
+        #[cfg(windows)]
+        {
+            self.ccleaner_rule_store_panel.poll(context);
+            if let Some(custom_rules) = self.ccleaner_rule_store_panel.take_imported_custom_rules() {
+                self.ccleaner_rule_estimate_panel.set_custom_rules(custom_rules);
+            }
+        }
         #[cfg(windows)]
         self.ccleaner_space_usage_panel.poll(context);
         #[cfg(windows)]
@@ -6431,6 +6455,7 @@ impl eframe::App for UnifiedApp {
         #[cfg(windows)]
         if self.page != Page::Cleanup {
             self.ccleaner_rule_estimate_tab_active = false;
+            self.ccleaner_rule_store_tab_active = false;
             self.ccleaner_space_usage_tab_active = false;
             self.ccleaner_space_usage_panel.clear_entry_scan_pending();
             self.ccleaner_download_organizer_tab_active = false;
