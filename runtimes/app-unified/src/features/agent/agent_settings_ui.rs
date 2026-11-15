@@ -61,10 +61,15 @@ pub(crate) struct AgentSettingsPanel {
     stream_idle_timeout_use_default: bool,
     stream_idle_timeout_seconds: String,
     stream_idle_timeout_form_error: Option<String>,
-    request_timeout_loaded: bool,
+    user_preferences_loaded: bool,
     request_timeout_seconds: String,
     request_timeout_form_error: Option<String>,
     request_timeout_notice: Option<Result<(), String>>,
+    pi_no_skills: bool,
+    pi_no_prompt_templates: bool,
+    pi_no_context_files: bool,
+    pi_no_themes: bool,
+    resource_discovery_notice: Option<Result<(), String>>,
     system_prompt_override: String,
     system_prompt_override_form_error: Option<String>,
     system_prompt_override_notice: Option<Result<(), String>>,
@@ -366,7 +371,7 @@ impl AgentSettingsPanel {
         models: &[Model],
         preferences: &mut crate::user_preferences::UserPreferences,
     ) {
-        if !self.request_timeout_loaded {
+        if !self.user_preferences_loaded {
             self.request_timeout_seconds = preferences
                 .pi_request_timeout_seconds
                 .map(|seconds| seconds.to_string())
@@ -376,7 +381,11 @@ impl AgentSettingsPanel {
                 .clone()
                 .unwrap_or_default();
             self.appended_system_prompt = preferences.pi_system_prompt.clone().unwrap_or_default();
-            self.request_timeout_loaded = true;
+            self.pi_no_skills = preferences.pi_no_skills;
+            self.pi_no_prompt_templates = preferences.pi_no_prompt_templates;
+            self.pi_no_context_files = preferences.pi_no_context_files;
+            self.pi_no_themes = preferences.pi_no_themes;
+            self.user_preferences_loaded = true;
         }
         self.poll();
         self.poll_provider_probe();
@@ -555,6 +564,93 @@ impl AgentSettingsPanel {
                 .iter()
                 .find(|model| &model.provider == provider && &model.id == id)
                 .map(Model::supported_thinking_levels)
+        });
+
+        ui.add_space(8.0);
+        super::material_card(ui, theme, |ui| {
+            ui.strong(language::text(
+                language,
+                "agent_settings_resource_discovery",
+            ));
+            ui.label(language::text(
+                language,
+                "agent_settings_resource_discovery_description",
+            ));
+            let mut toggles_changed = false;
+            toggles_changed |= ui
+                .checkbox(
+                    &mut self.pi_no_skills,
+                    language::text(language, "agent_settings_disable_skills"),
+                )
+                .changed();
+            toggles_changed |= ui
+                .checkbox(
+                    &mut self.pi_no_prompt_templates,
+                    language::text(language, "agent_settings_disable_prompt_templates"),
+                )
+                .changed();
+            toggles_changed |= ui
+                .checkbox(
+                    &mut self.pi_no_context_files,
+                    language::text(language, "agent_settings_disable_context_files"),
+                )
+                .changed();
+            toggles_changed |= ui
+                .checkbox(
+                    &mut self.pi_no_themes,
+                    language::text(language, "agent_settings_disable_custom_themes"),
+                )
+                .changed();
+            if toggles_changed {
+                self.resource_discovery_notice = None;
+            }
+            if let Some(Err(error)) = self.resource_discovery_notice.as_ref() {
+                ui.colored_label(
+                    app_material::warning(),
+                    language::text(language, "agent_settings_resource_discovery_save_error"),
+                )
+                .on_hover_text(error);
+            } else if self
+                .resource_discovery_notice
+                .as_ref()
+                .is_some_and(Result::is_ok)
+            {
+                ui.label(language::text(
+                    language,
+                    "agent_settings_resource_discovery_saved",
+                ));
+            }
+            ui.add_space(8.0);
+            if ui
+                .add_enabled(
+                    self.action.is_none(),
+                    egui::Button::new(language::text(
+                        language,
+                        "agent_settings_save_resource_discovery",
+                    )),
+                )
+                .clicked()
+            {
+                let previous = preferences.clone();
+                let changed = previous.pi_no_skills != self.pi_no_skills
+                    || previous.pi_no_prompt_templates != self.pi_no_prompt_templates
+                    || previous.pi_no_context_files != self.pi_no_context_files
+                    || previous.pi_no_themes != self.pi_no_themes;
+                preferences.pi_no_skills = self.pi_no_skills;
+                preferences.pi_no_prompt_templates = self.pi_no_prompt_templates;
+                preferences.pi_no_context_files = self.pi_no_context_files;
+                preferences.pi_no_themes = self.pi_no_themes;
+                self.resource_discovery_notice = Some(match preferences.save() {
+                    Ok(()) => {
+                        self.settings_changed |= changed;
+                        Ok(())
+                    }
+                    Err(error) => {
+                        *preferences = previous;
+                        Err(error)
+                    }
+                });
+            }
         });
 
         ui.add_space(8.0);

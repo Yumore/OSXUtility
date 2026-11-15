@@ -373,6 +373,10 @@ pub(crate) struct AgentChatPanel {
     pending_model: Option<(String, String)>,
     target: app_agent::ChatSessionTarget,
     request_timeout_seconds: Option<u64>,
+    no_skills: bool,
+    no_prompt_templates: bool,
+    no_context_files: bool,
+    no_themes: bool,
     system_prompt_override: Option<String>,
     appended_system_prompt: Option<String>,
     current_session_id: Option<String>,
@@ -465,6 +469,10 @@ impl AgentChatPanel {
         preferences: &mut crate::user_preferences::UserPreferences,
     ) {
         self.request_timeout_seconds = preferences.pi_request_timeout_seconds;
+        self.no_skills = preferences.pi_no_skills;
+        self.no_prompt_templates = preferences.pi_no_prompt_templates;
+        self.no_context_files = preferences.pi_no_context_files;
+        self.no_themes = preferences.pi_no_themes;
         self.system_prompt_override = preferences.pi_system_prompt_override.clone();
         self.appended_system_prompt = preferences.pi_system_prompt.clone();
         self.ensure_started();
@@ -912,6 +920,10 @@ impl AgentChatPanel {
             self.project_context_paths.clone(),
             app_agent::ChatStartupOptions {
                 request_timeout_seconds: self.request_timeout_seconds,
+                no_skills: self.no_skills,
+                no_prompt_templates: self.no_prompt_templates,
+                no_context_files: self.no_context_files,
+                no_themes: self.no_themes,
                 system_prompt_override: self.system_prompt_override.clone(),
                 appended_system_prompt: self.appended_system_prompt.clone(),
             },

@@ -498,3 +498,10 @@
 - The UI caps text attachments at 32 files, 1 MiB per file, and 8 MiB total; it rejects non-regular files, invalid UTF-8, and NUL. File contents remain in memory only until send/queue acceptance or session switch. The localized disclosure says the content is sent to the selected model.
 - Reads are size-bounded even if the file grows after its initial metadata check. These UI caps are stricter than the pinned CLI `@file` reader, which has no corresponding size bound.
 - Targeted formatting, a four-key three-language audit, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. No tests, GUI, or Windows/Linux builds were run; existing Android recovery dead-code and `block 0.1.6` future-incompatibility warnings remain.
+
+
+## 2026-11-15 pi-rust resource discovery switches
+
+- Added persisted three-language Material settings for `no_skills`, `no_prompt_templates`, `no_context_files`, and `no_themes`; ordinary and fork sessions pass all four settings to the pinned pi-rust Args. Changed settings request chat reconnect; failed saves restore the previous preferences.
+- The existing workspace trust gate still disables project context files for untrusted workspaces. `no_context_files` controls upstream automatic context discovery; user-selected workspace context remains a separate explicit app flow. Disabling custom themes leaves built-in themes available.
+- `rustfmt`, `git diff --check`, and `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` passed. A targeted three-language key audit passed. No tests, GUI, or Windows/Linux builds were run. Existing Android recovery dead-code and `block 0.1.6` future-incompatibility warnings remain.

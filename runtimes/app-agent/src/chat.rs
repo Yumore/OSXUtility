@@ -87,6 +87,10 @@ pub enum ChatSessionTarget {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChatStartupOptions {
     pub request_timeout_seconds: Option<u64>,
+    pub no_skills: bool,
+    pub no_prompt_templates: bool,
+    pub no_context_files: bool,
+    pub no_themes: bool,
     pub system_prompt_override: Option<String>,
     pub appended_system_prompt: Option<String>,
 }
@@ -1250,6 +1254,10 @@ pub fn start_chat_in_with_context_and_request_timeout(
         project_context_paths,
         ChatStartupOptions {
             request_timeout_seconds,
+            no_skills: false,
+            no_prompt_templates: false,
+            no_context_files: false,
+            no_themes: false,
             system_prompt_override: None,
             appended_system_prompt: None,
         },
@@ -1469,10 +1477,11 @@ async fn run_chat(
     args.no_builtin_tools = false;
     args.no_extensions = true;
     args.trust_override = Some(project_trusted);
-    args.no_context_files = !project_trusted;
+    args.no_context_files = !project_trusted || startup_options.no_context_files;
     // Project settings and automatic resources require explicit workspace trust.
-    args.no_skills = false;
-    args.no_prompt_templates = false;
+    args.no_skills = startup_options.no_skills;
+    args.no_prompt_templates = startup_options.no_prompt_templates;
+    args.no_themes = startup_options.no_themes;
     args.skill = project_skill_paths.clone();
     args.prompt_template = project_template_paths.clone();
     configure_extension_args(&mut args, project_trusted, &approved_extensions);
@@ -2375,9 +2384,11 @@ async fn run_chat(
                         args.no_builtin_tools = false;
                         args.no_extensions = true;
                         args.trust_override = Some(project_trusted);
-                        args.no_context_files = !project_trusted;
-                        args.no_skills = false;
-                        args.no_prompt_templates = false;
+                        args.no_context_files =
+                            !project_trusted || startup_options.no_context_files;
+                        args.no_skills = startup_options.no_skills;
+                        args.no_prompt_templates = startup_options.no_prompt_templates;
+                        args.no_themes = startup_options.no_themes;
                         args.skill = project_skill_paths.clone();
                         args.prompt_template = project_template_paths.clone();
                         configure_extension_args(&mut args, project_trusted, &approved_extensions);

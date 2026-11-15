@@ -18,6 +18,10 @@ pub(crate) struct UserPreferences {
     pub(crate) download_notifications_enabled: bool,
     pub(crate) pi_markdown_theme: Option<String>,
     pub(crate) pi_request_timeout_seconds: Option<u64>,
+    pub(crate) pi_no_skills: bool,
+    pub(crate) pi_no_prompt_templates: bool,
+    pub(crate) pi_no_context_files: bool,
+    pub(crate) pi_no_themes: bool,
     pub(crate) pi_system_prompt_override: Option<String>,
     pub(crate) pi_system_prompt: Option<String>,
 }
@@ -31,6 +35,10 @@ impl Default for UserPreferences {
             download_notifications_enabled: true,
             pi_markdown_theme: None,
             pi_request_timeout_seconds: None,
+            pi_no_skills: false,
+            pi_no_prompt_templates: false,
+            pi_no_context_files: false,
+            pi_no_themes: false,
             pi_system_prompt_override: None,
             pi_system_prompt: None,
         }
