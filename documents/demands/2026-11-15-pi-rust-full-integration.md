@@ -89,7 +89,7 @@
 - 用户先查看名称、版本、完整路径和 SHA-256，再确认批准该文件。审批存入 `native-extension-approvals.json`，按规范路径和 SHA-256 精确匹配；有界读取和跨进程写锁保护审批存储。Unix 通过同目录 rename 原子替换并设 0600 权限；Windows 替换时会先移除旧文件，进程中断会保持 fail-closed。文件升级或替换后旧审批不再匹配。禁用会撤销以后会话的审批，当前已加载会话需要重连后停止使用。
 - 会话只有在工作区 trust 已明确为 true 时才加载批准扩展；使用显式 `Args.extension` 并设置 `dev_local_only`，阻止扫描其他全局/项目扩展目录。此模式改变技能/提示模板自动发现范围，因此将 pi-rust 全局资源路径显式补入，保留其余资源使用行为。
 - 将插件注册的工具并入上游 harness，每次调用都显示插件文件指纹、工具名和完整 JSON 参数并单独请求批准。插件不能覆盖 app 的文件、命令、durable 或 docs 工具。声明接管标准输入的插件会被拒绝，因为桌面应用没有对应的终端生命周期。其他原生回调能力仍由插件审批决定：插件无沙箱，可在注册和事件处理时以应用进程权限运行，也可访问用户文件、网络与进程。批准一个工具调用不会给后续调用批量授权。
-- 风险边界：本机其他进程可在哈希校验与动态库打开之间替换路径，仍存在窄 TOCTOU 窗口；当前哈希是内容身份核验，不是发布者数字签名或代码安全证明。撤销后对当前会话即时卸载、命令及自定义 UI 行为尚未接入 Material 管理面。
+- 风险边界：本机其他进程可在哈希校验与动态库打开之间替换路径，仍存在窄 TOCTOU 窗口；当前哈希是内容身份核验，不是发布者数字签名或代码安全证明。撤销后对当前会话即时卸载、扩展计划面板及终端专属组件仍未映射到 Material。
 - 验证：目标 Rust 文件格式检查、`git diff --check` 与 `cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 通过。未运行测试、加载真实插件或 GUI；Windows/Linux 构建和运行未验证。
 
 ## 原生扩展包管理续片
@@ -97,5 +97,12 @@
 - 设置页通过上游预编译安装器提供包名、可选版本和可选 GitHub 仓库输入；先显示安装摘要，再由用户确认后联网。沿用上游平台清单、发布归档 SHA-256 校验和安装注册表；安装完成不会自动批准新二进制。
 - 对已登记的预编译包，用户可显式查询当前平台兼容版本；点击“审核并更新”后才安装确切版本。支持已登记包的二次确认卸载，并在删除前撤销该包当前原生文件的批准。仅本地源码构建的包可卸载，不显示预编译更新检查。
 - 包列表读取损坏或不可用时禁用管理操作。安装 API 在后台线程的 Tokio runtime 中执行；更新查询也在后台运行。没有后台轮询或应用启动时的隐式网络请求。上游卸载 API 通过状态码报告失败，无法在 Material 页面保留其 stderr 细节。
-- Cargo 源码安装支持从 crates.io 按包名/可选版本构建，也支持用文件选择器选取本地 `--path` 项目；本地流程在确认卡展示规范化目录，包名可留空并从 `Cargo.toml` 推导，版本输入会清空并禁用。确认会披露 Cargo 可能创建或更新所选目录中的 `Cargo.lock`、`target`，构建脚本以当前用户权限运行且不受沙箱限制。自定义 GitHub source build/CDN 配置、包签名验证或扩展命令/专属 selector/editor/input UI 仍未接入。源码构建失败只向 UI 返回退出码，详细上游 stderr 未映射到 Material 日志页；构建也没有取消/超时控制。归档哈希是内容校验，不是发布者签名；原生扩展仍无沙箱。
+- Cargo 源码安装支持从 crates.io 按包名/可选版本构建，也支持用文件选择器选取本地 `--path` 项目；本地流程在确认卡展示规范化目录，包名可留空并从 `Cargo.toml` 推导，版本输入会清空并禁用。确认会披露 Cargo 可能创建或更新所选目录中的 `Cargo.lock`、`target`，构建脚本以当前用户权限运行且不受沙箱限制。自定义 GitHub source build/CDN 配置和发布者签名验证仍未接入。源码构建失败只向 UI 返回退出码，详细上游 stderr 未映射到 Material 日志页；构建也没有取消/超时控制。归档哈希是内容校验，不是发布者签名；原生扩展仍无沙箱。
 - 验证：`rustfmt --edition 2021`、`git diff --check` 与 `cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 通过；保留既存 Android recovery dead-code 警告及 `block 0.1.6` future-incompatibility 提示。未运行测试、真实下载、GUI 或插件加载；Windows/Linux 构建和运行未验证。
+
+## 原生扩展命令续片
+
+- 对当前已批准并已加载的扩展，聊天页读取 pi-rust registry snapshot 中的命令名和说明；每个命令提供单独的运行按钮和参数输入。运行前一直显示原生插件以应用权限执行且无沙箱的影响说明。
+- 调用沿用上游 SDK `CommandHandlerFn` C ABI 输入/输出格式，并将扩展回调放在独立线程执行，以便聊天 worker 继续轮询 ask-user mailbox。返回的 `selector`、`input` 和 `editor` 会显示为 Material 交互表单；继续/取消会再次调用同一命令并传入上游 `action` JSON。普通文本及 markdown 返回值也显示在聊天页。
+- 输入参数和命令回调的 JSON 输出均限制为 1 MiB；selector 最多映射前 10,000 项，按每页 100 项显示，超出部分提示未显示。原生回调没有强制取消机制；会话关闭会取消未完成的本地 ask-user 请求，仍在运行的插件线程持有 session/snapshot 生命周期直到回调退出。
+- 验证：`rustfmt --edition 2021 --check`、`git diff --check` 和 `cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 通过，保留现存 Android recovery dead-code 警告和 `block 0.1.6` future-incompatibility 提示。未运行测试、真实原生扩展或 GUI；Windows/Linux 构建和运行未验证。扩展 command 的计划/终端自定义组件还未映射到 egui。

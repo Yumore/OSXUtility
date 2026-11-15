@@ -73,6 +73,12 @@ pub struct ChatSessionInfo {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatExtensionCommand {
+    pub name: String,
+    pub description: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChatTreeTarget {
     pub id: String,
     pub label: String,
@@ -150,6 +156,7 @@ pub enum ChatEvent {
         thinking_level: ai::types::ThinkingLevel,
         queued_messages: Vec<ChatQueuedMessage>,
         resources: ChatResources,
+        extension_commands: Vec<ChatExtensionCommand>,
     },
     ModelChanged {
         model: ai::Model,
@@ -189,6 +196,7 @@ pub enum ChatEvent {
         thinking_level: ai::types::ThinkingLevel,
         queued_messages: Vec<ChatQueuedMessage>,
         resources: ChatResources,
+        extension_commands: Vec<ChatExtensionCommand>,
     },
     Exported {
         path: PathBuf,
@@ -196,6 +204,10 @@ pub enum ChatEvent {
     ToolApprovalRequired(crate::ToolApprovalRequest),
     ExtensionDialogRequested(crate::extensions::UiDialogRequest),
     ExtensionDialogClosed,
+    ExtensionCommandResult {
+        name: String,
+        result: Result<Option<serde_json::Value>, String>,
+    },
     Usage(ChatUsage),
     Streaming(String),
     Finished {
@@ -213,6 +225,7 @@ enum ChatCommand {
     InvokeTemplate(String, Vec<String>),
     ResolveToolApproval(String, bool),
     ResolveExtensionDialog(String, Option<serde_json::Value>),
+    InvokeExtensionCommand(String, String),
     Retry,
     SetModel(ai::Model),
     SetThinkingLevel(ai::types::ThinkingLevel),
@@ -267,6 +280,12 @@ impl ChatClient {
     ) -> bool {
         self.commands
             .send(ChatCommand::ResolveExtensionDialog(request_id, answer))
+            .is_ok()
+    }
+
+    pub fn invoke_extension_command(&self, name: String, callback_args: String) -> bool {
+        self.commands
+            .send(ChatCommand::InvokeExtensionCommand(name, callback_args))
             .is_ok()
     }
 
@@ -349,6 +368,95 @@ struct ExtensionDialogHost {
     mailbox: crate::extensions::UiDialogMailbox,
     generation: u64,
     active_request_id: Option<String>,
+}
+
+fn registered_extension_commands(
+    context: &cli::session::ReloadContext,
+) -> Vec<ChatExtensionCommand> {
+    let Ok(session) = context.extension_session.lock() else {
+        return Vec::new();
+    };
+    let Some(snapshot) = session.snapshot_arc() else {
+        return Vec::new();
+    };
+    snapshot
+        .commands()
+        .iter()
+        .filter(|command| !command.name.is_empty() && command.name.chars().count() <= 256)
+        .map(|command| ChatExtensionCommand {
+            name: command.name.clone(),
+            description: bounded_extension_text(&command.description, 2048),
+        })
+        .collect()
+}
+
+fn bounded_extension_text(value: &str, max_chars: usize) -> String {
+    let mut chars = value.chars();
+    let text: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        format!("{text}…")
+    } else {
+        text
+    }
+}
+
+fn invoke_extension_command(
+    extension_session: cli::session::ExtensionSessionCell,
+    name: &str,
+    callback_args: &str,
+) -> Result<Option<serde_json::Value>, String> {
+    if callback_args.len() > 1024 * 1024 {
+        return Err("native extension command arguments exceed 1 MiB".to_owned());
+    }
+    let command_name = name.trim_start_matches('/');
+    let (snapshot, command) = {
+        let session = extension_session
+            .lock()
+            .map_err(|_| "native extension session is unavailable".to_owned())?;
+        let snapshot = session
+            .snapshot_arc()
+            .ok_or_else(|| "native extension registry is unavailable".to_owned())?;
+        let command = snapshot
+            .commands()
+            .iter()
+            .find(|command| command.name.trim_start_matches('/') == command_name)
+            .cloned()
+            .ok_or_else(|| "native extension command is no longer available".to_owned())?;
+        (snapshot, command)
+    };
+    // Keep both the extension session and registry snapshot alive while the
+    // callback uses its opaque user_data and native function pointer.
+    let _session_keepalive = extension_session;
+    let _snapshot_keepalive = snapshot;
+    let callback_args = callback_args.to_owned();
+    let output = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut out = crate::plugin_sdk::StbString::empty();
+        let status = (command.handler)(
+            crate::plugin_sdk::StbStringRef::from_str(&callback_args),
+            &mut out as *mut crate::plugin_sdk::StbString,
+            command.user_data,
+        );
+        // SAFETY: the extension callback transfers its result buffer to the
+        // host allocator, which the pinned SDK releases with host_free_string.
+        let out = unsafe {
+            crate::plugin_sdk::callbacks::OwnedString::from_raw(
+                out,
+                Some(crate::extensions::host_free_string),
+            )
+        };
+        if status == 0 {
+            Ok(out.to_string_lossy().to_string())
+        } else {
+            Err("native extension command returned an error".to_owned())
+        }
+    }))
+    .map_err(|_| "native extension command panicked".to_owned())??;
+    if output.len() > 1024 * 1024 {
+        return Err("native extension command output exceeds 1 MiB".to_owned());
+    }
+    serde_json::from_str(&output)
+        .map(Some)
+        .map_err(|_| "native extension command returned invalid JSON".to_owned())
 }
 
 impl ExtensionDialogHost {
@@ -679,6 +787,7 @@ async fn run_chat(
                 return;
             }
         };
+    let extension_commands = registered_extension_commands(&reload_context);
     if let Err(error) =
         install_selected_project_context(&harness, &cwd, &project_context_paths).await
     {
@@ -760,6 +869,7 @@ async fn run_chat(
             thinking_level,
             queued_messages,
             resources,
+            extension_commands,
         })
         .is_err()
     {
@@ -769,6 +879,10 @@ async fn run_chat(
     let mut active_prompt: Option<
         JoinHandle<Result<crate::harness::agent_harness::RunResult, ()>>,
     > = None;
+    let mut active_extension_command: Option<(
+        String,
+        tokio::sync::oneshot::Receiver<Result<Option<serde_json::Value>, String>>,
+    )> = None;
     let mut extension_dialog_poll = tokio::time::interval(std::time::Duration::from_millis(100));
     extension_dialog_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -816,6 +930,7 @@ async fn run_chat(
                         ChatCommand::Prompt(_, _)
                         | ChatCommand::InvokeSkill(_, _)
                         | ChatCommand::InvokeTemplate(_, _)
+                        | ChatCommand::InvokeExtensionCommand(_, _)
                         | ChatCommand::Retry
                         | ChatCommand::SetModel(_)
                         | ChatCommand::SetThinkingLevel(_)
@@ -867,6 +982,43 @@ async fn run_chat(
                     }
                 }
             }
+        } else if let Some((command_name, command_worker)) = active_extension_command.as_mut() {
+            tokio::select! {
+                _ = extension_dialog_poll.tick() => {
+                    extension_dialog_host.poll(&events);
+                }
+                command = commands.recv() => match command {
+                    Some(ChatCommand::ResolveExtensionDialog(id, answer)) => {
+                        if extension_dialog_host.resolve(&id, answer).is_err() {
+                            let _ = events.send(ChatEvent::ExtensionDialogClosed);
+                        }
+                    }
+                    Some(ChatCommand::Abort) => {
+                        extension_dialog_host.cancel_local_requests();
+                        let _ = events.send(ChatEvent::ExtensionDialogClosed);
+                    }
+                    Some(ChatCommand::Shutdown) | None => {
+                        extension_dialog_host.cancel_local_requests();
+                        break;
+                    }
+                    _ => {}
+                },
+                result = command_worker => {
+                    let name = command_name.clone();
+                    active_extension_command = None;
+                    let result = result.unwrap_or_else(|_| {
+                        Err("native extension command worker stopped".to_owned())
+                    });
+                    let _ = events.send(ChatEvent::ExtensionCommandResult { name, result });
+                },
+                event = upstream_events.recv() => match event {
+                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                        let _ = events.send(ChatEvent::Failed(ChatFailure::Runtime));
+                        break;
+                    }
+                }
+            }
         } else {
             tokio::select! {
                 _ = extension_dialog_poll.tick() => {
@@ -898,6 +1050,22 @@ async fn run_chat(
                                 .await
                                 .map_err(|_| ())
                         }));
+                    }
+                    Some(ChatCommand::InvokeExtensionCommand(name, callback_args)) => {
+                        let extension_session = reload_context.extension_session.clone();
+                        let worker_name = name.clone();
+                        let (result_sender, result_receiver) = tokio::sync::oneshot::channel();
+                        let _ = thread::Builder::new()
+                            .name("extension-command".to_owned())
+                            .spawn(move || {
+                                let result = invoke_extension_command(
+                                    extension_session,
+                                    &worker_name,
+                                    &callback_args,
+                                );
+                                let _ = result_sender.send(result);
+                            });
+                        active_extension_command = Some((name, result_receiver));
                     }
                     Some(ChatCommand::Retry) => {
                         let active_session = session.clone();
@@ -1064,6 +1232,8 @@ async fn run_chat(
                                         continue;
                                     }
                                 };
+                                let extension_commands =
+                                    registered_extension_commands(&fork_reload_context);
                                 if let Err(error) = install_selected_project_context(
                                     &harness,
                                     &cwd,
@@ -1161,6 +1331,7 @@ async fn run_chat(
                                     thinking_level,
                                     queued_messages,
                                     resources,
+                                    extension_commands,
                                 });
                             }
                             Err(_) => {

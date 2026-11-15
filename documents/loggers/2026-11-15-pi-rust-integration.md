@@ -231,7 +231,7 @@
 - 设置面板显示扩展名、版本、规范绝对路径和 SHA-256；“审核并启用”后再次显示风险及完整指纹，第二次点击才写入审批。`set_native_extension_approval` 在持久化前重新枚举并校验当前 SHA-256。审批 JSON 只存精确路径与指纹；读取有 256 KiB 上限，跨进程变更用独占锁串行化。Unix 通过同目录 rename 原子替换且文件权限为 0600；Windows 替换时先移除旧文件，若进程中断则审批 fail-closed。禁用立即撤销持久审批，生效时间为下一次会话连接。
 - 会话只有在项目 trust 为 true 时才读取当前已批准记录。`dev_local_only` 配合显式 `Args.extension` 防止 pi-rust 隐式扫描其他插件目录；将全局 skills 和 prompt templates 显式加入 args，维持 local-only 模式下的全局资源发现。启动后校验上游实际加载路径必须与批准列表完全一致，并再次校验文件指纹。
 - 扩展注册的工具经过 app 的 `ApprovalTool` 包装，每次单独显示插件路径/指纹和完整参数。保留 read/durable/docs，使用 app 原有受控 write/edit/bash/PowerShell 适配；工具名冲突会拒绝启动。声明接管标准输入的扩展会被拒绝，因为 Material 桌面界面没有终端生命周期。普通与 fork 会话使用相同校验。扩展事件/provider/resource/renderer/action callbacks 仍是加载该原生库时一并获得权限，不受工具逐次审批包装。
-- UI 的简中/繁中/英语文案说明原生插件没有沙箱，能以应用权限访问文件/网络和启动进程；session trust 与逐文件 hash 审批缺一不可。approval 不是发布者签名，也不保证代码可信；路径哈希校验与 OS 动态加载之间仍有本机并发替换的窄 TOCTOU 窗口。源码构建、撤销后即时卸载、命令调度和插件 selector/editor/input UI 尚未接入。
+- UI 的简中/繁中/英语文案说明原生插件没有沙箱，能以应用权限访问文件/网络和启动进程；session trust 与逐文件 hash 审批缺一不可。approval 不是发布者签名，也不保证代码可信；路径哈希校验与 OS 动态加载之间仍有本机并发替换的窄 TOCTOU 窗口。源码构建及扩展命令/selector/editor/input UI 已接入；撤销后即时卸载仍未接入。
 - 验证：macOS `cargo check --offline --jobs 6 -p app-unified` 成功，并已更新锁文件；将再次以 `--locked` 检查最终提交状态。未运行测试、真实插件、UI 或其他平台构建。
 
 ## 原生扩展包管理续片
@@ -241,7 +241,7 @@
 - 已登记包可二次确认卸载；调用上游卸载前撤销当前已批准文件。只有预编译来源显示更新检查；本地构建包仍能卸载。若注册表损坏则管理操作禁用。上游 `uninstall` 只返回退出码且将详细错误写入 stderr，Material 页只显示状态码，无法呈现具体诊断。
 - 使用 app-agent 暴露窄 API，并在后台线程创建 Tokio current-thread runtime；为更新查询新增 reqwest 直接依赖，功能仍沿用固定上游实现。三语 UI 披露联网时点、哈希校验、二次确认及新二进制需单独批准。
 - 另有“使用 Cargo 从 crates.io 源码构建”选项，支持可选版本，不与 GitHub 仓库覆盖同时启用。确认前展示构建脚本以当前用户权限运行、可访问文件/网络和启动进程的警告；构建成功后对新/变化文件清除路径审批，要求用户重新核对 SHA-256 并批准。
-- 源码构建调用上游 `install::run_async`，在后台 worker 中经 Tokio `spawn_blocking` 调用 Cargo；失败状态只返回退出码，详细 stderr 没有结构化传到 Material，构建暂不提供取消和超时。自定义 CDN、签名校验、扩展命令及扩展专属 UI仍未接入。预编译归档摘要不验证发布者签名；原生库仍无沙箱。
+- 源码构建调用上游 `install::run_async`，在后台 worker 中经 Tokio `spawn_blocking` 调用 Cargo；失败状态只返回退出码，详细 stderr 没有结构化传到 Material，构建暂不提供取消和超时。自定义 CDN、签名校验和发布者签名验证仍未接入。预编译归档摘要不验证发布者签名；原生库仍无沙箱。
 - 验证：`rustfmt --edition 2021`、`git diff --check` 与 `cargo check --locked --offline --jobs 6 -p app-unified` 通过（macOS）；保留既存 app-integration Android recovery dead-code 警告和 `block 0.1.6` future-incompatibility 提示。未运行测试、真实下载、GUI 或插件加载；Windows/Linux 构建和运行未验证。
 
 ## 本地原生扩展 Cargo 项目安装续片
@@ -255,4 +255,12 @@
 
 - app-agent 从当前 `ReloadContext.action_bridge` 取得会话 `UiDialogMailbox`，以 `try_attach_with_generation` 建立唯一宿主；聊天 worker 每 100 ms 轮询，不消费 reserved request 或 external-takeover 请求。对话完成、取消、fork 切换和 worker 关闭会分别处理本地请求或 detach 当前 generation；旧 generation 不能关闭新会话的 mailbox。
 - Material 聊天卡片映射上游 ask-user 确认、单选、多选和自由输入响应字段，允许取消。界面说明回答会返回给已批准且以应用权限运行的原生扩展；标题、问题、选项和描述有长度/数量边界，超出 100 项会禁用提交并要求取消。fork 与 abort 清理 UI 状态。
-- 验证：目标文件 `rustfmt --edition 2021 --check`、`git diff --check` 与 `cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 通过；既存 Android recovery dead-code 和 `block 0.1.6` future-incompatibility 提示保留。未运行测试、真实原生扩展、GUI、Windows/Linux 构建或运行。SDK 命令回调、provider/resource/renderer metadata 和扩展专属 selector/editor 仍未接入。
+- 验证：目标文件 `rustfmt --edition 2021 --check`、`git diff --check` 与 `cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 通过；既存 Android recovery dead-code 和 `block 0.1.6` future-incompatibility 提示保留。未运行测试、真实原生扩展、GUI、Windows/Linux 构建或运行。provider/resource/renderer metadata、扩展计划面板和终端专属组件仍未接入。
+
+## 原生扩展命令续片
+
+- 聊天 `Ready`/fork 事件携带当前扩展 session 的注册命令名称及说明。Material 聊天页展示参数输入、逐命令运行按钮和无沙箱权限说明。命令仅来自当前 session 的 registry snapshot，因此仍受工作区 trust 与逐文件扩展批准控制。
+- `ChatClient` 将初始调用和 `selector`/`input`/`editor` 的继续或取消 payload 送至 app-agent。app-agent 按 pi-rust `CommandHandlerFn` ABI 生成 JSON 输入、回收扩展输出字符串并解析 JSON；调用在线程上运行，聊天 worker 继续轮询 ask-user mailbox。session `Arc` 与 `RegistrySnapshot` 在回调期间保持存活，不保存指针到会话之外。
+- selector 支持字符串及 `{value,label,description}` 项目，最多 10,000 项并每页展示 100 项；超过上限提示截断。回调输入和输出均限制 1 MiB。文本和 markdown 消息可显示；扩展命令返回的计划面板以及 TUI 专属组件暂时只作为普通文本/JSON回退显示。
+- 插件 C ABI 回调不可强制取消；关闭 chat worker 会取消本地挂起的 ask-user 请求并放弃结果接收器，仍运行的插件线程会保留其扩展 session/snapshot，直到回调返回。插件自身若无限运行，线程仍可能持续到应用进程退出。
+- 独立审查未发现会阻塞集成的遗漏；明确保留上述回调不可取消及终端专属展示差异。验证：`rustfmt --edition 2021 --check`、`git diff --check`、`cargo check --locked --offline --jobs 6 -p app-unified` 通过（macOS）。既有 Android recovery dead-code 警告及 `block 0.1.6` future-incompatibility 提示保留；未运行测试、真实扩展、GUI 或 Windows/Linux 验证。

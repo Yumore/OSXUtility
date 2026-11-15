@@ -24,6 +24,12 @@ struct ExtensionDialogOption {
     description: Option<String>,
 }
 
+struct ExtensionCommandOption {
+    value: String,
+    label: String,
+    description: Option<String>,
+}
+
 struct ExtensionDialogDraft {
     request_id: String,
     header: Option<String>,
@@ -39,6 +45,86 @@ struct ExtensionDialogDraft {
     selected_many: BTreeSet<String>,
     freeform_selected: bool,
     answer: String,
+}
+
+struct ExtensionCommandFlow {
+    name: String,
+    kind: String,
+    title: String,
+    placeholder: Option<String>,
+    input: String,
+    options: Vec<ExtensionCommandOption>,
+    options_truncated: bool,
+    page: usize,
+    selected: Option<String>,
+}
+
+impl ExtensionCommandFlow {
+    fn from_result(name: String, value: &serde_json::Value) -> Option<Self> {
+        let kind = value.get("kind")?.as_str()?.to_owned();
+        if !matches!(kind.as_str(), "selector" | "input" | "editor") {
+            return None;
+        }
+        let mut options = Vec::new();
+        let mut options_truncated = false;
+        if kind == "selector" {
+            let items = value.get("items")?.as_array()?;
+            options_truncated = items.len() > 10_000;
+            for item in items.iter().take(10_000) {
+                let option = if let Some(value) = item.as_str() {
+                    Some(ExtensionCommandOption {
+                        value: value.to_owned(),
+                        label: bounded_dialog_text(value),
+                        description: None,
+                    })
+                } else {
+                    item.as_object().and_then(|object| {
+                        let value = object.get("value")?.as_str()?;
+                        Some({
+                            let label = object
+                                .get("label")
+                                .and_then(serde_json::Value::as_str)
+                                .unwrap_or(value);
+                            ExtensionCommandOption {
+                                value: value.to_owned(),
+                                label: bounded_dialog_text(label),
+                                description: object
+                                    .get("description")
+                                    .and_then(serde_json::Value::as_str)
+                                    .map(bounded_dialog_text),
+                            }
+                        })
+                    })
+                };
+                if let Some(option) = option {
+                    options.push(option);
+                }
+            }
+        }
+        Some(Self {
+            name,
+            kind,
+            title: value
+                .get("title")
+                .and_then(serde_json::Value::as_str)
+                .map(bounded_dialog_text)
+                .unwrap_or_default(),
+            placeholder: value
+                .get("placeholder")
+                .and_then(serde_json::Value::as_str)
+                .map(bounded_dialog_text),
+            input: value
+                .get("initialText")
+                .or_else(|| value.get("text"))
+                .and_then(serde_json::Value::as_str)
+                .map(|text| bounded_dialog_text(text))
+                .unwrap_or_default(),
+            options,
+            options_truncated,
+            page: 0,
+            selected: None,
+        })
+    }
 }
 
 impl ExtensionDialogDraft {
@@ -117,6 +203,16 @@ impl ExtensionDialogDraft {
 fn bounded_dialog_text(value: &str) -> String {
     let mut chars = value.chars();
     let text: String = chars.by_ref().take(4096).collect();
+    if chars.next().is_some() {
+        format!("{text}…")
+    } else {
+        text
+    }
+}
+
+fn bounded_extension_output(value: &str) -> String {
+    let mut chars = value.chars();
+    let text: String = chars.by_ref().take(32_768).collect();
     if chars.next().is_some() {
         format!("{text}…")
     } else {
@@ -209,6 +305,12 @@ pub(crate) struct AgentChatPanel {
     resources: app_agent::ChatResources,
     tool_approvals: Vec<app_agent::ToolApprovalRequest>,
     extension_dialog: Option<ExtensionDialogDraft>,
+    extension_commands: Vec<app_agent::ChatExtensionCommand>,
+    extension_command_args: String,
+    extension_command_running: bool,
+    extension_command_flow: Option<ExtensionCommandFlow>,
+    extension_command_output: Option<String>,
+    extension_command_markdown: Option<MarkdownMessage>,
     resource_instructions: String,
     template_arguments: String,
     attachments: Vec<ChatAttachment>,
@@ -254,6 +356,7 @@ impl AgentChatPanel {
                 && !self.navigating_tree
                 && self.pending_model.is_none()
                 && self.pending_thinking_level.is_none()
+                && !self.extension_command_running
                 && self.pending_queue_submission.is_none()
                 && !self.queue_clear_pending
                 && self.tool_approvals.is_empty()
@@ -307,6 +410,7 @@ impl AgentChatPanel {
                 && !self.navigating_tree
                 && self.pending_model.is_none()
                 && self.pending_thinking_level.is_none()
+                && !self.extension_command_running
                 && self.pending_queue_submission.is_none()
                 && !self.queue_clear_pending
                 && self.tool_approvals.is_empty();
@@ -348,6 +452,7 @@ impl AgentChatPanel {
             self.show_workspace_controls(ui, language, can_manage_turn);
             self.show_tool_approvals(ui, theme, language);
             self.show_extension_dialog(ui, theme, language);
+            self.show_extension_commands(ui, theme, language, can_manage_turn);
             self.show_export_controls(ui, language, can_manage_turn);
             self.show_tree_controls(ui, language, can_manage_turn && !self.exporting);
             if let Some(usage) = &self.usage {
@@ -474,6 +579,7 @@ impl AgentChatPanel {
                         && !self.navigating_tree
                         && self.pending_model.is_none()
                         && self.pending_thinking_level.is_none()
+                        && !self.extension_command_running
                         && self.pending_queue_submission.is_none()
                         && !self.queue_clear_pending;
                     if ui
@@ -1537,6 +1643,265 @@ impl AgentChatPanel {
         }
     }
 
+    fn show_extension_commands(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: Language,
+        can_run: bool,
+    ) {
+        if self.extension_commands.is_empty()
+            && self.extension_command_flow.is_none()
+            && self.extension_command_output.is_none()
+            && self.extension_command_markdown.is_none()
+        {
+            return;
+        }
+        let mut dispatch = None;
+        if !self.extension_commands.is_empty() {
+            let commands = self.extension_commands.clone();
+            super::material_card(ui, theme, |ui| {
+                ui.label(
+                    RichText::new(language::text(
+                        language,
+                        "agent_chat_extension_commands_title",
+                    ))
+                    .strong(),
+                );
+                ui.small(language::text(
+                    language,
+                    "agent_chat_extension_commands_impact",
+                ));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.extension_command_args)
+                        .hint_text(language::text(
+                            language,
+                            "agent_chat_extension_commands_args_hint",
+                        ))
+                        .desired_width(f32::INFINITY),
+                );
+                for command in &commands {
+                    ui.separator();
+                    ui.horizontal_wrapped(|ui| {
+                        ui.strong(format!("/{}", command.name.trim_start_matches('/')));
+                        if !command.description.is_empty() {
+                            ui.label(&command.description);
+                        }
+                        if ui
+                            .add_enabled(
+                                can_run && !self.extension_command_running,
+                                egui::Button::new(language::text(
+                                    language,
+                                    "agent_chat_extension_commands_run",
+                                )),
+                            )
+                            .clicked()
+                        {
+                            let payload = serde_json::json!({
+                                "args": self.extension_command_args,
+                                "command": command.name,
+                            });
+                            dispatch = Some((
+                                command.name.clone(),
+                                serde_json::to_string(&payload).unwrap_or_default(),
+                            ));
+                        }
+                    });
+                }
+                if self.extension_command_running {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.weak(language::text(
+                            language,
+                            "agent_chat_extension_commands_running",
+                        ));
+                    });
+                }
+            });
+        }
+        if let Some((name, callback_args)) = dispatch {
+            self.dispatch_extension_command(name, callback_args);
+        }
+
+        let mut continuation = None;
+        if let Some(flow) = self.extension_command_flow.as_mut() {
+            let mut submit = false;
+            let mut cancel = false;
+            super::material_card(ui, theme, |ui| {
+                ui.label(
+                    RichText::new(if flow.title.is_empty() {
+                        language::text(language, "agent_chat_extension_command_interaction")
+                    } else {
+                        &flow.title
+                    })
+                    .strong(),
+                );
+                if flow.options_truncated {
+                    ui.colored_label(
+                        app_material::warning(),
+                        language::text(language, "agent_chat_extension_dialog_options_truncated"),
+                    );
+                }
+                match flow.kind.as_str() {
+                    "selector" => {
+                        let page_count = flow.options.len().div_ceil(100).max(1);
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add_enabled(
+                                    flow.page > 0,
+                                    egui::Button::new(language::text(
+                                        language,
+                                        "agent_chat_extension_command_previous",
+                                    )),
+                                )
+                                .clicked()
+                            {
+                                flow.page -= 1;
+                            }
+                            ui.small(format!("{} / {}", flow.page + 1, page_count));
+                            if ui
+                                .add_enabled(
+                                    flow.page + 1 < page_count,
+                                    egui::Button::new(language::text(
+                                        language,
+                                        "agent_chat_extension_command_next",
+                                    )),
+                                )
+                                .clicked()
+                            {
+                                flow.page += 1;
+                            }
+                        });
+                        if flow.options.is_empty() {
+                            ui.weak(language::text(
+                                language,
+                                "agent_chat_extension_command_no_options",
+                            ));
+                        }
+                        egui::ScrollArea::vertical()
+                            .id_salt(("agent_chat_extension_command", &flow.name))
+                            .max_height(180.0)
+                            .show(ui, |ui| {
+                                let start = flow.page.saturating_mul(100);
+                                let end = (start + 100).min(flow.options.len());
+                                for option in &flow.options[start..end] {
+                                    ui.radio_value(
+                                        &mut flow.selected,
+                                        Some(option.value.clone()),
+                                        &option.label,
+                                    );
+                                    if let Some(description) = option.description.as_deref() {
+                                        ui.small(description);
+                                    }
+                                }
+                            });
+                    }
+                    "input" => {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut flow.input)
+                                .hint_text(flow.placeholder.as_deref().unwrap_or_else(|| {
+                                    language::text(
+                                        language,
+                                        "agent_chat_extension_dialog_answer_hint",
+                                    )
+                                }))
+                                .desired_width(f32::INFINITY),
+                        );
+                    }
+                    "editor" => {
+                        ui.add(
+                            egui::TextEdit::multiline(&mut flow.input)
+                                .desired_rows(6)
+                                .hint_text(flow.placeholder.as_deref().unwrap_or("")),
+                        );
+                    }
+                    _ => {}
+                }
+                let can_submit = flow.kind != "selector"
+                    || (!flow.options.is_empty() && flow.selected.is_some());
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(
+                            can_submit,
+                            egui::Button::new(language::text(
+                                language,
+                                "agent_chat_extension_command_continue",
+                            )),
+                        )
+                        .clicked()
+                    {
+                        submit = true;
+                    }
+                    if ui
+                        .button(language::text(
+                            language,
+                            "agent_chat_extension_dialog_cancel",
+                        ))
+                        .clicked()
+                    {
+                        cancel = true;
+                    }
+                });
+            });
+            if submit {
+                let payload = match flow.kind.as_str() {
+                    "selector" => serde_json::json!({
+                        "action": "select",
+                        "value": flow.selected,
+                    }),
+                    "input" => serde_json::json!({
+                        "action": "input",
+                        "value": flow.input,
+                        "text": flow.input,
+                    }),
+                    "editor" => serde_json::json!({
+                        "action": "edit",
+                        "text": flow.input,
+                    }),
+                    _ => serde_json::Value::Null,
+                };
+                continuation = Some((
+                    flow.name.clone(),
+                    serde_json::to_string(&payload).unwrap_or_default(),
+                ));
+            } else if cancel {
+                let payload = serde_json::json!({"action": "cancel"});
+                continuation = Some((
+                    flow.name.clone(),
+                    serde_json::to_string(&payload).unwrap_or_default(),
+                ));
+            }
+        }
+        if let Some((name, callback_args)) = continuation {
+            self.dispatch_extension_command(name, callback_args);
+        }
+
+        if let Some(output) = self.extension_command_output.as_deref() {
+            super::material_card(ui, theme, |ui| {
+                ui.label(output);
+            });
+        }
+        if let Some(markdown) = self.extension_command_markdown.as_ref() {
+            super::material_card(ui, theme, |ui| markdown.show(ui));
+        }
+    }
+
+    fn dispatch_extension_command(&mut self, name: String, callback_args: String) {
+        if self
+            .client
+            .as_ref()
+            .is_some_and(|client| client.invoke_extension_command(name, callback_args))
+        {
+            self.extension_command_running = true;
+            self.extension_command_flow = None;
+            self.extension_command_output = None;
+            self.extension_command_markdown = None;
+            self.error = None;
+        } else {
+            self.error = Some(ChatFailure::Runtime);
+        }
+    }
+
     fn show_export_controls(&mut self, ui: &mut egui::Ui, language: Language, can_export: bool) {
         ui.horizontal(|ui| {
             ui.label(language::text(language, "agent_chat_export_format"));
@@ -1622,9 +1987,15 @@ impl AgentChatPanel {
                     thinking_level,
                     queued_messages,
                     resources,
+                    extension_commands,
                 }) => {
                     self.retry_available = retry_supported;
                     self.extension_dialog = None;
+                    self.extension_commands = extension_commands;
+                    self.extension_command_running = false;
+                    self.extension_command_flow = None;
+                    self.extension_command_output = None;
+                    self.extension_command_markdown = None;
                     self.messages = history;
                     self.model = Some(model);
                     self.available_models = models;
@@ -1753,6 +2124,41 @@ impl AgentChatPanel {
                 Ok(ChatEvent::ExtensionDialogClosed) => {
                     self.extension_dialog = None;
                 }
+                Ok(ChatEvent::ExtensionCommandResult { name, result }) => {
+                    self.extension_command_running = false;
+                    self.extension_command_flow = None;
+                    self.extension_command_output = None;
+                    self.extension_command_markdown = None;
+                    match result {
+                        Ok(Some(value)) if value.is_null() => {}
+                        Ok(Some(value)) => {
+                            if let Some(flow) = ExtensionCommandFlow::from_result(name, &value) {
+                                self.extension_command_flow = Some(flow);
+                            } else {
+                                let fallback = value.to_string();
+                                let message = value
+                                    .get("text")
+                                    .and_then(serde_json::Value::as_str)
+                                    .unwrap_or(&fallback);
+                                let message = bounded_extension_output(message);
+                                if value.get("markdown").and_then(serde_json::Value::as_bool)
+                                    == Some(true)
+                                    && !message.is_empty()
+                                {
+                                    let mut markdown = MarkdownMessage::new();
+                                    markdown.set_content(&message);
+                                    self.extension_command_markdown = Some(markdown);
+                                } else if !message.is_empty() {
+                                    self.extension_command_output = Some(message);
+                                }
+                            }
+                        }
+                        Ok(None) => {}
+                        Err(error) => {
+                            self.extension_command_output = Some(bounded_dialog_text(&error));
+                        }
+                    }
+                }
                 Ok(ChatEvent::SessionForked {
                     history,
                     model,
@@ -1764,9 +2170,15 @@ impl AgentChatPanel {
                     thinking_level,
                     queued_messages,
                     resources,
+                    extension_commands,
                 }) => {
                     self.messages = history;
                     self.extension_dialog = None;
+                    self.extension_commands = extension_commands;
+                    self.extension_command_running = false;
+                    self.extension_command_flow = None;
+                    self.extension_command_output = None;
+                    self.extension_command_markdown = None;
                     self.model = Some(model);
                     self.available_models = models;
                     self.pending_model = None;
@@ -1870,6 +2282,7 @@ impl AgentChatPanel {
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
                     self.running = false;
+                    self.extension_command_running = false;
                     self.compacting = false;
                     self.exporting = false;
                     self.forking = false;
@@ -1975,6 +2388,7 @@ impl AgentChatPanel {
                     && !self.navigating_tree
                     && self.pending_model.is_none()
                     && self.pending_thinking_level.is_none()
+                    && !self.extension_command_running
                     && self.pending_queue_submission.is_none()
                     && !self.queue_clear_pending,
                 |ui| {
@@ -2051,6 +2465,7 @@ impl AgentChatPanel {
                     && !self.navigating_tree
                     && self.pending_model.is_none()
                     && self.pending_thinking_level.is_none()
+                    && !self.extension_command_running
                     && self.pending_queue_submission.is_none()
                     && !self.queue_clear_pending,
                 |ui| {
@@ -2099,6 +2514,7 @@ impl AgentChatPanel {
             && !self.navigating_tree
             && self.pending_model.is_none()
             && self.pending_thinking_level.is_none()
+            && !self.extension_command_running
             && self.pending_queue_submission.is_none()
             && !self.queue_clear_pending;
         ui.add_enabled_ui(can_manage_session, |ui| {
@@ -2203,6 +2619,11 @@ impl AgentChatPanel {
 
     fn stop_client(&mut self) {
         self.extension_dialog = None;
+        self.extension_command_running = false;
+        self.extension_commands.clear();
+        self.extension_command_flow = None;
+        self.extension_command_output = None;
+        self.extension_command_markdown = None;
         if let Some(client) = self.client.take() {
             client.shutdown();
         }
