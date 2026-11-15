@@ -250,3 +250,9 @@
 - 确认卡展示本地路径和单独警告，说明 Cargo 可能在该目录创建/更新 `Cargo.lock` 与 `target`，build.rs 及依赖构建脚本能以应用用户权限访问文件、网络和进程。`app-agent` 在选取和执行前重新规范化并检查目录及 `Cargo.toml`；随后通过上游 `install::run_async --path` 构建。
 - 安装前后比较已安装原生扩展身份，撤销新出现/改变扩展的当前路径审批，要求用户重新查看 SHA-256 后批准。该本地目录构建自身不具备隔离或取消/超时，上游只向 UI 返回退出码，stderr 尚未结构化展示。
 - 验证：目标文件 `rustfmt --edition 2021 --check`、`git diff --check` 与 `cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 通过；保留既存 app-integration Android recovery dead-code 警告和 `block 0.1.6` future-incompatibility 提示。未运行测试、真实本地 Cargo 项目构建、GUI、插件加载或 Windows/Linux 构建与运行。
+
+## 原生扩展 ask-user 对话框续片
+
+- app-agent 从当前 `ReloadContext.action_bridge` 取得会话 `UiDialogMailbox`，以 `try_attach_with_generation` 建立唯一宿主；聊天 worker 每 100 ms 轮询，不消费 reserved request 或 external-takeover 请求。对话完成、取消、fork 切换和 worker 关闭会分别处理本地请求或 detach 当前 generation；旧 generation 不能关闭新会话的 mailbox。
+- Material 聊天卡片映射上游 ask-user 确认、单选、多选和自由输入响应字段，允许取消。界面说明回答会返回给已批准且以应用权限运行的原生扩展；标题、问题、选项和描述有长度/数量边界，超出 100 项会禁用提交并要求取消。fork 与 abort 清理 UI 状态。
+- 验证：目标文件 `rustfmt --edition 2021 --check`、`git diff --check` 与 `cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 通过；既存 Android recovery dead-code 和 `block 0.1.6` future-incompatibility 提示保留。未运行测试、真实原生扩展、GUI、Windows/Linux 构建或运行。SDK 命令回调、provider/resource/renderer metadata 和扩展专属 selector/editor 仍未接入。

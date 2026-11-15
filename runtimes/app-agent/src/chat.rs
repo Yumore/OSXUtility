@@ -194,6 +194,8 @@ pub enum ChatEvent {
         path: PathBuf,
     },
     ToolApprovalRequired(crate::ToolApprovalRequest),
+    ExtensionDialogRequested(crate::extensions::UiDialogRequest),
+    ExtensionDialogClosed,
     Usage(ChatUsage),
     Streaming(String),
     Finished {
@@ -210,6 +212,7 @@ enum ChatCommand {
     InvokeSkill(String, String),
     InvokeTemplate(String, Vec<String>),
     ResolveToolApproval(String, bool),
+    ResolveExtensionDialog(String, Option<serde_json::Value>),
     Retry,
     SetModel(ai::Model),
     SetThinkingLevel(ai::types::ThinkingLevel),
@@ -254,6 +257,16 @@ impl ChatClient {
     pub fn resolve_tool_approval(&self, id: String, approved: bool) -> bool {
         self.commands
             .send(ChatCommand::ResolveToolApproval(id, approved))
+            .is_ok()
+    }
+
+    pub fn resolve_extension_dialog(
+        &self,
+        request_id: String,
+        answer: Option<serde_json::Value>,
+    ) -> bool {
+        self.commands
+            .send(ChatCommand::ResolveExtensionDialog(request_id, answer))
             .is_ok()
     }
 
@@ -329,6 +342,87 @@ impl ChatClient {
 impl Drop for ChatClient {
     fn drop(&mut self) {
         let _ = self.commands.send(ChatCommand::Shutdown);
+    }
+}
+
+struct ExtensionDialogHost {
+    mailbox: crate::extensions::UiDialogMailbox,
+    generation: u64,
+    active_request_id: Option<String>,
+}
+
+impl ExtensionDialogHost {
+    fn attach(context: &cli::session::ReloadContext) -> Result<Self, ()> {
+        let bridge = context
+            .action_bridge
+            .lock()
+            .map_err(|_| ())?
+            .as_ref()
+            .cloned()
+            .ok_or(())?;
+        let mailbox = bridge.ui_dialog_mailbox();
+        let generation = mailbox.try_attach_with_generation().ok_or(())?;
+        Ok(Self {
+            mailbox,
+            generation,
+            active_request_id: None,
+        })
+    }
+
+    fn poll(&mut self, events: &mpsc::Sender<ChatEvent>) {
+        if let Some(request_id) = self.active_request_id.as_deref() {
+            if !self.mailbox.is_pending(request_id) {
+                self.active_request_id = None;
+                let _ = events.send(ChatEvent::ExtensionDialogClosed);
+            }
+        }
+        if self.active_request_id.is_some() {
+            return;
+        }
+        let request = self
+            .mailbox
+            .take_pending_unless_external(|request| !self.mailbox.is_reserved(&request.request_id));
+        let Some(request) = request else {
+            return;
+        };
+        self.active_request_id = Some(request.request_id.clone());
+        if events
+            .send(ChatEvent::ExtensionDialogRequested(request.clone()))
+            .is_err()
+        {
+            let _ = self.mailbox.cancel(&request.request_id);
+            self.active_request_id = None;
+        }
+    }
+
+    fn resolve(&mut self, request_id: &str, answer: Option<serde_json::Value>) -> Result<(), ()> {
+        if self.active_request_id.as_deref() != Some(request_id) {
+            return Err(());
+        }
+        let result = match answer {
+            Some(answer) => self.mailbox.respond(request_id, answer),
+            None => self.mailbox.cancel(request_id),
+        };
+        self.active_request_id = None;
+        result.map_err(|_| ())
+    }
+
+    fn cancel_local_requests(&mut self) {
+        if let Some(request_id) = self.active_request_id.take() {
+            let _ = self.mailbox.cancel(&request_id);
+        }
+        while let Some(request) = self
+            .mailbox
+            .take_pending_unless_external(|request| !self.mailbox.is_reserved(&request.request_id))
+        {
+            let _ = self.mailbox.cancel(&request.request_id);
+        }
+    }
+}
+
+impl Drop for ExtensionDialogHost {
+    fn drop(&mut self) {
+        let _ = self.mailbox.detach_if_generation(self.generation);
     }
 }
 
@@ -647,6 +741,13 @@ async fn run_chat(
         .unwrap_or_else(|_| resolved.model.clone());
     let thinking_level = session.thinking_level().await.unwrap_or_default();
     let queued_messages = queue_snapshot(&session).await.unwrap_or_default();
+    let mut extension_dialog_host = match ExtensionDialogHost::attach(&reload_context) {
+        Ok(host) => host,
+        Err(()) => {
+            let _ = events.send(ChatEvent::Failed(ChatFailure::Extension));
+            return;
+        }
+    };
     if events
         .send(ChatEvent::Ready {
             history,
@@ -668,12 +769,19 @@ async fn run_chat(
     let mut active_prompt: Option<
         JoinHandle<Result<crate::harness::agent_harness::RunResult, ()>>,
     > = None;
+    let mut extension_dialog_poll = tokio::time::interval(std::time::Duration::from_millis(100));
+    extension_dialog_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         if let Some(active) = active_prompt.as_mut() {
             tokio::select! {
+                _ = extension_dialog_poll.tick() => {
+                    extension_dialog_host.poll(&events);
+                }
                 command = commands.recv() => match command {
                     Some(ChatCommand::Abort) => {
                         let _ = session.abort().await;
+                        extension_dialog_host.cancel_local_requests();
+                        let _ = events.send(ChatEvent::ExtensionDialogClosed);
                     }
                     Some(ChatCommand::Shutdown) | None => {
                         let _ = session.abort().await;
@@ -699,6 +807,11 @@ async fn run_chat(
                     Some(ChatCommand::ResolveToolApproval(id, approved)) => {
                         resolve_tool_approval(&approval_replies, &id, approved).await;
                     }
+                    Some(ChatCommand::ResolveExtensionDialog(id, answer)) => {
+                        if extension_dialog_host.resolve(&id, answer).is_err() {
+                            let _ = events.send(ChatEvent::ExtensionDialogClosed);
+                        }
+                    }
                     Some(
                         ChatCommand::Prompt(_, _)
                         | ChatCommand::InvokeSkill(_, _)
@@ -717,6 +830,8 @@ async fn run_chat(
                     discard_pending_events(&mut upstream_events);
                     active_prompt = None;
                     reject_pending_tool_approvals(&approval_replies).await;
+                    extension_dialog_host.cancel_local_requests();
+                    let _ = events.send(ChatEvent::ExtensionDialogClosed);
                     match result {
                         Ok(Ok(result)) => {
                             let (history, retry_supported) = match (session.entries().await, session.tip_id().await) {
@@ -754,6 +869,9 @@ async fn run_chat(
             }
         } else {
             tokio::select! {
+                _ = extension_dialog_poll.tick() => {
+                    extension_dialog_host.poll(&events);
+                }
                 command = commands.recv() => match command {
                     Some(ChatCommand::Prompt(prompt, images)) => {
                         let active_session = session.clone();
@@ -837,6 +955,11 @@ async fn run_chat(
                     }
                     Some(ChatCommand::ResolveToolApproval(id, approved)) => {
                         resolve_tool_approval(&approval_replies, &id, approved).await;
+                    }
+                    Some(ChatCommand::ResolveExtensionDialog(id, answer)) => {
+                        if extension_dialog_host.resolve(&id, answer).is_err() {
+                            let _ = events.send(ChatEvent::ExtensionDialogClosed);
+                        }
                     }
                     Some(ChatCommand::Compact) => match session.compact(None).await {
                         Ok(()) => {
@@ -924,6 +1047,13 @@ async fn run_chat(
                         args.session_dir = Some(session_root.clone());
                         match cli::session::build(&resolved, &args, &cwd, project_trusted).await {
                             Ok((harness, fork_events, fork_reload_context)) => {
+                                let next_dialog_host = match ExtensionDialogHost::attach(&fork_reload_context) {
+                                    Ok(host) => host,
+                                    Err(()) => {
+                                        let _ = events.send(ChatEvent::Failed(ChatFailure::Fork));
+                                        continue;
+                                    }
+                                };
                                 let extension_tool_names = match validate_loaded_extensions(
                                     &fork_reload_context,
                                     &approved_extensions,
@@ -1018,6 +1148,8 @@ async fn run_chat(
                                 let previous_context =
                                     std::mem::replace(&mut reload_context, fork_reload_context);
                                 drop(previous_context);
+                                extension_dialog_host = next_dialog_host;
+                                let _ = events.send(ChatEvent::ExtensionDialogClosed);
                                 let _ = events.send(ChatEvent::SessionForked {
                                     history,
                                     model,

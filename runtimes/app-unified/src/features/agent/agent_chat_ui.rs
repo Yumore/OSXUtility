@@ -2,6 +2,7 @@ use crate::language::{self, Language};
 use app_agent::{ChatEvent, ChatFailure, ChatMessage, ChatRole};
 use app_material::ThemeMode;
 use eframe::egui::{self, RichText};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::mpsc::TryRecvError;
 
@@ -16,6 +17,150 @@ struct ChatAttachment {
     name: String,
     image: app_agent::ai::types::ImageContent,
     bytes_len: usize,
+}
+
+struct ExtensionDialogOption {
+    title: String,
+    description: Option<String>,
+}
+
+struct ExtensionDialogDraft {
+    request_id: String,
+    header: Option<String>,
+    question: String,
+    context: Option<String>,
+    kind: String,
+    options: Vec<ExtensionDialogOption>,
+    options_truncated: bool,
+    allow_multiple: bool,
+    allow_freeform: bool,
+    suggest: Option<String>,
+    selected: Option<String>,
+    selected_many: BTreeSet<String>,
+    freeform_selected: bool,
+    answer: String,
+}
+
+impl ExtensionDialogDraft {
+    fn from_request(request: app_agent::extensions::UiDialogRequest) -> Self {
+        let ui = &request.ui;
+        let nested = ui
+            .get("questions")
+            .and_then(serde_json::Value::as_array)
+            .and_then(|items| items.first())
+            .filter(|value| value.is_object());
+        let source = nested.unwrap_or(ui);
+        let string_field = |keys: &[&str]| {
+            keys.iter()
+                .find_map(|key| source.get(*key).and_then(serde_json::Value::as_str))
+                .or_else(|| {
+                    keys.iter()
+                        .find_map(|key| ui.get(*key).and_then(serde_json::Value::as_str))
+                })
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(bounded_dialog_text)
+        };
+        let kind = ui
+            .get("kind")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("selector")
+            .to_owned();
+        let (mut options, mut options_truncated) = parse_extension_dialog_options(source);
+        if options.is_empty() {
+            let (fallback_options, fallback_truncated) = parse_extension_dialog_options(ui);
+            options = fallback_options;
+            options_truncated = fallback_truncated;
+        }
+        if kind == "confirm" && options.is_empty() {
+            options = vec![
+                ExtensionDialogOption {
+                    title: "Yes".to_owned(),
+                    description: None,
+                },
+                ExtensionDialogOption {
+                    title: "No".to_owned(),
+                    description: None,
+                },
+            ];
+        }
+        let options_truncated = options_truncated && kind != "input";
+        let bool_field = |keys: &[&str]| {
+            keys.iter()
+                .find_map(|key| source.get(*key).and_then(serde_json::Value::as_bool))
+                .or_else(|| {
+                    keys.iter()
+                        .find_map(|key| ui.get(*key).and_then(serde_json::Value::as_bool))
+                })
+        };
+        Self {
+            request_id: request.request_id,
+            header: string_field(&["header"]),
+            question: string_field(&["question", "summary", "title"]).unwrap_or_default(),
+            context: string_field(&["context", "message"]),
+            kind,
+            allow_multiple: bool_field(&["allowMultiple", "allow_multiple", "multiple"])
+                .unwrap_or(false),
+            allow_freeform: bool_field(&["allowFreeform", "allow_freeform", "allow_custom"])
+                .unwrap_or(options.is_empty()),
+            suggest: string_field(&["suggest", "placeholder"]),
+            options,
+            options_truncated,
+            selected: None,
+            selected_many: BTreeSet::new(),
+            freeform_selected: false,
+            answer: String::new(),
+        }
+    }
+}
+
+fn bounded_dialog_text(value: &str) -> String {
+    let mut chars = value.chars();
+    let text: String = chars.by_ref().take(4096).collect();
+    if chars.next().is_some() {
+        format!("{text}…")
+    } else {
+        text
+    }
+}
+
+fn parse_extension_dialog_options(value: &serde_json::Value) -> (Vec<ExtensionDialogOption>, bool) {
+    let Some(items) = value.get("options").and_then(serde_json::Value::as_array) else {
+        return (Vec::new(), false);
+    };
+    let truncated = items.len() > 100;
+    let options = items
+        .iter()
+        .take(100)
+        .filter_map(|item| {
+            if let Some(title) = item.as_str() {
+                let title = title.trim();
+                return (!title.is_empty()).then(|| ExtensionDialogOption {
+                    title: bounded_dialog_text(title),
+                    description: None,
+                });
+            }
+            let object = item.as_object()?;
+            let title = ["title", "label", "text", "value", "name"]
+                .iter()
+                .find_map(|key| object.get(*key).and_then(serde_json::Value::as_str))?
+                .trim();
+            if title.is_empty() {
+                return None;
+            }
+            let description = object
+                .get("description")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .map(bounded_dialog_text);
+            Some(ExtensionDialogOption {
+                title: bounded_dialog_text(title),
+                description,
+            })
+        })
+        .collect();
+    (options, truncated)
 }
 
 enum ResourceInvocation {
@@ -63,6 +208,7 @@ pub(crate) struct AgentChatPanel {
     markdown_theme: Option<ThemeMode>,
     resources: app_agent::ChatResources,
     tool_approvals: Vec<app_agent::ToolApprovalRequest>,
+    extension_dialog: Option<ExtensionDialogDraft>,
     resource_instructions: String,
     template_arguments: String,
     attachments: Vec<ChatAttachment>,
@@ -201,6 +347,7 @@ impl AgentChatPanel {
             });
             self.show_workspace_controls(ui, language, can_manage_turn);
             self.show_tool_approvals(ui, theme, language);
+            self.show_extension_dialog(ui, theme, language);
             self.show_export_controls(ui, language, can_manage_turn);
             self.show_tree_controls(ui, language, can_manage_turn && !self.exporting);
             if let Some(usage) = &self.usage {
@@ -1224,6 +1371,172 @@ impl AgentChatPanel {
         }
     }
 
+    fn show_extension_dialog(&mut self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
+        let Some(dialog) = self.extension_dialog.as_mut() else {
+            return;
+        };
+        let mut resolution = None;
+        let request_id = dialog.request_id.clone();
+        let multiple = dialog.allow_multiple && dialog.kind != "confirm";
+        let input_mode = dialog.kind == "input" || dialog.options.is_empty();
+        let mut submit = false;
+        let mut cancel = false;
+        super::material_card(ui, theme, |ui| {
+            ui.label(
+                RichText::new(language::text(
+                    language,
+                    "agent_chat_extension_dialog_title",
+                ))
+                .strong(),
+            );
+            if let Some(header) = dialog.header.as_deref() {
+                ui.strong(header);
+            }
+            if !dialog.question.is_empty() {
+                ui.label(&dialog.question);
+            }
+            if let Some(context) = dialog.context.as_deref() {
+                ui.small(context);
+            }
+            ui.colored_label(
+                app_material::warning(),
+                language::text(language, "agent_chat_extension_dialog_impact"),
+            );
+            if dialog.options_truncated {
+                ui.colored_label(
+                    app_material::warning(),
+                    language::text(language, "agent_chat_extension_dialog_options_truncated"),
+                );
+            }
+            if input_mode || dialog.freeform_selected {
+                ui.add(
+                    egui::TextEdit::singleline(&mut dialog.answer)
+                        .hint_text(dialog.suggest.as_deref().unwrap_or_else(|| {
+                            language::text(language, "agent_chat_extension_dialog_answer_hint")
+                        }))
+                        .desired_width(f32::INFINITY),
+                );
+            } else {
+                egui::ScrollArea::vertical()
+                    .id_salt(("agent_chat_extension_dialog", &dialog.request_id))
+                    .max_height(180.0)
+                    .show(ui, |ui| {
+                        for option in &dialog.options {
+                            let display_title = match (dialog.kind.as_str(), option.title.as_str())
+                            {
+                                ("confirm", "Yes") => {
+                                    language::text(language, "agent_chat_extension_dialog_yes")
+                                }
+                                ("confirm", "No") => {
+                                    language::text(language, "agent_chat_extension_dialog_no")
+                                }
+                                _ => &option.title,
+                            };
+                            if multiple {
+                                let mut selected = dialog.selected_many.contains(&option.title);
+                                if ui.checkbox(&mut selected, display_title).changed() {
+                                    if selected {
+                                        dialog.selected_many.insert(option.title.clone());
+                                    } else {
+                                        dialog.selected_many.remove(&option.title);
+                                    }
+                                }
+                            } else {
+                                ui.radio_value(
+                                    &mut dialog.selected,
+                                    Some(option.title.clone()),
+                                    display_title,
+                                );
+                            }
+                            if let Some(description) = option.description.as_deref() {
+                                ui.small(description);
+                            }
+                        }
+                    });
+                if dialog.allow_freeform && !multiple && dialog.kind != "confirm" {
+                    ui.checkbox(
+                        &mut dialog.freeform_selected,
+                        language::text(language, "agent_chat_extension_dialog_custom_answer"),
+                    );
+                    if dialog.freeform_selected {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut dialog.answer)
+                                .hint_text(language::text(
+                                    language,
+                                    "agent_chat_extension_dialog_answer_hint",
+                                ))
+                                .desired_width(f32::INFINITY),
+                        );
+                    }
+                }
+            }
+            let can_submit = !dialog.options_truncated
+                && (input_mode
+                    || dialog.freeform_selected
+                    || if multiple {
+                        !dialog.selected_many.is_empty()
+                    } else {
+                        dialog.selected.is_some()
+                    });
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(
+                        can_submit,
+                        egui::Button::new(language::text(
+                            language,
+                            "agent_chat_extension_dialog_submit",
+                        )),
+                    )
+                    .clicked()
+                {
+                    submit = true;
+                }
+                if ui
+                    .button(language::text(
+                        language,
+                        "agent_chat_extension_dialog_cancel",
+                    ))
+                    .clicked()
+                {
+                    cancel = true;
+                }
+            });
+        });
+        if submit {
+            let values = if input_mode || dialog.freeform_selected {
+                vec![dialog.answer.clone()]
+            } else if multiple {
+                dialog.selected_many.iter().cloned().collect()
+            } else {
+                dialog.selected.iter().cloned().collect()
+            };
+            let answer = if input_mode || dialog.freeform_selected {
+                serde_json::json!({
+                    "values": values,
+                    "value": dialog.answer,
+                    "text": dialog.answer,
+                    "kind": "input",
+                })
+            } else {
+                serde_json::json!({"values": values, "kind": "selector"})
+            };
+            resolution = Some((request_id, Some(answer)));
+        } else if cancel {
+            resolution = Some((request_id, None));
+        }
+        if let Some((request_id, answer)) = resolution {
+            if self
+                .client
+                .as_ref()
+                .is_some_and(|client| client.resolve_extension_dialog(request_id, answer))
+            {
+                self.extension_dialog = None;
+            } else {
+                self.error = Some(ChatFailure::Runtime);
+            }
+        }
+    }
+
     fn show_export_controls(&mut self, ui: &mut egui::Ui, language: Language, can_export: bool) {
         ui.horizontal(|ui| {
             ui.label(language::text(language, "agent_chat_export_format"));
@@ -1311,6 +1624,7 @@ impl AgentChatPanel {
                     resources,
                 }) => {
                     self.retry_available = retry_supported;
+                    self.extension_dialog = None;
                     self.messages = history;
                     self.model = Some(model);
                     self.available_models = models;
@@ -1427,6 +1741,18 @@ impl AgentChatPanel {
                         self.tool_approvals.push(request);
                     }
                 }
+                Ok(ChatEvent::ExtensionDialogRequested(request)) => {
+                    if self
+                        .extension_dialog
+                        .as_ref()
+                        .is_none_or(|pending| pending.request_id != request.request_id)
+                    {
+                        self.extension_dialog = Some(ExtensionDialogDraft::from_request(request));
+                    }
+                }
+                Ok(ChatEvent::ExtensionDialogClosed) => {
+                    self.extension_dialog = None;
+                }
                 Ok(ChatEvent::SessionForked {
                     history,
                     model,
@@ -1440,6 +1766,7 @@ impl AgentChatPanel {
                     resources,
                 }) => {
                     self.messages = history;
+                    self.extension_dialog = None;
                     self.model = Some(model);
                     self.available_models = models;
                     self.pending_model = None;
@@ -1489,6 +1816,9 @@ impl AgentChatPanel {
                     }
                 }
                 Ok(ChatEvent::Failed(error)) => {
+                    if error == ChatFailure::Extension {
+                        self.extension_dialog = None;
+                    }
                     if error != ChatFailure::Queue {
                         self.running = false;
                         self.tool_approvals.clear();
@@ -1872,6 +2202,7 @@ impl AgentChatPanel {
     }
 
     fn stop_client(&mut self) {
+        self.extension_dialog = None;
         if let Some(client) = self.client.take() {
             client.shutdown();
         }
