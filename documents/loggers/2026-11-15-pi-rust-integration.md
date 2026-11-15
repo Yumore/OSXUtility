@@ -294,3 +294,11 @@
 - telemetry 审计记录：固定 revision 的 telemetry 只有本地 span/JSON writer、默认 no-op，未发现生产调用点、遥测端点、远程 exporter 或隐私设置；本轮不制造空操作开关。
 - 独立复核范围：连接失败/超时和取消、token 清理、prompt/abort/模型/thinking/tool commands、远程扩展单选/多选/输入与取消、session 关闭、事件和文本上限、明文传输披露；未运行真实服务端或 UI，因此互操作和视觉行为尚未验证。
 - 验证：macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；保留既有 app-integration Android recovery dead-code 警告与 `block 0.1.6` future-incompatibility 提示。未运行测试、RPC 端点、GUI、Windows/Linux 构建或运行。
+
+## 队列处理策略设置续片
+
+- `agent_settings_ui.rs` 增加 steering 与 follow-up 独立下拉框，支持逐条处理和一次全部处理。读取/保存复用固定版本 `rpi-cli::settings`，写入全局 `settings.json` 的 `steeringMode` 与 `followUpMode`，并由既有设置变更通知提示聊天重连。
+- `save_settings` 保留未建模的 pi 设置字段；没有修改进行中的会话策略，设置只影响之后重连或新建的会话。
+- 上游能力审计：固定 revision 的 `rpi-ai::InputModality` 仅含 `Text` 与 `Image`，因此当前聊天 UI 的文本/图片输入已覆盖上游定义；不把不存在的音视频 API 记作集成遗漏。
+- 独立复核覆盖设置缺省值回退、两类 queue mode、保存回读路径、错误反馈和现有会话重连提醒；未发现阻塞遗漏。
+- 验证：macOS `rustfmt --edition 2021 --check runtimes/app-unified/src/features/agent/agent_settings_ui.rs runtimes/app-unified/src/features/platform/language.rs`、`git diff --check`、`cargo check --locked --offline --jobs 6 -p app-unified` 通过。既有 Android recovery dead-code 警告及 `block 0.1.6` future-incompatibility 提示仍存在。未运行测试、UI、Windows/Linux 构建或运行。

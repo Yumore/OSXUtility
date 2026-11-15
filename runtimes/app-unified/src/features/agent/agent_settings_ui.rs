@@ -12,6 +12,7 @@ const API_KEY_FIELD_ID: &str = "agent_api_key";
 #[derive(Clone, Copy)]
 enum Action {
     SaveDefault,
+    SaveQueueModes,
     SaveCredential,
     RemoveCredential,
     SaveProvider,
@@ -28,6 +29,8 @@ pub(crate) struct AgentSettingsPanel {
     loaded: bool,
     loading: Option<Receiver<Result<LoadedSettings, String>>>,
     selected_model: Option<(String, String)>,
+    steering_mode: Option<app_agent::cli::settings::QueueModeSetting>,
+    follow_up_mode: Option<app_agent::cli::settings::QueueModeSetting>,
     providers_with_credentials: BTreeSet<String>,
     selected_provider: String,
     api_key: String,
@@ -71,6 +74,8 @@ pub(crate) struct AgentSettingsPanel {
 
 struct LoadedSettings {
     default_model: Option<(String, String)>,
+    steering_mode: app_agent::cli::settings::QueueModeSetting,
+    follow_up_mode: app_agent::cli::settings::QueueModeSetting,
     providers_with_credentials: BTreeSet<String>,
     configured_providers: Vec<app_agent::ConfiguredProvider>,
     native_extensions: Vec<app_agent::NativeExtension>,
@@ -100,6 +105,27 @@ enum PendingExtensionPackageAction {
 fn nonempty_string(value: &str) -> Option<String> {
     let trimmed = value.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+fn queue_mode_options() -> [app_agent::cli::settings::QueueModeSetting; 2] {
+    [
+        app_agent::cli::settings::QueueModeSetting::OneAtATime,
+        app_agent::cli::settings::QueueModeSetting::All,
+    ]
+}
+
+fn queue_mode_label(
+    language: Language,
+    mode: Option<app_agent::cli::settings::QueueModeSetting>,
+) -> String {
+    let key = match mode {
+        Some(app_agent::cli::settings::QueueModeSetting::All) => "agent_settings_queue_mode_all",
+        Some(app_agent::cli::settings::QueueModeSetting::OneAtATime) => {
+            "agent_settings_queue_mode_one_at_a_time"
+        }
+        None => "agent_settings_queue_mode_one_at_a_time",
+    };
+    language::text(language, key).to_owned()
 }
 
 fn package_action_summary(action: &PendingExtensionPackageAction, language: Language) -> String {
@@ -165,6 +191,8 @@ impl AgentSettingsPanel {
             match receiver.try_recv() {
                 Ok(Ok(settings)) => {
                     self.selected_model = settings.default_model;
+                    self.steering_mode = Some(settings.steering_mode);
+                    self.follow_up_mode = Some(settings.follow_up_mode);
                     self.providers_with_credentials = settings.providers_with_credentials;
                     let selected_id = self
                         .selected_configured_provider
@@ -248,6 +276,57 @@ impl AgentSettingsPanel {
             {
                 if let Some((provider, model)) = self.selected_model.clone() {
                     self.save_default(provider, model);
+                }
+            }
+        });
+
+        ui.add_space(8.0);
+        super::material_card(ui, theme, |ui| {
+            ui.strong(language::text(language, "agent_settings_queue_modes"));
+            ui.label(language::text(
+                language,
+                "agent_settings_queue_modes_description",
+            ));
+            ui.horizontal_wrapped(|ui| {
+                ui.label(language::text(language, "agent_settings_steering_mode"));
+                egui::ComboBox::from_id_salt("agent_steering_mode")
+                    .selected_text(queue_mode_label(language, self.steering_mode))
+                    .show_ui(ui, |ui| {
+                        for mode in queue_mode_options() {
+                            ui.selectable_value(
+                                &mut self.steering_mode,
+                                Some(mode),
+                                queue_mode_label(language, Some(mode)),
+                            );
+                        }
+                    });
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.label(language::text(language, "agent_settings_follow_up_mode"));
+                egui::ComboBox::from_id_salt("agent_follow_up_mode")
+                    .selected_text(queue_mode_label(language, self.follow_up_mode))
+                    .show_ui(ui, |ui| {
+                        for mode in queue_mode_options() {
+                            ui.selectable_value(
+                                &mut self.follow_up_mode,
+                                Some(mode),
+                                queue_mode_label(language, Some(mode)),
+                            );
+                        }
+                    });
+            });
+            if ui
+                .add_enabled(
+                    self.action.is_none()
+                        && self.steering_mode.is_some()
+                        && self.follow_up_mode.is_some(),
+                    egui::Button::new(language::text(language, "agent_settings_save_queue_modes")),
+                )
+                .clicked()
+            {
+                if let (Some(steering), Some(follow_up)) = (self.steering_mode, self.follow_up_mode)
+                {
+                    self.save_queue_modes(steering, follow_up);
                 }
             }
         });
@@ -428,6 +507,7 @@ impl AgentSettingsPanel {
                         language,
                         match action {
                             Action::SaveDefault => "agent_settings_default_saved",
+                            Action::SaveQueueModes => "agent_settings_queue_modes_saved",
                             Action::SaveCredential => "agent_settings_key_saved",
                             Action::RemoveCredential => "agent_settings_key_removed",
                             Action::SaveProvider => "agent_settings_provider_saved",
@@ -1291,6 +1371,12 @@ impl AgentSettingsPanel {
                     }
                     Ok(LoadedSettings {
                         default_model,
+                        steering_mode: settings
+                            .steering_mode
+                            .unwrap_or(app_agent::cli::settings::QueueModeSetting::OneAtATime),
+                        follow_up_mode: settings
+                            .follow_up_mode
+                            .unwrap_or(app_agent::cli::settings::QueueModeSetting::OneAtATime),
                         providers_with_credentials,
                         configured_providers,
                         native_extensions,
@@ -1311,6 +1397,20 @@ impl AgentSettingsPanel {
             settings.default_model = Some(model);
             app_agent::cli::settings::save_settings(&settings)?;
             Ok(())
+        });
+    }
+
+    fn save_queue_modes(
+        &mut self,
+        steering_mode: app_agent::cli::settings::QueueModeSetting,
+        follow_up_mode: app_agent::cli::settings::QueueModeSetting,
+    ) {
+        self.run_action(Action::SaveQueueModes, move || {
+            let mut settings =
+                app_agent::cli::settings::load_settings().map_err(|error| error.to_string())?;
+            settings.steering_mode = Some(steering_mode);
+            settings.follow_up_mode = Some(follow_up_mode);
+            app_agent::cli::settings::save_settings(&settings)
         });
     }
 
