@@ -282,6 +282,10 @@ pub enum ChatEvent {
         result: ChatResourceReloadResult,
     },
     ResourceReloadRejected,
+    DurableStatusResult {
+        request_id: u64,
+        result: Result<serde_json::Value, ChatFailure>,
+    },
     Exported {
         path: PathBuf,
     },
@@ -324,6 +328,7 @@ enum ChatCommand {
     InvokeSkill(String, String),
     InvokeTemplate(String, Vec<String>),
     ReloadResources,
+    InspectDurableStatus(u64),
     ResolveToolApproval(String, bool),
     ResolveExtensionDialog(String, Option<serde_json::Value>),
     InvokeExtensionCommand(String, String),
@@ -379,6 +384,12 @@ impl ChatClient {
 
     pub fn reload_resources(&self) -> bool {
         self.commands.send(ChatCommand::ReloadResources).is_ok()
+    }
+
+    pub fn inspect_durable_status(&self, request_id: u64) -> bool {
+        self.commands
+            .send(ChatCommand::InspectDurableStatus(request_id))
+            .is_ok()
     }
 
     pub fn resolve_tool_approval(&self, id: String, approved: bool) -> bool {
@@ -1278,6 +1289,14 @@ async fn run_chat(
                         );
                         active_oauth = Some(active);
                     }
+                    Some(ChatCommand::InspectDurableStatus(request_id)) => {
+                        start_durable_status_query(session.harness(), &events, request_id).await;
+                        active_oauth = Some(active);
+                    }
+                    Some(ChatCommand::ResolveToolApproval(id, approved)) => {
+                        resolve_tool_approval(&approval_replies, &id, approved).await;
+                        active_oauth = Some(active);
+                    }
                     Some(ChatCommand::ResolveExtensionDialog(id, answer)) => {
                         if extension_dialog_host.resolve(&id, answer).is_err() {
                             let _ = events.send(ChatEvent::ExtensionDialogClosed);
@@ -1364,6 +1383,9 @@ async fn run_chat(
                     }
                     Some(ChatCommand::ResolveToolApproval(id, approved)) => {
                         resolve_tool_approval(&approval_replies, &id, approved).await;
+                    }
+                    Some(ChatCommand::InspectDurableStatus(request_id)) => {
+                        start_durable_status_query(session.harness(), &events, request_id).await;
                     }
                     Some(ChatCommand::ResolveExtensionDialog(id, answer)) => {
                         if extension_dialog_host.resolve(&id, answer).is_err() {
@@ -1457,6 +1479,12 @@ async fn run_chat(
                             requests,
                             events.clone(),
                         );
+                    }
+                    Some(ChatCommand::InspectDurableStatus(request_id)) => {
+                        start_durable_status_query(session.harness(), &events, request_id).await;
+                    }
+                    Some(ChatCommand::ResolveToolApproval(id, approved)) => {
+                        resolve_tool_approval(&approval_replies, &id, approved).await;
                     }
                     Some(ChatCommand::ResolveExtensionDialog(id, answer)) => {
                         if extension_dialog_host.resolve(&id, answer).is_err() {
@@ -1623,6 +1651,9 @@ async fn run_chat(
                             oauth_providers: oauth_providers.clone(),
                             result,
                         });
+                    }
+                    Some(ChatCommand::InspectDurableStatus(request_id)) => {
+                        start_durable_status_query(session.harness(), &events, request_id).await;
                     }
                     Some(ChatCommand::Prompt(prompt, images)) => {
                         let active_session = session.clone();
@@ -2527,6 +2558,43 @@ fn validate_extension_session(
         }
     }
     Ok(unique_names)
+}
+
+async fn start_durable_status_query(
+    harness: &crate::harness::agent_harness::AgentHarness,
+    events: &mpsc::Sender<ChatEvent>,
+    request_id: u64,
+) {
+    let tool = match harness.get_tools().await {
+        Ok(tools) => tools
+            .into_iter()
+            .find(|tool| tool.tool.schema().name == "durable")
+            .map(|tool| tool.tool),
+        Err(_) => None,
+    };
+    let Some(tool) = tool else {
+        let _ = events.send(ChatEvent::DurableStatusResult {
+            request_id,
+            result: Err(ChatFailure::Runtime),
+        });
+        return;
+    };
+
+    let tool_call_id = format!("ui-durable-status-{request_id}");
+    let events = events.clone();
+    tokio::spawn(async move {
+        let result = tool
+            .execute(
+                &tool_call_id,
+                serde_json::json!({ "action": "status" }),
+                tokio_util::sync::CancellationToken::new(),
+                Arc::new(|_: agent::types::ToolResultPartial| {}),
+            )
+            .await
+            .map(|result| result.details)
+            .map_err(|_| ChatFailure::Runtime);
+        let _ = events.send(ChatEvent::DurableStatusResult { request_id, result });
+    });
 }
 
 async fn install_approved_tools(

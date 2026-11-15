@@ -13,6 +13,22 @@ const MAX_CHAT_IMAGE_BYTES: usize = 5 * 1024 * 1024;
 const MAX_CHAT_IMAGE_TOTAL_BYTES: usize = 16 * 1024 * 1024;
 const MAX_RENDERED_TRANSCRIPT_ITEMS: usize = 512;
 
+fn durable_status_label(language: Language, status: &str) -> String {
+    let key = match status {
+        "running" => "agent_chat_durable_status_running",
+        "paused" => "agent_chat_durable_status_paused",
+        "completed" => "agent_chat_durable_status_completed",
+        "failed" => "agent_chat_durable_status_failed",
+        "pending" => "agent_chat_durable_status_pending",
+        "in_progress" => "agent_chat_durable_status_in_progress",
+        "queued" => "agent_chat_durable_status_queued",
+        "claimed" => "agent_chat_durable_status_claimed",
+        "cancelled" => "agent_chat_durable_status_cancelled",
+        _ => return status.to_owned(),
+    };
+    language::text(language, key).to_owned()
+}
+
 #[derive(Clone)]
 struct ChatAttachment {
     name: String,
@@ -333,6 +349,10 @@ pub(crate) struct AgentChatPanel {
     resources_reloading: bool,
     resource_reload_rejected: bool,
     resource_reload_result: Option<app_agent::ChatResourceReloadResult>,
+    durable_status: Option<serde_json::Value>,
+    durable_status_busy: bool,
+    durable_status_error: bool,
+    durable_status_generation: u64,
     tool_approvals: Vec<app_agent::ToolApprovalRequest>,
     extension_dialog: Option<ExtensionDialogDraft>,
     extension_commands: Vec<app_agent::ChatExtensionCommand>,
@@ -395,6 +415,7 @@ impl AgentChatPanel {
                 && self.pending_model.is_none()
                 && self.pending_thinking_level.is_none()
                 && !self.extension_command_running
+                && !self.durable_status_busy
                 && self.oauth_busy.is_none()
                 && self.pending_queue_submission.is_none()
                 && !self.queue_clear_pending
@@ -692,6 +713,7 @@ impl AgentChatPanel {
             || self.pending_thinking_level.is_some()
             || self.pending_queue_submission.is_some()
             || self.queue_clear_pending
+            || self.durable_status_busy
             || self.oauth_busy.is_some()
         {
             ui.ctx()
@@ -749,6 +771,7 @@ impl AgentChatPanel {
         self.pending_model = None;
         self.pending_thinking_level = None;
         self.tool_approvals.clear();
+        self.clear_durable_status();
         self.resources = app_agent::ChatResources::default();
         self.error = None;
         self.ensure_started();
@@ -1134,6 +1157,8 @@ impl AgentChatPanel {
                 .replace("{workspace}", &workspace_text),
         );
         ui.small(language::text(language, "agent_chat_durable_notice"));
+        self.show_durable_status(ui, language, can_change);
+        ui.small(language::text(language, "agent_chat_durable_status_hint"));
         ui.small(
             language::text(language, "agent_chat_project_resource_notice")
                 .replace("{workspace}", &workspace_text),
@@ -1317,6 +1342,177 @@ impl AgentChatPanel {
         } else if choose_context_files {
             self.choose_project_resource_files(ProjectResourceKind::Context);
         }
+    }
+
+    fn show_durable_status(&mut self, ui: &mut egui::Ui, language: Language, can_change: bool) {
+        let mut request_status = false;
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(
+                    can_change && !self.durable_status_busy && self.client.is_some(),
+                    egui::Button::new(language::text(language, "agent_chat_durable_status_load")),
+                )
+                .clicked()
+            {
+                request_status = true;
+            }
+            if self.durable_status_busy {
+                ui.spinner();
+                ui.weak(language::text(
+                    language,
+                    "agent_chat_durable_status_loading",
+                ));
+            }
+            if self.durable_status_error {
+                ui.colored_label(
+                    app_material::warning(),
+                    language::text(language, "agent_chat_durable_status_error"),
+                );
+            }
+        });
+
+        if request_status {
+            self.clear_durable_status();
+            self.durable_status_busy = self.client.as_ref().is_some_and(|client| {
+                client.inspect_durable_status(self.durable_status_generation)
+            });
+            self.durable_status_error = !self.durable_status_busy;
+        }
+
+        let Some(response) = self.durable_status.as_ref() else {
+            return;
+        };
+        egui::CollapsingHeader::new(language::text(language, "agent_chat_durable_status_title"))
+            .default_open(true)
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .max_height(240.0)
+                    .show(ui, |ui| {
+                        let snapshot = response.get("state").unwrap_or(response);
+                        let control = snapshot.get("state").unwrap_or(snapshot);
+                        if let Some(scope) = snapshot.get("scope") {
+                            if let Some(session_id) =
+                                scope.get("sessionId").and_then(serde_json::Value::as_str)
+                            {
+                                ui.small(format!(
+                                    "{}: {session_id}",
+                                    language::text(language, "agent_chat_durable_status_session")
+                                ));
+                            }
+                            if let Some(lane) =
+                                scope.get("lane").and_then(serde_json::Value::as_str)
+                            {
+                                ui.small(format!(
+                                    "{}: {lane}",
+                                    language::text(language, "agent_chat_durable_status_lane")
+                                ));
+                            }
+                        }
+                        if let Some(revision) = control.get("revision") {
+                            ui.label(format!(
+                                "{}: {revision}",
+                                language::text(language, "agent_chat_durable_status_revision")
+                            ));
+                        }
+                        ui.strong(language::text(
+                            language,
+                            "agent_chat_durable_status_workflow",
+                        ));
+                        match control.get("workflow") {
+                            Some(workflow) if workflow.is_object() => {
+                                if let Some(name) =
+                                    workflow.get("name").and_then(serde_json::Value::as_str)
+                                {
+                                    ui.label(name);
+                                }
+                                if let Some(status) =
+                                    workflow.get("status").and_then(serde_json::Value::as_str)
+                                {
+                                    ui.small(durable_status_label(language, status));
+                                }
+                                if let Some(reason) =
+                                    workflow.get("reason").and_then(serde_json::Value::as_str)
+                                {
+                                    ui.label(reason);
+                                }
+                                let steps =
+                                    workflow.get("steps").and_then(serde_json::Value::as_array);
+                                if let Some(steps) = steps {
+                                    for step in steps {
+                                        let title = step
+                                            .get("title")
+                                            .and_then(serde_json::Value::as_str)
+                                            .unwrap_or_default();
+                                        let status = step
+                                            .get("status")
+                                            .and_then(serde_json::Value::as_str)
+                                            .unwrap_or_default();
+                                        ui.label(format!(
+                                            "• {title} — {}",
+                                            durable_status_label(language, status)
+                                        ));
+                                        if let Some(note) =
+                                            step.get("note").and_then(serde_json::Value::as_str)
+                                        {
+                                            ui.small(note);
+                                        }
+                                    }
+                                }
+                            }
+                            _ => {
+                                ui.small(language::text(
+                                    language,
+                                    "agent_chat_durable_status_no_workflow",
+                                ));
+                            }
+                        }
+                        ui.add_space(4.0);
+                        ui.strong(language::text(language, "agent_chat_durable_status_queue"));
+                        match control.get("queue").and_then(serde_json::Value::as_array) {
+                            Some(items) if !items.is_empty() => {
+                                for item in items {
+                                    let id = item
+                                        .get("id")
+                                        .and_then(serde_json::Value::as_str)
+                                        .unwrap_or_default();
+                                    let status = item
+                                        .get("status")
+                                        .and_then(serde_json::Value::as_str)
+                                        .unwrap_or_default();
+                                    let content = item
+                                        .get("text")
+                                        .and_then(serde_json::Value::as_str)
+                                        .unwrap_or_default();
+                                    ui.label(format!(
+                                        "{id} · {}",
+                                        durable_status_label(language, status)
+                                    ));
+                                    ui.small(content);
+                                    if let Some(note) = item
+                                        .get("note")
+                                        .and_then(serde_json::Value::as_str)
+                                        .filter(|note| !note.is_empty())
+                                    {
+                                        ui.small(note);
+                                    }
+                                }
+                            }
+                            _ => {
+                                ui.small(language::text(
+                                    language,
+                                    "agent_chat_durable_status_queue_empty",
+                                ));
+                            }
+                        }
+                    });
+            });
+    }
+
+    fn clear_durable_status(&mut self) {
+        self.durable_status_generation = self.durable_status_generation.wrapping_add(1);
+        self.durable_status = None;
+        self.durable_status_busy = false;
+        self.durable_status_error = false;
     }
 
     fn choose_project_resource_files(&mut self, kind: ProjectResourceKind) {
@@ -2509,6 +2705,7 @@ impl AgentChatPanel {
                     self.resources_reloading = false;
                     self.resource_reload_rejected = false;
                     self.resource_reload_result = None;
+                    self.clear_durable_status();
                     self.extension_commands = extension_commands;
                     self.oauth_providers = oauth_providers;
                     self.oauth_busy = None;
@@ -2585,6 +2782,7 @@ impl AgentChatPanel {
                     usage,
                     retry_supported,
                 }) => {
+                    self.clear_durable_status();
                     self.messages = history;
                     self.sessions = sessions;
                     if usage.is_some() {
@@ -2630,6 +2828,7 @@ impl AgentChatPanel {
                     usage,
                     retry_supported,
                 }) => {
+                    self.clear_durable_status();
                     if let Some(history) = history {
                         self.messages = history;
                     }
@@ -2654,12 +2853,33 @@ impl AgentChatPanel {
                     self.error = None;
                 }
                 Ok(ChatEvent::ToolApprovalRequired(request)) => {
+                    if request.tool_name == "durable"
+                        && request.id
+                            != format!("ui-durable-status-{}", self.durable_status_generation)
+                    {
+                        self.clear_durable_status();
+                    }
                     if !self
                         .tool_approvals
                         .iter()
                         .any(|pending| pending.id == request.id)
                     {
                         self.tool_approvals.push(request);
+                    }
+                }
+                Ok(ChatEvent::DurableStatusResult { request_id, result }) => {
+                    if request_id == self.durable_status_generation {
+                        self.durable_status_busy = false;
+                        match result {
+                            Ok(status) => {
+                                self.durable_status = Some(status);
+                                self.durable_status_error = false;
+                            }
+                            Err(_) => {
+                                self.durable_status = None;
+                                self.durable_status_error = true;
+                            }
+                        }
                     }
                 }
                 Ok(ChatEvent::ExtensionDialogRequested(request)) => {
@@ -2789,6 +3009,7 @@ impl AgentChatPanel {
                     oauth_providers,
                 }) => {
                     self.messages = history;
+                    self.clear_durable_status();
                     self.extension_dialog = None;
                     self.resources_reloading = false;
                     self.resource_reload_rejected = false;
