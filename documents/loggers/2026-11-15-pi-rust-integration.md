@@ -96,13 +96,25 @@
 - 对话生成期间新增“引导当前回复”与“排队为后续消息”动作，分别调用固定版本 `AgentSession::steer` / `follow_up`；命令也在 prompt 刚结束的 worker 空闲分支处理，避免 UI 与 worker 状态交界时丢弃提交。
 - UI 从上游 `AgentLane::queued_messages` 展示 steering/follow-up 文本，并显示已排队图片条目的附件数量；调用 `clear_queue` 清空队列。文本草稿仅在上游确认写入队列后清除，队列 API 失败时保留草稿和当前生成状态。
 - worker 在上游用户消息开始、prompt 完成、队列提交及清空后刷新快照。简中、繁中、英语覆盖操作、队列类别、附件计数、忙碌与错误提示。
-- 当前 composer 只接受文本；图片队列只显示附件数，未支持编辑/重新提交图片，也未支持单条删除和排序。工具与 hooks 仍未接入。
+- 本队列续片最初仅处理文本；后续图片输入续片已补充图片队列提交。待处理消息仍不支持单条删除或排序；工具与 hooks 未接入。
 
 ## Steering 与 follow-up 队列验证
 
 - `rustfmt --edition 2021 --check` 覆盖 `app-agent/src/chat.rs`、`app-agent/src/lib.rs`、统一聊天 UI 与语言表；`git diff --check` 通过。
 - `cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 主机通过。仅有既存 Android recovery dead-code 警告和 `block 0.1.6` future-incompatibility 提示。
 - 未运行测试、真实模型请求或 GUI；Windows/Linux 构建与运行未验证。
+
+## 图片输入续片
+
+- 对话 composer 可选取多个本地图片文件，按固定上游 `rpi-tools` 的 MIME 签名函数校验并使用上游 Base64 编码；读取限制为最多 4 张、单张 5 MiB、总计 16 MiB。界面只显示 basename、MIME、大小，不显示完整本地路径。
+- 只有当前模型 catalog 声明包含 `InputModality::Image` 时才开放图片选择/发送；会话 prompt 与 steer/follow-up 都将图片作为 `UserContent::Blocks` 传给 `AgentSession`。投影 JSONL 历史时保留图片内容，图片消息会显示附件数量。
+- 只支持上游已识别的 JPEG、非动画 PNG、GIF、WebP、BMP；当前不显示内联缩略图。确认发送/排队后，图片按上游会话行为存入 JSONL 并纳入上游导出器内容。
+
+## 图片输入验证
+
+- `rustfmt --edition 2021 --check` 覆盖本续片修改的 Rust 源；`git diff --check` 通过。
+- `cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 主机通过；有既存 Android recovery dead-code 警告和 `block 0.1.6` future-incompatibility 提示。
+- 未运行测试、真实图片模型请求或 GUI；Windows/Linux 构建与运行未验证。
 
 ## 复核与验证
 

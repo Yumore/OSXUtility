@@ -4,6 +4,17 @@ use app_material::ThemeMode;
 use eframe::egui::{self, RichText};
 use std::sync::mpsc::TryRecvError;
 
+const MAX_CHAT_IMAGES: usize = 4;
+const MAX_CHAT_IMAGE_BYTES: usize = 5 * 1024 * 1024;
+const MAX_CHAT_IMAGE_TOTAL_BYTES: usize = 16 * 1024 * 1024;
+
+#[derive(Clone)]
+struct ChatAttachment {
+    name: String,
+    image: app_agent::ai::types::ImageContent,
+    bytes_len: usize,
+}
+
 #[derive(Default)]
 pub(crate) struct AgentChatPanel {
     client: Option<app_agent::ChatClient>,
@@ -27,6 +38,7 @@ pub(crate) struct AgentChatPanel {
     current_session_id: Option<String>,
     sessions: Vec<app_agent::ChatSessionInfo>,
     messages: Vec<ChatMessage>,
+    attachments: Vec<ChatAttachment>,
     queued_messages: Vec<app_agent::ChatQueuedMessage>,
     pending_queue_submission: Option<(app_agent::ChatQueueKind, String)>,
     queue_clear_pending: bool,
@@ -185,6 +197,12 @@ impl AgentChatPanel {
                             ui.label(RichText::new(language::text(language, role_key)).strong());
                             ui.add_space(4.0);
                             ui.label(&message.text);
+                            if !message.images.is_empty() {
+                                ui.weak(
+                                    language::text(language, "agent_chat_image_count")
+                                        .replace("{count}", &message.images.len().to_string()),
+                                );
+                            }
                         });
                         ui.add_space(8.0);
                     }
@@ -198,6 +216,13 @@ impl AgentChatPanel {
                         .hint_text(language::text(language, "agent_chat_input_hint")),
                 );
             });
+            self.show_attachments(ui, language);
+            if !self.attachments.is_empty() && !self.supports_image_input() {
+                ui.weak(language::text(
+                    language,
+                    "agent_chat_image_model_unsupported",
+                ));
+            }
             ui.horizontal(|ui| {
                 if self.running {
                     ui.spinner();
@@ -210,7 +235,8 @@ impl AgentChatPanel {
                             let _ = client.abort();
                         }
                     }
-                    let can_queue = !self.input.trim().is_empty()
+                    let can_queue = (!self.input.trim().is_empty() || !self.attachments.is_empty())
+                        && (self.attachments.is_empty() || self.supports_image_input())
                         && self.pending_queue_submission.is_none()
                         && !self.queue_clear_pending;
                     if ui
@@ -232,7 +258,8 @@ impl AgentChatPanel {
                         self.queue_message(app_agent::ChatQueueKind::FollowUp);
                     }
                 } else {
-                    let can_send = !self.input.trim().is_empty()
+                    let can_send = (!self.input.trim().is_empty() || !self.attachments.is_empty())
+                        && (self.attachments.is_empty() || self.supports_image_input())
                         && !self.compacting
                         && !self.exporting
                         && !self.forking
@@ -293,6 +320,128 @@ impl AgentChatPanel {
         match app_agent::start_chat(self.target.clone()) {
             Ok(client) => self.client = Some(client),
             Err(error) => self.error = Some(error),
+        }
+    }
+
+    fn supports_image_input(&self) -> bool {
+        self.model.as_ref().is_some_and(|model| {
+            model
+                .input
+                .contains(&app_agent::ai::types::InputModality::Image)
+        })
+    }
+
+    fn show_attachments(&mut self, ui: &mut egui::Ui, language: Language) {
+        let mut add_clicked = false;
+        let mut remove_index = None;
+        let hover_key = if self.supports_image_input() {
+            "agent_chat_attachment_limit"
+        } else {
+            "agent_chat_image_model_unsupported"
+        };
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(
+                    self.pending_queue_submission.is_none() && self.supports_image_input(),
+                    egui::Button::new(language::text(language, "agent_chat_attach_images")),
+                )
+                .on_hover_text(language::text(language, hover_key))
+                .clicked()
+            {
+                add_clicked = true;
+            }
+            for (index, attachment) in self.attachments.iter().enumerate() {
+                ui.weak(
+                    language::text(language, "agent_chat_attachment_chip")
+                        .replace("{name}", &attachment.name)
+                        .replace("{mime}", &attachment.image.mime_type)
+                        .replace(
+                            "{size}",
+                            &format!("{:.1}", attachment.bytes_len as f64 / (1024.0 * 1024.0)),
+                        ),
+                );
+                if ui
+                    .add_enabled(
+                        self.pending_queue_submission.is_none(),
+                        egui::Button::new("×"),
+                    )
+                    .clicked()
+                {
+                    remove_index = Some(index);
+                }
+            }
+        });
+        if let Some(index) = remove_index {
+            self.attachments.remove(index);
+        }
+        if add_clicked {
+            self.add_image_attachments(language);
+        }
+        ui.small(language::text(language, "agent_chat_attachment_limit"));
+    }
+
+    fn add_image_attachments(&mut self, language: Language) {
+        let paths = rfd::FileDialog::new()
+            .add_filter(
+                language::text(language, "agent_chat_image_filter"),
+                &["png", "jpg", "jpeg", "gif", "webp", "bmp"],
+            )
+            .pick_files();
+        let Some(paths) = paths else {
+            return;
+        };
+        let available_slots = MAX_CHAT_IMAGES.saturating_sub(self.attachments.len());
+        let mut rejected = paths.len() > available_slots;
+        let mut total_bytes = self
+            .attachments
+            .iter()
+            .map(|attachment| attachment.bytes_len)
+            .sum::<usize>();
+        for path in paths.into_iter().take(available_slots) {
+            let Ok(metadata) = std::fs::metadata(&path) else {
+                rejected = true;
+                continue;
+            };
+            if metadata.len() == 0 || metadata.len() > MAX_CHAT_IMAGE_BYTES as u64 {
+                rejected = true;
+                continue;
+            }
+            let Ok(bytes) = std::fs::read(&path) else {
+                rejected = true;
+                continue;
+            };
+            if bytes.len() > MAX_CHAT_IMAGE_BYTES
+                || total_bytes.saturating_add(bytes.len()) > MAX_CHAT_IMAGE_TOTAL_BYTES
+            {
+                rejected = true;
+                continue;
+            }
+            let Some(mime_type) = app_agent::tools::detect_supported_image_mime_type(&bytes) else {
+                rejected = true;
+                continue;
+            };
+            let Some(name) = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+            else {
+                rejected = true;
+                continue;
+            };
+            total_bytes += bytes.len();
+            self.attachments.push(ChatAttachment {
+                name,
+                image: app_agent::ai::types::ImageContent {
+                    kind: app_agent::ai::types::ImageContentType,
+                    data: app_agent::tools::encode_base64(&bytes).into(),
+                    mime_type: mime_type.to_owned(),
+                },
+                bytes_len: bytes.len(),
+            });
+        }
+        if rejected {
+            self.error = Some(ChatFailure::Attachment);
+        } else {
+            self.error = None;
         }
     }
 
@@ -369,12 +518,17 @@ impl AgentChatPanel {
             return;
         }
         let text = self.input.trim().to_owned();
-        if text.is_empty() {
+        if text.is_empty() && self.attachments.is_empty() {
             return;
         }
+        let images = self
+            .attachments
+            .iter()
+            .map(|attachment| attachment.image.clone())
+            .collect();
         let sent = self.client.as_ref().is_some_and(|client| match kind {
-            app_agent::ChatQueueKind::Steering => client.steer(text.clone()),
-            app_agent::ChatQueueKind::FollowUp => client.follow_up(text.clone()),
+            app_agent::ChatQueueKind::Steering => client.steer(text.clone(), images),
+            app_agent::ChatQueueKind::FollowUp => client.follow_up(text.clone(), images),
         });
         if sent {
             self.pending_queue_submission = Some((kind, text));
@@ -646,6 +800,7 @@ impl AgentChatPanel {
                         self.pending_queue_submission = None;
                         if self.input.trim() == text {
                             self.input.clear();
+                            self.attachments.clear();
                         }
                         self.error = None;
                     }
@@ -835,24 +990,32 @@ impl AgentChatPanel {
 
     fn send(&mut self) {
         let prompt = self.input.trim().to_owned();
-        if prompt.is_empty() {
+        if prompt.is_empty() && self.attachments.is_empty() {
             return;
         }
+        let images = self
+            .attachments
+            .iter()
+            .map(|attachment| attachment.image.clone())
+            .collect::<Vec<_>>();
         let sent = self
             .client
             .as_ref()
-            .is_some_and(|client| client.send_prompt(prompt.clone()));
+            .is_some_and(|client| client.send_prompt(prompt.clone(), images.clone()));
         if sent {
             self.messages.push(ChatMessage {
                 role: ChatRole::User,
                 text: prompt,
+                images,
             });
             self.messages.push(ChatMessage {
                 role: ChatRole::Assistant,
                 text: String::new(),
+                images: Vec::new(),
             });
             self.streaming_index = Some(self.messages.len() - 1);
             self.input.clear();
+            self.attachments.clear();
             self.running = true;
             self.retry_available = false;
             self.error = None;
@@ -875,6 +1038,7 @@ impl AgentChatPanel {
             self.messages.push(ChatMessage {
                 role: ChatRole::Assistant,
                 text: String::new(),
+                images: Vec::new(),
             });
             self.streaming_index = Some(self.messages.len() - 1);
             self.running = true;
@@ -1102,6 +1266,7 @@ impl AgentChatPanel {
         self.pending_model = None;
         self.current_session_id = None;
         self.messages.clear();
+        self.attachments.clear();
         self.queued_messages.clear();
         self.pending_queue_submission = None;
         self.queue_clear_pending = false;
@@ -1154,6 +1319,7 @@ fn failure_key(failure: ChatFailure) -> &'static str {
         ChatFailure::Model => "agent_chat_model_error",
         ChatFailure::Thinking => "agent_chat_thinking_error",
         ChatFailure::Queue => "agent_chat_queue_error",
+        ChatFailure::Attachment => "agent_chat_attachment_error",
         ChatFailure::Compact => "agent_chat_compact_error",
         ChatFailure::Tree => "agent_chat_tree_error",
         ChatFailure::Navigate => "agent_chat_tree_navigate_error",

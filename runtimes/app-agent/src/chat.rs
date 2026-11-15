@@ -23,6 +23,7 @@ pub enum ChatRole {
 pub struct ChatMessage {
     pub role: ChatRole,
     pub text: String,
+    pub images: Vec<ai::types::ImageContent>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -101,6 +102,7 @@ pub enum ChatFailure {
     Model,
     Thinking,
     Queue,
+    Attachment,
     Compact,
     Tree,
     Navigate,
@@ -175,12 +177,12 @@ pub enum ChatEvent {
 }
 
 enum ChatCommand {
-    Prompt(String),
+    Prompt(String, Vec<ai::types::ImageContent>),
     Retry,
     SetModel(ai::Model),
     SetThinkingLevel(ai::types::ThinkingLevel),
-    Steer(String),
-    FollowUp(String),
+    Steer(String, Vec<ai::types::ImageContent>),
+    FollowUp(String, Vec<ai::types::ImageContent>),
     ClearQueue,
     Compact,
     LoadTree,
@@ -199,8 +201,10 @@ pub struct ChatClient {
 }
 
 impl ChatClient {
-    pub fn send_prompt(&self, prompt: String) -> bool {
-        self.commands.send(ChatCommand::Prompt(prompt)).is_ok()
+    pub fn send_prompt(&self, prompt: String, images: Vec<ai::types::ImageContent>) -> bool {
+        self.commands
+            .send(ChatCommand::Prompt(prompt, images))
+            .is_ok()
     }
 
     pub fn retry(&self) -> bool {
@@ -221,12 +225,14 @@ impl ChatClient {
             .is_ok()
     }
 
-    pub fn steer(&self, text: String) -> bool {
-        self.commands.send(ChatCommand::Steer(text)).is_ok()
+    pub fn steer(&self, text: String, images: Vec<ai::types::ImageContent>) -> bool {
+        self.commands.send(ChatCommand::Steer(text, images)).is_ok()
     }
 
-    pub fn follow_up(&self, text: String) -> bool {
-        self.commands.send(ChatCommand::FollowUp(text)).is_ok()
+    pub fn follow_up(&self, text: String, images: Vec<ai::types::ImageContent>) -> bool {
+        self.commands
+            .send(ChatCommand::FollowUp(text, images))
+            .is_ok()
     }
 
     pub fn clear_queue(&self) -> bool {
@@ -425,11 +431,11 @@ async fn run_chat(
                         let _ = session.abort().await;
                         break;
                     }
-                    Some(ChatCommand::Steer(text)) => {
-                        submit_queue_message(&session, &events, ChatQueueKind::Steering, text).await;
+                    Some(ChatCommand::Steer(text, images)) => {
+                        submit_queue_message(&session, &events, ChatQueueKind::Steering, text, images).await;
                     }
-                    Some(ChatCommand::FollowUp(text)) => {
-                        submit_queue_message(&session, &events, ChatQueueKind::FollowUp, text).await;
+                    Some(ChatCommand::FollowUp(text, images)) => {
+                        submit_queue_message(&session, &events, ChatQueueKind::FollowUp, text, images).await;
                     }
                     Some(ChatCommand::ClearQueue) => {
                         match session.lane().clear_queue().await {
@@ -443,7 +449,7 @@ async fn run_chat(
                         }
                     }
                     Some(
-                        ChatCommand::Prompt(_)
+                        ChatCommand::Prompt(_, _)
                         | ChatCommand::Retry
                         | ChatCommand::SetModel(_)
                         | ChatCommand::SetThinkingLevel(_)
@@ -495,10 +501,10 @@ async fn run_chat(
         } else {
             tokio::select! {
                 command = commands.recv() => match command {
-                    Some(ChatCommand::Prompt(prompt)) => {
+                    Some(ChatCommand::Prompt(prompt, images)) => {
                         let active_session = session.clone();
                         active_prompt = Some(tokio::spawn(async move {
-                            active_session.prompt(&prompt, Vec::new()).await.map_err(|_| ())
+                            active_session.prompt(&prompt, images).await.map_err(|_| ())
                         }));
                     }
                     Some(ChatCommand::Retry) => {
@@ -538,11 +544,11 @@ async fn run_chat(
                             }
                         }
                     }
-                    Some(ChatCommand::Steer(text)) => {
-                        submit_queue_message(&session, &events, ChatQueueKind::Steering, text).await;
+                    Some(ChatCommand::Steer(text, images)) => {
+                        submit_queue_message(&session, &events, ChatQueueKind::Steering, text, images).await;
                     }
-                    Some(ChatCommand::FollowUp(text)) => {
-                        submit_queue_message(&session, &events, ChatQueueKind::FollowUp, text).await;
+                    Some(ChatCommand::FollowUp(text, images)) => {
+                        submit_queue_message(&session, &events, ChatQueueKind::FollowUp, text, images).await;
                     }
                     Some(ChatCommand::ClearQueue) => {
                         match session.lane().clear_queue().await {
@@ -726,15 +732,15 @@ async fn submit_queue_message(
     events: &mpsc::Sender<ChatEvent>,
     kind: ChatQueueKind,
     text: String,
+    images: Vec<ai::types::ImageContent>,
 ) {
     let timestamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_millis() as i64)
         .unwrap_or_default();
-    let message = agent::message::AgentMessage::User(ai::types::UserMessage::new(
-        ai::types::UserContent::Text(text.clone()),
-        timestamp,
-    ));
+    let content = user_content(&text, images);
+    let message =
+        agent::message::AgentMessage::User(ai::types::UserMessage::new(content, timestamp));
     let result = match kind {
         ChatQueueKind::Steering => session.steer(message).await,
         ChatQueueKind::FollowUp => session.follow_up(message).await,
@@ -745,6 +751,18 @@ async fn submit_queue_message(
     } else {
         let _ = events.send(ChatEvent::Failed(ChatFailure::Queue));
     }
+}
+
+fn user_content(text: &str, images: Vec<ai::types::ImageContent>) -> ai::types::UserContent {
+    if images.is_empty() {
+        return ai::types::UserContent::Text(text.to_owned());
+    }
+    let mut blocks = Vec::with_capacity(images.len() + if text.is_empty() { 0 } else { 1 });
+    if !text.is_empty() {
+        blocks.push(ai::types::Content::text(text));
+    }
+    blocks.extend(images.into_iter().map(ai::types::Content::Image));
+    ai::types::UserContent::Blocks(blocks)
 }
 
 async fn send_queue_update(
@@ -970,22 +988,40 @@ fn history_from_entries(
         .filter_map(|entry| match entry {
             crate::harness::session::types::Entry::Message(entry) => match entry.message {
                 agent::message::AgentMessage::User(message) => {
-                    let text = match message.content {
-                        ai::types::UserContent::Text(text) => text,
+                    let (text, images) = match message.content {
+                        ai::types::UserContent::Text(text) => (text, Vec::new()),
                         ai::types::UserContent::Blocks(blocks) => {
-                            ai::types::Content::text_only(&blocks, "\n")
+                            let text = ai::types::Content::text_only(&blocks, "\n");
+                            let images = blocks
+                                .into_iter()
+                                .filter_map(|block| match block {
+                                    ai::types::Content::Image(image) => Some(image),
+                                    _ => None,
+                                })
+                                .collect();
+                            (text, images)
                         }
                     };
-                    (!text.is_empty()).then_some(ChatMessage {
+                    (!text.is_empty() || !images.is_empty()).then_some(ChatMessage {
                         role: ChatRole::User,
                         text,
+                        images,
                     })
                 }
                 agent::message::AgentMessage::Assistant(message) => {
                     let text = ai::types::Content::text_only(&message.content, "\n");
-                    (!text.is_empty()).then_some(ChatMessage {
+                    let images: Vec<ai::types::ImageContent> = message
+                        .content
+                        .into_iter()
+                        .filter_map(|block| match block {
+                            ai::types::Content::Image(image) => Some(image),
+                            _ => None,
+                        })
+                        .collect();
+                    (!text.is_empty() || !images.is_empty()).then_some(ChatMessage {
                         role: ChatRole::Assistant,
                         text,
+                        images,
                     })
                 }
                 agent::message::AgentMessage::ToolResult(_)
