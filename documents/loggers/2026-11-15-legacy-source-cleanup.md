@@ -109,3 +109,11 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 删除旧 Swift `AboutView.swift`。删除前检查产品源码引用；该视图只有自身 Preview，没有其他调用点，About 内容现由 Rust 页面承接。
 - 当前产品源码清单：77 个 Swift、3 个 Cleaner Plus Python 源/测试、0 个受跟踪 C#。Cleaner Plus 主 UI 的规则管理和清理执行仍未迁完，故保留 Python 文件。
 - 验证：`cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified`、新 About 模块 `rustfmt --check`、三语文案键/调用点复核、`AboutView` 旧引用检索和 `git diff --check` 通过。整文件 rustfmt 检查会触及多个既有格式差异，未对大型共享源码执行批量格式化。未运行测试、GUI、Release 打包或 Windows/Linux 构建。
+
+## 2026-11-16 additional migrated Swift cleanup
+
+- Removed `OSXUtility/Features/Monitoring/Views/MenuBarMetricsView.swift` and `OSXUtility/Features/Monitoring/Services/MenuBarStatusService.swift`: no remaining product call sites referenced the Swift view/service, and Rust's menu-bar agent/tray renders configured system metrics and exposes open/quit actions.
+- Removed `OSXUtility/Features/Shared/Views/EmptySelectionView.swift` after a repository-wide call-site search found only its declaration. It was an orphaned SwiftUI helper, not an active feature path.
+- Kept `MenuBarMetricsWindow.swift` and `MonitoringPreferencesView.swift`: the detailed memory/process display and full preferences surface still have behaviors not matched feature-for-feature in Rust. Kept Cleaner Plus `main.py` and both Python tests because rule editing and safe rule-driven execution remain incomplete. No tracked C# sources remain.
+- Product source inventory after cleanup: 74 Swift files, 3 Cleaner Plus Python files, and 0 C# files. Vendored toolchain examples are excluded.
+- Validation: full-repository symbol search for the deleted Swift types, tracked-source inventory, and `git diff --check` passed. No build, tests, GUI, or cross-platform runtime validation was run.
