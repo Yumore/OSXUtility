@@ -15,6 +15,9 @@ enum Action {
     RemoveCredential,
     SaveProvider,
     RemoveProvider,
+    InstallExtensionPackage,
+    UpdateExtensionPackage,
+    UninstallExtensionPackage,
     ApproveExtension,
     RevokeExtension,
 }
@@ -52,6 +55,15 @@ pub(crate) struct AgentSettingsPanel {
     native_extensions: Vec<app_agent::NativeExtension>,
     native_extensions_error: bool,
     pending_native_extension: Option<app_agent::NativeExtension>,
+    native_packages: Vec<app_agent::NativeExtensionPackage>,
+    native_packages_error: bool,
+    package_name: String,
+    package_version: String,
+    package_repository: String,
+    pending_package_action: Option<PendingExtensionPackageAction>,
+    package_update_check: Option<Receiver<(String, Result<Option<String>, String>)>>,
+    package_update_name: Option<String>,
+    package_update_results: std::collections::BTreeMap<String, Result<Option<String>, String>>,
 }
 
 struct LoadedSettings {
@@ -60,6 +72,52 @@ struct LoadedSettings {
     configured_providers: Vec<app_agent::ConfiguredProvider>,
     native_extensions: Vec<app_agent::NativeExtension>,
     native_extensions_error: bool,
+    native_packages: Vec<app_agent::NativeExtensionPackage>,
+    native_packages_error: bool,
+}
+
+#[derive(Clone)]
+enum PendingExtensionPackageAction {
+    Install {
+        name: String,
+        version: Option<String>,
+        repository: Option<String>,
+    },
+    Update {
+        name: String,
+        version: String,
+    },
+    Uninstall {
+        name: String,
+    },
+}
+
+fn nonempty_string(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+fn package_action_summary(action: &PendingExtensionPackageAction, language: Language) -> String {
+    match action {
+        PendingExtensionPackageAction::Install {
+            name,
+            version,
+            repository,
+        } => language::text(language, "agent_settings_extension_package_install_summary")
+            .replace("{name}", name)
+            .replace("{version}", version.as_deref().unwrap_or("latest"))
+            .replace("{repository}", repository.as_deref().unwrap_or("default")),
+        PendingExtensionPackageAction::Update { name, version } => {
+            language::text(language, "agent_settings_extension_package_update_summary")
+                .replace("{name}", name)
+                .replace("{version}", version)
+        }
+        PendingExtensionPackageAction::Uninstall { name } => language::text(
+            language,
+            "agent_settings_extension_package_uninstall_summary",
+        )
+        .replace("{name}", name),
+    }
 }
 
 impl AgentSettingsPanel {
@@ -72,6 +130,10 @@ impl AgentSettingsPanel {
     ) {
         self.poll();
         self.poll_provider_probe();
+        if self.package_update_check.is_some() {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(100));
+        }
         if !self.loaded && self.loading.is_none() {
             self.load();
         }
@@ -88,6 +150,8 @@ impl AgentSettingsPanel {
                     self.configured_providers = settings.configured_providers;
                     self.native_extensions = settings.native_extensions;
                     self.native_extensions_error = settings.native_extensions_error;
+                    self.native_packages = settings.native_packages;
+                    self.native_packages_error = settings.native_packages_error;
                     self.select_configured_provider(selected_id);
                     self.loading = None;
                     self.loaded = true;
@@ -344,16 +408,26 @@ impl AgentSettingsPanel {
                             Action::RemoveCredential => "agent_settings_key_removed",
                             Action::SaveProvider => "agent_settings_provider_saved",
                             Action::RemoveProvider => "agent_settings_provider_removed",
+                            Action::InstallExtensionPackage => {
+                                "agent_settings_extension_package_installed"
+                            }
+                            Action::UpdateExtensionPackage => {
+                                "agent_settings_extension_package_updated"
+                            }
+                            Action::UninstallExtensionPackage => {
+                                "agent_settings_extension_package_uninstalled"
+                            }
                             Action::ApproveExtension => "agent_settings_extension_enabled",
                             Action::RevokeExtension => "agent_settings_extension_disabled",
                         },
                     ));
                 }
-                Err(_) => {
+                Err(error) => {
                     ui.colored_label(
                         app_material::warning(),
                         language::text(language, "agent_settings_error"),
                     );
+                    ui.small(error);
                 }
             };
         }
@@ -611,7 +685,269 @@ impl AgentSettingsPanel {
         }
     }
 
+    fn show_native_extension_packages(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: Language,
+    ) {
+        let actions_enabled = self.action.is_none();
+        let package_check_running = self.package_update_check.is_some();
+        let mut review_install = false;
+        let mut confirm_pending = false;
+        let mut cancel_pending = false;
+        let mut update_check = None;
+        let mut pending_action = None;
+        ui.add_space(8.0);
+        super::material_card(ui, theme, |ui| {
+            ui.strong(language::text(
+                language,
+                "agent_settings_extension_packages_title",
+            ));
+            ui.label(language::text(
+                language,
+                "agent_settings_extension_packages_description",
+            ));
+            if self.native_packages_error {
+                ui.colored_label(
+                    app_material::warning(),
+                    language::text(language, "agent_settings_extension_packages_unavailable"),
+                );
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(language::text(
+                        language,
+                        "agent_settings_extension_package_name",
+                    ));
+                    ui.add(egui::TextEdit::singleline(&mut self.package_name).desired_width(150.0));
+                    ui.label(language::text(
+                        language,
+                        "agent_settings_extension_package_version",
+                    ));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.package_version).desired_width(105.0),
+                    );
+                    ui.label(language::text(
+                        language,
+                        "agent_settings_extension_package_repository",
+                    ));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.package_repository)
+                            .desired_width(190.0),
+                    );
+                });
+                ui.small(language::text(
+                    language,
+                    "agent_settings_extension_package_install_note",
+                ));
+                if ui
+                    .add_enabled(
+                        actions_enabled
+                            && !package_check_running
+                            && self.pending_package_action.is_none()
+                            && !self.package_name.trim().is_empty(),
+                        egui::Button::new(language::text(
+                            language,
+                            "agent_settings_extension_package_review_install",
+                        )),
+                    )
+                    .clicked()
+                {
+                    review_install = true;
+                }
+                if self.native_packages.is_empty() {
+                    ui.label(language::text(
+                        language,
+                        "agent_settings_extension_packages_empty",
+                    ));
+                } else {
+                    for package in &self.native_packages {
+                        ui.separator();
+                        ui.horizontal_wrapped(|ui| {
+                            ui.strong(format!("{} · {}", package.name, package.version));
+                            ui.small(language::text(
+                                language,
+                                if package.prebuilt {
+                                    "agent_settings_extension_package_prebuilt"
+                                } else {
+                                    "agent_settings_extension_package_local"
+                                },
+                            ));
+                        });
+                        let update = self.package_update_results.get(&package.name);
+                        if let Some(Err(error)) = update {
+                            ui.colored_label(app_material::warning(), error);
+                        } else if let Some(Ok(Some(version))) = update {
+                            if !app_agent::cli::updates::is_newer(&package.version, version) {
+                                ui.small(language::text(
+                                    language,
+                                    "agent_settings_extension_package_up_to_date",
+                                ));
+                            } else {
+                                ui.small(
+                                    language::text(
+                                        language,
+                                        "agent_settings_extension_package_update_available",
+                                    )
+                                    .replace("{version}", version),
+                                );
+                                if ui
+                                    .add_enabled(
+                                        actions_enabled
+                                            && !package_check_running
+                                            && self.pending_package_action.is_none(),
+                                        egui::Button::new(language::text(
+                                            language,
+                                            "agent_settings_extension_package_review_update",
+                                        )),
+                                    )
+                                    .clicked()
+                                {
+                                    pending_action = Some(PendingExtensionPackageAction::Update {
+                                        name: package.name.clone(),
+                                        version: version.clone(),
+                                    });
+                                }
+                            }
+                        } else if matches!(update, Some(Ok(None))) {
+                            ui.small(language::text(
+                                language,
+                                "agent_settings_extension_package_update_unavailable",
+                            ));
+                        }
+                        ui.horizontal(|ui| {
+                            if package.prebuilt
+                                && ui
+                                    .add_enabled(
+                                        actions_enabled
+                                            && !package_check_running
+                                            && self.pending_package_action.is_none(),
+                                        egui::Button::new(language::text(
+                                            language,
+                                            "agent_settings_extension_package_check_update",
+                                        )),
+                                    )
+                                    .clicked()
+                            {
+                                update_check = Some(package.name.clone());
+                            }
+                            if ui
+                                .add_enabled(
+                                    actions_enabled
+                                        && !package_check_running
+                                        && self.pending_package_action.is_none(),
+                                    egui::Button::new(language::text(
+                                        language,
+                                        "agent_settings_extension_package_review_uninstall",
+                                    )),
+                                )
+                                .clicked()
+                            {
+                                pending_action = Some(PendingExtensionPackageAction::Uninstall {
+                                    name: package.name.clone(),
+                                });
+                            }
+                        });
+                    }
+                }
+            }
+            if let Some(action) = self.pending_package_action.as_ref() {
+                ui.separator();
+                ui.colored_label(
+                    app_material::warning(),
+                    language::text(language, "agent_settings_extension_package_action_warning"),
+                );
+                ui.label(package_action_summary(action, language));
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(
+                            actions_enabled && !package_check_running,
+                            egui::Button::new(language::text(
+                                language,
+                                "agent_settings_extension_package_confirm",
+                            )),
+                        )
+                        .clicked()
+                    {
+                        confirm_pending = true;
+                    }
+                    if ui
+                        .add_enabled(
+                            actions_enabled,
+                            egui::Button::new(language::text(
+                                language,
+                                "agent_settings_extension_package_cancel",
+                            )),
+                        )
+                        .clicked()
+                    {
+                        cancel_pending = true;
+                    }
+                });
+            }
+            if package_check_running {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(language::text(
+                        language,
+                        "agent_settings_extension_package_checking",
+                    ));
+                });
+            }
+        });
+        if review_install {
+            let name = self.package_name.trim().to_owned();
+            let version = nonempty_string(&self.package_version);
+            let repository = nonempty_string(&self.package_repository);
+            self.pending_package_action = Some(PendingExtensionPackageAction::Install {
+                name,
+                version,
+                repository,
+            });
+        }
+        if let Some(action) = pending_action {
+            self.pending_package_action = Some(action);
+        }
+        if cancel_pending {
+            self.pending_package_action = None;
+        }
+        if confirm_pending {
+            if let Some(action) = self.pending_package_action.take() {
+                match action {
+                    PendingExtensionPackageAction::Install {
+                        name,
+                        version,
+                        repository,
+                    } => self.run_action(Action::InstallExtensionPackage, move || {
+                        app_agent::install_prebuilt_native_extension(
+                            &name,
+                            version.as_deref(),
+                            repository.as_deref(),
+                        )
+                    }),
+                    PendingExtensionPackageAction::Update { name, version } => {
+                        self.run_action(Action::UpdateExtensionPackage, move || {
+                            app_agent::install_prebuilt_native_extension(
+                                &name,
+                                Some(&version),
+                                None,
+                            )
+                        })
+                    }
+                    PendingExtensionPackageAction::Uninstall { name } => self
+                        .run_action(Action::UninstallExtensionPackage, move || {
+                            app_agent::uninstall_native_extension_package(&name)
+                        }),
+                }
+            }
+        }
+        if let Some(name) = update_check {
+            self.check_native_extension_package_update(name);
+        }
+    }
+
     fn show_native_extensions(&mut self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
+        self.show_native_extension_packages(ui, theme, language);
         let actions_enabled = self.action.is_none();
         let mut review = None;
         let mut approve = None;
@@ -818,6 +1154,11 @@ impl AgentSettingsPanel {
                             Ok(extensions) => (extensions, false),
                             Err(_) => (Vec::new(), true),
                         };
+                    let (native_packages, native_packages_error) =
+                        match app_agent::native_extension_packages() {
+                            Ok(packages) => (packages, false),
+                            Err(_) => (Vec::new(), true),
+                        };
                     let mut auth =
                         app_agent::cli::config::read_auth().map_err(|error| error.to_string())?;
                     let default_model = settings.default_provider.zip(settings.default_model);
@@ -831,6 +1172,8 @@ impl AgentSettingsPanel {
                         configured_providers,
                         native_extensions,
                         native_extensions_error,
+                        native_packages,
+                        native_packages_error,
                     })
                 })();
                 let _ = sender.send(result);
@@ -963,6 +1306,18 @@ impl AgentSettingsPanel {
             });
     }
 
+    fn check_native_extension_package_update(&mut self, name: String) {
+        self.package_update_name = Some(name.clone());
+        let (sender, receiver) = mpsc::channel();
+        self.package_update_check = Some(receiver);
+        let _ = std::thread::Builder::new()
+            .name("pi-rust-extension-update-check".to_owned())
+            .spawn(move || {
+                let result = app_agent::check_prebuilt_native_extension_update(&name);
+                let _ = sender.send((name, result));
+            });
+    }
+
     fn poll(&mut self) {
         let result = match self.action.as_ref().map(Receiver::try_recv) {
             Some(Ok(result)) => Some(result),
@@ -986,10 +1341,36 @@ impl AgentSettingsPanel {
             }
             self.notice = Some(result);
             if succeeded {
+                if matches!(
+                    &self.notice,
+                    Some(Ok(Action::InstallExtensionPackage
+                        | Action::UpdateExtensionPackage
+                        | Action::UninstallExtensionPackage))
+                ) {
+                    self.pending_package_action = None;
+                    self.package_update_results.clear();
+                }
                 self.settings_changed = true;
                 self.loaded = false;
                 self.load();
             }
+        }
+        match self.package_update_check.as_ref().map(Receiver::try_recv) {
+            Some(Ok((name, result))) => {
+                self.package_update_check = None;
+                self.package_update_name = None;
+                self.package_update_results.insert(name, result);
+            }
+            Some(Err(TryRecvError::Disconnected)) => {
+                self.package_update_check = None;
+                if let Some(name) = self.package_update_name.take() {
+                    self.package_update_results.insert(
+                        name,
+                        Err("Extension update check worker stopped unexpectedly.".to_owned()),
+                    );
+                }
+            }
+            Some(Err(TryRecvError::Empty)) | None => {}
         }
     }
 

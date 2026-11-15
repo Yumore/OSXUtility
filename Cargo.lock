@@ -239,6 +239,7 @@ dependencies = [
  "async-trait",
  "fs2",
  "ignore",
+ "reqwest",
  "rpi-agent",
  "rpi-ai",
  "rpi-cli",

@@ -231,5 +231,14 @@
 - 设置面板显示扩展名、版本、规范绝对路径和 SHA-256；“审核并启用”后再次显示风险及完整指纹，第二次点击才写入审批。`set_native_extension_approval` 在持久化前重新枚举并校验当前 SHA-256。审批 JSON 只存精确路径与指纹；读取有 256 KiB 上限，跨进程变更用独占锁串行化。Unix 通过同目录 rename 原子替换且文件权限为 0600；Windows 替换时先移除旧文件，若进程中断则审批 fail-closed。禁用立即撤销持久审批，生效时间为下一次会话连接。
 - 会话只有在项目 trust 为 true 时才读取当前已批准记录。`dev_local_only` 配合显式 `Args.extension` 防止 pi-rust 隐式扫描其他插件目录；将全局 skills 和 prompt templates 显式加入 args，维持 local-only 模式下的全局资源发现。启动后校验上游实际加载路径必须与批准列表完全一致，并再次校验文件指纹。
 - 扩展注册的工具经过 app 的 `ApprovalTool` 包装，每次单独显示插件路径/指纹和完整参数。保留 read/durable/docs，使用 app 原有受控 write/edit/bash/PowerShell 适配；工具名冲突会拒绝启动。声明接管标准输入的扩展会被拒绝，因为 Material 桌面界面没有终端生命周期。普通与 fork 会话使用相同校验。扩展事件/provider/resource/renderer/action callbacks 仍是加载该原生库时一并获得权限，不受工具逐次审批包装。
-- UI 的简中/繁中/英语文案说明原生插件没有沙箱，能以应用权限访问文件/网络和启动进程；session trust 与逐文件 hash 审批缺一不可。approval 不是发布者签名，也不保证代码可信；路径哈希校验与 OS 动态加载之间仍有本机并发替换的窄 TOCTOU 窗口。安装/更新、撤销后即时卸载、命令调度和插件 selector/editor/input UI 尚未接入。
+- UI 的简中/繁中/英语文案说明原生插件没有沙箱，能以应用权限访问文件/网络和启动进程；session trust 与逐文件 hash 审批缺一不可。approval 不是发布者签名，也不保证代码可信；路径哈希校验与 OS 动态加载之间仍有本机并发替换的窄 TOCTOU 窗口。源码构建、撤销后即时卸载、命令调度和插件 selector/editor/input UI 尚未接入。
 - 验证：macOS `cargo check --offline --jobs 6 -p app-unified` 成功，并已更新锁文件；将再次以 `--locked` 检查最终提交状态。未运行测试、真实插件、UI 或其他平台构建。
+
+## 原生扩展包管理续片
+
+- 设置页新增预编译原生扩展包管理：输入包名、可选版本和可选 GitHub 仓库；确认摘要后调用固定 pi-rust revision 的 `prebuilt_extensions::install`。继续由上游验证平台清单、归档大小和 SHA-256，并写入 pi-rust 原生包注册表。
+- 已安装的预编译包可在用户点击后查询最新兼容版本；查询使用上游 `latest_compatible_version`，不在启动或列表刷新时联网。明确确认后安装查到的精确版本，未启用强制降级。新增或变化的当前二进制会清除该路径的遗留批准；原样重复安装不会更改其批准。新二进制仍须在列表中单独核对路径和 SHA-256 并批准。
+- 已登记包可二次确认卸载；调用上游卸载前撤销当前已批准文件。只有预编译来源显示更新检查；本地构建包仍能卸载。若注册表损坏则管理操作禁用。上游 `uninstall` 只返回退出码且将详细错误写入 stderr，Material 页只显示状态码，无法呈现具体诊断。
+- 使用 app-agent 暴露窄 API，并在后台线程创建 Tokio current-thread runtime；为更新查询新增 reqwest 直接依赖，功能仍沿用固定上游实现。三语 UI 披露联网时点、哈希校验、二次确认及新二进制需单独批准。
+- 尚未实现源码构建 (`--build`)、自定义 CDN、签名校验、扩展命令及扩展专属 UI。安装流程依赖上游清单/归档摘要，不验证发布者签名；源代码构建和其他管理能力仍是后续工作。
+- 验证：`rustfmt --edition 2021`、`git diff --check` 与 `cargo check --locked --offline --jobs 6 -p app-unified` 通过（macOS）；保留既存 app-integration Android recovery dead-code 警告和 `block 0.1.6` future-incompatibility 提示。未运行测试、真实下载、GUI 或插件加载；Windows/Linux 构建和运行未验证。

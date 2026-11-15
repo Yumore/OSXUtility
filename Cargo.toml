@@ -44,6 +44,7 @@ rpi-runtime = { git = "https://github.com/bigfish1913/pi-rust", rev = "668d7d7b5
 rpi-telemetry = { git = "https://github.com/bigfish1913/pi-rust", rev = "668d7d7b570954715f7781bf22e005ad83d51b2e", package = "rpi-telemetry" }
 rpi-tools = { git = "https://github.com/bigfish1913/pi-rust", rev = "668d7d7b570954715f7781bf22e005ad83d51b2e", package = "rpi-tools" }
 rpi-tui = { git = "https://github.com/bigfish1913/pi-rust", rev = "668d7d7b570954715f7781bf22e005ad83d51b2e", package = "rpi-tui" }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
 core-foundation = "=0.9.4"
 core-foundation-sys = "=0.8.7"
 serde = { version = "1", features = ["derive"] }

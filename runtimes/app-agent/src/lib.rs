@@ -19,6 +19,7 @@ pub use rpi_tui as tui;
 
 mod chat;
 mod native_extension;
+mod native_extension_packages;
 mod native_extension_trust;
 mod project_trust;
 mod provider_settings;
@@ -30,6 +31,10 @@ pub use chat::{
     ChatRole, ChatSessionInfo, ChatSessionTarget, ChatSkill, ChatTreeTarget, ChatUsage,
 };
 pub use native_extension::NativeExtension;
+pub use native_extension_packages::{
+    check_prebuilt_native_extension_update, install_prebuilt_native_extension,
+    native_extension_packages, uninstall_native_extension_package, NativeExtensionPackage,
+};
 pub use native_extension_trust::{
     approved_native_extensions, installed_native_extensions, set_native_extension_approval,
 };
