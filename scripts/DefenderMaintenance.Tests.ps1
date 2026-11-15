@@ -15,7 +15,6 @@ Import-Module -Name (Join-Path $moduleRoot 'MigrationAudit.psm1') -Force
 Import-Module -Name (Join-Path $moduleRoot 'MigrationApply.psm1') -Force
 Import-Module -Name (Join-Path $moduleRoot 'SafeCleanup.psm1') -Force
 Import-Module -Name (Join-Path $moduleRoot 'Win11UpgradeCompatibility.psm1') -Force
-$processManagementUiModule = Import-Module -Name (Join-Path $moduleRoot 'ProcessManagementUi.psm1') -Function Show-DefenderProcessManagementDialog -PassThru -Force
 
 Describe 'Defender maintenance path safety' {
     It 'recognizes child paths without accepting prefix collisions' {
@@ -339,24 +338,5 @@ Describe 'Rootkit detection predicates' {
         (Test-DefenderSuspiciousDriverName -Name 'stealth.sys') | Should Be $true
         (Test-DefenderSuspiciousDriverName -Name 'hookdriver.sys') | Should Be $true
         (Test-DefenderSuspiciousDriverName -Name 'disk.sys') | Should Be $false
-    }
-}
-
-Describe 'Process manager process-name search normalization' {
-    It 'matches executable names with the exe suffix and path' {
-        $normalized = & $processManagementUiModule {
-            param($keyword)
-            ConvertTo-DefenderProcessManagerNameSearchKeyword -Keyword $keyword
-        } 'C:\Tools\pwsh.EXE'
-        $normalized | Should Be 'pwsh'
-        ([string]'pwsh').IndexOf($normalized, [StringComparison]::OrdinalIgnoreCase) | Should Be 0
-    }
-
-    It 'keeps non-executable resource names unchanged' {
-        $normalized = & $processManagementUiModule {
-            param($keyword)
-            ConvertTo-DefenderProcessManagerNameSearchKeyword -Keyword $keyword
-        } 'kernel32.dll'
-        $normalized | Should Be 'kernel32.dll'
     }
 }

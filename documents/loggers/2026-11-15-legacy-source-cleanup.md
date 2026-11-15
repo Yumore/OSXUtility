@@ -1,6 +1,6 @@
 # 已迁移旧语言源码清理记录
 
-日期：2026-11-15（更新）
+日期：2026-11-16（更新）
 
 ## 本次清理
 
@@ -47,3 +47,11 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 主应用 Swift 源码仍含未完成的功能对等；C Cleaner Plus Python UI 尚未完成 parity；4 个 C# 文件仍由 PowerShell 动态装载。这些文件继续保留。
 - 将工作区已有的 Xcode project/workspace 删除与对应旧 target 源码清理一并纳入本次变更，避免保留指向已删除文件的旧 target 引用。旧 Swift 主应用构建入口因此退役；其他尚未迁移的 Swift 源码仍保留作功能对照，不能据此宣称 Rust 已完成全量功能对等。
 - 复核 Rust target、打包脚本和迁移记录中的运行职责后清理。未运行 Swift 构建；本机 Rust app 检查不覆盖 Finder 回调、Launch Services 或登录项实机行为。
+
+## 2026-11-16 Windows 进程管理旧链路退役
+
+- 对完整仓库做调用图核对后，确认 `ProcessManagement.psm1`、`ProcessManagementUi.psm1`、`HighResourceProcessCheck.psm1`、`HighResourceProcessCheckUi.psm1` 仅互相引用；外部调用点仅为旧 PowerShell 测试。Windows Release/统一 Material app 的构建与启动入口没有加载这些模块，`Invoke-DefenderMaintenance -Mode HighResourceProcessCheck` 直接进入 Rust CLI。
+- Rust 替代面已包含统一 Material 进程管理/高资源进程页、Windows 系统句柄资源搜索、进程快照与进程树安全处置、签名核验、持久化引用预览/处置及复核后的目录删除。功能映射及剩余 Windows 实机/目标构建限制见跨平台整合需求。
+- 删除上述四个不可达 PowerShell 模块和四个仅由其动态加载的 C# 类型；移除仅针对旧模块的 PowerShell 测试入口/用例。`app-core` 已有进程名归一、高资源候选分组、身份变化、取消和处置边界测试；本次没有运行测试。
+- 复核范围：全仓库源码引用、PowerShell `Import-Module`/`Add-Type` 调用、Release 入口、Rust UI/provider/CLI 入口。尚未运行 Windows target 编译或真实系统进程/句柄操作；因此本次证明的是代码引用退役和 macOS host 编译，不代表 Windows 实机验收。
+- 验证：删除后活动 scripts/Rust 源码中的旧类型/模块引用搜索为空，`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过。额外把 Windows 专用 `app-cli` 强行作为 macOS host 检查时失败，错误来自未改动的 `app-platform-windows` 中 Windows API/条件分支代码；这不构成 Windows target 编译结果。未运行测试或 GUI。

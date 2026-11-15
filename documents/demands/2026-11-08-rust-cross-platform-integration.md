@@ -1,4 +1,4 @@
-# 2026-11-15 Rust 跨平台整合 OSXUtility 与 AntiDefender
+# 2026-11-16 Rust 跨平台整合 OSXUtility 与 AntiDefender
 
 ## 目标
 
@@ -52,6 +52,8 @@ Windows Release 现在构建 `app-unified` 与 `app-cli`；统一 GUI 继续使�
 2026-11-13 进度：Windows Kudu 卸载残留及 C Cleaner Plus 规则估算、磁盘空间、下载整理、软链接和缓存迁移现已接入统一 Material Cleanup。缓存页复用现有 Rust provider，提供分类与体积筛选、候选目标预览、批量确认、取消/进度/逐项结果，以及单项跳转到软链接设置；路径校验和文件移动仍由 provider 负责。Android 本地帮助、USB 调试连接步骤、人工设置模板复制和反馈入口也已从旧 Rust UI 迁入统一 Material 主导航，不连接设备或修改手机。锁定离线 macOS `cargo check` 通过；缓存页共享 UI 主机类型检查通过，但本机没有 Windows Rust 标准库 target，Windows 缓存 provider/路由未完成目标编译或运行。未运行测试、缓存扫描/迁移、Android 设备操作或 GUI 验收。整个工程仍有多个旧功能页、脚本及平台扩展待按功能审计迁移，不能移除旧入口。
 
 2026-11-14 进度：Windows 进程管理页已接入统一 egui + Material 导航，包含 Rust 进程快照、打开文件资源搜索、取消、受保护进程筛选和带身份复核的进程树终止；高资源进程签名检查现已作为第二个页签接入，支持后台资源/签名扫描、目录与启动引用只读预览、显式确认后的候选处置和单独授权的目录删除。扫描和处置接入应用级操作互斥并记录隐私最小化历史；简中/繁中/英语固定文案已补齐。macOS 主机 `app-unified` 检查通过；Windows 目标标准库不可用，平台 crate 的 macOS 宿主检查因既有 Windows 专属 API/条件分支错误失败，故 Windows 接线仍未目标编译验证。实际进程扫描、处置和窗口交互仍待验收。
+
+2026-11-16 进度：调用图复核确认旧 `ProcessManagement`/`HighResourceProcessCheck` PowerShell 与 C# UI 链路没有 Release 或统一 Material app 调用点，Rust 进程管理页面和 Windows providers 已承接对应功能；已从工程移除该不可达旧链及其专属 PowerShell 测试入口。Windows 目标构建和真实系统进程操作仍未验证。
 
 2026-11-14 进度：Windows Firewall Audit 页面及 Automation 操作摘要的固定文案已覆盖简中/繁中/英语；规则名称、路径、协议范围和 provider 诊断保留原始内容。锁定离线 macOS `app-unified` 检查、定向格式和 68 个语言键/占位符核对通过；未运行 Windows 构建、防火墙扫描/变更或 UI 验收。
 
