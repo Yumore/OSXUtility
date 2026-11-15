@@ -6497,7 +6497,7 @@ impl eframe::App for UnifiedApp {
         self.maybe_start_scheduled_security_scan();
         self.maybe_start_scheduled_beaglex_scan();
         let colors = palette(self.theme);
-        let previous_preferences = self.preferences;
+        let previous_preferences = self.preferences.clone();
         egui::TopBottomPanel::top("top_bar")
             .frame(
                 egui::Frame::new()
@@ -6942,6 +6942,7 @@ impl eframe::App for UnifiedApp {
         if self.page != Page::ProcessManagement {
             self.process_management_panel.cancel_pending_confirmation();
         }
+        let agent_language = self.preferences.language;
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
@@ -6954,7 +6955,8 @@ impl eframe::App for UnifiedApp {
                 Page::Agent => self.agent_catalog_panel.show(
                     ui,
                     self.theme,
-                    self.preferences.language,
+                    agent_language,
+                    &mut self.preferences,
                 ),
                 Page::AndroidHelp => self.show_android_help(ui),
                 Page::AndroidDevices => self.android_device_panel.show(

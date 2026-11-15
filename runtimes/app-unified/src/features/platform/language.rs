@@ -1799,6 +1799,8 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "agent_chat_pi_themes_material" => ["应用 Material 主题", "使用 Material 主題", "Use Material theme"],
         "agent_chat_pi_themes_empty" => ["没有可用主题。主题可来自全局目录、受信任工作区或已加载扩展。", "沒有可用主題。主題可來自全域目錄、受信任工作區或已載入擴充功能。", "No themes are available. Themes can come from the global directory, a trusted workspace, or a loaded extension."],
         "agent_chat_pi_themes_invalid" => ["主题无法应用，已回退到 Material 主题。", "主題無法套用，已回退至 Material 主題。", "The theme could not be applied; the Material theme was restored."],
+        "agent_chat_pi_themes_unavailable" => ["已保存的主题当前不可用，暂时使用 Material 主题。", "已儲存的主題目前無法使用，暫時使用 Material 主題。", "The saved theme is currently unavailable; using the Material theme for now."],
+        "agent_chat_pi_themes_save_failed" => ["主题已在当前会话应用，但无法保存到本机偏好。", "主題已在目前工作階段套用，但無法儲存至本機偏好設定。", "The theme is applied for this session, but could not be saved to local preferences."],
         "agent_chat_extension_commands_impact" => ["运行命令会将下方参数交给已批准的原生扩展；扩展以应用完整权限运行且没有沙箱。", "執行命令會將下方參數交給已核准的原生擴充功能；擴充功能以應用程式完整權限執行且沒有沙箱。", "Running a command passes the arguments below to an approved native extension, which runs with the app's full permissions and no sandbox."],
         "agent_chat_extension_commands_args_hint" => ["命令参数（可选）", "命令參數（選填）", "Command arguments (optional)"],
         "agent_chat_extension_commands_run" => ["运行", "執行", "Run"],

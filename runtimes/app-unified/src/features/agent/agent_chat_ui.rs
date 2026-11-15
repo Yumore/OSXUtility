@@ -356,6 +356,7 @@ pub(crate) struct AgentChatPanel {
     selected_extension_theme: Option<String>,
     extension_theme_dirty: bool,
     extension_theme_error: bool,
+    extension_theme_save_error: bool,
     resources: app_agent::ChatResources,
     resources_reloading: bool,
     resource_reload_rejected: bool,
@@ -408,10 +409,30 @@ pub(crate) struct AgentChatPanel {
 }
 
 impl AgentChatPanel {
-    pub(crate) fn show(&mut self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
+    pub(crate) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: Language,
+        preferences: &mut crate::user_preferences::UserPreferences,
+    ) {
         self.ensure_started();
         self.poll();
         self.sync_rendered_messages();
+        if self.ready {
+            if let Some(saved) = preferences.pi_markdown_theme.as_ref() {
+                if self.selected_extension_theme.as_ref() != Some(saved)
+                    && self
+                        .extension_themes
+                        .iter()
+                        .any(|candidate| &candidate.name == saved)
+                {
+                    self.selected_extension_theme = Some(saved.clone());
+                    self.extension_theme_dirty = true;
+                    self.extension_theme_error = false;
+                }
+            }
+        }
         if self.markdown_theme != Some(theme) || self.extension_theme_dirty {
             let selected_theme = self.selected_extension_theme.as_deref().and_then(|name| {
                 self.extension_themes
@@ -549,7 +570,7 @@ impl AgentChatPanel {
             self.show_extension_dialog(ui, theme, language);
             self.show_extension_commands(ui, theme, language, can_manage_turn);
             self.show_extension_capabilities(ui, theme, language);
-            self.show_extension_themes(ui, theme, language);
+            self.show_extension_themes(ui, theme, language, preferences);
             self.show_extension_oauth(
                 ui,
                 theme,
@@ -2616,7 +2637,13 @@ impl AgentChatPanel {
         self.extension_theme_error = false;
     }
 
-    fn show_extension_themes(&mut self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
+    fn show_extension_themes(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: Language,
+        preferences: &mut crate::user_preferences::UserPreferences,
+    ) {
         if !self.ready {
             return;
         }
@@ -2648,16 +2675,34 @@ impl AgentChatPanel {
                     if names.is_empty() {
                         ui.weak(language::text(language, "agent_chat_pi_themes_empty"));
                     }
+                    if preferences
+                        .pi_markdown_theme
+                        .as_ref()
+                        .is_some_and(|saved| !names.iter().any(|name| name == saved))
+                    {
+                        ui.colored_label(
+                            app_material::warning(),
+                            language::text(language, "agent_chat_pi_themes_unavailable"),
+                        );
+                    }
                     if self.extension_theme_error {
                         ui.colored_label(
                             app_material::warning(),
                             language::text(language, "agent_chat_pi_themes_invalid"),
                         );
                     }
+                    if self.extension_theme_save_error {
+                        ui.colored_label(
+                            app_material::warning(),
+                            language::text(language, "agent_chat_pi_themes_save_failed"),
+                        );
+                    }
                 });
             });
         if selected != self.selected_extension_theme {
-            self.selected_extension_theme = selected;
+            self.selected_extension_theme = selected.clone();
+            preferences.pi_markdown_theme = selected;
+            self.extension_theme_save_error = preferences.save().is_err();
             self.extension_theme_dirty = true;
             self.extension_theme_error = false;
         }

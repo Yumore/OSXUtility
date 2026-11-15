@@ -8,13 +8,14 @@ use tempfile::Builder;
 
 const MAX_PREFERENCES_BYTES: u64 = 8 * 1024;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct UserPreferences {
     pub(crate) theme: ThemeChoice,
     pub(crate) language: Language,
     pub(crate) desktop_overlay_enabled: bool,
     pub(crate) download_notifications_enabled: bool,
+    pub(crate) pi_markdown_theme: Option<String>,
 }
 
 impl Default for UserPreferences {
@@ -24,6 +25,7 @@ impl Default for UserPreferences {
             language: Language::detect(),
             desktop_overlay_enabled: false,
             download_notifications_enabled: true,
+            pi_markdown_theme: None,
         }
     }
 }
@@ -64,7 +66,7 @@ impl UserPreferences {
         Ok(preferences)
     }
 
-    pub(crate) fn save(self) -> Result<(), String> {
+    pub(crate) fn save(&self) -> Result<(), String> {
         let path = preferences_path()?;
         let parent = path
             .parent()

@@ -35,7 +35,13 @@ impl AgentCatalogPanel {
         self.remote.poll(context);
     }
 
-    pub(crate) fn show(&mut self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
+    pub(crate) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: Language,
+        preferences: &mut crate::user_preferences::UserPreferences,
+    ) {
         self.remote.poll(ui.ctx());
         self.poll();
         if !self.loaded && self.pending.is_none() {
@@ -85,7 +91,7 @@ impl AgentCatalogPanel {
             return;
         }
         if self.view == AgentView::Chat {
-            self.chat.show(ui, theme, language);
+            self.chat.show(ui, theme, language, preferences);
             return;
         }
         if self.view == AgentView::Remote {

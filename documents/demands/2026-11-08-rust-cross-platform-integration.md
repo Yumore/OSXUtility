@@ -706,3 +706,10 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - The provider returns one synchronous aggregate result and has no incremental progress or cancellation contract. Activity therefore reports a fixed stage and a count-only summary for checks/findings; it excludes finding names, paths, descriptions, and provider diagnostics. Detailed findings remain on the Security page, and the existing Automation action behavior is unchanged.
 - Added Simplified Chinese, Traditional Chinese, and English Activity labels. Windows-only imports remain target-gated.
 - Validation: the four new Activity keys have three translations with matching placeholder sets; targeted `rustfmt --check`, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified` passed. The cross-platform panel source compiled on macOS, but Windows-only route/provider wiring and runtime behavior were not validated. No tests or rootkit scan were run.
+
+## 2026-11-15 pi-rust chat theme persistence
+
+- Persist the selected pi-rust Markdown theme name in the existing cross-platform UI preferences file, restore it when that theme is discovered in chat, and keep the Material choice independent from the app's System/Light/Dark appearance.
+- If a saved theme is unavailable, retain the preference and show a localized notice while rendering with Material. Report local preference write failures without hiding the in-session selection.
+- Simplified Chinese, Traditional Chinese, and English cover both unavailable-theme and save-failure notices. Windows/Linux file-theme runtime behavior remains to be verified on those platforms.
+- Validation: targeted `rustfmt --check`, a three-locale key audit, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. No tests, GUI, file-theme runtime, or Windows/Linux builds were run.
