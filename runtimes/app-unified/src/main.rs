@@ -192,6 +192,11 @@ mod sparkle_installer;
 #[cfg(target_os = "macos")]
 #[path = "features/applications/sparkle_updates.rs"]
 mod sparkle_updates;
+#[path = "features/applications/osxutility_update.rs"]
+mod osxutility_update;
+#[cfg(target_os = "macos")]
+#[path = "features/applications/osxutility_update_worker.rs"]
+mod osxutility_update_worker;
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/storage/storage_history.rs"]
 mod storage_history;
@@ -476,6 +481,7 @@ struct UnifiedApp {
     pending_dashboard_counts: Option<Receiver<kudu_dashboard_counts::DashboardCounts>>,
     search: String,
     applications: Vec<InstalledApp>,
+    osxutility_update_panel: osxutility_update::OSXUtilityUpdatePanel,
     application_scan_skipped: usize,
     application_collections_panel: application_collections_ui::ApplicationCollectionsPanel,
     android_device_panel: android_device_panel::AndroidDevicePanel,
@@ -1573,6 +1579,7 @@ impl UnifiedApp {
             pending_dashboard_counts: None,
             search: String::new(),
             applications: Vec::new(),
+            osxutility_update_panel: osxutility_update::OSXUtilityUpdatePanel::default(),
             application_scan_skipped: 0,
             application_collections_panel:
                 application_collections_ui::ApplicationCollectionsPanel::default(),
@@ -6443,6 +6450,12 @@ impl UnifiedApp {
 impl eframe::App for UnifiedApp {
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         self.theme = theme_mode(context.theme());
+        if let Some(error) = self
+            .osxutility_update_panel
+            .poll(context, &mut self.preferences)
+        {
+            self.preferences_error = Some(error);
+        }
         if self.page != Page::Agent {
             self.agent_catalog_panel.cancel_auto_send_when_hidden();
             self.agent_catalog_panel.clear_secret(context);
@@ -7685,6 +7698,17 @@ fn main() {
         };
         let status = app_agent::cli::resource_management::run(&arguments);
         std::process::exit(status);
+    }
+    if std::env::args_os().nth(1).as_deref()
+        == Some(std::ffi::OsStr::new("--internal-self-update-worker"))
+    {
+        #[cfg(target_os = "macos")]
+        std::process::exit(osxutility_update_worker::run_worker());
+        #[cfg(not(target_os = "macos"))]
+        {
+            eprintln!("The self-update helper is only available on macOS.");
+            std::process::exit(2);
+        }
     }
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--menu-bar-agent")) {
         #[cfg(target_os = "macos")]

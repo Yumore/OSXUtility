@@ -723,7 +723,7 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 
 - Removed the unreferenced C# launcher/terminal source group (`AntiDefenderEngineLauncher`, its PowerShell bootstrap, ConPTY host, terminal control, and generated assembly attributes). The active Windows release path builds and deploys the Rust `app-cli` release tool; no C# project or solution is tracked.
 - Kept the C# sources still loaded by PowerShell process-management compatibility flows: `AntiDefenderOpenFileResourceEnumerator`, `AntiDefenderTheme`, `AntiDefenderMaterialForm`, and `AntiDefenderMaterialDialog`.
-- As of 2026-11-16, retired the Swift app entry point and standalone Cleanup, Downloads, Hosts, and Screenshots modules after their Rust replacements were present. Applications, MacPorts, and Monitoring have Rust counterparts but their Swift source remains as a dependency of unfinished Swift Archives, Automation, and Security call paths; remove those modules after the remaining Swift callers migrate. No active Xcode project is tracked. The three tracked C Cleaner Plus Python files remain because the Python UI still has a Rule Store feature not mounted in `app-unified`; no tracked C# source remains. Three Swift examples under `runtimes/toolchains` are vendored third-party test fixtures, not product code.
+- As of 2026-11-16, the retired Swift app entry point and completed Cleanup, Downloads, Hosts, Screenshots, Archives, and self-update source have Rust replacements. Applications, MacPorts, Monitoring, Automation, and Security still retain Swift models/services with references from unfinished legacy call paths; continue removing them file by file after their callers migrate. No product Xcode project/workspace is tracked; the tracked Xcode fixture is inside Cargo's vendored test sources. The three tracked Cleaner Plus Python files remain while its full UI/workflows undergo parity migration; the Rule Store page itself is now in Rust. No product C# source remains. Three Swift examples under `runtimes/toolchains` are vendored third-party test fixtures, not product code.
 
 ## 2026-11-15 Kudu Malware Protection localization
 
@@ -789,3 +789,12 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - Windows 统一 Cleanup 增加规则商店 Material 页面：后台加载与刷新远程索引；显示规则包名称、来源、说明、文件名和详情；支持下载并导入自定义清理规则、有效本地缓存/内置包回退、停止请求；缓存管理可打开目录、刷新列表、逐包确认删除或确认清空有效缓存。
 - 规则导入沿用旧版精确 `(名称, 路径, 类型, 规范化 glob)` 去重，统计跳过数量，应用可识别的规则状态/顺序，并把自定义规则原子保存到用户数据目录；导入后刷新规则估算页的数据。初始列表加载时右侧详情面板显示 loading。
 - 固定界面、加载状态、确认、结果和导航文案支持简中、繁中、英语。验证：macOS host 锁定离线 `cargo check`、定向 `rustfmt --check`、39 个翻译键静态审计及 `git diff --check` 通过。Windows target 编译、Windows UI/缓存实机行为、测试和 GUI 尚未验证。
+
+## 2026-11-16 OSXUtility 自更新迁入 Rust
+
+- Rust Applications 页加入 OSXUtility 自更新偏好、每日一次自动检查、stable/beta/nightly 频道、手动检查、版本/发行说明展示和明确的“安装并重启”操作。旧 Swift UserDefaults 的自动检查和频道设置在首次读取 Rust 偏好时按字段迁入；自动检查只提示更新，不静默安装。
+- 复用现有 Rust Sparkle appcast 与 installer：HTTPS 下载 ZIP/DMG、EdDSA archive signature 校验、bundle id/version/code-signature 复核、暂存原子替换、恢复备份和重新启动。自更新 helper 在主 app 退出后运行，避免放宽 installer 的“目标 app 正在运行”保护。
+- macOS 打包脚本从 Cargo workspace 版本设置 `CFBundleShortVersionString`/`CFBundleVersion`，写入 update feed 与 `SUEnableAutomaticChecks`；公钥由 `OSXUTILITY_SPARKLE_PUBLIC_ED_KEY` 提供，空值允许本机预览包生成但不会启用更新。安装目录需要当前用户有写权限；此实现不做管理员提权。Windows/Linux 显示 macOS-only 说明，不在本条实现自更新 provider。
+- 删除旧 Swift `OSXUtilityUpdateManager` 与更新偏好视图，清除旧 Monitoring Preferences 中的依赖。旧 Swift 更新源与 Rust 逻辑不再双重维护。
+- 渠道筛选遵循 Sparkle 默认频道与 `sparkle:channel` 约定；自动检查间隔沿用 Sparkle 的每日默认值。参考：[Sparkle appcast publishing](https://sparkle-project.org/documentation/publishing/) 与 [Sparkle customization](https://sparkle-project.org/documentation/customization/)。
+- 验证：定向 `rustfmt --check`、更新文案三语静态检查、`bash -n scripts/package_unified_macos.sh`、`git diff --check` 与锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、联网 appcast、GUI、真实更新/重启、Release `.app` 打包或 Windows/Linux 构建。

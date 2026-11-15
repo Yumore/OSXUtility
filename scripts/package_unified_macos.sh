@@ -10,6 +10,43 @@ root_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 source_binary="${1:-$root_dir/target/release/osxutility-unified}"
 output_bundle="${2:-$root_dir/dist/OSXUtility-Unified.app}"
 finder_extension_binary="${3:-$root_dir/target/release/finder-uninstall-extension}"
+workspace_version="$(awk '
+    $0 == "[workspace.package]" { in_workspace_package = 1; next }
+    in_workspace_package && /^\[/ { exit }
+    in_workspace_package && $1 == "version" {
+        gsub(/"/, "", $3)
+        print $3
+        exit
+    }
+' "$root_dir/Cargo.toml")"
+short_version="${OSXUTILITY_SHORT_VERSION:-$workspace_version}"
+build_version="${OSXUTILITY_BUILD_VERSION:-$workspace_version}"
+sparkle_feed_url="https://github.com/Yumore/OSXUtility/releases/latest/download/appcast.xml"
+sparkle_public_key="${OSXUTILITY_SPARKLE_PUBLIC_ED_KEY:-}"
+
+if [[ ! "$short_version" =~ ^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$ ]]; then
+    echo "OSXUTILITY_SHORT_VERSION must be a bounded version string." >&2
+    exit 1
+fi
+if [[ ! "$build_version" =~ ^[0-9]+([.][0-9]+){0,2}$ ]]; then
+    echo "OSXUTILITY_BUILD_VERSION must contain one to three numeric components." >&2
+    exit 1
+fi
+if [[ -n "$sparkle_public_key" ]]; then
+    if [[ ! "$sparkle_public_key" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
+        echo "OSXUTILITY_SPARKLE_PUBLIC_ED_KEY must be a base64-encoded EdDSA public key." >&2
+        exit 1
+    fi
+    if ! decoded_key_bytes="$(printf '%s' "$sparkle_public_key" | /usr/bin/base64 -D 2>/dev/null | /usr/bin/wc -c | tr -d '[:space:]')"; then
+        echo "OSXUTILITY_SPARKLE_PUBLIC_ED_KEY is not valid base64." >&2
+        exit 1
+    fi
+    if [[ "$decoded_key_bytes" != "32" ]]; then
+        echo "OSXUTILITY_SPARKLE_PUBLIC_ED_KEY must decode to 32 bytes." >&2
+        exit 1
+    fi
+    unset decoded_key_bytes
+fi
 
 if [[ ! -f "$source_binary" || ! -x "$source_binary" ]]; then
     echo "Release binary is missing: $source_binary" >&2
@@ -57,7 +94,7 @@ install -m 755 -- "$source_binary" "$helper_bundle/Contents/MacOS/OSXUtilityMenu
 install -m 755 -- "$finder_extension_binary" "$finder_extension_bundle/Contents/MacOS/OSXUtilityFinderExtension"
 install -m 644 -- "$root_dir/runtimes/finder-uninstall-extension/Info.plist" "$finder_extension_bundle/Contents/Info.plist"
 
-cat > "$helper_bundle/Contents/Info.plist" <<'PLIST'
+cat > "$helper_bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -68,15 +105,15 @@ cat > "$helper_bundle/Contents/Info.plist" <<'PLIST'
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleName</key><string>OSXUtilityMenuBarAgent</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>${short_version}</string>
+    <key>CFBundleVersion</key><string>${build_version}</string>
     <key>LSMinimumSystemVersion</key><string>12.0</string>
     <key>LSUIElement</key><true/>
 </dict>
 </plist>
 PLIST
 
-cat > "$bundle/Contents/Info.plist" <<'PLIST'
+cat > "$bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -89,8 +126,11 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleName</key><string>OSXUtility Unified Preview</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>${short_version}</string>
+    <key>CFBundleVersion</key><string>${build_version}</string>
+    <key>SUFeedURL</key><string>${sparkle_feed_url}</string>
+    <key>SUPublicEDKey</key><string>${sparkle_public_key}</string>
+    <key>SUEnableAutomaticChecks</key><true/>
     <key>LSMinimumSystemVersion</key><string>12.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSAppleEventsUsageDescription</key><string>OSXUtility requests administrator authorization for selected system changes.</string>

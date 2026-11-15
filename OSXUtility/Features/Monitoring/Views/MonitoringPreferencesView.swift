@@ -54,7 +54,6 @@ struct MonitoringPreferencesView: View {
     @ObservedObject var desktopOverlayManager: BeagleXDesktopOverlayManager
     @ObservedObject var securityScheduler: BeagleXSecurityScheduler
     @ObservedObject var menuBarAgentService: MenuBarAgentService
-    @ObservedObject var softwareUpdateManager: OSXUtilityUpdateManager
     var onMonitoringEnabledChanged: (Bool) -> Void = { _ in }
     @AppStorage("appearanceMode") private var appearanceMode: AppearanceMode = .system
     @AppStorage("applicationLanguage") private var applicationLanguage = ApplicationLanguage.system.rawValue
@@ -207,8 +206,6 @@ struct MonitoringPreferencesView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-
-            SoftwareUpdatePreferencesView(updateManager: softwareUpdateManager)
 
             Section("Menu Bar Monitoring") {
                 Toggle("Enable Menu Bar Monitoring", isOn: Binding(

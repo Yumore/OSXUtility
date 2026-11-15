@@ -61,6 +61,7 @@ enum CheckOutcome {
 
 #[cfg(target_os = "macos")]
 struct AppcastItem {
+    channel: Option<String>,
     version: Option<String>,
     short_version: Option<String>,
     download_url: Option<String>,
@@ -75,6 +76,7 @@ struct AppcastItem {
 impl Default for AppcastItem {
     fn default() -> Self {
         Self {
+            channel: None,
             version: None,
             short_version: None,
             download_url: None,
@@ -89,6 +91,22 @@ impl Default for AppcastItem {
 
 #[cfg(target_os = "macos")]
 pub(super) fn check(apps: &[InstalledApp]) -> SparkleCheckReport {
+    check_with_channels(apps, None)
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn check_with_allowed_channels(
+    apps: &[InstalledApp],
+    allowed_channels: &[&str],
+) -> SparkleCheckReport {
+    check_with_channels(apps, Some(allowed_channels))
+}
+
+#[cfg(target_os = "macos")]
+fn check_with_channels(
+    apps: &[InstalledApp],
+    allowed_channels: Option<&[&str]>,
+) -> SparkleCheckReport {
     let candidates = apps
         .iter()
         .filter(|app| app.sparkle_feed_url.is_some())
@@ -149,7 +167,13 @@ pub(super) fn check(apps: &[InstalledApp]) -> SparkleCheckReport {
                     record_outcome(&report, CheckOutcome::Skipped);
                     continue;
                 }
-                let outcome = check_one(app, &curl, &system_version, started);
+                let outcome = check_one(
+                    app,
+                    &curl,
+                    &system_version,
+                    started,
+                    allowed_channels,
+                );
                 record_outcome(&report, outcome);
             });
         }
@@ -214,6 +238,7 @@ fn check_one(
     curl: &std::path::Path,
     system_version: &str,
     started: Instant,
+    allowed_channels: Option<&[&str]>,
 ) -> CheckOutcome {
     let fail = |message: String| CheckOutcome::Failed(format!("{}: {message}", app.name));
     let Some(installed_version) = app
@@ -278,6 +303,15 @@ fn check_one(
     };
     let compatible = items
         .into_iter()
+        .filter(|item| {
+            item.channel.as_deref().is_none_or(|channel| {
+                allowed_channels.is_none_or(|allowed| {
+                    allowed
+                        .iter()
+                        .any(|candidate| candidate.eq_ignore_ascii_case(channel))
+                })
+            })
+        })
         .filter(|item| {
             item.minimum_system_version
                 .as_deref()
@@ -433,6 +467,7 @@ fn parse_appcast(bytes: &[u8]) -> Result<Vec<AppcastItem>, String> {
                     if let Some(item) = current.as_mut() {
                         let value = field_text.trim().to_owned();
                         match name.as_str() {
+                            "channel" => item.channel = nonempty(value),
                             "version" => item.version = nonempty(value),
                             "shortVersionString" => item.short_version = nonempty(value),
                             "minimumSystemVersion" => item.minimum_system_version = nonempty(value),
@@ -498,7 +533,12 @@ fn local_name(name: &[u8]) -> String {
 fn is_text_field(name: &str) -> bool {
     matches!(
         name,
-        "version" | "shortVersionString" | "minimumSystemVersion" | "releaseNotesLink" | "link"
+        "channel"
+            | "version"
+            | "shortVersionString"
+            | "minimumSystemVersion"
+            | "releaseNotesLink"
+            | "link"
     )
 }
 

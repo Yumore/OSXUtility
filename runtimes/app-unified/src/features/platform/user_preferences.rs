@@ -9,6 +9,25 @@ use tempfile::Builder;
 const MAX_PREFERENCES_BYTES: u64 = 64 * 1024;
 pub(crate) const MAX_PI_SYSTEM_PROMPT_BYTES: usize = 4 * 1024;
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum UpdateChannel {
+    #[default]
+    Stable,
+    Beta,
+    Nightly,
+}
+
+impl UpdateChannel {
+    pub(crate) fn sparkle_channels(self) -> &'static [&'static str] {
+        match self {
+            Self::Stable => &[],
+            Self::Beta => &["beta"],
+            Self::Nightly => &["beta", "nightly"],
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct UserPreferences {
@@ -16,6 +35,9 @@ pub(crate) struct UserPreferences {
     pub(crate) language: Language,
     pub(crate) desktop_overlay_enabled: bool,
     pub(crate) download_notifications_enabled: bool,
+    pub(crate) automatic_update_checks: bool,
+    pub(crate) update_channel: UpdateChannel,
+    pub(crate) last_update_check_epoch_seconds: Option<u64>,
     pub(crate) pi_markdown_theme: Option<String>,
     pub(crate) pi_request_timeout_seconds: Option<u64>,
     pub(crate) pi_no_skills: bool,
@@ -33,6 +55,9 @@ impl Default for UserPreferences {
             language: Language::detect(),
             desktop_overlay_enabled: false,
             download_notifications_enabled: true,
+            automatic_update_checks: true,
+            update_channel: UpdateChannel::Stable,
+            last_update_check_epoch_seconds: None,
             pi_markdown_theme: None,
             pi_request_timeout_seconds: None,
             pi_no_skills: false,
@@ -52,7 +77,7 @@ impl UserPreferences {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 #[cfg(target_os = "macos")]
-                return Ok(import_legacy_desktop_overlay_enabled(Self::default())?);
+                return Ok(import_legacy_preferences(Self::default(), true, true, true)?);
                 #[cfg(not(target_os = "macos"))]
                 return Ok(Self::default());
             }
@@ -69,15 +94,20 @@ impl UserPreferences {
         let values: serde_json::Value = serde_json::from_slice(&bytes)
             .map_err(|error| format!("UI preferences are invalid: {error}"))?;
         #[cfg(target_os = "macos")]
-        let has_saved_overlay_setting = values.get("desktop_overlay_enabled").is_some();
+        let missing_legacy_settings = (
+            values.get("desktop_overlay_enabled").is_none(),
+            values.get("automatic_update_checks").is_none(),
+            values.get("update_channel").is_none(),
+        );
         let preferences = serde_json::from_value(values)
             .map_err(|error| format!("UI preferences are invalid: {error}"))?;
         #[cfg(target_os = "macos")]
-        let preferences = if has_saved_overlay_setting {
-            preferences
-        } else {
-            import_legacy_desktop_overlay_enabled(preferences)?
-        };
+        let preferences = import_legacy_preferences(
+            preferences,
+            missing_legacy_settings.0,
+            missing_legacy_settings.1,
+            missing_legacy_settings.2,
+        )?;
         Ok(preferences)
     }
 
@@ -123,46 +153,112 @@ impl UserPreferences {
 }
 
 #[cfg(target_os = "macos")]
-fn import_legacy_desktop_overlay_enabled(
+fn import_legacy_preferences(
     mut preferences: UserPreferences,
+    import_overlay: bool,
+    import_automatic_checks: bool,
+    import_channel: bool,
 ) -> Result<UserPreferences, String> {
-    if let Some(enabled) = load_legacy_desktop_overlay_enabled()? {
-        preferences.desktop_overlay_enabled = enabled;
+    let (overlay, automatic_checks, channel) = load_legacy_preferences(
+        import_overlay,
+        import_automatic_checks,
+        import_channel,
+    )?;
+    let mut imported = false;
+    if import_overlay {
+        if let Some(enabled) = overlay {
+            preferences.desktop_overlay_enabled = enabled;
+            imported = true;
+        }
+    }
+    if import_automatic_checks {
+        if let Some(enabled) = automatic_checks {
+            preferences.automatic_update_checks = enabled;
+            imported = true;
+        }
+    }
+    if import_channel {
+        if let Some(channel) = channel {
+            preferences.update_channel = channel;
+            imported = true;
+        }
+    }
+    if imported {
         let _ = preferences.save();
     }
     Ok(preferences)
 }
 
 #[cfg(target_os = "macos")]
-fn load_legacy_desktop_overlay_enabled() -> Result<Option<bool>, String> {
-    use core_foundation::base::{CFType, TCFType};
+fn load_legacy_preferences(
+    import_overlay: bool,
+    import_automatic_checks: bool,
+    import_channel: bool,
+) -> Result<(Option<bool>, Option<bool>, Option<UpdateChannel>), String> {
+    if !import_overlay && !import_automatic_checks && !import_channel {
+        return Ok((None, None, None));
+    }
+    use core_foundation::base::TCFType;
     use core_foundation::boolean::CFBoolean;
     use core_foundation::string::CFString;
-    use core_foundation_sys::preferences::{
-        CFPreferencesAppSynchronize, CFPreferencesCopyAppValue,
-    };
+    use core_foundation_sys::preferences::CFPreferencesAppSynchronize;
 
     const DOMAIN: &str = "com.yumore.OSXUtility";
     let domain = CFString::new(DOMAIN);
-    let key = CFString::new("BeagleX.desktopOverlayEnabled");
     unsafe {
         CFPreferencesAppSynchronize(domain.as_concrete_TypeRef());
     }
+    let overlay = if import_overlay {
+        copy_legacy_value("BeagleX.desktopOverlayEnabled", &domain)
+            .map(|value| {
+                value
+                    .downcast::<CFBoolean>()
+                    .map(bool::from)
+                    .ok_or("Previous desktop overlay preference is not a Boolean.")
+            })
+            .transpose()?
+    } else {
+        None
+    };
+    let automatic_checks = if import_automatic_checks {
+        copy_legacy_value("SUEnableAutomaticChecks", &domain)
+            .and_then(|value| value.downcast::<CFBoolean>())
+            .map(bool::from)
+    } else {
+        None
+    };
+    let channel = if import_channel {
+        copy_legacy_value("OSXUtility.updateChannel", &domain)
+            .and_then(|value| value.downcast::<CFString>())
+            .and_then(|value| match value.to_string().as_str() {
+                "stable" => Some(UpdateChannel::Stable),
+                "beta" => Some(UpdateChannel::Beta),
+                "nightly" => Some(UpdateChannel::Nightly),
+                _ => None,
+            })
+    } else {
+        None
+    };
+    Ok((overlay, automatic_checks, channel))
+}
+
+#[cfg(target_os = "macos")]
+fn copy_legacy_value(
+    key: &str,
+    domain: &core_foundation::string::CFString,
+) -> Option<core_foundation::base::CFType> {
+    use core_foundation::base::{CFType, TCFType};
+    use core_foundation::string::CFString;
+    use core_foundation_sys::preferences::CFPreferencesCopyAppValue;
+
+    let key = CFString::new(key);
     let value = unsafe {
         CFPreferencesCopyAppValue(key.as_concrete_TypeRef(), domain.as_concrete_TypeRef())
     };
-    if value.is_null() {
-        return Ok(None);
-    }
-    let value = unsafe { CFType::wrap_under_create_rule(value) };
-    let enabled = value
-        .downcast::<CFBoolean>()
-        .map(bool::from)
-        .ok_or("Previous desktop overlay preference is not a Boolean.")?;
-    Ok(Some(enabled))
+    (!value.is_null()).then(|| unsafe { CFType::wrap_under_create_rule(value) })
 }
 
-fn preferences_path() -> Result<PathBuf, String> {
+pub(super) fn preferences_path() -> Result<PathBuf, String> {
     #[cfg(target_os = "macos")]
     {
         return Ok(

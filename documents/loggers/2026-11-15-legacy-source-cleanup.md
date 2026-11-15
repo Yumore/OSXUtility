@@ -94,3 +94,11 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 删除旧 Swift Archives 的 5 个模型与服务文件。它们的类型只在 Archives 旧模块内部互相引用，没有其他产品 Swift 调用点；旧 Archives 页面已删除，统一 Rust 页面已承接预览、解压与压缩、取消、默认打开处理及当前支持格式。
 - 清理后受跟踪产品源码为 80 个 Swift、3 个 Cleaner Plus Python、0 个 C#。Python 主界面仍有未迁移工作流；没有 C# 产品源码可删除。Cargo 工具链中的第三方语言文件不计入产品源码。
 - 静态检查确认旧 `OSXUnzip*` Swift 类型在产品源码中无剩余引用；`git diff --check` 通过。此处为删除已迁移 Swift 源码，未运行构建、测试、GUI、归档样例或跨平台实机验收。
+
+## 2026-11-16 OSXUtility 自更新迁入 Rust 后清理 Swift
+
+- Rust Applications 页现提供 OSXUtility 自更新设置：每日自动检查、stable/beta/nightly 频道、手动检查和显式安装并重启；首次载入时兼容导入旧 UserDefaults 中的自动检查与频道选项。自动检查只提示，不会静默安装。
+- 更新包继续复用 Rust Sparkle appcast 与签名安装流程，支持经 HTTPS 获取 ZIP/DMG、EdDSA 包签名、bundle/version/code-signature 校验、暂存替换和回滚。macOS 打包脚本写入 update feed、公钥和版本；发布签名公钥通过 `OSXUTILITY_SPARKLE_PUBLIC_ED_KEY` 注入，不在仓库保存密钥。
+- 删除旧 `OSXUtilityUpdateManager.swift` 与 `SoftwareUpdatePreferencesView.swift`，并移除旧 Swift Monitoring Preferences 中对应的注入和调用。Rust detached helper 会等待主程序退出后重用现有 installer；安装目录须允许当前用户写入，不会请求管理员权限。
+- 清理后受跟踪产品源码为 78 个 Swift、3 个 Cleaner Plus Python、0 个 C#。Python UI 的其他旧工作流仍未迁完，因此保留其主程序和测试。
+- 验证：macOS host 锁定离线 `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified`、新 Rust 模块定向 `rustfmt --check`、打包脚本 `bash -n`、更新文案静态检查和 `git diff --check` 通过。未运行测试、网络 appcast 查询、GUI、真实安装/重启、Release `.app` 打包或 Windows/Linux 构建。

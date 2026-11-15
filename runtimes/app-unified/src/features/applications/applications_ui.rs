@@ -17,6 +17,14 @@ fn localized_application_source(language: crate::language::Language, source: &st
 impl UnifiedApp {
     pub(super) fn show_applications(&mut self, ui: &mut egui::Ui) {
         let language = self.preferences.language;
+        if let Some(error) = self.osxutility_update_panel.show(
+            ui,
+            self.theme,
+            &mut self.preferences,
+        ) {
+            self.preferences_error = Some(error);
+        }
+        ui.add_space(12.0);
         #[cfg(target_os = "macos")]
         if self.show_mac_app_uninstall {
             if ui

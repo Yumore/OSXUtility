@@ -109,6 +109,16 @@ pub(super) fn install(
                 .to_owned(),
         );
     }
+    if ![
+        value(&installed_info, "CFBundleVersion"),
+        value(&installed_info, "CFBundleShortVersionString"),
+    ]
+    .into_iter()
+    .flatten()
+    .any(|version| version == update.installed_version)
+    {
+        return Err("Installed app version changed since the update check.".to_owned());
+    }
     if application_is_running(&target)? {
         return Err(
             "The application is running; close it before downloading the update.".to_owned(),
@@ -831,7 +841,7 @@ fn bundle_identifier(application: &Path) -> Result<String, String> {
 }
 
 #[cfg(target_os = "macos")]
-fn read_bundle_info(application: &Path) -> Result<serde_json::Value, String> {
+pub(super) fn read_bundle_info(application: &Path) -> Result<serde_json::Value, String> {
     let metadata = fs::symlink_metadata(application)
         .map_err(|error| format!("Could not inspect application bundle: {error}"))?;
     if !metadata.is_dir() || metadata.file_type().is_symlink() {
@@ -861,7 +871,7 @@ fn read_bundle_info(application: &Path) -> Result<serde_json::Value, String> {
 }
 
 #[cfg(target_os = "macos")]
-fn value<'a>(info: &'a serde_json::Value, key: &str) -> Option<&'a str> {
+pub(super) fn value<'a>(info: &'a serde_json::Value, key: &str) -> Option<&'a str> {
     info.get(key).and_then(serde_json::Value::as_str)
 }
 
@@ -927,7 +937,7 @@ fn application_is_running_with_backup(application: &Path, backup: &Path) -> Resu
 }
 
 #[cfg(target_os = "macos")]
-fn verify_code_signature(application: &Path) -> Result<(), String> {
+pub(super) fn verify_code_signature(application: &Path) -> Result<(), String> {
     verify_code_signature_with_timeout(application, COMMAND_TIMEOUT)
 }
 
