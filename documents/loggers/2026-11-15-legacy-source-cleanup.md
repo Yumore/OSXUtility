@@ -132,3 +132,10 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 全仓 Swift 引用检查确认 `MenuBarMetricsWindow` 没有调用点，`OSXStatsManager` 只由该窗口使用。保留 `MonitoringPreferencesView.swift`：其 App Store storefront 区域偏好尚未迁入统一 Rust 设置；也保留被旧自动化兼容源使用的进程采样类型。
 - 本次未删除 Cleaner Plus Python：`main.py` 的规则执行和安全流程仍在迁移中。受跟踪 C# 源码为 0，没有 C# 文件可删除。产品 Swift 工作区清理后为 66 个文件（提交前工作树统计）；Cargo/vendor 源码不计入。
 - 复核为 Rust/Swift 静态引用和功能映射检查；`git diff --check` 通过。未运行构建、测试、GUI、系统内存操作或跨平台实机验收。
+
+## 2026-11-16 已迁移 Swift 源码清理复核
+
+- 删除 9 个已有 Rust 替代且不再承担旧 Swift 调用链职责的源码：Applications 自定义集合模型/存储、Finder 卸载 URL 请求模型/协调器、Homebrew 已安装包模型/列表服务、BeagleX 启动项模型/服务，以及无剩余调用点的 `ThemedSearchField.swift`。Rust 应用集合会从旧 macOS `CFPreferences` 数据导入；Finder URL 现由 Rust AppKit delegate 接收并送入卸载复核；Homebrew 已安装清单和 macOS LaunchAgents/Daemons 操作均已接入 Rust Material 页面。
+- 保留 `AppTheme.swift`，因为仍保留作迁移对照的 `BeagleXSecurityView.swift` 使用其颜色样式。其他 Applications/Automation/Security/Monitoring Swift 源码仍存在未迁移调用链或功能缺口，也继续保留。
+- Cleaner Plus 的 3 个 Python 文件仍包含未迁移的规则执行/安全流程，本次未删；受跟踪 C# 源码数量为 0，没有可清理的 C# 源码。Cargo/toolchain 内第三方语言源码不属于产品源码。
+- 清理后受跟踪产品源码为 57 个 Swift、3 个 Cleaner Plus Python、0 个 C#。复核包括全仓产品调用点、旧数据导入、Finder URL 路由、Homebrew 包清单及 macOS 启动项操作映射；未运行构建、测试或 GUI。
