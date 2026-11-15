@@ -713,3 +713,10 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - If a saved theme is unavailable, retain the preference and show a localized notice while rendering with Material. Report local preference write failures without hiding the in-session selection.
 - Simplified Chinese, Traditional Chinese, and English cover both unavailable-theme and save-failure notices. Windows/Linux file-theme runtime behavior remains to be verified on those platforms.
 - Validation: targeted `rustfmt --check`, a three-locale key audit, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. No tests, GUI, file-theme runtime, or Windows/Linux builds were run.
+
+## 2026-11-15 pi-rust HTTP proxy setting
+
+- Expose the pinned `httpProxy` session setting in Material Agent Settings, validate it through pi-rust's HTTP client-builder path, and allow clearing it. The field masks credentials by default and documents that proxy credentials are stored in the local pi-rust settings file.
+- Honor pi-rust's protocol-specific environment-variable precedence and explain that changing the saved proxy requires an app restart because the upstream session applies it through process environment variables.
+- Localize the proxy controls and status in Simplified Chinese, Traditional Chinese, and English. Windows/Linux runtime behavior and real proxy connectivity remain unverified.
+- Validation: targeted `rustfmt --check`, a seven-key three-language audit, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. No tests, GUI, proxy connection, or Windows/Linux builds were run.

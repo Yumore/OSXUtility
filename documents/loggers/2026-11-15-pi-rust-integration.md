@@ -418,3 +418,8 @@
 - Theme names and JSON are bounded to 32 entries and 128 KiB per file. Only regular non-symlink files are read; file paths are not exposed to the UI. Invalid JSON is selectable and reports a localized fallback to the Material chat palette.
 - The selected Markdown theme is saved in the existing cross-platform UI preferences and restored when it is discovered on a later chat session. The Material selection remains independent from the app's System/Light/Dark appearance; an unavailable saved theme is retained and reported while rendering falls back to Material.
 - Targeted `rustfmt --check`, a three-locale key audit, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed for the persistence follow-up. No tests, GUI, file-theme runtime, or Windows/Linux builds were run. Theme discovery diagnostics remain open.
+
+## 2026-11-15 pi-rust HTTP proxy setting
+- Added the saved `httpProxy` setting to Material Agent Settings. Validation uses the pinned pi-rust HTTP client-builder API without making a request; protocol-specific proxy environment variables keep upstream precedence.
+- The URL field hides credentials by default. The UI notes that credentials are stored in the pi-rust settings file and that the app must restart because upstream applies this setting through process environment variables. Blank input clears the saved value.
+- Validation: targeted `rustfmt --check`, a seven-key three-language audit, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. No tests, GUI, proxy connection, or Windows/Linux builds were run.

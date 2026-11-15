@@ -2,12 +2,13 @@ use crate::language::{self, Language};
 use app_agent::ai::Model;
 use app_material::ThemeMode;
 use eframe::egui;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use zeroize::{Zeroize, Zeroizing};
 
 const API_KEY_FIELD_ID: &str = "agent_api_key";
+const HTTP_PROXY_FIELD_ID: &str = "agent_http_proxy";
 
 #[derive(Clone, Copy)]
 enum Action {
@@ -15,6 +16,7 @@ enum Action {
     SaveDefaultThinkingLevel,
     SaveThinkingBudgets,
     SaveHttpIdleTimeout,
+    SaveHttpProxy,
     SaveCdnBaseUrl,
     SaveRetrySettings,
     SaveCompactionSettings,
@@ -60,6 +62,9 @@ pub(crate) struct AgentSettingsPanel {
     http_idle_timeout_use_default: bool,
     http_idle_timeout_ms: String,
     http_idle_timeout_form_error: Option<String>,
+    http_proxy: String,
+    http_proxy_visible: bool,
+    http_proxy_form_error: Option<String>,
     cdn_base_url: String,
     cdn_base_url_form_error: Option<String>,
     steering_mode: Option<app_agent::cli::settings::QueueModeSetting>,
@@ -125,6 +130,7 @@ struct LoadedSettings {
     stream_idle_timeout: Option<u64>,
     http_idle_timeout: Option<serde_json::Value>,
     http_idle_timeout_ms: Option<i64>,
+    http_proxy: Zeroizing<Option<String>>,
     cdn_base_url: Option<String>,
     steering_mode: app_agent::cli::settings::QueueModeSetting,
     follow_up_mode: app_agent::cli::settings::QueueModeSetting,
@@ -193,6 +199,32 @@ fn http_idle_timeout_text(raw: Option<&serde_json::Value>, parsed_ms: Option<i64
             })
         })
         .unwrap_or_else(|| "300000".to_owned())
+}
+
+fn valid_http_proxy_url(value: &str) -> bool {
+    let value = value.trim();
+    if value.is_empty() || value.len() > 2048 || value.chars().any(char::is_control) {
+        return false;
+    }
+    let mut environment = HashMap::from([("https_proxy".to_owned(), value.to_owned())]);
+    let result = app_agent::ai::http::client_builder_for(
+        "https://proxy-validation.invalid/",
+        None,
+        Some(&environment),
+    );
+    for value in environment.values_mut() {
+        value.zeroize();
+    }
+    match result {
+        Ok(builder) => {
+            drop(builder);
+            true
+        }
+        Err(mut error) => {
+            error.zeroize();
+            false
+        }
+    }
 }
 
 fn default_thinking_options() -> [(&'static str, &'static str); 7] {
@@ -355,6 +387,13 @@ impl AgentSettingsPanel {
                         settings.http_idle_timeout_ms,
                     );
                     self.http_idle_timeout_form_error = None;
+                    self.http_proxy = settings
+                        .http_proxy
+                        .as_deref()
+                        .unwrap_or_default()
+                        .to_owned();
+                    self.http_proxy_visible = false;
+                    self.http_proxy_form_error = None;
                     self.cdn_base_url = settings.cdn_base_url.unwrap_or_default();
                     self.cdn_base_url_form_error = None;
                     self.steering_mode = Some(settings.steering_mode);
@@ -900,6 +939,72 @@ impl AgentSettingsPanel {
 
         ui.add_space(8.0);
         super::material_card(ui, theme, |ui| {
+            ui.strong(language::text(language, "agent_settings_http_proxy"));
+            ui.label(language::text(
+                language,
+                "agent_settings_http_proxy_description",
+            ));
+            ui.horizontal_wrapped(|ui| {
+                let response = ui.add(
+                    egui::TextEdit::singleline(&mut self.http_proxy)
+                        .id(egui::Id::new(HTTP_PROXY_FIELD_ID))
+                        .desired_width(310.0)
+                        .password(!self.http_proxy_visible)
+                        .hint_text("http://127.0.0.1:7890"),
+                );
+                if response.changed() {
+                    self.http_proxy_form_error = None;
+                }
+                if ui
+                    .checkbox(
+                        &mut self.http_proxy_visible,
+                        language::text(language, "agent_settings_http_proxy_show"),
+                    )
+                    .changed()
+                {
+                    ui.ctx().data_mut(|data| {
+                        data.remove::<egui::text_edit::TextEditState>(egui::Id::new(
+                            HTTP_PROXY_FIELD_ID,
+                        ))
+                    });
+                }
+            });
+            if ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"]
+                .iter()
+                .any(|key| std::env::var_os(key).is_some())
+            {
+                ui.small(language::text(
+                    language,
+                    "agent_settings_http_proxy_environment_override",
+                ));
+            }
+            if let Some(error) = self.http_proxy_form_error.as_ref() {
+                ui.colored_label(app_material::warning(), error);
+            }
+            if ui
+                .add_enabled(
+                    self.action.is_none(),
+                    egui::Button::new(language::text(language, "agent_settings_save_http_proxy")),
+                )
+                .clicked()
+            {
+                let value = nonempty_string(&self.http_proxy);
+                if value
+                    .as_deref()
+                    .is_some_and(|value| !valid_http_proxy_url(value))
+                {
+                    self.http_proxy_form_error = Some(
+                        language::text(language, "agent_settings_http_proxy_error").to_owned(),
+                    );
+                } else {
+                    self.http_proxy_form_error = None;
+                    self.save_http_proxy(value);
+                }
+            }
+        });
+
+        ui.add_space(8.0);
+        super::material_card(ui, theme, |ui| {
             ui.strong(language::text(
                 language,
                 "agent_settings_extension_cdn_default",
@@ -1138,6 +1243,7 @@ impl AgentSettingsPanel {
                             }
                             Action::SaveThinkingBudgets => "agent_settings_thinking_budgets_saved",
                             Action::SaveHttpIdleTimeout => "agent_settings_http_idle_timeout_saved",
+                            Action::SaveHttpProxy => "agent_settings_http_proxy_saved",
                             Action::SaveCdnBaseUrl => "agent_settings_extension_cdn_saved",
                             Action::SaveRetrySettings => "agent_settings_retry_saved",
                             Action::SaveCompactionSettings => "agent_settings_compaction_saved",
@@ -2284,6 +2390,7 @@ impl AgentSettingsPanel {
                         stream_idle_timeout: settings.stream_idle_timeout,
                         http_idle_timeout: settings.http_idle_timeout,
                         http_idle_timeout_ms,
+                        http_proxy: Zeroizing::new(settings.http_proxy),
                         cdn_base_url: settings.cdn_base_url,
                         steering_mode: settings
                             .steering_mode
@@ -2375,6 +2482,20 @@ impl AgentSettingsPanel {
             settings.http_idle_timeout =
                 timeout_ms.map(|value| serde_json::Value::Number(value.into()));
             app_agent::cli::settings::save_settings(&settings)
+        });
+    }
+
+    fn save_http_proxy(&mut self, proxy: Option<String>) {
+        self.run_action(Action::SaveHttpProxy, move || {
+            let proxy = Zeroizing::new(proxy);
+            let mut settings =
+                app_agent::cli::settings::load_settings().map_err(|error| error.to_string())?;
+            settings.http_proxy = proxy.as_deref().map(str::to_owned);
+            let result = app_agent::cli::settings::save_settings(&settings);
+            if let Some(value) = settings.http_proxy.as_mut() {
+                value.zeroize();
+            }
+            result
         });
     }
 
@@ -2568,7 +2689,9 @@ impl AgentSettingsPanel {
                     self.pending_package_action = None;
                     self.package_update_results.clear();
                 }
-                self.settings_changed = true;
+                if !matches!(&self.notice, Some(Ok(Action::SaveHttpProxy))) {
+                    self.settings_changed = true;
+                }
                 self.loaded = false;
                 self.load();
             }
@@ -2617,8 +2740,12 @@ impl AgentSettingsPanel {
 
     pub(crate) fn clear_secret(&mut self, context: &egui::Context) {
         self.api_key.zeroize();
+        self.http_proxy_visible = false;
         context.data_mut(|data| {
             data.remove::<egui::text_edit::TextEditState>(egui::Id::new(API_KEY_FIELD_ID))
+        });
+        context.data_mut(|data| {
+            data.remove::<egui::text_edit::TextEditState>(egui::Id::new(HTTP_PROXY_FIELD_ID))
         });
     }
 
@@ -2630,6 +2757,7 @@ impl AgentSettingsPanel {
 impl Drop for AgentSettingsPanel {
     fn drop(&mut self) {
         self.api_key.zeroize();
+        self.http_proxy.zeroize();
     }
 }
 
