@@ -160,6 +160,16 @@ pub struct ChatResources {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatResourceReloadResult {
+    pub extension_count: usize,
+    pub skill_count: usize,
+    pub template_count: usize,
+    pub had_warnings: bool,
+    pub had_errors: bool,
+    pub details: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChatSkill {
     pub name: String,
     pub description: String,
@@ -262,6 +272,16 @@ pub enum ChatEvent {
         extension_commands: Vec<ChatExtensionCommand>,
         oauth_providers: Vec<ChatOAuthProvider>,
     },
+    ResourcesReloaded {
+        resources: ChatResources,
+        models: Vec<ai::Model>,
+        model: ai::Model,
+        thinking_level: ai::types::ThinkingLevel,
+        extension_commands: Vec<ChatExtensionCommand>,
+        oauth_providers: Vec<ChatOAuthProvider>,
+        result: ChatResourceReloadResult,
+    },
+    ResourceReloadRejected,
     Exported {
         path: PathBuf,
     },
@@ -303,6 +323,7 @@ enum ChatCommand {
     Prompt(String, Vec<ai::types::ImageContent>),
     InvokeSkill(String, String),
     InvokeTemplate(String, Vec<String>),
+    ReloadResources,
     ResolveToolApproval(String, bool),
     ResolveExtensionDialog(String, Option<serde_json::Value>),
     InvokeExtensionCommand(String, String),
@@ -354,6 +375,10 @@ impl ChatClient {
         self.commands
             .send(ChatCommand::InvokeTemplate(name, arguments))
             .is_ok()
+    }
+
+    pub fn reload_resources(&self) -> bool {
+        self.commands.send(ChatCommand::ReloadResources).is_ok()
     }
 
     pub fn resolve_tool_approval(&self, id: String, approved: bool) -> bool {
@@ -1126,9 +1151,9 @@ async fn run_chat(
                 return;
             }
         };
-    let extension_commands = registered_extension_commands(&reload_context);
+    let mut extension_commands = registered_extension_commands(&reload_context);
     let mut oauth_providers = crate::native_oauth::registered_providers(&reload_context);
-    let project_context_sources =
+    let mut project_context_sources =
         match install_selected_project_context(&harness, &cwd, &project_context_paths).await {
             Ok(paths) => paths,
             Err(error) => {
@@ -1157,7 +1182,7 @@ async fn run_chat(
         return;
     }
     let resources = match harness.get_resources().await {
-        Ok(resources) => chat_resources_from_upstream(resources, project_context_sources),
+        Ok(resources) => chat_resources_from_upstream(resources, project_context_sources.clone()),
         Err(_) => {
             let _ = events.send(ChatEvent::Failed(ChatFailure::Startup));
             return;
@@ -1213,7 +1238,7 @@ async fn run_chat(
             thinking_level,
             queued_messages,
             resources,
-            extension_commands,
+            extension_commands: extension_commands.clone(),
             oauth_providers: oauth_providers.clone(),
         })
         .is_err()
@@ -1257,6 +1282,10 @@ async fn run_chat(
                         if extension_dialog_host.resolve(&id, answer).is_err() {
                             let _ = events.send(ChatEvent::ExtensionDialogClosed);
                         }
+                        active_oauth = Some(active);
+                    }
+                    Some(ChatCommand::ReloadResources) => {
+                        let _ = events.send(ChatEvent::ResourceReloadRejected);
                         active_oauth = Some(active);
                     }
                     Some(ChatCommand::CancelOAuth) | Some(ChatCommand::Abort) => {
@@ -1349,6 +1378,9 @@ async fn run_chat(
                             events.clone(),
                         );
                     }
+                    Some(ChatCommand::ReloadResources) => {
+                        let _ = events.send(ChatEvent::ResourceReloadRejected);
+                    }
                     Some(
                         ChatCommand::Prompt(_, _)
                         | ChatCommand::InvokeSkill(_, _)
@@ -1431,6 +1463,9 @@ async fn run_chat(
                             let _ = events.send(ChatEvent::ExtensionDialogClosed);
                         }
                     }
+                    Some(ChatCommand::ReloadResources) => {
+                        let _ = events.send(ChatEvent::ResourceReloadRejected);
+                    }
                     Some(ChatCommand::Abort) => {
                         extension_dialog_host.cancel_local_requests();
                         let _ = events.send(ChatEvent::ExtensionDialogClosed);
@@ -1470,6 +1505,124 @@ async fn run_chat(
                             requests,
                             events.clone(),
                         );
+                    }
+                    Some(ChatCommand::ReloadResources) => {
+                        // Reload can execute native plugin registration/lifecycle
+                        // callbacks, so verify the exact approved binaries before
+                        // asking upstream to load them again.
+                        if validate_loaded_extensions(&reload_context, &approved_extensions).is_err() {
+                            let _ = events.send(ChatEvent::Failed(ChatFailure::Extension));
+                            continue;
+                        }
+
+                        let outcome = cli::session::reload_extension_resources(
+                            session.harness(),
+                            &reload_context,
+                        )
+                        .await;
+                        if !outcome.had_errors {
+                            let refreshed_tools =
+                                match validate_loaded_extensions(&reload_context, &approved_extensions) {
+                                    Ok(names) => names,
+                                    Err(()) => {
+                                        let _ = events.send(ChatEvent::Failed(ChatFailure::Extension));
+                                        break;
+                                    }
+                                };
+                            if install_approved_tools(
+                                session.harness(),
+                                &approved_extensions,
+                                &refreshed_tools,
+                                &cwd,
+                                approval_replies.clone(),
+                                events.clone(),
+                            )
+                            .await
+                            .is_err()
+                            {
+                                let _ = events.send(ChatEvent::Failed(ChatFailure::Extension));
+                                break;
+                            }
+                            extension_commands = registered_extension_commands(&reload_context);
+                            oauth_providers = crate::native_oauth::registered_providers(&reload_context);
+
+                            let models = reload_context
+                                .catalog
+                                .read()
+                                .unwrap_or_else(|error| error.into_inner())
+                                .clone();
+                            let harness = session.harness().clone();
+                            session = cli::agent_session::AgentSession::new(
+                                harness,
+                                models,
+                                Vec::new(),
+                                cwd.clone(),
+                            );
+                            project_context_sources =
+                                match install_selected_project_context(
+                                    session.harness(),
+                                    &cwd,
+                                    &project_context_paths,
+                                )
+                                .await
+                                {
+                                    Ok(paths) => paths,
+                                    Err(error) => {
+                                        let _ = events.send(ChatEvent::Failed(error));
+                                        break;
+                                    }
+                                };
+                        }
+
+                        let resources = match session.harness().get_resources().await {
+                            Ok(resources) => chat_resources_from_upstream(
+                                resources,
+                                project_context_sources.clone(),
+                            ),
+                            Err(_) => {
+                                let _ = events.send(ChatEvent::Failed(ChatFailure::Runtime));
+                                break;
+                            }
+                        };
+                        let models = session.catalog().to_vec();
+                        let model = match session.model().await {
+                            Ok(model) => model,
+                            Err(_) => {
+                                let _ = events.send(ChatEvent::Failed(ChatFailure::Runtime));
+                                break;
+                            }
+                        };
+                        let thinking_level = session.thinking_level().await.unwrap_or_default();
+                        let extension_count = reload_context
+                            .extension_session
+                            .lock()
+                            .map(|session| session.loaded_paths().len())
+                            .unwrap_or_default();
+                        let mut details = outcome.details;
+                        if outcome.had_warnings || outcome.had_errors {
+                            details.insert(0, outcome.summary);
+                        }
+                        let result = ChatResourceReloadResult {
+                            extension_count,
+                            skill_count: resources.skills.len(),
+                            template_count: resources.prompt_templates.len(),
+                            had_warnings: outcome.had_warnings,
+                            had_errors: outcome.had_errors,
+                            details: details
+                                .into_iter()
+                                .take(32)
+                                .map(|detail| bounded_extension_text(&detail, 512))
+                                .collect(),
+                        };
+                        let _ = events.send(ChatEvent::ResourcesReloaded {
+                            resources,
+                            models,
+                            model,
+                            thinking_level,
+                            extension_commands: extension_commands.clone(),
+                            oauth_providers: oauth_providers.clone(),
+                            result,
+                        });
                     }
                     Some(ChatCommand::Prompt(prompt, images)) => {
                         let active_session = session.clone();

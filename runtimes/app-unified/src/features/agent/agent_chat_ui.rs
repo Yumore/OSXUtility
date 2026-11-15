@@ -330,6 +330,9 @@ pub(crate) struct AgentChatPanel {
     extension_render_next_batch: u64,
     markdown_theme: Option<ThemeMode>,
     resources: app_agent::ChatResources,
+    resources_reloading: bool,
+    resource_reload_rejected: bool,
+    resource_reload_result: Option<app_agent::ChatResourceReloadResult>,
     tool_approvals: Vec<app_agent::ToolApprovalRequest>,
     extension_dialog: Option<ExtensionDialogDraft>,
     extension_commands: Vec<app_agent::ChatExtensionCommand>,
@@ -439,6 +442,7 @@ impl AgentChatPanel {
                 .iter()
                 .any(|message| message.role == ChatRole::User);
             let can_manage_turn = !self.running
+                && !self.resources_reloading
                 && !self.compacting
                 && !self.exporting
                 && !self.forking
@@ -885,10 +889,62 @@ impl AgentChatPanel {
     ) {
         let resources = self.resources.clone();
         let mut invocation = None;
+        let mut reload_resources = false;
         egui::CollapsingHeader::new(language::text(language, "agent_chat_resources"))
             .default_open(false)
             .show(ui, |ui| {
                 ui.small(language::text(language, "agent_chat_resources_description"));
+                if ui
+                    .add_enabled(
+                        can_invoke && !self.resources_reloading,
+                        egui::Button::new(language::text(language, "agent_chat_resource_reload")),
+                    )
+                    .clicked()
+                {
+                    reload_resources = true;
+                }
+                if self.resources_reloading {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.weak(language::text(language, "agent_chat_resource_reloading"));
+                    });
+                }
+                if self.resource_reload_rejected {
+                    ui.colored_label(
+                        app_material::warning(),
+                        language::text(language, "agent_chat_resource_reload_idle_only"),
+                    );
+                }
+                if let Some(result) = &self.resource_reload_result {
+                    let status_key = if result.had_errors {
+                        "agent_chat_resource_reload_failed"
+                    } else if result.had_warnings {
+                        "agent_chat_resource_reload_warning"
+                    } else {
+                        "agent_chat_resource_reload_complete"
+                    };
+                    ui.colored_label(
+                        if result.had_errors || result.had_warnings {
+                            app_material::warning()
+                        } else {
+                            app_material::success()
+                        },
+                        language::text(language, status_key)
+                            .replace("{extensions}", &result.extension_count.to_string())
+                            .replace("{skills}", &result.skill_count.to_string())
+                            .replace("{templates}", &result.template_count.to_string()),
+                    );
+                    if !result.details.is_empty() {
+                        ui.collapsing(
+                            language::text(language, "agent_chat_resource_reload_details"),
+                            |ui| {
+                                for detail in &result.details {
+                                    ui.small(detail);
+                                }
+                            },
+                        );
+                    }
+                }
                 if resources.skills.is_empty()
                     && resources.prompt_templates.is_empty()
                     && resources.context_files.is_empty()
@@ -990,6 +1046,20 @@ impl AgentChatPanel {
                     });
                 }
             });
+        if reload_resources {
+            if self
+                .client
+                .as_ref()
+                .is_some_and(app_agent::ChatClient::reload_resources)
+            {
+                self.resources_reloading = true;
+                self.resource_reload_rejected = false;
+                self.resource_reload_result = None;
+                self.error = None;
+            } else {
+                self.error = Some(ChatFailure::Runtime);
+            }
+        }
         match invocation {
             Some(ResourceInvocation::Skill(name)) => {
                 let instructions = self.resource_instructions.trim().to_owned();
@@ -2436,6 +2506,9 @@ impl AgentChatPanel {
                 }) => {
                     self.retry_available = retry_supported;
                     self.extension_dialog = None;
+                    self.resources_reloading = false;
+                    self.resource_reload_rejected = false;
+                    self.resource_reload_result = None;
                     self.extension_commands = extension_commands;
                     self.oauth_providers = oauth_providers;
                     self.oauth_busy = None;
@@ -2717,6 +2790,9 @@ impl AgentChatPanel {
                 }) => {
                     self.messages = history;
                     self.extension_dialog = None;
+                    self.resources_reloading = false;
+                    self.resource_reload_rejected = false;
+                    self.resource_reload_result = None;
                     self.extension_commands = extension_commands;
                     self.oauth_providers = oauth_providers;
                     self.oauth_busy = None;
@@ -2750,6 +2826,37 @@ impl AgentChatPanel {
                     self.clear_tree();
                     self.error = None;
                 }
+                Ok(ChatEvent::ResourcesReloaded {
+                    resources,
+                    models,
+                    model,
+                    thinking_level,
+                    extension_commands,
+                    oauth_providers,
+                    result,
+                }) => {
+                    self.resources_reloading = false;
+                    self.resource_reload_rejected = false;
+                    self.resource_reload_result = Some(result);
+                    self.resources = resources;
+                    self.available_models = models;
+                    self.model = Some(model);
+                    self.thinking_level = Some(thinking_level);
+                    self.pending_model = None;
+                    self.pending_thinking_level = None;
+                    self.extension_commands = extension_commands;
+                    self.oauth_providers = oauth_providers;
+                    self.extension_dialog = None;
+                    self.extension_command_flow = None;
+                    self.extension_command_output = None;
+                    self.extension_command_markdown = None;
+                    self.reset_extension_rendering();
+                    self.error = None;
+                }
+                Ok(ChatEvent::ResourceReloadRejected) => {
+                    self.resources_reloading = false;
+                    self.resource_reload_rejected = true;
+                }
                 Ok(ChatEvent::Streaming(text)) => {
                     if let Some(index) = self.streaming_index {
                         if let Some(message) = self.messages.get_mut(index) {
@@ -2780,6 +2887,8 @@ impl AgentChatPanel {
                     }
                 }
                 Ok(ChatEvent::Failed(error)) => {
+                    self.resources_reloading = false;
+                    self.resource_reload_rejected = false;
                     if error == ChatFailure::Extension {
                         self.extension_dialog = None;
                     }
@@ -2835,6 +2944,8 @@ impl AgentChatPanel {
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
                     self.running = false;
+                    self.resources_reloading = false;
+                    self.resource_reload_rejected = false;
                     self.extension_command_running = false;
                     self.compacting = false;
                     self.exporting = false;

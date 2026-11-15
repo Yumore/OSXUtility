@@ -331,3 +331,13 @@
 - 设置解释路径读取和模型发送边界：启动会扫描所选路径来列出资源；技能说明用于模型选择，技能/模板正文仅在用户显式调用后进入会话。目录可在任意本地位置，受信任项目资源仍遵循原有 pi-rust 搜索规则。
 - 独立复核覆盖添加/移除/清空路径、目录与 Markdown 文件类型、注释解析、非对象/损坏配置拒绝写入、未知字段保留、别名规范化、临时文件失败清理和重连状态；没有自动读取资源正文或发送模型请求。
 - 验证：macOS `rustfmt --edition 2021 --check runtimes/app-agent/src/resource_settings.rs runtimes/app-agent/src/lib.rs runtimes/app-unified/src/features/agent/agent_settings_ui.rs runtimes/app-unified/src/features/platform/language.rs`、`git diff --check` 与 `cargo check --locked --offline --jobs 6 -p app-unified` 通过；既有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告保留。未运行测试、真实 JSONC 写入、GUI、Windows/Linux 构建或运行。
+
+
+## 会话内资源与扩展重载续片
+
+- 资源面板增加显式“重载技能、模板和扩展”操作，调用固定版本 `rpi_cli::session::reload_extension_resources`，仅在空闲会话执行。重载完成后 Material 列表刷新技能、模板、系统提示来源、扩展命令、OAuth provider 和模型目录。
+- 重载前复核当前已加载路径、逐文件批准状态及 SHA-256 指纹；会话启动参数使用经批准的显式扩展路径及 `dev_local_only`，重载不自动扫描新的全局/项目扩展目录。项目资源信任策略沿用启动时捕获的 override。文件仍可能在预检后、上游加载前被本机其他进程替换。
+- 上游重载会替换 harness 工具和 system prompt；成功后重新安装 app-agent 的逐次审批包装，并重新应用用户选择的工作区 context 文件。若恢复审批包装或 context 失败，则停止 worker，防止以未包装工具继续接收提示。
+- UI 显示成功/警告/失败状态和有限诊断；无资源时仍可重载。busy 会话拒绝 reload 并清除 loading 状态。
+- 独立复核覆盖空资源重载、活动 prompt/OAuth/扩展命令期间的拒绝反馈、指纹预检、旧资源保留、reload 后工具审批包装与手选 context 恢复、provider/command/resource 状态更新；未发现阻塞遗漏。残留影响限于本机进程可在指纹预检后、上游原生插件加载前替换文件的短暂竞态。
+- 首次 `cargo check` 发现 Ready 事件移动了后续仍需使用的 context 路径与 extension command 列表，修正为启动事件投影时克隆；最终 macOS `cargo check --locked --offline --jobs 6 -p app-unified`、定向 `rustfmt --edition 2021` 与 `git diff --check` 通过。保留既有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告；未运行测试、GUI、真实扩展、Windows/Linux 构建或运行。
