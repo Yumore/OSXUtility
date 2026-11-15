@@ -15,6 +15,7 @@ enum Action {
     SaveDefaultThinkingLevel,
     SaveThinkingBudgets,
     SaveHttpIdleTimeout,
+    SaveCdnBaseUrl,
     SaveRetrySettings,
     SaveCompactionSettings,
     SaveStreamIdleTimeout,
@@ -59,6 +60,8 @@ pub(crate) struct AgentSettingsPanel {
     http_idle_timeout_use_default: bool,
     http_idle_timeout_ms: String,
     http_idle_timeout_form_error: Option<String>,
+    cdn_base_url: String,
+    cdn_base_url_form_error: Option<String>,
     steering_mode: Option<app_agent::cli::settings::QueueModeSetting>,
     follow_up_mode: Option<app_agent::cli::settings::QueueModeSetting>,
     skill_dirs: Vec<String>,
@@ -98,6 +101,7 @@ pub(crate) struct AgentSettingsPanel {
     package_version: String,
     package_repository: String,
     package_cdn_base_url: String,
+    package_cdn_base_url_form_error: Option<String>,
     package_build_from_source: bool,
     package_local_path: Option<PathBuf>,
     pending_package_action: Option<PendingExtensionPackageAction>,
@@ -120,6 +124,7 @@ struct LoadedSettings {
     stream_idle_timeout: Option<u64>,
     http_idle_timeout: Option<serde_json::Value>,
     http_idle_timeout_ms: Option<i64>,
+    cdn_base_url: Option<String>,
     steering_mode: app_agent::cli::settings::QueueModeSetting,
     follow_up_mode: app_agent::cli::settings::QueueModeSetting,
     skill_dirs: Vec<String>,
@@ -349,6 +354,8 @@ impl AgentSettingsPanel {
                         settings.http_idle_timeout_ms,
                     );
                     self.http_idle_timeout_form_error = None;
+                    self.cdn_base_url = settings.cdn_base_url.unwrap_or_default();
+                    self.cdn_base_url_form_error = None;
                     self.steering_mode = Some(settings.steering_mode);
                     self.follow_up_mode = Some(settings.follow_up_mode);
                     self.skill_dirs = settings.skill_dirs;
@@ -890,6 +897,63 @@ impl AgentSettingsPanel {
             }
         });
 
+        ui.add_space(8.0);
+        super::material_card(ui, theme, |ui| {
+            ui.strong(language::text(
+                language,
+                "agent_settings_extension_cdn_default",
+            ));
+            ui.label(language::text(
+                language,
+                "agent_settings_extension_cdn_default_description",
+            ));
+            ui.horizontal_wrapped(|ui| {
+                ui.label(language::text(
+                    language,
+                    "agent_settings_extension_cdn_default_field",
+                ));
+                let response = ui.add(
+                    egui::TextEdit::singleline(&mut self.cdn_base_url)
+                        .desired_width(310.0)
+                        .hint_text("https://cdn.example.com"),
+                );
+                if response.changed() {
+                    self.cdn_base_url_form_error = None;
+                }
+            });
+            if let Some(error) = self.cdn_base_url_form_error.as_ref() {
+                ui.colored_label(app_material::warning(), error);
+            }
+            if ui
+                .add_enabled(
+                    self.action.is_none(),
+                    egui::Button::new(language::text(
+                        language,
+                        "agent_settings_extension_cdn_default_save",
+                    )),
+                )
+                .clicked()
+            {
+                let value = nonempty_string(&self.cdn_base_url);
+                let valid = value
+                    .as_deref()
+                    .map(app_agent::validate_prebuilt_extension_cdn_base_url)
+                    .transpose();
+                match valid {
+                    Ok(_) => {
+                        self.cdn_base_url_form_error = None;
+                        self.save_cdn_base_url(value);
+                    }
+                    Err(_) => {
+                        self.cdn_base_url_form_error = Some(
+                            language::text(language, "agent_settings_extension_cdn_invalid")
+                                .to_owned(),
+                        );
+                    }
+                }
+            }
+        });
+
         self.show_resource_directories(ui, theme, language);
 
         self.show_configured_providers(ui, theme, language);
@@ -1073,6 +1137,7 @@ impl AgentSettingsPanel {
                             }
                             Action::SaveThinkingBudgets => "agent_settings_thinking_budgets_saved",
                             Action::SaveHttpIdleTimeout => "agent_settings_http_idle_timeout_saved",
+                            Action::SaveCdnBaseUrl => "agent_settings_extension_cdn_saved",
                             Action::SaveRetrySettings => "agent_settings_retry_saved",
                             Action::SaveCompactionSettings => "agent_settings_compaction_saved",
                             Action::SaveStreamIdleTimeout => {
@@ -1625,6 +1690,7 @@ impl AgentSettingsPanel {
                 if source_build_changed && self.package_build_from_source {
                     self.package_repository.clear();
                     self.package_cdn_base_url.clear();
+                    self.package_cdn_base_url_form_error = None;
                 } else if source_build_changed {
                     self.package_local_path = None;
                 }
@@ -1658,11 +1724,14 @@ impl AgentSettingsPanel {
                             language,
                             "agent_settings_extension_package_cdn",
                         ));
-                        ui.add(
+                        let response = ui.add(
                             egui::TextEdit::singleline(&mut self.package_cdn_base_url)
                                 .desired_width(310.0)
                                 .hint_text("https://cdn.example.com"),
                         );
+                        if response.changed() {
+                            self.package_cdn_base_url_form_error = None;
+                        }
                     });
                 }
                 ui.small(language::text(
@@ -1675,6 +1744,9 @@ impl AgentSettingsPanel {
                         "agent_settings_extension_package_cdn_note"
                     },
                 ));
+                if let Some(error) = self.package_cdn_base_url_form_error.as_ref() {
+                    ui.colored_label(app_material::warning(), error);
+                }
                 if ui
                     .add_enabled(
                         actions_enabled
@@ -1858,6 +1930,7 @@ impl AgentSettingsPanel {
                         self.package_version.clear();
                         self.package_repository.clear();
                         self.package_cdn_base_url.clear();
+                        self.package_cdn_base_url_form_error = None;
                     }
                     Err(error) => self.notice = Some(Err(error)),
                 }
@@ -1876,17 +1949,44 @@ impl AgentSettingsPanel {
             let cdn_base_url = (!build_from_source && self.package_local_path.is_none())
                 .then(|| nonempty_string(&self.package_cdn_base_url))
                 .flatten();
-            self.pending_package_action = Some(PendingExtensionPackageAction::Install {
-                name,
-                version,
-                repository,
-                cdn_base_url,
-                build_from_source,
-                local_path: self.package_local_path.clone(),
-            });
+            if cdn_base_url
+                .as_deref()
+                .map(app_agent::validate_prebuilt_extension_cdn_base_url)
+                .transpose()
+                .is_ok()
+            {
+                self.package_cdn_base_url_form_error = None;
+                self.pending_package_action = Some(PendingExtensionPackageAction::Install {
+                    name,
+                    version,
+                    repository,
+                    cdn_base_url,
+                    build_from_source,
+                    local_path: self.package_local_path.clone(),
+                });
+            } else {
+                self.package_cdn_base_url_form_error = Some(
+                    language::text(language, "agent_settings_extension_cdn_invalid").to_owned(),
+                );
+            }
         }
         if let Some(action) = pending_action {
-            self.pending_package_action = Some(action);
+            let valid_cdn = match &action {
+                PendingExtensionPackageAction::Update { cdn_base_url, .. } => cdn_base_url
+                    .as_deref()
+                    .map(app_agent::validate_prebuilt_extension_cdn_base_url)
+                    .transpose()
+                    .is_ok(),
+                _ => true,
+            };
+            if valid_cdn {
+                self.package_cdn_base_url_form_error = None;
+                self.pending_package_action = Some(action);
+            } else {
+                self.package_cdn_base_url_form_error = Some(
+                    language::text(language, "agent_settings_extension_cdn_invalid").to_owned(),
+                );
+            }
         }
         if cancel_pending {
             self.pending_package_action = None;
@@ -2182,6 +2282,7 @@ impl AgentSettingsPanel {
                         stream_idle_timeout: settings.stream_idle_timeout,
                         http_idle_timeout: settings.http_idle_timeout,
                         http_idle_timeout_ms,
+                        cdn_base_url: settings.cdn_base_url,
                         steering_mode: settings
                             .steering_mode
                             .unwrap_or(app_agent::cli::settings::QueueModeSetting::OneAtATime),
@@ -2271,6 +2372,15 @@ impl AgentSettingsPanel {
                 app_agent::cli::settings::load_settings().map_err(|error| error.to_string())?;
             settings.http_idle_timeout =
                 timeout_ms.map(|value| serde_json::Value::Number(value.into()));
+            app_agent::cli::settings::save_settings(&settings)
+        });
+    }
+
+    fn save_cdn_base_url(&mut self, cdn_base_url: Option<String>) {
+        self.run_action(Action::SaveCdnBaseUrl, move || {
+            let mut settings =
+                app_agent::cli::settings::load_settings().map_err(|error| error.to_string())?;
+            settings.cdn_base_url = cdn_base_url;
             app_agent::cli::settings::save_settings(&settings)
         });
     }

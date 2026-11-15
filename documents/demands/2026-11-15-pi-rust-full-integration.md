@@ -193,3 +193,10 @@
 - 标签保存后重新读取上游历史树，保留仍有效的选择并刷新显示；初次加载和从历史位置继续后，编辑框同步当前条目的既有标签。异步加载、保存或导航期间锁定相关编辑控件，错误路径结束保存状态。
 - 独立复核覆盖首次加载、选择变化、保存/清除、选择保留、历史导航、失败恢复和会话切换清理；未改变历史树分支或消息记录。
 - 验证：macOS `rustfmt --edition 2021 --check`、`git diff --check` 和 `cargo check --locked --offline --jobs 6 -p app-unified` 通过；保留既有 Android recovery dead-code 警告及 `block 0.1.6` future-incompatibility 提示。未运行测试、GUI、Windows/Linux 构建或运行。
+
+## 全局 CDN 默认设置续片
+
+- Material 设置页支持编辑并清除 pi-rust `cdnBaseUrl`。解析优先级为单次安装/更新覆盖 > `RPI_CDN_BASE_URL` > 保存设置；留空清除持久化默认值，不覆盖环境变量。
+- 全局值和单次值共用 HTTPS、无凭据/查询/片段及安全路径校验。CDN 仅用于官方 pi-rust 与 rpi-package 预编译归档，清单仍来自 GitHub，哈希/下载失败由上游逻辑回退 GitHub；自定义仓库直接使用 GitHub。
+- 该设置不发起网络操作；仅在用户确认安装或更新后才下载。
+- 独立复核确认 pinned `settings::save_settings` 会持久化和清除 `cdnBaseUrl`，并确认无效地址不会进入安装/更新确认流程。`rustfmt --edition 2021 --check`、`git diff --check` 与 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；未运行测试、GUI 或 Windows/Linux 构建与运行。

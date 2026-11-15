@@ -386,3 +386,8 @@
 - Material 设置支持恢复 pi-rust 默认 300000 毫秒、输入自定义非负毫秒数或输入 0 禁用连接池空闲回收；说明将它与流式响应静默超时及整次请求超时区分。
 - 上游 `save_settings` 会写入 `httpIdleTimeout`，`Settings::http_idle_timeout_ms()` 将非负整数或 `disabled` 解析成毫秒/0，provider HTTP builder 在 client 构造时应用该值。保存后需重建 provider/client 才会影响请求。
 - 无法解析的历史值保留在输入文本中；保存时拒绝写入，用户可以纠正值或选择恢复默认。独立复核覆盖缺省/自定义/禁用、无效历史值、负数/溢出输入、保存与 provider 重建生效边界，未发现阻塞问题。定向 rustfmt、`git diff --check` 与 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；未运行测试、GUI 或 Windows/Linux 构建与运行。
+
+## 2026-11-15 pi-rust global CDN default
+- Added the global `cdnBaseUrl` Material setting alongside the per-operation install/update override. Precedence is per-operation value, then `RPI_CDN_BASE_URL`, then saved setting; blank clears only the saved setting.
+- The Material form uses the app-agent URL validator aligned with the pinned resolver and shows localized validation feedback in simplified Chinese, traditional Chinese, and English. CDN scope and GitHub manifest/archive fallback behavior are documented. The setting save itself performs no network request.
+- Independent review confirmed the pinned settings serializer persists/removes `cdnBaseUrl`, and invalid URLs cannot enter the install/update confirmation flow. Targeted `rustfmt --check`, `git diff --check`, and macOS `cargo check --locked --offline --jobs 6 -p app-unified` passed. Existing Android recovery dead-code and `block 0.1.6` future-incompatibility warnings remain. No tests, GUI, or Windows/Linux builds were run.

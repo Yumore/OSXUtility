@@ -39,7 +39,8 @@ pub use native_extension_packages::{
     canonicalize_native_extension_source_path, check_prebuilt_native_extension_update,
     install_native_extension_from_path, install_native_extension_from_source,
     install_prebuilt_native_extension, native_extension_packages,
-    uninstall_native_extension_package, NativeExtensionPackage,
+    uninstall_native_extension_package, validate_prebuilt_extension_cdn_base_url,
+    NativeExtensionPackage,
 };
 pub use native_extension_trust::{
     approved_native_extensions, installed_native_extensions, set_native_extension_approval,

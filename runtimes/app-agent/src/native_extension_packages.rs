@@ -116,6 +116,10 @@ fn resolve_cdn_base_url(cli_value: Option<&str>) -> Result<Option<Url>, String> 
     Ok(Some(url))
 }
 
+pub fn validate_prebuilt_extension_cdn_base_url(value: &str) -> Result<(), String> {
+    resolve_cdn_base_url(Some(value)).map(|_| ())
+}
+
 pub fn install_native_extension_from_source(
     name: &str,
     version: Option<&str>,
