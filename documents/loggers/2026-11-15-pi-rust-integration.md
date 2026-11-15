@@ -1,6 +1,6 @@
 # pi-rust 接入进度记录
 
-日期：2026-11-15
+日期：2026-11-16
 
 ## 本次改动
 
@@ -525,3 +525,10 @@
 - `autoSendMs` 创建倒计时，倒计时期间显示剩余秒数和取消按钮；文本变化或键盘输入会取消自动发送，保留草稿。切离聊天子视图或 Agent 页面也会取消倒计时，并在返回聊天时提示草稿仍保留。只有聊天可见、会话空闲且普通发送路径可用时才自动提交，并沿用现有消息/附件发送通路。会话停止、切换或 fork 时清除倒计时，避免旧会话草稿被发送到新会话。
 - 每个 100 ms 轮询最多向 UI 转发 16 项，单条及合并草稿最多 65,536 个字符；超限条目被拒绝并显示三语提示。超过平台可表示范围的自动发送延时会保留草稿但要求手动发送。草稿仅暂存内存，用户提交后使用正常聊天路径并进入会话历史。
 - 定向 rustfmt、`git diff --check` 与锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；构建保留既有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、实际扩展回调或 Windows/Linux 构建。
+
+
+## 2026-11-16 pi-rust `UiComponent`
+
+- app-agent 现在在既有 100 ms 扩展轮询中读取 `ExtensionStatusMailbox::panels()`，按 revision 变化发送快照并唤醒 Material 宿主。每个快照最多展示 128 个面板、累计内容不超过 1 MiB；重新验证上游 spec、过滤控制字符，超限或无效面板会被省略并显示三语提示。
+- Material 聊天按上游槽位绘制 footer 卡片、占用左右栏位的 sidebar 和锚定于聊天内容区的被动 overlay。保留排序、九点锚定、边框、宽高、`minScreenWidth`、偏移、显隐及 warning/error 文本高亮；侧栏收起时确保正文至少保留 48 个字符列宽。扩展提供的标题和内容作为纯文本，不执行标记或命令。
+- 定向 rustfmt、`git diff --check` 与锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过。构建保留既有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、实际扩展回调或 Windows/Linux 构建。

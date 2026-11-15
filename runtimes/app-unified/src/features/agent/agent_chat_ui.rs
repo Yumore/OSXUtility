@@ -437,6 +437,8 @@ pub(crate) struct AgentChatPanel {
     extension_command_output: Option<String>,
     extension_command_markdown: Option<MarkdownMessage>,
     extension_status: String,
+    extension_panels: Vec<(String, app_agent::extensions::ExtensionPanel)>,
+    extension_panels_omitted: usize,
     extension_auto_send: Option<PendingExtensionAutoSend>,
     extension_editor_notice: Option<&'static str>,
     extension_editor_focus_requested: bool,
@@ -522,6 +524,8 @@ impl AgentChatPanel {
             self.extension_theme_dirty = false;
         }
 
+        crate::agent_extension_panels_ui::show_sidebar_panels(ui, &self.extension_panels);
+        let chat_content_rect = ui.available_rect_before_wrap();
         ui.heading(language::text(language, "agent_chat_title"));
         ui.label(language::text(language, "agent_chat_description"));
         if !self.extension_status.is_empty() {
@@ -938,6 +942,17 @@ impl AgentChatPanel {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
         }
+        crate::agent_extension_panels_ui::render_footer_panels(
+            ui,
+            &self.extension_panels,
+            self.extension_panels_omitted,
+            language,
+        );
+        crate::agent_extension_panels_ui::render_anchored_panels(
+            ui.ctx(),
+            chat_content_rect,
+            &self.extension_panels,
+        );
     }
 
     fn ensure_started(&mut self) {
@@ -3608,6 +3623,8 @@ impl AgentChatPanel {
                     self.extension_capabilities = extension_capabilities;
                     self.extension_tool_activity.clear();
                     self.extension_status.clear();
+                    self.extension_panels.clear();
+                    self.extension_panels_omitted = 0;
                     self.replace_extension_themes(themes, theme_diagnostics);
                     self.oauth_providers = oauth_providers;
                     self.oauth_busy = None;
@@ -3808,6 +3825,10 @@ impl AgentChatPanel {
                 }
                 Ok(ChatEvent::ExtensionStatus(status)) => {
                     self.extension_status = status;
+                }
+                Ok(ChatEvent::ExtensionPanels { panels, omitted }) => {
+                    self.extension_panels = panels;
+                    self.extension_panels_omitted = omitted;
                 }
                 Ok(ChatEvent::ExtensionEditorText(edit)) => {
                     self.apply_extension_editor_text(edit);

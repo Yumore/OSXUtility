@@ -1791,6 +1791,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "agent_chat_extension_commands_title" => ["原生扩展命令", "原生擴充功能命令", "Native extension commands"],
         "agent_chat_extension_capabilities_title" => ["当前会话扩展能力", "目前工作階段擴充能力", "Current session extension capabilities"],
         "agent_chat_extension_status_title" => ["扩展状态", "擴充功能狀態", "Extension status"],
+        "agent_chat_extension_panels_limited" => ["部分扩展面板因超过显示上限而隐藏。", "部分擴充面板因超過顯示上限而隱藏。", "Some extension panels are hidden because they exceed the display limits."],
         "agent_chat_extension_auto_send" => ["扩展草稿将在 {seconds} 秒后自动发送；按键或编辑文本可取消。", "擴充功能草稿將於 {seconds} 秒後自動傳送；按鍵或編輯文字即可取消。", "Extension draft sends in {seconds}s; press any key or edit to cancel."],
         "agent_chat_extension_auto_send_cancel" => ["取消自动发送", "取消自動傳送", "Cancel auto-send"],
         "agent_chat_extension_auto_send_cancelled_hidden" => ["聊天视图关闭时已取消自动发送，草稿保留在输入框中。", "聊天檢視關閉時已取消自動傳送，草稿保留在輸入框中。", "Auto-send was canceled when the chat view closed; the draft remains in the composer."],

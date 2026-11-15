@@ -35,6 +35,8 @@ const MAX_ENTRY_LABEL_CHARS: usize = 128;
 const MAX_EXTENSION_STATUS_CHARS: usize = 1024;
 const MAX_EXTENSION_EDITOR_TEXT_CHARS: usize = 65_536;
 const MAX_EXTENSION_EDITOR_EDITS_PER_POLL: usize = 16;
+const MAX_EXTENSION_PANELS: usize = 128;
+const MAX_EXTENSION_PANEL_BYTES: usize = 1_048_576;
 const MAX_CHAT_THEMES: usize = 32;
 const MAX_CHAT_THEME_JSON_BYTES: usize = 128 * 1024;
 static ACTIVE_EXTENSION_RENDER_BATCHES: AtomicUsize = AtomicUsize::new(0);
@@ -383,6 +385,10 @@ pub enum ChatEvent {
     ToolApprovalRequired(crate::ToolApprovalRequest),
     ExtensionToolActivity(ExtensionToolActivity),
     ExtensionStatus(String),
+    ExtensionPanels {
+        panels: Vec<(String, crate::extensions::ExtensionPanel)>,
+        omitted: usize,
+    },
     ExtensionEditorText(crate::extensions::EditorTextEdit),
     ExtensionEditorTextRejected,
     ExtensionDialogRequested(crate::extensions::UiDialogRequest),
@@ -1100,6 +1106,73 @@ fn poll_extension_status(
     }
 }
 
+fn sanitize_extension_panel_text(text: &str, max_chars: usize) -> String {
+    text.chars()
+        .filter(|character| !character.is_control())
+        .take(max_chars)
+        .collect()
+}
+
+fn poll_extension_panels(
+    reload_context: &cli::session::ReloadContext,
+    previous_revision: &mut Option<u64>,
+    previous_snapshot: &mut Option<(Vec<(String, crate::extensions::ExtensionPanel)>, usize)>,
+    events: &mpsc::Sender<ChatEvent>,
+    wake_ui: &dyn Fn(),
+) {
+    let revision = reload_context.ext_status.revision();
+    if *previous_revision == Some(revision) {
+        return;
+    }
+    *previous_revision = Some(revision);
+
+    let mut panels = Vec::new();
+    let mut omitted = 0;
+    let mut total_bytes = 0usize;
+    for (key, mut panel) in reload_context.ext_status.panels() {
+        if panel.validate().is_err() || panels.len() >= MAX_EXTENSION_PANELS {
+            omitted += 1;
+            continue;
+        }
+        panel.title = sanitize_extension_panel_text(&panel.title, 256);
+        for line in &mut panel.lines {
+            *line = sanitize_extension_panel_text(line, 2048);
+        }
+        panel.highlights.retain_mut(|highlight| {
+            highlight.text = sanitize_extension_panel_text(&highlight.text, 256);
+            !highlight.text.is_empty()
+        });
+        let panel_bytes = panel.title.len()
+            + panel.lines.iter().map(String::len).sum::<usize>()
+            + panel
+                .highlights
+                .iter()
+                .map(|highlight| highlight.text.len())
+                .sum::<usize>();
+        if panel_bytes > MAX_EXTENSION_PANEL_BYTES.saturating_sub(total_bytes) {
+            omitted += 1;
+            continue;
+        }
+        total_bytes += panel_bytes;
+        panels.push((key, panel));
+    }
+
+    let snapshot = (panels, omitted);
+    if previous_snapshot.as_ref() == Some(&snapshot) {
+        return;
+    }
+    *previous_snapshot = Some(snapshot.clone());
+    if events
+        .send(ChatEvent::ExtensionPanels {
+            panels: snapshot.0,
+            omitted: snapshot.1,
+        })
+        .is_ok()
+    {
+        wake_ui();
+    }
+}
+
 fn poll_extension_editor_text(
     reload_context: &cli::session::ReloadContext,
     events: &mpsc::Sender<ChatEvent>,
@@ -1772,6 +1845,8 @@ async fn run_chat(
     extension_dialog_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut extension_status_revision = None;
     let mut extension_status_text = None;
+    let mut extension_panels_revision = None;
+    let mut extension_panels_snapshot = None;
     loop {
         if active_oauth.is_some() {
             let mut active = active_oauth.take().expect("active OAuth operation exists");
@@ -1786,6 +1861,13 @@ async fn run_chat(
                         &reload_context,
                         &mut extension_status_revision,
                         &mut extension_status_text,
+                        &events,
+                        wake_ui.as_ref(),
+                    );
+                    poll_extension_panels(
+                        &reload_context,
+                        &mut extension_panels_revision,
+                        &mut extension_panels_snapshot,
                         &events,
                         wake_ui.as_ref(),
                     );
@@ -1881,6 +1963,13 @@ async fn run_chat(
                         &reload_context,
                         &mut extension_status_revision,
                         &mut extension_status_text,
+                        &events,
+                        wake_ui.as_ref(),
+                    );
+                    poll_extension_panels(
+                        &reload_context,
+                        &mut extension_panels_revision,
+                        &mut extension_panels_snapshot,
                         &events,
                         wake_ui.as_ref(),
                     );
@@ -2020,6 +2109,13 @@ async fn run_chat(
                         &events,
                         wake_ui.as_ref(),
                     );
+                    poll_extension_panels(
+                        &reload_context,
+                        &mut extension_panels_revision,
+                        &mut extension_panels_snapshot,
+                        &events,
+                        wake_ui.as_ref(),
+                    );
                     poll_extension_editor_text(&reload_context, &events, wake_ui.as_ref());
                 }
                 command = commands.recv() => match command {
@@ -2092,6 +2188,13 @@ async fn run_chat(
                         &reload_context,
                         &mut extension_status_revision,
                         &mut extension_status_text,
+                        &events,
+                        wake_ui.as_ref(),
+                    );
+                    poll_extension_panels(
+                        &reload_context,
+                        &mut extension_panels_revision,
+                        &mut extension_panels_snapshot,
                         &events,
                         wake_ui.as_ref(),
                     );

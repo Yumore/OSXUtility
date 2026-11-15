@@ -16,6 +16,8 @@ mod application_collections_ui;
 mod applications;
 #[path = "features/agent/agent_catalog_ui.rs"]
 mod agent_catalog_ui;
+#[path = "features/agent/agent_extension_panels_ui.rs"]
+mod agent_extension_panels_ui;
 #[path = "features/agent/agent_chat_ui.rs"]
 mod agent_chat_ui;
 #[path = "features/agent/agent_remote_ui.rs"]
