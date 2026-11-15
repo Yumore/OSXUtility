@@ -737,15 +737,6 @@ async fn run_chat(
     } else {
         Vec::new()
     };
-    let resolved =
-        match cli::provider::resolve_for_cwd(None, None, None, None, None, &cwd, project_trusted) {
-            Ok(resolved) => resolved,
-            Err(_) => {
-                let _ = events.send(ChatEvent::Failed(ChatFailure::Configuration));
-                return;
-            }
-        };
-
     let mut args = cli::args::Args::default();
     args.no_tools = false;
     args.no_builtin_tools = false;
@@ -771,14 +762,51 @@ async fn run_chat(
     args.native_durable = true;
     args.session_dir = Some(session_root.clone());
 
-    let (harness, mut upstream_events, mut reload_context) =
-        match cli::session::build(&resolved, &args, &cwd, project_trusted).await {
-            Ok(session) => session,
-            Err(_) => {
-                let _ = events.send(ChatEvent::Failed(ChatFailure::Startup));
-                return;
-            }
-        };
+    let prepared_extensions = match cli::session::prepare_extensions(&args, &cwd, project_trusted) {
+        Ok(prepared) => prepared,
+        Err(_) => {
+            let failure = if approved_extensions.is_empty() {
+                ChatFailure::Startup
+            } else {
+                ChatFailure::Extension
+            };
+            let _ = events.send(ChatEvent::Failed(failure));
+            return;
+        }
+    };
+    if validate_extension_session(&prepared_extensions.extension_session, &approved_extensions)
+        .is_err()
+    {
+        let _ = events.send(ChatEvent::Failed(ChatFailure::Extension));
+        return;
+    }
+    let resolved = match cli::provider::resolve_with_extensions(
+        &args,
+        &cwd,
+        project_trusted,
+        &prepared_extensions.extension_session,
+    ) {
+        Ok(resolved) => resolved,
+        Err(_) => {
+            let _ = events.send(ChatEvent::Failed(ChatFailure::Configuration));
+            return;
+        }
+    };
+    let (harness, mut upstream_events, mut reload_context) = match cli::session::build_prepared(
+        &resolved,
+        &args,
+        &cwd,
+        project_trusted,
+        prepared_extensions,
+    )
+    .await
+    {
+        Ok(session) => session,
+        Err(_) => {
+            let _ = events.send(ChatEvent::Failed(ChatFailure::Startup));
+            return;
+        }
+    };
     let extension_tool_names =
         match validate_loaded_extensions(&reload_context, &approved_extensions) {
             Ok(names) => names,
@@ -1196,6 +1224,10 @@ async fn run_chat(
                         let source_session_id = session.harness().session_id();
                         let mut args = cli::args::Args::default();
                         args.fork = Some(source_session_id);
+                        if let Ok(current_model) = session.model().await {
+                            args.provider = Some(current_model.provider);
+                            args.model = Some(current_model.id);
+                        }
                         args.no_tools = false;
                         args.no_builtin_tools = false;
                         args.no_extensions = true;
@@ -1213,7 +1245,49 @@ async fn run_chat(
                         configure_extension_args(&mut args, project_trusted, &approved_extensions);
                         args.native_durable = true;
                         args.session_dir = Some(session_root.clone());
-                        match cli::session::build(&resolved, &args, &cwd, project_trusted).await {
+                        let prepared_extensions =
+                            match cli::session::prepare_extensions(&args, &cwd, project_trusted) {
+                                Ok(prepared) => prepared,
+                                Err(_) => {
+                                    let failure = if approved_extensions.is_empty() {
+                                        ChatFailure::Fork
+                                    } else {
+                                        ChatFailure::Extension
+                                    };
+                                    let _ = events.send(ChatEvent::Failed(failure));
+                                    continue;
+                                }
+                            };
+                        if validate_extension_session(
+                            &prepared_extensions.extension_session,
+                            &approved_extensions,
+                        )
+                        .is_err()
+                        {
+                            let _ = events.send(ChatEvent::Failed(ChatFailure::Extension));
+                            continue;
+                        }
+                        let fork_resolved = match cli::provider::resolve_with_extensions(
+                            &args,
+                            &cwd,
+                            project_trusted,
+                            &prepared_extensions.extension_session,
+                        ) {
+                            Ok(resolved) => resolved,
+                            Err(_) => {
+                                let _ = events.send(ChatEvent::Failed(ChatFailure::Fork));
+                                continue;
+                            }
+                        };
+                        match cli::session::build_prepared(
+                            &fork_resolved,
+                            &args,
+                            &cwd,
+                            project_trusted,
+                            prepared_extensions,
+                        )
+                        .await
+                        {
                             Ok((harness, fork_events, fork_reload_context)) => {
                                 let next_dialog_host = match ExtensionDialogHost::attach(&fork_reload_context) {
                                     Ok(host) => host,
@@ -1719,6 +1793,13 @@ fn validate_loaded_extensions(
     approved_extensions: &[crate::NativeExtension],
 ) -> Result<HashSet<String>, ()> {
     let extension_session = reload_context.extension_session.lock().map_err(|_| ())?;
+    validate_extension_session(&extension_session, approved_extensions)
+}
+
+fn validate_extension_session(
+    extension_session: &crate::extensions::ExtensionSession,
+    approved_extensions: &[crate::NativeExtension],
+) -> Result<HashSet<String>, ()> {
     let mut expected_paths = approved_extensions
         .iter()
         .map(|extension| extension.path.clone())

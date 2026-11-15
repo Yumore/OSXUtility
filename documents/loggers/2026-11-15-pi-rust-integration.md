@@ -264,3 +264,9 @@
 - selector 支持字符串及 `{value,label,description}` 项目，最多 10,000 项并每页展示 100 项；超过上限提示截断。回调输入和输出均限制 1 MiB。文本和 markdown 消息可显示；扩展命令返回的计划面板以及 TUI 专属组件暂时只作为普通文本/JSON回退显示。
 - 插件 C ABI 回调不可强制取消；关闭 chat worker 会取消本地挂起的 ask-user 请求并放弃结果接收器，仍运行的插件线程会保留其扩展 session/snapshot，直到回调返回。插件自身若无限运行，线程仍可能持续到应用进程退出。
 - 独立审查未发现会阻塞集成的遗漏；明确保留上述回调不可取消及终端专属展示差异。验证：`rustfmt --edition 2021 --check`、`git diff --check`、`cargo check --locked --offline --jobs 6 -p app-unified` 通过（macOS）。既有 Android recovery dead-code 警告及 `block 0.1.6` future-incompatibility 提示保留；未运行测试、真实扩展、GUI 或 Windows/Linux 验证。
+
+## 原生扩展 provider 解析续片
+
+- `run_chat` 现在在 provider 解析前调用 pi-rust `session::prepare_extensions`；先比对加载路径与已批准清单并重新核验审批指纹，再以相同的 extension session 调用 `provider::resolve_with_extensions`，最后把同一 prepared state 传给 `session::build_prepared`。扩展初始化不会重复执行。
+- 扩展 provider manifest 对应的已认证模型进入 `AgentSession` catalog，因此聊天模型选择器可选 package/legacy plugin provider，harness 使用上游解析出的 credential-bound runtime。fork 读取当前模型 provider/id 后重新准备扩展、解析和构建，维持 fork 的模型选择并绑定自己的 extension session。
+- 验证：`rustfmt --edition 2021 --check`、`git diff --check`、`cargo check --locked --offline --jobs 6 -p app-unified` 通过（macOS）；保留既存 Android recovery dead-code 和 `block 0.1.6` future-incompatibility 提示。未运行测试、OAuth 登录、扩展 provider API 请求、GUI 或 Windows/Linux 验证。Material OAuth 账号登录/管理 UI 仍待接入。
