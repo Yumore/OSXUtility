@@ -6,7 +6,7 @@
 
 use crate::{agent, ai, cli};
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::thread;
@@ -31,6 +31,32 @@ pub enum ChatSessionTarget {
     Latest,
     New,
     Resume(String),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ChatExportFormat {
+    #[default]
+    Markdown,
+    Html,
+    Jsonl,
+}
+
+impl ChatExportFormat {
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Markdown => "md",
+            Self::Html => "html",
+            Self::Jsonl => "jsonl",
+        }
+    }
+
+    fn upstream(self) -> cli::export::ExportFormat {
+        match self {
+            Self::Markdown => cli::export::ExportFormat::Markdown,
+            Self::Html => cli::export::ExportFormat::Html,
+            Self::Jsonl => cli::export::ExportFormat::Jsonl,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,6 +89,7 @@ pub enum ChatFailure {
     Compact,
     Tree,
     Navigate,
+    Export,
     Runtime,
 }
 
@@ -94,6 +121,9 @@ pub enum ChatEvent {
         usage: Option<ChatUsage>,
         retry_supported: bool,
     },
+    Exported {
+        path: PathBuf,
+    },
     Usage(ChatUsage),
     Streaming(String),
     Finished {
@@ -112,6 +142,7 @@ enum ChatCommand {
     Compact,
     LoadTree,
     NavigateTree(String),
+    Export(ChatExportFormat, PathBuf),
     Abort,
     Shutdown,
 }
@@ -151,6 +182,12 @@ impl ChatClient {
     pub fn navigate_tree(&self, entry_id: String) -> bool {
         self.commands
             .send(ChatCommand::NavigateTree(entry_id))
+            .is_ok()
+    }
+
+    pub fn export(&self, format: ChatExportFormat, path: PathBuf) -> bool {
+        self.commands
+            .send(ChatCommand::Export(format, path))
             .is_ok()
     }
 
@@ -319,7 +356,8 @@ async fn run_chat(
                         | ChatCommand::SetModel(_)
                         | ChatCommand::Compact
                         | ChatCommand::LoadTree
-                        | ChatCommand::NavigateTree(_),
+                        | ChatCommand::NavigateTree(_)
+                        | ChatCommand::Export(_, _),
                     ) => {}
                 },
                 result = active => {
@@ -445,6 +483,16 @@ async fn run_chat(
                             },
                             Err(_) => {
                                 let _ = events.send(ChatEvent::Failed(ChatFailure::Navigate));
+                            }
+                        }
+                    }
+                    Some(ChatCommand::Export(format, path)) => {
+                        match session.export(format.upstream(), &path).await {
+                            Ok(()) => {
+                                let _ = events.send(ChatEvent::Exported { path });
+                            }
+                            Err(_) => {
+                                let _ = events.send(ChatEvent::Failed(ChatFailure::Export));
                             }
                         }
                     }

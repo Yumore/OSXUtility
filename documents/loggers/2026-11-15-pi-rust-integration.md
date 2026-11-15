@@ -49,6 +49,18 @@
 - API 复核发现固定版本 `AgentSession::fork(label)` 实际调用 `navigate_tree(None, ...)`，而其 JSONL `move_lane(None)` 会将活动 tip 设为空；同一实现也忽略 label 参数。界面因此不调用该 helper，改用上游 TUI 的明确 entry-ID 导航；独立 session fork 仍待接入。
 - 简中、繁中、英语文案覆盖历史树按钮、筛选、当前位置、导航进度、错误和保留后续历史的说明。导航错误文案不推断操作失败前后的存储状态。
 
+## 会话导出续片
+
+- 对话页使用系统保存对话框选择 Markdown、HTML 或 JSONL 格式与目标路径，并通过上游 `AgentSession::export` 导出当前 session。导出在会话工作线程串行执行，进行中禁用发送、模型/会话切换、压缩、重试和重连。
+- 导出器读取当前 session 的会话条目和上游保留的未保存恢复消息；它不会读取或写出 provider `auth.json`、settings 或 API 凭据。JSONL 是上游的 entry 流格式，不是凭据或完整应用设置备份。导出仍含用户/assistant 内容和条目元数据，界面提醒分享前检查敏感信息。
+- 文件扩展名按所选格式补齐，完成后显示保存路径；操作失败只显示通用本地化错误。简中、繁中、英语覆盖格式、保存过滤器、提示、忙碌、成功和错误文案。
+
+## 会话导出验证
+
+- `rustfmt --edition 2021 --check` 覆盖本次修改的 Rust 文件；`git diff --check` 通过。
+- `cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 主机通过；仅有既存 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。
+- 未运行测试或实际导出 UI 流程；Windows/Linux 构建及运行未验证。
+
 ## 本续片验证
 
 - `rustfmt --edition 2021 --check runtimes/app-agent/src/chat.rs runtimes/app-unified/src/features/agent/agent_chat_ui.rs` 与 `git diff --check` 通过。

@@ -11,6 +11,7 @@ pub(crate) struct AgentChatPanel {
     ready: bool,
     running: bool,
     compacting: bool,
+    exporting: bool,
     tree_loading: bool,
     navigating_tree: bool,
     tree_visible: bool,
@@ -31,6 +32,8 @@ pub(crate) struct AgentChatPanel {
     current_tree_entry_id: Option<String>,
     error: Option<ChatFailure>,
     usage: Option<app_agent::ChatUsage>,
+    export_format: app_agent::ChatExportFormat,
+    exported_path: Option<String>,
 }
 
 impl AgentChatPanel {
@@ -43,6 +46,7 @@ impl AgentChatPanel {
         ui.horizontal(|ui| {
             if !self.running
                 && !self.compacting
+                && !self.exporting
                 && !self.tree_loading
                 && !self.navigating_tree
                 && self.pending_model.is_none()
@@ -96,6 +100,7 @@ impl AgentChatPanel {
                 .any(|message| message.role == ChatRole::User);
             let can_manage_turn = !self.running
                 && !self.compacting
+                && !self.exporting
                 && !self.tree_loading
                 && !self.navigating_tree
                 && self.pending_model.is_none();
@@ -130,7 +135,8 @@ impl AgentChatPanel {
                     ui.weak(language::text(language, "agent_chat_compacting"));
                 }
             });
-            self.show_tree_controls(ui, language, can_manage_turn);
+            self.show_export_controls(ui, language, can_manage_turn);
+            self.show_tree_controls(ui, language, can_manage_turn && !self.exporting);
             if let Some(usage) = &self.usage {
                 ui.small(
                     language::text(language, "agent_chat_usage")
@@ -182,6 +188,7 @@ impl AgentChatPanel {
                 } else {
                     let can_send = !self.input.trim().is_empty()
                         && !self.compacting
+                        && !self.exporting
                         && !self.tree_loading
                         && !self.navigating_tree
                         && self.pending_model.is_none();
@@ -207,7 +214,12 @@ impl AgentChatPanel {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
         }
-        if self.running || self.compacting || self.tree_loading || self.navigating_tree {
+        if self.running
+            || self.compacting
+            || self.exporting
+            || self.tree_loading
+            || self.navigating_tree
+        {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
         }
@@ -357,6 +369,73 @@ impl AgentChatPanel {
         }
     }
 
+    fn show_export_controls(&mut self, ui: &mut egui::Ui, language: Language, can_export: bool) {
+        ui.horizontal(|ui| {
+            ui.label(language::text(language, "agent_chat_export_format"));
+            ui.add_enabled_ui(can_export, |ui| {
+                egui::ComboBox::from_id_salt("agent_chat_export_format")
+                    .selected_text(export_format_label(self.export_format, language))
+                    .show_ui(ui, |ui| {
+                        for format in [
+                            app_agent::ChatExportFormat::Markdown,
+                            app_agent::ChatExportFormat::Html,
+                            app_agent::ChatExportFormat::Jsonl,
+                        ] {
+                            ui.selectable_value(
+                                &mut self.export_format,
+                                format,
+                                export_format_label(format, language),
+                            );
+                        }
+                    });
+            });
+            if ui
+                .add_enabled(
+                    can_export && !self.exporting,
+                    egui::Button::new(language::text(language, "agent_chat_export")),
+                )
+                .clicked()
+            {
+                let format = self.export_format;
+                let extension = format.extension();
+                let default_name = self
+                    .current_session_id
+                    .as_deref()
+                    .map(short_session_label)
+                    .map(|id| format!("session-{id}.{extension}"))
+                    .unwrap_or_else(|| format!("session.{extension}"));
+                let selected_path = rfd::FileDialog::new()
+                    .add_filter(export_filter_label(format, language), &[extension])
+                    .set_file_name(&default_name)
+                    .save_file();
+                if let Some(path) = selected_path {
+                    let path = with_export_extension(path, extension);
+                    if self
+                        .client
+                        .as_ref()
+                        .is_some_and(|client| client.export(format, path))
+                    {
+                        self.exporting = true;
+                        self.exported_path = None;
+                        self.error = None;
+                    } else {
+                        self.error = Some(ChatFailure::Runtime);
+                    }
+                }
+            }
+        });
+        ui.small(language::text(language, "agent_chat_export_hint"));
+        if let Some(path) = &self.exported_path {
+            ui.weak(language::text(language, "agent_chat_exported").replace("{path}", path));
+        }
+        if self.exporting {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.weak(language::text(language, "agent_chat_exporting"));
+            });
+        }
+    }
+
     fn poll(&mut self) {
         loop {
             let received = match self.client.as_ref() {
@@ -440,6 +519,11 @@ impl AgentChatPanel {
                     self.navigating_tree = false;
                     self.error = None;
                 }
+                Ok(ChatEvent::Exported { path }) => {
+                    self.exporting = false;
+                    self.exported_path = Some(path.to_string_lossy().into_owned());
+                    self.error = None;
+                }
                 Ok(ChatEvent::Streaming(text)) => {
                     if let Some(index) = self.streaming_index {
                         if let Some(message) = self.messages.get_mut(index) {
@@ -474,6 +558,9 @@ impl AgentChatPanel {
                         self.compacting = false;
                         self.clear_tree();
                     }
+                    if error == ChatFailure::Export {
+                        self.exporting = false;
+                    }
                     if error == ChatFailure::Tree {
                         self.tree_loading = false;
                     }
@@ -503,6 +590,7 @@ impl AgentChatPanel {
                 Err(TryRecvError::Disconnected) => {
                     self.running = false;
                     self.compacting = false;
+                    self.exporting = false;
                     self.clear_tree();
                     self.ready = false;
                     self.error = Some(ChatFailure::Runtime);
@@ -576,6 +664,7 @@ impl AgentChatPanel {
             ui.add_enabled_ui(
                 !self.running
                     && !self.compacting
+                    && !self.exporting
                     && !self.tree_loading
                     && !self.navigating_tree
                     && self.pending_model.is_none(),
@@ -635,6 +724,7 @@ impl AgentChatPanel {
         ui.add_enabled_ui(
             !self.running
                 && !self.compacting
+                && !self.exporting
                 && !self.tree_loading
                 && !self.navigating_tree
                 && self.pending_model.is_none(),
@@ -678,6 +768,7 @@ impl AgentChatPanel {
         self.ready = false;
         self.running = false;
         self.compacting = false;
+        self.exporting = false;
         self.retry_available = false;
         self.model = None;
         self.available_models.clear();
@@ -688,6 +779,7 @@ impl AgentChatPanel {
         self.input.clear();
         self.usage = None;
         self.error = None;
+        self.exported_path = None;
         self.clear_tree();
         self.target = target;
         self.ensure_started();
@@ -731,6 +823,36 @@ fn failure_key(failure: ChatFailure) -> &'static str {
         ChatFailure::Compact => "agent_chat_compact_error",
         ChatFailure::Tree => "agent_chat_tree_error",
         ChatFailure::Navigate => "agent_chat_tree_navigate_error",
+        ChatFailure::Export => "agent_chat_export_error",
         ChatFailure::Startup | ChatFailure::Runtime => "agent_chat_start_error",
     }
+}
+
+fn export_format_label(format: app_agent::ChatExportFormat, language: Language) -> &'static str {
+    let key = match format {
+        app_agent::ChatExportFormat::Markdown => "agent_chat_export_markdown",
+        app_agent::ChatExportFormat::Html => "agent_chat_export_html",
+        app_agent::ChatExportFormat::Jsonl => "agent_chat_export_jsonl",
+    };
+    language::text(language, key)
+}
+
+fn export_filter_label(format: app_agent::ChatExportFormat, language: Language) -> &'static str {
+    let key = match format {
+        app_agent::ChatExportFormat::Markdown => "agent_chat_export_filter_markdown",
+        app_agent::ChatExportFormat::Html => "agent_chat_export_filter_html",
+        app_agent::ChatExportFormat::Jsonl => "agent_chat_export_filter_jsonl",
+    };
+    language::text(language, key)
+}
+
+fn with_export_extension(mut path: std::path::PathBuf, extension: &str) -> std::path::PathBuf {
+    let has_expected_extension = path
+        .extension()
+        .and_then(std::ffi::OsStr::to_str)
+        .is_some_and(|current| current.eq_ignore_ascii_case(extension));
+    if !has_expected_extension {
+        path.set_extension(extension);
+    }
+    path
 }
