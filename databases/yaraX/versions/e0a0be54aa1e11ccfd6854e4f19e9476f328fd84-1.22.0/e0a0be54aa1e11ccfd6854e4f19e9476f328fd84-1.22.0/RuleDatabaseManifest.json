@@ -1,0 +1,13 @@
+{
+  "Engine": "YARA-X",
+  "YaraXVersion": "1.22.0",
+  "RuleSource": "ReversingLabs/reversinglabs-yara-rules",
+  "Commit": "e0a0be54aa1e11ccfd6854e4f19e9476f328fd84",
+  "ArchiveUri": "https://codeload.github.com/reversinglabs/reversinglabs-yara-rules/zip/e0a0be54aa1e11ccfd6854e4f19e9476f328fd84",
+  "ArchiveSha256": "8572f9efc8f5b196e8343a9bb74a5da2c403665670a891f1b0ac7d3fa54eefd0",
+  "RuleCount": 310,
+  "CompiledRulesSha256": "3537e2d8fce0fd9a0a29f8d8ecb0a384b7036fef43b34d1240065fd4d87d6239",
+  "License": "MIT",
+  "LicensePath": "LICENSE",
+  "UpdatedAt": "2026-10-26T07:26:14.9342748Z"
+}

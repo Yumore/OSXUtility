@@ -1,16 +1,8 @@
-# Xcode build output
-DerivedData/
-build/
-
-# AntiDefender local runtime and generated data
-/target/
-/outputs/
-/downloads/
-/databases/
-/reports/
-/antidefender-cli.exe
-/AntiDefender.exe
-/Sha256Sums.txt
-/releases/
-/dist/
+build
+target
+outputs
+downloads
+reports
+releases
+dist
 **/.DS_Store
