@@ -145,3 +145,10 @@
 
 - `rustfmt --edition 2021 --check`、`git diff --check` 与 `cargo check --locked --offline --jobs 6 -p app-unified` 通过；构建输出有既有 Android recovery dead-code 警告及 `block 0.1.6` future-incompatibility 提示。
 - 未运行测试；macOS GUI 交互、真实 provider 工具调用及 Windows/Linux 构建/运行未验证。
+
+## Material Markdown 聊天转录续片
+
+- 聊天转录不再以纯文本显示消息，用户和 assistant 消息均使用固定 pi-rust revision 的 `rpi-tui::Markdown` 解析和渲染。保留标题、列表、引用、表格、代码块语法高亮、链接标签/URL，以及上游支持的 Mermaid 流程图/时序图文本化展示。
+- 将 renderer ANSI SGR 前景色、背景色、斜体、下划线和删除线转换为 egui `LayoutJob`，使用当前 Material 浅色/深色调色板；egui 没有原生粗体字段，粗体标记改用轻微字号与字距强调。每条聊天消息持有 renderer 缓存，流式文本变更时更新对应 renderer；复用上游 `RenderedDocument` 行块，避免每帧复制完整行列表。
+- 链接以可读文本和 URL 展示，尚未接入点击跳转；终端编辑器、键盘操作及其它 TUI 专属组件仍待迁移。未改动会话存储、provider 或工具授权流程。
+- 验证：`cargo check --locked --offline --jobs 6 -p app-unified` 通过；本续片 `markdown_view.rs`、聊天 UI 的 rustfmt 检查与 `git diff --check` 通过。构建保留既有 Android recovery dead-code 警告及 `block 0.1.6` future-incompatibility 提示。未运行测试、真实模型请求或 GUI；Windows/Linux 构建与运行未验证。

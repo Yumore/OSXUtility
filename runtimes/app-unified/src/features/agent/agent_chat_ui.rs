@@ -5,6 +5,8 @@ use eframe::egui::{self, RichText};
 use std::path::PathBuf;
 use std::sync::mpsc::TryRecvError;
 
+use crate::agent_markdown_view::{self, MarkdownMessage};
+
 const MAX_CHAT_IMAGES: usize = 4;
 const MAX_CHAT_IMAGE_BYTES: usize = 5 * 1024 * 1024;
 const MAX_CHAT_IMAGE_TOTAL_BYTES: usize = 16 * 1024 * 1024;
@@ -45,6 +47,8 @@ pub(crate) struct AgentChatPanel {
     workspace: Option<PathBuf>,
     sessions: Vec<app_agent::ChatSessionInfo>,
     messages: Vec<ChatMessage>,
+    rendered_messages: Vec<MarkdownMessage>,
+    markdown_theme: Option<ThemeMode>,
     resources: app_agent::ChatResources,
     tool_approvals: Vec<app_agent::ToolApprovalRequest>,
     resource_instructions: String,
@@ -69,6 +73,11 @@ impl AgentChatPanel {
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
         self.ensure_started();
         self.poll();
+        self.sync_rendered_messages();
+        if self.markdown_theme != Some(theme) {
+            agent_markdown_view::apply_material_theme(theme);
+            self.markdown_theme = Some(theme);
+        }
 
         ui.heading(language::text(language, "agent_chat_title"));
         ui.label(language::text(language, "agent_chat_description"));
@@ -202,7 +211,9 @@ impl AgentChatPanel {
                     if self.messages.is_empty() {
                         ui.weak(language::text(language, "agent_chat_empty"));
                     }
-                    for message in &self.messages {
+                    for (message, rendered) in
+                        self.messages.iter().zip(self.rendered_messages.iter())
+                    {
                         super::material_card(ui, theme, |ui| {
                             let role_key = match message.role {
                                 ChatRole::User => "agent_chat_user",
@@ -210,7 +221,7 @@ impl AgentChatPanel {
                             };
                             ui.label(RichText::new(language::text(language, role_key)).strong());
                             ui.add_space(4.0);
-                            ui.label(&message.text);
+                            rendered.show(ui);
                             if !message.images.is_empty() {
                                 ui.weak(
                                     language::text(language, "agent_chat_image_count")
@@ -1261,6 +1272,15 @@ impl AgentChatPanel {
                     break;
                 }
             }
+        }
+    }
+
+    fn sync_rendered_messages(&mut self) {
+        self.rendered_messages
+            .resize_with(self.messages.len(), MarkdownMessage::new);
+        self.rendered_messages.truncate(self.messages.len());
+        for (message, rendered) in self.messages.iter().zip(&mut self.rendered_messages) {
+            rendered.set_content(&message.text);
         }
     }
 
