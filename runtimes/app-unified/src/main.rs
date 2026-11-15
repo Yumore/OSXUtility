@@ -592,6 +592,8 @@ struct UnifiedApp {
     pending_brew_uninstall: Option<Receiver<Result<String, String>>>,
     confirm_brew_update: bool,
     pending_brew_update: Option<Receiver<Result<String, String>>>,
+    brew_update_activity_task: Option<activity_task_reporter::ActivityTaskReporter>,
+    brew_update_activity_language: Option<language::Language>,
     brew_notice: Option<Result<String, String>>,
     linux_inventory: Option<linux_packages::Inventory>,
     linux_filter: String,
@@ -1683,6 +1685,8 @@ impl UnifiedApp {
             pending_brew_uninstall: None,
             confirm_brew_update: false,
             pending_brew_update: None,
+            brew_update_activity_task: None,
+            brew_update_activity_language: None,
             brew_notice: None,
             linux_inventory: None,
             linux_filter: String::new(),
@@ -3884,12 +3888,47 @@ impl UnifiedApp {
         {
             return;
         }
+        let language_id = self.preferences.language;
+        let mut activity = self.activity_task_handle.begin(
+            language::text(language_id, "activity_task_homebrew_metadata_update"),
+            language::text(language_id, "nav_packages"),
+        );
+        activity.progress(
+            language::text(language_id, "activity_task_homebrew_metadata_update_stage"),
+            None,
+            None,
+            "",
+        );
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = sender.send(homebrew::update_catalog());
         });
+        self.brew_update_activity_task = Some(activity);
+        self.brew_update_activity_language = Some(language_id);
         self.pending_brew_update = Some(receiver);
         self.brew_notice = None;
+    }
+
+    fn finish_brew_update_activity(&mut self, succeeded: bool) {
+        let language_id = self
+            .brew_update_activity_language
+            .unwrap_or(self.preferences.language);
+        let (status, summary_key) = if succeeded {
+            (
+                app_core::status::OperationStatus::Success,
+                "activity_task_homebrew_metadata_update_success",
+            )
+        } else {
+            (
+                app_core::status::OperationStatus::Failure,
+                "activity_task_homebrew_metadata_update_failure",
+            )
+        };
+        if let Some(task) = &mut self.brew_update_activity_task {
+            task.finish(status, language::text(language_id, summary_key));
+        }
+        self.brew_update_activity_task = None;
+        self.brew_update_activity_language = None;
     }
 
     fn search_catalog(&mut self) {
@@ -5304,11 +5343,13 @@ impl UnifiedApp {
         if let Some(receiver) = &self.pending_brew_update {
             match receiver.try_recv() {
                 Ok(result) => {
+                    self.finish_brew_update_activity(result.is_ok());
                     self.brew_notice = Some(result);
                     self.pending_brew_update = None;
                     self.refresh_brew();
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
+                    self.finish_brew_update_activity(false);
                     self.brew_notice = Some(Err(
                         "Homebrew metadata update stopped unexpectedly.".to_owned()
                     ));
