@@ -505,3 +505,10 @@
 - Added persisted three-language Material settings for `no_skills`, `no_prompt_templates`, `no_context_files`, and `no_themes`; ordinary and fork sessions pass all four settings to the pinned pi-rust Args. Changed settings request chat reconnect; failed saves restore the previous preferences.
 - The existing workspace trust gate still disables project context files for untrusted workspaces. `no_context_files` controls upstream automatic context discovery; user-selected workspace context remains a separate explicit app flow. Disabling custom themes leaves built-in themes available.
 - `rustfmt`, `git diff --check`, and `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` passed. A targeted three-language key audit passed. No tests, GUI, or Windows/Linux builds were run. Existing Android recovery dead-code and `block 0.1.6` future-incompatibility warnings remain.
+
+## 2026-11-15 pi-rust 临时会话
+
+- 会话选择器新增临时会话入口，映射固定版本 `rpi-cli::Args.no_session`。上游在该标志下优先选择内存 `InMemorySessionStorage`，会话 ID 为固定字符串 `ephemeral`，不写入 pi-rust JSONL 会话历史。
+- Material 界面保留已保存会话切换及显式导出；临时会话显示内存保存提示，并隐藏重命名、fork、累计历史用量及 durable 工作流/历史入口。普通工具仍按原有逐项授权规则运行，授权后仍可修改文件。该模式关闭本工程的 native durable 扩展，避免将固定会话 ID 绑定到持久化工作流记录。
+- 临时目标在 Ready 和设置重连后保持为临时模式；后端拒绝临时会话 fork。会话列表操作可切回已保存会话。
+- 验证：定向 `rustfmt --check`、三语键存在性核对、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI、模型请求或 Windows/Linux 构建与运行。

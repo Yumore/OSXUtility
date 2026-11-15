@@ -569,6 +569,12 @@ impl AgentChatPanel {
         } else {
             ui.add_space(8.0);
             self.show_session_selector(ui, language);
+            if self.is_ephemeral_session() {
+                ui.colored_label(
+                    app_material::warning(),
+                    language::text(language, "agent_chat_temporary_session_active"),
+                );
+            }
             self.show_model_selector(ui, language);
             self.show_thinking_selector(ui, language);
             let has_turn = self
@@ -649,77 +655,83 @@ impl AgentChatPanel {
                         .replace("{tokens}", &usage.total_tokens.to_string())
                         .replace("{cost}", &format!("{:.4}", usage.cost_total)),
                 );
-                ui.collapsing(language::text(language, "agent_chat_usage_details"), |ui| {
-                    ui.small(
-                        language::text(language, "agent_chat_usage_cached")
-                            .replace("{tokens}", &usage.cached_tokens.to_string()),
-                    );
-                    ui.small(
-                        language::text(language, "agent_chat_usage_uncached")
-                            .replace("{tokens}", &usage.uncached_tokens.to_string()),
-                    );
-                    let input_tokens = usage.cached_tokens.saturating_add(usage.uncached_tokens);
-                    if input_tokens > 0 {
-                        let ratio = (usage.cached_tokens.max(0) as f64 / input_tokens as f64)
-                            .clamp(0.0, 1.0)
-                            * 100.0;
+                if !self.is_ephemeral_session() {
+                    ui.collapsing(language::text(language, "agent_chat_usage_details"), |ui| {
                         ui.small(
-                            language::text(language, "agent_chat_usage_cache_hit")
-                                .replace("{ratio}", &format!("{ratio:.1}%")),
-                        );
-                    } else {
-                        ui.small(language::text(
-                            language,
-                            "agent_chat_usage_cache_unavailable",
-                        ));
-                    }
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add_enabled(
-                                can_manage_turn && !self.usage_details_busy,
-                                egui::Button::new(language::text(
-                                    language,
-                                    "agent_chat_usage_details_load",
-                                )),
-                            )
-                            .clicked()
-                        {
-                            load_usage_details = true;
-                        }
-                        if self.usage_details_busy {
-                            ui.spinner();
-                            ui.weak(language::text(language, "agent_chat_usage_details_loading"));
-                        }
-                    });
-                    if self.usage_details_error {
-                        ui.small(language::text(language, "agent_chat_usage_details_error"));
-                    }
-                    if let Some(details) = &self.usage_details {
-                        ui.small(
-                            language::text(language, "agent_chat_usage_input_output")
-                                .replace("{input}", &details.input_tokens.to_string())
-                                .replace("{output}", &details.output_tokens.to_string()),
+                            language::text(language, "agent_chat_usage_cached")
+                                .replace("{tokens}", &usage.cached_tokens.to_string()),
                         );
                         ui.small(
-                            language::text(language, "agent_chat_usage_lane")
-                                .replace("{lane}", &details.lane),
+                            language::text(language, "agent_chat_usage_uncached")
+                                .replace("{tokens}", &usage.uncached_tokens.to_string()),
                         );
-                        if let Some(leaf_id) = details.leaf_id.as_deref() {
+                        let input_tokens =
+                            usage.cached_tokens.saturating_add(usage.uncached_tokens);
+                        if input_tokens > 0 {
+                            let ratio = (usage.cached_tokens.max(0) as f64 / input_tokens as f64)
+                                .clamp(0.0, 1.0)
+                                * 100.0;
                             ui.small(
-                                language::text(language, "agent_chat_usage_leaf")
-                                    .replace("{leaf}", leaf_id),
-                            );
-                        }
-                        if let Some(operation) = details.active_operation.as_deref() {
-                            ui.small(
-                                language::text(language, "agent_chat_usage_active")
-                                    .replace("{operation}", operation),
+                                language::text(language, "agent_chat_usage_cache_hit")
+                                    .replace("{ratio}", &format!("{ratio:.1}%")),
                             );
                         } else {
-                            ui.small(language::text(language, "agent_chat_usage_idle"));
+                            ui.small(language::text(
+                                language,
+                                "agent_chat_usage_cache_unavailable",
+                            ));
                         }
-                    }
-                });
+                        ui.horizontal(|ui| {
+                            if ui
+                                .add_enabled(
+                                    can_manage_turn && !self.usage_details_busy,
+                                    egui::Button::new(language::text(
+                                        language,
+                                        "agent_chat_usage_details_load",
+                                    )),
+                                )
+                                .clicked()
+                            {
+                                load_usage_details = true;
+                            }
+                            if self.usage_details_busy {
+                                ui.spinner();
+                                ui.weak(language::text(
+                                    language,
+                                    "agent_chat_usage_details_loading",
+                                ));
+                            }
+                        });
+                        if self.usage_details_error {
+                            ui.small(language::text(language, "agent_chat_usage_details_error"));
+                        }
+                        if let Some(details) = &self.usage_details {
+                            ui.small(
+                                language::text(language, "agent_chat_usage_input_output")
+                                    .replace("{input}", &details.input_tokens.to_string())
+                                    .replace("{output}", &details.output_tokens.to_string()),
+                            );
+                            ui.small(
+                                language::text(language, "agent_chat_usage_lane")
+                                    .replace("{lane}", &details.lane),
+                            );
+                            if let Some(leaf_id) = details.leaf_id.as_deref() {
+                                ui.small(
+                                    language::text(language, "agent_chat_usage_leaf")
+                                        .replace("{leaf}", leaf_id),
+                                );
+                            }
+                            if let Some(operation) = details.active_operation.as_deref() {
+                                ui.small(
+                                    language::text(language, "agent_chat_usage_active")
+                                        .replace("{operation}", operation),
+                                );
+                            } else {
+                                ui.small(language::text(language, "agent_chat_usage_idle"));
+                            }
+                        }
+                    });
+                }
             }
             if load_usage_details {
                 self.request_usage_details();
@@ -931,6 +943,10 @@ impl AgentChatPanel {
             Ok(client) => self.client = Some(client),
             Err(error) => self.error = Some(error),
         }
+    }
+
+    fn is_ephemeral_session(&self) -> bool {
+        matches!(&self.target, app_agent::ChatSessionTarget::Ephemeral)
     }
 
     fn restart_client(&mut self) {
@@ -1472,10 +1488,12 @@ impl AgentChatPanel {
             language::text(language, "agent_chat_read_scope_notice")
                 .replace("{workspace}", &workspace_text),
         );
-        ui.small(language::text(language, "agent_chat_durable_notice"));
-        self.show_durable_status(ui, language, can_change);
-        ui.small(language::text(language, "agent_chat_durable_status_hint"));
-        self.show_durable_history(ui, language, can_change);
+        if !self.is_ephemeral_session() {
+            ui.small(language::text(language, "agent_chat_durable_notice"));
+            self.show_durable_status(ui, language, can_change);
+            ui.small(language::text(language, "agent_chat_durable_status_hint"));
+            self.show_durable_history(ui, language, can_change);
+        }
         ui.small(
             language::text(language, "agent_chat_project_resource_notice")
                 .replace("{workspace}", &workspace_text),
@@ -3454,7 +3472,9 @@ impl AgentChatPanel {
                     self.pending_thinking_level = None;
                     self.thinking_level = Some(thinking_level);
                     self.clear_tree();
-                    self.target = app_agent::ChatSessionTarget::Resume(session_id.clone());
+                    if !matches!(&self.target, app_agent::ChatSessionTarget::Ephemeral) {
+                        self.target = app_agent::ChatSessionTarget::Resume(session_id.clone());
+                    }
                     self.current_session_id = Some(session_id);
                     self.session_name = session_name.clone().unwrap_or_default();
                     self.saved_session_name = session_name.unwrap_or_default();
@@ -4259,8 +4279,10 @@ impl AgentChatPanel {
 
     fn show_session_selector(&mut self, ui: &mut egui::Ui, language: Language) {
         let current = self.current_session_id.clone();
+        let ephemeral = self.is_ephemeral_session();
         let mut selected = current.clone();
         let mut create_new = false;
+        let mut create_temporary = false;
         let mut fork_current = false;
         let can_manage_session = !self.running
             && !self.compacting
@@ -4277,10 +4299,18 @@ impl AgentChatPanel {
         ui.add_enabled_ui(can_manage_session, |ui| {
             ui.horizontal(|ui| {
                 ui.label(language::text(language, "agent_chat_session"));
+                let selected_text = if ephemeral {
+                    language::text(language, "agent_chat_temporary_session_label").to_owned()
+                } else {
+                    current
+                        .as_deref()
+                        .map(short_session_label)
+                        .unwrap_or_else(|| {
+                            language::text(language, "agent_chat_session_unknown").to_owned()
+                        })
+                };
                 egui::ComboBox::from_id_salt("agent_chat_session_selector")
-                    .selected_text(current.as_deref().map(short_session_label).unwrap_or_else(
-                        || language::text(language, "agent_chat_session_unknown").to_owned(),
-                    ))
+                    .selected_text(selected_text)
                     .show_ui(ui, |ui| {
                         for session in &self.sessions {
                             ui.selectable_value(
@@ -4297,8 +4327,15 @@ impl AgentChatPanel {
                     create_new = true;
                 }
                 if ui
+                    .button(language::text(language, "agent_chat_temporary_session"))
+                    .clicked()
+                {
+                    create_temporary = true;
+                }
+                if ui
                     .add_enabled(
-                        can_manage_session
+                        !ephemeral
+                            && can_manage_session
                             && self
                                 .messages
                                 .iter()
@@ -4311,42 +4348,49 @@ impl AgentChatPanel {
                     fork_current = true;
                 }
             });
-            ui.horizontal_wrapped(|ui| {
-                ui.label(language::text(language, "agent_chat_session_name"));
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.session_name)
-                        .desired_width(220.0)
-                        .char_limit(128)
-                        .hint_text(language::text(language, "agent_chat_session_name_hint")),
-                );
-                let name = self.session_name.trim().to_owned();
-                if ui
-                    .add_enabled(
-                        !self.session_name_saving
-                            && name != self.saved_session_name
-                            && self.client.is_some(),
-                        egui::Button::new(language::text(language, "agent_chat_session_name_save")),
-                    )
-                    .clicked()
-                {
-                    let name = (!name.is_empty()).then_some(name);
-                    if self
-                        .client
-                        .as_ref()
-                        .is_some_and(|client| client.set_session_name(name))
+            if !ephemeral {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(language::text(language, "agent_chat_session_name"));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.session_name)
+                            .desired_width(220.0)
+                            .char_limit(128)
+                            .hint_text(language::text(language, "agent_chat_session_name_hint")),
+                    );
+                    let name = self.session_name.trim().to_owned();
+                    if ui
+                        .add_enabled(
+                            !self.session_name_saving
+                                && name != self.saved_session_name
+                                && self.client.is_some(),
+                            egui::Button::new(language::text(
+                                language,
+                                "agent_chat_session_name_save",
+                            )),
+                        )
+                        .clicked()
                     {
-                        self.session_name_saving = true;
-                        self.error = None;
-                    } else {
-                        self.error = Some(ChatFailure::Runtime);
+                        let name = (!name.is_empty()).then_some(name);
+                        if self
+                            .client
+                            .as_ref()
+                            .is_some_and(|client| client.set_session_name(name))
+                        {
+                            self.session_name_saving = true;
+                            self.error = None;
+                        } else {
+                            self.error = Some(ChatFailure::Runtime);
+                        }
                     }
-                }
-                if self.session_name_saving {
-                    ui.spinner();
-                }
-            });
+                    if self.session_name_saving {
+                        ui.spinner();
+                    }
+                });
+            }
         });
-        if create_new {
+        if create_temporary {
+            self.switch_session(app_agent::ChatSessionTarget::Ephemeral);
+        } else if create_new {
             self.switch_session(app_agent::ChatSessionTarget::New);
         } else if fork_current {
             if self

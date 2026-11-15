@@ -33,6 +33,11 @@
 | `rpi-cli` | 单次 prompt、text/json/RPC 模式、provider/model/auth/settings（含 `defaultTools` 内置工具选择）/system-prompt override/thinking level、resume/session、compact/retry/export/fork、扩展/资源/包管理、server/connect、文档/技能/模板、install/update | 将用户可见命令动作映射成 Material 页、对话操作、后台任务和远程连接设置 | 目录、默认模型与 `defaultThinkingLevel`、harness retry/compaction policy、`streamIdleTimeout`、`httpIdleTimeout` 和 `thinkingBudgets` 设置、凭据管理与 Material OAuth begin/exchange/refresh/revoke、compare-before-replace 刷新、自定义 provider/model 编辑、受用户点击触发的 provider 模型列表 GET 连通性诊断、会话列表/新建/恢复、独立会话 fork、compact、retry、thinking level、历史树定位、steer/follow-up 排队、Markdown/HTML/JSONL 对话导出、用户级 skill/template 浏览与显式调用、额外 `skillDirs` / `promptDirs` 路径管理、用户选择的工作区 Markdown 技能/模板、嵌入式只读 pi-rust 文档查询，以及逐项批准的 durable 原型和 `read`/`ls`/`grep`/`find`/`write`/`edit`/`bash` 已接入；Windows 构建另有 PowerShell；可持久化关闭技能、提示模板、上下文文件及自定义主题加载并应用于普通/fork 会话；项目上下文仍仅在工作区显式信任后自动发现；原生扩展包支持预编译、crates.io 源码和本地 `--path` 构建、自定义 GitHub 仓库、CDN 覆盖、更新检查、更新和卸载，CDN URL 解析由 app-agent 对齐上游，归档传输和校验回退使用上游实现；扩展 provider 已纳入普通/fork 会话模型解析；会话内 `/reload` 可重载已批准扩展、skills/templates、系统提示和工具，并刷新 Material 资源/provider/command/model 状态；RPC 远程客户端和 Material 会话控制已接入，服务端依赖上游 `rpi-package` 的 `rpi-server` 扩展且协议为明文 TCP；本地 resource 的 list/inspect/install/update/reinstall/remove/recover 已接入 Material 快照管理器：隔离 helper 调用上游 JSON v1 API，显式选择 project/global 范围并逐次确认；SQLite durable journal 和独立历史/诊断视图仍未接入，其他 CLI 功能继续审计 |
 | `rpi-telemetry` | runtime telemetry 和使用事件 | 隐私设置、诊断/用量视图与受控日志 | 上游仅提供本地 span 接口和 JSON writer；默认 no-op，固定版本的其他 crate 没有生产调用点，也没有远程 exporter、遥测端点或偏好设置。本工程未加无效开关 |
 
+## 2026-11-15 临时会话
+
+- 聊天页支持开始 pi-rust `--no-session` 等效的临时会话，固定版本上游使用纯内存 session storage，不生成 JSONL 历史。临时会话可切回会话列表中的已保存会话，也可由用户显式导出。
+- 临时模式保留每次调用的工具授权，明确披露获准的工具仍可能修改文件；关闭本工程 native durable 工作流扩展，并隐藏 rename/fork、持久化用量明细和 durable 记录入口。fork 由 UI 和后端共同拒绝。
+
 ## 2026-11-15 请求超时设置
 
 - 将固定版本 `rpi-cli::Args.timeout` 接入 Material Agent Settings。该值是每次模型 API 请求的总时限，与流式响应静默超时和 HTTP 连接池空闲超时分别配置。

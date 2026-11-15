@@ -24,3 +24,7 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 ## 复核
 
 删除前检查了仓库内 C# 类型/文件名引用、PowerShell `Add-Type` 装载路径、Rust 发布脚本以及受跟踪的 `.csproj`/`.sln` 文件。保留项仍有明确 PowerShell 调用点。Rust/macOS 编译只用于确认删除没有影响统一 Rust 应用；Windows PowerShell UI 未在本机运行验证。
+
+## 2026-11-15 后续复核
+
+重新检查后没有发现可再删除且已完成 Rust 替代的 Swift、Python 或 C# 源码，因此本轮没有新增源码删除。Tracked Xcode target 仍引用 Swift 文件；Android CleanAd Python 工具目录不是本仓库跟踪文件，且上游功能仍有未迁移缺口；Cargo 许可证收集 Python 脚本仍由 macOS 打包脚本调用；4 个剩余 C# 文件仍被 PowerShell 模块动态加载。上次移除的 5 个孤立 C# 启动器/终端文件已在 `45fd0b64` 提交中完成。

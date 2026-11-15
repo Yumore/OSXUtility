@@ -81,6 +81,7 @@ pub enum ChatSessionTarget {
     #[default]
     Latest,
     New,
+    Ephemeral,
     Resume(String),
 }
 
@@ -1485,12 +1486,14 @@ async fn run_chat(
     args.skill = project_skill_paths.clone();
     args.prompt_template = project_template_paths.clone();
     configure_extension_args(&mut args, project_trusted, &approved_extensions);
+    let ephemeral = matches!(&target, ChatSessionTarget::Ephemeral);
     match &target {
         ChatSessionTarget::Latest => args.continue_session = !listed_sessions.is_empty(),
         ChatSessionTarget::New => {}
+        ChatSessionTarget::Ephemeral => args.no_session = true,
         ChatSessionTarget::Resume(id) => args.session = Some(id.clone()),
     }
-    args.native_durable = true;
+    args.native_durable = !ephemeral;
     args.session_dir = Some(session_root.clone());
 
     let prepared_extensions = match cli::session::prepare_extensions(&args, &cwd, project_trusted) {
@@ -2367,6 +2370,9 @@ async fn run_chat(
                                 let _ = events.send(ChatEvent::Failed(ChatFailure::Tree));
                             }
                         }
+                    }
+                    Some(ChatCommand::ForkSession) if ephemeral => {
+                        let _ = events.send(ChatEvent::Failed(ChatFailure::Runtime));
                     }
                     Some(ChatCommand::ForkSession) => {
                         let source_session_id = session.harness().session_id();
