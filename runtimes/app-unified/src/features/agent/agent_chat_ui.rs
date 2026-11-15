@@ -409,6 +409,10 @@ pub(crate) struct AgentChatPanel {
     tree_label_saving: bool,
     error: Option<ChatFailure>,
     usage: Option<app_agent::ChatUsage>,
+    usage_details: Option<app_agent::ChatUsageDetails>,
+    usage_details_busy: bool,
+    usage_details_error: bool,
+    usage_details_generation: u64,
     export_format: app_agent::ChatExportFormat,
     exported_path: Option<String>,
 }
@@ -590,6 +594,7 @@ impl AgentChatPanel {
             );
             self.show_export_controls(ui, language, can_manage_turn);
             self.show_tree_controls(ui, language, can_manage_turn && !self.exporting);
+            let mut load_usage_details = false;
             if let Some(usage) = &self.usage {
                 ui.small(
                     language::text(language, "agent_chat_usage")
@@ -621,7 +626,56 @@ impl AgentChatPanel {
                             "agent_chat_usage_cache_unavailable",
                         ));
                     }
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(
+                                can_manage_turn && !self.usage_details_busy,
+                                egui::Button::new(language::text(
+                                    language,
+                                    "agent_chat_usage_details_load",
+                                )),
+                            )
+                            .clicked()
+                        {
+                            load_usage_details = true;
+                        }
+                        if self.usage_details_busy {
+                            ui.spinner();
+                            ui.weak(language::text(language, "agent_chat_usage_details_loading"));
+                        }
+                    });
+                    if self.usage_details_error {
+                        ui.small(language::text(language, "agent_chat_usage_details_error"));
+                    }
+                    if let Some(details) = &self.usage_details {
+                        ui.small(
+                            language::text(language, "agent_chat_usage_input_output")
+                                .replace("{input}", &details.input_tokens.to_string())
+                                .replace("{output}", &details.output_tokens.to_string()),
+                        );
+                        ui.small(
+                            language::text(language, "agent_chat_usage_lane")
+                                .replace("{lane}", &details.lane),
+                        );
+                        if let Some(leaf_id) = details.leaf_id.as_deref() {
+                            ui.small(
+                                language::text(language, "agent_chat_usage_leaf")
+                                    .replace("{leaf}", leaf_id),
+                            );
+                        }
+                        if let Some(operation) = details.active_operation.as_deref() {
+                            ui.small(
+                                language::text(language, "agent_chat_usage_active")
+                                    .replace("{operation}", operation),
+                            );
+                        } else {
+                            ui.small(language::text(language, "agent_chat_usage_idle"));
+                        }
+                    }
                 });
+            }
+            if load_usage_details {
+                self.request_usage_details();
             }
             self.show_resources(ui, theme, language, can_manage_turn);
             let transcript_height = (ui.available_height() - 164.0).max(160.0);
@@ -837,6 +891,7 @@ impl AgentChatPanel {
         self.oauth_revoke_confirmation = None;
         self.oauth_notice = None;
         self.queued_messages.clear();
+        self.clear_usage_details();
         self.pending_queue_submission = None;
         self.queue_clear_pending = false;
         self.pending_model = None;
@@ -851,6 +906,27 @@ impl AgentChatPanel {
 
     pub(crate) fn mark_settings_changed(&mut self) {
         self.needs_settings_reconnect = self.client.is_some();
+    }
+
+    fn request_usage_details(&mut self) {
+        self.usage_details_generation = self.usage_details_generation.saturating_add(1);
+        self.usage_details = None;
+        self.usage_details_error = false;
+        let request_id = self.usage_details_generation;
+        self.usage_details_busy = self
+            .client
+            .as_ref()
+            .is_some_and(|client| client.load_usage_details(request_id));
+        if !self.usage_details_busy {
+            self.usage_details_error = true;
+        }
+    }
+
+    fn clear_usage_details(&mut self) {
+        self.usage_details_generation = self.usage_details_generation.saturating_add(1);
+        self.usage_details = None;
+        self.usage_details_busy = false;
+        self.usage_details_error = false;
     }
 
     fn supports_image_input(&self) -> bool {
@@ -3177,6 +3253,7 @@ impl AgentChatPanel {
                     theme_diagnostics,
                     oauth_providers,
                 }) => {
+                    self.clear_usage_details();
                     self.retry_available = retry_supported;
                     self.extension_dialog = None;
                     self.resources_reloading = false;
@@ -3255,6 +3332,22 @@ impl AgentChatPanel {
                 }
                 Ok(ChatEvent::Usage(usage)) => {
                     self.usage = Some(usage);
+                    self.clear_usage_details();
+                }
+                Ok(ChatEvent::UsageDetails { request_id, result }) => {
+                    if request_id == self.usage_details_generation {
+                        self.usage_details_busy = false;
+                        match result {
+                            Ok(details) => {
+                                self.usage_details = Some(details);
+                                self.usage_details_error = false;
+                            }
+                            Err(_) => {
+                                self.usage_details = None;
+                                self.usage_details_error = true;
+                            }
+                        }
+                    }
                 }
                 Ok(ChatEvent::Compacted {
                     history,
@@ -3263,6 +3356,7 @@ impl AgentChatPanel {
                     retry_supported,
                 }) => {
                     self.clear_durable_views();
+                    self.clear_usage_details();
                     self.messages = history;
                     self.sessions = sessions;
                     if usage.is_some() {
@@ -3309,6 +3403,7 @@ impl AgentChatPanel {
                     retry_supported,
                 }) => {
                     self.clear_durable_views();
+                    self.clear_usage_details();
                     if let Some(history) = history {
                         self.messages = history;
                     }
@@ -3540,6 +3635,7 @@ impl AgentChatPanel {
                 }) => {
                     self.messages = history;
                     self.clear_durable_views();
+                    self.clear_usage_details();
                     self.extension_dialog = None;
                     self.resources_reloading = false;
                     self.resource_reload_rejected = false;
@@ -4114,6 +4210,7 @@ impl AgentChatPanel {
         self.streaming_index = None;
         self.input.clear();
         self.usage = None;
+        self.clear_usage_details();
         self.error = None;
         self.exported_path = None;
         self.thinking_level = None;

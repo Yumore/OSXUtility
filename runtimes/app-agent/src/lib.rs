@@ -34,7 +34,7 @@ pub use chat::{
     ChatEvent, ChatExportFormat, ChatExtensionCapabilitySummary, ChatExtensionCommand,
     ChatExtensionTheme, ChatFailure, ChatMessage, ChatPromptTemplate, ChatQueueKind,
     ChatQueuedMessage, ChatResourceReloadResult, ChatResources, ChatRole, ChatSessionInfo,
-    ChatSessionTarget, ChatSkill, ChatStartupOptions, ChatTreeTarget, ChatUsage,
+    ChatSessionTarget, ChatSkill, ChatStartupOptions, ChatTreeTarget, ChatUsage, ChatUsageDetails,
 };
 pub use native_extension::NativeExtension;
 pub use native_extension_packages::{

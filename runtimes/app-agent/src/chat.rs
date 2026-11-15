@@ -213,6 +213,15 @@ pub struct ChatUsage {
     pub cost_total: f64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatUsageDetails {
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub lane: String,
+    pub leaf_id: Option<String>,
+    pub active_operation: Option<String>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChatResources {
     pub skills: Vec<ChatSkill>,
@@ -388,6 +397,10 @@ pub enum ChatEvent {
     OAuthCancelled(String),
     SessionNameChanged(Result<Option<String>, ChatFailure>),
     Usage(ChatUsage),
+    UsageDetails {
+        request_id: u64,
+        result: Result<ChatUsageDetails, ChatFailure>,
+    },
     Streaming(String),
     Finished {
         final_text: Option<String>,
@@ -408,6 +421,7 @@ enum ChatCommand {
         request_id: u64,
         cursor: Option<serde_json::Value>,
     },
+    LoadUsageDetails(u64),
     ResolveToolApproval(String, bool),
     ResolveExtensionDialog(String, Option<serde_json::Value>),
     InvokeExtensionCommand(String, String),
@@ -474,6 +488,12 @@ impl ChatClient {
     pub fn load_durable_runs(&self, request_id: u64, cursor: Option<serde_json::Value>) -> bool {
         self.commands
             .send(ChatCommand::LoadDurableRuns { request_id, cursor })
+            .is_ok()
+    }
+
+    pub fn load_usage_details(&self, request_id: u64) -> bool {
+        self.commands
+            .send(ChatCommand::LoadUsageDetails(request_id))
             .is_ok()
     }
 
@@ -1806,6 +1826,7 @@ async fn run_chat(
                         | ChatCommand::SetModel(_)
                         | ChatCommand::SetThinkingLevel(_)
                         | ChatCommand::Compact
+                        | ChatCommand::LoadUsageDetails(_)
                         | ChatCommand::LoadTree
                         | ChatCommand::NavigateTree(_)
                         | ChatCommand::SetEntryLabel(_, _)
@@ -1881,6 +1902,9 @@ async fn run_chat(
                             cursor,
                         )
                         .await;
+                    }
+                    Some(ChatCommand::LoadUsageDetails(request_id)) => {
+                        start_usage_details_query(session.clone(), events.clone(), request_id);
                     }
                     Some(ChatCommand::ResolveToolApproval(id, approved)) => {
                         resolve_tool_approval(&approval_replies, &id, approved).await;
@@ -2086,6 +2110,9 @@ async fn run_chat(
                             cursor,
                         )
                         .await;
+                    }
+                    Some(ChatCommand::LoadUsageDetails(request_id)) => {
+                        start_usage_details_query(session.clone(), events.clone(), request_id);
                     }
                     Some(ChatCommand::Prompt(prompt, images)) => {
                         let active_session = session.clone();
@@ -3416,6 +3443,41 @@ fn usage_from_stats(stats: cli::agent_session::SessionUsageStats) -> ChatUsage {
         uncached_tokens: stats.uncached_tokens,
         cost_total: stats.cost_total,
     }
+}
+
+async fn usage_details_from_session(
+    session: &cli::agent_session::AgentSession,
+) -> Result<ChatUsageDetails, ChatFailure> {
+    let total = session
+        .total_usage()
+        .await
+        .map_err(|_| ChatFailure::Runtime)?;
+    let snapshot = session.snapshot().await.map_err(|_| ChatFailure::Runtime)?;
+    let active_operation = snapshot.active.map(|active| {
+        let run_id = bounded_extension_text(&active.run_id, 128);
+        bounded_extension_text(&format!("{} ({run_id})", active.kind.as_str()), 256)
+    });
+    Ok(ChatUsageDetails {
+        input_tokens: total.input,
+        output_tokens: total.output,
+        lane: bounded_extension_text(&snapshot.lane, 128),
+        leaf_id: snapshot
+            .leaf_id
+            .as_deref()
+            .map(|leaf| bounded_extension_text(leaf, 128)),
+        active_operation,
+    })
+}
+
+fn start_usage_details_query(
+    session: cli::agent_session::AgentSession,
+    events: mpsc::Sender<ChatEvent>,
+    request_id: u64,
+) {
+    tokio::spawn(async move {
+        let result = usage_details_from_session(&session).await;
+        let _ = events.send(ChatEvent::UsageDetails { request_id, result });
+    });
 }
 
 fn history_from_entries(

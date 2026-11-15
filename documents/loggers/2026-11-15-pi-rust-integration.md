@@ -482,3 +482,11 @@
 - Added a 4096-byte app-level base-prompt override in Material Agent Settings and cross-platform UI preferences. It maps to `Args.system_prompt`; blank restores upstream prompt selection. The shared preferences file limit is 64 KiB to accommodate JSON escaping for both app prompt fields.
 - Startup and fork pass the override to pi-rust; `/reload` uses the captured args. Upstream `APPEND_SYSTEM.md` discovery remains active because `append_system_prompt` stays unset, and selected workspace context plus the app-level additional prompt are appended afterward. Tool approvals are unchanged.
 - Targeted formatting, an eight-key three-language audit, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. No tests, GUI, or Windows/Linux builds were run.
+
+
+## 2026-11-15 pi-rust usage detail fetch
+
+- The chat usage expander now has an explicit load action for the upstream `/usage` details: cumulative input/output tokens, the active lane, history leaf, and current operation/run ID.
+- `app-agent` exposes this through a request-ID-tagged event and reads `AgentSession::total_usage` plus `snapshot` only after the user asks. The UI shows loading/failure states, drops stale responses after session or usage changes, and localizes all labels in simplified Chinese, traditional Chinese, and English.
+- The scan does not run for every usage refresh, which avoids adding a full-history scan to normal chat completion. The run ID comes from pi-rust's session snapshot; no provider credentials or prompt content are included.
+- Targeted formatting, three-language key audit, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. No tests, GUI, or Windows/Linux builds were run. Existing Android recovery dead-code and `block 0.1.6` future-incompatibility warnings remain.
