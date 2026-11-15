@@ -28,6 +28,7 @@ const MAX_EXTENSION_RENDER_BATCH_BYTES: usize = 16 * 1024 * 1024;
 const MAX_EXTENSION_RENDER_RESULT_BATCH_BYTES: usize = 16 * 1024 * 1024;
 const MAX_CONCURRENT_EXTENSION_RENDER_BATCHES: usize = 2;
 const MAX_SESSION_NAME_CHARS: usize = 128;
+const MAX_ENTRY_LABEL_CHARS: usize = 128;
 static ACTIVE_EXTENSION_RENDER_BATCHES: AtomicUsize = AtomicUsize::new(0);
 
 struct ExtensionRenderWorkerPermit;
@@ -139,6 +140,7 @@ impl ChatOAuthOperation {
 pub struct ChatTreeTarget {
     pub id: String,
     pub label: String,
+    pub entry_label: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -318,6 +320,7 @@ enum ChatCommand {
     Compact,
     LoadTree,
     NavigateTree(String),
+    SetEntryLabel(String, Option<String>),
     ForkSession,
     SetSessionName(Option<String>),
     Export(ChatExportFormat, PathBuf),
@@ -481,6 +484,17 @@ impl ChatClient {
     pub fn navigate_tree(&self, entry_id: String) -> bool {
         self.commands
             .send(ChatCommand::NavigateTree(entry_id))
+            .is_ok()
+    }
+
+    pub fn set_entry_label(&self, entry_id: String, label: Option<String>) -> bool {
+        if label.as_ref().is_some_and(|label| {
+            label.chars().count() > MAX_ENTRY_LABEL_CHARS || label.chars().any(char::is_control)
+        }) {
+            return false;
+        }
+        self.commands
+            .send(ChatCommand::SetEntryLabel(entry_id, label))
             .is_ok()
     }
 
@@ -1348,6 +1362,7 @@ async fn run_chat(
                         | ChatCommand::Compact
                         | ChatCommand::LoadTree
                         | ChatCommand::NavigateTree(_)
+                        | ChatCommand::SetEntryLabel(_, _)
                         | ChatCommand::ForkSession
                         | ChatCommand::SetSessionName(_)
                         | ChatCommand::Export(_, _),
@@ -1674,6 +1689,27 @@ async fn run_chat(
                             },
                             Err(_) => {
                                 let _ = events.send(ChatEvent::Failed(ChatFailure::Navigate));
+                            }
+                        }
+                    }
+                    Some(ChatCommand::SetEntryLabel(entry_id, label)) => {
+                        if session
+                            .set_label(&entry_id, label.as_deref())
+                            .await
+                            .is_err()
+                        {
+                            let _ = events.send(ChatEvent::Failed(ChatFailure::Tree));
+                            continue;
+                        }
+                        match list_tree_targets(&session).await {
+                            Ok((targets, current_entry_id)) => {
+                                let _ = events.send(ChatEvent::TreeLoaded {
+                                    targets,
+                                    current_entry_id,
+                                });
+                            }
+                            Err(()) => {
+                                let _ = events.send(ChatEvent::Failed(ChatFailure::Tree));
                             }
                         }
                     }
@@ -2046,8 +2082,9 @@ async fn list_tree_targets(
         .map(|entry| {
             let id = entry.id().to_owned();
             let short_id: String = id.chars().take(12).collect();
-            let label = labels
-                .get(&id)
+            let entry_label = labels.get(&id).cloned();
+            let label = entry_label
+                .as_deref()
                 .map(|label| format!("{} · ", short_tree_label(label)))
                 .unwrap_or_default();
             ChatTreeTarget {
@@ -2057,6 +2094,7 @@ async fn list_tree_targets(
                     entry.entry_type(),
                     entry.seq()
                 ),
+                entry_label,
             }
         })
         .collect();

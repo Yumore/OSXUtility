@@ -26,7 +26,7 @@
 | `rpi-agent` | agent loop、工具调用、事件、hooks、queue/steer/follow-up、thinking level、取消 | 会话视图、事件流、思考级别、工具审批、取消与排队操作 | 持久聊天、assistant 文本流、图片输入、会话内模型和 thinking level 切换、取消、上一轮重试、含图片的 steer/follow-up、待处理队列显示与清空、逐项批准工具调用已接入；全局 steering/follow-up 队列 drain 策略已可配置；其他 host hooks 尚未接入 |
 | `rpi-tools` | `read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`、Windows PowerShell、执行环境与输出边界 | 受授权工作区约束的工具面板、变更预览、命令确认及结果视图 | `read`、`ls`、`grep`、`find`、`write`、`edit`、`bash` 已接入；Windows 构建另提供 PowerShell。文件操作限制在用户选择的工作区并逐项批准，审批参数上限 256 KiB。命令在工作区目录启动且逐项批准，但不受工作区沙箱约束，可访问其他文件/网络；Bash 默认超时 120 秒 |
 | `rpi-durable` | durable journal domain/storage，SQLite 可选后端 | 会话内可审查的手动工作流/队列工具与本地日志 | 上游实验性 durable 工具已加入普通及 fork 会话；每次调用（包括读取）先逐项批准，完整参数写入审批卡，日志随当前会话持久保存。支持工作流状态、步骤检查点、暂停/恢复/完成/失败、手动队列、显式 run 状态与恢复意图；不调度、不执行、不委托、不自动重放。SQLite 后端和独立 durable 历史/诊断视图未接入 |
-| `rpi-harness` | JSONL 会话持久化/恢复、branches/lanes、compaction、queue、resources、skills、templates、context | 会话列表、分支、压缩、待处理消息队列、资源/技能/模板与上下文管理 | 全局 JSONL 持久化、最近会话恢复、多会话列表/新建/切换、会话重命名、独立会话 fork、token/费用汇总、显式压缩、历史树浏览/定位、对话导出、steer/follow-up 队列、全局技能和模板浏览及显式调用已接入；用户可选择工作区内 Markdown 技能/模板/上下文文件，所选上下文加入系统提示；自动项目资源发现仅在工作区显式信任后启用，项目资源路径和完整设置覆盖仍待补齐；队列 drain 策略可在全局设置中调整 |
+| `rpi-harness` | JSONL 会话持久化/恢复、branches/lanes、compaction、queue、resources、skills、templates、context | 会话列表、分支、压缩、待处理消息队列、资源/技能/模板与上下文管理 | 全局 JSONL 持久化、最近会话恢复、多会话列表/新建/切换、会话重命名、独立会话 fork、token/费用汇总、显式压缩、历史树浏览/定位与条目标签编辑、对话导出、steer/follow-up 队列、全局技能和模板浏览及显式调用已接入；用户可选择工作区内 Markdown 技能/模板/上下文文件，所选上下文加入系统提示；自动项目资源发现仅在工作区显式信任后启用，项目资源路径和完整设置覆盖仍待补齐；队列 drain 策略可在全局设置中调整 |
 | `rpi-extensions` | 本地 Rust 插件加载、工具/provider/event/resource/renderer/lifecycle 扩展 | 扩展清单、信任/启停、能力声明和诊断 | 设置页支持预编译、crates.io Cargo 源码和用户选定本地 `--path` 安装；按平台检查预编译更新、确认卸载，并按文件展示 SHA-256 后独立批准；仅在工作区已明确可信时加载批准文件，关闭自动目录扫描；插件工具逐次展示参数并审批；插件 ask-user mailbox 映射为 Material 确认/选择/输入卡片；命令支持 Material 参数调用及 selector/input/editor 续接；当前/fork 会话用扩展感知 resolver 注册已批准 provider；OAuth 支持多轮 begin/exchange 交互、刷新及二次确认后的服务端 revoke，token 仅由后台写入本机凭据库；Material 转录调用 Markdown、Message、Entry renderer 并显示文本/行输出；skills/template 资源发现及 lifecycle 钩子由上游 session 管线执行。renderer 回调在后台线程运行，单请求/响应上限 1 MiB、每批最多 512 项及 16 MiB，流式消息完成后映射，较早的长历史项和 TUI 专属组件仍有差异。原生插件无沙箱、能以应用权限运行，注册钩子及其他能力可能自动执行；主题资源和能力诊断尚未映射；撤销审批对当前会话即时卸载仍未实现 |
 | `rpi-plugin-sdk` | 稳定 C ABI、插件开发协议与可选 provider helper | 扩展 ABI 兼容及管理 | 已通过上游加载器接入固定 ABI 的工具注册适配、会话级 ask-user mailbox、命令回调/Material 交互适配、provider/model 解析和 OAuth manifest/action；token 与插件原始响应不进入 UI 事件。实际安全策略依赖对原生库文件的独立审批。SDK 作者文档、其他 capability handlers 及诊断界面仍待接入 |
 | `rpi-tui` | 终端输入编辑器、Markdown、transcript 与基础组件 | 逐项迁移为 Material 输入、内容/代码块、转录及键盘操作 | 聊天转录支持上游 Markdown extension transformers 和 Material Markdown 样式，支持标题、列表、引用、表格、代码高亮和 Mermaid 文本化；Message/Entry renderer 的文本及行输出映射为 Material 内容；终端输入编辑器、键盘组件等仍未迁移；TUI 不作为主 UI |
@@ -141,3 +141,10 @@
 
 - 当前会话选择器增加名称编辑与保存；空名称可清除名称。名称经固定版本 `AgentHarness::set_name` 持久写入 JSONL，会话 Ready 和 fork 后从上游读取并展示。名称限 128 个字符且拒绝控制字符；只修改当前会话名称，不改变会话 ID 或消息历史。
 - 本轮验证：`rustfmt --edition 2021 --check` 覆盖 app-agent chat adapter、统一 UI 和语言文件；`git diff --check` 与 `cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 通过。保留既有 Android recovery dead-code 警告及 `block 0.1.6` future-incompatibility 提示。未运行测试、GUI、Windows/Linux 构建或运行。
+
+## 会话树条目标签续片
+
+- 历史树为当前选中条目增加标签编辑和保存；调用固定版本 `AgentSession::set_label` 持久化，清空输入会移除标签，标签限制为最多 128 个 Unicode 字符并拒绝控制字符。
+- 标签保存后重新读取上游历史树，保留仍有效的选择并刷新显示；初次加载和从历史位置继续后，编辑框同步当前条目的既有标签。异步加载、保存或导航期间锁定相关编辑控件，错误路径结束保存状态。
+- 独立复核覆盖首次加载、选择变化、保存/清除、选择保留、历史导航、失败恢复和会话切换清理；未改变历史树分支或消息记录。
+- 验证：macOS `rustfmt --edition 2021 --check`、`git diff --check` 和 `cargo check --locked --offline --jobs 6 -p app-unified` 通过；保留既有 Android recovery dead-code 警告及 `block 0.1.6` future-incompatibility 提示。未运行测试、GUI、Windows/Linux 构建或运行。

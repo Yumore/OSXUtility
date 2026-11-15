@@ -355,6 +355,9 @@ pub(crate) struct AgentChatPanel {
     tree_filter: String,
     tree_selected: Option<String>,
     current_tree_entry_id: Option<String>,
+    tree_label_draft: String,
+    tree_label_entry_id: Option<String>,
+    tree_label_saving: bool,
     error: Option<ChatFailure>,
     usage: Option<app_agent::ChatUsage>,
     export_format: app_agent::ChatExportFormat,
@@ -1480,58 +1483,116 @@ impl AgentChatPanel {
         let current_id = self.current_tree_entry_id.clone();
         let mut selected = self.tree_selected.clone();
         let mut navigate = false;
-        ui.horizontal(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.tree_filter)
-                    .desired_width(150.0)
-                    .hint_text(language::text(language, "agent_chat_tree_filter")),
-            );
-            let selected_label = selected
-                .as_ref()
-                .and_then(|id| options.iter().find(|(target_id, _)| target_id == id))
-                .map(|(_, label)| {
-                    if current_id.as_deref() == selected.as_deref() {
-                        format!(
-                            "{label} · {}",
-                            language::text(language, "agent_chat_tree_current")
+        ui.add_enabled_ui(
+            !self.tree_loading && !self.navigating_tree && !self.tree_label_saving,
+            |ui| {
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.tree_filter)
+                            .desired_width(150.0)
+                            .hint_text(language::text(language, "agent_chat_tree_filter")),
+                    );
+                    let selected_label = selected
+                        .as_ref()
+                        .and_then(|id| options.iter().find(|(target_id, _)| target_id == id))
+                        .map(|(_, label)| {
+                            if current_id.as_deref() == selected.as_deref() {
+                                format!(
+                                    "{label} · {}",
+                                    language::text(language, "agent_chat_tree_current")
+                                )
+                            } else {
+                                label.clone()
+                            }
+                        })
+                        .unwrap_or_else(|| {
+                            language::text(language, "agent_chat_tree_select").to_owned()
+                        });
+                    egui::ComboBox::from_id_salt("agent_chat_tree_selector")
+                        .selected_text(selected_label)
+                        .show_ui(ui, |ui| {
+                            for (target_id, label) in &options {
+                                let label = if current_id.as_deref() == Some(target_id.as_str()) {
+                                    format!(
+                                        "{label} · {}",
+                                        language::text(language, "agent_chat_tree_current")
+                                    )
+                                } else {
+                                    label.clone()
+                                };
+                                ui.selectable_value(&mut selected, Some(target_id.clone()), label);
+                            }
+                        });
+                    let can_navigate = can_manage
+                        && selected
+                            .as_deref()
+                            .is_some_and(|id| current_id.as_deref() != Some(id));
+                    if ui
+                        .add_enabled(
+                            can_navigate,
+                            egui::Button::new(language::text(language, "agent_chat_tree_navigate")),
                         )
-                    } else {
-                        label.clone()
+                        .clicked()
+                    {
+                        navigate = true;
                     }
                 })
-                .unwrap_or_else(|| language::text(language, "agent_chat_tree_select").to_owned());
-            egui::ComboBox::from_id_salt("agent_chat_tree_selector")
-                .selected_text(selected_label)
-                .show_ui(ui, |ui| {
-                    for (target_id, label) in &options {
-                        let label = if current_id.as_deref() == Some(target_id.as_str()) {
-                            format!(
-                                "{label} · {}",
-                                language::text(language, "agent_chat_tree_current")
-                            )
-                        } else {
-                            label.clone()
-                        };
-                        ui.selectable_value(&mut selected, Some(target_id.clone()), label);
-                    }
-                });
-            let can_navigate = can_manage
-                && selected
-                    .as_deref()
-                    .is_some_and(|id| current_id.as_deref() != Some(id));
+            },
+        );
+        if selected != self.tree_selected {
+            self.tree_selected = selected.clone();
+            self.tree_label_entry_id = selected.clone();
+            self.tree_label_draft = selected
+                .as_ref()
+                .and_then(|id| self.tree_targets.iter().find(|target| &target.id == id))
+                .and_then(|target| target.entry_label.clone())
+                .unwrap_or_default();
+        }
+        let selected_entry_label = selected
+            .as_ref()
+            .and_then(|id| self.tree_targets.iter().find(|target| &target.id == id))
+            .and_then(|target| target.entry_label.clone())
+            .unwrap_or_default();
+        ui.horizontal_wrapped(|ui| {
+            ui.label(language::text(language, "agent_chat_tree_label"));
+            ui.add_enabled(
+                !self.tree_loading && !self.navigating_tree && !self.tree_label_saving,
+                egui::TextEdit::singleline(&mut self.tree_label_draft)
+                    .desired_width(220.0)
+                    .char_limit(128)
+                    .hint_text(language::text(language, "agent_chat_tree_label_hint")),
+            );
+            let label = self.tree_label_draft.trim().to_owned();
             if ui
                 .add_enabled(
-                    can_navigate,
-                    egui::Button::new(language::text(language, "agent_chat_tree_navigate")),
+                    can_manage
+                        && !self.tree_loading
+                        && !self.navigating_tree
+                        && !self.tree_label_saving
+                        && selected.is_some()
+                        && self.tree_label_entry_id == selected
+                        && label != selected_entry_label,
+                    egui::Button::new(language::text(language, "agent_chat_tree_label_save")),
                 )
                 .clicked()
             {
-                navigate = true;
+                let label = (!label.is_empty()).then_some(label);
+                if self.client.as_ref().is_some_and(|client| {
+                    selected
+                        .as_ref()
+                        .is_some_and(|entry_id| client.set_entry_label(entry_id.clone(), label))
+                }) {
+                    self.tree_label_saving = true;
+                    self.tree_loading = true;
+                    self.error = None;
+                } else {
+                    self.error = Some(ChatFailure::Runtime);
+                }
+            }
+            if self.tree_label_saving {
+                ui.spinner();
             }
         });
-        if selected != self.tree_selected {
-            self.tree_selected = selected.clone();
-        }
         if navigate {
             if let Some(entry_id) = selected {
                 if self
@@ -2442,9 +2503,26 @@ impl AgentChatPanel {
                     targets,
                     current_entry_id,
                 }) => {
+                    let previous_selection = self.tree_selected.clone();
+                    let preserve_selection = self.tree_loaded
+                        && previous_selection.as_ref().is_some_and(|selected| {
+                            targets.iter().any(|target| &target.id == selected)
+                        });
                     self.tree_targets = targets;
                     self.current_tree_entry_id = current_entry_id.clone();
-                    self.tree_selected = current_entry_id;
+                    self.tree_selected = if preserve_selection {
+                        previous_selection
+                    } else {
+                        current_entry_id
+                    };
+                    self.tree_label_saving = false;
+                    self.tree_label_entry_id = self.tree_selected.clone();
+                    self.tree_label_draft = self
+                        .tree_selected
+                        .as_ref()
+                        .and_then(|id| self.tree_targets.iter().find(|target| &target.id == id))
+                        .and_then(|target| target.entry_label.clone())
+                        .unwrap_or_default();
                     self.tree_loading = false;
                     self.tree_loaded = true;
                     self.tree_visible = true;
@@ -2460,7 +2538,13 @@ impl AgentChatPanel {
                         self.messages = history;
                     }
                     self.current_tree_entry_id = current_entry_id.clone();
-                    self.tree_selected = current_entry_id;
+                    self.tree_selected = current_entry_id.clone();
+                    self.tree_label_entry_id = current_entry_id.clone();
+                    self.tree_label_draft = current_entry_id
+                        .as_ref()
+                        .and_then(|id| self.tree_targets.iter().find(|target| &target.id == id))
+                        .and_then(|target| target.entry_label.clone())
+                        .unwrap_or_default();
                     if usage.is_some() {
                         self.usage = usage;
                     }
@@ -2699,6 +2783,7 @@ impl AgentChatPanel {
                     }
                     if error == ChatFailure::Tree {
                         self.tree_loading = false;
+                        self.tree_label_saving = false;
                     }
                     if error == ChatFailure::Navigate {
                         self.navigating_tree = false;
@@ -3154,6 +3239,9 @@ impl AgentChatPanel {
         self.tree_filter.clear();
         self.tree_selected = None;
         self.current_tree_entry_id = None;
+        self.tree_label_draft.clear();
+        self.tree_label_entry_id = None;
+        self.tree_label_saving = false;
     }
 
     fn stop_client(&mut self) {

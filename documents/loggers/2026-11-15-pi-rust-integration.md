@@ -309,3 +309,10 @@
 - 名称限制为最多 128 个 Unicode 字符并拒绝控制字符。扩展对话、工具审批、会话运行和 OAuth 等忙碌状态会禁用会话选择器，因此不会在这些状态下提交改名。存储失败映射为现有本地 runtime 错误提示。
 - 独立复核覆盖新建/恢复/fork 名称回读、清除名称、异步保存、失败和忙碌状态；未改动消息内容、session ID 或 history。
 - 验证：macOS `rustfmt --edition 2021 --check runtimes/app-agent/src/chat.rs runtimes/app-unified/src/features/agent/agent_chat_ui.rs runtimes/app-unified/src/features/platform/language.rs`、`git diff --check` 和 `cargo check --locked --offline --jobs 6 -p app-unified` 通过。保留既有 Android recovery dead-code 警告及 `block 0.1.6` future-incompatibility 提示。未运行测试、GUI、Windows/Linux 构建或运行。
+
+## 会话树条目标签续片
+
+- app-agent 将 `ChatClient::set_entry_label` 接到上游 `AgentSession::set_label`，并从 history snapshot 读取已有标签；条目目标同时保留原始标签用于编辑，树选择器继续显示带标签的短文本。
+- Material 历史树提供标签编辑/保存。空白输入映射为移除标签；非空最多 128 个 Unicode 字符并拒绝控制字符。保存后重新加载树并保留仍存在的选择；初次加载、保存返回和历史导航都会同步对应条目的标签草稿。保存期间锁定树选择与输入，切换会话时清除状态。
+- 独立复核覆盖初始加载、树选择变化、创建/清除标签、重载选择保留、导航、存储错误和会话切换；未更改消息、分支定位或其他条目。
+- 验证：macOS `rustfmt --edition 2021 --check runtimes/app-agent/src/chat.rs runtimes/app-unified/src/features/agent/agent_chat_ui.rs runtimes/app-unified/src/features/platform/language.rs`、`git diff --check` 和 `cargo check --locked --offline --jobs 6 -p app-unified` 通过。保留既有 app-integration Android recovery dead-code 警告及 `block 0.1.6` future-incompatibility 提示。未运行测试、GUI、Windows/Linux 构建或运行。
