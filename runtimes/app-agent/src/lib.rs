@@ -20,9 +20,10 @@ pub use rpi_tui as tui;
 mod chat;
 mod tool_approval;
 pub use chat::{
-    start_chat, start_chat_in, ChatClient, ChatEvent, ChatExportFormat, ChatFailure, ChatMessage,
-    ChatPromptTemplate, ChatQueueKind, ChatQueuedMessage, ChatResources, ChatRole, ChatSessionInfo,
-    ChatSessionTarget, ChatSkill, ChatTreeTarget, ChatUsage,
+    start_chat, start_chat_in, validate_project_resource_paths, ChatClient, ChatEvent,
+    ChatExportFormat, ChatFailure, ChatMessage, ChatPromptTemplate, ChatQueueKind,
+    ChatQueuedMessage, ChatResources, ChatRole, ChatSessionInfo, ChatSessionTarget, ChatSkill,
+    ChatTreeTarget, ChatUsage,
 };
 pub use tool_approval::ToolApprovalRequest;
 

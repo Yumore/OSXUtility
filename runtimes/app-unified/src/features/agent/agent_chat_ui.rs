@@ -45,6 +45,8 @@ pub(crate) struct AgentChatPanel {
     target: app_agent::ChatSessionTarget,
     current_session_id: Option<String>,
     workspace: Option<PathBuf>,
+    project_skill_paths: Vec<PathBuf>,
+    project_template_paths: Vec<PathBuf>,
     sessions: Vec<app_agent::ChatSessionInfo>,
     messages: Vec<ChatMessage>,
     rendered_messages: Vec<MarkdownMessage>,
@@ -92,23 +94,14 @@ impl AgentChatPanel {
                 && self.pending_thinking_level.is_none()
                 && self.pending_queue_submission.is_none()
                 && !self.queue_clear_pending
+                && self.tool_approvals.is_empty()
                 && self.client.is_some()
             {
                 if ui
                     .button(language::text(language, "agent_chat_reconnect"))
                     .clicked()
                 {
-                    self.stop_client();
-                    self.started = false;
-                    self.ready = false;
-                    self.model = None;
-                    self.available_models.clear();
-                    self.queued_messages.clear();
-                    self.pending_queue_submission = None;
-                    self.queue_clear_pending = false;
-                    self.pending_model = None;
-                    self.error = None;
-                    self.ensure_started();
+                    self.restart_client();
                 }
             }
         });
@@ -153,7 +146,8 @@ impl AgentChatPanel {
                 && self.pending_model.is_none()
                 && self.pending_thinking_level.is_none()
                 && self.pending_queue_submission.is_none()
-                && !self.queue_clear_pending;
+                && !self.queue_clear_pending
+                && self.tool_approvals.is_empty();
             ui.horizontal(|ui| {
                 if ui
                     .add_enabled(
@@ -380,10 +374,32 @@ impl AgentChatPanel {
             return;
         };
         self.workspace = Some(workspace.clone());
-        match app_agent::start_chat_in(self.target.clone(), workspace) {
+        match app_agent::start_chat_in(
+            self.target.clone(),
+            workspace,
+            self.project_skill_paths.clone(),
+            self.project_template_paths.clone(),
+        ) {
             Ok(client) => self.client = Some(client),
             Err(error) => self.error = Some(error),
         }
+    }
+
+    fn restart_client(&mut self) {
+        self.stop_client();
+        self.started = false;
+        self.ready = false;
+        self.model = None;
+        self.available_models.clear();
+        self.queued_messages.clear();
+        self.pending_queue_submission = None;
+        self.queue_clear_pending = false;
+        self.pending_model = None;
+        self.pending_thinking_level = None;
+        self.tool_approvals.clear();
+        self.resources = app_agent::ChatResources::default();
+        self.error = None;
+        self.ensure_started();
     }
 
     fn supports_image_input(&self) -> bool {
@@ -640,6 +656,10 @@ impl AgentChatPanel {
 
     fn show_workspace_controls(&mut self, ui: &mut egui::Ui, language: Language, can_change: bool) {
         let mut choose_workspace = false;
+        let mut choose_skill_files = false;
+        let mut choose_template_files = false;
+        let mut remove_skill = None;
+        let mut remove_template = None;
         ui.horizontal(|ui| {
             ui.label(language::text(language, "agent_chat_workspace"));
             if let Some(workspace) = &self.workspace {
@@ -655,37 +675,156 @@ impl AgentChatPanel {
                 choose_workspace = true;
             }
         });
-        ui.small(language::text(language, "agent_chat_read_scope_notice"));
-        if !choose_workspace {
+        let workspace_text = self
+            .workspace
+            .as_ref()
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        ui.small(
+            language::text(language, "agent_chat_read_scope_notice")
+                .replace("{workspace}", &workspace_text),
+        );
+        ui.small(
+            language::text(language, "agent_chat_project_resource_notice")
+                .replace("{workspace}", &workspace_text),
+        );
+        ui.horizontal(|ui| {
+            if ui
+                .add_enabled(
+                    can_change,
+                    egui::Button::new(language::text(language, "agent_chat_project_skill_add")),
+                )
+                .clicked()
+            {
+                choose_skill_files = true;
+            }
+            if ui
+                .add_enabled(
+                    can_change,
+                    egui::Button::new(language::text(language, "agent_chat_project_template_add")),
+                )
+                .clicked()
+            {
+                choose_template_files = true;
+            }
+        });
+        if !self.project_skill_paths.is_empty() {
+            ui.collapsing(
+                language::text(language, "agent_chat_project_skills"),
+                |ui| {
+                    for (index, path) in self.project_skill_paths.iter().enumerate() {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.small(path.to_string_lossy());
+                            if ui
+                                .add_enabled(
+                                    can_change,
+                                    egui::Button::new(language::text(
+                                        language,
+                                        "agent_chat_project_resource_remove",
+                                    )),
+                                )
+                                .clicked()
+                            {
+                                remove_skill = Some(index);
+                            }
+                        });
+                    }
+                },
+            );
+        }
+        if !self.project_template_paths.is_empty() {
+            ui.collapsing(
+                language::text(language, "agent_chat_project_templates"),
+                |ui| {
+                    for (index, path) in self.project_template_paths.iter().enumerate() {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.small(path.to_string_lossy());
+                            if ui
+                                .add_enabled(
+                                    can_change,
+                                    egui::Button::new(language::text(
+                                        language,
+                                        "agent_chat_project_resource_remove",
+                                    )),
+                                )
+                                .clicked()
+                            {
+                                remove_template = Some(index);
+                            }
+                        });
+                    }
+                },
+            );
+        }
+        if let Some(index) = remove_skill {
+            self.project_skill_paths.remove(index);
+            self.restart_client();
             return;
         }
-        let mut picker = rfd::FileDialog::new();
-        if let Some(workspace) = &self.workspace {
-            picker = picker.set_directory(workspace);
-        }
-        let Some(workspace) = picker.pick_folder() else {
+        if let Some(index) = remove_template {
+            self.project_template_paths.remove(index);
+            self.restart_client();
             return;
-        };
-        let Ok(workspace) = std::fs::canonicalize(workspace) else {
+        }
+        if choose_workspace {
+            let mut picker = rfd::FileDialog::new();
+            if let Some(workspace) = &self.workspace {
+                picker = picker.set_directory(workspace);
+            }
+            let Some(workspace) = picker.pick_folder() else {
+                return;
+            };
+            let Ok(workspace) = std::fs::canonicalize(workspace) else {
+                self.error = Some(ChatFailure::Startup);
+                return;
+            };
+            if !workspace.is_dir() {
+                self.error = Some(ChatFailure::Startup);
+                return;
+            }
+            if self.workspace.as_ref() == Some(&workspace) {
+                return;
+            }
+            self.workspace = Some(workspace);
+            self.project_skill_paths.clear();
+            self.project_template_paths.clear();
+            self.restart_client();
+            return;
+        }
+        if choose_skill_files {
+            self.choose_project_resource_files(true);
+        } else if choose_template_files {
+            self.choose_project_resource_files(false);
+        }
+    }
+
+    fn choose_project_resource_files(&mut self, skills: bool) {
+        let Some(workspace) = self.workspace.clone() else {
             self.error = Some(ChatFailure::Startup);
             return;
         };
-        if !workspace.is_dir() {
-            self.error = Some(ChatFailure::Startup);
+        let picker = rfd::FileDialog::new()
+            .add_filter("Markdown", &["md"])
+            .set_directory(&workspace);
+        let Some(paths) = picker.pick_files() else {
             return;
+        };
+        let mut skill_paths = self.project_skill_paths.clone();
+        let mut template_paths = self.project_template_paths.clone();
+        if skills {
+            skill_paths.extend(paths);
+        } else {
+            template_paths.extend(paths);
         }
-        if self.workspace.as_ref() == Some(&workspace) {
-            return;
+        match app_agent::validate_project_resource_paths(&workspace, &skill_paths, &template_paths)
+        {
+            Ok((skill_paths, template_paths)) => {
+                self.project_skill_paths = skill_paths;
+                self.project_template_paths = template_paths;
+                self.restart_client();
+            }
+            Err(error) => self.error = Some(error),
         }
-        self.workspace = Some(workspace);
-        self.stop_client();
-        self.started = false;
-        self.ready = false;
-        self.model = None;
-        self.available_models.clear();
-        self.tool_approvals.clear();
-        self.error = None;
-        self.ensure_started();
     }
 
     fn show_tool_approvals(&mut self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
@@ -1646,6 +1785,7 @@ fn short_session_label(id: &str) -> String {
 fn failure_key(failure: ChatFailure) -> &'static str {
     match failure {
         ChatFailure::Configuration => "agent_chat_configuration_error",
+        ChatFailure::WorkspaceResources => "agent_chat_project_resource_error",
         ChatFailure::Request => "agent_chat_request_error",
         ChatFailure::Model => "agent_chat_model_error",
         ChatFailure::Thinking => "agent_chat_thinking_error",

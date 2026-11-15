@@ -2,8 +2,9 @@
 //!
 //! Workspace file operations and shell commands use explicit per-call
 //! approval. Shell commands start in the selected workspace but are not
-//! sandboxed to it. Extensions and project context remain disabled until the
-//! UI supplies their authorization flows.
+//! sandboxed to it. Project skills and templates are loaded only from Markdown
+//! files the user selects inside the workspace; project settings, automatic
+//! context discovery, and extensions remain disabled.
 
 use crate::{agent, ai, cli};
 use std::collections::{HashMap, HashSet};
@@ -119,6 +120,7 @@ pub struct ChatQueuedMessage {
 pub enum ChatFailure {
     Configuration,
     Startup,
+    WorkspaceResources,
     Request,
     Model,
     Thinking,
@@ -331,18 +333,26 @@ impl Drop for ChatClient {
 /// session recovery, and provider calls never block the egui frame.
 pub fn start_chat(target: ChatSessionTarget) -> Result<ChatClient, ChatFailure> {
     let cwd = std::env::current_dir().map_err(|_| ChatFailure::Startup)?;
-    start_chat_in(target, cwd)
+    start_chat_in(target, cwd, Vec::new(), Vec::new())
 }
 
-/// Starts pi-rust with file access scoped to the selected workspace root.
+/// Starts pi-rust in the selected workspace, with bounded approved resource
+/// files. File tools are workspace-scoped; shell commands are not sandboxed.
 pub fn start_chat_in(
     target: ChatSessionTarget,
     workspace_root: PathBuf,
+    project_skill_paths: Vec<PathBuf>,
+    project_template_paths: Vec<PathBuf>,
 ) -> Result<ChatClient, ChatFailure> {
     let workspace_root = std::fs::canonicalize(workspace_root).map_err(|_| ChatFailure::Startup)?;
     if !workspace_root.is_dir() {
         return Err(ChatFailure::Startup);
     }
+    let (project_skill_paths, project_template_paths) = validate_project_resource_paths(
+        &workspace_root,
+        &project_skill_paths,
+        &project_template_paths,
+    )?;
     let (command_sender, command_receiver) = async_mpsc::unbounded_channel();
     let (event_sender, event_receiver) = mpsc::channel();
     let worker = thread::Builder::new()
@@ -358,6 +368,8 @@ pub fn start_chat_in(
                     event_sender.clone(),
                     target,
                     workspace_root,
+                    project_skill_paths,
+                    project_template_paths,
                 )),
                 Err(_) => {
                     let _ = event_sender.send(ChatEvent::Failed(ChatFailure::Runtime));
@@ -373,11 +385,78 @@ pub fn start_chat_in(
     })
 }
 
+const MAX_SELECTED_PROJECT_RESOURCE_FILES: usize = 32;
+const MAX_PROJECT_RESOURCE_FILE_BYTES: u64 = 1024 * 1024;
+const MAX_PROJECT_RESOURCE_TOTAL_BYTES: u64 = 8 * 1024 * 1024;
+
+/// Validate user-selected project skill/template files before passing them to
+/// pi-rust's resource loaders. Only Markdown files inside the canonical
+/// workspace are accepted, with bounded file count and aggregate size.
+pub fn validate_project_resource_paths(
+    workspace_root: &Path,
+    skill_paths: &[PathBuf],
+    template_paths: &[PathBuf],
+) -> Result<(Vec<PathBuf>, Vec<PathBuf>), ChatFailure> {
+    if skill_paths.len().saturating_add(template_paths.len()) > MAX_SELECTED_PROJECT_RESOURCE_FILES
+    {
+        return Err(ChatFailure::WorkspaceResources);
+    }
+    let workspace_root =
+        std::fs::canonicalize(workspace_root).map_err(|_| ChatFailure::WorkspaceResources)?;
+    let mut seen = HashSet::new();
+    let mut total_bytes = 0u64;
+    let skills =
+        validate_project_resource_group(&workspace_root, skill_paths, &mut seen, &mut total_bytes)?;
+    let templates = validate_project_resource_group(
+        &workspace_root,
+        template_paths,
+        &mut seen,
+        &mut total_bytes,
+    )?;
+    Ok((skills, templates))
+}
+
+fn validate_project_resource_group(
+    workspace_root: &Path,
+    paths: &[PathBuf],
+    seen: &mut HashSet<PathBuf>,
+    total_bytes: &mut u64,
+) -> Result<Vec<PathBuf>, ChatFailure> {
+    let mut validated = Vec::new();
+    for path in paths {
+        let canonical = std::fs::canonicalize(path).map_err(|_| ChatFailure::WorkspaceResources)?;
+        if !canonical.starts_with(workspace_root)
+            || !canonical
+                .extension()
+                .is_some_and(|extension| extension.to_string_lossy().eq_ignore_ascii_case("md"))
+        {
+            return Err(ChatFailure::WorkspaceResources);
+        }
+        let metadata =
+            std::fs::metadata(&canonical).map_err(|_| ChatFailure::WorkspaceResources)?;
+        if !metadata.is_file() || metadata.len() > MAX_PROJECT_RESOURCE_FILE_BYTES {
+            return Err(ChatFailure::WorkspaceResources);
+        }
+        if seen.insert(canonical.clone()) {
+            *total_bytes = total_bytes.saturating_add(metadata.len());
+            if *total_bytes > MAX_PROJECT_RESOURCE_TOTAL_BYTES {
+                return Err(ChatFailure::WorkspaceResources);
+            }
+        }
+        if !validated.contains(&canonical) {
+            validated.push(canonical);
+        }
+    }
+    Ok(validated)
+}
+
 async fn run_chat(
     mut commands: async_mpsc::UnboundedReceiver<ChatCommand>,
     events: mpsc::Sender<ChatEvent>,
     target: ChatSessionTarget,
     cwd: PathBuf,
+    project_skill_paths: Vec<PathBuf>,
+    project_template_paths: Vec<PathBuf>,
 ) {
     let session_root = match cli::config::agent_dir() {
         Ok(path) => path.join("osxutility-sessions"),
@@ -408,10 +487,12 @@ async fn run_chat(
     args.no_builtin_tools = false;
     args.no_extensions = true;
     args.no_context_files = true;
-    // `project_trusted` is false below, so pi-rust limits discovery to the
-    // user's global resource directories. Project-local resources stay off.
+    // Keep project settings/config discovery disabled. Only the Markdown
+    // files explicitly selected by the user are added to global resources.
     args.no_skills = false;
     args.no_prompt_templates = false;
+    args.skill = project_skill_paths.clone();
+    args.prompt_template = project_template_paths.clone();
     args.tools = Some(vec!["read".to_owned()]);
     match &target {
         ChatSessionTarget::Latest => args.continue_session = !listed_sessions.is_empty(),
@@ -737,6 +818,8 @@ async fn run_chat(
                         args.no_context_files = true;
                         args.no_skills = false;
                         args.no_prompt_templates = false;
+                        args.skill = project_skill_paths.clone();
+                        args.prompt_template = project_template_paths.clone();
                         args.tools = Some(vec!["read".to_owned()]);
                         args.native_durable = false;
                         args.session_dir = Some(session_root.clone());

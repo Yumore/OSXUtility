@@ -174,3 +174,9 @@
 - 聊天用量摘要可展开显示上游已有的 cached/uncached token 数及缓存命中率；分母为两类输入 token 之和，无输入 token 时显示不可用，不展示虚假的 0%。所有文案覆盖简中、繁中、英语。
 - 仅复用现有 usage 快照，不增加 session I/O。上游 TUI `/usage` 还显示累计输入/输出和 lane 元数据；这些字段尚未加入 app-agent 门面，留待后续 detail-fetch 续片。
 - `rustfmt --edition 2021 --check`（聊天 UI 与语言表）、`git diff --check` 和 `cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 通过；有既存 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 提示。未运行测试、真实模型请求或 GUI；Windows/Linux 未验证。
+
+## 工作区技能与模板显式选择续片
+
+- 对话页新增“添加工作区技能文件/提示模板”，使用文件选择器逐个选择 Markdown 文件，界面展示规范化绝对路径并可移除。用户选择的路径经 app-agent 和启动会话前两次校验，只接受工作区内 regular `.md` 文件；每个最多 1 MiB、总计最多 8 MiB、最多 32 个。
+- 普通会话与 session fork 均将所选路径作为 `Args.skill` / `Args.prompt_template` 交给上游 loader。`project_trusted` 仍为 false，项目设置、自动上下文、项目配置中的外部路径和扩展保持关闭；全局用户资源继续加载。技能完整内容和模板内容仍须在资源面板显式调用后才进入当前对话。
+- 简中、繁中、英语覆盖范围说明、添加/移除控件和路径/大小校验错误。所选路径仅保存在当前应用运行期间；服务启动前会再次 canonicalize 和校验，但上游 loader 仍按路径读取，存在本机并发文件替换的窄 TOCTOU 窗口。验证：`cargo check --locked --offline --jobs 6 -p app-unified`、目标 Rust 文件 rustfmt 检查及 `git diff --check` 通过；没有运行测试、模型调用或 GUI。
