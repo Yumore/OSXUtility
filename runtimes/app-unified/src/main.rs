@@ -480,6 +480,10 @@ struct UnifiedApp {
     #[cfg(target_os = "macos")]
     pending_sparkle_check: Option<Receiver<sparkle_updates::SparkleCheckReport>>,
     #[cfg(target_os = "macos")]
+    sparkle_check_activity_task: Option<activity_task_reporter::ActivityTaskReporter>,
+    #[cfg(target_os = "macos")]
+    sparkle_check_activity_language: Option<language::Language>,
+    #[cfg(target_os = "macos")]
     homebrew_cask_update_report: Option<homebrew_cask_updates::CaskUpdateReport>,
     #[cfg(target_os = "macos")]
     pending_homebrew_cask_update: Option<Receiver<homebrew_cask_updates::CaskUpdateReport>>,
@@ -1562,6 +1566,10 @@ impl UnifiedApp {
             #[cfg(target_os = "macos")]
             pending_sparkle_check: None,
             #[cfg(target_os = "macos")]
+            sparkle_check_activity_task: None,
+            #[cfg(target_os = "macos")]
+            sparkle_check_activity_language: None,
+            #[cfg(target_os = "macos")]
             homebrew_cask_update_report: None,
             #[cfg(target_os = "macos")]
             pending_homebrew_cask_update: None,
@@ -2156,13 +2164,55 @@ impl UnifiedApp {
         if self.sparkle_update_busy() {
             return;
         }
+        let language_id = self.preferences.language;
+        let mut activity = self.activity_task_handle.begin(
+            language::text(language_id, "activity_task_sparkle_check"),
+            language::text(language_id, "nav_applications"),
+        );
+        activity.progress(
+            language::text(language_id, "activity_task_sparkle_check_stage"),
+            None,
+            None,
+            "",
+        );
         let applications = self.applications.clone();
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = sender.send(sparkle_updates::check(&applications));
         });
         self.sparkle_check_report = None;
+        self.sparkle_check_activity_task = Some(activity);
+        self.sparkle_check_activity_language = Some(language_id);
         self.pending_sparkle_check = Some(receiver);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn finish_sparkle_check_activity(&mut self, report: &sparkle_updates::SparkleCheckReport) {
+        let successful = report.checked.saturating_sub(report.failed);
+        let status = if report.failed == 0 && report.skipped == 0 {
+            app_core::status::OperationStatus::Success
+        } else if successful > 0 || (report.failed == 0 && report.skipped > 0) {
+            app_core::status::OperationStatus::Partial
+        } else {
+            app_core::status::OperationStatus::Failure
+        };
+        let summary = language::text_with_values(
+            self.sparkle_check_activity_language
+                .unwrap_or(self.preferences.language),
+            "activity_task_sparkle_check_result",
+            &[
+                ("checked", report.checked.to_string()),
+                ("updates", report.updates.len().to_string()),
+                ("current", report.current.to_string()),
+                ("errors", report.failed.to_string()),
+                ("skipped", report.skipped.to_string()),
+            ],
+        );
+        if let Some(task) = &mut self.sparkle_check_activity_task {
+            task.finish(status, summary);
+        }
+        self.sparkle_check_activity_task = None;
+        self.sparkle_check_activity_language = None;
     }
 
     #[cfg(target_os = "macos")]
@@ -4869,18 +4919,21 @@ impl UnifiedApp {
         if let Some(receiver) = &self.pending_sparkle_check {
             match receiver.try_recv() {
                 Ok(report) => {
+                    self.finish_sparkle_check_activity(&report);
                     self.sparkle_check_report = Some(report);
                     self.pending_sparkle_check = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    self.sparkle_check_report = Some(sparkle_updates::SparkleCheckReport {
+                    let report = sparkle_updates::SparkleCheckReport {
                         checked: 0,
                         current: 0,
                         failed: 1,
                         skipped: 0,
                         errors: vec!["Sparkle update check stopped unexpectedly.".to_owned()],
                         updates: Vec::new(),
-                    });
+                    };
+                    self.finish_sparkle_check_activity(&report);
+                    self.sparkle_check_report = Some(report);
                     self.pending_sparkle_check = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
