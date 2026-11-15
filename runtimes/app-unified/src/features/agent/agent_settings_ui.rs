@@ -108,6 +108,7 @@ pub(crate) struct AgentSettingsPanel {
     package_update_check: Option<Receiver<(String, Result<Option<String>, String>)>>,
     package_update_name: Option<String>,
     package_update_results: std::collections::BTreeMap<String, Result<Option<String>, String>>,
+    resource_management: crate::agent_resource_management_ui::AgentResourceManagementPanel,
 }
 
 struct LoadedSettings {
@@ -2047,6 +2048,7 @@ impl AgentSettingsPanel {
 
     fn show_native_extensions(&mut self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
         self.show_native_extension_packages(ui, theme, language);
+        self.resource_management.show(ui, theme, language);
         let actions_enabled = self.action.is_none();
         let mut review = None;
         let mut approve = None;

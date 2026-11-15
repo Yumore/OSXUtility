@@ -20,6 +20,8 @@ mod agent_catalog_ui;
 mod agent_chat_ui;
 #[path = "features/agent/agent_remote_ui.rs"]
 mod agent_remote_ui;
+#[path = "features/agent/agent_resource_management_ui.rs"]
+mod agent_resource_management_ui;
 #[path = "features/agent/markdown_view.rs"]
 mod agent_markdown_view;
 #[path = "features/agent/agent_settings_ui.rs"]
@@ -7382,6 +7384,24 @@ fn loading(ui: &mut egui::Ui, message: &str) {
 }
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref()
+        == Some(std::ffi::OsStr::new("--internal-rpi-resource-manager"))
+    {
+        let arguments = std::env::args_os().skip(2).collect::<Vec<_>>();
+        let arguments = match arguments
+            .into_iter()
+            .map(|argument| argument.into_string())
+            .collect::<Result<Vec<_>, _>>()
+        {
+            Ok(arguments) => arguments,
+            Err(_) => {
+                println!("{{\"version\":1,\"success\":false,\"error\":\"resource arguments must be valid UTF-8\"}}");
+                std::process::exit(2);
+            }
+        };
+        let status = app_agent::cli::resource_management::run(&arguments);
+        std::process::exit(status);
+    }
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--menu-bar-agent")) {
         #[cfg(target_os = "macos")]
         if let Err(error) = menu_bar_agent::run() {
