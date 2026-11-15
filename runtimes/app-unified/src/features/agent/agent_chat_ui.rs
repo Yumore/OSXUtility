@@ -15,6 +15,7 @@ const MAX_CHAT_IMAGE_TOTAL_BYTES: usize = 16 * 1024 * 1024;
 const MAX_CHAT_TEXT_FILES: usize = 32;
 const MAX_CHAT_TEXT_FILE_BYTES: usize = 1024 * 1024;
 const MAX_CHAT_TEXT_TOTAL_BYTES: usize = 8 * 1024 * 1024;
+const MAX_EXTENSION_EDITOR_DRAFT_CHARS: usize = 65_536;
 const MAX_RENDERED_TRANSCRIPT_ITEMS: usize = 512;
 
 fn prompt_with_text_attachments(prompt: &str, attachments: &[ChatTextAttachment]) -> String {
@@ -78,6 +79,12 @@ struct PendingQueueSubmission {
     kind: app_agent::ChatQueueKind,
     submitted_text: String,
     draft_text: String,
+}
+
+#[derive(Clone)]
+struct PendingExtensionAutoSend {
+    deadline: std::time::Instant,
+    text: String,
 }
 
 struct ExtensionDialogOption {
@@ -430,6 +437,9 @@ pub(crate) struct AgentChatPanel {
     extension_command_output: Option<String>,
     extension_command_markdown: Option<MarkdownMessage>,
     extension_status: String,
+    extension_auto_send: Option<PendingExtensionAutoSend>,
+    extension_editor_notice: Option<&'static str>,
+    extension_editor_focus_requested: bool,
     oauth_providers: Vec<app_agent::ChatOAuthProvider>,
     oauth_busy: Option<String>,
     oauth_prompt: Option<OAuthInteractionDraft>,
@@ -800,16 +810,26 @@ impl AgentChatPanel {
                 });
 
             self.show_queue_panel(ui, theme, language);
-            ui.add_enabled_ui(
-                self.pending_queue_submission.is_none() && self.oauth_busy.is_none(),
-                |ui| {
-                    ui.add(
-                        egui::TextEdit::multiline(&mut self.input)
-                            .desired_rows(3)
-                            .hint_text(language::text(language, "agent_chat_input_hint")),
-                    );
-                },
-            );
+            let composer_response = ui
+                .add_enabled_ui(
+                    self.pending_queue_submission.is_none() && self.oauth_busy.is_none(),
+                    |ui| {
+                        ui.add(
+                            egui::TextEdit::multiline(&mut self.input)
+                                .desired_rows(3)
+                                .hint_text(language::text(language, "agent_chat_input_hint")),
+                        )
+                    },
+                )
+                .inner;
+            if self.extension_editor_focus_requested && composer_response.enabled() {
+                composer_response.request_focus();
+                self.extension_editor_focus_requested = false;
+            }
+            self.update_extension_auto_send(ui, language);
+            if let Some(key) = self.extension_editor_notice {
+                ui.weak(language::text(language, key));
+            }
             self.show_attachments(ui, language);
             if !self.attachments.is_empty() && !self.supports_image_input() {
                 ui.weak(language::text(
@@ -914,6 +934,10 @@ impl AgentChatPanel {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
         }
+        if self.extension_auto_send.is_some() {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(100));
+        }
     }
 
     fn ensure_started(&mut self) {
@@ -997,6 +1021,12 @@ impl AgentChatPanel {
         self.needs_settings_reconnect = self.client.is_some();
     }
 
+    pub(crate) fn cancel_auto_send_when_hidden(&mut self) {
+        if self.extension_auto_send.take().is_some() {
+            self.extension_editor_notice = Some("agent_chat_extension_auto_send_cancelled_hidden");
+        }
+    }
+
     fn request_usage_details(&mut self) {
         self.usage_details_generation = self.usage_details_generation.saturating_add(1);
         self.usage_details = None;
@@ -1024,6 +1054,108 @@ impl AgentChatPanel {
                 .input
                 .contains(&app_agent::ai::types::InputModality::Image)
         })
+    }
+
+    fn apply_extension_editor_text(&mut self, edit: app_agent::extensions::EditorTextEdit) {
+        let text = match edit.mode {
+            app_agent::extensions::EditorTextMode::Replace => edit.text,
+            app_agent::extensions::EditorTextMode::Append => {
+                if self.input.is_empty() {
+                    edit.text
+                } else {
+                    let mut combined = self.input.trim_end().to_owned();
+                    combined.push(' ');
+                    combined.push_str(&edit.text);
+                    combined
+                }
+            }
+        };
+        if text
+            .chars()
+            .take(MAX_EXTENSION_EDITOR_DRAFT_CHARS.saturating_add(1))
+            .count()
+            > MAX_EXTENSION_EDITOR_DRAFT_CHARS
+        {
+            self.extension_auto_send = None;
+            self.extension_editor_notice = Some("agent_chat_extension_text_too_long");
+            return;
+        }
+        self.input = text.clone();
+        self.extension_editor_focus_requested = true;
+        self.extension_editor_notice = None;
+        self.extension_auto_send = edit.auto_send_ms.and_then(|milliseconds| {
+            std::time::Instant::now()
+                .checked_add(std::time::Duration::from_millis(milliseconds))
+                .map(|deadline| PendingExtensionAutoSend { deadline, text })
+        });
+        if edit.auto_send_ms.is_some() && self.extension_auto_send.is_none() {
+            self.extension_editor_notice = Some("agent_chat_extension_auto_send_delay_unsupported");
+        }
+    }
+
+    fn update_extension_auto_send(&mut self, ui: &mut egui::Ui, language: Language) {
+        let Some(pending) = self.extension_auto_send.clone() else {
+            return;
+        };
+        if self.input != pending.text || self.input.trim().is_empty() {
+            self.extension_auto_send = None;
+            return;
+        }
+
+        let keyboard_activity = ui.input(|input| {
+            input.events.iter().any(|event| {
+                matches!(
+                    event,
+                    egui::Event::Key { pressed: true, .. }
+                        | egui::Event::Text(_)
+                        | egui::Event::Paste(_)
+                )
+            })
+        });
+        if keyboard_activity
+            || !self.ready
+            || self.running
+            || self.compacting
+            || self.exporting
+            || self.forking
+            || self.tree_loading
+            || self.navigating_tree
+            || self.pending_model.is_some()
+            || self.pending_thinking_level.is_some()
+            || self.extension_command_running
+            || self.oauth_busy.is_some()
+            || self.pending_queue_submission.is_some()
+            || self.queue_clear_pending
+            || (!self.attachments.is_empty() && !self.supports_image_input())
+        {
+            self.extension_auto_send = None;
+            return;
+        }
+
+        let remaining = pending
+            .deadline
+            .saturating_duration_since(std::time::Instant::now());
+        let mut cancel = false;
+        ui.horizontal(|ui| {
+            ui.weak(
+                language::text(language, "agent_chat_extension_auto_send")
+                    .replace("{seconds}", &format!("{:.1}", remaining.as_secs_f64())),
+            );
+            cancel = ui
+                .button(language::text(
+                    language,
+                    "agent_chat_extension_auto_send_cancel",
+                ))
+                .clicked();
+        });
+        if cancel {
+            self.extension_auto_send = None;
+            return;
+        }
+        if remaining.is_zero() {
+            self.extension_auto_send = None;
+            self.send();
+        }
     }
 
     fn show_attachments(&mut self, ui: &mut egui::Ui, language: Language) {
@@ -2189,6 +2321,7 @@ impl AgentChatPanel {
         if self.pending_queue_submission.is_some() {
             return;
         }
+        self.extension_auto_send = None;
         let draft_text = self.input.trim().to_owned();
         if draft_text.is_empty() && self.attachments.is_empty() && self.text_attachments.is_empty()
         {
@@ -2205,6 +2338,7 @@ impl AgentChatPanel {
             app_agent::ChatQueueKind::FollowUp => client.follow_up(text.clone(), images),
         });
         if sent {
+            self.extension_editor_notice = None;
             self.pending_queue_submission = Some(PendingQueueSubmission {
                 kind,
                 submitted_text: text,
@@ -3675,6 +3809,13 @@ impl AgentChatPanel {
                 Ok(ChatEvent::ExtensionStatus(status)) => {
                     self.extension_status = status;
                 }
+                Ok(ChatEvent::ExtensionEditorText(edit)) => {
+                    self.apply_extension_editor_text(edit);
+                }
+                Ok(ChatEvent::ExtensionEditorTextRejected) => {
+                    self.extension_auto_send = None;
+                    self.extension_editor_notice = Some("agent_chat_extension_text_too_long");
+                }
                 Ok(ChatEvent::DurableStatusResult { request_id, result }) => {
                     if request_id == self.durable_status_generation {
                         self.durable_status_busy = false;
@@ -3863,6 +4004,8 @@ impl AgentChatPanel {
                     self.extension_capabilities = extension_capabilities;
                     self.extension_tool_activity.clear();
                     self.extension_status.clear();
+                    self.extension_auto_send = None;
+                    self.extension_editor_notice = None;
                     self.replace_extension_themes(themes, theme_diagnostics);
                     self.oauth_providers = oauth_providers;
                     self.oauth_busy = None;
@@ -4101,6 +4244,8 @@ impl AgentChatPanel {
     }
 
     fn send(&mut self) {
+        self.extension_auto_send = None;
+        self.extension_editor_notice = None;
         let draft_text = self.input.trim().to_owned();
         if draft_text.is_empty() && self.attachments.is_empty() && self.text_attachments.is_empty()
         {
@@ -4487,6 +4632,9 @@ impl AgentChatPanel {
     fn stop_client(&mut self) {
         self.extension_dialog = None;
         self.extension_status.clear();
+        self.extension_auto_send = None;
+        self.extension_editor_notice = None;
+        self.extension_editor_focus_requested = false;
         self.extension_command_running = false;
         self.extension_commands.clear();
         self.extension_command_flow = None;

@@ -6418,6 +6418,7 @@ impl eframe::App for UnifiedApp {
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         self.theme = theme_mode(context.theme());
         if self.page != Page::Agent {
+            self.agent_catalog_panel.cancel_auto_send_when_hidden();
             self.agent_catalog_panel.clear_secret(context);
         }
         #[cfg(target_os = "macos")]

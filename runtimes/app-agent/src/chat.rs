@@ -33,6 +33,8 @@ const MAX_DURABLE_RUNS_APPROVAL_BYTES: usize = 64 * 1024;
 const MAX_SESSION_NAME_CHARS: usize = 128;
 const MAX_ENTRY_LABEL_CHARS: usize = 128;
 const MAX_EXTENSION_STATUS_CHARS: usize = 1024;
+const MAX_EXTENSION_EDITOR_TEXT_CHARS: usize = 65_536;
+const MAX_EXTENSION_EDITOR_EDITS_PER_POLL: usize = 16;
 const MAX_CHAT_THEMES: usize = 32;
 const MAX_CHAT_THEME_JSON_BYTES: usize = 128 * 1024;
 static ACTIVE_EXTENSION_RENDER_BATCHES: AtomicUsize = AtomicUsize::new(0);
@@ -381,6 +383,8 @@ pub enum ChatEvent {
     ToolApprovalRequired(crate::ToolApprovalRequest),
     ExtensionToolActivity(ExtensionToolActivity),
     ExtensionStatus(String),
+    ExtensionEditorText(crate::extensions::EditorTextEdit),
+    ExtensionEditorTextRejected,
     ExtensionDialogRequested(crate::extensions::UiDialogRequest),
     ExtensionDialogClosed,
     ExtensionCommandResult {
@@ -1096,6 +1100,40 @@ fn poll_extension_status(
     }
 }
 
+fn poll_extension_editor_text(
+    reload_context: &cli::session::ReloadContext,
+    events: &mpsc::Sender<ChatEvent>,
+    wake_ui: &dyn Fn(),
+) {
+    let mut sent_event = false;
+    let mut rejected_edit = false;
+    for _ in 0..MAX_EXTENSION_EDITOR_EDITS_PER_POLL {
+        let Some(edit) = reload_context.editor_text.take_pending() else {
+            break;
+        };
+        if edit
+            .text
+            .chars()
+            .take(MAX_EXTENSION_EDITOR_TEXT_CHARS.saturating_add(1))
+            .count()
+            > MAX_EXTENSION_EDITOR_TEXT_CHARS
+        {
+            rejected_edit = true;
+            continue;
+        }
+        if events.send(ChatEvent::ExtensionEditorText(edit)).is_err() {
+            return;
+        }
+        sent_event = true;
+    }
+    if rejected_edit && events.send(ChatEvent::ExtensionEditorTextRejected).is_ok() {
+        sent_event = true;
+    }
+    if sent_event {
+        wake_ui();
+    }
+}
+
 fn invoke_extension_command(
     extension_session: cli::session::ExtensionSessionCell,
     name: &str,
@@ -1751,6 +1789,7 @@ async fn run_chat(
                         &events,
                         wake_ui.as_ref(),
                     );
+                    poll_extension_editor_text(&reload_context, &events, wake_ui.as_ref());
                     active_oauth = Some(active);
                 }
                 command = commands.recv() => match command {
@@ -1845,6 +1884,7 @@ async fn run_chat(
                         &events,
                         wake_ui.as_ref(),
                     );
+                    poll_extension_editor_text(&reload_context, &events, wake_ui.as_ref());
                 }
                 command = commands.recv() => match command {
                     Some(ChatCommand::Abort) => {
@@ -1980,6 +2020,7 @@ async fn run_chat(
                         &events,
                         wake_ui.as_ref(),
                     );
+                    poll_extension_editor_text(&reload_context, &events, wake_ui.as_ref());
                 }
                 command = commands.recv() => match command {
                     Some(ChatCommand::RenderExtensions(batch_id, requests)) => {
@@ -2054,6 +2095,7 @@ async fn run_chat(
                         &events,
                         wake_ui.as_ref(),
                     );
+                    poll_extension_editor_text(&reload_context, &events, wake_ui.as_ref());
                 }
                 command = commands.recv() => match command {
                     Some(ChatCommand::RenderExtensions(batch_id, requests)) => {

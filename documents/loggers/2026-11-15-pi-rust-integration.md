@@ -517,4 +517,11 @@
 
 - Material 聊天现在显示当前已批准扩展通过 upstream `SetStatus` 写入的状态文本。app-agent 复用现有 100 ms 扩展对话轮询，以 mailbox revision 检测更新；内容去除控制字符并限制为 1,024 字符，不保存扩展 key 或状态文本。状态事件发送成功后，app-agent 调用宿主提供的通用唤醒回调；Material 宿主绑定 egui `request_repaint`，因此空闲界面也会及时刷新，app-agent 不依赖 egui。
 - 状态只在当前运行时显示；新会话、重连和 fork 会清除旧状态。插件更新会覆盖或清除同一 key；状态值为空时从显示中移除。新增标签支持简中、繁中和英语。
-- `SetEditorText`、`UiComponent`、扩展 loader/callback 的完整 diagnostics 仍待接入。增加唤醒回调后，定向 Rust 格式检查、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；无新增错误。检查仍有既存 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、扩展回调或 Windows/Linux 构建。
+- `UiComponent`、扩展 loader/callback 的完整 diagnostics 仍待接入。增加唤醒回调后，定向 Rust 格式检查、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；无新增错误。检查仍有既存 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、扩展回调或 Windows/Linux 构建。
+
+## 2026-11-15 pi-rust extension SetEditorText
+
+- Material 输入框现在消费当前扩展会话的 `SetEditorText` mailbox，按上游 FIFO 顺序应用 replace/append；追加时按上游规则去除旧草稿末尾空白并插入一个分隔空格。新草稿会请求输入框焦点。
+- `autoSendMs` 创建倒计时，倒计时期间显示剩余秒数和取消按钮；文本变化或键盘输入会取消自动发送，保留草稿。切离聊天子视图或 Agent 页面也会取消倒计时，并在返回聊天时提示草稿仍保留。只有聊天可见、会话空闲且普通发送路径可用时才自动提交，并沿用现有消息/附件发送通路。会话停止、切换或 fork 时清除倒计时，避免旧会话草稿被发送到新会话。
+- 每个 100 ms 轮询最多向 UI 转发 16 项，单条及合并草稿最多 65,536 个字符；超限条目被拒绝并显示三语提示。超过平台可表示范围的自动发送延时会保留草稿但要求手动发送。草稿仅暂存内存，用户提交后使用正常聊天路径并进入会话历史。
+- 定向 rustfmt、`git diff --check` 与锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；构建保留既有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、实际扩展回调或 Windows/Linux 构建。

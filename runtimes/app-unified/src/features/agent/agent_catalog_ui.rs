@@ -35,6 +35,10 @@ impl AgentCatalogPanel {
         self.remote.poll(context);
     }
 
+    pub(crate) fn cancel_auto_send_when_hidden(&mut self) {
+        self.chat.cancel_auto_send_when_hidden();
+    }
+
     pub(crate) fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -80,6 +84,9 @@ impl AgentCatalogPanel {
             if self.view != AgentView::Remote {
                 self.remote.clear_secret(ui.ctx());
             }
+        }
+        if self.view != AgentView::Chat {
+            self.chat.cancel_auto_send_when_hidden();
         }
 
         if self.view == AgentView::Settings {
