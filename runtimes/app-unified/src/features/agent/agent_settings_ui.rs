@@ -12,6 +12,7 @@ const API_KEY_FIELD_ID: &str = "agent_api_key";
 #[derive(Clone, Copy)]
 enum Action {
     SaveDefault,
+    SaveDefaultThinkingLevel,
     SaveQueueModes,
     SaveResourceDirs,
     SaveCredential,
@@ -30,6 +31,7 @@ pub(crate) struct AgentSettingsPanel {
     loaded: bool,
     loading: Option<Receiver<Result<LoadedSettings, String>>>,
     selected_model: Option<(String, String)>,
+    default_thinking_level: Option<String>,
     steering_mode: Option<app_agent::cli::settings::QueueModeSetting>,
     follow_up_mode: Option<app_agent::cli::settings::QueueModeSetting>,
     skill_dirs: Vec<String>,
@@ -78,6 +80,7 @@ pub(crate) struct AgentSettingsPanel {
 
 struct LoadedSettings {
     default_model: Option<(String, String)>,
+    default_thinking_level: Option<String>,
     steering_mode: app_agent::cli::settings::QueueModeSetting,
     follow_up_mode: app_agent::cli::settings::QueueModeSetting,
     skill_dirs: Vec<String>,
@@ -118,6 +121,45 @@ enum PendingExtensionPackageAction {
 fn nonempty_string(value: &str) -> Option<String> {
     let trimmed = value.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+fn default_thinking_options() -> [(&'static str, &'static str); 7] {
+    [
+        ("off", "agent_chat_thinking_off"),
+        ("minimal", "agent_chat_thinking_minimal"),
+        ("low", "agent_chat_thinking_low"),
+        ("medium", "agent_chat_thinking_medium"),
+        ("high", "agent_chat_thinking_high"),
+        ("xhigh", "agent_chat_thinking_xhigh"),
+        ("max", "agent_chat_thinking_max"),
+    ]
+}
+
+fn thinking_level_setting_value(level: app_agent::ai::types::ThinkingLevel) -> &'static str {
+    use app_agent::ai::types::ThinkingLevel;
+    match level {
+        ThinkingLevel::Off => "off",
+        ThinkingLevel::Minimal => "minimal",
+        ThinkingLevel::Low => "low",
+        ThinkingLevel::Medium => "medium",
+        ThinkingLevel::High => "high",
+        ThinkingLevel::Xhigh => "xhigh",
+        ThinkingLevel::Max => "max",
+    }
+}
+
+fn default_thinking_label(value: Option<&str>, language: Language) -> String {
+    let Some(value) = value else {
+        return language::text(language, "agent_settings_thinking_provider_default").to_owned();
+    };
+    default_thinking_options()
+        .into_iter()
+        .find(|(option, _)| option.eq_ignore_ascii_case(value))
+        .map(|(_, key)| language::text(language, key).to_owned())
+        .unwrap_or_else(|| {
+            language::text(language, "agent_settings_unknown_thinking_level")
+                .replace("{level}", value)
+        })
 }
 
 fn queue_mode_options() -> [app_agent::cli::settings::QueueModeSetting; 2] {
@@ -204,6 +246,7 @@ impl AgentSettingsPanel {
             match receiver.try_recv() {
                 Ok(Ok(settings)) => {
                     self.selected_model = settings.default_model;
+                    self.default_thinking_level = settings.default_thinking_level;
                     self.steering_mode = Some(settings.steering_mode);
                     self.follow_up_mode = Some(settings.follow_up_mode);
                     self.skill_dirs = settings.skill_dirs;
@@ -293,6 +336,64 @@ impl AgentSettingsPanel {
                 if let Some((provider, model)) = self.selected_model.clone() {
                     self.save_default(provider, model);
                 }
+            }
+        });
+
+        let supported_thinking_levels = self.selected_model.as_ref().and_then(|(provider, id)| {
+            models
+                .iter()
+                .find(|model| &model.provider == provider && &model.id == id)
+                .map(Model::supported_thinking_levels)
+        });
+
+        ui.add_space(8.0);
+        super::material_card(ui, theme, |ui| {
+            ui.strong(language::text(
+                language,
+                "agent_settings_default_thinking_level",
+            ));
+            ui.label(language::text(
+                language,
+                "agent_settings_default_thinking_level_description",
+            ));
+            egui::ComboBox::from_id_salt("agent_default_thinking_level")
+                .selected_text(default_thinking_label(
+                    self.default_thinking_level.as_deref(),
+                    language,
+                ))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut self.default_thinking_level,
+                        None,
+                        language::text(language, "agent_settings_thinking_provider_default"),
+                    );
+                    for (value, label_key) in default_thinking_options() {
+                        if supported_thinking_levels.as_ref().is_some_and(|levels| {
+                            !levels
+                                .iter()
+                                .any(|level| thinking_level_setting_value(*level) == value)
+                        }) {
+                            continue;
+                        }
+                        ui.selectable_value(
+                            &mut self.default_thinking_level,
+                            Some(value.to_owned()),
+                            language::text(language, label_key),
+                        );
+                    }
+                });
+            ui.add_space(8.0);
+            if ui
+                .add_enabled(
+                    self.action.is_none(),
+                    egui::Button::new(language::text(
+                        language,
+                        "agent_settings_save_default_thinking_level",
+                    )),
+                )
+                .clicked()
+            {
+                self.save_default_thinking_level(self.default_thinking_level.clone());
             }
         });
 
@@ -525,6 +626,9 @@ impl AgentSettingsPanel {
                         language,
                         match action {
                             Action::SaveDefault => "agent_settings_default_saved",
+                            Action::SaveDefaultThinkingLevel => {
+                                "agent_settings_default_thinking_level_saved"
+                            }
                             Action::SaveQueueModes => "agent_settings_queue_modes_saved",
                             Action::SaveResourceDirs => "agent_settings_resource_dirs_saved",
                             Action::SaveCredential => "agent_settings_key_saved",
@@ -1586,6 +1690,7 @@ impl AgentSettingsPanel {
                     }
                     Ok(LoadedSettings {
                         default_model,
+                        default_thinking_level: settings.default_thinking_level,
                         steering_mode: settings
                             .steering_mode
                             .unwrap_or(app_agent::cli::settings::QueueModeSetting::OneAtATime),
@@ -1614,6 +1719,15 @@ impl AgentSettingsPanel {
             settings.default_model = Some(model);
             app_agent::cli::settings::save_settings(&settings)?;
             Ok(())
+        });
+    }
+
+    fn save_default_thinking_level(&mut self, thinking_level: Option<String>) {
+        self.run_action(Action::SaveDefaultThinkingLevel, move || {
+            let mut settings =
+                app_agent::cli::settings::load_settings().map_err(|error| error.to_string())?;
+            settings.default_thinking_level = thinking_level;
+            app_agent::cli::settings::save_settings(&settings)
         });
     }
 

@@ -341,3 +341,10 @@
 - UI 显示成功/警告/失败状态和有限诊断；无资源时仍可重载。busy 会话拒绝 reload 并清除 loading 状态。
 - 独立复核覆盖空资源重载、活动 prompt/OAuth/扩展命令期间的拒绝反馈、指纹预检、旧资源保留、reload 后工具审批包装与手选 context 恢复、provider/command/resource 状态更新；未发现阻塞遗漏。残留影响限于本机进程可在指纹预检后、上游原生插件加载前替换文件的短暂竞态。
 - 首次 `cargo check` 发现 Ready 事件移动了后续仍需使用的 context 路径与 extension command 列表，修正为启动事件投影时克隆；最终 macOS `cargo check --locked --offline --jobs 6 -p app-unified`、定向 `rustfmt --edition 2021` 与 `git diff --check` 通过。保留既有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告；未运行测试、GUI、真实扩展、Windows/Linux 构建或运行。
+
+## 全局默认思考级别设置续片
+
+- Material 设置页新增 pi-rust 全局默认思考级别选择，覆盖 `off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`，并提供“使用 provider 默认”以删除 `defaultThinkingLevel`。能在目录中找到默认模型时，选项按该模型的上游支持级别过滤。
+- 读取/保存使用固定版本 `rpi-cli::settings`；保存经上游 JSON 合并逻辑保留其他未知字段。大小写不敏感识别已存在值；未知值会显示原值，直到用户手动选择，避免加载设置时覆盖它。
+- 默认值按上游规则应用于保存的默认模型；受信任项目设置可覆盖它。设置仅在重连或新建会话后生效，既有会话仍由聊天页的会话内思考级别控制。三种语言的描述、保存反馈和重连提示已更新。
+- 独立复核覆盖模型支持级别筛选、provider 默认清除、未知历史值保留、设置保存/回读、项目覆盖与活动会话边界。验证：定向 `rustfmt --check`、`git diff --check` 和 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；保留既有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI 或 Windows/Linux 构建与运行。
