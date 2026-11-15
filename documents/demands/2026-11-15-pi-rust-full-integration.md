@@ -22,7 +22,7 @@
 | 上游 crate / 功能面 | 需要接入的能力 | OSXUtility 界面或服务 | 当前进度 |
 |---|---|---|---|
 | `rpi-ai` | Anthropic 和 OpenAI-compatible provider、流式响应、模型/API/输入模态与兼容设置、usage | 模型配置、对话流、模型能力及用量展示 | 模型目录、provider 请求解析、文本/图片输入对话、会话内模型切换和消息数/token/费用汇总已接入；缓存/未缓存 token 与缓存命中率明细可展开查看；其他高级输入模态未接入 |
-| `rpi-runtime` | provider/model catalog、配置与凭据读取、provider 解析和绑定 | 设置页、凭据存储、provider 状态与模型选择 | 目录、默认模型、已保存凭据管理、会话 provider 解析及已认证模型切换已接入；自定义 provider/model 三协议表单和按工作区显式信任的项目模型设置已接入 |
+| `rpi-runtime` | provider/model catalog、配置与凭据读取、provider 解析和绑定 | 设置页、凭据存储、provider 状态与模型选择 | 目录、默认模型、已保存凭据管理、会话 provider 解析及已认证模型切换已接入；自定义 provider/model 三协议表单和按工作区显式信任的项目模型设置已接入；设置页可显式测试受支持 provider 的模型列表 endpoint |
 | `rpi-agent` | agent loop、工具调用、事件、hooks、queue/steer/follow-up、thinking level、取消 | 会话视图、事件流、思考级别、工具审批、取消与排队操作 | 持久聊天、assistant 文本流、图片输入、会话内模型和 thinking level 切换、取消、上一轮重试、含图片的 steer/follow-up、待处理队列显示与清空、逐项批准工具调用已接入；其余 hooks 未接入 |
 | `rpi-tools` | `read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`、Windows PowerShell、执行环境与输出边界 | 受授权工作区约束的工具面板、变更预览、命令确认及结果视图 | `read`、`ls`、`grep`、`find`、`write`、`edit`、`bash` 已接入；Windows 构建另提供 PowerShell。文件操作限制在用户选择的工作区并逐项批准，审批参数上限 256 KiB。命令在工作区目录启动且逐项批准，但不受工作区沙箱约束，可访问其他文件/网络；Bash 默认超时 120 秒 |
 | `rpi-durable` | durable journal domain/storage，SQLite 可选后端 | 会话内可审查的手动工作流/队列工具与本地日志 | 上游实验性 durable 工具已加入普通及 fork 会话；每次调用（包括读取）先逐项批准，完整参数写入审批卡，日志随当前会话持久保存。支持工作流状态、步骤检查点、暂停/恢复/完成/失败、手动队列、显式 run 状态与恢复意图；不调度、不执行、不委托、不自动重放。SQLite 后端和独立 durable 历史/诊断视图未接入 |
@@ -30,7 +30,7 @@
 | `rpi-extensions` | 本地 Rust 插件加载、工具/provider/event/resource/renderer/lifecycle 扩展 | 扩展清单、信任/启停、能力声明和诊断 | crate 已作为依赖公开；集成流程未接入 |
 | `rpi-plugin-sdk` | 稳定 C ABI、插件开发协议与可选 provider helper | 扩展 ABI 兼容及管理 | crate 已作为依赖公开；插件管理 UI 未接入 |
 | `rpi-tui` | 终端输入编辑器、Markdown、transcript 与基础组件 | 逐项迁移为 Material 输入、内容/代码块、转录及键盘操作 | 聊天转录已使用上游 Markdown renderer 映射到 Material 文本样式，支持标题、列表、引用、表格、代码高亮和 Mermaid 文本化；终端输入编辑器、键盘组件等仍未迁移；TUI 不作为主 UI |
-| `rpi-cli` | 单次 prompt、text/json/RPC 模式、provider/model/auth/settings/thinking level、resume/session、compact/retry/export/fork、扩展/资源/包管理、server/connect、文档/技能/模板、install/update | 将用户可见命令动作映射成 Material 页、对话操作、后台任务和远程连接设置 | 目录、默认模型、凭据管理、自定义 provider/model 编辑、会话列表/新建/恢复、独立会话 fork、compact、retry、thinking level、历史树定位、steer/follow-up 排队、Markdown/HTML/JSONL 对话导出、用户级 skill/template 浏览与显式调用、用户选择的工作区 Markdown 技能/模板、嵌入式只读 pi-rust 文档查询，以及逐项批准的 durable 原型和 `read`/`ls`/`grep`/`find`/`write`/`edit`/`bash` 已接入；Windows 构建另有 PowerShell；项目资源自动发现仅在工作区显式信任后启用；扩展目录保持关闭，RPC/server/connect、安装/更新和其余资源动作仍待接入 |
+| `rpi-cli` | 单次 prompt、text/json/RPC 模式、provider/model/auth/settings/thinking level、resume/session、compact/retry/export/fork、扩展/资源/包管理、server/connect、文档/技能/模板、install/update | 将用户可见命令动作映射成 Material 页、对话操作、后台任务和远程连接设置 | 目录、默认模型、凭据管理、自定义 provider/model 编辑、受用户点击触发的 provider 模型列表 GET 连通性诊断、会话列表/新建/恢复、独立会话 fork、compact、retry、thinking level、历史树定位、steer/follow-up 排队、Markdown/HTML/JSONL 对话导出、用户级 skill/template 浏览与显式调用、用户选择的工作区 Markdown 技能/模板、嵌入式只读 pi-rust 文档查询，以及逐项批准的 durable 原型和 `read`/`ls`/`grep`/`find`/`write`/`edit`/`bash` 已接入；Windows 构建另有 PowerShell；项目资源自动发现仅在工作区显式信任后启用；扩展目录保持关闭，RPC/server/connect、安装/更新和其余资源动作仍待接入 |
 | `rpi-telemetry` | runtime telemetry 和使用事件 | 隐私设置、诊断/用量视图与受控日志 | crate 已作为依赖公开；产品行为未接入 |
 
 ## 当前实现切片

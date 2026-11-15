@@ -218,3 +218,9 @@
 - 正常与 fork 对话将上游 `docs` 工具加入活动工具集，使用上游编译时嵌入的六类 pi-rust 指南，支持主题列表、主题查询和关键词检索；不扫描工程或用户文件，不联网。
 - 所有查询逐项经过审批包装器。卡片显示主题/查询完整 JSON 和固定的“内嵌 pi-rust 文档”范围；工具参数不当作工作区路径。三语影响说明披露返回文档会进入模型对话上下文。
 - 目标 Rust 文件 `rustfmt --check`、`git diff --check`、`cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 通过；既存 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 提示仍在。未运行测试、模型请求或 GUI；Windows/Linux 构建和运行未验证。
+
+## Provider 连通性诊断续片
+
+- 凭据设置页增加显式“测试连接”操作，复用固定 pi-rust 版本的 provider probe；仅支持 Anthropic Messages、OpenAI Chat Completions 和 OpenAI Responses。它在后台线程中 GET 模型列表 endpoint，不发送 prompt 或生成请求，并展示目标 URL、HTTP 状态、延迟和可解析的模型数量。
+- 探测只使用用户当前输入框中的 masked API key，不从 auth.json 读取密钥；输入副本用 `Zeroizing` 管理。界面点击前披露 URL 与密钥发送行为；明文 HTTP 会显示 API key 不加密的警告。失败信息通用化，不把底层 provider 错误或凭据写入页面/日志。只接受带 host 的 HTTP(S) URL，拒绝 userinfo、query 和 fragment；自定义模型 URL 覆盖优先于 provider 基础 URL。切换 provider 后会丢弃迟到结果。
+- 验证：`rustfmt --edition 2021 --check`、`git diff --check` 与 `cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 通过。保留既有 Android recovery dead-code 和 `block 0.1.6` future-incompatibility 提示。未运行测试、真实连接请求或 GUI；Windows/Linux 构建与运行未验证。

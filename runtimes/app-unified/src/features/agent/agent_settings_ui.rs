@@ -36,6 +36,17 @@ pub(crate) struct AgentSettingsPanel {
     settings_changed: bool,
     action: Option<Receiver<Result<Action, String>>>,
     notice: Option<Result<Action, String>>,
+    provider_probe: Option<
+        Receiver<(
+            String,
+            Result<app_agent::cli::provider_probe::ProviderProbeResult, String>,
+        )>,
+    >,
+    provider_probe_name: Option<String>,
+    provider_probe_notice: Option<(
+        String,
+        Result<app_agent::cli::provider_probe::ProviderProbeResult, String>,
+    )>,
 }
 
 struct LoadedSettings {
@@ -53,6 +64,7 @@ impl AgentSettingsPanel {
         models: &[Model],
     ) {
         self.poll();
+        self.poll_provider_probe();
         if !self.loaded && self.loading.is_none() {
             self.load();
         }
@@ -177,10 +189,12 @@ impl AgentSettingsPanel {
                 });
             if previous_provider != self.selected_provider {
                 self.clear_secret(ui.ctx());
+                self.provider_probe_notice = None;
             }
             let has_credential = self
                 .providers_with_credentials
                 .contains(&self.selected_provider);
+            let probe_target = self.provider_probe_target(models);
             ui.label(format!(
                 "{}: {}",
                 language::text(language, "agent_settings_credential_status"),
@@ -200,10 +214,26 @@ impl AgentSettingsPanel {
                     .desired_width(320.0)
                     .hint_text(language::text(language, "agent_settings_api_key_hint")),
             );
+            if let Some((_, base_url)) = probe_target.as_ref() {
+                ui.small(
+                    language::text(language, "agent_settings_probe_target")
+                        .replace("{url}", base_url),
+                );
+                if base_url.starts_with("http://") {
+                    ui.colored_label(
+                        app_material::warning(),
+                        language::text(language, "agent_settings_probe_http_warning"),
+                    );
+                }
+            } else {
+                ui.small(language::text(language, "agent_settings_probe_unavailable"));
+            }
             ui.horizontal(|ui| {
                 if ui
                     .add_enabled(
-                        !self.api_key.trim().is_empty() && self.action.is_none(),
+                        !self.api_key.trim().is_empty()
+                            && self.action.is_none()
+                            && self.provider_probe.is_none(),
                         egui::Button::new(language::text(language, "agent_settings_save_key")),
                     )
                     .clicked()
@@ -214,12 +244,31 @@ impl AgentSettingsPanel {
                 }
                 if ui
                     .add_enabled(
-                        has_credential && self.action.is_none(),
+                        has_credential && self.action.is_none() && self.provider_probe.is_none(),
                         egui::Button::new(language::text(language, "agent_settings_remove_key")),
                     )
                     .clicked()
                 {
                     self.remove_credential(self.selected_provider.clone());
+                }
+                if ui
+                    .add_enabled(
+                        !self.api_key.trim().is_empty()
+                            && probe_target.is_some()
+                            && self.action.is_none()
+                            && self.provider_probe.is_none(),
+                        egui::Button::new(language::text(language, "agent_settings_probe_button")),
+                    )
+                    .clicked()
+                {
+                    if let Some((api, base_url)) = probe_target.clone() {
+                        self.start_provider_probe(
+                            self.selected_provider.clone(),
+                            api,
+                            base_url,
+                            Zeroizing::new(self.api_key.clone()),
+                        );
+                    }
                 }
             });
         });
@@ -232,6 +281,46 @@ impl AgentSettingsPanel {
             });
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        if self.provider_probe.is_some() {
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(language::text(language, "agent_settings_probe_running"));
+            });
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        if let Some((provider, result)) = self.provider_probe_notice.as_ref() {
+            ui.add_space(8.0);
+            match result {
+                Ok(result) => {
+                    ui.label(
+                        language::text(language, "agent_settings_probe_success")
+                            .replace("{provider}", provider)
+                            .replace("{status}", &result.status.to_string())
+                            .replace("{latency}", &result.latency_ms.to_string()),
+                    );
+                    if let Some(count) = result.model_count {
+                        ui.small(
+                            language::text(language, "agent_settings_probe_models")
+                                .replace("{count}", &count.to_string()),
+                        );
+                    } else {
+                        ui.small(language::text(
+                            language,
+                            "agent_settings_probe_models_unknown",
+                        ));
+                    }
+                }
+                Err(_) => {
+                    ui.colored_label(
+                        app_material::warning(),
+                        language::text(language, "agent_settings_probe_failed")
+                            .replace("{provider}", provider),
+                    );
+                }
+            }
         }
         if let Some(notice) = self.notice.as_ref() {
             ui.add_space(8.0);
@@ -264,6 +353,7 @@ impl AgentSettingsPanel {
         theme: ThemeMode,
         language: Language,
     ) {
+        let actions_enabled = self.action.is_none() && self.provider_probe.is_none();
         let mut selected_provider = self.selected_configured_provider.clone();
         let mut add_provider = false;
         let mut remove_provider = false;
@@ -316,7 +406,7 @@ impl AgentSettingsPanel {
                     });
                 if ui
                     .add_enabled(
-                        self.action.is_none(),
+                        actions_enabled,
                         egui::Button::new(language::text(language, "agent_settings_add_provider")),
                     )
                     .clicked()
@@ -332,7 +422,7 @@ impl AgentSettingsPanel {
             ui.horizontal_wrapped(|ui| {
                 ui.label(language::text(language, "agent_settings_provider_id"));
                 ui.add_enabled(
-                    !editing && self.action.is_none(),
+                    !editing && actions_enabled,
                     egui::TextEdit::singleline(&mut self.provider_form.id)
                         .hint_text(language::text(language, "agent_settings_provider_id_hint")),
                 );
@@ -340,7 +430,7 @@ impl AgentSettingsPanel {
             ui.horizontal_wrapped(|ui| {
                 ui.label(language::text(language, "agent_settings_provider_name"));
                 ui.add_enabled(
-                    self.action.is_none(),
+                    actions_enabled,
                     egui::TextEdit::singleline(&mut self.provider_form.name)
                         .hint_text(language::text(language, "agent_settings_optional")),
                 );
@@ -366,7 +456,7 @@ impl AgentSettingsPanel {
             ui.horizontal_wrapped(|ui| {
                 ui.label(language::text(language, "agent_settings_provider_base_url"));
                 ui.add_enabled(
-                    self.action.is_none(),
+                    actions_enabled,
                     egui::TextEdit::singleline(&mut self.provider_form.base_url)
                         .desired_width(320.0)
                         .hint_text("https://api.example.com/v1"),
@@ -375,14 +465,14 @@ impl AgentSettingsPanel {
             ui.horizontal_wrapped(|ui| {
                 ui.label(language::text(language, "agent_settings_model_id"));
                 ui.add_enabled(
-                    self.action.is_none(),
+                    actions_enabled,
                     egui::TextEdit::singleline(&mut self.provider_form.model_id),
                 );
             });
             ui.horizontal_wrapped(|ui| {
                 ui.label(language::text(language, "agent_settings_model_name"));
                 ui.add_enabled(
-                    self.action.is_none(),
+                    actions_enabled,
                     egui::TextEdit::singleline(&mut self.provider_form.model_name)
                         .hint_text(language::text(language, "agent_settings_optional")),
                 );
@@ -390,7 +480,7 @@ impl AgentSettingsPanel {
             ui.horizontal_wrapped(|ui| {
                 ui.label(language::text(language, "agent_settings_model_base_url"));
                 ui.add_enabled(
-                    self.action.is_none(),
+                    actions_enabled,
                     egui::TextEdit::singleline(&mut self.provider_form.model_base_url)
                         .desired_width(320.0)
                         .hint_text(language::text(language, "agent_settings_optional")),
@@ -399,13 +489,13 @@ impl AgentSettingsPanel {
             ui.horizontal_wrapped(|ui| {
                 ui.label(language::text(language, "agent_settings_context_window"));
                 ui.add_enabled(
-                    self.action.is_none(),
+                    actions_enabled,
                     egui::TextEdit::singleline(&mut self.provider_context_window)
                         .hint_text(language::text(language, "agent_settings_optional")),
                 );
                 ui.label(language::text(language, "agent_settings_max_tokens"));
                 ui.add_enabled(
-                    self.action.is_none(),
+                    actions_enabled,
                     egui::TextEdit::singleline(&mut self.provider_max_tokens)
                         .hint_text(language::text(language, "agent_settings_optional")),
                 );
@@ -436,7 +526,7 @@ impl AgentSettingsPanel {
             ui.horizontal_wrapped(|ui| {
                 if ui
                     .add_enabled(
-                        self.action.is_none(),
+                        actions_enabled,
                         egui::Button::new(language::text(language, "agent_settings_save_provider")),
                     )
                     .clicked()
@@ -451,7 +541,7 @@ impl AgentSettingsPanel {
                         ));
                         if ui
                             .add_enabled(
-                                self.action.is_none(),
+                                actions_enabled,
                                 egui::Button::new(language::text(
                                     language,
                                     "agent_settings_confirm_remove_provider",
@@ -463,7 +553,7 @@ impl AgentSettingsPanel {
                         }
                         if ui
                             .add_enabled(
-                                self.action.is_none(),
+                                actions_enabled,
                                 egui::Button::new(language::text(
                                     language,
                                     "agent_settings_cancel_provider_removal",
@@ -475,7 +565,7 @@ impl AgentSettingsPanel {
                         }
                     } else if ui
                         .add_enabled(
-                            self.action.is_none(),
+                            actions_enabled,
                             egui::Button::new(language::text(
                                 language,
                                 "agent_settings_remove_provider",
@@ -609,6 +699,79 @@ impl AgentSettingsPanel {
         });
     }
 
+    fn provider_probe_target(&self, models: &[Model]) -> Option<(String, String)> {
+        if let Some(provider) = self
+            .configured_providers
+            .iter()
+            .find(|provider| provider.id == self.selected_provider)
+        {
+            let base_url = if provider.model_base_url.trim().is_empty() {
+                &provider.base_url
+            } else {
+                &provider.model_base_url
+            };
+            if matches!(
+                provider.api.as_str(),
+                "anthropic-messages" | "openai-completions" | "openai-responses"
+            ) {
+                if let Some(base_url) = normalized_probe_url(base_url) {
+                    return Some((provider.api.clone(), base_url));
+                }
+            }
+        }
+        models
+            .iter()
+            .find(|model| {
+                model.provider == self.selected_provider
+                    && matches!(
+                        model.api.as_str(),
+                        "anthropic-messages" | "openai-completions" | "openai-responses"
+                    )
+            })
+            .and_then(|model| {
+                normalized_probe_url(&model.base_url)
+                    .map(|base_url| (model.api.as_str().to_owned(), base_url))
+            })
+    }
+
+    fn start_provider_probe(
+        &mut self,
+        provider: String,
+        api: String,
+        base_url: String,
+        api_key: Zeroizing<String>,
+    ) {
+        self.provider_probe_notice = None;
+        self.provider_probe_name = Some(provider.clone());
+        let (sender, receiver) = mpsc::channel();
+        self.provider_probe = Some(receiver);
+        let provider_for_worker = provider.clone();
+        let spawn = std::thread::Builder::new()
+            .name("pi-rust-provider-probe".to_owned())
+            .spawn(move || {
+                let result = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .map_err(|_| "Could not start provider probe runtime.".to_owned())
+                    .and_then(|runtime| {
+                        runtime.block_on(app_agent::cli::provider_probe::test_connection(
+                            &api,
+                            &base_url,
+                            api_key.as_str(),
+                        ))
+                    });
+                let _ = sender.send((provider_for_worker, result));
+            });
+        if spawn.is_err() {
+            self.provider_probe = None;
+            self.provider_probe_name = None;
+            self.provider_probe_notice = Some((
+                provider,
+                Err("Could not start provider probe worker.".to_owned()),
+            ));
+        }
+    }
+
     fn save_credential(&mut self, provider: String, secret: String) {
         self.notice = None;
         let (sender, receiver) = mpsc::channel();
@@ -681,6 +844,29 @@ impl AgentSettingsPanel {
         }
     }
 
+    fn poll_provider_probe(&mut self) {
+        match self.provider_probe.as_ref().map(Receiver::try_recv) {
+            Some(Ok(result)) => {
+                self.provider_probe = None;
+                self.provider_probe_name = None;
+                if result.0 == self.selected_provider {
+                    self.provider_probe_notice = Some(result);
+                }
+            }
+            Some(Err(TryRecvError::Disconnected)) => {
+                self.provider_probe = None;
+                let provider = self.provider_probe_name.take().unwrap_or_default();
+                if provider == self.selected_provider {
+                    self.provider_probe_notice = Some((
+                        provider,
+                        Err("Provider probe worker stopped unexpectedly.".to_owned()),
+                    ));
+                }
+            }
+            Some(Err(TryRecvError::Empty)) | None => {}
+        }
+    }
+
     pub(crate) fn clear_secret(&mut self, context: &egui::Context) {
         self.api_key.zeroize();
         context.data_mut(|data| {
@@ -697,6 +883,20 @@ impl Drop for AgentSettingsPanel {
     fn drop(&mut self) {
         self.api_key.zeroize();
     }
+}
+
+fn normalized_probe_url(raw: &str) -> Option<String> {
+    let url = url::Url::parse(raw.trim()).ok()?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return None;
+    }
+    Some(url.to_string())
 }
 
 fn provider_choices(models: &[Model], configured: &BTreeSet<String>) -> Vec<String> {

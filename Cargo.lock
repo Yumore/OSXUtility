@@ -402,6 +402,7 @@ dependencies = [
  "sysinfo",
  "tar",
  "tempfile",
+ "tokio",
  "trash",
  "tray-icon",
  "url",
