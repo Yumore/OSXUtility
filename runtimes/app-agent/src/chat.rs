@@ -32,6 +32,7 @@ const MAX_CONCURRENT_EXTENSION_RENDER_BATCHES: usize = 2;
 const MAX_DURABLE_RUNS_APPROVAL_BYTES: usize = 64 * 1024;
 const MAX_SESSION_NAME_CHARS: usize = 128;
 const MAX_ENTRY_LABEL_CHARS: usize = 128;
+const MAX_EXTENSION_STATUS_CHARS: usize = 1024;
 const MAX_CHAT_THEMES: usize = 32;
 const MAX_CHAT_THEME_JSON_BYTES: usize = 128 * 1024;
 static ACTIVE_EXTENSION_RENDER_BATCHES: AtomicUsize = AtomicUsize::new(0);
@@ -379,6 +380,7 @@ pub enum ChatEvent {
     },
     ToolApprovalRequired(crate::ToolApprovalRequest),
     ExtensionToolActivity(ExtensionToolActivity),
+    ExtensionStatus(String),
     ExtensionDialogRequested(crate::extensions::UiDialogRequest),
     ExtensionDialogClosed,
     ExtensionCommandResult {
@@ -1059,6 +1061,41 @@ fn bounded_extension_text(value: &str, max_chars: usize) -> String {
     }
 }
 
+fn poll_extension_status(
+    reload_context: &cli::session::ReloadContext,
+    previous_revision: &mut Option<u64>,
+    previous_text: &mut Option<String>,
+    events: &mpsc::Sender<ChatEvent>,
+    wake_ui: &dyn Fn(),
+) {
+    let revision = reload_context.ext_status.revision();
+    if *previous_revision == Some(revision) {
+        return;
+    }
+    *previous_revision = Some(revision);
+
+    let mut text = String::new();
+    let current = reload_context.ext_status.text();
+    let mut chars = current.chars().map(|character| {
+        if character.is_control() {
+            ' '
+        } else {
+            character
+        }
+    });
+    text.extend(chars.by_ref().take(MAX_EXTENSION_STATUS_CHARS));
+    if chars.next().is_some() {
+        text.push('…');
+    }
+    if previous_text.as_ref() == Some(&text) {
+        return;
+    }
+    *previous_text = Some(text.clone());
+    if events.send(ChatEvent::ExtensionStatus(text)).is_ok() {
+        wake_ui();
+    }
+}
+
 fn invoke_extension_command(
     extension_session: cli::session::ExtensionSessionCell,
     name: &str,
@@ -1277,6 +1314,31 @@ pub fn start_chat_in_with_context_and_options(
     project_context_paths: Vec<PathBuf>,
     startup_options: ChatStartupOptions,
 ) -> Result<ChatClient, ChatFailure> {
+    start_chat_in_with_context_and_options_and_waker(
+        target,
+        workspace_root,
+        project_skill_paths,
+        project_template_paths,
+        project_context_paths,
+        startup_options,
+        || {},
+    )
+}
+
+/// Starts pi-rust with an optional callback for waking a UI event loop after
+/// background events that may arrive while the UI is otherwise idle.
+pub fn start_chat_in_with_context_and_options_and_waker<F>(
+    target: ChatSessionTarget,
+    workspace_root: PathBuf,
+    project_skill_paths: Vec<PathBuf>,
+    project_template_paths: Vec<PathBuf>,
+    project_context_paths: Vec<PathBuf>,
+    startup_options: ChatStartupOptions,
+    wake_ui: F,
+) -> Result<ChatClient, ChatFailure>
+where
+    F: Fn() + Send + Sync + 'static,
+{
     if startup_options.request_timeout_seconds == Some(0)
         || startup_options
             .system_prompt_override
@@ -1308,6 +1370,7 @@ pub fn start_chat_in_with_context_and_options(
     let (event_sender, event_receiver) = mpsc::channel();
     let oauth_cancel = OAuthCancellationSlot::default();
     let worker_oauth_cancel = oauth_cancel.clone();
+    let worker_wake_ui: Arc<dyn Fn() + Send + Sync> = Arc::new(wake_ui);
     let worker = thread::Builder::new()
         .name("osxutility-pi-rust-chat".to_owned())
         .spawn(move || {
@@ -1326,6 +1389,7 @@ pub fn start_chat_in_with_context_and_options(
                     project_context_paths,
                     startup_options,
                     worker_oauth_cancel,
+                    worker_wake_ui,
                 )),
                 Err(_) => {
                     let _ = event_sender.send(ChatEvent::Failed(ChatFailure::Runtime));
@@ -1444,6 +1508,7 @@ async fn run_chat(
     project_context_paths: Vec<PathBuf>,
     startup_options: ChatStartupOptions,
     oauth_cancel: OAuthCancellationSlot,
+    wake_ui: Arc<dyn Fn() + Send + Sync>,
 ) {
     let session_root = match cli::config::agent_dir() {
         Ok(path) => path.join("osxutility-sessions"),
@@ -1667,6 +1732,8 @@ async fn run_chat(
     let mut active_oauth: Option<ActiveOAuth> = None;
     let mut extension_dialog_poll = tokio::time::interval(std::time::Duration::from_millis(100));
     extension_dialog_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut extension_status_revision = None;
+    let mut extension_status_text = None;
     loop {
         if active_oauth.is_some() {
             let mut active = active_oauth.take().expect("active OAuth operation exists");
@@ -1677,6 +1744,13 @@ async fn run_chat(
                 }
                 _ = extension_dialog_poll.tick() => {
                     extension_dialog_host.poll(&events);
+                    poll_extension_status(
+                        &reload_context,
+                        &mut extension_status_revision,
+                        &mut extension_status_text,
+                        &events,
+                        wake_ui.as_ref(),
+                    );
                     active_oauth = Some(active);
                 }
                 command = commands.recv() => match command {
@@ -1764,6 +1838,13 @@ async fn run_chat(
             tokio::select! {
                 _ = extension_dialog_poll.tick() => {
                     extension_dialog_host.poll(&events);
+                    poll_extension_status(
+                        &reload_context,
+                        &mut extension_status_revision,
+                        &mut extension_status_text,
+                        &events,
+                        wake_ui.as_ref(),
+                    );
                 }
                 command = commands.recv() => match command {
                     Some(ChatCommand::Abort) => {
@@ -1892,6 +1973,13 @@ async fn run_chat(
             tokio::select! {
                 _ = extension_dialog_poll.tick() => {
                     extension_dialog_host.poll(&events);
+                    poll_extension_status(
+                        &reload_context,
+                        &mut extension_status_revision,
+                        &mut extension_status_text,
+                        &events,
+                        wake_ui.as_ref(),
+                    );
                 }
                 command = commands.recv() => match command {
                     Some(ChatCommand::RenderExtensions(batch_id, requests)) => {
@@ -1959,6 +2047,13 @@ async fn run_chat(
             tokio::select! {
                 _ = extension_dialog_poll.tick() => {
                     extension_dialog_host.poll(&events);
+                    poll_extension_status(
+                        &reload_context,
+                        &mut extension_status_revision,
+                        &mut extension_status_text,
+                        &events,
+                        wake_ui.as_ref(),
+                    );
                 }
                 command = commands.recv() => match command {
                     Some(ChatCommand::RenderExtensions(batch_id, requests)) => {
@@ -2576,6 +2671,8 @@ async fn run_chat(
                                 let previous_context =
                                     std::mem::replace(&mut reload_context, fork_reload_context);
                                 drop(previous_context);
+                                extension_status_revision = None;
+                                extension_status_text = None;
                                 extension_dialog_host = next_dialog_host;
                                 let _ = events.send(ChatEvent::ExtensionDialogClosed);
                                 let _ = events.send(ChatEvent::SessionForked {

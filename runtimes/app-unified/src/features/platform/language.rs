@@ -1790,6 +1790,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "agent_chat_extension_dialog_impact" => ["此问题来自已批准的原生扩展。提交的回答会返回给该扩展代码；它以应用权限运行。", "此問題來自已核准的原生擴充功能。提交的回答會傳回該擴充功能程式碼；它以應用程式權限執行。", "This request comes from an approved native extension. Your answer is returned to its code, which runs with app permissions."],
         "agent_chat_extension_commands_title" => ["原生扩展命令", "原生擴充功能命令", "Native extension commands"],
         "agent_chat_extension_capabilities_title" => ["当前会话扩展能力", "目前工作階段擴充能力", "Current session extension capabilities"],
+        "agent_chat_extension_status_title" => ["扩展状态", "擴充功能狀態", "Extension status"],
         "agent_chat_extension_capabilities_description" => ["统计当前会话中已加载扩展注册的能力；这里只列清单，不代表它们已被调用。", "統計目前工作階段中已載入擴充功能註冊的能力；此處只列清單，不代表已呼叫。", "Counts capabilities registered by extensions loaded in this session; this inventory does not mean they were invoked."],
         "agent_chat_extension_capabilities_empty" => ["当前会话没有加载原生扩展。", "目前工作階段沒有載入原生擴充功能。", "No native extensions are loaded in this session."],
         "agent_chat_extension_capabilities_loaded" => ["已加载扩展", "已載入擴充功能", "Loaded extensions"],

@@ -512,3 +512,9 @@
 - Material 界面保留已保存会话切换及显式导出；临时会话显示内存保存提示，并隐藏重命名、fork、累计历史用量及 durable 工作流/历史入口。普通工具仍按原有逐项授权规则运行，授权后仍可修改文件。该模式关闭本工程的 native durable 扩展，避免将固定会话 ID 绑定到持久化工作流记录。
 - 临时目标在 Ready 和设置重连后保持为临时模式；后端拒绝临时会话 fork。会话列表操作可切回已保存会话。
 - 验证：定向 `rustfmt --check`、三语键存在性核对、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI、模型请求或 Windows/Linux 构建与运行。
+
+## 2026-11-15 pi-rust extension SetStatus
+
+- Material 聊天现在显示当前已批准扩展通过 upstream `SetStatus` 写入的状态文本。app-agent 复用现有 100 ms 扩展对话轮询，以 mailbox revision 检测更新；内容去除控制字符并限制为 1,024 字符，不保存扩展 key 或状态文本。状态事件发送成功后，app-agent 调用宿主提供的通用唤醒回调；Material 宿主绑定 egui `request_repaint`，因此空闲界面也会及时刷新，app-agent 不依赖 egui。
+- 状态只在当前运行时显示；新会话、重连和 fork 会清除旧状态。插件更新会覆盖或清除同一 key；状态值为空时从显示中移除。新增标签支持简中、繁中和英语。
+- `SetEditorText`、`UiComponent`、扩展 loader/callback 的完整 diagnostics 仍待接入。增加唤醒回调后，定向 Rust 格式检查、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；无新增错误。检查仍有既存 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、扩展回调或 Windows/Linux 构建。

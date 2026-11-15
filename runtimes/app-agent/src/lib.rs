@@ -29,12 +29,13 @@ mod resource_settings;
 mod tool_approval;
 pub use chat::{
     builtin_chat_tool_names, start_chat, start_chat_in, start_chat_in_with_context,
-    start_chat_in_with_context_and_options, start_chat_in_with_context_and_request_timeout,
-    validate_project_resource_paths, validate_project_resource_paths_with_context, ChatClient,
-    ChatEvent, ChatExportFormat, ChatExtensionCapabilitySummary, ChatExtensionCommand,
-    ChatExtensionTheme, ChatFailure, ChatMessage, ChatPromptTemplate, ChatQueueKind,
-    ChatQueuedMessage, ChatResourceReloadResult, ChatResources, ChatRole, ChatSessionInfo,
-    ChatSessionTarget, ChatSkill, ChatStartupOptions, ChatTreeTarget, ChatUsage, ChatUsageDetails,
+    start_chat_in_with_context_and_options, start_chat_in_with_context_and_options_and_waker,
+    start_chat_in_with_context_and_request_timeout, validate_project_resource_paths,
+    validate_project_resource_paths_with_context, ChatClient, ChatEvent, ChatExportFormat,
+    ChatExtensionCapabilitySummary, ChatExtensionCommand, ChatExtensionTheme, ChatFailure,
+    ChatMessage, ChatPromptTemplate, ChatQueueKind, ChatQueuedMessage, ChatResourceReloadResult,
+    ChatResources, ChatRole, ChatSessionInfo, ChatSessionTarget, ChatSkill, ChatStartupOptions,
+    ChatTreeTarget, ChatUsage, ChatUsageDetails,
 };
 pub use native_extension::NativeExtension;
 pub use native_extension_packages::{

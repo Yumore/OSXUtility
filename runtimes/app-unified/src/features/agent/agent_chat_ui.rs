@@ -353,6 +353,7 @@ enum ProjectResourceKind {
 
 #[derive(Default)]
 pub(crate) struct AgentChatPanel {
+    egui_context: Option<egui::Context>,
     client: Option<app_agent::ChatClient>,
     started: bool,
     ready: bool,
@@ -428,6 +429,7 @@ pub(crate) struct AgentChatPanel {
     extension_command_flow: Option<ExtensionCommandFlow>,
     extension_command_output: Option<String>,
     extension_command_markdown: Option<MarkdownMessage>,
+    extension_status: String,
     oauth_providers: Vec<app_agent::ChatOAuthProvider>,
     oauth_busy: Option<String>,
     oauth_prompt: Option<OAuthInteractionDraft>,
@@ -468,6 +470,7 @@ impl AgentChatPanel {
         language: Language,
         preferences: &mut crate::user_preferences::UserPreferences,
     ) {
+        self.egui_context = Some(ui.ctx().clone());
         self.request_timeout_seconds = preferences.pi_request_timeout_seconds;
         self.no_skills = preferences.pi_no_skills;
         self.no_prompt_templates = preferences.pi_no_prompt_templates;
@@ -511,6 +514,15 @@ impl AgentChatPanel {
 
         ui.heading(language::text(language, "agent_chat_title"));
         ui.label(language::text(language, "agent_chat_description"));
+        if !self.extension_status.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                ui.weak(language::text(
+                    language,
+                    "agent_chat_extension_status_title",
+                ));
+                ui.label(&self.extension_status);
+            });
+        }
         if self.needs_settings_reconnect {
             ui.colored_label(
                 app_material::warning(),
@@ -924,7 +936,8 @@ impl AgentChatPanel {
         };
         self.project_trusted = app_agent::workspace_is_trusted(&workspace).unwrap_or(false);
         self.workspace = Some(workspace.clone());
-        match app_agent::start_chat_in_with_context_and_options(
+        let repaint_context = self.egui_context.clone();
+        match app_agent::start_chat_in_with_context_and_options_and_waker(
             self.target.clone(),
             workspace,
             self.project_skill_paths.clone(),
@@ -938,6 +951,11 @@ impl AgentChatPanel {
                 no_themes: self.no_themes,
                 system_prompt_override: self.system_prompt_override.clone(),
                 appended_system_prompt: self.appended_system_prompt.clone(),
+            },
+            move || {
+                if let Some(context) = &repaint_context {
+                    context.request_repaint();
+                }
             },
         ) {
             Ok(client) => self.client = Some(client),
@@ -3455,6 +3473,7 @@ impl AgentChatPanel {
                     self.extension_commands = extension_commands;
                     self.extension_capabilities = extension_capabilities;
                     self.extension_tool_activity.clear();
+                    self.extension_status.clear();
                     self.replace_extension_themes(themes, theme_diagnostics);
                     self.oauth_providers = oauth_providers;
                     self.oauth_busy = None;
@@ -3653,6 +3672,9 @@ impl AgentChatPanel {
                         }
                     }
                 }
+                Ok(ChatEvent::ExtensionStatus(status)) => {
+                    self.extension_status = status;
+                }
                 Ok(ChatEvent::DurableStatusResult { request_id, result }) => {
                     if request_id == self.durable_status_generation {
                         self.durable_status_busy = false;
@@ -3840,6 +3862,7 @@ impl AgentChatPanel {
                     self.extension_commands = extension_commands;
                     self.extension_capabilities = extension_capabilities;
                     self.extension_tool_activity.clear();
+                    self.extension_status.clear();
                     self.replace_extension_themes(themes, theme_diagnostics);
                     self.oauth_providers = oauth_providers;
                     self.oauth_busy = None;
@@ -4463,6 +4486,7 @@ impl AgentChatPanel {
 
     fn stop_client(&mut self) {
         self.extension_dialog = None;
+        self.extension_status.clear();
         self.extension_command_running = false;
         self.extension_commands.clear();
         self.extension_command_flow = None;
