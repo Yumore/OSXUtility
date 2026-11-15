@@ -1,0 +1,161 @@
+use crate::language::{self, Language};
+use app_agent::ai::Model;
+use app_material::ThemeMode;
+use eframe::egui::{self, RichText};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+
+#[derive(Default)]
+pub(crate) struct AgentCatalogPanel {
+    models: Vec<Model>,
+    query: String,
+    pending: Option<Receiver<Result<Vec<Model>, ()>>>,
+    loaded: bool,
+    error: bool,
+}
+
+impl AgentCatalogPanel {
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
+        self.poll();
+        if !self.loaded && self.pending.is_none() {
+            self.load();
+        }
+
+        ui.heading(language::text(language, "agent_catalog_title"));
+        ui.label(language::text(language, "agent_catalog_description"));
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            ui.label(language::text(language, "agent_catalog_search"));
+            ui.text_edit_singleline(&mut self.query);
+            if ui
+                .button(language::text(language, "agent_catalog_refresh"))
+                .clicked()
+            {
+                self.load();
+            }
+        });
+
+        if self.pending.is_some() {
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(language::text(language, "agent_catalog_loading"));
+            });
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(100));
+            return;
+        }
+
+        if self.error {
+            ui.add_space(12.0);
+            ui.colored_label(
+                app_material::warning(),
+                language::text(language, "agent_catalog_error"),
+            );
+            return;
+        }
+
+        let query = self.query.trim().to_lowercase();
+        let visible: Vec<_> = self
+            .models
+            .iter()
+            .filter(|model| {
+                query.is_empty()
+                    || model.id.to_lowercase().contains(&query)
+                    || model.name.to_lowercase().contains(&query)
+                    || format!("{:?}", model.provider)
+                        .to_lowercase()
+                        .contains(&query)
+                    || format!("{:?}", model.api).to_lowercase().contains(&query)
+            })
+            .collect();
+
+        ui.add_space(8.0);
+        ui.label(format!(
+            "{}: {} / {}",
+            language::text(language, "agent_catalog_count"),
+            visible.len(),
+            self.models.len()
+        ));
+        if visible.is_empty() {
+            ui.add_space(12.0);
+            ui.label(language::text(language, "agent_catalog_empty"));
+            return;
+        }
+
+        egui::ScrollArea::vertical()
+            .id_salt("agent_model_catalog")
+            .show(ui, |ui| {
+                for model in visible {
+                    super::material_card(ui, theme, |ui| show_model(ui, model, language));
+                    ui.add_space(8.0);
+                }
+            });
+    }
+
+    fn load(&mut self) {
+        let (sender, receiver) = mpsc::channel();
+        self.pending = Some(receiver);
+        self.error = false;
+        let _ = std::thread::Builder::new()
+            .name("pi-rust-model-catalog".to_owned())
+            .spawn(move || {
+                let result = app_agent::catalog_all().map_err(|_| ());
+                let _ = sender.send(result);
+            });
+    }
+
+    fn poll(&mut self) {
+        let result = match self.pending.as_ref().map(Receiver::try_recv) {
+            Some(Ok(result)) => Some(result),
+            Some(Err(TryRecvError::Empty)) | None => None,
+            Some(Err(TryRecvError::Disconnected)) => Some(Err(())),
+        };
+        if let Some(result) = result {
+            self.pending = None;
+            self.loaded = true;
+            match result {
+                Ok(models) => self.models = models,
+                Err(()) => self.error = true,
+            }
+        }
+    }
+}
+
+fn show_model(ui: &mut egui::Ui, model: &Model, language: Language) {
+    ui.horizontal_wrapped(|ui| {
+        ui.strong(RichText::new(&model.name));
+        ui.weak(&model.provider);
+    });
+    ui.monospace(&model.id);
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        ui.label(format!(
+            "{}: {:?}",
+            language::text(language, "agent_catalog_api"),
+            model.api
+        ));
+        ui.label(format!(
+            "{}: {} / {}",
+            language::text(language, "agent_catalog_context"),
+            model.context_window,
+            model.max_tokens
+        ));
+        ui.label(format!(
+            "{}: {}",
+            language::text(language, "agent_catalog_reasoning"),
+            language::text(
+                language,
+                if model.reasoning {
+                    "agent_catalog_supported"
+                } else {
+                    "agent_catalog_unsupported"
+                }
+            )
+        ));
+        ui.label(format!(
+            "{}: {:?}",
+            language::text(language, "agent_catalog_input"),
+            model.input
+        ));
+    });
+}

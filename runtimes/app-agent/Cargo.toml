@@ -1,0 +1,19 @@
+[package]
+name = "app-agent"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+ignore.workspace = true
+rpi-ai.workspace = true
+rpi-agent.workspace = true
+rpi-cli.workspace = true
+rpi-durable.workspace = true
+rpi-extensions.workspace = true
+rpi-harness.workspace = true
+rpi-plugin-sdk.workspace = true
+rpi-runtime.workspace = true
+rpi-telemetry.workspace = true
+rpi-tools.workspace = true
+rpi-tui.workspace = true

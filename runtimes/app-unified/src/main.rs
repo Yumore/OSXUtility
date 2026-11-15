@@ -14,6 +14,8 @@ mod application_collections;
 mod application_collections_ui;
 #[path = "features/applications/applications.rs"]
 mod applications;
+#[path = "features/agent/agent_catalog_ui.rs"]
+mod agent_catalog_ui;
 #[path = "features/applications/applications_ui.rs"]
 mod applications_ui;
 #[path = "features/archives/archives.rs"]
@@ -379,6 +381,7 @@ use zeroize::Zeroize;
 enum Page {
     Overview,
     Activity,
+    Agent,
     AndroidHelp,
     AndroidDevices,
     Applications,
@@ -451,6 +454,7 @@ struct UnifiedApp {
     preferences: user_preferences::UserPreferences,
     preferences_error: Option<String>,
     page: Page,
+    agent_catalog_panel: agent_catalog_ui::AgentCatalogPanel,
     overview_mode: overview_ui::OverviewMode,
     windows_system_audit_panel: Option<system_audit_panel::SystemAuditPanel>,
     dashboard_counts: Option<kudu_dashboard_counts::DashboardCounts>,
@@ -1523,6 +1527,7 @@ impl UnifiedApp {
             preferences,
             preferences_error,
             page: Page::Overview,
+            agent_catalog_panel: agent_catalog_ui::AgentCatalogPanel::default(),
             overview_mode: overview_ui::OverviewMode::Overview,
             windows_system_audit_panel,
             dashboard_counts: None,
@@ -6608,6 +6613,14 @@ impl eframe::App for UnifiedApp {
                         ui,
                         &mut self.page,
                         self.preferences.language,
+                        Page::Agent,
+                        "AI agent",
+                        colors.primary,
+                    );
+                    navigation_item(
+                        ui,
+                        &mut self.page,
+                        self.preferences.language,
                         Page::AndroidHelp,
                         "Android help",
                         colors.primary,
@@ -6925,6 +6938,11 @@ impl eframe::App for UnifiedApp {
             .show(context, |ui| match self.page {
                 Page::Overview => self.show_overview(ui),
                 Page::Activity => self.show_activity(ui),
+                Page::Agent => self.agent_catalog_panel.show(
+                    ui,
+                    self.theme,
+                    self.preferences.language,
+                ),
                 Page::AndroidHelp => self.show_android_help(ui),
                 Page::AndroidDevices => self.android_device_panel.show(
                     ui,

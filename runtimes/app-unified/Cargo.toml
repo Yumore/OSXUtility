@@ -8,6 +8,7 @@ rust-version.workspace = true
 app-core.workspace = true
 app-integration.workspace = true
 app-material.workspace = true
+app-agent.workspace = true
 eframe.workspace = true
 ab_glyph.workspace = true
 serde.workspace = true

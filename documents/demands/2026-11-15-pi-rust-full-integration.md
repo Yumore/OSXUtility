@@ -1,0 +1,48 @@
+# pi-rust 全功能接入需求
+
+日期：2026-11-15
+
+## 来源与接入约束
+
+- 上游：<https://github.com/bigfish1913/pi-rust>
+- 固定版本：`668d7d7b570954715f7781bf22e005ad83d51b2e`（上游 `main` 于 2026-11-15 核实）
+- Cargo 版本：`0.24.0`；Rust edition 2021；上游最低 Rust 版本 1.88
+- 许可证：MIT。上游 `LICENSE` 与 `NOTICE` 随本工程保留于 `LICENSES/third-party/`。
+- 允许更新上游 pin，但每次更新须核实 API、许可证、变更和三端构建影响。
+- 依赖解析兼容项：pi-rust 精确固定 `globset 0.4.15`；本工程 YARA-X 路径原先解析到 `ignore 0.4.34`，其 globset 约束无法与该 pin 共存。当前将 `ignore` 收敛到 pi-rust 上游 lockfile 使用的 `0.4.23`，须随构建和安全更新复核。
+
+## 总体目标
+
+将 pi-rust 的库、会话运行时、工具、扩展和 CLI 用户能力接入 OSXUtility 的 Rust 应用。所有交互呈现在既有 egui + Material 风格界面内；TUI 的编辑器、Markdown、转录和组件行为改造成统一 UI，而不是另开一个终端主界面。Windows、macOS、Linux 的能力差异按编译目标和运行时探测展示；保持简体中文、繁体中文、英语三种界面语言。
+
+执行命令、写入或编辑文件、加载外部扩展、连接远程服务等操作，接入时必须使用明确的目标范围、预览和逐项授权；不能因为模型要求就静默执行。API 凭据不得出现在界面日志、活动历史或导出内容中。
+
+## 上游功能映射
+
+| 上游 crate / 功能面 | 需要接入的能力 | OSXUtility 界面或服务 | 当前进度 |
+|---|---|---|---|
+| `rpi-ai` | Anthropic 和 OpenAI-compatible provider、流式响应、模型/API/输入模态与兼容设置、usage | 模型配置、对话流、模型能力及用量展示 | 模型目录只读浏览已接入；请求与流式对话未接入 |
+| `rpi-runtime` | provider/model catalog、配置与凭据读取、provider 解析和绑定 | 设置页、凭据存储、provider 状态与模型选择 | 目录读取已接入；凭据和解析流程未接入 |
+| `rpi-agent` | agent loop、工具调用、事件、hooks、queue/steer/follow-up、取消 | 会话视图、事件流、工具审批、取消与排队操作 | 未接入 |
+| `rpi-tools` | `read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`、Windows PowerShell、执行环境与输出边界 | 受授权工作区约束的工具面板、变更预览、命令确认及结果视图 | 未接入 |
+| `rpi-durable` | durable journal domain/storage，SQLite 可选后端 | 本地会话恢复与任务历史 | 未接入 |
+| `rpi-harness` | JSONL 会话持久化/恢复、branches/lanes、compaction、resources、skills、templates、context | 会话列表、分支、压缩、资源/技能/模板与上下文管理 | 未接入 |
+| `rpi-extensions` | 本地 Rust 插件加载、工具/provider/event/resource/renderer/lifecycle 扩展 | 扩展清单、信任/启停、能力声明和诊断 | crate 已作为依赖公开；集成流程未接入 |
+| `rpi-plugin-sdk` | 稳定 C ABI、插件开发协议与可选 provider helper | 扩展 ABI 兼容及管理 | crate 已作为依赖公开；插件管理 UI 未接入 |
+| `rpi-tui` | 终端输入编辑器、Markdown、transcript 与基础组件 | 逐项迁移为 Material 输入、内容/代码块、转录及键盘操作 | crate 已作为依赖公开；不作为主 UI；尚未迁移 |
+| `rpi-cli` | 单次 prompt、text/json/RPC 模式、provider/model/auth/settings、resume/session、compact/retry/export/fork、扩展/资源/包管理、server/connect、文档/技能/模板、install/update | 将用户可见命令动作映射成 Material 页、对话操作、后台任务和远程连接设置 | crate 已作为依赖公开；目录功能已调用；其他动作未接入 |
+| `rpi-telemetry` | runtime telemetry 和使用事件 | 隐私设置、诊断/用量视图与受控日志 | crate 已作为依赖公开；产品行为未接入 |
+
+## 当前实现切片
+
+- 新建 `runtimes/app-agent` 门面 crate，并将 11 个上游 crate 固定到同一 Git revision；`rpi-cli` 关闭终端 clipboard 默认特性，保留 provider 和 runtime API。
+- 统一 UI 增加 AI 助手入口，异步读取 `rpi_cli::provider::catalog_all()`，支持按名称、模型 ID、provider 和 API 过滤，并显示模型能力摘要。
+- 当前模型页只读取本机模型配置；不会调用模型、读取并展示密钥或执行工具。其余功能仍按上表逐片实现，不能据此宣称全功能接入完成。
+
+## 完成标准
+
+1. 上表的每项用户能力都有可操作的 Material UI 或统一后台服务，不以依赖已加入、API 已暴露、旧 TUI/CLI 可运行作为“已接入”。
+2. 三端按平台条件构建，平台不可用能力说明原因；系统权限、外部进程和网络功能使用真实可用的 Rust 实现。
+3. 会话、工具、扩展、资源、远程与设置流程具备持久化、错误恢复、取消/超时和本地化反馈。
+4. 对文件修改、命令执行和插件加载展示目标与影响并要求相应授权；敏感凭据保持在安全存储边界内。
+5. 更新第三方声明及打包许可材料，完成独立改动复核，并逐平台记录实际构建/运行验证范围。

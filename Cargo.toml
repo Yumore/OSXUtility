@@ -8,6 +8,7 @@ members = [
     "runtimes/app-ui",
     "runtimes/app-cli",
     "runtimes/app-unified",
+    "runtimes/app-agent",
     "runtimes/app-material",
     "runtimes/finder-uninstall-extension",
 ]
@@ -25,6 +26,20 @@ app-android-backup = { path = "runtimes/app-android-backup" }
 app-platform-windows = { path = "runtimes/app-platform-windows" }
 app-integration = { path = "runtimes/app-integration" }
 app-material = { path = "runtimes/app-material" }
+app-agent = { path = "runtimes/app-agent" }
+# pi-rust pins globset 0.4.15; keep ignore on the compatible version used by its lockfile.
+ignore = "=0.4.23"
+rpi-ai = { git = "https://github.com/bigfish1913/pi-rust", rev = "668d7d7b570954715f7781bf22e005ad83d51b2e", package = "rpi-ai" }
+rpi-agent = { git = "https://github.com/bigfish1913/pi-rust", rev = "668d7d7b570954715f7781bf22e005ad83d51b2e", package = "rpi-agent" }
+rpi-cli = { git = "https://github.com/bigfish1913/pi-rust", rev = "668d7d7b570954715f7781bf22e005ad83d51b2e", package = "rpi-cli", default-features = false }
+rpi-durable = { git = "https://github.com/bigfish1913/pi-rust", rev = "668d7d7b570954715f7781bf22e005ad83d51b2e", package = "rpi-durable" }
+rpi-extensions = { git = "https://github.com/bigfish1913/pi-rust", rev = "668d7d7b570954715f7781bf22e005ad83d51b2e", package = "rpi-extensions" }
+rpi-harness = { git = "https://github.com/bigfish1913/pi-rust", rev = "668d7d7b570954715f7781bf22e005ad83d51b2e", package = "rpi-harness" }
+rpi-plugin-sdk = { git = "https://github.com/bigfish1913/pi-rust", rev = "668d7d7b570954715f7781bf22e005ad83d51b2e", package = "rpi-plugin-sdk" }
+rpi-runtime = { git = "https://github.com/bigfish1913/pi-rust", rev = "668d7d7b570954715f7781bf22e005ad83d51b2e", package = "rpi-runtime" }
+rpi-telemetry = { git = "https://github.com/bigfish1913/pi-rust", rev = "668d7d7b570954715f7781bf22e005ad83d51b2e", package = "rpi-telemetry" }
+rpi-tools = { git = "https://github.com/bigfish1913/pi-rust", rev = "668d7d7b570954715f7781bf22e005ad83d51b2e", package = "rpi-tools" }
+rpi-tui = { git = "https://github.com/bigfish1913/pi-rust", rev = "668d7d7b570954715f7781bf22e005ad83d51b2e", package = "rpi-tui" }
 core-foundation = "=0.9.4"
 core-foundation-sys = "=0.8.7"
 serde = { version = "1", features = ["derive"] }

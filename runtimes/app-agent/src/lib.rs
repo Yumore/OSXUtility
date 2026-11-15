@@ -1,0 +1,23 @@
+//! Integration facade for the pinned pi-rust coding-agent runtime.
+//!
+//! The UI and product-specific behavior belong to OSXUtility. This crate keeps
+//! the upstream runtime crates available behind one app boundary so UI slices
+//! can adopt their real APIs without pulling the terminal interface into the
+//! application shell.
+
+pub use rpi_agent as agent;
+pub use rpi_ai as ai;
+pub use rpi_cli as cli;
+pub use rpi_durable as durable;
+pub use rpi_extensions as extensions;
+pub use rpi_harness as harness;
+pub use rpi_plugin_sdk as plugin_sdk;
+pub use rpi_runtime as runtime;
+pub use rpi_telemetry as telemetry;
+pub use rpi_tools as tools;
+pub use rpi_tui as tui;
+
+/// Returns the model catalog resolved by pi-rust from its local configuration.
+pub fn catalog_all() -> Result<Vec<ai::Model>, cli::config::ConfigError> {
+    cli::provider::catalog_all()
+}
