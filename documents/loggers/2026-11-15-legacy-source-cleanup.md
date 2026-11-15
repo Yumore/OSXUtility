@@ -125,3 +125,10 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 删除旧独立 `ClamAVView.swift`；Rust Security 页已承接 ClamAV 状态、扫描、签名更新、隔离及计划任务界面。ClamAV Swift 服务仍被未退役的旧 BeagleX 安全调度/扫描调用，因此保留服务和调用方，不把单页迁移误判为整条 Swift 安全链完成。
 - 全仓库 Swift 引用检查确认旧 Applications 页面之间的引用随页面组一并删除，Rust 入口不引用旧 Swift 文件；没有受跟踪的产品 Xcode 项目/工作区。清理后受跟踪产品源码为 74 个 Swift、3 个 Cleaner Plus Python、0 个 C#。Cleaner Plus 规则执行功能仍未完全迁移，Python 主程序及测试保留。
 - 验证：Rust 替代模块、旧页面符号引用、产品源码数量及 `git diff --check` 静态检查；未运行测试、GUI 或平台实机验证。
+
+## 2026-11-16 已迁移监控窗口清理
+
+- 删除旧 `MenuBarMetricsWindow.swift` 和仅供该窗口使用的 `OSXStatsManager.swift`。旧窗口提供的内存细分、进程概览和手动 purge 已分别由 Rust Monitoring/Memory Automation 页面承接；主机内存细分及菜单栏指标也由 Rust provider 提供。
+- 全仓 Swift 引用检查确认 `MenuBarMetricsWindow` 没有调用点，`OSXStatsManager` 只由该窗口使用。保留 `MonitoringPreferencesView.swift`：其 App Store storefront 区域偏好尚未迁入统一 Rust 设置；也保留被旧自动化兼容源使用的进程采样类型。
+- 本次未删除 Cleaner Plus Python：`main.py` 的规则执行和安全流程仍在迁移中。受跟踪 C# 源码为 0，没有 C# 文件可删除。产品 Swift 工作区清理后为 66 个文件（提交前工作树统计）；Cargo/vendor 源码不计入。
+- 复核为 Rust/Swift 静态引用和功能映射检查；`git diff --check` 通过。未运行构建、测试、GUI、系统内存操作或跨平台实机验收。
