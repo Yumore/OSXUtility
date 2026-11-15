@@ -336,6 +336,7 @@ pub(crate) struct AgentChatPanel {
     pending_model: Option<(String, String)>,
     target: app_agent::ChatSessionTarget,
     request_timeout_seconds: Option<u64>,
+    appended_system_prompt: Option<String>,
     current_session_id: Option<String>,
     session_name: String,
     saved_session_name: String,
@@ -420,6 +421,7 @@ impl AgentChatPanel {
         preferences: &mut crate::user_preferences::UserPreferences,
     ) {
         self.request_timeout_seconds = preferences.pi_request_timeout_seconds;
+        self.appended_system_prompt = preferences.pi_system_prompt.clone();
         self.ensure_started();
         self.poll();
         self.sync_rendered_messages();
@@ -803,13 +805,16 @@ impl AgentChatPanel {
         };
         self.project_trusted = app_agent::workspace_is_trusted(&workspace).unwrap_or(false);
         self.workspace = Some(workspace.clone());
-        match app_agent::start_chat_in_with_context_and_request_timeout(
+        match app_agent::start_chat_in_with_context_and_options(
             self.target.clone(),
             workspace,
             self.project_skill_paths.clone(),
             self.project_template_paths.clone(),
             self.project_context_paths.clone(),
-            self.request_timeout_seconds,
+            app_agent::ChatStartupOptions {
+                request_timeout_seconds: self.request_timeout_seconds,
+                appended_system_prompt: self.appended_system_prompt.clone(),
+            },
         ) {
             Ok(client) => self.client = Some(client),
             Err(error) => self.error = Some(error),

@@ -64,6 +64,9 @@ pub(crate) struct AgentSettingsPanel {
     request_timeout_seconds: String,
     request_timeout_form_error: Option<String>,
     request_timeout_notice: Option<Result<(), String>>,
+    appended_system_prompt: String,
+    appended_system_prompt_form_error: Option<String>,
+    appended_system_prompt_notice: Option<Result<(), String>>,
     http_idle_timeout_use_default: bool,
     http_idle_timeout_ms: String,
     http_idle_timeout_form_error: Option<String>,
@@ -360,6 +363,7 @@ impl AgentSettingsPanel {
                 .pi_request_timeout_seconds
                 .map(|seconds| seconds.to_string())
                 .unwrap_or_default();
+            self.appended_system_prompt = preferences.pi_system_prompt.clone().unwrap_or_default();
             self.request_timeout_loaded = true;
         }
         self.poll();
@@ -515,6 +519,98 @@ impl AgentSettingsPanel {
                 .iter()
                 .find(|model| &model.provider == provider && &model.id == id)
                 .map(Model::supported_thinking_levels)
+        });
+
+        ui.add_space(8.0);
+        super::material_card(ui, theme, |ui| {
+            ui.strong(language::text(
+                language,
+                "agent_settings_appended_system_prompt",
+            ));
+            ui.label(language::text(
+                language,
+                "agent_settings_appended_system_prompt_description",
+            ));
+            let response = ui.add(
+                egui::TextEdit::multiline(&mut self.appended_system_prompt)
+                    .desired_rows(5)
+                    .hint_text(language::text(
+                        language,
+                        "agent_settings_appended_system_prompt_hint",
+                    )),
+            );
+            if response.changed() {
+                self.appended_system_prompt_form_error = None;
+                self.appended_system_prompt_notice = None;
+            }
+            ui.small(
+                language::text(language, "agent_settings_appended_system_prompt_bytes")
+                    .replace("{bytes}", &self.appended_system_prompt.len().to_string())
+                    .replace(
+                        "{limit}",
+                        &crate::user_preferences::MAX_PI_SYSTEM_PROMPT_BYTES.to_string(),
+                    ),
+            );
+            if let Some(error) = self.appended_system_prompt_form_error.as_ref() {
+                ui.colored_label(app_material::warning(), error);
+            }
+            if let Some(Err(error)) = self.appended_system_prompt_notice.as_ref() {
+                ui.colored_label(
+                    app_material::warning(),
+                    language::text(language, "agent_settings_appended_system_prompt_save_error"),
+                )
+                .on_hover_text(error);
+            } else if self
+                .appended_system_prompt_notice
+                .as_ref()
+                .is_some_and(Result::is_ok)
+            {
+                ui.label(language::text(
+                    language,
+                    "agent_settings_appended_system_prompt_saved",
+                ));
+            }
+            ui.add_space(8.0);
+            if ui
+                .button(language::text(
+                    language,
+                    "agent_settings_save_appended_system_prompt",
+                ))
+                .clicked()
+            {
+                let prompt = if self.appended_system_prompt.trim().is_empty() {
+                    Some(None)
+                } else if self.appended_system_prompt.len()
+                    <= crate::user_preferences::MAX_PI_SYSTEM_PROMPT_BYTES
+                    && !self.appended_system_prompt.contains('\0')
+                {
+                    Some(Some(self.appended_system_prompt.clone()))
+                } else {
+                    None
+                };
+                if let Some(prompt) = prompt {
+                    self.appended_system_prompt_form_error = None;
+                    let previous = preferences.clone();
+                    let prompt_changed = previous.pi_system_prompt != prompt;
+                    preferences.pi_system_prompt = prompt;
+                    self.appended_system_prompt_notice = Some(match preferences.save() {
+                        Ok(()) => {
+                            self.settings_changed |= prompt_changed;
+                            Ok(())
+                        }
+                        Err(error) => {
+                            *preferences = previous;
+                            Err(error)
+                        }
+                    });
+                } else {
+                    self.appended_system_prompt_notice = None;
+                    self.appended_system_prompt_form_error = Some(
+                        language::text(language, "agent_settings_appended_system_prompt_error")
+                            .to_owned(),
+                    );
+                }
+            }
         });
 
         ui.add_space(8.0);

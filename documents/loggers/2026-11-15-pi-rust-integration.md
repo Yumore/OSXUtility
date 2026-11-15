@@ -455,3 +455,10 @@
 - Added an optional positive seconds setting in Material Agent Settings. Empty input clears the preference and keeps pi-rust's 600-second default. The setting is stored in the existing cross-platform UI preferences because the pinned pi-rust `settings.json` has no request-timeout field.
 - Passed the saved value as `Args.timeout` to both ordinary and fork session builders. Saving marks the running chat as needing reconnect; a new or reconnected session receives the new value. Existing active session requests keep their captured timeout.
 - Added Simplified Chinese, Traditional Chinese, and English labels, explanation, validation, save result, and persistence error state. The UI distinguishes total request time from stream-idle and HTTP-pool-idle timeouts.
+
+
+## 2026-11-15 pi-rust app-level system prompt
+
+- Added a Material Agent Settings field persisted in OSXUtility's cross-platform UI preferences because the pinned pi-rust settings schema has no app-level prompt key. Blank clears it; inputs over 4096 UTF-8 bytes or containing NUL are rejected.
+- The prompt is appended after upstream prompt composition and explicitly selected workspace context, preserving upstream `APPEND_SYSTEM.md` discovery. Normal startup, successful `/reload`, and fork startup apply it. Re-appending the exact configured suffix is idempotent across reload. Saving a changed value requests reconnect; new/reconnected sessions use it.
+- The three-language UI explains that the text is sent with model requests. Validation: targeted Rust formatting, three-language key audit, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. No tests, GUI, or Windows/Linux builds were run. Existing Android recovery dead-code and `block 0.1.6` future-incompatibility warnings remain.

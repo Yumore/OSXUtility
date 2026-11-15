@@ -28,13 +28,13 @@ mod provider_settings;
 mod resource_settings;
 mod tool_approval;
 pub use chat::{
-    start_chat, start_chat_in, start_chat_in_with_context,
+    start_chat, start_chat_in, start_chat_in_with_context, start_chat_in_with_context_and_options,
     start_chat_in_with_context_and_request_timeout, validate_project_resource_paths,
     validate_project_resource_paths_with_context, ChatClient, ChatEvent, ChatExportFormat,
     ChatExtensionCapabilitySummary, ChatExtensionCommand, ChatExtensionTheme, ChatFailure,
     ChatMessage, ChatPromptTemplate, ChatQueueKind, ChatQueuedMessage, ChatResourceReloadResult,
-    ChatResources, ChatRole, ChatSessionInfo, ChatSessionTarget, ChatSkill, ChatTreeTarget,
-    ChatUsage,
+    ChatResources, ChatRole, ChatSessionInfo, ChatSessionTarget, ChatSkill, ChatStartupOptions,
+    ChatTreeTarget, ChatUsage,
 };
 pub use native_extension::NativeExtension;
 pub use native_extension_packages::{

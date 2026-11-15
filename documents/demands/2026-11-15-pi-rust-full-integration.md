@@ -26,7 +26,7 @@
 | `rpi-agent` | agent loop、工具调用、事件、hooks、queue/steer/follow-up、thinking level、取消 | 会话视图、事件流、思考级别、工具审批、取消与排队操作 | 持久聊天、assistant 文本流、图片输入、会话内模型和 thinking level 切换、取消、上一轮重试、含图片的 steer/follow-up、待处理队列显示与清空、逐项批准工具调用已接入；全局默认 thinking level、自动重试/压缩和 steering/follow-up 队列 drain 策略均可配置；其他 host hooks 尚未接入 |
 | `rpi-tools` | `read`、`write`、`edit`、`bash`、`grep`、`find`、`ls`、Windows PowerShell、执行环境与输出边界 | 受授权工作区约束的工具面板、变更预览、命令确认及结果视图 | `read`、`ls`、`grep`、`find`、`write`、`edit`、`bash` 已接入；Windows 构建另提供 PowerShell。文件操作限制在用户选择的工作区并逐项批准，审批参数上限 256 KiB。命令在工作区目录启动且逐项批准，但不受工作区沙箱约束，可访问其他文件/网络；Bash 默认超时 120 秒 |
 | `rpi-durable` | durable journal domain/storage，SQLite 可选后端 | 会话内可审查的手动工作流/队列工具与本地日志 | 上游实验性 durable 工具已加入普通及 fork 会话；每次调用（包括读取）先逐项批准，完整参数写入审批卡，日志随当前会话持久保存。支持工作流状态、步骤检查点、暂停/恢复/完成/失败、手动队列、显式 run 状态与恢复意图；不调度、不执行、不委托、不自动重放。Material 已提供逐次审批的当前状态/队列视图和当前分支的执行历史分页；SQLite 后端与独立诊断视图仍未接入 |
-| `rpi-harness` | JSONL 会话持久化/恢复、branches/lanes、compaction、queue、resources、skills、templates、context | 会话列表、分支、压缩、待处理消息队列、资源/技能/模板与上下文管理 | 全局 JSONL 持久化、最近会话恢复、多会话列表/新建/切换、会话重命名、独立会话 fork、token/费用汇总、显式及自动压缩、历史树浏览/定位与条目标签编辑、对话导出、steer/follow-up 队列、技能/模板浏览与显式调用、额外全局资源路径管理、系统提示上下文文件来源展示、会话内实时重载已接入；用户可选择工作区内 Markdown 技能/模板/上下文文件，所选上下文加入系统提示；自动项目资源发现仅在工作区显式信任后启用，完整设置覆盖仍待补齐；全局默认 thinking level、自动 retry policy/compaction policy、stream idle timeout 与队列 drain 策略可配置 |
+| `rpi-harness` | JSONL 会话持久化/恢复、branches/lanes、compaction、queue、resources、skills、templates、context | 会话列表、分支、压缩、待处理消息队列、资源/技能/模板与上下文管理 | 全局 JSONL 持久化、最近会话恢复、多会话列表/新建/切换、会话重命名、独立会话 fork、token/费用汇总、显式及自动压缩、历史树浏览/定位与条目标签编辑、对话导出、steer/follow-up 队列、技能/模板浏览与显式调用、额外全局资源路径管理、系统提示上下文文件来源展示、会话内实时重载已接入；用户可选择工作区内 Markdown 技能/模板/上下文文件，所选上下文加入系统提示；自动项目资源发现仅在工作区显式信任后启用，完整设置覆盖仍待补齐；设置页支持最多 4096 字节的应用级附加系统提示，保存在本工程跨平台 UI 偏好中，并在上游提示及选定工作区上下文之后加入；全局默认 thinking level、自动 retry policy/compaction policy、stream idle timeout 与队列 drain 策略可配置 |
 | `rpi-extensions` | 本地 Rust 插件加载、工具/provider/event/resource/renderer/lifecycle 扩展 | 扩展清单、信任/启停、能力声明和诊断 | 设置页支持预编译、crates.io Cargo 源码和用户选定本地 `--path` 安装；按平台检查预编译更新、确认卸载，并按文件展示 SHA-256 后独立批准；仅在工作区已明确可信时加载批准文件，关闭自动目录扫描；插件工具逐次展示参数并审批；插件 ask-user mailbox 映射为 Material 确认/选择/输入卡片；命令支持 Material 参数调用及 selector/input/editor 续接；当前/fork 会话用扩展感知 resolver 注册已批准 provider；OAuth 支持多轮 begin/exchange 交互、刷新及二次确认后的服务端 revoke，token 仅由后台写入本机凭据库；Material 转录调用 Markdown、Message、Entry renderer 并显示文本/行输出；skills/template 资源发现及 lifecycle 钩子由上游 session 管线执行。renderer 回调在后台线程运行，单请求/响应上限 1 MiB、每批最多 512 项及 16 MiB，流式消息完成后映射，较早的长历史项和 TUI 专属组件仍有差异。原生插件无沙箱、能以应用权限运行，注册钩子及其他能力可能自动执行；pi-rust 全局、受信任工作区及 extension themePaths 主题文件已在聊天页选择并作用于 Markdown，解析失败会回退到 Material，且不覆盖应用级系统/浅色/深色偏好；Material 当前会话显示已加载扩展及注册能力数量，并保留最近 64 次原生扩展工具调用的审批状态和执行耗时；该诊断不保存参数、结果或凭据。仍不提供逐扩展归属及完整 loader/callback 诊断，撤销审批对当前会话即时卸载也未实现 |
 | `rpi-plugin-sdk` | 稳定 C ABI、插件开发协议与可选 provider helper | 扩展 ABI 兼容及管理 | 已通过上游加载器接入固定 ABI 的工具注册适配、会话级 ask-user mailbox、命令回调/Material 交互适配、provider/model 解析和 OAuth manifest/action；token 与插件原始响应不进入 UI 事件。实际安全策略依赖对原生库文件的独立审批。SDK 作者文档、其他 capability handlers 及诊断界面仍待接入 |
 | `rpi-tui` | 终端输入编辑器、Markdown、transcript 与基础组件 | 逐项迁移为 Material 输入、内容/代码块、转录及键盘操作 | 聊天转录支持上游 Markdown extension transformers 和 Material Markdown 样式，支持标题、列表、引用、表格、代码高亮和 Mermaid 文本化；Material 聊天可选择 pi-rust 全局、受信任工作区及扩展主题文件，仅应用于聊天 Markdown；Message/Entry renderer 的文本及行输出映射为 Material 内容；终端输入编辑器、键盘组件等仍未迁移；TUI 不作为主 UI |
@@ -38,6 +38,12 @@
 - 将固定版本 `rpi-cli::Args.timeout` 接入 Material Agent Settings。该值是每次模型 API 请求的总时限，与流式响应静默超时和 HTTP 连接池空闲超时分别配置。
 - 空值沿用 pi-rust 默认值 600 秒；自定义值必须为正整数秒，写入本工程跨平台 UI 偏好，并同时传给普通及 fork 会话。保存后重新连接或新建会话生效。
 - 请求超时设置没有伪装成上游 `settings.json` 字段。三语界面说明配置来源及生效边界。
+
+## 2026-11-15 应用级附加系统提示
+
+- Material Agent Settings 可保存应用级附加系统提示，内容写入 OSXUtility 跨平台 UI 偏好，不伪装成 pi-rust `settings.json` 字段；留空清除，最多 4096 字节并拒绝 NUL。
+- 提示在上游系统提示和用户选定工作区上下文组装后追加，因此保留 `APPEND_SYSTEM.md` 的上游发现逻辑；普通会话、资源重载和 fork 会话都应用该设置，重载时避免重复追加。
+- 设置页以简体中文、繁体中文、英语说明该文本会随模型请求发送。保存变化后重新连接或新建会话生效。
 
 - 资源面板现在会列出本会话系统提示实际使用的文件来源，包括上游发现的 system/context 文件和用户显式选择的工作区上下文；这只展示路径，不会再次读取或重复注入内容。最多显示 128 条，超出部分显示剩余数量。
 
