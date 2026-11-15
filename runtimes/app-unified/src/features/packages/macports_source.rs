@@ -190,11 +190,9 @@ fn build_write_command(
 
 #[cfg(target_os = "macos")]
 fn apply_macos(preview: &SourcePreview) -> Result<String, String> {
-    use crate::macports::applescript_escape;
     use std::fs::OpenOptions;
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
-    use std::process::Command;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     let current = load_from(&preview.path)?;
@@ -230,14 +228,7 @@ fn apply_macos(preview: &SourcePreview) -> Result<String, String> {
         let port = crate::platform::macports_executable()
             .ok_or_else(|| "MacPorts is unavailable on this system.".to_owned())?;
         let command = build_write_command(preview, &staging, &backup, &temporary, &port);
-        let script = format!(
-            "do shell script \"{}\" with administrator privileges",
-            applescript_escape(&command)
-        );
-        let output = Command::new("/usr/bin/osascript")
-            .args(["-e", &script])
-            .output()
-            .map_err(|error| format!("Could not request administrator access: {error}"))?;
+        let output = crate::macports_credentials::run_privileged_command(&command)?;
         let response = String::from_utf8_lossy(&output.stdout);
         if !output.status.success() {
             let detail = String::from_utf8_lossy(&output.stderr);

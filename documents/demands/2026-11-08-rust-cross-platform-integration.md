@@ -818,3 +818,10 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - 永久目录删除有递归深度、项数和时间上限；worker 意外退出时将逐项结果标为未知，避免伪造成功/失败计数。固定文案支持简中、繁中、英语。
 - Python 主程序及其两个测试仍包含其它 Cleaner Plus 界面/工作流，当前不能删除；本次只完成规则管理与规则执行切片。当前受跟踪产品 Swift 源码为 53 个，Cleaner Plus Python 源/测试为 3 个，C# 为 0 个。Cargo toolchain/vendor 下的第三方源码不计入产品源码。
 - 验证：定向 `rustfmt --check`、文案键静态检索、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。当前机器缺少 Windows Rust target 标准库，本次没有编译 Windows 专属代码，也未运行测试、GUI、真实清理或 Windows/Linux 实机验收。
+
+## 2026-11-16 MacPorts 管理员密码与监控偏好 Swift 清理
+
+- Rust MacPorts 页面现可验证、保存、更新和忘记 macOS 管理员密码，沿用旧 generic-password Keychain service `com.yumore.OSXUtility` 与当前用户账户，兼容已有钥匙串项目。MacPorts 安装、卸载、队列安装、批量升级、自更新及源同步统一读取保存密码；未保存时仍由系统弹出管理员授权。密码仅经 `osascript` 标准输入传递，授权错误输出会过滤密码文本。
+- Rust Monitoring/Settings 和 Packages 页已承接旧 `MonitoringPreferencesView.swift` 的主题、语言、App Store storefront、菜单栏指标、自动 purge、桌面浮窗、安全扫描计划、登录项、MacPorts 来源与密码设置。对应删除该视图及旧 `MenuBarAgentService.swift`、`LocalMenuBarAgentService.swift`、`BeagleXDesktopOverlayManager.swift`、`BeagleXDesktopOverlayView.swift`；仍有 Swift 调用点的共享指标/采样源继续保留。
+- 清理后产品 Swift 46 个，Cleaner Plus Python 源/测试 3 个，受跟踪 C# 0 个。Python 页面/测试仍未整文件完成 Rust 对等；C# 无可删源码。
+- 验证：锁定离线 macOS `cargo build --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 和新凭据模块 `rustfmt --check` 通过；删除符号活动源码检索为空。未运行测试、钥匙串实际读写、管理员授权、GUI、Release 包或 Windows/Linux 目标构建。

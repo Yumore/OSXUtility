@@ -275,6 +275,12 @@ mod machunt_audit;
 mod macos_orphans;
 #[path = "features/packages/macports.rs"]
 mod macports;
+#[cfg(target_os = "macos")]
+#[path = "features/packages/macports_credentials.rs"]
+mod macports_credentials;
+#[cfg(target_os = "macos")]
+#[path = "features/packages/macports_credentials_panel.rs"]
+mod macports_credentials_panel;
 #[path = "features/packages/macports_source.rs"]
 mod macports_source;
 #[path = "features/security/malware_markers.rs"]
@@ -586,6 +592,8 @@ struct UnifiedApp {
     repo_store_install_progress: Option<(String, Option<u64>, Option<u64>, String)>,
     #[cfg(target_os = "macos")]
     repo_store_install_logs: Vec<String>,
+    #[cfg(target_os = "macos")]
+    macports_credentials_panel: macports_credentials_panel::MacPortsCredentialsPanel,
     package_tab: PackageTab,
     catalog_query: String,
     catalog_results: Vec<SearchResult>,
@@ -1736,6 +1744,9 @@ impl UnifiedApp {
             repo_store_install_progress: None,
             #[cfg(target_os = "macos")]
             repo_store_install_logs: Vec::new(),
+            #[cfg(target_os = "macos")]
+            macports_credentials_panel:
+                macports_credentials_panel::MacPortsCredentialsPanel::default(),
             package_tab: PackageTab::Installed,
             catalog_query: String::new(),
             catalog_results: Vec::new(),

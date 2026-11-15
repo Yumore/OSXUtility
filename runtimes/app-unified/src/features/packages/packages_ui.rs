@@ -1329,6 +1329,9 @@ impl UnifiedApp {
         let language = self.preferences.language;
         let text = |key| crate::language::text(language, key);
         ui.heading(text("packages_macports_title"));
+        #[cfg(target_os = "macos")]
+        self.macports_credentials_panel
+            .show(ui, self.theme, language);
         if platform::macports_executable().is_none() {
             ui.label(text("packages_macports_unavailable"));
             return;

@@ -52,14 +52,7 @@ pub fn perform(operation: &PortOperation) -> Result<String, String> {
     #[cfg(target_os = "macos")]
     {
         let command = privileged_port_command(&executable, &operation);
-        let script = format!(
-            "do shell script \"{}\" with administrator privileges",
-            applescript_escape(&command)
-        );
-        let output = Command::new("/usr/bin/osascript")
-            .args(["-e", &script])
-            .output()
-            .map_err(|error| format!("Could not request administrator access: {error}"))?;
+        let output = crate::macports_credentials::run_privileged_command(&command)?;
         let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
         if output.status.success() {
             if operation.action == PortAction::Uninstall {
@@ -124,14 +117,7 @@ pub fn perform_install_queue(names: &[String]) -> Result<String, String> {
     #[cfg(target_os = "macos")]
     {
         let command = privileged_install_queue_command(&executable, names);
-        let script = format!(
-            "do shell script \"{}\" with administrator privileges",
-            applescript_escape(&command)
-        );
-        let output = Command::new("/usr/bin/osascript")
-            .args(["-e", &script])
-            .output()
-            .map_err(|error| format!("Could not request administrator access: {error}"))?;
+        let output = crate::macports_credentials::run_privileged_command(&command)?;
         if output.status.success() {
             Ok(format!(
                 "MacPorts install command completed for {} queued ports; verifying inventory.",
@@ -245,14 +231,7 @@ pub fn perform_batch_upgrade(plan: &PortBatchUpgrade) -> Result<String, String> 
             "{} upgrade outdated > /dev/null",
             shell_quote(&executable.to_string_lossy())
         );
-        let script = format!(
-            "do shell script \"{}\" with administrator privileges",
-            applescript_escape(&command)
-        );
-        let output = Command::new("/usr/bin/osascript")
-            .args(["-e", &script])
-            .output()
-            .map_err(|error| format!("Could not request administrator access: {error}"))?;
+        let output = crate::macports_credentials::run_privileged_command(&command)?;
         if output.status.success() {
             Ok(format!(
                 "MacPorts batch upgrade completed for {} outdated ports.",
@@ -281,14 +260,7 @@ pub fn perform_selfupdate() -> Result<String, String> {
             "{} selfupdate > /dev/null",
             shell_quote(&executable.to_string_lossy())
         );
-        let script = format!(
-            "do shell script \"{}\" with administrator privileges",
-            applescript_escape(&command)
-        );
-        let output = Command::new("/usr/bin/osascript")
-            .args(["-e", &script])
-            .output()
-            .map_err(|error| format!("Could not request administrator access: {error}"))?;
+        let output = crate::macports_credentials::run_privileged_command(&command)?;
         if output.status.success() {
             Ok("MacPorts self-update completed. Refreshing installed ports.".to_owned())
         } else {

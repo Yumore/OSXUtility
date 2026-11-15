@@ -173,3 +173,11 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - Rust UI 偏好现支持美国、中国大陆、台湾、日本、英国、加拿大、澳大利亚七个 App Store storefront。macOS 首次读取时从旧 `applicationUpdateStoreRegion` 偏好兼容导入；持久化值采用地区白名单，缺失或无效值回退美国。Packages 的 App Store 目录可切换地区，搜索请求使用选择的 `country` 参数；切换时清除旧结果，搜索运行期间禁用地区控件。
 - 清理复核未发现可新增整份删除的 Swift/Python 源码：产品 Swift 仍有未迁完的 Monitoring Preferences、BeagleX Security 和旧跨功能依赖；Cleaner Plus `main.py` 和两个 Python 测试仍覆盖尚未完整迁入 Rust 的页面/兼容流程。当前 Git 跟踪数仍为 51 个 Swift、3 个 Python、0 个 C#。Cargo/vendor/toolchain 内第三方源码不属于产品清理范围。
 - 编译：锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI、App Store 网络请求、Release 打包或 Windows/Linux 构建；本次没有删除旧源码，工作区原有 `.DS_Store` 与 `security_ui.rs` 修改继续保留且未纳入改动。
+
+## 2026-11-16 MacPorts 钥匙串凭据迁移与监控偏好源码清理
+
+- Rust Packages 的 MacPorts 页新增管理员密码控件：用 macOS Security Keychain 读写旧服务 `com.yumore.OSXUtility`、当前用户账户下的 generic-password 项，先通过管理员授权执行 `/usr/bin/id -u` 验证密码；支持检查、更新和忘记。输入框遮蔽密码并支持简中、繁中、英语。MacPorts 单项操作、安装队列、批量升级、自更新和来源同步统一读取已保存凭据；没有可读凭据时继续使用 macOS 管理员授权对话框。
+- 密码通过 `osascript` 标准输入传递，不放入进程参数；内存中的密码缓冲区使用 `zeroize` 清理，授权错误输出会遮蔽原密码及 AppleScript 转义形式。钥匙串查询沿用旧应用 bundle service 与系统用户短名，保持旧凭据兼容。
+- 删除已由 Rust Settings、Monitoring 和 Packages 页面承接的 `MonitoringPreferencesView.swift`，以及只服务于该视图/旧菜单栏链路的 `MenuBarAgentService.swift`、`LocalMenuBarAgentService.swift`、`BeagleXDesktopOverlayManager.swift`、`BeagleXDesktopOverlayView.swift`。继续保留仍被旧监控与自动化源调用的指标、采样和快照类型。
+- 清理后 Git 跟踪产品源码为 46 个 Swift、3 个 Cleaner Plus Python 源/测试、0 个 C#。Cleaner Plus 主界面及两项测试仍有未迁移流程；当前没有可删的 C# 源码。第三方 toolchain/vendor 语言文件不计入产品源码。
+- 复核：锁定离线 macOS `cargo build --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 成功，包含 Security/CoreFoundation 原生符号链接；新增 Rust 模块定向 `rustfmt --check`、删除类型活动源码引用检索和 `git diff --check` 通过。未运行测试、钥匙串读写/授权实机操作、GUI、Release 打包或 Windows/Linux 目标构建。原有 `.DS_Store` 与 `security_ui.rs` 用户改动未纳入。
