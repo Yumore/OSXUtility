@@ -76,7 +76,7 @@ impl AgentTool for ApprovalTool {
         on_update: Arc<dyn Fn(ToolResultPartial) + Send + Sync>,
     ) -> Result<AgentToolResult, AgentError> {
         let tool_name = self.inner.schema().name.clone();
-        if !matches!(
+        let built_in_tool = matches!(
             tool_name.as_str(),
             "read"
                 | "ls"
@@ -88,14 +88,16 @@ impl AgentTool for ApprovalTool {
                 | "powershell"
                 | "durable"
                 | "docs"
-        ) {
+        );
+        let special_scope = self.special_scopes.get(&tool_name);
+        let native_extension_tool = !built_in_tool && special_scope.is_some();
+        if !built_in_tool && !native_extension_tool {
             return Err(AgentError::Tool(
                 "This tool is not enabled for workspace approval".into(),
             ));
         }
         let allow_new_target = tool_name == "write";
         let command_tool = matches!(tool_name.as_str(), "bash" | "powershell");
-        let special_scope = self.special_scopes.get(&tool_name);
         let special_tool = matches!(tool_name.as_str(), "durable" | "docs");
         if special_tool && special_scope.is_none() {
             return Err(AgentError::Tool(
@@ -175,7 +177,7 @@ impl AgentTool for ApprovalTool {
                 "The requested path changed after approval; request approval again".into(),
             ));
         }
-        if !command_tool && !special_tool {
+        if !command_tool && !special_tool && !native_extension_tool {
             let Some(arguments) = authorized_params.as_object_mut() else {
                 return Err(AgentError::Tool("Invalid file arguments".into()));
             };

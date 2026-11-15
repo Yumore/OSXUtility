@@ -15,6 +15,8 @@ enum Action {
     RemoveCredential,
     SaveProvider,
     RemoveProvider,
+    ApproveExtension,
+    RevokeExtension,
 }
 
 #[derive(Default)]
@@ -47,12 +49,17 @@ pub(crate) struct AgentSettingsPanel {
         String,
         Result<app_agent::cli::provider_probe::ProviderProbeResult, String>,
     )>,
+    native_extensions: Vec<app_agent::NativeExtension>,
+    native_extensions_error: bool,
+    pending_native_extension: Option<app_agent::NativeExtension>,
 }
 
 struct LoadedSettings {
     default_model: Option<(String, String)>,
     providers_with_credentials: BTreeSet<String>,
     configured_providers: Vec<app_agent::ConfiguredProvider>,
+    native_extensions: Vec<app_agent::NativeExtension>,
+    native_extensions_error: bool,
 }
 
 impl AgentSettingsPanel {
@@ -79,6 +86,8 @@ impl AgentSettingsPanel {
                         .filter(|id| settings.configured_providers.iter().any(|p| &p.id == id))
                         .or_else(|| settings.configured_providers.first().map(|p| p.id.clone()));
                     self.configured_providers = settings.configured_providers;
+                    self.native_extensions = settings.native_extensions;
+                    self.native_extensions_error = settings.native_extensions_error;
                     self.select_configured_provider(selected_id);
                     self.loading = None;
                     self.loaded = true;
@@ -156,6 +165,7 @@ impl AgentSettingsPanel {
         });
 
         self.show_configured_providers(ui, theme, language);
+        self.show_native_extensions(ui, theme, language);
 
         ui.add_space(8.0);
         super::material_card(ui, theme, |ui| {
@@ -334,6 +344,8 @@ impl AgentSettingsPanel {
                             Action::RemoveCredential => "agent_settings_key_removed",
                             Action::SaveProvider => "agent_settings_provider_saved",
                             Action::RemoveProvider => "agent_settings_provider_removed",
+                            Action::ApproveExtension => "agent_settings_extension_enabled",
+                            Action::RevokeExtension => "agent_settings_extension_disabled",
                         },
                     ));
                 }
@@ -599,6 +611,136 @@ impl AgentSettingsPanel {
         }
     }
 
+    fn show_native_extensions(&mut self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
+        let actions_enabled = self.action.is_none();
+        let mut review = None;
+        let mut approve = None;
+        let mut revoke = None;
+        ui.add_space(8.0);
+        super::material_card(ui, theme, |ui| {
+            ui.strong(language::text(language, "agent_settings_extensions_title"));
+            ui.label(language::text(
+                language,
+                "agent_settings_extensions_description",
+            ));
+            ui.colored_label(
+                app_material::warning(),
+                language::text(language, "agent_settings_extensions_warning"),
+            );
+            ui.small(language::text(
+                language,
+                "agent_settings_extensions_activation",
+            ));
+            if self.native_extensions_error {
+                ui.colored_label(
+                    app_material::warning(),
+                    language::text(language, "agent_settings_extensions_unavailable"),
+                );
+                return;
+            }
+            if self.native_extensions.is_empty() {
+                ui.label(language::text(language, "agent_settings_extensions_empty"));
+                return;
+            }
+            for extension in &self.native_extensions {
+                ui.separator();
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(format!("{} · {}", extension.name, extension.version));
+                    ui.label(language::text(
+                        language,
+                        if extension.approved {
+                            "agent_settings_extension_approved"
+                        } else {
+                            "agent_settings_extension_not_approved"
+                        },
+                    ));
+                });
+                ui.small(extension.path.display().to_string());
+                ui.small(format!("SHA-256: {}", extension.sha256));
+                let is_pending = self
+                    .pending_native_extension
+                    .as_ref()
+                    .is_some_and(|pending| {
+                        pending.path == extension.path && pending.sha256 == extension.sha256
+                    });
+                if is_pending && !extension.approved {
+                    ui.colored_label(
+                        app_material::warning(),
+                        language::text(language, "agent_settings_extension_review_warning"),
+                    );
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(
+                                actions_enabled,
+                                egui::Button::new(language::text(
+                                    language,
+                                    "agent_settings_extension_confirm_enable",
+                                )),
+                            )
+                            .clicked()
+                        {
+                            approve = Some(extension.clone());
+                        }
+                        if ui
+                            .add_enabled(
+                                actions_enabled,
+                                egui::Button::new(language::text(
+                                    language,
+                                    "agent_settings_extension_cancel",
+                                )),
+                            )
+                            .clicked()
+                        {
+                            review = Some(None);
+                        }
+                    });
+                } else if extension.approved {
+                    if ui
+                        .add_enabled(
+                            actions_enabled,
+                            egui::Button::new(language::text(
+                                language,
+                                "agent_settings_extension_disable",
+                            )),
+                        )
+                        .clicked()
+                    {
+                        revoke = Some(extension.clone());
+                    }
+                } else if ui
+                    .add_enabled(
+                        actions_enabled,
+                        egui::Button::new(language::text(
+                            language,
+                            "agent_settings_extension_review_enable",
+                        )),
+                    )
+                    .clicked()
+                {
+                    review = Some(Some(extension.clone()));
+                }
+            }
+        });
+        if let Some(extension) = review {
+            self.pending_native_extension = extension;
+        }
+        if let Some(extension) = approve {
+            self.pending_native_extension = None;
+            let path = extension.path;
+            let sha256 = extension.sha256;
+            self.run_action(Action::ApproveExtension, move || {
+                app_agent::set_native_extension_approval(&path, &sha256, true)
+            });
+        } else if let Some(extension) = revoke {
+            self.pending_native_extension = None;
+            let path = extension.path;
+            let sha256 = extension.sha256;
+            self.run_action(Action::RevokeExtension, move || {
+                app_agent::set_native_extension_approval(&path, &sha256, false)
+            });
+        }
+    }
+
     fn select_configured_provider(&mut self, provider_id: Option<String>) {
         self.selected_configured_provider = provider_id.clone();
         self.pending_provider_removal = None;
@@ -671,6 +813,11 @@ impl AgentSettingsPanel {
                     let settings = app_agent::cli::settings::load_settings()
                         .map_err(|error| error.to_string())?;
                     let configured_providers = app_agent::load_configured_providers()?;
+                    let (native_extensions, native_extensions_error) =
+                        match app_agent::installed_native_extensions() {
+                            Ok(extensions) => (extensions, false),
+                            Err(_) => (Vec::new(), true),
+                        };
                     let mut auth =
                         app_agent::cli::config::read_auth().map_err(|error| error.to_string())?;
                     let default_model = settings.default_provider.zip(settings.default_model);
@@ -682,6 +829,8 @@ impl AgentSettingsPanel {
                         default_model,
                         providers_with_credentials,
                         configured_providers,
+                        native_extensions,
+                        native_extensions_error,
                     })
                 })();
                 let _ = sender.send(result);

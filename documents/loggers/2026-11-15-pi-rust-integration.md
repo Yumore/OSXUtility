@@ -224,3 +224,12 @@
 - 凭据设置页增加显式“测试连接”操作，复用固定 pi-rust 版本的 provider probe；仅支持 Anthropic Messages、OpenAI Chat Completions 和 OpenAI Responses。它在后台线程中 GET 模型列表 endpoint，不发送 prompt 或生成请求，并展示目标 URL、HTTP 状态、延迟和可解析的模型数量。
 - 探测只使用用户当前输入框中的 masked API key，不从 auth.json 读取密钥；输入副本用 `Zeroizing` 管理。界面点击前披露 URL 与密钥发送行为；明文 HTTP 会显示 API key 不加密的警告。失败信息通用化，不把底层 provider 错误或凭据写入页面/日志。只接受带 host 的 HTTP(S) URL，拒绝 userinfo、query 和 fragment；自定义模型 URL 覆盖优先于 provider 基础 URL。切换 provider 后会丢弃迟到结果。
 - 验证：`rustfmt --edition 2021 --check`、`git diff --check` 与 `cargo check --locked --offline --jobs 6 -p app-unified` 在 macOS 通过。保留既有 Android recovery dead-code 和 `block 0.1.6` future-incompatibility 提示。未运行测试、真实连接请求或 GUI；Windows/Linux 构建与运行未验证。
+
+## 原生扩展审批与工具接入续片
+
+- `app-agent` 读取 pi-rust 原生包 registry 后，按当前 OS 动态库后缀筛选已安装产物；规范化路径并验证目录 containment、常规文件类型和 512 MiB 上限，随后以有界内存流式计算 SHA-256。registry/文件异常都会阻止加载，界面仅显示本地化通用状态。
+- 设置面板显示扩展名、版本、规范绝对路径和 SHA-256；“审核并启用”后再次显示风险及完整指纹，第二次点击才写入审批。`set_native_extension_approval` 在持久化前重新枚举并校验当前 SHA-256。审批 JSON 只存精确路径与指纹；读取有 256 KiB 上限，跨进程变更用独占锁串行化。Unix 通过同目录 rename 原子替换且文件权限为 0600；Windows 替换时先移除旧文件，若进程中断则审批 fail-closed。禁用立即撤销持久审批，生效时间为下一次会话连接。
+- 会话只有在项目 trust 为 true 时才读取当前已批准记录。`dev_local_only` 配合显式 `Args.extension` 防止 pi-rust 隐式扫描其他插件目录；将全局 skills 和 prompt templates 显式加入 args，维持 local-only 模式下的全局资源发现。启动后校验上游实际加载路径必须与批准列表完全一致，并再次校验文件指纹。
+- 扩展注册的工具经过 app 的 `ApprovalTool` 包装，每次单独显示插件路径/指纹和完整参数。保留 read/durable/docs，使用 app 原有受控 write/edit/bash/PowerShell 适配；工具名冲突会拒绝启动。声明接管标准输入的扩展会被拒绝，因为 Material 桌面界面没有终端生命周期。普通与 fork 会话使用相同校验。扩展事件/provider/resource/renderer/action callbacks 仍是加载该原生库时一并获得权限，不受工具逐次审批包装。
+- UI 的简中/繁中/英语文案说明原生插件没有沙箱，能以应用权限访问文件/网络和启动进程；session trust 与逐文件 hash 审批缺一不可。approval 不是发布者签名，也不保证代码可信；路径哈希校验与 OS 动态加载之间仍有本机并发替换的窄 TOCTOU 窗口。安装/更新、撤销后即时卸载、命令调度和插件 selector/editor/input UI 尚未接入。
+- 验证：macOS `cargo check --offline --jobs 6 -p app-unified` 成功，并已更新锁文件；将再次以 `--locked` 检查最终提交状态。未运行测试、真实插件、UI 或其他平台构建。

@@ -960,7 +960,7 @@ impl AgentChatPanel {
                     "powershell" => Some("agent_chat_tool_approval_powershell_impact"),
                     "durable" => Some("agent_chat_tool_approval_durable_impact"),
                     "docs" => Some("agent_chat_tool_approval_docs_impact"),
-                    _ => None,
+                    _ => Some("agent_chat_tool_approval_extension_impact"),
                 };
                 if let Some(impact_key) = impact_key {
                     ui.small(language::text(language, impact_key));
@@ -1904,6 +1904,7 @@ fn failure_key(failure: ChatFailure) -> &'static str {
         ChatFailure::Navigate => "agent_chat_tree_navigate_error",
         ChatFailure::Fork => "agent_chat_fork_session_error",
         ChatFailure::Export => "agent_chat_export_error",
+        ChatFailure::Extension => "agent_chat_extension_error",
         ChatFailure::Startup | ChatFailure::Runtime => "agent_chat_start_error",
     }
 }

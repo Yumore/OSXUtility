@@ -4,7 +4,8 @@
 //! approval. Shell commands start in the selected workspace but are not
 //! sandboxed to it. Project settings and automatic project resources require an
 //! explicit workspace trust choice; explicitly selected Markdown resources can
-//! be added without trusting the workspace. Native extensions remain disabled.
+//! be added without trusting the workspace. Native extensions require per-file
+//! approval and explicit workspace trust.
 
 use crate::{agent, ai, cli};
 use std::collections::{HashMap, HashSet};
@@ -132,6 +133,7 @@ pub enum ChatFailure {
     Navigate,
     Fork,
     Export,
+    Extension,
     Runtime,
 }
 
@@ -528,6 +530,11 @@ async fn run_chat(
     let project_trusted = cli::config::project_trust_decision(&cwd)
         .map(|decision| decision.unwrap_or(false))
         .unwrap_or(false);
+    let approved_extensions = if project_trusted {
+        app_agent_approved_extensions()
+    } else {
+        Vec::new()
+    };
     let resolved =
         match cli::provider::resolve_for_cwd(None, None, None, None, None, &cwd, project_trusted) {
             Ok(resolved) => resolved,
@@ -544,7 +551,6 @@ async fn run_chat(
     args.trust_override = Some(project_trusted);
     args.no_context_files = !project_trusted;
     // Project settings and automatic resources require explicit workspace trust.
-    // Native extensions remain disabled even for a trusted workspace.
     args.no_skills = false;
     args.no_prompt_templates = false;
     args.skill = project_skill_paths.clone();
@@ -554,6 +560,7 @@ async fn run_chat(
         "durable".to_owned(),
         "docs".to_owned(),
     ]);
+    configure_extension_args(&mut args, project_trusted, &approved_extensions);
     match &target {
         ChatSessionTarget::Latest => args.continue_session = !listed_sessions.is_empty(),
         ChatSessionTarget::New => {}
@@ -570,6 +577,14 @@ async fn run_chat(
                 return;
             }
         };
+    let extension_tool_names =
+        match validate_loaded_extensions(&reload_context, &approved_extensions) {
+            Ok(names) => names,
+            Err(()) => {
+                let _ = events.send(ChatEvent::Failed(ChatFailure::Extension));
+                return;
+            }
+        };
     if let Err(error) =
         install_selected_project_context(&harness, &cwd, &project_context_paths).await
     {
@@ -577,11 +592,23 @@ async fn run_chat(
         return;
     }
     let approval_replies: ApprovalReplies = Arc::default();
-    if install_approved_tools(&harness, &cwd, approval_replies.clone(), events.clone())
-        .await
-        .is_err()
+    if install_approved_tools(
+        &harness,
+        &approved_extensions,
+        &extension_tool_names,
+        &cwd,
+        approval_replies.clone(),
+        events.clone(),
+    )
+    .await
+    .is_err()
     {
-        let _ = events.send(ChatEvent::Failed(ChatFailure::Startup));
+        let failure = if approved_extensions.is_empty() {
+            ChatFailure::Startup
+        } else {
+            ChatFailure::Extension
+        };
+        let _ = events.send(ChatEvent::Failed(failure));
         return;
     }
     let resources = match harness.get_resources().await {
@@ -892,10 +919,21 @@ async fn run_chat(
                             "durable".to_owned(),
                             "docs".to_owned(),
                         ]);
+                        configure_extension_args(&mut args, project_trusted, &approved_extensions);
                         args.native_durable = true;
                         args.session_dir = Some(session_root.clone());
                         match cli::session::build(&resolved, &args, &cwd, project_trusted).await {
                             Ok((harness, fork_events, fork_reload_context)) => {
+                                let extension_tool_names = match validate_loaded_extensions(
+                                    &fork_reload_context,
+                                    &approved_extensions,
+                                ) {
+                                    Ok(names) => names,
+                                    Err(()) => {
+                                        let _ = events.send(ChatEvent::Failed(ChatFailure::Extension));
+                                        continue;
+                                    }
+                                };
                                 if let Err(error) = install_selected_project_context(
                                     &harness,
                                     &cwd,
@@ -913,6 +951,8 @@ async fn run_chat(
                                 }
                                 if install_approved_tools(
                                     &harness,
+                                    &approved_extensions,
+                                    &extension_tool_names,
                                     &cwd,
                                     approval_replies.clone(),
                                     events.clone(),
@@ -920,7 +960,12 @@ async fn run_chat(
                                 .await
                                 .is_err()
                                 {
-                                    let _ = events.send(ChatEvent::Failed(ChatFailure::Fork));
+                                    let failure = if approved_extensions.is_empty() {
+                                        ChatFailure::Fork
+                                    } else {
+                                        ChatFailure::Extension
+                                    };
+                                    let _ = events.send(ChatEvent::Failed(failure));
                                     continue;
                                 }
                                 let forked_session = cli::agent_session::AgentSession::new(
@@ -1326,8 +1371,103 @@ async fn install_selected_project_context(
         .map_err(|_| ChatFailure::Startup)
 }
 
+fn app_agent_approved_extensions() -> Vec<crate::NativeExtension> {
+    crate::installed_native_extensions()
+        .map(|extensions| {
+            extensions
+                .into_iter()
+                .filter(|extension| extension.approved)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn configure_extension_args(
+    args: &mut cli::args::Args,
+    project_trusted: bool,
+    approved_extensions: &[crate::NativeExtension],
+) {
+    if !project_trusted || approved_extensions.is_empty() {
+        return;
+    }
+    args.no_extensions = false;
+    args.dev_local_only = true;
+    args.extension = approved_extensions
+        .iter()
+        .map(|extension| extension.path.clone())
+        .collect();
+    // Local-only mode disables automatic global skill and prompt discovery.
+    // Keep the CLI's global resources available, followed by explicitly picked
+    // resources, while still excluding implicit extension directories.
+    let selected_skills = std::mem::take(&mut args.skill);
+    args.skill = cli::resource_dirs::global_skill_dirs();
+    args.skill.extend(selected_skills);
+    let selected_templates = std::mem::take(&mut args.prompt_template);
+    args.prompt_template = cli::resource_dirs::global_prompt_template_dirs();
+    args.prompt_template.extend(selected_templates);
+    // An explicit allowlist also filters extension tools in pi-rust. With
+    // approved plugins, use the upstream default set and wrap every exposed
+    // plugin tool in the product's per-call approval gate below.
+    args.tools = None;
+}
+
+fn validate_loaded_extensions(
+    reload_context: &cli::session::ReloadContext,
+    approved_extensions: &[crate::NativeExtension],
+) -> Result<HashSet<String>, ()> {
+    let extension_session = reload_context.extension_session.lock().map_err(|_| ())?;
+    let mut expected_paths = approved_extensions
+        .iter()
+        .map(|extension| extension.path.clone())
+        .collect::<Vec<_>>();
+    let mut loaded_paths = extension_session.loaded_paths().to_vec();
+    expected_paths.sort();
+    loaded_paths.sort();
+    if expected_paths != loaded_paths {
+        return Err(());
+    }
+    if extension_session.owns_stdio() {
+        return Err(());
+    }
+    let current_extensions = crate::installed_native_extensions().map_err(|_| ())?;
+    if approved_extensions.iter().any(|expected| {
+        !current_extensions.iter().any(|current| {
+            current.approved && current.path == expected.path && current.sha256 == expected.sha256
+        })
+    }) {
+        return Err(());
+    }
+    let names = extension_session
+        .snapshot()
+        .into_iter()
+        .flat_map(|snapshot| snapshot.tools())
+        .map(|tool| tool.tool.name.clone())
+        .collect::<Vec<_>>();
+    let reserved = [
+        "read",
+        "ls",
+        "grep",
+        "find",
+        "write",
+        "edit",
+        "bash",
+        "powershell",
+        "durable",
+        "docs",
+    ];
+    let mut unique_names = HashSet::new();
+    for name in names {
+        if reserved.contains(&name.as_str()) || !unique_names.insert(name) {
+            return Err(());
+        }
+    }
+    Ok(unique_names)
+}
+
 async fn install_approved_tools(
     harness: &crate::harness::agent_harness::AgentHarness,
+    approved_extensions: &[crate::NativeExtension],
+    extension_tool_names: &HashSet<String>,
     workspace: &Path,
     replies: ApprovalReplies,
     events: mpsc::Sender<ChatEvent>,
@@ -1348,9 +1488,38 @@ async fn install_approved_tools(
         .filter(|tool| tool.tool.schema().name == "docs")
         .count()
         == 1;
-    if tools.len() != 3 || !has_one_read || !has_one_durable || !has_one_docs {
+    if approved_extensions.is_empty() && (!has_one_read || !has_one_durable || !has_one_docs) {
         return Err(());
     }
+    let upstream_tool_names = [
+        "read",
+        "durable",
+        "docs",
+        "bash",
+        "edit",
+        "write",
+        "powershell",
+    ]
+    .into_iter()
+    .collect::<HashSet<_>>();
+    if tools.iter().any(|tool| {
+        let name = tool.tool.schema().name.as_str();
+        !upstream_tool_names.contains(name) && !extension_tool_names.contains(name)
+    }) || extension_tool_names.iter().any(|name| {
+        tools
+            .iter()
+            .filter(|tool| tool.tool.schema().name == *name)
+            .count()
+            != 1
+    }) {
+        return Err(());
+    }
+    tools.retain(|tool| {
+        matches!(
+            tool.tool.schema().name.as_str(),
+            "read" | "durable" | "docs"
+        ) || extension_tool_names.contains(&tool.tool.schema().name)
+    });
     let os_env = Arc::new(crate::tools::OsExecutionEnv::with_cwd(
         workspace.to_path_buf(),
     ));
@@ -1400,7 +1569,7 @@ async fn install_approved_tools(
             .send(ChatEvent::ToolApprovalRequired(request))
             .is_ok()
     });
-    let special_scopes = HashMap::from([
+    let mut special_scopes = HashMap::from([
         (
             "durable".to_owned(),
             format!("pi-rust session {} durable journal", harness.session_id()),
@@ -1410,6 +1579,25 @@ async fn install_approved_tools(
             "embedded pi-rust documentation".to_owned(),
         ),
     ]);
+    for tool_name in extension_tool_names {
+        let plugin_fingerprints = approved_extensions
+            .iter()
+            .map(|extension| {
+                format!(
+                    "{} (SHA-256 {})",
+                    extension.path.display(),
+                    extension.sha256
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        special_scopes.insert(
+            tool_name.clone(),
+            format!(
+                "Native extension tool {tool_name}, registered by approved plugin file(s): {plugin_fingerprints}"
+            ),
+        );
+    }
     for tool in &mut tools {
         tool.tool = Arc::new(ApprovalTool::new(
             tool.tool.clone(),
@@ -1419,20 +1607,10 @@ async fn install_approved_tools(
             notify.clone(),
         ));
     }
-    let mut active_tools = vec![
-        "read".to_owned(),
-        "ls".to_owned(),
-        "grep".to_owned(),
-        "find".to_owned(),
-        "write".to_owned(),
-        "edit".to_owned(),
-        "bash".to_owned(),
-        "durable".to_owned(),
-        "docs".to_owned(),
-    ];
-    if cfg!(windows) {
-        active_tools.push("powershell".to_owned());
-    }
+    let active_tools = tools
+        .iter()
+        .map(|tool| tool.tool.schema().name.clone())
+        .collect::<Vec<_>>();
     harness
         .set_tools(tools, Some(active_tools))
         .await
@@ -1451,6 +1629,11 @@ async fn install_approved_tools(
     system_prompt.push_str(
         "\n\nThe docs tool searches only the rpi documentation embedded in this application. Each lookup requires individual approval showing the topic and query; the returned documentation is included in the conversation context.",
     );
+    if !approved_extensions.is_empty() {
+        system_prompt.push_str(
+            "\n\nApproved native extensions are loaded without a sandbox and run with the application's full user permissions. Their startup hooks, event handlers, providers, commands, resources, and renderers may execute without a separate tool call. Every registered extension tool is wrapped in an individual approval prompt that shows its arguments and the approved plugin fingerprints; approval of a tool call does not grant blanket approval for later calls.",
+        );
+    }
     harness
         .set_system_prompt(Some(system_prompt))
         .await

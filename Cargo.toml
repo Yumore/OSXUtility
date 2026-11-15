@@ -21,6 +21,7 @@ edition = "2021"
 rust-version = "1.95"
 
 [workspace.dependencies]
+fs2 = "0.4.3"
 app-core = { path = "runtimes/app-core" }
 app-android-backup = { path = "runtimes/app-android-backup" }
 app-platform-windows = { path = "runtimes/app-platform-windows" }

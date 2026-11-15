@@ -6,6 +6,7 @@ rust-version.workspace = true
 
 [dependencies]
 async-trait.workspace = true
+fs2.workspace = true
 ignore.workspace = true
 rpi-ai.workspace = true
 rpi-agent.workspace = true
@@ -21,5 +22,6 @@ rpi-tui.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 url.workspace = true
 zeroize.workspace = true

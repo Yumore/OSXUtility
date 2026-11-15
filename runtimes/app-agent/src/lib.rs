@@ -18,6 +18,8 @@ pub use rpi_tools as tools;
 pub use rpi_tui as tui;
 
 mod chat;
+mod native_extension;
+mod native_extension_trust;
 mod project_trust;
 mod provider_settings;
 mod tool_approval;
@@ -26,6 +28,10 @@ pub use chat::{
     validate_project_resource_paths_with_context, ChatClient, ChatEvent, ChatExportFormat,
     ChatFailure, ChatMessage, ChatPromptTemplate, ChatQueueKind, ChatQueuedMessage, ChatResources,
     ChatRole, ChatSessionInfo, ChatSessionTarget, ChatSkill, ChatTreeTarget, ChatUsage,
+};
+pub use native_extension::NativeExtension;
+pub use native_extension_trust::{
+    approved_native_extensions, installed_native_extensions, set_native_extension_approval,
 };
 pub use project_trust::{set_workspace_trust, workspace_is_trusted};
 pub use provider_settings::{
