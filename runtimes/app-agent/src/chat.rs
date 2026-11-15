@@ -13,6 +13,8 @@ use std::thread;
 use tokio::sync::mpsc as async_mpsc;
 use tokio::task::JoinHandle;
 
+use crate::tool_approval::{ApprovalReplies, ApprovalTool};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChatRole {
     User,
@@ -185,6 +187,7 @@ pub enum ChatEvent {
     Exported {
         path: PathBuf,
     },
+    ToolApprovalRequired(crate::ToolApprovalRequest),
     Usage(ChatUsage),
     Streaming(String),
     Finished {
@@ -200,6 +203,7 @@ enum ChatCommand {
     Prompt(String, Vec<ai::types::ImageContent>),
     InvokeSkill(String, String),
     InvokeTemplate(String, Vec<String>),
+    ResolveToolApproval(String, bool),
     Retry,
     SetModel(ai::Model),
     SetThinkingLevel(ai::types::ThinkingLevel),
@@ -238,6 +242,12 @@ impl ChatClient {
     pub fn invoke_template(&self, name: String, arguments: Vec<String>) -> bool {
         self.commands
             .send(ChatCommand::InvokeTemplate(name, arguments))
+            .is_ok()
+    }
+
+    pub fn resolve_tool_approval(&self, id: String, approved: bool) -> bool {
+        self.commands
+            .send(ChatCommand::ResolveToolApproval(id, approved))
             .is_ok()
     }
 
@@ -319,6 +329,19 @@ impl Drop for ChatClient {
 /// Starts pi-rust on a dedicated runtime thread so configuration reads,
 /// session recovery, and provider calls never block the egui frame.
 pub fn start_chat(target: ChatSessionTarget) -> Result<ChatClient, ChatFailure> {
+    let cwd = std::env::current_dir().map_err(|_| ChatFailure::Startup)?;
+    start_chat_in(target, cwd)
+}
+
+/// Starts pi-rust with file access scoped to the selected workspace root.
+pub fn start_chat_in(
+    target: ChatSessionTarget,
+    workspace_root: PathBuf,
+) -> Result<ChatClient, ChatFailure> {
+    let workspace_root = std::fs::canonicalize(workspace_root).map_err(|_| ChatFailure::Startup)?;
+    if !workspace_root.is_dir() {
+        return Err(ChatFailure::Startup);
+    }
     let (command_sender, command_receiver) = async_mpsc::unbounded_channel();
     let (event_sender, event_receiver) = mpsc::channel();
     let worker = thread::Builder::new()
@@ -329,9 +352,12 @@ pub fn start_chat(target: ChatSessionTarget) -> Result<ChatClient, ChatFailure> 
                 .enable_all()
                 .build();
             match runtime {
-                Ok(runtime) => {
-                    runtime.block_on(run_chat(command_receiver, event_sender.clone(), target))
-                }
+                Ok(runtime) => runtime.block_on(run_chat(
+                    command_receiver,
+                    event_sender.clone(),
+                    target,
+                    workspace_root,
+                )),
                 Err(_) => {
                     let _ = event_sender.send(ChatEvent::Failed(ChatFailure::Runtime));
                 }
@@ -350,14 +376,8 @@ async fn run_chat(
     mut commands: async_mpsc::UnboundedReceiver<ChatCommand>,
     events: mpsc::Sender<ChatEvent>,
     target: ChatSessionTarget,
+    cwd: PathBuf,
 ) {
-    let cwd = match std::env::current_dir() {
-        Ok(path) => path,
-        Err(_) => {
-            let _ = events.send(ChatEvent::Failed(ChatFailure::Startup));
-            return;
-        }
-    };
     let session_root = match cli::config::agent_dir() {
         Ok(path) => path.join("osxutility-sessions"),
         Err(_) => {
@@ -383,14 +403,15 @@ async fn run_chat(
     };
 
     let mut args = cli::args::Args::default();
-    args.no_tools = true;
-    args.no_builtin_tools = true;
+    args.no_tools = false;
+    args.no_builtin_tools = false;
     args.no_extensions = true;
     args.no_context_files = true;
     // `project_trusted` is false below, so pi-rust limits discovery to the
     // user's global resource directories. Project-local resources stay off.
     args.no_skills = false;
     args.no_prompt_templates = false;
+    args.tools = Some(vec!["read".to_owned()]);
     match &target {
         ChatSessionTarget::Latest => args.continue_session = !listed_sessions.is_empty(),
         ChatSessionTarget::New => {}
@@ -407,6 +428,14 @@ async fn run_chat(
                 return;
             }
         };
+    let approval_replies: ApprovalReplies = Arc::default();
+    if install_approved_file_tools(&harness, &cwd, approval_replies.clone(), events.clone())
+        .await
+        .is_err()
+    {
+        let _ = events.send(ChatEvent::Failed(ChatFailure::Startup));
+        return;
+    }
     let resources = match harness.get_resources().await {
         Ok(resources) => chat_resources_from_upstream(resources),
         Err(_) => {
@@ -492,6 +521,9 @@ async fn run_chat(
                             }
                         }
                     }
+                    Some(ChatCommand::ResolveToolApproval(id, approved)) => {
+                        resolve_tool_approval(&approval_replies, &id, approved).await;
+                    }
                     Some(
                         ChatCommand::Prompt(_, _)
                         | ChatCommand::InvokeSkill(_, _)
@@ -509,6 +541,7 @@ async fn run_chat(
                 result = active => {
                     discard_pending_events(&mut upstream_events);
                     active_prompt = None;
+                    reject_pending_tool_approvals(&approval_replies).await;
                     match result {
                         Ok(Ok(result)) => {
                             let (history, retry_supported) = match (session.entries().await, session.tip_id().await) {
@@ -627,6 +660,9 @@ async fn run_chat(
                             }
                         }
                     }
+                    Some(ChatCommand::ResolveToolApproval(id, approved)) => {
+                        resolve_tool_approval(&approval_replies, &id, approved).await;
+                    }
                     Some(ChatCommand::Compact) => match session.compact(None).await {
                         Ok(()) => {
                             match (session.entries().await, session.tip_id().await) {
@@ -694,16 +730,29 @@ async fn run_chat(
                         let source_session_id = session.harness().session_id();
                         let mut args = cli::args::Args::default();
                         args.fork = Some(source_session_id);
-                        args.no_tools = true;
-                        args.no_builtin_tools = true;
+                        args.no_tools = false;
+                        args.no_builtin_tools = false;
                         args.no_extensions = true;
                         args.no_context_files = true;
                         args.no_skills = false;
                         args.no_prompt_templates = false;
+                        args.tools = Some(vec!["read".to_owned()]);
                         args.native_durable = false;
                         args.session_dir = Some(session_root.clone());
                         match cli::session::build(&resolved, &args, &cwd, false).await {
                             Ok((harness, fork_events, fork_reload_context)) => {
+                                if install_approved_file_tools(
+                                    &harness,
+                                    &cwd,
+                                    approval_replies.clone(),
+                                    events.clone(),
+                                )
+                                .await
+                                .is_err()
+                                {
+                                    let _ = events.send(ChatEvent::Failed(ChatFailure::Fork));
+                                    continue;
+                                }
                                 let forked_session = cli::agent_session::AgentSession::new(
                                     harness,
                                     session.catalog().to_vec(),
@@ -1022,6 +1071,90 @@ fn completion_event(
         failed,
         history,
         retry_supported,
+    }
+}
+
+async fn install_approved_file_tools(
+    harness: &crate::harness::agent_harness::AgentHarness,
+    workspace: &Path,
+    replies: ApprovalReplies,
+    events: mpsc::Sender<ChatEvent>,
+) -> Result<(), ()> {
+    let mut tools = harness.get_tools().await.map_err(|_| ())?;
+    if tools.len() != 1 || tools[0].tool.schema().name != "read" {
+        return Err(());
+    }
+    let env: Arc<dyn crate::tools::ExecutionEnv> = Arc::new(
+        crate::tools::OsExecutionEnv::with_cwd(workspace.to_path_buf()),
+    );
+    let tool_context = crate::tools::ExecutionToolContext::new(env, None);
+    tools.push(
+        crate::harness::types::HarnessTool::new(crate::tools::create_ls_tool(&tool_context, None))
+            .with_replay(crate::harness::types::ToolReplay::Safe),
+    );
+    tools.push(
+        crate::harness::types::HarnessTool::new(crate::tools::create_grep_tool(
+            &tool_context,
+            None,
+        ))
+        .with_replay(crate::harness::types::ToolReplay::Safe),
+    );
+    tools.push(
+        crate::harness::types::HarnessTool::new(crate::tools::create_find_tool(
+            &tool_context,
+            None,
+        ))
+        .with_replay(crate::harness::types::ToolReplay::Safe),
+    );
+    let notify = Arc::new(move |request| {
+        events
+            .send(ChatEvent::ToolApprovalRequired(request))
+            .is_ok()
+    });
+    for tool in &mut tools {
+        tool.tool = Arc::new(ApprovalTool::new(
+            tool.tool.clone(),
+            workspace.to_path_buf(),
+            replies.clone(),
+            notify.clone(),
+        ));
+    }
+    harness
+        .set_tools(
+            tools,
+            Some(
+                ["read", "ls", "grep", "find"]
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
+            ),
+        )
+        .await
+        .map_err(|_| ())?;
+    let mut system_prompt = harness
+        .get_system_prompt()
+        .await
+        .map_err(|_| ())?
+        .unwrap_or_default();
+    system_prompt.push_str(
+        "\n\nWorkspace file tools available: read, ls, grep, and find. Use only paths inside the approved workspace. The host shows the canonical target and full arguments and requires approval for every call; approval applies to one call only.",
+    );
+    harness
+        .set_system_prompt(Some(system_prompt))
+        .await
+        .map_err(|_| ())
+}
+
+async fn resolve_tool_approval(replies: &ApprovalReplies, id: &str, approved: bool) {
+    if let Some(reply) = replies.lock().await.remove(id) {
+        let _ = reply.send(approved);
+    }
+}
+
+async fn reject_pending_tool_approvals(replies: &ApprovalReplies) {
+    let pending = std::mem::take(&mut *replies.lock().await);
+    for (_, reply) in pending {
+        let _ = reply.send(false);
     }
 }
 

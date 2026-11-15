@@ -2,6 +2,7 @@ use crate::language::{self, Language};
 use app_agent::{ChatEvent, ChatFailure, ChatMessage, ChatRole};
 use app_material::ThemeMode;
 use eframe::egui::{self, RichText};
+use std::path::PathBuf;
 use std::sync::mpsc::TryRecvError;
 
 const MAX_CHAT_IMAGES: usize = 4;
@@ -41,9 +42,11 @@ pub(crate) struct AgentChatPanel {
     pending_model: Option<(String, String)>,
     target: app_agent::ChatSessionTarget,
     current_session_id: Option<String>,
+    workspace: Option<PathBuf>,
     sessions: Vec<app_agent::ChatSessionInfo>,
     messages: Vec<ChatMessage>,
     resources: app_agent::ChatResources,
+    tool_approvals: Vec<app_agent::ToolApprovalRequest>,
     resource_instructions: String,
     template_arguments: String,
     attachments: Vec<ChatAttachment>,
@@ -177,6 +180,8 @@ impl AgentChatPanel {
                     ui.weak(language::text(language, "agent_chat_forking_session"));
                 }
             });
+            self.show_workspace_controls(ui, language, can_manage_turn);
+            self.show_tool_approvals(ui, theme, language);
             self.show_export_controls(ui, language, can_manage_turn);
             self.show_tree_controls(ui, language, can_manage_turn && !self.exporting);
             if let Some(usage) = &self.usage {
@@ -326,7 +331,20 @@ impl AgentChatPanel {
             return;
         }
         self.started = true;
-        match app_agent::start_chat(self.target.clone()) {
+        let workspace = self
+            .workspace
+            .clone()
+            .or_else(|| std::env::current_dir().ok());
+        let Some(workspace) = workspace else {
+            self.error = Some(ChatFailure::Startup);
+            return;
+        };
+        let Ok(workspace) = std::fs::canonicalize(workspace) else {
+            self.error = Some(ChatFailure::Startup);
+            return;
+        };
+        self.workspace = Some(workspace.clone());
+        match app_agent::start_chat_in(self.target.clone(), workspace) {
             Ok(client) => self.client = Some(client),
             Err(error) => self.error = Some(error),
         }
@@ -581,6 +599,109 @@ impl AgentChatPanel {
                 }
             }
             None => {}
+        }
+    }
+
+    fn show_workspace_controls(&mut self, ui: &mut egui::Ui, language: Language, can_change: bool) {
+        let mut choose_workspace = false;
+        ui.horizontal(|ui| {
+            ui.label(language::text(language, "agent_chat_workspace"));
+            if let Some(workspace) = &self.workspace {
+                ui.small(workspace.to_string_lossy());
+            }
+            if ui
+                .add_enabled(
+                    can_change,
+                    egui::Button::new(language::text(language, "agent_chat_workspace_choose")),
+                )
+                .clicked()
+            {
+                choose_workspace = true;
+            }
+        });
+        ui.small(language::text(language, "agent_chat_read_scope_notice"));
+        if !choose_workspace {
+            return;
+        }
+        let mut picker = rfd::FileDialog::new();
+        if let Some(workspace) = &self.workspace {
+            picker = picker.set_directory(workspace);
+        }
+        let Some(workspace) = picker.pick_folder() else {
+            return;
+        };
+        let Ok(workspace) = std::fs::canonicalize(workspace) else {
+            self.error = Some(ChatFailure::Startup);
+            return;
+        };
+        if !workspace.is_dir() {
+            self.error = Some(ChatFailure::Startup);
+            return;
+        }
+        if self.workspace.as_ref() == Some(&workspace) {
+            return;
+        }
+        self.workspace = Some(workspace);
+        self.stop_client();
+        self.started = false;
+        self.ready = false;
+        self.model = None;
+        self.available_models.clear();
+        self.tool_approvals.clear();
+        self.error = None;
+        self.ensure_started();
+    }
+
+    fn show_tool_approvals(&mut self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
+        if self.tool_approvals.is_empty() {
+            return;
+        }
+        let approvals = self.tool_approvals.clone();
+        let mut decisions = Vec::new();
+        super::material_card(ui, theme, |ui| {
+            ui.label(
+                RichText::new(language::text(language, "agent_chat_tool_approval_title")).strong(),
+            );
+            for approval in &approvals {
+                ui.separator();
+                ui.label(
+                    language::text(language, "agent_chat_tool_approval_operation")
+                        .replace("{tool}", &approval.tool_name),
+                );
+                ui.small(
+                    language::text(language, "agent_chat_tool_approval_target")
+                        .replace("{path}", &approval.target_path),
+                );
+                egui::ScrollArea::vertical()
+                    .id_salt(("agent_chat_tool_approval", &approval.id))
+                    .max_height(96.0)
+                    .show(ui, |ui| {
+                        ui.monospace(&approval.arguments);
+                    });
+                ui.horizontal(|ui| {
+                    if ui
+                        .button(language::text(language, "agent_chat_tool_approval_allow"))
+                        .clicked()
+                    {
+                        decisions.push((approval.id.clone(), true));
+                    }
+                    if ui
+                        .button(language::text(language, "agent_chat_tool_approval_deny"))
+                        .clicked()
+                    {
+                        decisions.push((approval.id.clone(), false));
+                    }
+                });
+            }
+        });
+        for (id, approved) in decisions {
+            if self
+                .client
+                .as_ref()
+                .is_some_and(|client| client.resolve_tool_approval(id.clone(), approved))
+            {
+                self.tool_approvals.retain(|request| request.id != id);
+            }
         }
     }
 
@@ -1004,6 +1125,15 @@ impl AgentChatPanel {
                     self.exported_path = Some(path.to_string_lossy().into_owned());
                     self.error = None;
                 }
+                Ok(ChatEvent::ToolApprovalRequired(request)) => {
+                    if !self
+                        .tool_approvals
+                        .iter()
+                        .any(|pending| pending.id == request.id)
+                    {
+                        self.tool_approvals.push(request);
+                    }
+                }
                 Ok(ChatEvent::SessionForked {
                     history,
                     model,
@@ -1057,6 +1187,7 @@ impl AgentChatPanel {
                         }
                     }
                     self.running = false;
+                    self.tool_approvals.clear();
                     self.streaming_index = None;
                     self.clear_tree();
                     self.retry_available = retry_supported;
@@ -1067,6 +1198,7 @@ impl AgentChatPanel {
                 Ok(ChatEvent::Failed(error)) => {
                     if error != ChatFailure::Queue {
                         self.running = false;
+                        self.tool_approvals.clear();
                     }
                     if error == ChatFailure::Compact {
                         self.compacting = false;
@@ -1122,6 +1254,7 @@ impl AgentChatPanel {
                     self.pending_queue_submission = None;
                     self.queue_clear_pending = false;
                     self.queued_messages.clear();
+                    self.tool_approvals.clear();
                     self.clear_tree();
                     self.ready = false;
                     self.error = Some(ChatFailure::Runtime);

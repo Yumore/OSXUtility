@@ -134,3 +134,14 @@
 
 - `rustfmt --edition 2021 --check`、`git diff --check` 通过；`cargo check --locked --offline --jobs 6 -p app-unified` 通过。构建输出包含既有 Android recovery dead-code 警告和 `block 0.1.6` future-incompatibility 提示。
 - 未运行测试、真实模型请求或 GUI；Windows/Linux 构建与运行未验证。
+
+## 工作区内 read 工具与逐项批准续片
+
+- 聊天会话现在由用户选择工作区根目录（初始为应用进程工作目录），并通过上游 `Args.tools=[read]` 注册 `read`，再经 harness API 添加上游 `ls`、`grep`、`find`。工作区选择只保存在当前应用面板生命周期，重启后回到进程工作目录。写入、编辑、shell、扩展、项目上下文以及其它文件工具均保持关闭；系统提示同步列出可用只读工具。
+- `app-agent` 将上游 `read` 包装为 `ApprovalTool`。执行前解析目标的规范路径，拒绝 `~`、`file://`、工作区外路径及最终指向工作区外的符号链接；显示工具名、规范目标和完整 JSON 参数，用户逐次批准后才委托上游读取。等待期间可以拒绝/停止；批准后再次规范化并比对目标，目标变化即拒绝。
+- 聊天页展示当前工作区，可选新目录并重连；只读能力对该工作区的每次操作都重新请求授权。未对真实文件、符号链接竞态、provider 工具调用或 UI 操作做运行验证。
+
+## 工作区 read 工具验证
+
+- `rustfmt --edition 2021 --check`、`git diff --check` 与 `cargo check --locked --offline --jobs 6 -p app-unified` 通过；构建输出有既有 Android recovery dead-code 警告及 `block 0.1.6` future-incompatibility 提示。
+- 未运行测试；macOS GUI 交互、真实 provider 工具调用及 Windows/Linux 构建/运行未验证。

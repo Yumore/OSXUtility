@@ -27,7 +27,9 @@ app-platform-windows = { path = "runtimes/app-platform-windows" }
 app-integration = { path = "runtimes/app-integration" }
 app-material = { path = "runtimes/app-material" }
 app-agent = { path = "runtimes/app-agent" }
+async-trait = "=0.1.92"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "fs", "process", "sync", "io-util"] }
+tokio-util = "=0.7.20"
 # pi-rust pins globset 0.4.15; keep ignore on the compatible version used by its lockfile.
 ignore = "=0.4.23"
 rpi-ai = { git = "https://github.com/bigfish1913/pi-rust", rev = "668d7d7b570954715f7781bf22e005ad83d51b2e", package = "rpi-ai" }

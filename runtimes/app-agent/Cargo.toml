@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+async-trait.workspace = true
 ignore.workspace = true
 rpi-ai.workspace = true
 rpi-agent.workspace = true
@@ -18,3 +19,5 @@ rpi-telemetry.workspace = true
 rpi-tools.workspace = true
 rpi-tui.workspace = true
 tokio.workspace = true
+tokio-util.workspace = true
+serde_json.workspace = true
