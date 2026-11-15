@@ -285,3 +285,12 @@
 - 回调在线程上执行，session handle 在调用期间持有；最多两个批次并行，达到并发上限时安全回退到普通内容显示。逐项输入/输出最多 1 MiB，每批最多 512 项、16 MiB 请求和 16 MiB 结果。UI 通过 batch id 丢弃旧会话/旧转录结果；Markdown 处理在消息完成后进行，长历史只渲染最近 512 个可渲染项。
 - 审计确认 startup/reload 的 resources_discover、skills/template loader 和 lifecycle dispatch 已由 pi-rust session 管线执行，不重复派发。`themePaths` 目前只用于上游 TUI theme registry，pi-rust 没有一般 theme ABI；Material 主题扩展仍待设计。计划/其他 TUI 专属 component 也未迁移。
 - 独立复核覆盖 renderer ABI 输入输出、plugin-owned string 回收、panic/error fallback、Markdown chain、Message/Entry 回退、会话切换的 stale batch 丢弃与上限。验证：`rustfmt --edition 2021 --check`、`git diff --check` 与 `cargo check --locked --offline --jobs 6 -p app-unified` 通过（macOS）；既有 Android recovery dead-code 和 `block 0.1.6` future-incompatibility 警告保留。未运行测试、真实插件、GUI 或 Windows/Linux 验证。
+
+## TCP 远程会话客户端续片
+
+- AI 助手页增加独立远程会话视图，基于 `RemoteDriver` 显示 assistant/thinking/tool 活动和远端扩展 ask-user 表单；可发送 prompt、abort，并设置模型、thinking level 和活动工具名。对话渲染使用上游 Material Markdown theme；远程图片当前仅显示字节数占位。
+- 地址与 token 只保留在面板内存；遮蔽表单中的 token 在认证成功、断开或离开远程页后清除，握手副本使用 `Zeroizing`，仅认证失败时为便于重试继续留在遮蔽表单中。连接设置不持久化，命令和连接使用有界超时，断开会请求上游 stop_session。远端错误只映射为本地化通用消息；上游 JSONL 行解析没有帧大小上限。
+- 地址为 `host:port`；本地 TCP JSON-RPC 不加密。界面始终提示令牌和会话明文传输。服务端是上游独立 `rpi-package` 的 `rpi-server` 扩展，不随本工程安装或自动启动；该扩展必须兼容本工程固定的 pi-rust revision。
+- telemetry 审计记录：固定 revision 的 telemetry 只有本地 span/JSON writer、默认 no-op，未发现生产调用点、遥测端点、远程 exporter 或隐私设置；本轮不制造空操作开关。
+- 独立复核范围：连接失败/超时和取消、token 清理、prompt/abort/模型/thinking/tool commands、远程扩展单选/多选/输入与取消、session 关闭、事件和文本上限、明文传输披露；未运行真实服务端或 UI，因此互操作和视觉行为尚未验证。
+- 验证：macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过；保留既有 app-integration Android recovery dead-code 警告与 `block 0.1.6` future-incompatibility 提示。未运行测试、RPC 端点、GUI、Windows/Linux 构建或运行。

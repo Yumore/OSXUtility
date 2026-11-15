@@ -9,6 +9,7 @@ enum AgentView {
     #[default]
     Catalog,
     Chat,
+    Remote,
     Settings,
 }
 
@@ -21,15 +22,21 @@ pub(crate) struct AgentCatalogPanel {
     error: bool,
     view: AgentView,
     chat: super::agent_chat_ui::AgentChatPanel,
+    remote: super::agent_remote_ui::AgentRemotePanel,
     settings: super::agent_settings_ui::AgentSettingsPanel,
 }
 
 impl AgentCatalogPanel {
     pub(crate) fn clear_secret(&mut self, context: &egui::Context) {
         self.settings.clear_secret(context);
+        if self.view == AgentView::Remote {
+            self.remote.disconnect(context);
+        }
+        self.remote.poll(context);
     }
 
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
+        self.remote.poll(ui.ctx());
         self.poll();
         if !self.loaded && self.pending.is_none() {
             self.load();
@@ -50,12 +57,23 @@ impl AgentCatalogPanel {
             );
             ui.selectable_value(
                 &mut self.view,
+                AgentView::Remote,
+                language::text(language, "agent_view_remote"),
+            );
+            ui.selectable_value(
+                &mut self.view,
                 AgentView::Settings,
                 language::text(language, "agent_view_settings"),
             );
         });
         if previous_view != self.view {
             self.settings.clear_secret(ui.ctx());
+            if previous_view == AgentView::Remote {
+                self.remote.disconnect(ui.ctx());
+            }
+            if self.view != AgentView::Remote {
+                self.remote.clear_secret(ui.ctx());
+            }
         }
 
         if self.view == AgentView::Settings {
@@ -68,6 +86,10 @@ impl AgentCatalogPanel {
         }
         if self.view == AgentView::Chat {
             self.chat.show(ui, theme, language);
+            return;
+        }
+        if self.view == AgentView::Remote {
+            self.remote.show(ui, theme, language);
             return;
         }
 

@@ -30,8 +30,8 @@
 | `rpi-extensions` | 本地 Rust 插件加载、工具/provider/event/resource/renderer/lifecycle 扩展 | 扩展清单、信任/启停、能力声明和诊断 | 设置页支持预编译、crates.io Cargo 源码和用户选定本地 `--path` 安装；按平台检查预编译更新、确认卸载，并按文件展示 SHA-256 后独立批准；仅在工作区已明确可信时加载批准文件，关闭自动目录扫描；插件工具逐次展示参数并审批；插件 ask-user mailbox 映射为 Material 确认/选择/输入卡片；命令支持 Material 参数调用及 selector/input/editor 续接；当前/fork 会话用扩展感知 resolver 注册已批准 provider；OAuth 支持多轮 begin/exchange 交互、刷新及二次确认后的服务端 revoke，token 仅由后台写入本机凭据库；Material 转录调用 Markdown、Message、Entry renderer 并显示文本/行输出；skills/template 资源发现及 lifecycle 钩子由上游 session 管线执行。renderer 回调在后台线程运行，单请求/响应上限 1 MiB、每批最多 512 项及 16 MiB，流式消息完成后映射，较早的长历史项和 TUI 专属组件仍有差异。原生插件无沙箱、能以应用权限运行，注册钩子及其他能力可能自动执行；主题资源和能力诊断尚未映射；撤销审批对当前会话即时卸载仍未实现 |
 | `rpi-plugin-sdk` | 稳定 C ABI、插件开发协议与可选 provider helper | 扩展 ABI 兼容及管理 | 已通过上游加载器接入固定 ABI 的工具注册适配、会话级 ask-user mailbox、命令回调/Material 交互适配、provider/model 解析和 OAuth manifest/action；token 与插件原始响应不进入 UI 事件。实际安全策略依赖对原生库文件的独立审批。SDK 作者文档、其他 capability handlers 及诊断界面仍待接入 |
 | `rpi-tui` | 终端输入编辑器、Markdown、transcript 与基础组件 | 逐项迁移为 Material 输入、内容/代码块、转录及键盘操作 | 聊天转录支持上游 Markdown extension transformers 和 Material Markdown 样式，支持标题、列表、引用、表格、代码高亮和 Mermaid 文本化；Message/Entry renderer 的文本及行输出映射为 Material 内容；终端输入编辑器、键盘组件等仍未迁移；TUI 不作为主 UI |
-| `rpi-cli` | 单次 prompt、text/json/RPC 模式、provider/model/auth/settings/thinking level、resume/session、compact/retry/export/fork、扩展/资源/包管理、server/connect、文档/技能/模板、install/update | 将用户可见命令动作映射成 Material 页、对话操作、后台任务和远程连接设置 | 目录、默认模型、凭据管理与 Material OAuth begin/exchange/refresh/revoke、compare-before-replace 刷新、自定义 provider/model 编辑、受用户点击触发的 provider 模型列表 GET 连通性诊断、会话列表/新建/恢复、独立会话 fork、compact、retry、thinking level、历史树定位、steer/follow-up 排队、Markdown/HTML/JSONL 对话导出、用户级 skill/template 浏览与显式调用、用户选择的工作区 Markdown 技能/模板、嵌入式只读 pi-rust 文档查询，以及逐项批准的 durable 原型和 `read`/`ls`/`grep`/`find`/`write`/`edit`/`bash` 已接入；Windows 构建另有 PowerShell；项目资源自动发现仅在工作区显式信任后启用；原生扩展包支持预编译、crates.io 源码和本地 `--path` 构建、更新检查、更新和卸载，扩展 provider 已纳入普通/fork 会话模型解析；RPC/server/connect 和其余资源动作仍待接入 |
-| `rpi-telemetry` | runtime telemetry 和使用事件 | 隐私设置、诊断/用量视图与受控日志 | crate 已作为依赖公开；产品行为未接入 |
+| `rpi-cli` | 单次 prompt、text/json/RPC 模式、provider/model/auth/settings/thinking level、resume/session、compact/retry/export/fork、扩展/资源/包管理、server/connect、文档/技能/模板、install/update | 将用户可见命令动作映射成 Material 页、对话操作、后台任务和远程连接设置 | 目录、默认模型、凭据管理与 Material OAuth begin/exchange/refresh/revoke、compare-before-replace 刷新、自定义 provider/model 编辑、受用户点击触发的 provider 模型列表 GET 连通性诊断、会话列表/新建/恢复、独立会话 fork、compact、retry、thinking level、历史树定位、steer/follow-up 排队、Markdown/HTML/JSONL 对话导出、用户级 skill/template 浏览与显式调用、用户选择的工作区 Markdown 技能/模板、嵌入式只读 pi-rust 文档查询，以及逐项批准的 durable 原型和 `read`/`ls`/`grep`/`find`/`write`/`edit`/`bash` 已接入；Windows 构建另有 PowerShell；项目资源自动发现仅在工作区显式信任后启用；原生扩展包支持预编译、crates.io 源码和本地 `--path` 构建、更新检查、更新和卸载，扩展 provider 已纳入普通/fork 会话模型解析；RPC 远程客户端和 Material 会话控制已接入，服务端依赖上游 `rpi-package` 的 `rpi-server` 扩展且协议为明文 TCP；其余资源动作仍待接入 |
+| `rpi-telemetry` | runtime telemetry 和使用事件 | 隐私设置、诊断/用量视图与受控日志 | 上游仅提供本地 span 接口和 JSON writer；默认 no-op，固定版本的其他 crate 没有生产调用点，也没有远程 exporter、遥测端点或偏好设置。本工程未加无效开关 |
 
 ## 当前实现切片
 
@@ -121,3 +121,11 @@
 - 扩展回调放在线程中运行，并通过可取消 OAuth ABI 传递 CancellationToken。取消后丢弃接收器，晚到结果不写凭据；legacy callback 不响应取消时仍可能继续运行并持有 session/snapshot 到回调结束。插件响应/状态文本不透传到 UI，interaction 仅允许有限标题、HTTP(S) URL 和有界 instructions。
 - 刷新使用 upstream `replace_oauth_token_if_unchanged` 对比原 token 后替换，避免覆盖并发更新；本地读取状态仅判断凭据类型，不展示访问或刷新 token。新 token 供新建/重连会话使用。
 - 验证：`cargo check --locked --offline --jobs 6 -p app-unified`、目标文件 rustfmt 和 `git diff --check` 通过（macOS）。未运行测试、真实 OAuth provider、GUI、Windows/Linux 构建或运行。
+
+## TCP 远程会话客户端续片
+
+- 新增独立 Material 远程会话页，复用上游 `rpi-cli::session_driver::RemoteDriver` 完成 TCP JSON-RPC 认证、会话启动、事件订阅和清理；支持文本 prompt、取消、模型 ID、thinking level、活动工具集切换、工具输入/结果转录以及扩展 ask-user 对话框响应。
+- 地址与 token 只保留在面板内存；token 使用遮蔽输入。认证握手期间的副本使用 `Zeroizing`，连接成功、断开或离开远程页时清除输入缓冲；失败时暂留遮蔽输入以便重试，不写入配置和日志。连接最长等待 20 秒，单条命令等待 15 秒；远程断开会 best-effort 停止服务端 session。UI 的会话条目、文本、工具输出和选项均有显示上限；上游 JSONL 网络行读取器本身没有帧大小限制，因此仍只应连接可信端点。
+- pi-rust 固定版本只提供客户端和 RPC 协议，服务端由上游独立 `rpi-package` 的 `rpi-server` 扩展实现。本工程不安装或启动该服务端。上游 TCP JSON-RPC 没有 TLS，UI 每次展示明文传输警告；不要在不可信网络使用令牌。协议的 prompt 只有文本，因此远程 UI 目前不支持图片输入；也没有远程历史会话列表和资源浏览。
+- telemetry 审计确认当前上游 `rpi-telemetry` 默认 no-op，生产 crate 无调用点，且没有远程 exporter；暂不提供无法生效的用户开关。
+- 验证：在 macOS 执行 `cargo check --locked --offline --jobs 6 -p app-unified` 通过；保留既有 Android recovery dead-code 警告和 `block 0.1.6` future-incompatibility 提示。未运行测试、真实 RPC 服务端、GUI 或 Windows/Linux 构建与运行。
