@@ -21,6 +21,7 @@ mod chat;
 mod native_extension;
 mod native_extension_packages;
 mod native_extension_trust;
+mod native_oauth;
 mod project_trust;
 mod provider_settings;
 mod tool_approval;
@@ -41,6 +42,7 @@ pub use native_extension_packages::{
 pub use native_extension_trust::{
     approved_native_extensions, installed_native_extensions, set_native_extension_approval,
 };
+pub use native_oauth::{ChatOAuthFailure, ChatOAuthPrompt, ChatOAuthProvider};
 pub use project_trust::{set_workspace_trust, workspace_is_trusted};
 pub use provider_settings::{
     load_configured_providers, remove_configured_provider, save_configured_provider,

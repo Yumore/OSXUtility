@@ -59,6 +59,21 @@ struct ExtensionCommandFlow {
     selected: Option<String>,
 }
 
+#[derive(Default)]
+struct OAuthInteractionDraft {
+    provider: String,
+    prompt: app_agent::ChatOAuthPrompt,
+    input: String,
+}
+
+enum OAuthUiAction {
+    Begin,
+    Exchange(String),
+    Refresh,
+    Revoke,
+    Cancel,
+}
+
 impl ExtensionCommandFlow {
     fn from_result(name: String, value: &serde_json::Value) -> Option<Self> {
         let kind = value.get("kind")?.as_str()?.to_owned();
@@ -311,6 +326,11 @@ pub(crate) struct AgentChatPanel {
     extension_command_flow: Option<ExtensionCommandFlow>,
     extension_command_output: Option<String>,
     extension_command_markdown: Option<MarkdownMessage>,
+    oauth_providers: Vec<app_agent::ChatOAuthProvider>,
+    oauth_busy: Option<String>,
+    oauth_prompt: Option<OAuthInteractionDraft>,
+    oauth_revoke_confirmation: Option<String>,
+    oauth_notice: Option<(String, Result<(), app_agent::ChatOAuthFailure>)>,
     resource_instructions: String,
     template_arguments: String,
     attachments: Vec<ChatAttachment>,
@@ -357,6 +377,7 @@ impl AgentChatPanel {
                 && self.pending_model.is_none()
                 && self.pending_thinking_level.is_none()
                 && !self.extension_command_running
+                && self.oauth_busy.is_none()
                 && self.pending_queue_submission.is_none()
                 && !self.queue_clear_pending
                 && self.tool_approvals.is_empty()
@@ -411,6 +432,7 @@ impl AgentChatPanel {
                 && self.pending_model.is_none()
                 && self.pending_thinking_level.is_none()
                 && !self.extension_command_running
+                && self.oauth_busy.is_none()
                 && self.pending_queue_submission.is_none()
                 && !self.queue_clear_pending
                 && self.tool_approvals.is_empty();
@@ -453,6 +475,14 @@ impl AgentChatPanel {
             self.show_tool_approvals(ui, theme, language);
             self.show_extension_dialog(ui, theme, language);
             self.show_extension_commands(ui, theme, language, can_manage_turn);
+            self.show_extension_oauth(
+                ui,
+                theme,
+                language,
+                can_manage_turn
+                    && self.extension_dialog.is_none()
+                    && self.extension_command_flow.is_none(),
+            );
             self.show_export_controls(ui, language, can_manage_turn);
             self.show_tree_controls(ui, language, can_manage_turn && !self.exporting);
             if let Some(usage) = &self.usage {
@@ -521,13 +551,16 @@ impl AgentChatPanel {
                 });
 
             self.show_queue_panel(ui, theme, language);
-            ui.add_enabled_ui(self.pending_queue_submission.is_none(), |ui| {
-                ui.add(
-                    egui::TextEdit::multiline(&mut self.input)
-                        .desired_rows(3)
-                        .hint_text(language::text(language, "agent_chat_input_hint")),
-                );
-            });
+            ui.add_enabled_ui(
+                self.pending_queue_submission.is_none() && self.oauth_busy.is_none(),
+                |ui| {
+                    ui.add(
+                        egui::TextEdit::multiline(&mut self.input)
+                            .desired_rows(3)
+                            .hint_text(language::text(language, "agent_chat_input_hint")),
+                    );
+                },
+            );
             self.show_attachments(ui, language);
             if !self.attachments.is_empty() && !self.supports_image_input() {
                 ui.weak(language::text(
@@ -549,6 +582,7 @@ impl AgentChatPanel {
                     }
                     let can_queue = (!self.input.trim().is_empty() || !self.attachments.is_empty())
                         && (self.attachments.is_empty() || self.supports_image_input())
+                        && self.oauth_busy.is_none()
                         && self.pending_queue_submission.is_none()
                         && !self.queue_clear_pending;
                     if ui
@@ -580,6 +614,7 @@ impl AgentChatPanel {
                         && self.pending_model.is_none()
                         && self.pending_thinking_level.is_none()
                         && !self.extension_command_running
+                        && self.oauth_busy.is_none()
                         && self.pending_queue_submission.is_none()
                         && !self.queue_clear_pending;
                     if ui
@@ -619,6 +654,7 @@ impl AgentChatPanel {
             || self.pending_thinking_level.is_some()
             || self.pending_queue_submission.is_some()
             || self.queue_clear_pending
+            || self.oauth_busy.is_some()
         {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
@@ -664,6 +700,11 @@ impl AgentChatPanel {
         self.needs_settings_reconnect = false;
         self.model = None;
         self.available_models.clear();
+        self.oauth_providers.clear();
+        self.oauth_busy = None;
+        self.oauth_prompt = None;
+        self.oauth_revoke_confirmation = None;
+        self.oauth_notice = None;
         self.queued_messages.clear();
         self.pending_queue_submission = None;
         self.queue_clear_pending = false;
@@ -1256,7 +1297,9 @@ impl AgentChatPanel {
             return;
         }
         let mut clear_clicked = false;
-        let can_clear = self.pending_queue_submission.is_none() && !self.queue_clear_pending;
+        let can_clear = self.pending_queue_submission.is_none()
+            && !self.queue_clear_pending
+            && self.oauth_busy.is_none();
         super::material_card(ui, theme, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
@@ -1902,6 +1945,291 @@ impl AgentChatPanel {
         }
     }
 
+    fn show_extension_oauth(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: ThemeMode,
+        language: Language,
+        can_manage: bool,
+    ) {
+        if self.oauth_providers.is_empty()
+            && self.oauth_prompt.is_none()
+            && self.oauth_busy.is_none()
+            && self.oauth_notice.is_none()
+        {
+            return;
+        }
+
+        let providers = self.oauth_providers.clone();
+        let mut dispatch: Option<(String, OAuthUiAction)> = None;
+        let mut confirm_revoke = None;
+        let mut cancel_prompt = false;
+        super::material_card(ui, theme, |ui| {
+            ui.label(
+                RichText::new(language::text(language, "agent_chat_extension_oauth_title"))
+                    .strong(),
+            );
+            ui.small(language::text(
+                language,
+                "agent_chat_extension_oauth_impact",
+            ));
+            for provider in &providers {
+                ui.separator();
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(if provider.name.is_empty() {
+                        provider.id.clone()
+                    } else {
+                        format!("{} · {}", provider.name, provider.id)
+                    });
+                    ui.weak(format!(
+                        "{} · {}",
+                        provider.plugin,
+                        if provider.connected {
+                            language::text(language, "agent_chat_extension_oauth_connected")
+                        } else {
+                            language::text(language, "agent_chat_extension_oauth_not_connected")
+                        }
+                    ));
+                });
+                if !provider.description.is_empty() {
+                    ui.small(&provider.description);
+                }
+                ui.horizontal_wrapped(|ui| {
+                    if provider.connected {
+                        if ui
+                            .add_enabled(
+                                can_manage
+                                    && self.oauth_busy.is_none()
+                                    && self.oauth_prompt.is_none(),
+                                egui::Button::new(language::text(
+                                    language,
+                                    "agent_chat_extension_oauth_refresh",
+                                )),
+                            )
+                            .clicked()
+                        {
+                            dispatch = Some((provider.id.clone(), OAuthUiAction::Refresh));
+                        }
+                        if ui
+                            .add_enabled(
+                                can_manage
+                                    && self.oauth_busy.is_none()
+                                    && self.oauth_prompt.is_none(),
+                                egui::Button::new(language::text(
+                                    language,
+                                    "agent_chat_extension_oauth_disconnect",
+                                )),
+                            )
+                            .clicked()
+                        {
+                            confirm_revoke = Some(provider.id.clone());
+                        }
+                    } else if ui
+                        .add_enabled(
+                            can_manage && self.oauth_busy.is_none() && self.oauth_prompt.is_none(),
+                            egui::Button::new(language::text(
+                                language,
+                                "agent_chat_extension_oauth_connect",
+                            )),
+                        )
+                        .clicked()
+                    {
+                        dispatch = Some((provider.id.clone(), OAuthUiAction::Begin));
+                    }
+                });
+            }
+
+            // Keep the current login interaction bound to its provider until
+            // the user submits or cancels it.
+            if let Some(provider) = self.oauth_revoke_confirmation.as_deref() {
+                ui.add_space(4.0);
+                ui.colored_label(
+                    app_material::warning(),
+                    language::text(language, "agent_chat_extension_oauth_revoke_confirm")
+                        .replace("{provider}", provider),
+                );
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(
+                            can_manage && self.oauth_busy.is_none() && self.oauth_prompt.is_none(),
+                            egui::Button::new(language::text(
+                                language,
+                                "agent_chat_extension_oauth_revoke_confirm_button",
+                            )),
+                        )
+                        .clicked()
+                    {
+                        dispatch = Some((provider.to_owned(), OAuthUiAction::Revoke));
+                    }
+                    if ui
+                        .button(language::text(
+                            language,
+                            "agent_chat_extension_oauth_cancel",
+                        ))
+                        .clicked()
+                    {
+                        confirm_revoke = Some(String::new());
+                    }
+                });
+            }
+
+            if let Some(prompt) = self.oauth_prompt.as_mut() {
+                ui.separator();
+                ui.strong(&prompt.prompt.title);
+                if let Some(url) = prompt.prompt.url.as_deref() {
+                    ui.hyperlink_to(
+                        language::text(language, "agent_chat_extension_oauth_open_url"),
+                        url,
+                    );
+                }
+                for instruction in &prompt.prompt.instructions {
+                    ui.label(instruction);
+                }
+                if prompt.prompt.instructions.is_empty() {
+                    ui.small(language::text(
+                        language,
+                        "agent_chat_extension_oauth_input_instructions",
+                    ));
+                }
+                ui.add(
+                    egui::TextEdit::singleline(&mut prompt.input)
+                        .password(true)
+                        .hint_text(language::text(
+                            language,
+                            "agent_chat_extension_oauth_input_hint",
+                        ))
+                        .desired_width(f32::INFINITY),
+                );
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(
+                            can_manage
+                                && self.oauth_busy.is_none()
+                                && !prompt.input.trim().is_empty(),
+                            egui::Button::new(language::text(
+                                language,
+                                "agent_chat_extension_oauth_continue",
+                            )),
+                        )
+                        .clicked()
+                    {
+                        dispatch = Some((
+                            prompt.provider.clone(),
+                            OAuthUiAction::Exchange(prompt.input.trim().to_owned()),
+                        ));
+                    }
+                    if ui
+                        .button(language::text(
+                            language,
+                            "agent_chat_extension_oauth_cancel",
+                        ))
+                        .clicked()
+                    {
+                        cancel_prompt = true;
+                    }
+                });
+            }
+
+            if let Some(provider) = self.oauth_busy.as_deref() {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.weak(
+                        language::text(language, "agent_chat_extension_oauth_running")
+                            .replace("{provider}", provider),
+                    );
+                    if ui
+                        .button(language::text(
+                            language,
+                            "agent_chat_extension_oauth_cancel",
+                        ))
+                        .clicked()
+                    {
+                        dispatch = Some((provider.to_owned(), OAuthUiAction::Cancel));
+                    }
+                });
+            }
+
+            if let Some((provider, result)) = self.oauth_notice.as_ref() {
+                match result {
+                    Ok(()) => {
+                        let connected = self
+                            .oauth_providers
+                            .iter()
+                            .find(|item| &item.id == provider)
+                            .is_some_and(|item| item.connected);
+                        ui.label(
+                            language::text(
+                                language,
+                                if connected {
+                                    "agent_chat_extension_oauth_connected_notice"
+                                } else {
+                                    "agent_chat_extension_oauth_disconnected_notice"
+                                },
+                            )
+                            .replace("{provider}", provider),
+                        );
+                    }
+                    Err(failure) => {
+                        ui.colored_label(
+                            app_material::warning(),
+                            language::text(language, oauth_failure_key(*failure)),
+                        );
+                    }
+                }
+            }
+        });
+
+        if let Some(provider) = confirm_revoke {
+            self.oauth_revoke_confirmation = (!provider.is_empty()).then_some(provider);
+        }
+        if cancel_prompt {
+            self.oauth_prompt = None;
+        }
+        if let Some((provider, action)) = dispatch {
+            let accepted = match &action {
+                OAuthUiAction::Begin => self
+                    .client
+                    .as_ref()
+                    .is_some_and(|client| client.begin_oauth(provider.clone())),
+                OAuthUiAction::Exchange(value) => self
+                    .client
+                    .as_ref()
+                    .is_some_and(|client| client.exchange_oauth(provider.clone(), value.clone())),
+                OAuthUiAction::Refresh => self
+                    .client
+                    .as_ref()
+                    .is_some_and(|client| client.refresh_oauth(provider.clone())),
+                OAuthUiAction::Revoke => self
+                    .client
+                    .as_ref()
+                    .is_some_and(|client| client.revoke_oauth(provider.clone())),
+                OAuthUiAction::Cancel => self
+                    .client
+                    .as_ref()
+                    .is_some_and(app_agent::ChatClient::cancel_oauth),
+            };
+            if accepted {
+                match action {
+                    OAuthUiAction::Cancel => {
+                        self.oauth_busy = None;
+                        self.oauth_prompt = None;
+                    }
+                    _ => {
+                        self.oauth_busy = Some(provider);
+                        self.oauth_notice = None;
+                        self.oauth_revoke_confirmation = None;
+                    }
+                }
+            } else {
+                self.error = Some(ChatFailure::Runtime);
+            }
+        }
+        if self.oauth_busy.is_some() {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(100));
+        }
+    }
+
     fn show_export_controls(&mut self, ui: &mut egui::Ui, language: Language, can_export: bool) {
         ui.horizontal(|ui| {
             ui.label(language::text(language, "agent_chat_export_format"));
@@ -1988,10 +2316,16 @@ impl AgentChatPanel {
                     queued_messages,
                     resources,
                     extension_commands,
+                    oauth_providers,
                 }) => {
                     self.retry_available = retry_supported;
                     self.extension_dialog = None;
                     self.extension_commands = extension_commands;
+                    self.oauth_providers = oauth_providers;
+                    self.oauth_busy = None;
+                    self.oauth_prompt = None;
+                    self.oauth_revoke_confirmation = None;
+                    self.oauth_notice = None;
                     self.extension_command_running = false;
                     self.extension_command_flow = None;
                     self.extension_command_output = None;
@@ -2159,6 +2493,50 @@ impl AgentChatPanel {
                         }
                     }
                 }
+                Ok(ChatEvent::OAuthInteraction { provider, prompt }) => {
+                    self.oauth_busy = None;
+                    self.oauth_prompt = Some(OAuthInteractionDraft {
+                        provider,
+                        prompt,
+                        input: String::new(),
+                    });
+                    self.oauth_notice = None;
+                }
+                Ok(ChatEvent::OAuthConnected(provider)) => {
+                    self.oauth_busy = None;
+                    self.oauth_prompt = None;
+                    self.oauth_revoke_confirmation = None;
+                    if let Some(item) = self
+                        .oauth_providers
+                        .iter_mut()
+                        .find(|item| item.id == provider)
+                    {
+                        item.connected = true;
+                    }
+                    self.oauth_notice = Some((provider, Ok(())));
+                }
+                Ok(ChatEvent::OAuthDisconnected(provider)) => {
+                    self.oauth_busy = None;
+                    self.oauth_prompt = None;
+                    self.oauth_revoke_confirmation = None;
+                    if let Some(item) = self
+                        .oauth_providers
+                        .iter_mut()
+                        .find(|item| item.id == provider)
+                    {
+                        item.connected = false;
+                    }
+                    self.oauth_notice = Some((provider, Ok(())));
+                }
+                Ok(ChatEvent::OAuthFailed { provider, failure }) => {
+                    self.oauth_busy = None;
+                    self.oauth_notice = Some((provider, Err(failure)));
+                }
+                Ok(ChatEvent::OAuthCancelled(_)) => {
+                    self.oauth_busy = None;
+                    self.oauth_prompt = None;
+                    self.oauth_notice = None;
+                }
                 Ok(ChatEvent::SessionForked {
                     history,
                     model,
@@ -2171,10 +2549,16 @@ impl AgentChatPanel {
                     queued_messages,
                     resources,
                     extension_commands,
+                    oauth_providers,
                 }) => {
                     self.messages = history;
                     self.extension_dialog = None;
                     self.extension_commands = extension_commands;
+                    self.oauth_providers = oauth_providers;
+                    self.oauth_busy = None;
+                    self.oauth_prompt = None;
+                    self.oauth_revoke_confirmation = None;
+                    self.oauth_notice = None;
                     self.extension_command_running = false;
                     self.extension_command_flow = None;
                     self.extension_command_output = None;
@@ -2389,6 +2773,7 @@ impl AgentChatPanel {
                     && self.pending_model.is_none()
                     && self.pending_thinking_level.is_none()
                     && !self.extension_command_running
+                    && self.oauth_busy.is_none()
                     && self.pending_queue_submission.is_none()
                     && !self.queue_clear_pending,
                 |ui| {
@@ -2515,6 +2900,7 @@ impl AgentChatPanel {
             && self.pending_model.is_none()
             && self.pending_thinking_level.is_none()
             && !self.extension_command_running
+            && self.oauth_busy.is_none()
             && self.pending_queue_submission.is_none()
             && !self.queue_clear_pending;
         ui.add_enabled_ui(can_manage_session, |ui| {
@@ -2624,6 +3010,11 @@ impl AgentChatPanel {
         self.extension_command_flow = None;
         self.extension_command_output = None;
         self.extension_command_markdown = None;
+        self.oauth_providers.clear();
+        self.oauth_busy = None;
+        self.oauth_prompt = None;
+        self.oauth_revoke_confirmation = None;
+        self.oauth_notice = None;
         if let Some(client) = self.client.take() {
             client.shutdown();
         }
@@ -2658,6 +3049,31 @@ fn failure_key(failure: ChatFailure) -> &'static str {
         ChatFailure::Export => "agent_chat_export_error",
         ChatFailure::Extension => "agent_chat_extension_error",
         ChatFailure::Startup | ChatFailure::Runtime => "agent_chat_start_error",
+    }
+}
+
+fn oauth_failure_key(failure: app_agent::ChatOAuthFailure) -> &'static str {
+    match failure {
+        app_agent::ChatOAuthFailure::InvalidInput => "agent_chat_extension_oauth_invalid_input",
+        app_agent::ChatOAuthFailure::ProviderUnavailable => {
+            "agent_chat_extension_oauth_provider_unavailable"
+        }
+        app_agent::ChatOAuthFailure::RequestFailed => "agent_chat_extension_oauth_request_failed",
+        app_agent::ChatOAuthFailure::InvalidResponse => {
+            "agent_chat_extension_oauth_invalid_response"
+        }
+        app_agent::ChatOAuthFailure::CredentialsUnavailable => {
+            "agent_chat_extension_oauth_credentials_unavailable"
+        }
+        app_agent::ChatOAuthFailure::CredentialChanged => {
+            "agent_chat_extension_oauth_credential_changed"
+        }
+        app_agent::ChatOAuthFailure::CredentialSaveFailed => {
+            "agent_chat_extension_oauth_credential_save_failed"
+        }
+        app_agent::ChatOAuthFailure::CredentialExpired => {
+            "agent_chat_extension_oauth_credential_expired"
+        }
     }
 }
 

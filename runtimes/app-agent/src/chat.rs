@@ -7,7 +7,7 @@
 //! be added without trusting the workspace. Native extensions require per-file
 //! approval and explicit workspace trust.
 
-use crate::{agent, ai, cli};
+use crate::{agent, ai, cli, ChatOAuthFailure, ChatOAuthPrompt, ChatOAuthProvider};
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -76,6 +76,25 @@ pub struct ChatSessionInfo {
 pub struct ChatExtensionCommand {
     pub name: String,
     pub description: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ChatOAuthOperation {
+    Begin,
+    Exchange,
+    Refresh,
+    Revoke,
+}
+
+impl ChatOAuthOperation {
+    fn upstream(self) -> crate::native_oauth::OAuthOperation {
+        match self {
+            Self::Begin => crate::native_oauth::OAuthOperation::Begin,
+            Self::Exchange => crate::native_oauth::OAuthOperation::Exchange,
+            Self::Refresh => crate::native_oauth::OAuthOperation::Refresh,
+            Self::Revoke => crate::native_oauth::OAuthOperation::Revoke,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -157,6 +176,7 @@ pub enum ChatEvent {
         queued_messages: Vec<ChatQueuedMessage>,
         resources: ChatResources,
         extension_commands: Vec<ChatExtensionCommand>,
+        oauth_providers: Vec<ChatOAuthProvider>,
     },
     ModelChanged {
         model: ai::Model,
@@ -197,6 +217,7 @@ pub enum ChatEvent {
         queued_messages: Vec<ChatQueuedMessage>,
         resources: ChatResources,
         extension_commands: Vec<ChatExtensionCommand>,
+        oauth_providers: Vec<ChatOAuthProvider>,
     },
     Exported {
         path: PathBuf,
@@ -208,6 +229,17 @@ pub enum ChatEvent {
         name: String,
         result: Result<Option<serde_json::Value>, String>,
     },
+    OAuthInteraction {
+        provider: String,
+        prompt: ChatOAuthPrompt,
+    },
+    OAuthConnected(String),
+    OAuthDisconnected(String),
+    OAuthFailed {
+        provider: String,
+        failure: ChatOAuthFailure,
+    },
+    OAuthCancelled(String),
     Usage(ChatUsage),
     Streaming(String),
     Finished {
@@ -226,6 +258,11 @@ enum ChatCommand {
     ResolveToolApproval(String, bool),
     ResolveExtensionDialog(String, Option<serde_json::Value>),
     InvokeExtensionCommand(String, String),
+    BeginOAuth(String),
+    ExchangeOAuth(String, String),
+    RefreshOAuth(String),
+    RevokeOAuth(String),
+    CancelOAuth,
     Retry,
     SetModel(ai::Model),
     SetThinkingLevel(ai::types::ThinkingLevel),
@@ -246,6 +283,7 @@ pub struct ChatClient {
     commands: async_mpsc::UnboundedSender<ChatCommand>,
     events: Receiver<ChatEvent>,
     worker: Option<thread::JoinHandle<()>>,
+    oauth_cancel: std::sync::Arc<std::sync::Mutex<Option<tokio_util::sync::CancellationToken>>>,
 }
 
 impl ChatClient {
@@ -287,6 +325,45 @@ impl ChatClient {
         self.commands
             .send(ChatCommand::InvokeExtensionCommand(name, callback_args))
             .is_ok()
+    }
+
+    pub fn begin_oauth(&self, provider: String) -> bool {
+        self.commands
+            .send(ChatCommand::BeginOAuth(provider))
+            .is_ok()
+    }
+
+    pub fn exchange_oauth(&self, provider: String, value: String) -> bool {
+        self.commands
+            .send(ChatCommand::ExchangeOAuth(provider, value))
+            .is_ok()
+    }
+
+    pub fn refresh_oauth(&self, provider: String) -> bool {
+        self.commands
+            .send(ChatCommand::RefreshOAuth(provider))
+            .is_ok()
+    }
+
+    pub fn revoke_oauth(&self, provider: String) -> bool {
+        self.commands
+            .send(ChatCommand::RevokeOAuth(provider))
+            .is_ok()
+    }
+
+    pub fn cancel_oauth(&self) -> bool {
+        self.cancel_active_oauth();
+        self.commands.send(ChatCommand::CancelOAuth).is_ok()
+    }
+
+    fn cancel_active_oauth(&self) {
+        let mut active = self
+            .oauth_cancel
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(cancel) = active.take() {
+            cancel.cancel();
+        }
     }
 
     pub fn retry(&self) -> bool {
@@ -351,6 +428,7 @@ impl ChatClient {
 
     /// Stops an idle session worker before a reconnect or session switch.
     pub fn shutdown(mut self) {
+        self.cancel_active_oauth();
         let _ = self.commands.send(ChatCommand::Shutdown);
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
@@ -360,6 +438,7 @@ impl ChatClient {
 
 impl Drop for ChatClient {
     fn drop(&mut self) {
+        self.cancel_active_oauth();
         let _ = self.commands.send(ChatCommand::Shutdown);
     }
 }
@@ -368,6 +447,92 @@ struct ExtensionDialogHost {
     mailbox: crate::extensions::UiDialogMailbox,
     generation: u64,
     active_request_id: Option<String>,
+}
+
+struct ActiveOAuth {
+    provider: String,
+    operation: ChatOAuthOperation,
+    expected: Option<crate::native_oauth::ExpectedCredential>,
+    cancel: tokio_util::sync::CancellationToken,
+    result: tokio::sync::oneshot::Receiver<Result<serde_json::Value, ChatOAuthFailure>>,
+}
+
+type OAuthCancellationSlot =
+    std::sync::Arc<std::sync::Mutex<Option<tokio_util::sync::CancellationToken>>>;
+
+fn set_oauth_cancellation(
+    slot: &OAuthCancellationSlot,
+    cancel: Option<tokio_util::sync::CancellationToken>,
+) {
+    *slot
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = cancel;
+}
+
+fn start_oauth_operation(
+    extension_session: cli::session::ExtensionSessionCell,
+    oauth_cancel: &OAuthCancellationSlot,
+    provider: String,
+    operation: ChatOAuthOperation,
+    user_value: Option<String>,
+) -> Result<ActiveOAuth, ChatOAuthFailure> {
+    let (input, expected) =
+        crate::native_oauth::prepare_input(&provider, operation.upstream(), user_value)?;
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let worker_cancel = cancel.clone();
+    let worker_provider = provider.clone();
+    let (result_sender, result) = tokio::sync::oneshot::channel();
+    thread::Builder::new()
+        .name("extension-oauth".to_owned())
+        .spawn(move || {
+            let result = crate::native_oauth::request(
+                extension_session,
+                &worker_provider,
+                operation.upstream(),
+                input,
+                &worker_cancel,
+            );
+            let _ = result_sender.send(result);
+        })
+        .map_err(|_| ChatOAuthFailure::RequestFailed)?;
+    set_oauth_cancellation(oauth_cancel, Some(cancel.clone()));
+    Ok(ActiveOAuth {
+        provider,
+        operation,
+        expected,
+        cancel,
+        result,
+    })
+}
+
+fn publish_oauth_completion(
+    provider: String,
+    operation: ChatOAuthOperation,
+    expected: Option<crate::native_oauth::ExpectedCredential>,
+    result: Result<serde_json::Value, ChatOAuthFailure>,
+    oauth_providers: &mut [ChatOAuthProvider],
+    events: &mpsc::Sender<ChatEvent>,
+) {
+    match crate::native_oauth::complete(provider.as_str(), operation.upstream(), expected, result) {
+        crate::native_oauth::OAuthCompletion::Interaction(prompt) => {
+            let _ = events.send(ChatEvent::OAuthInteraction { provider, prompt });
+        }
+        crate::native_oauth::OAuthCompletion::Connected => {
+            if let Some(item) = oauth_providers.iter_mut().find(|item| item.id == provider) {
+                item.connected = true;
+            }
+            let _ = events.send(ChatEvent::OAuthConnected(provider));
+        }
+        crate::native_oauth::OAuthCompletion::Disconnected => {
+            if let Some(item) = oauth_providers.iter_mut().find(|item| item.id == provider) {
+                item.connected = false;
+            }
+            let _ = events.send(ChatEvent::OAuthDisconnected(provider));
+        }
+        crate::native_oauth::OAuthCompletion::Failed(failure) => {
+            let _ = events.send(ChatEvent::OAuthFailed { provider, failure });
+        }
+    }
 }
 
 fn registered_extension_commands(
@@ -581,6 +746,8 @@ pub fn start_chat_in_with_context(
         )?;
     let (command_sender, command_receiver) = async_mpsc::unbounded_channel();
     let (event_sender, event_receiver) = mpsc::channel();
+    let oauth_cancel = OAuthCancellationSlot::default();
+    let worker_oauth_cancel = oauth_cancel.clone();
     let worker = thread::Builder::new()
         .name("osxutility-pi-rust-chat".to_owned())
         .spawn(move || {
@@ -597,6 +764,7 @@ pub fn start_chat_in_with_context(
                     project_skill_paths,
                     project_template_paths,
                     project_context_paths,
+                    worker_oauth_cancel,
                 )),
                 Err(_) => {
                     let _ = event_sender.send(ChatEvent::Failed(ChatFailure::Runtime));
@@ -609,6 +777,7 @@ pub fn start_chat_in_with_context(
         commands: command_sender,
         events: event_receiver,
         worker: Some(worker),
+        oauth_cancel,
     })
 }
 
@@ -712,6 +881,7 @@ async fn run_chat(
     project_skill_paths: Vec<PathBuf>,
     project_template_paths: Vec<PathBuf>,
     project_context_paths: Vec<PathBuf>,
+    oauth_cancel: OAuthCancellationSlot,
 ) {
     let session_root = match cli::config::agent_dir() {
         Ok(path) => path.join("osxutility-sessions"),
@@ -816,6 +986,7 @@ async fn run_chat(
             }
         };
     let extension_commands = registered_extension_commands(&reload_context);
+    let mut oauth_providers = crate::native_oauth::registered_providers(&reload_context);
     if let Err(error) =
         install_selected_project_context(&harness, &cwd, &project_context_paths).await
     {
@@ -898,6 +1069,7 @@ async fn run_chat(
             queued_messages,
             resources,
             extension_commands,
+            oauth_providers: oauth_providers.clone(),
         })
         .is_err()
     {
@@ -911,10 +1083,71 @@ async fn run_chat(
         String,
         tokio::sync::oneshot::Receiver<Result<Option<serde_json::Value>, String>>,
     )> = None;
+    let mut active_oauth: Option<ActiveOAuth> = None;
     let mut extension_dialog_poll = tokio::time::interval(std::time::Duration::from_millis(100));
     extension_dialog_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
-        if let Some(active) = active_prompt.as_mut() {
+        if active_oauth.is_some() {
+            let mut active = active_oauth.take().expect("active OAuth operation exists");
+            tokio::select! {
+                _ = active.cancel.cancelled() => {
+                    set_oauth_cancellation(&oauth_cancel, None);
+                    let _ = events.send(ChatEvent::OAuthCancelled(active.provider));
+                }
+                _ = extension_dialog_poll.tick() => {
+                    extension_dialog_host.poll(&events);
+                    active_oauth = Some(active);
+                }
+                command = commands.recv() => match command {
+                    Some(ChatCommand::ResolveExtensionDialog(id, answer)) => {
+                        if extension_dialog_host.resolve(&id, answer).is_err() {
+                            let _ = events.send(ChatEvent::ExtensionDialogClosed);
+                        }
+                        active_oauth = Some(active);
+                    }
+                    Some(ChatCommand::CancelOAuth) | Some(ChatCommand::Abort) => {
+                        active.cancel.cancel();
+                        set_oauth_cancellation(&oauth_cancel, None);
+                        let _ = events.send(ChatEvent::OAuthCancelled(active.provider));
+                    }
+                    Some(ChatCommand::Shutdown) | None => {
+                        active.cancel.cancel();
+                        set_oauth_cancellation(&oauth_cancel, None);
+                        break;
+                    }
+                    Some(_) => active_oauth = Some(active),
+                },
+                result = &mut active.result => {
+                    let mut oauth_slot = oauth_cancel
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    if active.cancel.is_cancelled() {
+                        let _ = events.send(ChatEvent::OAuthCancelled(active.provider));
+                    } else {
+                        publish_oauth_completion(
+                            active.provider,
+                            active.operation,
+                            active.expected,
+                            result.unwrap_or(Err(ChatOAuthFailure::RequestFailed)),
+                            &mut oauth_providers,
+                            &events,
+                        );
+                    }
+                    *oauth_slot = None;
+                },
+                event = upstream_events.recv() => match event {
+                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                        active_oauth = Some(active);
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => {
+                        let _ = events.send(ChatEvent::Failed(ChatFailure::Runtime));
+                        active.cancel.cancel();
+                        set_oauth_cancellation(&oauth_cancel, None);
+                        break;
+                    }
+                }
+            }
+        } else if let Some(active) = active_prompt.as_mut() {
             tokio::select! {
                 _ = extension_dialog_poll.tick() => {
                     extension_dialog_host.poll(&events);
@@ -959,6 +1192,11 @@ async fn run_chat(
                         | ChatCommand::InvokeSkill(_, _)
                         | ChatCommand::InvokeTemplate(_, _)
                         | ChatCommand::InvokeExtensionCommand(_, _)
+                        | ChatCommand::BeginOAuth(_)
+                        | ChatCommand::ExchangeOAuth(_, _)
+                        | ChatCommand::RefreshOAuth(_)
+                        | ChatCommand::RevokeOAuth(_)
+                        | ChatCommand::CancelOAuth
                         | ChatCommand::Retry
                         | ChatCommand::SetModel(_)
                         | ChatCommand::SetThinkingLevel(_)
@@ -1095,6 +1333,63 @@ async fn run_chat(
                             });
                         active_extension_command = Some((name, result_receiver));
                     }
+                    Some(ChatCommand::BeginOAuth(provider)) => {
+                        match start_oauth_operation(
+                            reload_context.extension_session.clone(),
+                            &oauth_cancel,
+                            provider.clone(),
+                            ChatOAuthOperation::Begin,
+                            None,
+                        ) {
+                            Ok(active) => active_oauth = Some(active),
+                            Err(failure) => {
+                                let _ = events.send(ChatEvent::OAuthFailed { provider, failure });
+                            }
+                        }
+                    }
+                    Some(ChatCommand::ExchangeOAuth(provider, value)) => {
+                        match start_oauth_operation(
+                            reload_context.extension_session.clone(),
+                            &oauth_cancel,
+                            provider.clone(),
+                            ChatOAuthOperation::Exchange,
+                            Some(value),
+                        ) {
+                            Ok(active) => active_oauth = Some(active),
+                            Err(failure) => {
+                                let _ = events.send(ChatEvent::OAuthFailed { provider, failure });
+                            }
+                        }
+                    }
+                    Some(ChatCommand::RefreshOAuth(provider)) => {
+                        match start_oauth_operation(
+                            reload_context.extension_session.clone(),
+                            &oauth_cancel,
+                            provider.clone(),
+                            ChatOAuthOperation::Refresh,
+                            None,
+                        ) {
+                            Ok(active) => active_oauth = Some(active),
+                            Err(failure) => {
+                                let _ = events.send(ChatEvent::OAuthFailed { provider, failure });
+                            }
+                        }
+                    }
+                    Some(ChatCommand::RevokeOAuth(provider)) => {
+                        match start_oauth_operation(
+                            reload_context.extension_session.clone(),
+                            &oauth_cancel,
+                            provider.clone(),
+                            ChatOAuthOperation::Revoke,
+                            None,
+                        ) {
+                            Ok(active) => active_oauth = Some(active),
+                            Err(failure) => {
+                                let _ = events.send(ChatEvent::OAuthFailed { provider, failure });
+                            }
+                        }
+                    }
+                    Some(ChatCommand::CancelOAuth) => {}
                     Some(ChatCommand::Retry) => {
                         let active_session = session.clone();
                         active_prompt = Some(tokio::spawn(async move {
@@ -1308,6 +1603,9 @@ async fn run_chat(
                                 };
                                 let extension_commands =
                                     registered_extension_commands(&fork_reload_context);
+                                let fork_oauth_providers = crate::native_oauth::registered_providers(
+                                    &fork_reload_context,
+                                );
                                 if let Err(error) = install_selected_project_context(
                                     &harness,
                                     &cwd,
@@ -1406,7 +1704,9 @@ async fn run_chat(
                                     queued_messages,
                                     resources,
                                     extension_commands,
+                                    oauth_providers: fork_oauth_providers.clone(),
                                 });
+                                oauth_providers = fork_oauth_providers;
                             }
                             Err(_) => {
                                 let _ = events.send(ChatEvent::Failed(ChatFailure::Fork));

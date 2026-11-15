@@ -270,3 +270,11 @@
 - `run_chat` 现在在 provider 解析前调用 pi-rust `session::prepare_extensions`；先比对加载路径与已批准清单并重新核验审批指纹，再以相同的 extension session 调用 `provider::resolve_with_extensions`，最后把同一 prepared state 传给 `session::build_prepared`。扩展初始化不会重复执行。
 - 扩展 provider manifest 对应的已认证模型进入 `AgentSession` catalog，因此聊天模型选择器可选 package/legacy plugin provider，harness 使用上游解析出的 credential-bound runtime。fork 读取当前模型 provider/id 后重新准备扩展、解析和构建，维持 fork 的模型选择并绑定自己的 extension session。
 - 验证：`rustfmt --edition 2021 --check`、`git diff --check`、`cargo check --locked --offline --jobs 6 -p app-unified` 通过（macOS）；保留既存 Android recovery dead-code 和 `block 0.1.6` future-incompatibility 提示。未运行测试、OAuth 登录、扩展 provider API 请求、GUI 或 Windows/Linux 验证。Material OAuth 账号登录/管理 UI 仍待接入。
+
+## 原生扩展 OAuth 账号续片
+
+- 聊天 Ready/fork 暴露当前已加载的扩展 OAuth provider 元数据和凭据存在状态；UI 只接收 provider/plugin/name/description/connected，不接收 token。Material 卡片支持连接、输入多轮授权响应、手动刷新、撤销二次确认、运行中取消和状态反馈；外部授权 URL 经过 HTTP(S) 校验并由用户点击打开。
+- app-agent 在后台线程调用上游 `request_oauth_with_cancel`，session 与 registry snapshot 在回调期间保持存活。UI 取消后取消 token、丢弃结果接收器；晚到响应不会进入凭据保存路径。legacy callback 不响应 cancellation 时线程可能继续到回调结束。插件错误文本和原始 OAuth JSON 不透传到 Material。
+- `credential` envelope 使用 pi-rust `config::upsert_oauth_token` 原子保存；刷新请求带上原 access/refresh/expiry，按 `replace_oauth_token_if_unchanged` 防止覆盖期间被另一个操作更新的凭据。若 provider 未轮换 refresh token，沿用原值；expiry/refresh 字段类型与上游 auth refresh 校验一致。revoke 只有收到标准 `success` 后才调用 `delete_credential`。状态页仅显示凭据是否存在，授权输入为 password field。
+- 独立复核范围：普通与 fork Ready provider 清单、登录 interaction/exchange、登录/refresh credential 写入、refresh 原 token 对比、revoke success/error、本地密钥不进入事件、插件原始错误不展示、取消/关闭会话与 UI busy 状态。未发现阻塞遗漏；保留上游 legacy callback 无法强制取消的限制，以及登录后当前 provider factory 需新建/重连会话的限制。
+- 验证：`rustfmt --edition 2021`（新增/修改 app-agent 和 Material UI 文件）、`git diff --check`、`cargo check --locked --offline --jobs 6 -p app-unified` 通过（macOS）。编译先后发现并修复 `rpi-extensions` API 门面路径及内部凭据类型重导出可见性；最终检查通过。保留既存 Android recovery dead-code 警告和 `block 0.1.6` future-incompatibility 提示。未运行测试、真实 OAuth provider、GUI、Windows/Linux 构建或运行。
