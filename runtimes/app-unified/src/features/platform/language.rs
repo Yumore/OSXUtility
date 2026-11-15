@@ -1798,6 +1798,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "agent_chat_pi_themes_description" => ["选择 pi-rust 主题以着色聊天 Markdown；应用整体仍遵循跟随系统、浅色或深色设置。", "選擇 pi-rust 主題為聊天 Markdown 著色；應用程式整體仍遵循跟隨系統、淺色或深色設定。", "Choose a pi-rust theme for chat Markdown. The app still follows its system, light, or dark appearance setting."],
         "agent_chat_pi_themes_material" => ["应用 Material 主题", "使用 Material 主題", "Use Material theme"],
         "agent_chat_pi_themes_empty" => ["没有可用主题。主题可来自全局目录、受信任工作区或已加载扩展。", "沒有可用主題。主題可來自全域目錄、受信任工作區或已載入擴充功能。", "No themes are available. Themes can come from the global directory, a trusted workspace, or a loaded extension."],
+        "agent_chat_pi_themes_diagnostics" => ["部分主题来源无法读取或被跳过：", "部分主題來源無法讀取或已略過：", "Some theme sources could not be read or were skipped:"],
         "agent_chat_pi_themes_invalid" => ["主题无法应用，已回退到 Material 主题。", "主題無法套用，已回退至 Material 主題。", "The theme could not be applied; the Material theme was restored."],
         "agent_chat_pi_themes_unavailable" => ["已保存的主题当前不可用，暂时使用 Material 主题。", "已儲存的主題目前無法使用，暫時使用 Material 主題。", "The saved theme is currently unavailable; using the Material theme for now."],
         "agent_chat_pi_themes_save_failed" => ["主题已在当前会话应用，但无法保存到本机偏好。", "主題已在目前工作階段套用，但無法儲存至本機偏好設定。", "The theme is applied for this session, but could not be saved to local preferences."],

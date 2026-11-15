@@ -353,6 +353,7 @@ pub(crate) struct AgentChatPanel {
     extension_render_next_batch: u64,
     markdown_theme: Option<ThemeMode>,
     extension_themes: Vec<app_agent::ChatExtensionTheme>,
+    extension_theme_diagnostics: Vec<String>,
     selected_extension_theme: Option<String>,
     extension_theme_dirty: bool,
     extension_theme_error: bool,
@@ -2619,8 +2620,13 @@ impl AgentChatPanel {
         });
     }
 
-    fn replace_extension_themes(&mut self, themes: Vec<app_agent::ChatExtensionTheme>) {
+    fn replace_extension_themes(
+        &mut self,
+        themes: Vec<app_agent::ChatExtensionTheme>,
+        diagnostics: Vec<String>,
+    ) {
         self.extension_themes = themes;
+        self.extension_theme_diagnostics = diagnostics;
         if self
             .selected_extension_theme
             .as_ref()
@@ -2674,6 +2680,15 @@ impl AgentChatPanel {
                         });
                     if names.is_empty() {
                         ui.weak(language::text(language, "agent_chat_pi_themes_empty"));
+                    }
+                    if !self.extension_theme_diagnostics.is_empty() {
+                        ui.colored_label(
+                            app_material::warning(),
+                            language::text(language, "agent_chat_pi_themes_diagnostics"),
+                        );
+                        for diagnostic in &self.extension_theme_diagnostics {
+                            ui.small(diagnostic);
+                        }
                     }
                     if preferences
                         .pi_markdown_theme
@@ -3082,6 +3097,7 @@ impl AgentChatPanel {
                     extension_commands,
                     extension_capabilities,
                     themes,
+                    theme_diagnostics,
                     oauth_providers,
                 }) => {
                     self.retry_available = retry_supported;
@@ -3092,7 +3108,7 @@ impl AgentChatPanel {
                     self.clear_durable_views();
                     self.extension_commands = extension_commands;
                     self.extension_capabilities = extension_capabilities;
-                    self.replace_extension_themes(themes);
+                    self.replace_extension_themes(themes, theme_diagnostics);
                     self.oauth_providers = oauth_providers;
                     self.oauth_busy = None;
                     self.oauth_prompt = None;
@@ -3427,6 +3443,7 @@ impl AgentChatPanel {
                     extension_commands,
                     extension_capabilities,
                     themes,
+                    theme_diagnostics,
                     oauth_providers,
                 }) => {
                     self.messages = history;
@@ -3437,7 +3454,7 @@ impl AgentChatPanel {
                     self.resource_reload_result = None;
                     self.extension_commands = extension_commands;
                     self.extension_capabilities = extension_capabilities;
-                    self.replace_extension_themes(themes);
+                    self.replace_extension_themes(themes, theme_diagnostics);
                     self.oauth_providers = oauth_providers;
                     self.oauth_busy = None;
                     self.oauth_prompt = None;
@@ -3478,6 +3495,7 @@ impl AgentChatPanel {
                     extension_commands,
                     extension_capabilities,
                     themes,
+                    theme_diagnostics,
                     oauth_providers,
                     result,
                 }) => {
@@ -3492,7 +3510,7 @@ impl AgentChatPanel {
                     self.pending_thinking_level = None;
                     self.extension_commands = extension_commands;
                     self.extension_capabilities = extension_capabilities;
-                    self.replace_extension_themes(themes);
+                    self.replace_extension_themes(themes, theme_diagnostics);
                     self.oauth_providers = oauth_providers;
                     self.extension_dialog = None;
                     self.extension_command_flow = None;

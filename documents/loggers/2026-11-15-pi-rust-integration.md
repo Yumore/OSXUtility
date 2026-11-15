@@ -430,3 +430,9 @@
 - The multiline field can be cleared and allows upstream-supported content; it rejects NUL because process arguments cannot contain it. The UI warns that the value executes with each individually approved Bash call. It does not enable Bash or change the existing approval gate.
 - Added Simplified Chinese, Traditional Chinese, and English labels, impact notice, saved status, and validation error.
 - Validation: targeted `rustfmt --check`, `git diff --check`, a six-key three-language audit, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. Existing Android recovery dead-code warnings and the `block 0.1.6` future-incompatibility notice remain. No tests, GUI interaction, Bash execution, or Windows/Linux builds were run.
+
+## 2026-11-15 pi-rust theme discovery diagnostics
+
+- Retained directory diagnostics from upstream `ThemeRegistry::discover` and added app-agent diagnostics for theme files skipped because they are non-regular, too large, or cannot be inspected, opened, or decoded as UTF-8. Diagnostics travel with Ready, resource-reload, and fork events.
+- The Material theme panel displays the current session's bounded diagnostics. Entries remove control characters and are capped at eight entries of at most 512 characters. Invalid theme JSON continues to use the existing generic fallback notice.
+- Validation: targeted `rustfmt --check`, `git diff --check`, a three-language localization audit, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. Existing Android recovery dead-code warnings and the `block 0.1.6` future-incompatibility notice remain. No tests, filesystem failure injection, GUI, or Windows/Linux builds were run.

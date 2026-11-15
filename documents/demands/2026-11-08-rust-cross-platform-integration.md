@@ -728,3 +728,9 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - The card warns that the text executes with every approved Bash call. The existing per-command approval boundary still applies, and this setting does not grant Bash access by itself.
 - Windows/Linux behavior and interactive GUI use remain unverified.
 - Validation: targeted `rustfmt --check`, `git diff --check`, a six-key three-language audit, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. No tests, Bash execution, GUI interaction, or Windows/Linux builds were run.
+
+## 2026-11-15 pi-rust theme discovery diagnostics
+
+- Preserve diagnostics returned by the pinned `ThemeRegistry::discover` API and report rejected or unreadable theme files through the chat session snapshot. The Material theme panel shows them after startup, resource reload, and session fork.
+- Diagnostics are capped at eight entries and 512 characters each, with control characters removed. Theme JSON parsing still uses the existing generic “could not apply” fallback notice.
+- Validation: targeted `rustfmt --check`, `git diff --check`, a three-language localization audit, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. No tests, theme directory failure injection, GUI interaction, or Windows/Linux builds were run.

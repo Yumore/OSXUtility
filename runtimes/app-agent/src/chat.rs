@@ -126,6 +126,9 @@ pub struct ChatExtensionTheme {
     pub json: String,
 }
 
+const MAX_CHAT_THEME_DIAGNOSTICS: usize = 8;
+const MAX_CHAT_THEME_DIAGNOSTIC_CHARS: usize = 512;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChatExtensionCapabilitySummary {
     pub loaded_extension_count: usize,
@@ -256,6 +259,7 @@ pub enum ChatEvent {
         extension_commands: Vec<ChatExtensionCommand>,
         extension_capabilities: ChatExtensionCapabilitySummary,
         themes: Vec<ChatExtensionTheme>,
+        theme_diagnostics: Vec<String>,
         oauth_providers: Vec<ChatOAuthProvider>,
     },
     ModelChanged {
@@ -300,6 +304,7 @@ pub enum ChatEvent {
         extension_commands: Vec<ChatExtensionCommand>,
         extension_capabilities: ChatExtensionCapabilitySummary,
         themes: Vec<ChatExtensionTheme>,
+        theme_diagnostics: Vec<String>,
         oauth_providers: Vec<ChatOAuthProvider>,
     },
     ResourcesReloaded {
@@ -310,6 +315,7 @@ pub enum ChatEvent {
         extension_commands: Vec<ChatExtensionCommand>,
         extension_capabilities: ChatExtensionCapabilitySummary,
         themes: Vec<ChatExtensionTheme>,
+        theme_diagnostics: Vec<String>,
         oauth_providers: Vec<ChatOAuthProvider>,
         result: ChatResourceReloadResult,
     },
@@ -869,12 +875,17 @@ fn discovered_chat_themes(
     cwd: &Path,
     project_trusted: bool,
     no_themes: bool,
-) -> Vec<ChatExtensionTheme> {
+) -> (Vec<ChatExtensionTheme>, Vec<String>) {
     if no_themes {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     }
 
-    let (mut registry, _) = cli::themes::ThemeRegistry::discover(cwd, project_trusted);
+    let (mut registry, upstream_diagnostics) =
+        cli::themes::ThemeRegistry::discover(cwd, project_trusted);
+    let mut diagnostics = Vec::new();
+    for diagnostic in upstream_diagnostics {
+        push_theme_diagnostic(&mut diagnostics, diagnostic);
+    }
     let extension_paths = context
         .discovered_theme_paths
         .lock()
@@ -899,26 +910,59 @@ fn discovered_chat_themes(
         let Some(path) = registry.get(name) else {
             continue;
         };
-        let Ok(metadata) = std::fs::symlink_metadata(path) else {
-            continue;
+        let metadata = match std::fs::symlink_metadata(path) {
+            Ok(metadata) => metadata,
+            Err(error) => {
+                push_theme_diagnostic(
+                    &mut diagnostics,
+                    format!("cannot inspect theme {}: {error}", path.display()),
+                );
+                continue;
+            }
         };
-        if metadata.file_type().is_symlink()
-            || !metadata.is_file()
-            || metadata.len() > MAX_CHAT_THEME_JSON_BYTES as u64
-        {
+        if metadata.file_type().is_symlink() || !metadata.is_file() {
+            push_theme_diagnostic(
+                &mut diagnostics,
+                format!("ignored non-regular theme file {}", path.display()),
+            );
             continue;
         }
-        let Ok(file) = std::fs::File::open(path) else {
+        if metadata.len() > MAX_CHAT_THEME_JSON_BYTES as u64 {
+            push_theme_diagnostic(
+                &mut diagnostics,
+                format!("theme exceeds the supported size limit: {}", path.display()),
+            );
             continue;
+        }
+        let file = match std::fs::File::open(path) {
+            Ok(file) => file,
+            Err(error) => {
+                push_theme_diagnostic(
+                    &mut diagnostics,
+                    format!("cannot open theme {}: {error}", path.display()),
+                );
+                continue;
+            }
         };
         let mut json = String::new();
-        let Ok(bytes_read) = file
+        let bytes_read = match file
             .take((MAX_CHAT_THEME_JSON_BYTES + 1) as u64)
             .read_to_string(&mut json)
-        else {
-            continue;
+        {
+            Ok(bytes_read) => bytes_read,
+            Err(error) => {
+                push_theme_diagnostic(
+                    &mut diagnostics,
+                    format!("cannot read theme {}: {error}", path.display()),
+                );
+                continue;
+            }
         };
         if bytes_read > MAX_CHAT_THEME_JSON_BYTES {
+            push_theme_diagnostic(
+                &mut diagnostics,
+                format!("theme exceeds the supported size limit: {}", path.display()),
+            );
             continue;
         }
         themes.push(ChatExtensionTheme {
@@ -926,7 +970,25 @@ fn discovered_chat_themes(
             json,
         });
     }
-    themes
+    (themes, diagnostics)
+}
+
+fn push_theme_diagnostic(diagnostics: &mut Vec<String>, value: impl AsRef<str>) {
+    if diagnostics.len() >= MAX_CHAT_THEME_DIAGNOSTICS {
+        return;
+    }
+    let mut chars = value
+        .as_ref()
+        .chars()
+        .filter(|character| !character.is_control());
+    let mut text: String = chars
+        .by_ref()
+        .take(MAX_CHAT_THEME_DIAGNOSTIC_CHARS.saturating_sub(1))
+        .collect();
+    if chars.next().is_some() {
+        text.push('…');
+    }
+    diagnostics.push(text);
 }
 
 fn bounded_extension_text(value: &str, max_chars: usize) -> String {
@@ -1361,7 +1423,8 @@ async fn run_chat(
         };
     let mut extension_commands = registered_extension_commands(&reload_context);
     let mut extension_capabilities = registered_extension_capabilities(&reload_context);
-    let mut themes = discovered_chat_themes(&reload_context, &cwd, project_trusted, args.no_themes);
+    let (mut themes, mut theme_diagnostics) =
+        discovered_chat_themes(&reload_context, &cwd, project_trusted, args.no_themes);
     let mut oauth_providers = crate::native_oauth::registered_providers(&reload_context);
     let mut project_context_sources =
         match install_selected_project_context(&harness, &cwd, &project_context_paths).await {
@@ -1451,6 +1514,7 @@ async fn run_chat(
             extension_commands: extension_commands.clone(),
             extension_capabilities: extension_capabilities.clone(),
             themes: themes.clone(),
+            theme_diagnostics: theme_diagnostics.clone(),
             oauth_providers: oauth_providers.clone(),
         })
         .is_err()
@@ -1808,7 +1872,7 @@ async fn run_chat(
                             extension_commands = registered_extension_commands(&reload_context);
                             extension_capabilities =
                                 registered_extension_capabilities(&reload_context);
-                            themes = discovered_chat_themes(
+                            (themes, theme_diagnostics) = discovered_chat_themes(
                                 &reload_context,
                                 &cwd,
                                 resolved_project_trust,
@@ -1892,6 +1956,7 @@ async fn run_chat(
                             extension_commands: extension_commands.clone(),
                             extension_capabilities: extension_capabilities.clone(),
                             themes: themes.clone(),
+                            theme_diagnostics: theme_diagnostics.clone(),
                             oauth_providers: oauth_providers.clone(),
                             result,
                         });
@@ -2244,7 +2309,7 @@ async fn run_chat(
                                     registered_extension_commands(&fork_reload_context);
                                 let extension_capabilities =
                                     registered_extension_capabilities(&fork_reload_context);
-                                let themes = discovered_chat_themes(
+                                let (themes, theme_diagnostics) = discovered_chat_themes(
                                     &fork_reload_context,
                                     &cwd,
                                     project_trusted,
@@ -2362,6 +2427,7 @@ async fn run_chat(
                                     extension_commands,
                                     extension_capabilities,
                                     themes,
+                                    theme_diagnostics,
                                     oauth_providers: fork_oauth_providers.clone(),
                                 });
                                 oauth_providers = fork_oauth_providers;
