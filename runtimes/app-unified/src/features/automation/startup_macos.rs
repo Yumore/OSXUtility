@@ -877,7 +877,7 @@ fn launchctl(arguments: &[&str]) -> Result<(), String> {
 }
 
 #[cfg(target_os = "macos")]
-fn run_authorized_shell(command: &str) -> Result<(), String> {
+pub(crate) fn run_authorized_shell(command: &str) -> Result<(), String> {
     let script = format!(
         "do shell script \"{}\" with administrator privileges",
         applescript_escape(command)
@@ -891,9 +891,9 @@ fn run_authorized_shell(command: &str) -> Result<(), String> {
     } else {
         let message = String::from_utf8_lossy(&output.stderr).trim().to_owned();
         Err(if message.is_empty() {
-            "Administrator-authorized launch item operation failed.".to_owned()
+            "Administrator-authorized operation failed.".to_owned()
         } else {
-            format!("Administrator-authorized launch item operation failed: {message}")
+            format!("Administrator-authorized operation failed: {message}")
         })
     }
 }

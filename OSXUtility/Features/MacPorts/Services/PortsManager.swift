@@ -18,8 +18,6 @@ class PortsManager: ObservableObject {
     @Published private(set) var isCheckingApplicationUpdates = false
     @Published private(set) var isUpgradingApplications = false
     @Published private(set) var applicationUpdateProgress: [String: Int] = [:]
-    @Published private(set) var repositoryApplicationInstallProgress: [String: Int] = [:]
-    @Published private(set) var repositoryApplicationsInstalling: Set<String> = []
     @Published private(set) var applicationUpdatesCheckedAt: Date?
     @Published var state: PortOperationState = .idle
     @Published var consoleOutput: String = ""
@@ -41,7 +39,6 @@ class PortsManager: ObservableObject {
     private let applicationCatalog = ApplicationCatalog()
     private let applicationUpdateChecker = ApplicationUpdateChecker()
     private let applicationUpdateInstaller = ApplicationUpdateInstaller()
-    private let applicationPackageInstaller = ApplicationPackageInstaller()
     private var privilegedCommands: PrivilegedPortCommandBuilder {
         PrivilegedPortCommandBuilder(portCommand: portCommand)
     }
@@ -527,7 +524,6 @@ class PortsManager: ObservableObject {
               !isInitializing,
               !isRefreshingApplications,
               !isUpgradingApplications,
-              repositoryApplicationsInstalling.isEmpty,
               !state.isLoading else { return }
         isCheckingApplicationUpdates = true
         defer { isCheckingApplicationUpdates = false }
@@ -548,8 +544,7 @@ class PortsManager: ObservableObject {
     func upgradeAvailableApplications(_ selectedApplications: [InstalledApplication]) async {
         guard !isUpgradingApplications,
               !isCheckingApplicationUpdates,
-              !state.isLoading,
-              repositoryApplicationsInstalling.isEmpty else {
+              !state.isLoading else {
             lastError = "Another update or package operation is already in progress."
             return
         }
@@ -663,8 +658,7 @@ class PortsManager: ObservableObject {
         guard update.source == .sparkle else { return false }
         guard !state.isLoading,
               !isCheckingApplicationUpdates,
-              !isUpgradingApplications,
-              repositoryApplicationsInstalling.isEmpty else {
+              !isUpgradingApplications else {
             let message = "Another update or package operation is already in progress."
             lastError = message
             appendToConsole("[操作] 更新 \(application.name) 跳过：\(message)")
@@ -874,57 +868,6 @@ class PortsManager: ObservableObject {
         await performHomebrewCaskOperation(token, action: "install", state: .installing(portName: "Homebrew Cask \(token)"))
     }
 
-    func installRepositoryApplication(_ repository: String) async {
-        let resultID = "komi:\(repository)"
-        guard !repositoryApplicationsInstalling.contains(resultID),
-              !state.isLoading,
-              !isCheckingApplicationUpdates,
-              !isUpgradingApplications else {
-            lastError = "Another application or package operation is already in progress."
-            return
-        }
-        lastError = nil
-        repositoryApplicationsInstalling.insert(resultID)
-        repositoryApplicationInstallProgress[resultID] = 0
-        state = .installing(portName: "Repo Store \(repository)")
-        defer {
-            repositoryApplicationsInstalling.remove(resultID)
-            repositoryApplicationInstallProgress[resultID] = nil
-            state = .idle
-        }
-
-        do {
-            let cleanupWarning = try await withOperationLog("Install Repo Store application \(repository)") {
-                try await self.applicationPackageInstaller.downloadAndInstall(
-                    repository: repository,
-                    privilegedCommand: { [weak self] command in
-                        guard let self else { throw CancellationError() }
-                        return try await self.runPrivilegedCommand(command)
-                    },
-                    progress: { [weak self] percentage in
-                        Task { @MainActor [weak self] in
-                            guard let self,
-                                  self.repositoryApplicationsInstalling.contains(resultID) else { return }
-                            self.repositoryApplicationInstallProgress[resultID] = percentage
-                            if percentage == 100 || percentage.isMultiple(of: 5) {
-                                self.appendConsoleLog("Repo Store \(repository)：下载进度 \(percentage)%")
-                            }
-                        }
-                    },
-                    log: { [weak self] message in
-                        Task { @MainActor [weak self] in self?.appendConsoleLog(message) }
-                    }
-                )
-            }
-            await refreshApplications()
-            if let cleanupWarning {
-                lastError = cleanupWarning
-            }
-        } catch {
-            lastError = error.localizedDescription
-        }
-    }
-
     @discardableResult
     func performAppStoreCommand(
         _ action: MasCommandService.Action,
@@ -935,8 +878,7 @@ class PortsManager: ObservableObject {
     ) async -> Bool {
         guard !state.isLoading,
               !isCheckingApplicationUpdates,
-              (!isUpgradingApplications || duringBulkUpgrade),
-              repositoryApplicationsInstalling.isEmpty else {
+              (!isUpgradingApplications || duringBulkUpgrade) else {
             lastError = "Another application or package operation is already in progress."
             appendToConsole("[操作] App Store \(action.commandName) \(applicationName) 跳过：另一个操作正在运行")
             return false

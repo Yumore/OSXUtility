@@ -8,7 +8,9 @@ use flate2::Compression;
 use hadris_iso::file::EntryType as IsoEntryType;
 use hadris_iso::read::{DirEntry as IsoDirEntry, IsoImage};
 use lz4_flex::frame::FrameDecoder;
-use lzma_rust2::{Action as LzipAction, LzipStream, Status as LzipStatus, XzReader};
+use lzma_rust2::{
+    Action as LzipAction, LzipStream, LzmaReader, Status as LzipStatus, XzReader,
+};
 use rars::{
     ArchiveReadOptions as RarReadOptions, ArchiveReader as RarArchiveReader, ReadCancellation,
 };
@@ -431,6 +433,7 @@ enum ArchiveFormat {
     TarGz,
     TarBz2,
     TarXz,
+    TarLzma,
     TarZstd,
     TarBrotli,
     TarSnappy,
@@ -913,7 +916,9 @@ pub(crate) fn supports_archive_path(path: &Path) -> bool {
 fn archive_format(path: &Path) -> Option<ArchiveFormat> {
     let lowercase = path.file_name()?.to_str()?.to_ascii_lowercase();
     Some(
-        if lowercase.ends_with(".tar.xz") || lowercase.ends_with(".txz") {
+        if lowercase.ends_with(".tar.lzma") || lowercase.ends_with(".tlz") {
+            ArchiveFormat::TarLzma
+        } else if lowercase.ends_with(".tar.xz") || lowercase.ends_with(".txz") {
             ArchiveFormat::TarXz
         } else if lowercase.ends_with(".tar.zstd")
             || lowercase.ends_with(".tar.zst")
@@ -1027,6 +1032,7 @@ fn preview_with_cancel_and_password(
         | ArchiveFormat::TarGz
         | ArchiveFormat::TarBz2
         | ArchiveFormat::TarXz
+        | ArchiveFormat::TarLzma
         | ArchiveFormat::TarZstd
         | ArchiveFormat::TarBrotli => preview_tar(source, format, cancel),
         ArchiveFormat::TarSnappy => preview_tar(source, format, cancel),
@@ -2391,7 +2397,10 @@ fn preview_tar(
     }
     if matches!(
         format,
-        ArchiveFormat::TarZstd | ArchiveFormat::TarBrotli | ArchiveFormat::TarSnappy
+        ArchiveFormat::TarLzma
+            | ArchiveFormat::TarZstd
+            | ArchiveFormat::TarBrotli
+            | ArchiveFormat::TarSnappy
     ) {
         let mut reader = archive.into_inner();
         drain_archive_stream(&mut reader, cancel)?;
@@ -2464,6 +2473,8 @@ fn extraction_folder_base_name(source: &Path, format: ArchiveFormat) -> String {
         ArchiveFormat::Tar => 4,
         ArchiveFormat::TarXz if filename.to_ascii_lowercase().ends_with(".tar.xz") => 7,
         ArchiveFormat::TarXz => 4,
+        ArchiveFormat::TarLzma if filename.to_ascii_lowercase().ends_with(".tar.lzma") => 9,
+        ArchiveFormat::TarLzma => 3,
         ArchiveFormat::TarZstd if filename.to_ascii_lowercase().ends_with(".tar.zstd") => 9,
         ArchiveFormat::TarZstd if filename.to_ascii_lowercase().ends_with(".tar.zst") => 8,
         ArchiveFormat::TarZstd => 5,
@@ -2517,6 +2528,14 @@ fn open_tar(
         ArchiveFormat::TarGz => Box::new(MultiGzDecoder::new(file)),
         ArchiveFormat::TarBz2 => Box::new(MultiBzDecoder::new(file)),
         ArchiveFormat::TarXz => Box::new(XzReader::new_mem_limit(file, true, MAX_CODEC_MEMORY_KIB)),
+        ArchiveFormat::TarLzma => Box::new(
+            LzmaReader::new_mem_limit(
+                CancellationReader::new(file, cancel),
+                MAX_CODEC_MEMORY_KIB,
+                None,
+            )
+            .map_err(|error| format!("Could not decode LZMA TAR: {error}"))?,
+        ),
         ArchiveFormat::TarZstd => Box::new(
             ZstdStreamReader::new(file, u64::from(MAX_CODEC_MEMORY_KIB) * 1024, cancel)
                 .map_err(|error| format!("Could not decode Zstandard TAR: {error}"))?,

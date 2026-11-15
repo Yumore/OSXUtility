@@ -328,6 +328,8 @@ mod overview_ui;
 mod kudu_dashboard_counts;
 #[path = "features/packages/packages_ui.rs"]
 mod packages_ui;
+#[path = "features/packages/repo_store.rs"]
+mod repo_store;
 #[path = "features/security/permission_audit.rs"]
 mod permission_audit;
 #[path = "features/platform/platform.rs"]
@@ -475,6 +477,7 @@ enum PackageSource {
     MacPorts,
     Homebrew,
     AppStore,
+    RepoStore,
 }
 
 struct UnifiedApp {
@@ -555,6 +558,34 @@ struct UnifiedApp {
     app_store_error: Option<String>,
     app_store_searched: bool,
     pending_app_store: Option<Receiver<Result<Vec<app_store::StoreResult>, String>>>,
+    #[cfg(target_os = "macos")]
+    repo_store_query: String,
+    #[cfg(target_os = "macos")]
+    repo_store_results: Vec<repo_store::RepositoryResult>,
+    #[cfg(target_os = "macos")]
+    repo_store_error: Option<String>,
+    #[cfg(target_os = "macos")]
+    repo_store_searched: bool,
+    #[cfg(target_os = "macos")]
+    pending_repo_store_search: Option<Receiver<Result<Vec<repo_store::RepositoryResult>, String>>>,
+    #[cfg(target_os = "macos")]
+    pending_repo_store_prepare: Option<Receiver<Result<repo_store::InstallPlan, String>>>,
+    #[cfg(target_os = "macos")]
+    repo_store_candidate: Option<repo_store::InstallPlan>,
+    #[cfg(target_os = "macos")]
+    repo_store_review_open: bool,
+    #[cfg(target_os = "macos")]
+    repo_store_notice: Option<Result<String, String>>,
+    #[cfg(target_os = "macos")]
+    pending_repo_store_install: Option<Receiver<repo_store::InstallEvent>>,
+    #[cfg(target_os = "macos")]
+    repo_store_install_cancel: Option<archives::CancellationToken>,
+    #[cfg(target_os = "macos")]
+    repo_store_install_task: Option<activity_task_reporter::ActivityTaskReporter>,
+    #[cfg(target_os = "macos")]
+    repo_store_install_progress: Option<(String, Option<u64>, Option<u64>, String)>,
+    #[cfg(target_os = "macos")]
+    repo_store_install_logs: Vec<String>,
     package_tab: PackageTab,
     catalog_query: String,
     catalog_results: Vec<SearchResult>,
@@ -1677,6 +1708,34 @@ impl UnifiedApp {
             app_store_error: None,
             app_store_searched: false,
             pending_app_store: None,
+            #[cfg(target_os = "macos")]
+            repo_store_query: String::new(),
+            #[cfg(target_os = "macos")]
+            repo_store_results: Vec::new(),
+            #[cfg(target_os = "macos")]
+            repo_store_error: None,
+            #[cfg(target_os = "macos")]
+            repo_store_searched: false,
+            #[cfg(target_os = "macos")]
+            pending_repo_store_search: None,
+            #[cfg(target_os = "macos")]
+            pending_repo_store_prepare: None,
+            #[cfg(target_os = "macos")]
+            repo_store_candidate: None,
+            #[cfg(target_os = "macos")]
+            repo_store_review_open: false,
+            #[cfg(target_os = "macos")]
+            repo_store_notice: None,
+            #[cfg(target_os = "macos")]
+            pending_repo_store_install: None,
+            #[cfg(target_os = "macos")]
+            repo_store_install_cancel: None,
+            #[cfg(target_os = "macos")]
+            repo_store_install_task: None,
+            #[cfg(target_os = "macos")]
+            repo_store_install_progress: None,
+            #[cfg(target_os = "macos")]
+            repo_store_install_logs: Vec::new(),
             package_tab: PackageTab::Installed,
             catalog_query: String::new(),
             catalog_results: Vec::new(),
@@ -2162,6 +2221,10 @@ impl UnifiedApp {
     }
 
     fn refresh_applications(&mut self) {
+        #[cfg(target_os = "macos")]
+        if self.pending_repo_store_install.is_some() {
+            return;
+        }
         if self.pending_scan.is_some() {
             return;
         }
@@ -2333,7 +2396,8 @@ impl UnifiedApp {
 
     #[cfg(target_os = "macos")]
     fn sparkle_update_busy(&self) -> bool {
-        self.pending_scan.is_some()
+        self.pending_repo_store_install.is_some()
+            || self.pending_scan.is_some()
             || self.pending_sparkle_check.is_some()
             || self.pending_homebrew_cask_update.is_some()
             || self.pending_sparkle_install.is_some()
@@ -3880,6 +3944,7 @@ impl UnifiedApp {
 
     fn start_brew_operation(&mut self, operation: BrewOperation) {
         if self.pending_brew.is_some()
+            || self.pending_repo_store_install.is_some()
             || self.pending_brew_operation.is_some()
             || self.pending_brew_search.is_some()
             || self.pending_brew_batch.is_some()
@@ -3907,6 +3972,7 @@ impl UnifiedApp {
 
     fn start_brew_batch(&mut self, plan: BatchUpgrade) {
         if self.pending_brew.is_some()
+            || self.pending_repo_store_install.is_some()
             || self.pending_brew_operation.is_some()
             || self.pending_brew_search.is_some()
             || self.pending_brew_batch.is_some()
@@ -3929,6 +3995,7 @@ impl UnifiedApp {
 
     fn start_brew_uninstall(&mut self, plan: BatchUninstall) {
         if self.pending_brew.is_some()
+            || self.pending_repo_store_install.is_some()
             || self.pending_brew_operation.is_some()
             || self.pending_brew_search.is_some()
             || self.pending_brew_batch.is_some()
@@ -3989,6 +4056,7 @@ impl UnifiedApp {
 
     fn start_brew_update(&mut self) {
         if self.pending_brew.is_some()
+            || self.pending_repo_store_install.is_some()
             || self.pending_brew_operation.is_some()
             || self.pending_brew_search.is_some()
             || self.pending_brew_batch.is_some()
@@ -4070,7 +4138,10 @@ impl UnifiedApp {
     }
 
     fn start_mas_operation(&mut self, operation: app_store::MasOperation) {
-        if self.pending_mas.is_some() || self.pending_mas_operation.is_some() {
+        if self.pending_repo_store_install.is_some()
+            || self.pending_mas.is_some()
+            || self.pending_mas_operation.is_some()
+        {
             return;
         }
         let task = operation.clone();
@@ -4098,8 +4169,237 @@ impl UnifiedApp {
         self.pending_app_store = Some(receiver);
     }
 
+    #[cfg(target_os = "macos")]
+    fn search_repo_store(&mut self) {
+        if self.pending_repo_store_search.is_some()
+            || self.pending_repo_store_prepare.is_some()
+            || self.pending_repo_store_install.is_some()
+        {
+            return;
+        }
+        let query = self.repo_store_query.trim().to_owned();
+        self.repo_store_results.clear();
+        self.repo_store_error = None;
+        self.repo_store_notice = None;
+        self.repo_store_searched = true;
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(repo_store::search(&query));
+        });
+        self.pending_repo_store_search = Some(receiver);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn prepare_repo_store_install(&mut self, repository: String) {
+        if self.pending_repo_store_prepare.is_some() || self.pending_repo_store_install.is_some() {
+            return;
+        }
+        self.repo_store_candidate = None;
+        self.repo_store_error = None;
+        self.repo_store_notice = None;
+        self.repo_store_install_logs.clear();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(repo_store::prepare_install(&repository));
+        });
+        self.pending_repo_store_prepare = Some(receiver);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn start_repo_store_install(&mut self) {
+        if self.pending_repo_store_install.is_some() {
+            return;
+        }
+        if self.sparkle_update_busy() {
+            self.repo_store_error = Some(
+                language::text(self.preferences.language, "packages_repo_store_busy").to_owned(),
+            );
+            return;
+        }
+        let Some(plan) = self.repo_store_candidate.clone() else {
+            return;
+        };
+        self.repo_store_error = None;
+        let cancel = archives::CancellationToken::default();
+        let language_id = self.preferences.language;
+        let mut task = self.activity_task_handle.begin(
+            language::text(language_id, "activity_task_repo_store_install"),
+            language::text(language_id, "nav_packages"),
+        );
+        task.progress(
+            language::text(language_id, "activity_task_repo_store_download"),
+            Some(0),
+            Some(plan.size),
+            plan.asset_name.clone(),
+        );
+        let worker_cancel = cancel.clone();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || repo_store::install(&plan, worker_cancel, sender));
+        self.repo_store_notice = None;
+        self.repo_store_install_progress = None;
+        self.repo_store_install_cancel = Some(cancel);
+        self.repo_store_install_task = Some(task);
+        self.pending_repo_store_install = Some(receiver);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn poll_repo_store_tasks(&mut self, context: &egui::Context) {
+        if let Some(receiver) = &self.pending_repo_store_search {
+            match receiver.try_recv() {
+                Ok(Ok(results)) => {
+                    self.repo_store_results = results;
+                    self.pending_repo_store_search = None;
+                }
+                Ok(Err(error)) => {
+                    self.repo_store_error = Some(error);
+                    self.pending_repo_store_search = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.repo_store_error = Some(
+                        "Repo Store search stopped unexpectedly.".to_owned(),
+                    );
+                    self.pending_repo_store_search = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+            }
+        }
+        if let Some(receiver) = &self.pending_repo_store_prepare {
+            match receiver.try_recv() {
+                Ok(Ok(plan)) => {
+                    self.repo_store_candidate = Some(plan);
+                    self.repo_store_review_open = true;
+                    self.pending_repo_store_prepare = None;
+                }
+                Ok(Err(error)) => {
+                    self.repo_store_error = Some(error);
+                    self.pending_repo_store_prepare = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.repo_store_error = Some(
+                        "GitHub release lookup stopped unexpectedly.".to_owned(),
+                    );
+                    self.pending_repo_store_prepare = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+            }
+        }
+        let mut events = Vec::new();
+        let mut install_worker_disconnected = false;
+        if let Some(receiver) = &self.pending_repo_store_install {
+            loop {
+                match receiver.try_recv() {
+                    Ok(event) => events.push(event),
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        install_worker_disconnected = true;
+                        break;
+                    }
+                }
+            }
+        }
+        let has_terminal_event = events
+            .iter()
+            .any(|event| matches!(event, repo_store::InstallEvent::Finished(_)));
+        for event in events {
+            match event {
+                repo_store::InstallEvent::Progress {
+                    stage,
+                    completed,
+                    total,
+                    message,
+                } => {
+                    self.repo_store_install_progress =
+                        Some((stage.clone(), completed, total, message.clone()));
+                    if let Some(task) = &mut self.repo_store_install_task {
+                        let stage_label = match stage.as_str() {
+                            "Downloading release package" => language::text(
+                                self.preferences.language,
+                                "packages_repo_store_stage_downloading",
+                            ),
+                            "Download complete" => language::text(
+                                self.preferences.language,
+                                "packages_repo_store_stage_download_complete",
+                            ),
+                            "Mounting release disk image" => language::text(
+                                self.preferences.language,
+                                "packages_repo_store_stage_mounting",
+                            ),
+                            "Extracting release archive" => language::text(
+                                self.preferences.language,
+                                "packages_repo_store_stage_extracting",
+                            ),
+                            "Waiting for administrator authorization" => language::text(
+                                self.preferences.language,
+                                "packages_repo_store_stage_authorization",
+                            ),
+                            "Complete" => language::text(
+                                self.preferences.language,
+                                "packages_repo_store_stage_complete",
+                            ),
+                            _ => &stage,
+                        };
+                        task.progress(stage_label, completed, total, message);
+                    }
+                }
+                repo_store::InstallEvent::Log(message) => {
+                    if self.repo_store_install_logs.len() == 100 {
+                        self.repo_store_install_logs.remove(0);
+                    }
+                    self.repo_store_install_logs.push(message);
+                }
+                repo_store::InstallEvent::Finished(result) => {
+                    let cancelled = self
+                        .repo_store_install_cancel
+                        .as_ref()
+                        .is_some_and(archives::CancellationToken::is_cancelled);
+                    if let Some(task) = &mut self.repo_store_install_task {
+                        let status = match &result {
+                            Ok(_) => app_core::status::OperationStatus::Success,
+                            Err(_) if cancelled => app_core::status::OperationStatus::Cancelled,
+                            Err(_) => app_core::status::OperationStatus::Failure,
+                        };
+                        task.finish(status, result.clone().unwrap_or_else(|error| error));
+                    }
+                    let succeeded = result.is_ok();
+                    self.repo_store_notice = Some(result);
+                    self.pending_repo_store_install = None;
+                    self.repo_store_install_cancel = None;
+                    self.repo_store_install_task = None;
+                    self.repo_store_candidate = None;
+                    if succeeded {
+                        self.refresh_applications();
+                    }
+                }
+            }
+        }
+        if install_worker_disconnected && !has_terminal_event {
+            if let Some(task) = &mut self.repo_store_install_task {
+                task.finish(
+                    app_core::status::OperationStatus::Unknown,
+                    "Repo Store installation stopped without a final result.",
+                );
+            }
+            self.repo_store_notice = Some(Err(
+                "Repo Store installation stopped unexpectedly; verify the application before retrying."
+                    .to_owned(),
+            ));
+            self.pending_repo_store_install = None;
+            self.repo_store_install_cancel = None;
+            self.repo_store_install_task = None;
+            self.repo_store_candidate = None;
+        }
+        if self.pending_repo_store_install.is_some() {
+            context.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+    }
+
     fn start_port_operation(&mut self, operation: PortOperation) {
-        if self.pending_operation.is_some()
+        if self.pending_repo_store_install.is_some()
+            || self.pending_operation.is_some()
             || self.pending_ports.is_some()
             || self.pending_port_batch.is_some()
             || self.pending_port_selfupdate.is_some()
@@ -4119,6 +4419,7 @@ impl UnifiedApp {
 
     fn start_port_install_queue(&mut self) {
         if self.install_queue.is_empty()
+            || self.pending_repo_store_install.is_some()
             || self.pending_operation.is_some()
             || self.pending_ports.is_some()
             || self.pending_port_batch.is_some()
@@ -4138,7 +4439,8 @@ impl UnifiedApp {
     }
 
     fn start_port_batch(&mut self, plan: PortBatchUpgrade) {
-        if self.pending_operation.is_some()
+        if self.pending_repo_store_install.is_some()
+            || self.pending_operation.is_some()
             || self.pending_ports.is_some()
             || self.pending_port_batch.is_some()
             || self.pending_port_selfupdate.is_some()
@@ -4157,7 +4459,8 @@ impl UnifiedApp {
     }
 
     fn start_port_selfupdate(&mut self) {
-        if self.pending_ports.is_some()
+        if self.pending_repo_store_install.is_some()
+            || self.pending_ports.is_some()
             || self.pending_operation.is_some()
             || self.pending_port_batch.is_some()
             || self.pending_port_selfupdate.is_some()
@@ -4209,6 +4512,7 @@ impl UnifiedApp {
             return;
         };
         if self.pending_port_source.is_some()
+            || self.pending_repo_store_install.is_some()
             || self.pending_port_source_apply.is_some()
             || self.pending_ports.is_some()
             || self.pending_operation.is_some()
@@ -4466,6 +4770,8 @@ impl UnifiedApp {
 
     fn poll_tasks(&mut self, context: &egui::Context) {
         self.activity_task_center.poll();
+        #[cfg(target_os = "macos")]
+        self.poll_repo_store_tasks(context);
         if self.activity_task_center.has_running_tasks() {
             context.request_repaint_after(std::time::Duration::from_millis(250));
         }

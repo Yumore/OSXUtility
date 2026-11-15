@@ -39,12 +39,251 @@ impl UnifiedApp {
                 PackageSource::AppStore,
                 "App Store",
             );
+            #[cfg(target_os = "macos")]
+            ui.selectable_value(
+                &mut self.package_source,
+                PackageSource::RepoStore,
+                text("packages_repo_store_title"),
+            );
         });
         ui.add_space(10.0);
         match self.package_source {
             PackageSource::MacPorts => self.show_macports(ui),
             PackageSource::Homebrew => self.show_homebrew(ui),
             PackageSource::AppStore => self.show_app_store(ui),
+            PackageSource::RepoStore => {
+                #[cfg(target_os = "macos")]
+                self.show_repo_store(ui);
+                #[cfg(not(target_os = "macos"))]
+                ui.label(text("packages_repo_store_unsupported"));
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn show_repo_store(&mut self, ui: &mut egui::Ui) {
+        let language = self.preferences.language;
+        let text = |key| crate::language::text(language, key);
+        ui.heading(text("packages_repo_store_title"));
+        ui.label(text("packages_repo_store_description"));
+        ui.small(text("packages_repo_store_install_warning"));
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let response = ui.add(
+                egui::TextEdit::singleline(&mut self.repo_store_query)
+                    .hint_text(text("packages_repo_store_search_hint")),
+            );
+            let submit = ui
+                .add_enabled(
+                    self.pending_repo_store_search.is_none()
+                        && self.pending_repo_store_prepare.is_none()
+                        && self.pending_repo_store_install.is_none(),
+                    egui::Button::new(text("packages_search")),
+                )
+                .clicked()
+                || (response.lost_focus()
+                    && ui.input(|input| input.key_pressed(egui::Key::Enter)));
+            if submit {
+                self.search_repo_store();
+            }
+        });
+        if let Some(error) = &self.repo_store_error {
+            ui.colored_label(app_material::error(), error);
+        }
+        if let Some(notice) = &self.repo_store_notice {
+            match notice {
+                Ok(message) => {
+                    ui.colored_label(app_material::success(), message);
+                }
+                Err(message) => {
+                    ui.colored_label(app_material::error(), message);
+                }
+            }
+        }
+        if self.pending_repo_store_search.is_some() {
+            loading(ui, text("packages_repo_store_searching"));
+        }
+        if self.pending_repo_store_prepare.is_some() {
+            loading(ui, text("packages_repo_store_loading_release"));
+        }
+        if self.pending_repo_store_install.is_some() {
+            let waiting_for_authorization = self
+                .repo_store_install_progress
+                .as_ref()
+                .is_some_and(|(stage, _, _, _)| {
+                    stage == "Waiting for administrator authorization"
+                });
+            ui.horizontal(|ui| {
+                loading(ui, text("packages_repo_store_installing"));
+                if ui
+                    .add_enabled(!waiting_for_authorization, egui::Button::new(text("cancel")))
+                    .clicked()
+                {
+                    if let Some(cancel) = &self.repo_store_install_cancel {
+                        cancel.cancel();
+                    }
+                }
+            });
+            if let Some((stage, completed, total, message)) = &self.repo_store_install_progress {
+                let stage = repo_store_stage_label(stage, language);
+                let summary = match (completed, total) {
+                    (Some(completed), Some(total)) if *total > 0 => format!(
+                        "{} · {}% · {}",
+                        stage,
+                        ((*completed as u128 * 100) / *total as u128).min(100),
+                        message
+                    ),
+                    _ if message.is_empty() => stage.to_owned(),
+                    _ => format!("{stage} · {message}"),
+                };
+                ui.small(summary);
+            }
+        }
+        if !self.repo_store_install_logs.is_empty() {
+            egui::CollapsingHeader::new(text("packages_repo_store_activity"))
+                .default_open(false)
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .max_height(120.0)
+                        .show(ui, |ui| {
+                            for line in &self.repo_store_install_logs {
+                                ui.small(line);
+                            }
+                        });
+                });
+        }
+        if self.repo_store_results.is_empty()
+            && self.pending_repo_store_search.is_none()
+            && self.pending_repo_store_prepare.is_none()
+            && self.pending_repo_store_install.is_none()
+        {
+            ui.label(if self.repo_store_searched {
+                text("packages_repo_store_no_results")
+            } else {
+                text("packages_repo_store_search_prompt")
+            });
+        }
+        if !self.repo_store_results.is_empty() {
+            ui.label(
+                text("packages_results_count")
+                    .replace("{count}", &self.repo_store_results.len().to_string()),
+            );
+            ui.add_space(8.0);
+            let mut requested_repository = None;
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                for result in &self.repo_store_results {
+                    material_card(ui, self.theme, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.strong(&result.full_name);
+                            ui.small(
+                                text("packages_repo_store_stars")
+                                    .replace("{count}", &result.stars.to_string()),
+                            );
+                        });
+                        if result.has_macos_installer {
+                            ui.small(text("packages_repo_store_macos_available"));
+                        }
+                        if let Some(description) = result
+                            .description
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|description| !description.is_empty())
+                        {
+                            ui.label(description);
+                        }
+                        ui.horizontal(|ui| {
+                            if let Some(tag) = &result.latest_tag {
+                                ui.small(
+                                    text("packages_repo_store_latest")
+                                        .replace("{version}", tag),
+                                );
+                            }
+                            if let Ok(url) = url::Url::parse(&result.release_url) {
+                                if url.scheme() == "https"
+                                    && url.host_str() == Some("github.com")
+                                    && url.username().is_empty()
+                                    && url.password().is_none()
+                                    && url.port_or_known_default() == Some(443)
+                                {
+                                    ui.hyperlink_to(
+                                        text("packages_repo_store_release_page"),
+                                        url.as_str(),
+                                    );
+                                }
+                            }
+                        });
+                        if ui
+                            .add_enabled(
+                                self.pending_repo_store_prepare.is_none()
+                                    && self.pending_repo_store_install.is_none(),
+                                egui::Button::new(text("packages_repo_store_review_install")),
+                            )
+                            .clicked()
+                        {
+                            requested_repository = Some(result.full_name.clone());
+                        }
+                    });
+                    ui.add_space(8.0);
+                }
+            });
+            if let Some(repository) = requested_repository {
+                self.prepare_repo_store_install(repository);
+            }
+        }
+
+        let Some(plan) = self.repo_store_candidate.clone() else {
+            return;
+        };
+        let installation_busy = self.sparkle_update_busy();
+        let format_label = repo_store_format_label(&plan.asset_name, language);
+        let was_review_open = self.repo_store_review_open;
+        let mut confirm = false;
+        let mut close = false;
+        egui::Window::new(text("packages_repo_store_confirm_title"))
+            .open(&mut self.repo_store_review_open)
+            .collapsible(false)
+            .resizable(false)
+            .show(ui.ctx(), |ui| {
+                ui.label(
+                    text("packages_repo_store_confirm_prompt")
+                        .replace("{repository}", &plan.repository)
+                        .replace("{tag}", &plan.release_tag),
+                );
+                ui.label(
+                    text("packages_repo_store_asset")
+                        .replace("{asset}", &plan.asset_name),
+                );
+                ui.label(
+                    text("packages_repo_store_asset_details")
+                        .replace("{format}", &format_label)
+                        .replace("{size}", &format_repo_size(plan.size)),
+                );
+                ui.label(text("packages_repo_store_confirm_warning"));
+                ui.horizontal(|ui| {
+                    if ui.button(text("cancel")).clicked() {
+                        close = true;
+                    }
+                    if ui
+                        .add_enabled(
+                            self.pending_repo_store_install.is_none() && !installation_busy,
+                            egui::Button::new(text("packages_repo_store_install")),
+                        )
+                        .clicked()
+                    {
+                        confirm = true;
+                    }
+                });
+            });
+        if close {
+            self.repo_store_review_open = false;
+            self.repo_store_candidate = None;
+        }
+        if was_review_open && !self.repo_store_review_open && !confirm {
+            self.repo_store_candidate = None;
+        }
+        if confirm {
+            self.repo_store_review_open = false;
+            self.start_repo_store_install();
         }
     }
 
@@ -2355,4 +2594,56 @@ fn brew_package_kind_label(kind: PackageKind, language: crate::language::Languag
         PackageKind::Cask => "packages_homebrew_cask",
     };
     crate::language::text(language, key)
+}
+
+fn format_repo_size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    format!("{value:.1} {}", UNITS[unit])
+}
+
+fn repo_store_format_label(asset_name: &str, language: crate::language::Language) -> String {
+    let name = asset_name.to_ascii_lowercase();
+    let key = if name.ends_with(".mpkg") {
+        "packages_repo_store_format_mpkg"
+    } else if name.ends_with(".pkg") {
+        "packages_repo_store_format_pkg"
+    } else if name.ends_with(".dmg") {
+        "packages_repo_store_format_dmg"
+    } else if name.ends_with(".zip") {
+        "packages_repo_store_format_zip"
+    } else {
+        "packages_repo_store_format_tar"
+    };
+    crate::language::text(language, key).to_owned()
+}
+
+fn repo_store_stage_label(stage: &str, language: crate::language::Language) -> String {
+    match stage {
+        "Downloading release package" => {
+            crate::language::text(language, "packages_repo_store_stage_downloading").to_owned()
+        }
+        "Download complete" => {
+            crate::language::text(language, "packages_repo_store_stage_download_complete")
+                .to_owned()
+        }
+        "Mounting release disk image" => {
+            crate::language::text(language, "packages_repo_store_stage_mounting").to_owned()
+        }
+        "Extracting release archive" => {
+            crate::language::text(language, "packages_repo_store_stage_extracting").to_owned()
+        }
+        "Waiting for administrator authorization" => {
+            crate::language::text(language, "packages_repo_store_stage_authorization").to_owned()
+        }
+        "Complete" => {
+            crate::language::text(language, "packages_repo_store_stage_complete").to_owned()
+        }
+        _ => stage.to_owned(),
+    }
 }

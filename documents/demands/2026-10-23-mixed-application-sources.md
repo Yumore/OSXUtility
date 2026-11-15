@@ -1,4 +1,4 @@
-# 2026-10-31 Applications 来源筛选、混合搜索与安装兼容
+# 2026-11-16 Applications 来源筛选、混合搜索与安装兼容
 
 ## 需求
 
@@ -22,7 +22,7 @@ Applications 使用单一列表和 Filter 选择来源：All、MacPorts、HomeBr
 - MacPorts 应用通过本地 port registry 归属和 `port search` 查询识别。
 - HomeBrew 通过 Homebrew Cask 公共目录查询和本地 Caskroom 安装状态识别。
 - App Store 通过 iTunes Search API 查询，使用 ADAM ID 和价格判断 `mas` 的操作参数；安装状态通过应用收据和 Bundle ID 匹配。`mas` 命令从 Homebrew、MacPorts 或用户 PATH 的标准位置发现，安装/更新/卸载复用应用的管理员授权流程，并在结束后刷新应用及更新状态。缺少 `mas` 时提示使用 `brew install mas` 或 `sudo port install mas`。
-- Repo Store 使用 Komi Store 的 `/v1/search` 接口并指定 `platform=macos`，只展示带 macOS 安装包的仓库；安装时通过 GitHub Releases API 下载 macOS 资产。本机带 GitHub Sparkle feed 的应用也归入该来源。
+- Repo Store 使用 Komi Store 的 `/v1/search` 接口并指定 `platform=macos`，只展示带 macOS 安装包的仓库；安装时通过 GitHub Releases API 下载 macOS 资产。本机带 GitHub Sparkle feed 的应用也归入该来源。统一 Rust 实现位于 `runtimes/app-unified/src/features/packages/repo_store.rs`，界面接入 `packages_ui.rs`。
 - Repo Store 安装根据下载资产判断 ZIP、TAR、DMG、PKG 或 MPKG：ZIP/TAR 解压后继续识别唯一的 `.app`、DMG 或 PKG/MPKG；`.app` 安装到 `/Applications`，PKG/MPKG 通过 macOS `installer` 命令安装，DMG 只读挂载后再安装其中的 `.app` 或包。支持系统 `tar` 可读的 gzip、bzip2、xz、lzma 和 compress TAR 变体。安装成功后删除本次临时下载源文件及解压目录；清理失败要明确记录“安装已完成、源文件未清理”，并仍刷新已安装应用列表。安装流程失败时也尽力清理本次临时工作区。
 - 未能归属具体来源的本机应用仍显示在 All 中。
 - `mas` 操作在 IO 线程执行，界面显示现有忙碌状态；操作命令、输出、开始/完成/失败和耗时均记录到操作日志文件，并由控制台按现有每秒缓冲刷新。App Store 更新不纳入后台自动安装。
@@ -35,3 +35,9 @@ Applications 使用单一列表和 Filter 选择来源：All、MacPorts、HomeBr
 - 更新或卸载按已安装 Cask 所属 Caskroom 选择对应 brew，避免系统 Homebrew 与内置 Homebrew 之间交叉操作。损坏的内置目录若包含已安装 Cask，不自动删除或覆盖。
 - 内置 Homebrew 使用 Cask API 模式和 Git 版本 shim，不需要用户先安装 Homebrew 或 Command Line Tools；依赖 Git 仓库下载的特殊 Cask 不保证可用，系统 Homebrew 可用于该类 Cask。
 - Repo Store 自动解包不覆盖 7z、RAR 或任意外部自解压程序；此类归档需要明确可用的解压器或其自身安装流程，不能仅因扩展名将其作为普通 ZIP/TAR 执行。
+
+## 2026-11-16 Rust 迁移状态
+
+- Repo Store 搜索和 GitHub Release 安装现由统一 Rust Packages 提供；界面使用三语文案、展示资产与格式确认、下载/解压进度、取消和安装活动。管理员授权执行期间不提供误导性的取消操作。
+- Release 下载有大小和请求时限；解压有展开体积上限，compress TAR 解码有输出上限，载荷枚举限制条目数与目录深度，外部系统命令设有超时。`.app` 安装到 `/Applications` 时不覆盖已有同名应用。PKG/MPKG 仍按用户确认执行系统安装程序。
+- 原 Swift `ApplicationsSourceSearchService.swift` 和 `ApplicationPackageInstaller.swift` 已清理。其余 Applications 源实现及 Cleaner Plus Python 文件仍按功能缺口单独迁移，不由本条状态推断为整体完成。

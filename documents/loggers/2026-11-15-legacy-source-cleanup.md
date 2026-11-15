@@ -161,3 +161,9 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 本次没有删除源码。Cleaner Plus 的 `main.py` 仍含未完整对等迁入 Rust 的页面与兼容流程；两个 Python 测试还覆盖旧清理表格交互及计划任务、卸载和启动设置等遗留行为，不能视作整文件已被 Rust 替代。受跟踪 C# 文件为 0，无待删 C# 源码。
 - 剩余 Swift 源码仍有未完成对等或被其它遗留链依赖：Applications 的 Repo Store 搜索与 GitHub Release 安装尚未迁入 Rust；`MonitoringPreferencesView.swift` 仍含 App Store storefront 区域设置缺口；`BeagleXSecurityView.swift` 仍承载未完成的旧安全工作流，`AppTheme.swift` 供该视图使用。静态类型引用复核未找到同时满足“Rust 功能已对等、且无剩余依赖”的整文件删除候选。
 - 本次仅更新清理记录，未改动源码；保留工作区已有 `.DS_Store` 和 `security_ui.rs` 用户改动。复核依据为 Git 跟踪清单、Swift 类型跨文件引用扫描、Cleaner Plus Python 页面/测试引用和既有迁移计划；未运行构建、测试或 GUI。
+
+## 2026-11-16 Repo Store 迁移后的源码清理
+
+- Repo Store 搜索和 GitHub Release 安装已迁入 Rust Packages 后，删除对应旧 Swift `ApplicationsSourceSearchService.swift` 和 `ApplicationPackageInstaller.swift`，并移除 `PortsManager.swift` 中仅服务于该安装器的入口、进度集合和互斥检查。全仓产品源码及脚本检索未发现这些旧类型/方法的剩余调用。
+- 清理后受跟踪产品源码为 51 个 Swift、3 个 Cleaner Plus Python 文件、0 个 C# 文件；Python 主程序和两项测试仍覆盖未迁完的页面与兼容行为，未删除。受跟踪 C# 已为 0，无 C# 源码可清理。
+- 复核：锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过，`rustfmt` 新 Repo Store 模块及旧符号引用扫描通过；未运行测试、GUI、Release 打包或 Windows/Linux 构建。工作区原有 `.DS_Store` 与 `security_ui.rs` 修改未纳入本次变更。
