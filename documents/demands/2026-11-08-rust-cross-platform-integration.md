@@ -738,6 +738,12 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - Added Simplified Chinese, Traditional Chinese, and English fixed panel and Activity copy. Provider diagnostics and category identifiers remain dynamic data.
 - Validation: 67 UI locale references were checked for three variants and matching placeholder sets; targeted `rustfmt --check`, `git diff --check`, and locked offline macOS `cargo check --jobs 6 -p app-unified` passed. The shared panel compiled on macOS, but Windows-only provider wiring and report output were not target-compiled or run. No tests, audit scan, report write, or GUI interaction was performed.
 
+## 2026-11-16 已迁移 Archives Swift 源码清理
+
+- Rust `app-unified` 已提供归档预览、解压与压缩、取消、默认打开处理及现有格式支持；删除仅在旧 Swift Archives 模块内部互相调用的 5 个模型/服务源文件。静态检索未发现产品代码中的旧 `OSXUnzip*` 类型引用。
+- 清理后产品源码为 80 个 Swift、3 个 Cleaner Plus Python、0 个 C#。Cleaner Plus 整套旧 UI/工作流仍有未迁移部分；Cargo 工具链中的第三方 Python/Swift 文件不是产品源码。
+- 验证：删除范围和产品源码引用静态检查、`git diff --check` 通过；未运行构建、测试、GUI、归档样例或跨平台实机验收。
+
 ## 2026-11-15 Windows Rootkit Audit Activity integration
 
 - The unified Windows Rootkit Heuristic Audit now publishes a localized Activity start/stage and a typed terminal status. The shared Activity page reports its running state and elapsed time while the existing read-only scan runs.

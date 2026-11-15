@@ -1,6 +1,6 @@
 # 已迁移旧语言源码清理记录
 
-日期：2026-11-17（更新）
+日期：2026-11-16（更新）
 
 ## 本次清理
 
@@ -88,3 +88,9 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - OSXUtility 自更新偏好仍未迁入 Rust；Cleaner Plus 的 Python 主界面与两个测试仍有未迁移工作流；菜单栏监控还有 parity 复核项。本次未删除这些文件。Cargo 工具链内第三方语言源码也不属于产品清理范围。
 - 删除后产品源码清单为 85 个 Swift、3 个 Cleaner Plus Python、0 个 C#。全仓 Swift/Python 清单另含 Cargo 工具链中的上游文件，不能作为产品源码数量。
 - 复核了 Swift 符号/文件引用及没有受跟踪的 Xcode project/workspace 构建清单；`git diff --check` 和删除后引用检索通过。未运行构建、测试、GUI 或跨平台实机验收。
+
+## 2026-11-16 已迁移 Archives 源码清理
+
+- 删除旧 Swift Archives 的 5 个模型与服务文件。它们的类型只在 Archives 旧模块内部互相引用，没有其他产品 Swift 调用点；旧 Archives 页面已删除，统一 Rust 页面已承接预览、解压与压缩、取消、默认打开处理及当前支持格式。
+- 清理后受跟踪产品源码为 80 个 Swift、3 个 Cleaner Plus Python、0 个 C#。Python 主界面仍有未迁移工作流；没有 C# 产品源码可删除。Cargo 工具链中的第三方语言文件不计入产品源码。
+- 静态检查确认旧 `OSXUnzip*` Swift 类型在产品源码中无剩余引用；`git diff --check` 通过。此处为删除已迁移 Swift 源码，未运行构建、测试、GUI、归档样例或跨平台实机验收。
