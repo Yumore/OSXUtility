@@ -1,8 +1,9 @@
 //! Product chat adapter over pi-rust's persisted AgentSession and event stream.
 //!
-//! Workspace file operations use explicit per-call approval. Shell tools,
-//! extensions, and project context remain disabled unless a later UI slice
-//! supplies their corresponding authorization flows.
+//! Workspace file operations and shell commands use explicit per-call
+//! approval. Shell commands start in the selected workspace but are not
+//! sandboxed to it. Extensions and project context remain disabled until the
+//! UI supplies their authorization flows.
 
 use crate::{agent, ai, cli};
 use std::collections::{HashMap, HashSet};
@@ -411,12 +412,7 @@ async fn run_chat(
     // user's global resource directories. Project-local resources stay off.
     args.no_skills = false;
     args.no_prompt_templates = false;
-    args.tools = Some(
-        ["read", "write", "edit"]
-            .into_iter()
-            .map(str::to_owned)
-            .collect(),
-    );
+    args.tools = Some(vec!["read".to_owned()]);
     match &target {
         ChatSessionTarget::Latest => args.continue_session = !listed_sessions.is_empty(),
         ChatSessionTarget::New => {}
@@ -741,12 +737,7 @@ async fn run_chat(
                         args.no_context_files = true;
                         args.no_skills = false;
                         args.no_prompt_templates = false;
-                        args.tools = Some(
-                            ["read", "write", "edit"]
-                                .into_iter()
-                                .map(str::to_owned)
-                                .collect(),
-                        );
+                        args.tools = Some(vec!["read".to_owned()]);
                         args.native_durable = false;
                         args.session_dir = Some(session_root.clone());
                         match cli::session::build(&resolved, &args, &cwd, false).await {
@@ -1091,11 +1082,7 @@ async fn install_approved_file_tools(
     events: mpsc::Sender<ChatEvent>,
 ) -> Result<(), ()> {
     let mut tools = harness.get_tools().await.map_err(|_| ())?;
-    if tools.len() != 3
-        || !["read", "write", "edit"]
-            .iter()
-            .all(|name| tools.iter().any(|tool| tool.tool.schema().name == *name))
-    {
+    if tools.len() != 1 || tools[0].tool.schema().name != "read" {
         return Err(());
     }
     let os_env = Arc::new(crate::tools::OsExecutionEnv::with_cwd(
@@ -1109,6 +1096,20 @@ async fn install_approved_file_tools(
     ));
     tools.push(crate::harness::types::HarnessTool::new(
         crate::tools::create_edit_tool(&tool_context),
+    ));
+    if cfg!(windows) {
+        tools.push(crate::harness::types::HarnessTool::new(
+            crate::tools::create_powershell_tool(&tool_context),
+        ));
+    }
+    tools.push(crate::harness::types::HarnessTool::new(
+        crate::tools::create_bash_tool(
+            &tool_context,
+            Some(crate::tools::BashToolOptions {
+                default_timeout: Some(120.0),
+                ..Default::default()
+            }),
+        ),
     ));
     tools.push(
         crate::harness::types::HarnessTool::new(crate::tools::create_ls_tool(&tool_context, None))
@@ -1141,16 +1142,20 @@ async fn install_approved_file_tools(
             notify.clone(),
         ));
     }
+    let mut active_tools = vec![
+        "read".to_owned(),
+        "ls".to_owned(),
+        "grep".to_owned(),
+        "find".to_owned(),
+        "write".to_owned(),
+        "edit".to_owned(),
+        "bash".to_owned(),
+    ];
+    if cfg!(windows) {
+        active_tools.push("powershell".to_owned());
+    }
     harness
-        .set_tools(
-            tools,
-            Some(
-                ["read", "ls", "grep", "find", "write", "edit"]
-                    .into_iter()
-                    .map(str::to_owned)
-                    .collect(),
-            ),
-        )
+        .set_tools(tools, Some(active_tools))
         .await
         .map_err(|_| ())?;
     let mut system_prompt = harness
@@ -1159,7 +1164,7 @@ async fn install_approved_file_tools(
         .map_err(|_| ())?
         .unwrap_or_default();
     system_prompt.push_str(
-        "\n\nWorkspace file tools available: read, ls, grep, find, write, and edit. Use only paths inside the approved workspace. The host shows the canonical target and full arguments and requires approval for every call. Write creates files or overwrites existing content and may create parent directories; edit performs exact text replacements. Approval applies to one call only. Bash, PowerShell, and other command execution remain unavailable.",
+        "\n\nWorkspace tools available: read, ls, grep, find, write, edit, and bash. On Windows, PowerShell is also available. Every file operation and command requires its own user approval. File operations are checked against the selected workspace. Commands start in that workspace but are not sandboxed and can access other files and network resources; the approval card shows the complete command and timeout before execution. Bash defaults to a 120-second timeout. PowerShell stages the approved script in a temporary file and is available only on Windows.",
     );
     harness
         .set_system_prompt(Some(system_prompt))

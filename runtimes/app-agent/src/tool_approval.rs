@@ -75,15 +75,32 @@ impl AgentTool for ApprovalTool {
         let tool_name = self.inner.schema().name.clone();
         if !matches!(
             tool_name.as_str(),
-            "read" | "ls" | "grep" | "find" | "write" | "edit"
+            "read" | "ls" | "grep" | "find" | "write" | "edit" | "bash" | "powershell"
         ) {
             return Err(AgentError::Tool(
                 "This tool is not enabled for workspace approval".into(),
             ));
         }
         let allow_new_target = tool_name == "write";
-        let target_path = resolve_workspace_target(&self.workspace, &params, allow_new_target)?;
-        let arguments = serde_json::to_string_pretty(&params)
+        let command_tool = matches!(tool_name.as_str(), "bash" | "powershell");
+        let mut authorized_params = params;
+        if command_tool
+            && matches!(
+                authorized_params.get("timeout"),
+                None | Some(serde_json::Value::Null)
+            )
+        {
+            let Some(arguments) = authorized_params.as_object_mut() else {
+                return Err(AgentError::Tool("Invalid command arguments".into()));
+            };
+            arguments.insert("timeout".to_owned(), serde_json::json!(120.0));
+        }
+        let target_path = if command_tool {
+            self.workspace.clone()
+        } else {
+            resolve_workspace_target(&self.workspace, &authorized_params, allow_new_target)?
+        };
+        let arguments = serde_json::to_string_pretty(&authorized_params)
             .map_err(|_| AgentError::Tool("Could not prepare the approval preview".into()))?;
         if arguments.len() > MAX_APPROVAL_ARGUMENT_BYTES {
             return Err(AgentError::Tool(
@@ -125,19 +142,25 @@ impl AgentTool for ApprovalTool {
         if signal.is_cancelled() {
             return Err(AgentError::Abort);
         }
-        if resolve_workspace_target(&self.workspace, &params, allow_new_target)? != target_path {
+        let current_target = if command_tool {
+            self.workspace.clone()
+        } else {
+            resolve_workspace_target(&self.workspace, &authorized_params, allow_new_target)?
+        };
+        if current_target != target_path {
             return Err(AgentError::Tool(
                 "The requested path changed after approval; request approval again".into(),
             ));
         }
-        let mut authorized_params = params;
-        let Some(arguments) = authorized_params.as_object_mut() else {
-            return Err(AgentError::Tool("Invalid read arguments".into()));
-        };
-        arguments.insert(
-            "path".to_owned(),
-            serde_json::Value::String(target_path.to_string_lossy().into_owned()),
-        );
+        if !command_tool {
+            let Some(arguments) = authorized_params.as_object_mut() else {
+                return Err(AgentError::Tool("Invalid file arguments".into()));
+            };
+            arguments.insert(
+                "path".to_owned(),
+                serde_json::Value::String(target_path.to_string_lossy().into_owned()),
+            );
+        }
 
         self.inner
             .execute(tool_call_id, authorized_params, signal, on_update)

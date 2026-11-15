@@ -160,3 +160,11 @@
 - 更新模型系统提示，说明写入/编辑会修改文件、write 可创建父目录、每个调用都要单独批准；Bash、PowerShell 和其他命令执行仍关闭。工作区外拒绝、批准等待取消和目录重选流程继续复用既有实现。
 - 安全边界仍存在本地并发文件系统变动的 TOCTOU 可能；审批后重新解析缩小窗口，但 pi-rust 工具接口不提供基于目录句柄的原子边界。尚未对真实写入、符号链接竞态、模型工具调用或 UI 做运行验证。
 - 验证：`cargo check --locked --offline --jobs 6 -p app-unified`、本续片 Rust 文件 rustfmt 检查及 `git diff --check` 通过；输出包含 `block 0.1.6` future-incompatibility 提示。未运行测试、真实 provider 工具调用或 GUI；Windows/Linux 构建与运行未验证。
+
+## 逐次批准的 Bash 与 PowerShell 命令续片
+
+- 在 pi-rust workspace harness 中显式注册上游 Bash 工具，默认超时 120 秒；Windows 构建另注册上游 PowerShell 工具。会话 fork 与正常会话采用相同工具集。PowerShell 由上游按 Windows 条件执行，并解析 `pwsh.exe`/`powershell.exe`；其他平台不向模型公开 PowerShell。
+- Bash/PowerShell 每次执行前均进入现有审批队列，审批卡展示命令 JSON、当前工作目录和超时。缺省/空超时会在审批前规范为 120 秒，执行值与审批值一致；批准后沿用取消 token。PowerShell 使用固定上游实现，在系统临时目录暂存获准的脚本。
+- 命令以用户选定工作区作为当前目录，但并未被系统级沙箱限制在该目录，批准后仍可访问其他文件、启动进程和使用网络。审批卡明确提示此范围；审批只授权该次命令。命令不接受模型指定的 cwd，防止审批显示目录与实际执行目录不一致。
+- Bash / PowerShell 不通过文件路径解析器（它们可能操作非工作区目标）；只对命令字符串、超时和工作目录做逐次授权。PowerShell 在非 Windows 构建不注册；缺失时上游进程启动会失败，不尝试静默切换到其他 shell。
+- 验证：`cargo check --locked --offline --jobs 6 -p app-unified`、本续片 Rust 文件 rustfmt 检查及 `git diff --check` 通过。未运行测试或真实命令；本次仅验证 macOS 主机构建，Windows/Linux 构建及运行未验证。上游 Bash shell 检测仍在每次命令执行时进行；Windows PowerShell 不可用时由上游进程启动返回错误。

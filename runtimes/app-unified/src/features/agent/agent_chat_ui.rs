@@ -686,6 +686,8 @@ impl AgentChatPanel {
                 let impact_key = match approval.tool_name.as_str() {
                     "write" => Some("agent_chat_tool_approval_write_impact"),
                     "edit" => Some("agent_chat_tool_approval_edit_impact"),
+                    "bash" => Some("agent_chat_tool_approval_bash_impact"),
+                    "powershell" => Some("agent_chat_tool_approval_powershell_impact"),
                     _ => None,
                 };
                 if let Some(impact_key) = impact_key {
