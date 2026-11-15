@@ -24,6 +24,10 @@ mod ccleaner_default_associations;
 mod ccleaner_download_organizer;
 #[path = "features/cleanup/ccleaner_rule_estimate.rs"]
 mod ccleaner_rule_estimate;
+#[path = "features/cleanup/ccleaner_rule_execution.rs"]
+mod ccleaner_rule_execution;
+#[path = "features/cleanup/ccleaner_rule_manager.rs"]
+mod ccleaner_rule_manager;
 #[path = "features/cleanup/ccleaner_rule_store.rs"]
 mod ccleaner_rule_store;
 #[path = "features/cleanup/ccleaner_softlink.rs"]
@@ -278,6 +282,8 @@ pub use ccleaner_default_associations::{
 };
 pub use ccleaner_download_organizer::WindowsCCleanerDownloadOrganizer;
 pub use ccleaner_rule_estimate::WindowsCcleanerRuleEstimator;
+pub use ccleaner_rule_execution::WindowsCcleanerRuleExecutionProvider;
+pub use ccleaner_rule_manager::WindowsCcleanerRuleManager;
 pub use ccleaner_rule_store::{
     CachedRulePack, RulePackDownloadOutcome, RulePackImportOutcome, WindowsCcleanerRuleStore,
 };

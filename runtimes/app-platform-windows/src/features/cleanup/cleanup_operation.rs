@@ -1,3 +1,9 @@
+#[cfg(windows)]
+use app_core::cancellation::CancellationToken;
+#[cfg(windows)]
+use app_core::ccleaner_rule_execution::{
+    CcleanerRuleCandidateKind, CcleanerRuleCleanupCandidate, CcleanerRuleDeleteMode,
+};
 use app_core::cleanup_audit::CleanupCandidate;
 use app_core::cleanup_operation::{
     CleanupExecutor, CleanupFileResult, CleanupOperationResult, ScheduledCleanupDispositionItem,
@@ -190,6 +196,427 @@ fn dispose_one_scheduled_candidate(
             Ok(_) => Err(AppError::new("回收站操作结束，但原清理项仍存在。")),
             Err(error) => Err(AppError::new(format!("检查回收站操作结果失败：{error}"))),
         }
+    }
+}
+
+#[cfg(windows)]
+pub(super) fn dispose_ccleaner_rule_candidate(
+    candidate: &CcleanerRuleCleanupCandidate,
+    mode: CcleanerRuleDeleteMode,
+    cancellation: &CancellationToken,
+) -> Result<String, AppError> {
+    if cancellation.is_cancelled() {
+        return Err(AppError::new("清理已取消。"));
+    }
+    let path = std::path::Path::new(&candidate.path);
+    let root = std::path::Path::new(&candidate.root_path);
+    if !path.is_absolute()
+        || !root.is_absolute()
+        || !is_supported_local_volume_path(&candidate.path)
+        || !is_supported_local_volume_path(&candidate.root_path)
+        || !path_within(&candidate.path, &candidate.root_path)
+    {
+        return Err(AppError::new("清理候选不在有效的本地规则路径内。"));
+    }
+    validate_relative_path(&candidate.relative_path)?;
+    if !is_single_path_component(&candidate.relative_path) {
+        return Err(AppError::new("清理候选不是规则目录的直接子项。"));
+    }
+    match candidate.rule_kind {
+        app_core::ccleaner_rules::CleanupRuleKind::File => {
+            if candidate.path != candidate.rule_path
+                || root != path.parent().unwrap_or(std::path::Path::new(""))
+                || candidate.kind != CcleanerRuleCandidateKind::File
+            {
+                return Err(AppError::new("文件规则候选与原始规则不一致。"));
+            }
+        }
+        app_core::ccleaner_rules::CleanupRuleKind::Directory => {
+            if !path_within(&candidate.path, &candidate.rule_path)
+                || comparable_path(&candidate.root_path) != comparable_path(&candidate.rule_path)
+            {
+                return Err(AppError::new("目录规则候选与原始规则不一致。"));
+            }
+        }
+        app_core::ccleaner_rules::CleanupRuleKind::Glob => {
+            let filename = path
+                .file_name()
+                .ok_or_else(|| AppError::new("Glob 清理候选缺少文件名。"))?
+                .to_string_lossy();
+            if !path_within(&candidate.path, &candidate.rule_path)
+                || comparable_path(&candidate.root_path) != comparable_path(&candidate.rule_path)
+                || !super::cleanup_audit::wildcard_matches(&candidate.pattern, &filename)
+            {
+                return Err(AppError::new("Glob 清理候选与原始规则不一致。"));
+            }
+        }
+    }
+    if !root.is_dir() || is_reparse_point(root)? {
+        return Err(AppError::new("规则扫描根目录已不存在或变成重解析路径。"));
+    }
+    ensure_no_reparse_ancestors(path)?;
+    let metadata = std::fs::symlink_metadata(path)
+        .map_err(|error| AppError::new(format!("重新读取清理候选失败：{error}")))?;
+    if metadata.file_type().is_symlink() || is_reparse_point(path)? {
+        return Err(AppError::new("清理候选已变成重解析路径。"));
+    }
+    let expected_is_directory = candidate.kind == CcleanerRuleCandidateKind::Directory;
+    if metadata.is_dir() != expected_is_directory || metadata.is_file() == expected_is_directory {
+        return Err(AppError::new("清理候选类型已变化。"));
+    }
+    if super::ccleaner_rule_execution::is_protected_rule_path(path) {
+        return Err(AppError::new("清理候选位于 Windows 受保护目录。"));
+    }
+    let current_size = if metadata.is_dir() {
+        rule_directory_size(path, cancellation)?
+    } else {
+        metadata.len()
+    };
+    if current_size != candidate.byte_count
+        || modified_unix_seconds(&metadata) != candidate.last_modified_unix_seconds
+    {
+        return Err(AppError::new("清理候选在扫描后发生变化，请重新扫描。"));
+    }
+
+    match (mode, candidate.kind) {
+        (CcleanerRuleDeleteMode::RecycleBin, _) => {
+            if cancellation.is_cancelled() {
+                return Err(AppError::new("清理已取消。"));
+            }
+            recycle_rule_candidate(path)
+        }
+        (CcleanerRuleDeleteMode::Permanent, CcleanerRuleCandidateKind::File) => {
+            if cancellation.is_cancelled() {
+                return Err(AppError::new("清理已取消。"));
+            }
+            let generic = CleanupCandidate {
+                category: if candidate.is_custom {
+                    "CCleanerCustomRule00000".to_owned()
+                } else {
+                    "CCleanerBuiltinRule00000".to_owned()
+                },
+                root_path: candidate.root_path.clone(),
+                path: candidate.path.clone(),
+                relative_path: candidate.relative_path.clone(),
+                byte_count: candidate.byte_count,
+                last_modified_unix_seconds: candidate.last_modified_unix_seconds,
+            };
+            let system_root = std::env::var("windir")
+                .or_else(|_| std::env::var("SystemRoot"))
+                .map(|path| format!("{}\\", path.trim_end_matches(['\\', '/'])))
+                .unwrap_or_else(|_| "C:\\Windows\\".to_owned());
+            dispose_one_scheduled_candidate(&generic, &system_root, true)
+        }
+        (CcleanerRuleDeleteMode::Permanent, CcleanerRuleCandidateKind::Directory) => {
+            permanently_delete_rule_directory(path, cancellation)
+        }
+    }
+}
+
+#[cfg(windows)]
+fn recycle_rule_candidate(path: &std::path::Path) -> Result<String, AppError> {
+    use std::os::windows::ffi::OsStrExt;
+    let mut from = path.as_os_str().encode_wide().collect::<Vec<_>>();
+    from.extend([0, 0]);
+    let mut operation = windows::Win32::UI::Shell::SHFILEOPSTRUCTW {
+        wFunc: windows::Win32::UI::Shell::FO_DELETE,
+        pFrom: windows::core::PCWSTR::from_raw(from.as_ptr()),
+        fFlags: (windows::Win32::UI::Shell::FOF_ALLOWUNDO
+            | windows::Win32::UI::Shell::FOF_NOCONFIRMATION
+            | windows::Win32::UI::Shell::FOF_NOERRORUI
+            | windows::Win32::UI::Shell::FOF_SILENT) as u16,
+        ..Default::default()
+    };
+    let status = unsafe { windows::Win32::UI::Shell::SHFileOperationW(&mut operation) };
+    if status != 0 || operation.fAnyOperationsAborted.as_bool() {
+        return Err(AppError::new(format!(
+            "移入 Windows 回收站失败（ShellFileOperation={status}）。"
+        )));
+    }
+    match std::fs::symlink_metadata(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Ok("已移入 Windows 回收站。".to_owned())
+        }
+        Ok(_) => Err(AppError::new("回收站操作结束，但原清理项仍存在。")),
+        Err(error) => Err(AppError::new(format!("检查回收站操作结果失败：{error}"))),
+    }
+}
+
+#[cfg(windows)]
+fn is_single_path_component(relative_path: &str) -> bool {
+    let mut components = std::path::Path::new(relative_path).components();
+    matches!(components.next(), Some(std::path::Component::Normal(_)))
+        && components.next().is_none()
+}
+
+#[cfg(windows)]
+fn rule_directory_size(
+    path: &std::path::Path,
+    cancellation: &CancellationToken,
+) -> Result<u64, AppError> {
+    fn visit(
+        path: &std::path::Path,
+        depth: usize,
+        started: std::time::Instant,
+        entries_seen: &mut usize,
+        bytes: &mut u64,
+        cancellation: &CancellationToken,
+    ) -> Result<(), AppError> {
+        if cancellation.is_cancelled() {
+            return Err(AppError::new("清理已取消。"));
+        }
+        if depth > 64
+            || *entries_seen >= 100_000
+            || started.elapsed() >= std::time::Duration::from_secs(90)
+        {
+            return Err(AppError::new("清理目录复核超过安全上限，已拒绝处置。"));
+        }
+        for entry in std::fs::read_dir(path)
+            .map_err(|error| AppError::new(format!("重新读取清理目录失败：{error}")))?
+        {
+            if cancellation.is_cancelled() {
+                return Err(AppError::new("清理已取消。"));
+            }
+            *entries_seen = entries_seen.saturating_add(1);
+            if *entries_seen > 100_000 || started.elapsed() >= std::time::Duration::from_secs(90) {
+                return Err(AppError::new("清理目录复核超过安全上限，已拒绝处置。"));
+            }
+            let path = entry
+                .map_err(|error| AppError::new(format!("读取清理目录项失败：{error}")))?
+                .path();
+            let metadata = std::fs::symlink_metadata(&path)
+                .map_err(|error| AppError::new(format!("读取清理目录项失败：{error}")))?;
+            if metadata.file_type().is_symlink() || is_reparse_point(&path)? {
+                return Err(AppError::new("清理目录包含重解析项，已拒绝处置。"));
+            }
+            if metadata.is_dir() {
+                visit(&path, depth + 1, started, entries_seen, bytes, cancellation)?;
+            } else if metadata.is_file() {
+                *bytes = bytes.saturating_add(metadata.len());
+            }
+        }
+        Ok(())
+    }
+
+    let mut bytes = 0_u64;
+    let mut entries_seen = 0_usize;
+    visit(
+        path,
+        0,
+        std::time::Instant::now(),
+        &mut entries_seen,
+        &mut bytes,
+        cancellation,
+    )?;
+    Ok(bytes)
+}
+
+#[cfg(windows)]
+fn permanently_delete_rule_directory(
+    path: &std::path::Path,
+    cancellation: &CancellationToken,
+) -> Result<String, AppError> {
+    struct DeleteState<'a> {
+        cancellation: &'a CancellationToken,
+        started: std::time::Instant,
+        entries_seen: usize,
+        deleted_entries: usize,
+        scheduled_entries: usize,
+        failures: Vec<String>,
+    }
+
+    impl DeleteState<'_> {
+        fn check(&self, depth: usize) -> Result<(), AppError> {
+            if self.cancellation.is_cancelled() {
+                return Err(AppError::new("永久删除已取消，目录可能已部分删除。"));
+            }
+            if depth > 64
+                || self.entries_seen >= 100_000
+                || self.started.elapsed() >= std::time::Duration::from_secs(90)
+            {
+                return Err(AppError::new(
+                    "永久删除达到目录深度、目录项或时间上限，目标可能已部分删除。",
+                ));
+            }
+            Ok(())
+        }
+    }
+
+    fn defer_or_record_directory_error(
+        path: &std::path::Path,
+        error: &str,
+        depth: usize,
+        state: &mut DeleteState<'_>,
+    ) -> Result<(), AppError> {
+        state.check(depth)?;
+        if schedule_file_delete_on_reboot(path)? {
+            state.scheduled_entries = state.scheduled_entries.saturating_add(1);
+        } else {
+            state
+                .failures
+                .push(format!("{}: {error}", path.display()));
+        }
+        Ok(())
+    }
+
+    fn visit(
+        path: &std::path::Path,
+        depth: usize,
+        state: &mut DeleteState<'_>,
+    ) -> Result<(), AppError> {
+        state.check(depth)?;
+        let metadata = std::fs::symlink_metadata(path)
+            .map_err(|error| AppError::new(format!("读取永久删除目标失败：{error}")))?;
+        if metadata.file_type().is_symlink() || is_reparse_point(path)? {
+            return Err(AppError::new("永久删除目标包含重解析项，已拒绝继续。"));
+        }
+
+        if metadata.is_dir() {
+            let entries = match std::fs::read_dir(path) {
+                Ok(entries) => entries,
+                Err(first_error) => {
+                    let first_message = first_error.to_string();
+                    if metadata.permissions().readonly() {
+                        match clear_scheduled_cleanup_readonly_attribute(path) {
+                            Ok(()) => match std::fs::read_dir(path) {
+                                Ok(entries) => entries,
+                                Err(retry_error) => {
+                                    defer_or_record_directory_error(
+                                        path,
+                                        &format!("{first_message}; 重试失败：{retry_error}"),
+                                        depth,
+                                        state,
+                                    )?;
+                                    return Ok(());
+                                }
+                            },
+                            Err(retry_error) => {
+                                defer_or_record_directory_error(
+                                    path,
+                                    &format!("{first_message}; 清除只读属性失败：{retry_error}"),
+                                    depth,
+                                    state,
+                                )?;
+                                return Ok(());
+                            }
+                        }
+                    } else {
+                        defer_or_record_directory_error(path, &first_message, depth, state)?;
+                        return Ok(());
+                    }
+                }
+            };
+            for entry in entries {
+                state.check(depth)?;
+                state.entries_seen = state.entries_seen.saturating_add(1);
+                let child = match entry {
+                    Ok(entry) => entry.path(),
+                    Err(error) => {
+                        state.failures.push(error.to_string());
+                        continue;
+                    }
+                };
+                match visit(&child, depth + 1, state) {
+                    Ok(()) => {}
+                    Err(error) if state.cancellation.is_cancelled() => return Err(error),
+                    Err(error)
+                        if state.started.elapsed() >= std::time::Duration::from_secs(90)
+                            || state.entries_seen >= 100_000
+                            || depth >= 64 =>
+                    {
+                        return Err(error);
+                    }
+                    Err(error) => state.failures.push(format!("{}: {error}", child.display())),
+                }
+            }
+            state.check(depth)?;
+            let current = std::fs::symlink_metadata(path)
+                .map_err(|error| AppError::new(format!("重新检查永久删除目录失败：{error}")))?;
+            if current.file_type().is_symlink() || is_reparse_point(path)? || !current.is_dir() {
+                return Err(AppError::new("永久删除目录在操作期间发生变化。"));
+            }
+            match std::fs::remove_dir(path) {
+                Ok(()) => state.deleted_entries = state.deleted_entries.saturating_add(1),
+                Err(first_error) => {
+                    if current.permissions().readonly() {
+                        let _ = clear_scheduled_cleanup_readonly_attribute(path);
+                        if std::fs::remove_dir(path).is_ok() {
+                            state.deleted_entries = state.deleted_entries.saturating_add(1);
+                            return Ok(());
+                        }
+                    }
+                    state.check(depth)?;
+                    if schedule_file_delete_on_reboot(path)? {
+                        state.scheduled_entries = state.scheduled_entries.saturating_add(1);
+                    } else {
+                        state
+                            .failures
+                            .push(format!("{}: {first_error}", path.display()));
+                    }
+                }
+            }
+        } else if metadata.is_file() {
+            match std::fs::remove_file(path) {
+                Ok(()) => state.deleted_entries = state.deleted_entries.saturating_add(1),
+                Err(first_error) => {
+                    if metadata.permissions().readonly() {
+                        let _ = clear_scheduled_cleanup_readonly_attribute(path);
+                        if std::fs::remove_file(path).is_ok() {
+                            state.deleted_entries = state.deleted_entries.saturating_add(1);
+                            return Ok(());
+                        }
+                    }
+                    state.check(depth)?;
+                    if schedule_file_delete_on_reboot(path)? {
+                        state.scheduled_entries = state.scheduled_entries.saturating_add(1);
+                    } else {
+                        state
+                            .failures
+                            .push(format!("{}: {first_error}", path.display()));
+                    }
+                }
+            }
+        } else {
+            return Err(AppError::new("永久删除目标不是普通文件或目录。"));
+        }
+        Ok(())
+    }
+
+    let mut state = DeleteState {
+        cancellation,
+        started: std::time::Instant::now(),
+        entries_seen: 0,
+        deleted_entries: 0,
+        scheduled_entries: 0,
+        failures: Vec::new(),
+    };
+    visit(path, 0, &mut state)?;
+    if !state.failures.is_empty() {
+        let preview = state
+            .failures
+            .iter()
+            .take(3)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("; ");
+        return Err(AppError::new(format!(
+            "目录有 {} 项未能删除或安排重启删除（已删除 {} 项，已安排 {} 项）：{}",
+            state.failures.len(),
+            state.deleted_entries,
+            state.scheduled_entries,
+            preview
+        )));
+    }
+    if state.scheduled_entries > 0 {
+        Ok(format!(
+            "目录内容已处理；{} 个占用项已安排在下次重启时删除。",
+            state.scheduled_entries
+        ))
+    } else {
+        Ok(format!(
+            "目录及其内容已永久删除（{} 项）。",
+            state.deleted_entries
+        ))
     }
 }
 

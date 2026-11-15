@@ -20,6 +20,10 @@ pub(super) enum CleanupTab {
     #[cfg(windows)]
     CcleanerRuleEstimate,
     #[cfg(windows)]
+    CcleanerRuleManager,
+    #[cfg(windows)]
+    CcleanerRuleExecution,
+    #[cfg(windows)]
     CcleanerRuleStore,
     #[cfg(windows)]
     CcleanerSpaceUsage,
@@ -179,6 +183,14 @@ impl UnifiedApp {
                 self.preferences.language,
                 "cleanup_overview_rule_estimate",
             )),
+            CleanupTab::CcleanerRuleManager => ui.label(crate::language::text(
+                self.preferences.language,
+                "cleanup_overview_rule_manager",
+            )),
+            CleanupTab::CcleanerRuleExecution => ui.label(crate::language::text(
+                self.preferences.language,
+                "cleanup_overview_rule_execution",
+            )),
             CleanupTab::CcleanerRuleStore => ui.label(crate::language::text(
                 self.preferences.language,
                 "cleanup_overview_rule_store",
@@ -327,6 +339,18 @@ impl UnifiedApp {
             #[cfg(windows)]
             ui.selectable_value(
                 &mut self.cleanup_tab,
+                CleanupTab::CcleanerRuleManager,
+                crate::language::text(self.preferences.language, "cleanup_tab_rule_manager"),
+            );
+            #[cfg(windows)]
+            ui.selectable_value(
+                &mut self.cleanup_tab,
+                CleanupTab::CcleanerRuleExecution,
+                crate::language::text(self.preferences.language, "cleanup_tab_rule_execution"),
+            );
+            #[cfg(windows)]
+            ui.selectable_value(
+                &mut self.cleanup_tab,
                 CleanupTab::CcleanerRuleStore,
                 crate::language::text(self.preferences.language, "cleanup_tab_rule_store"),
             );
@@ -432,6 +456,8 @@ impl UnifiedApp {
             && self.cleanup_tab != CleanupTab::WindowsClear
             && self.cleanup_tab != CleanupTab::JustCleanCDrive
             && self.cleanup_tab != CleanupTab::CcleanerRuleEstimate
+            && self.cleanup_tab != CleanupTab::CcleanerRuleManager
+            && self.cleanup_tab != CleanupTab::CcleanerRuleExecution
             && self.cleanup_tab != CleanupTab::CcleanerRuleStore
             && self.cleanup_tab != CleanupTab::CcleanerSpaceUsage
             && self.cleanup_tab != CleanupTab::CcleanerDownloadOrganizer
@@ -547,6 +573,8 @@ impl UnifiedApp {
             #[cfg(windows)]
             CleanupTab::CcleanerRuleEstimate => {}
             #[cfg(windows)]
+            CleanupTab::CcleanerRuleManager => {}
+            #[cfg(windows)]
             CleanupTab::CcleanerRuleStore => {}
             #[cfg(windows)]
             CleanupTab::CcleanerSpaceUsage => {}
@@ -638,6 +666,45 @@ impl UnifiedApp {
                 self.preferences.language,
                 cleanup_busy || self.security_operation_running(),
             ),
+            #[cfg(windows)]
+            CleanupTab::CcleanerRuleManager => {
+                let operations_busy = self.cleanup_busy() || self.security_operation_running();
+                let changed = self.ccleaner_rule_manager_panel.show(
+                    ui,
+                    self.theme,
+                    self.preferences.language,
+                    operations_busy,
+                );
+                if changed {
+                    let (builtin_rules, custom_rules) = self.ccleaner_rule_manager_panel.rules();
+                    self.ccleaner_rule_estimate_panel
+                        .set_rule_set(builtin_rules, custom_rules);
+                    self.ccleaner_rule_execution_panel.invalidate();
+                }
+            }
+            #[cfg(windows)]
+            CleanupTab::CcleanerRuleExecution => {
+                let (builtin_rules, custom_rules) = self.ccleaner_rule_manager_panel.rules();
+                let rules = builtin_rules
+                    .into_iter()
+                    .chain(custom_rules)
+                    .collect::<Vec<_>>();
+                let rules_saved = self.ccleaner_rule_manager_panel.can_execute();
+                let operations_busy = self.cleanup_busy() || self.security_operation_running();
+                self.ccleaner_rule_execution_panel.show(
+                    ui,
+                    self.theme,
+                    self.preferences.language,
+                    &rules,
+                    rules_saved,
+                    operations_busy,
+                );
+                if let Some((action, target, detail)) =
+                    self.ccleaner_rule_execution_panel.take_history_event()
+                {
+                    self.record_automation_action(&action, &target, &detail);
+                }
+            }
             #[cfg(windows)]
             CleanupTab::CcleanerRuleStore => self.ccleaner_rule_store_panel.show(
                 ui,

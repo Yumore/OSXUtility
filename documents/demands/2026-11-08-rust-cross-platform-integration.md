@@ -810,4 +810,11 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 ## 2026-11-16 Applications 与 ClamAV 界面源码清理
 
 - 删除已由 Rust 统一入口承接的 5 个 Applications SwiftUI 页面及独立 ClamAV SwiftUI 页面。Applications 服务/模型和 ClamAV manager 仍存在于旧 Swift 调用链中，本次不删未完成迁移或仍被调用的后端文件。
-- 规则商店和规则管理已迁入 Rust，但 Cleaner Plus 的规则执行仍待迁移；3 个 Python 主程序/测试继续保留。当前受跟踪产品源码为 74 个 Swift、3 个 Python、0 个 C#；Cargo toolchain/vendor 下的第三方源码不计入产品源码。
+- 规则商店、规则管理和规则驱动清理已迁入 Rust；Python 主程序及其两个测试仍保留，因为其它 Cleaner Plus 界面/工作流尚未全部达到对等。当前受跟踪产品源码为 53 个 Swift、3 个 Cleaner Plus Python、0 个 C#；Cargo toolchain/vendor 下的第三方源码不计入产品源码。
+
+## 2026-11-16 Cleaner Plus 规则执行迁移进度
+
+- 规则编辑/保存、内置与自定义规则状态、导入导出和规则商店现由 Rust Windows Material 页面承接。规则驱动清理也已接入统一 Cleanup：仅扫描已保存且启用的规则；完整无错误扫描后才能复核；二次确认固定候选选择、删除模式、可选系统还原点和风险确认。执行前按规则路径、候选类型、大小/修改时间与重解析点重验，支持 Windows 回收站/永久删除、逐项进度、取消、结果和 Automation 汇总。
+- 永久目录删除有递归深度、项数和时间上限；worker 意外退出时将逐项结果标为未知，避免伪造成功/失败计数。固定文案支持简中、繁中、英语。
+- Python 主程序及其两个测试仍包含其它 Cleaner Plus 界面/工作流，当前不能删除；本次只完成规则管理与规则执行切片。当前受跟踪产品 Swift 源码为 53 个，Cleaner Plus Python 源/测试为 3 个，C# 为 0 个。Cargo toolchain/vendor 下的第三方源码不计入产品源码。
+- 验证：定向 `rustfmt --check`、文案键静态检索、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。当前机器缺少 Windows Rust target 标准库，本次没有编译 Windows 专属代码，也未运行测试、GUI、真实清理或 Windows/Linux 实机验收。

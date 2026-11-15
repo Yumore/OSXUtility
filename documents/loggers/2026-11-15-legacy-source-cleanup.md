@@ -146,3 +146,11 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 对应能力由 Rust `macos_app_uninstall.rs`、`macos_app_uninstall_ui.rs`、`app_group_ownership.rs` 和 `uninstall_history.rs` 承担：应用发现、Bundle ID/Team ID/App Group 残留候选、执行前重新核验、移入用户废纸篓、历史记录、恢复和遗忘操作均已有统一入口实现。Rust 继续读取 `~/Library/Application Support/OSXUtility/uninstall-history.json`，并按 Swift 日期参考时钟转换旧记录时间，保留本地历史兼容。
 - 同步更新 Uninstally 集成需求文档中指向 Swift 服务和审阅弹窗的过时实现路径。保留其它仍由旧 Swift 调用链使用或尚未达到 Rust 对等的 Applications、Monitoring、Automation、Security 和 MacPorts 源码；Cleaner Plus 的 3 个 Python 源/测试仍待清理执行与完整工作流迁移，无受跟踪 C# 产品源码。
 - 当前受跟踪产品源码为 53 个 Swift、3 个 Cleaner Plus Python、0 个 C#。复核包含删除后类型引用扫描、历史文件路径/日期兼容检查和 `git diff --check`；没有运行构建、测试或 GUI，不能据此宣称真实卸载/恢复或跨平台 UI 已验收。
+
+## 2026-11-16 C Cleaner Plus 规则管理与执行迁入 Rust
+
+- 统一 Windows Cleanup 新增 Cleaner Plus 规则编辑、启停、排序、导入/导出与持久化页面，并将已保存的内置/自定义规则接入独立扫描和复核流程。扫描有规则数、目录项、候选数、错误数和运行时上限；取消、错误或达到上限的扫描不能进入执行。
+- 执行前冻结候选选择、回收站/永久删除模式、系统还原点选项和风险确认；再弹出列出首批候选的二次确认。Windows provider 重新验证本地路径、规则根、文件类型、扫描后大小/修改时间及重解析点；永久删除递归检查取消与目录/时间上限，并对只读或占用项尝试清除只读属性/安排重启删除。
+- 操作结果和 Automation 历史不写入目标路径；worker 意外停止时记录“逐项结果未知”，要求重新扫描核对，不伪报成功/失败数量。扫描、确认、结果和历史文案支持简中、繁中和英语。
+- Cleaner Plus Python 主程序和两个测试仍保留：本次完成的是规则管理与规则驱动清理链，旧 UI 还有其他工作流尚未全量对齐；不据此删除主程序或测试。再次清点后，受跟踪产品源码为 53 个 Swift、3 个 Cleaner Plus Python、0 个 C#。剩余 Swift 仍有未迁移功能，例如旧 `ApplicationsSourceSearchService.swift` 的 Komi/Repo Store 查询尚无 Rust 对应实现；本轮没有可整文件安全移除的 Swift/Python 源码，也没有剩余 C# 源码。
+- 验证：定向 `rustfmt --check`、规则执行文案键检索、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。当前机器没有 `x86_64-pc-windows-gnu` 标准库 target，因此 Windows 条件编译/provider 未由本次 Cargo 检查覆盖；未运行测试、GUI、Windows 清理操作或 Linux/Windows 构建。

@@ -46,6 +46,10 @@ pub mod ccleaner_cache_migration;
 pub mod ccleaner_download_organizer;
 #[path = "features/cleanup/ccleaner_rule_estimate.rs"]
 pub mod ccleaner_rule_estimate;
+#[path = "features/cleanup/ccleaner_rule_execution.rs"]
+pub mod ccleaner_rule_execution;
+#[path = "features/cleanup/ccleaner_rule_manager.rs"]
+pub mod ccleaner_rule_manager;
 #[path = "features/cleanup/ccleaner_rule_store.rs"]
 pub mod ccleaner_rule_store;
 #[path = "features/cleanup/ccleaner_rules.rs"]
