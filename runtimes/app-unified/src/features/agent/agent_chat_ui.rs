@@ -356,7 +356,7 @@ pub(crate) struct AgentChatPanel {
     extension_theme_diagnostics: Vec<String>,
     selected_extension_theme: Option<String>,
     extension_theme_dirty: bool,
-    extension_theme_error: bool,
+    extension_theme_error: Option<String>,
     extension_theme_save_error: bool,
     resources: app_agent::ChatResources,
     resources_reloading: bool,
@@ -430,7 +430,7 @@ impl AgentChatPanel {
                 {
                     self.selected_extension_theme = Some(saved.clone());
                     self.extension_theme_dirty = true;
-                    self.extension_theme_error = false;
+                    self.extension_theme_error = None;
                 }
             }
         }
@@ -440,13 +440,13 @@ impl AgentChatPanel {
                     .iter()
                     .find(|candidate| candidate.name == name)
             });
-            let applied = selected_theme
-                .map(|candidate| agent_markdown_view::apply_pi_theme_json(&candidate.json))
-                .unwrap_or(false);
-            if !applied {
+            let theme_error = selected_theme.and_then(|candidate| {
+                agent_markdown_view::apply_pi_theme_json(&candidate.json).err()
+            });
+            if selected_theme.is_none() || theme_error.is_some() {
                 agent_markdown_view::apply_material_theme(theme);
             }
-            self.extension_theme_error = selected_theme.is_some() && !applied;
+            self.extension_theme_error = theme_error;
             self.markdown_theme = Some(theme);
             self.extension_theme_dirty = false;
         }
@@ -2640,7 +2640,7 @@ impl AgentChatPanel {
             self.selected_extension_theme = None;
         }
         self.extension_theme_dirty = true;
-        self.extension_theme_error = false;
+        self.extension_theme_error = None;
     }
 
     fn show_extension_themes(
@@ -2700,10 +2700,11 @@ impl AgentChatPanel {
                             language::text(language, "agent_chat_pi_themes_unavailable"),
                         );
                     }
-                    if self.extension_theme_error {
+                    if let Some(error) = self.extension_theme_error.as_deref() {
                         ui.colored_label(
                             app_material::warning(),
-                            language::text(language, "agent_chat_pi_themes_invalid"),
+                            language::text(language, "agent_chat_pi_themes_invalid")
+                                .replace("{error}", error),
                         );
                     }
                     if self.extension_theme_save_error {
@@ -2719,7 +2720,7 @@ impl AgentChatPanel {
             preferences.pi_markdown_theme = selected;
             self.extension_theme_save_error = preferences.save().is_err();
             self.extension_theme_dirty = true;
-            self.extension_theme_error = false;
+            self.extension_theme_error = None;
         }
     }
 

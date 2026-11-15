@@ -77,15 +77,24 @@ pub(crate) fn apply_material_theme(mode: ThemeMode) {
     });
 }
 
-pub(crate) fn apply_pi_theme_json(json: &str) -> bool {
-    let Ok(theme_json) = app_agent::tui::theme_json::ThemeJson::parse(json) else {
-        return false;
-    };
-    let Ok(theme) = theme_json.to_theme() else {
-        return false;
-    };
+pub(crate) fn apply_pi_theme_json(json: &str) -> Result<(), String> {
+    let theme_json = app_agent::tui::theme_json::ThemeJson::parse(json)
+        .map_err(|error| bounded_theme_error(error.to_string()))?;
+    let theme = theme_json
+        .to_theme()
+        .map_err(|error| bounded_theme_error(error.to_string()))?;
     app_agent::tui::global_theme_manager().set(theme);
-    true
+    Ok(())
+}
+
+fn bounded_theme_error(value: String) -> String {
+    const MAX_CHARS: usize = 512;
+    let mut chars = value.chars().filter(|character| !character.is_control());
+    let mut message: String = chars.by_ref().take(MAX_CHARS - 1).collect();
+    if chars.next().is_some() {
+        message.push('…');
+    }
+    message
 }
 
 fn ansi_layout_job(ui: &egui::Ui, text: &str) -> LayoutJob {

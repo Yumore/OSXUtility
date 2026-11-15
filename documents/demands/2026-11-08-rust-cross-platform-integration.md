@@ -732,7 +732,7 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 ## 2026-11-15 pi-rust theme discovery diagnostics
 
 - Preserve diagnostics returned by the pinned `ThemeRegistry::discover` API and report rejected or unreadable theme files through the chat session snapshot. The Material theme panel shows them after startup, resource reload, and session fork.
-- Diagnostics are capped at eight entries and 512 characters each, with control characters removed. Theme JSON parsing still uses the existing generic “could not apply” fallback notice.
+- Discovery diagnostics are capped at eight entries and 512 characters each, with control characters removed. When a selected theme fails upstream JSON parsing or conversion, the Material panel now displays the upstream reason, capped at 512 characters with control characters removed, then falls back to the Material theme.
 - Validation: targeted `rustfmt --check`, `git diff --check`, a three-language localization audit, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. No tests, theme directory failure injection, GUI interaction, or Windows/Linux builds were run.
 
 ## 2026-11-15 macOS pinned screenshot Spaces behavior

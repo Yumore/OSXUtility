@@ -434,7 +434,7 @@
 ## 2026-11-15 pi-rust theme discovery diagnostics
 
 - Retained directory diagnostics from upstream `ThemeRegistry::discover` and added app-agent diagnostics for theme files skipped because they are non-regular, too large, or cannot be inspected, opened, or decoded as UTF-8. Diagnostics travel with Ready, resource-reload, and fork events.
-- The Material theme panel displays the current session's bounded diagnostics. Entries remove control characters and are capped at eight entries of at most 512 characters. Invalid theme JSON continues to use the existing generic fallback notice.
+- The Material theme panel displays the current session's bounded discovery diagnostics. Entries remove control characters and are capped at eight entries of at most 512 characters. Failed theme JSON parsing/conversion now returns the pinned upstream reason to the panel, bounded to 512 characters, before falling back to Material.
 - Validation: targeted `rustfmt --check`, `git diff --check`, a three-language localization audit, and locked offline macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. Existing Android recovery dead-code warnings and the `block 0.1.6` future-incompatibility notice remain. No tests, filesystem failure injection, GUI, or Windows/Linux builds were run.
 
 ## 2026-11-15 macOS pinned screenshot Spaces behavior
