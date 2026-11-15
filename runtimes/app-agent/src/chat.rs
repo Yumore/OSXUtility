@@ -118,6 +118,23 @@ pub struct ChatExtensionCommand {
     pub description: String,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChatExtensionCapabilitySummary {
+    pub loaded_extension_count: usize,
+    pub loaded_extension_names: Vec<String>,
+    pub tools: usize,
+    pub commands: usize,
+    pub flags: usize,
+    pub shortcuts: usize,
+    pub event_handlers: usize,
+    pub resource_discovery_hooks: usize,
+    pub prompt_transformers: usize,
+    pub tool_result_transformers: usize,
+    pub providers: usize,
+    pub oauth_providers: usize,
+    pub renderers: usize,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ChatOAuthOperation {
     Begin,
@@ -229,6 +246,7 @@ pub enum ChatEvent {
         queued_messages: Vec<ChatQueuedMessage>,
         resources: ChatResources,
         extension_commands: Vec<ChatExtensionCommand>,
+        extension_capabilities: ChatExtensionCapabilitySummary,
         oauth_providers: Vec<ChatOAuthProvider>,
     },
     ModelChanged {
@@ -271,6 +289,7 @@ pub enum ChatEvent {
         queued_messages: Vec<ChatQueuedMessage>,
         resources: ChatResources,
         extension_commands: Vec<ChatExtensionCommand>,
+        extension_capabilities: ChatExtensionCapabilitySummary,
         oauth_providers: Vec<ChatOAuthProvider>,
     },
     ResourcesReloaded {
@@ -279,6 +298,7 @@ pub enum ChatEvent {
         model: ai::Model,
         thinking_level: ai::types::ThinkingLevel,
         extension_commands: Vec<ChatExtensionCommand>,
+        extension_capabilities: ChatExtensionCapabilitySummary,
         oauth_providers: Vec<ChatOAuthProvider>,
         result: ChatResourceReloadResult,
     },
@@ -747,6 +767,92 @@ fn registered_extension_commands(
         .collect()
 }
 
+fn registered_extension_capabilities(
+    context: &cli::session::ReloadContext,
+) -> ChatExtensionCapabilitySummary {
+    const EVENT_TAGS: [crate::plugin_sdk::EventTag; crate::plugin_sdk::EVENT_TAG_COUNT] = [
+        crate::plugin_sdk::EventTag::ProjectTrust,
+        crate::plugin_sdk::EventTag::ResourcesDiscover,
+        crate::plugin_sdk::EventTag::SessionStart,
+        crate::plugin_sdk::EventTag::SessionInfoChanged,
+        crate::plugin_sdk::EventTag::SessionBeforeSwitch,
+        crate::plugin_sdk::EventTag::SessionBeforeFork,
+        crate::plugin_sdk::EventTag::SessionBeforeCompact,
+        crate::plugin_sdk::EventTag::SessionCompact,
+        crate::plugin_sdk::EventTag::SessionShutdown,
+        crate::plugin_sdk::EventTag::SessionBeforeTree,
+        crate::plugin_sdk::EventTag::SessionTree,
+        crate::plugin_sdk::EventTag::Context,
+        crate::plugin_sdk::EventTag::BeforeProviderRequest,
+        crate::plugin_sdk::EventTag::BeforeProviderHeaders,
+        crate::plugin_sdk::EventTag::AfterProviderResponse,
+        crate::plugin_sdk::EventTag::BeforeAgentStart,
+        crate::plugin_sdk::EventTag::AgentStart,
+        crate::plugin_sdk::EventTag::AgentEnd,
+        crate::plugin_sdk::EventTag::AgentSettled,
+        crate::plugin_sdk::EventTag::TurnStart,
+        crate::plugin_sdk::EventTag::TurnEnd,
+        crate::plugin_sdk::EventTag::MessageStart,
+        crate::plugin_sdk::EventTag::MessageUpdate,
+        crate::plugin_sdk::EventTag::MessageEnd,
+        crate::plugin_sdk::EventTag::ToolExecutionStart,
+        crate::plugin_sdk::EventTag::ToolExecutionUpdate,
+        crate::plugin_sdk::EventTag::ToolExecutionEnd,
+        crate::plugin_sdk::EventTag::ModelSelect,
+        crate::plugin_sdk::EventTag::ThinkingLevelSelect,
+        crate::plugin_sdk::EventTag::ToolCall,
+        crate::plugin_sdk::EventTag::ToolResult,
+        crate::plugin_sdk::EventTag::UserBash,
+        crate::plugin_sdk::EventTag::Input,
+        crate::plugin_sdk::EventTag::BeforeTuiStart,
+        crate::plugin_sdk::EventTag::UiPromptStart,
+        crate::plugin_sdk::EventTag::UiPromptEnd,
+        crate::plugin_sdk::EventTag::EditorChange,
+        crate::plugin_sdk::EventTag::TurnEndPayload,
+    ];
+
+    let Ok(session) = context.extension_session.lock() else {
+        return ChatExtensionCapabilitySummary::default();
+    };
+    let loaded_extension_names = session
+        .loaded_paths()
+        .iter()
+        .take(32)
+        .map(|path| {
+            path.file_stem()
+                .map(|name| name.to_string_lossy())
+                .unwrap_or_default()
+                .chars()
+                .filter(|character| !character.is_control())
+                .take(128)
+                .collect::<String>()
+        })
+        .collect();
+    let mut summary = ChatExtensionCapabilitySummary {
+        loaded_extension_count: session.loaded_paths().len(),
+        loaded_extension_names,
+        ..ChatExtensionCapabilitySummary::default()
+    };
+    let Some(snapshot) = session.snapshot() else {
+        return summary;
+    };
+    summary.tools = snapshot.tools().len();
+    summary.commands = snapshot.commands().len();
+    summary.flags = snapshot.flags().len();
+    summary.shortcuts = snapshot.shortcuts().len();
+    summary.event_handlers = EVENT_TAGS
+        .iter()
+        .map(|tag| snapshot.handlers_for(*tag).len())
+        .sum();
+    summary.resource_discovery_hooks = snapshot.resources_discover().len();
+    summary.prompt_transformers = snapshot.before_agent_start().len();
+    summary.tool_result_transformers = snapshot.tool_result().len();
+    summary.providers = snapshot.providers().len();
+    summary.oauth_providers = snapshot.oauth_providers().len();
+    summary.renderers = snapshot.renderers().len();
+    summary
+}
+
 fn bounded_extension_text(value: &str, max_chars: usize) -> String {
     let mut chars = value.chars();
     let text: String = chars.by_ref().take(max_chars).collect();
@@ -1178,6 +1284,7 @@ async fn run_chat(
             }
         };
     let mut extension_commands = registered_extension_commands(&reload_context);
+    let mut extension_capabilities = registered_extension_capabilities(&reload_context);
     let mut oauth_providers = crate::native_oauth::registered_providers(&reload_context);
     let mut project_context_sources =
         match install_selected_project_context(&harness, &cwd, &project_context_paths).await {
@@ -1265,6 +1372,7 @@ async fn run_chat(
             queued_messages,
             resources,
             extension_commands: extension_commands.clone(),
+            extension_capabilities: extension_capabilities.clone(),
             oauth_providers: oauth_providers.clone(),
         })
         .is_err()
@@ -1618,6 +1726,8 @@ async fn run_chat(
                                 break;
                             }
                             extension_commands = registered_extension_commands(&reload_context);
+                            extension_capabilities =
+                                registered_extension_capabilities(&reload_context);
                             oauth_providers = crate::native_oauth::registered_providers(&reload_context);
 
                             let models = reload_context
@@ -1694,6 +1804,7 @@ async fn run_chat(
                             model,
                             thinking_level,
                             extension_commands: extension_commands.clone(),
+                            extension_capabilities: extension_capabilities.clone(),
                             oauth_providers: oauth_providers.clone(),
                             result,
                         });
@@ -2044,6 +2155,8 @@ async fn run_chat(
                                 };
                                 let extension_commands =
                                     registered_extension_commands(&fork_reload_context);
+                                let extension_capabilities =
+                                    registered_extension_capabilities(&fork_reload_context);
                                 let fork_oauth_providers = crate::native_oauth::registered_providers(
                                     &fork_reload_context,
                                 );
@@ -2154,6 +2267,7 @@ async fn run_chat(
                                     queued_messages,
                                     resources,
                                     extension_commands,
+                                    extension_capabilities,
                                     oauth_providers: fork_oauth_providers.clone(),
                                 });
                                 oauth_providers = fork_oauth_providers;

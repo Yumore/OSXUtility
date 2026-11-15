@@ -371,6 +371,7 @@ pub(crate) struct AgentChatPanel {
     tool_approvals: Vec<app_agent::ToolApprovalRequest>,
     extension_dialog: Option<ExtensionDialogDraft>,
     extension_commands: Vec<app_agent::ChatExtensionCommand>,
+    extension_capabilities: app_agent::ChatExtensionCapabilitySummary,
     extension_command_args: String,
     extension_command_running: bool,
     extension_command_flow: Option<ExtensionCommandFlow>,
@@ -531,6 +532,7 @@ impl AgentChatPanel {
             self.show_tool_approvals(ui, theme, language);
             self.show_extension_dialog(ui, theme, language);
             self.show_extension_commands(ui, theme, language, can_manage_turn);
+            self.show_extension_capabilities(ui, theme, language);
             self.show_extension_oauth(
                 ui,
                 theme,
@@ -789,6 +791,7 @@ impl AgentChatPanel {
         self.pending_thinking_level = None;
         self.tool_approvals.clear();
         self.clear_durable_views();
+        self.extension_capabilities = app_agent::ChatExtensionCapabilitySummary::default();
         self.resources = app_agent::ChatResources::default();
         self.error = None;
         self.ensure_started();
@@ -2491,6 +2494,93 @@ impl AgentChatPanel {
         }
     }
 
+    fn show_extension_capabilities(&self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
+        if !self.ready {
+            return;
+        }
+        let summary = &self.extension_capabilities;
+        egui::CollapsingHeader::new(language::text(
+            language,
+            "agent_chat_extension_capabilities_title",
+        ))
+        .default_open(false)
+        .show(ui, |ui| {
+            super::material_card(ui, theme, |ui| {
+                ui.small(language::text(
+                    language,
+                    "agent_chat_extension_capabilities_description",
+                ));
+                if summary.loaded_extension_count == 0 {
+                    ui.weak(language::text(
+                        language,
+                        "agent_chat_extension_capabilities_empty",
+                    ));
+                    return;
+                }
+                ui.label(format!(
+                    "{}: {}",
+                    language::text(language, "agent_chat_extension_capabilities_loaded"),
+                    summary.loaded_extension_count
+                ));
+                for name in &summary.loaded_extension_names {
+                    ui.small(format!("• {name}"));
+                }
+                if summary.loaded_extension_count > summary.loaded_extension_names.len() {
+                    ui.small(
+                        language::text(language, "agent_chat_extension_capabilities_more").replace(
+                            "{count}",
+                            &(summary.loaded_extension_count
+                                - summary.loaded_extension_names.len())
+                            .to_string(),
+                        ),
+                    );
+                }
+                for (key, count) in [
+                    ("agent_chat_extension_capabilities_tools", summary.tools),
+                    (
+                        "agent_chat_extension_capabilities_commands",
+                        summary.commands,
+                    ),
+                    ("agent_chat_extension_capabilities_flags", summary.flags),
+                    (
+                        "agent_chat_extension_capabilities_shortcuts",
+                        summary.shortcuts,
+                    ),
+                    (
+                        "agent_chat_extension_capabilities_events",
+                        summary.event_handlers,
+                    ),
+                    (
+                        "agent_chat_extension_capabilities_resources",
+                        summary.resource_discovery_hooks,
+                    ),
+                    (
+                        "agent_chat_extension_capabilities_prompt_transforms",
+                        summary.prompt_transformers,
+                    ),
+                    (
+                        "agent_chat_extension_capabilities_result_transforms",
+                        summary.tool_result_transformers,
+                    ),
+                    (
+                        "agent_chat_extension_capabilities_providers",
+                        summary.providers,
+                    ),
+                    (
+                        "agent_chat_extension_capabilities_oauth",
+                        summary.oauth_providers,
+                    ),
+                    (
+                        "agent_chat_extension_capabilities_renderers",
+                        summary.renderers,
+                    ),
+                ] {
+                    ui.small(format!("{}: {count}", language::text(language, key)));
+                }
+            });
+        });
+    }
+
     fn show_extension_oauth(
         &mut self,
         ui: &mut egui::Ui,
@@ -2863,6 +2953,7 @@ impl AgentChatPanel {
                     queued_messages,
                     resources,
                     extension_commands,
+                    extension_capabilities,
                     oauth_providers,
                 }) => {
                     self.retry_available = retry_supported;
@@ -2872,6 +2963,7 @@ impl AgentChatPanel {
                     self.resource_reload_result = None;
                     self.clear_durable_views();
                     self.extension_commands = extension_commands;
+                    self.extension_capabilities = extension_capabilities;
                     self.oauth_providers = oauth_providers;
                     self.oauth_busy = None;
                     self.oauth_prompt = None;
@@ -3204,6 +3296,7 @@ impl AgentChatPanel {
                     queued_messages,
                     resources,
                     extension_commands,
+                    extension_capabilities,
                     oauth_providers,
                 }) => {
                     self.messages = history;
@@ -3213,6 +3306,7 @@ impl AgentChatPanel {
                     self.resource_reload_rejected = false;
                     self.resource_reload_result = None;
                     self.extension_commands = extension_commands;
+                    self.extension_capabilities = extension_capabilities;
                     self.oauth_providers = oauth_providers;
                     self.oauth_busy = None;
                     self.oauth_prompt = None;
@@ -3251,6 +3345,7 @@ impl AgentChatPanel {
                     model,
                     thinking_level,
                     extension_commands,
+                    extension_capabilities,
                     oauth_providers,
                     result,
                 }) => {
@@ -3264,6 +3359,7 @@ impl AgentChatPanel {
                     self.pending_model = None;
                     self.pending_thinking_level = None;
                     self.extension_commands = extension_commands;
+                    self.extension_capabilities = extension_capabilities;
                     self.oauth_providers = oauth_providers;
                     self.extension_dialog = None;
                     self.extension_command_flow = None;
