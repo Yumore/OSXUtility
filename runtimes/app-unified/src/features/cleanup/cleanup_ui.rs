@@ -152,9 +152,10 @@ impl UnifiedApp {
                     && !self.security_operation_running()
                 {
                     self.ccleaner_softlink_panel
-                        .analyze_existing_paths_on_entry();
+                        .analyze_existing_paths_on_entry(self.preferences.language);
                 }
-                self.ccleaner_softlink_panel.refresh_history_on_entry();
+                self.ccleaner_softlink_panel
+                    .refresh_history_on_entry(self.preferences.language);
                 self.ccleaner_softlink_tab_active = true;
             }
         } else {

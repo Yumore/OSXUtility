@@ -1,12 +1,15 @@
+use crate::activity_task_handle::ActivityTaskHandle;
+use crate::activity_task_reporter::ActivityTaskReporter;
 use crate::{language::Language, material_card as app_material_card};
 use app_core::cancellation::CancellationToken;
 use app_core::ccleaner_softlink::{
     CcleanerSoftlinkAnalysis, CcleanerSoftlinkHistoryRecord, CcleanerSoftlinkMode,
-    CcleanerSoftlinkOperationResult, CcleanerSoftlinkProgress, CcleanerSoftlinkProvider,
-    CcleanerSoftlinkRecommendation, CcleanerSoftlinkRecommendationProgress,
-    CcleanerSoftlinkRecommendationScan, CCLEANER_SOFTLINK_MOVE_CONFIRMATION,
-    CCLEANER_SOFTLINK_UNDO_CONFIRMATION,
+    CcleanerSoftlinkOperationResult, CcleanerSoftlinkProgress, CcleanerSoftlinkProgressStage,
+    CcleanerSoftlinkProvider, CcleanerSoftlinkRecommendation,
+    CcleanerSoftlinkRecommendationProgress, CcleanerSoftlinkRecommendationScan,
+    CCLEANER_SOFTLINK_MOVE_CONFIRMATION, CCLEANER_SOFTLINK_UNDO_CONFIRMATION,
 };
+use app_core::status::OperationStatus;
 use app_material::{self, ThemeMode};
 use eframe::egui::{self, TextEdit};
 use std::collections::BTreeSet;
@@ -41,6 +44,8 @@ enum ProgressSnapshot {
 /// the action to WindowsClear: its provider owns analysis, journaled migration, link creation,
 /// and resume/undo behavior.
 pub(super) struct CcleanerSoftlinkPanel {
+    activity_tasks: ActivityTaskHandle,
+    activity: Option<ActivityTaskReporter>,
     provider: Arc<dyn CcleanerSoftlinkProvider>,
     source: String,
     destination_root: String,
@@ -69,7 +74,10 @@ pub(super) struct CcleanerSoftlinkPanel {
 }
 
 impl CcleanerSoftlinkPanel {
-    pub(super) fn new(provider: Arc<dyn CcleanerSoftlinkProvider>) -> Self {
+    pub(super) fn new(
+        activity_tasks: ActivityTaskHandle,
+        provider: Arc<dyn CcleanerSoftlinkProvider>,
+    ) -> Self {
         let drive_roots = provider.available_drive_roots().unwrap_or_default();
         let system_drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".to_owned());
         let selected_roots = drive_roots
@@ -81,6 +89,8 @@ impl CcleanerSoftlinkPanel {
             .cloned()
             .collect();
         let panel = Self {
+            activity_tasks,
+            activity: None,
             provider,
             source: String::new(),
             destination_root: String::new(),
@@ -114,7 +124,7 @@ impl CcleanerSoftlinkPanel {
         self.operation.is_some()
     }
 
-    pub(super) fn analyze_existing_paths_on_entry(&mut self) {
+    pub(super) fn analyze_existing_paths_on_entry(&mut self, language: Language) {
         self.entry_analysis_pending = true;
         if !self.has_local_analysis_targets() {
             self.entry_analysis_pending = false;
@@ -124,13 +134,13 @@ impl CcleanerSoftlinkPanel {
             );
             return;
         }
-        self.try_start_entry_analysis(false);
+        self.try_start_entry_analysis(false, language);
     }
 
-    pub(super) fn refresh_history_on_entry(&mut self) {
+    pub(super) fn refresh_history_on_entry(&mut self, language: Language) {
         self.entry_history_pending = true;
         if !self.is_busy() {
-            self.try_start_entry_history();
+            self.try_start_entry_history(language);
         }
     }
 
@@ -195,7 +205,7 @@ impl CcleanerSoftlinkPanel {
             .collect()
     }
 
-    pub(super) fn poll(&mut self, context: &egui::Context) {
+    pub(super) fn poll(&mut self, context: &egui::Context, language: Language) {
         loop {
             let received = match self.receiver.as_ref() {
                 Some(receiver) => receiver.try_recv(),
@@ -222,11 +232,29 @@ impl CcleanerSoftlinkPanel {
                                     );
                                     self.analysis = Some(analysis);
                                     self.error = None;
+                                    self.finish_activity(
+                                        OperationStatus::Success,
+                                        crate::language::text(
+                                            language,
+                                            "softlink_activity_analysis_complete",
+                                        )
+                                        .to_owned(),
+                                    );
                                 }
                                 Err(error) => {
                                     self.analysis = None;
                                     self.error = Some(error);
                                     self.push_history("Analyze Softlink Plan", "result=failed");
+                                    let (status, summary_key) = if self.cancellation.is_cancelled()
+                                    {
+                                        (OperationStatus::Cancelled, "softlink_activity_cancelled")
+                                    } else {
+                                        (OperationStatus::Failure, "softlink_activity_failed")
+                                    };
+                                    self.finish_activity(
+                                        status,
+                                        crate::language::text(language, summary_key).to_owned(),
+                                    );
                                 }
                             }
                         }
@@ -254,6 +282,28 @@ impl CcleanerSoftlinkPanel {
                                             error_count
                                         ),
                                     );
+                                    let status = if scan.cancelled {
+                                        OperationStatus::Cancelled
+                                    } else if error_count > 0 {
+                                        OperationStatus::Partial
+                                    } else {
+                                        OperationStatus::Success
+                                    };
+                                    let candidate_count = count.to_string();
+                                    let issue_count = error_count.to_string();
+                                    self.finish_activity(
+                                        status,
+                                        render_softlink_template(
+                                            crate::language::text(
+                                                language,
+                                                "softlink_activity_recommendation_summary",
+                                            ),
+                                            &[
+                                                ("candidates", &candidate_count),
+                                                ("issues", &issue_count),
+                                            ],
+                                        ),
+                                    );
                                     if !scan.errors.is_empty() {
                                         self.error = Some(format!(
                                             "部分推荐路径无法扫描：{}",
@@ -268,6 +318,16 @@ impl CcleanerSoftlinkPanel {
                                     self.push_history(
                                         "Scan Softlink Recommendations",
                                         "result=failed",
+                                    );
+                                    let (status, summary_key) = if self.cancellation.is_cancelled()
+                                    {
+                                        (OperationStatus::Cancelled, "softlink_activity_cancelled")
+                                    } else {
+                                        (OperationStatus::Failure, "softlink_activity_failed")
+                                    };
+                                    self.finish_activity(
+                                        status,
+                                        crate::language::text(language, summary_key).to_owned(),
                                     );
                                 }
                             }
@@ -295,6 +355,23 @@ impl CcleanerSoftlinkPanel {
                                     if !result.succeeded {
                                         self.error = Some(result.message.clone());
                                     }
+                                    let (status, summary_key) = if result.cancelled {
+                                        (OperationStatus::Cancelled, "softlink_activity_cancelled")
+                                    } else if result.succeeded {
+                                        (
+                                            OperationStatus::Success,
+                                            "softlink_activity_migration_complete",
+                                        )
+                                    } else {
+                                        (
+                                            OperationStatus::Partial,
+                                            "softlink_activity_migration_incomplete",
+                                        )
+                                    };
+                                    self.finish_activity(
+                                        status,
+                                        crate::language::text(language, summary_key).to_owned(),
+                                    );
                                     self.result = Some(result);
                                 }
                                 Err(error) => {
@@ -303,25 +380,51 @@ impl CcleanerSoftlinkPanel {
                                         "Migrate C Cleaner Cache",
                                         &format!("mode={mode} result=failed"),
                                     );
+                                    let (status, summary_key) = if self.cancellation.is_cancelled()
+                                    {
+                                        (OperationStatus::Cancelled, "softlink_activity_cancelled")
+                                    } else {
+                                        (OperationStatus::Failure, "softlink_activity_failed")
+                                    };
+                                    self.finish_activity(
+                                        status,
+                                        crate::language::text(language, summary_key).to_owned(),
+                                    );
                                 }
                             }
-                            self.start_history_refresh();
+                            self.start_history_refresh(language);
                         }
                         WorkerMessage::History(result) => {
                             self.operation = None;
                             match result {
                                 Ok(history) => {
                                     let count = history.len();
+                                    let record_count = count.to_string();
                                     self.history = history;
                                     self.selected_history = self.history.len().checked_sub(1);
                                     self.push_history(
                                         "Load Softlink History",
                                         &format!("result=loaded records={count}"),
                                     );
+                                    self.finish_activity(
+                                        OperationStatus::Success,
+                                        render_softlink_template(
+                                            crate::language::text(
+                                                language,
+                                                "softlink_activity_history_summary",
+                                            ),
+                                            &[("count", &record_count)],
+                                        ),
+                                    );
                                 }
                                 Err(error) => {
                                     self.error = Some(error);
                                     self.push_history("Load Softlink History", "result=failed");
+                                    self.finish_activity(
+                                        OperationStatus::Failure,
+                                        crate::language::text(language, "softlink_activity_failed")
+                                            .to_owned(),
+                                    );
                                 }
                             }
                         }
@@ -346,6 +449,23 @@ impl CcleanerSoftlinkPanel {
                                     if !result.succeeded {
                                         self.error = Some(result.message.clone());
                                     }
+                                    let (status, summary_key) = if result.cancelled {
+                                        (OperationStatus::Cancelled, "softlink_activity_cancelled")
+                                    } else if result.succeeded {
+                                        (
+                                            OperationStatus::Success,
+                                            "softlink_activity_undo_complete",
+                                        )
+                                    } else {
+                                        (
+                                            OperationStatus::Partial,
+                                            "softlink_activity_undo_incomplete",
+                                        )
+                                    };
+                                    self.finish_activity(
+                                        status,
+                                        crate::language::text(language, summary_key).to_owned(),
+                                    );
                                     self.result = Some(result);
                                 }
                                 Err(error) => {
@@ -354,9 +474,19 @@ impl CcleanerSoftlinkPanel {
                                         "Restore C Cleaner Softlink",
                                         "result=failed",
                                     );
+                                    let (status, summary_key) = if self.cancellation.is_cancelled()
+                                    {
+                                        (OperationStatus::Cancelled, "softlink_activity_cancelled")
+                                    } else {
+                                        (OperationStatus::Failure, "softlink_activity_failed")
+                                    };
+                                    self.finish_activity(
+                                        status,
+                                        crate::language::text(language, summary_key).to_owned(),
+                                    );
                                 }
                             }
-                            self.start_history_refresh();
+                            self.start_history_refresh(language);
                         }
                     }
                 }
@@ -392,16 +522,21 @@ impl CcleanerSoftlinkPanel {
                             }
                         };
                         self.push_history(action, "result=worker-disconnected");
+                        self.finish_activity(
+                            OperationStatus::Unknown,
+                            crate::language::text(language, "softlink_activity_unknown").to_owned(),
+                        );
                         if matches!(operation, Operation::Migration | Operation::Undo) {
-                            self.start_history_refresh();
+                            self.start_history_refresh(language);
                         }
                     }
                     break;
                 }
             }
         }
+        self.report_activity_progress(language);
         if self.entry_history_pending && !self.is_busy() {
-            self.try_start_entry_history();
+            self.try_start_entry_history(language);
         }
         if self.is_busy() {
             context.request_repaint_after(Duration::from_millis(100));
@@ -423,7 +558,7 @@ impl CcleanerSoftlinkPanel {
         language: Language,
         host_busy: bool,
     ) {
-        self.poll(ui.ctx());
+        self.poll(ui.ctx(), language);
         self.show_contents(ui, theme, language, host_busy);
     }
 
@@ -563,7 +698,7 @@ impl CcleanerSoftlinkPanel {
                     )
                     .clicked()
                 {
-                    self.start_recommendation_scan();
+                    self.start_recommendation_scan(language);
                 }
             });
             if let Some(summary) = &self.recommendation_summary {
@@ -755,14 +890,14 @@ impl CcleanerSoftlinkPanel {
                 let has_paths =
                     !self.source.trim().is_empty() && !self.destination_root.trim().is_empty();
                 if has_paths && !busy {
-                    self.start_analysis(false);
+                    self.start_analysis(false, language);
                 } else if !has_paths {
                     self.error = Some(
                         "请填写有效的现有源路径和目标目录；页面进入不会猜测迁移位置。".to_owned(),
                     );
                 }
             }
-            self.try_start_entry_analysis(busy);
+            self.try_start_entry_analysis(busy, language);
             if !self.source.trim().is_empty() && !self.destination_root.trim().is_empty() {
                 let target = format!(
                     "{}\\{}",
@@ -866,7 +1001,7 @@ impl CcleanerSoftlinkPanel {
                         )
                         .clicked()
                     {
-                        self.start_migration();
+                        self.start_migration(language);
                     }
                 });
             });
@@ -888,7 +1023,7 @@ impl CcleanerSoftlinkPanel {
                     .add_enabled(!busy, egui::Button::new(text("softlink_refresh_history")))
                     .clicked()
                 {
-                    self.start_history_refresh();
+                    self.start_history_refresh(language);
                 }
             });
             if self.history.is_empty() {
@@ -942,7 +1077,7 @@ impl CcleanerSoftlinkPanel {
                             )
                             .clicked()
                         {
-                            self.start_undo(record.clone());
+                            self.start_undo(record.clone(), language);
                         }
                     });
                 });
@@ -968,7 +1103,7 @@ impl CcleanerSoftlinkPanel {
         self.result = None;
     }
 
-    fn start_analysis(&mut self, automatic_entry: bool) {
+    fn start_analysis(&mut self, automatic_entry: bool, language: Language) {
         if self.is_busy()
             || self.source.trim().is_empty()
             || self.destination_root.trim().is_empty()
@@ -976,7 +1111,7 @@ impl CcleanerSoftlinkPanel {
             return;
         }
         self.entry_analysis_pending = false;
-        self.begin_operation(Operation::Analysis);
+        self.begin_operation(Operation::Analysis, language);
         self.analysis = None;
         self.result = None;
         self.error = None;
@@ -1009,11 +1144,11 @@ impl CcleanerSoftlinkPanel {
         });
     }
 
-    fn start_recommendation_scan(&mut self) {
+    fn start_recommendation_scan(&mut self, language: Language) {
         if self.is_busy() || self.selected_roots.is_empty() {
             return;
         }
-        self.begin_operation(Operation::Recommendation);
+        self.begin_operation(Operation::Recommendation, language);
         self.recommendation_summary = None;
         self.recommendations.clear();
         self.error = None;
@@ -1030,7 +1165,7 @@ impl CcleanerSoftlinkPanel {
         });
     }
 
-    fn start_migration(&mut self) {
+    fn start_migration(&mut self, language: Language) {
         let Some(analysis) = self.analysis.clone() else {
             return;
         };
@@ -1040,7 +1175,7 @@ impl CcleanerSoftlinkPanel {
         {
             return;
         }
-        self.begin_operation(Operation::Migration);
+        self.begin_operation(Operation::Migration, language);
         self.result = None;
         self.error = None;
         let provider = Arc::clone(&self.provider);
@@ -1058,11 +1193,11 @@ impl CcleanerSoftlinkPanel {
         });
     }
 
-    fn start_history_refresh(&mut self) {
+    fn start_history_refresh(&mut self, language: Language) {
         if self.is_busy() {
             return;
         }
-        self.begin_operation(Operation::History);
+        self.begin_operation(Operation::History, language);
         let provider = Arc::clone(&self.provider);
         let (sender, receiver) = mpsc::channel();
         self.receiver = Some(receiver);
@@ -1071,20 +1206,20 @@ impl CcleanerSoftlinkPanel {
         });
     }
 
-    fn try_start_entry_analysis(&mut self, host_busy: bool) {
+    fn try_start_entry_analysis(&mut self, host_busy: bool, language: Language) {
         if self.entry_analysis_pending
             && !host_busy
             && !self.is_busy()
             && self.has_local_analysis_targets()
         {
-            self.start_analysis(true);
+            self.start_analysis(true, language);
         }
     }
 
-    fn try_start_entry_history(&mut self) {
+    fn try_start_entry_history(&mut self, language: Language) {
         if self.entry_history_pending && !self.is_busy() {
             self.entry_history_pending = false;
-            self.start_history_refresh();
+            self.start_history_refresh(language);
         }
     }
 
@@ -1101,14 +1236,14 @@ impl CcleanerSoftlinkPanel {
                 .any(|root| path_is_under_local_drive(&self.destination_root, root))
     }
 
-    fn start_undo(&mut self, record: CcleanerSoftlinkHistoryRecord) {
+    fn start_undo(&mut self, record: CcleanerSoftlinkHistoryRecord, language: Language) {
         if self.is_busy()
             || !self.undo_confirmed
             || self.undo_confirmation != CCLEANER_SOFTLINK_UNDO_CONFIRMATION
         {
             return;
         }
-        self.begin_operation(Operation::Undo);
+        self.begin_operation(Operation::Undo, language);
         self.error = None;
         self.result = None;
         let provider = Arc::clone(&self.provider);
@@ -1125,10 +1260,59 @@ impl CcleanerSoftlinkPanel {
         });
     }
 
-    fn begin_operation(&mut self, operation: Operation) {
+    fn begin_operation(&mut self, operation: Operation, language: Language) {
         self.operation = Some(operation);
         self.cancellation = CancellationToken::default();
         self.clear_progress();
+        let (title_key, stage_key) = softlink_activity_keys(operation);
+        let title = crate::language::text(language, title_key);
+        let stage = crate::language::text(language, stage_key);
+        let mut activity = if operation == Operation::History {
+            self.activity_tasks
+                .begin(title, crate::language::text(language, "nav_cleanup"))
+        } else {
+            self.activity_tasks.begin_cancellable(
+                title,
+                crate::language::text(language, "nav_cleanup"),
+                self.cancellation.clone(),
+            )
+        };
+        activity.progress(stage, None, None, stage);
+        self.activity = Some(activity);
+    }
+
+    fn report_activity_progress(&mut self, language: Language) {
+        let Some(operation) = self.operation else {
+            return;
+        };
+        let progress = self.progress.lock().ok().and_then(|value| value.clone());
+        let (stage_key, completed, total) = match (operation, progress) {
+            (Operation::Recommendation, Some(ProgressSnapshot::Recommendation(progress))) => (
+                "softlink_activity_recommendation_stage",
+                Some(progress.completed_roots as u64),
+                (progress.total_roots > 0).then_some(progress.total_roots as u64),
+            ),
+            (
+                Operation::Analysis | Operation::Migration | Operation::Undo,
+                Some(ProgressSnapshot::Operation(progress)),
+            ) => (
+                softlink_activity_progress_stage_key(operation, progress.stage),
+                Some(progress.completed_items as u64),
+                (progress.total_items > 0).then_some(progress.total_items as u64),
+            ),
+            _ => return,
+        };
+        let Some(activity) = self.activity.as_mut() else {
+            return;
+        };
+        let stage = crate::language::text(language, stage_key);
+        activity.progress(stage, completed, total, stage);
+    }
+
+    fn finish_activity(&mut self, status: OperationStatus, summary: String) {
+        if let Some(mut activity) = self.activity.take() {
+            activity.finish(status, summary);
+        }
     }
 
     fn clear_progress(&mut self) {
@@ -1140,6 +1324,53 @@ impl CcleanerSoftlinkPanel {
 
 fn material_card(ui: &mut egui::Ui, theme: ThemeMode, contents: impl FnOnce(&mut egui::Ui)) {
     app_material_card(ui, theme, contents);
+}
+
+fn softlink_activity_keys(operation: Operation) -> (&'static str, &'static str) {
+    match operation {
+        Operation::Analysis => (
+            "softlink_activity_analysis_title",
+            "softlink_activity_analysis_stage",
+        ),
+        Operation::Recommendation => (
+            "softlink_activity_recommendation_title",
+            "softlink_activity_recommendation_stage",
+        ),
+        Operation::Migration => (
+            "softlink_activity_migration_title",
+            "softlink_activity_migration_stage",
+        ),
+        Operation::History => (
+            "softlink_activity_history_title",
+            "softlink_activity_history_stage",
+        ),
+        Operation::Undo => (
+            "softlink_activity_undo_title",
+            "softlink_activity_undo_stage",
+        ),
+    }
+}
+
+fn softlink_activity_progress_stage_key(
+    operation: Operation,
+    stage: Option<CcleanerSoftlinkProgressStage>,
+) -> &'static str {
+    match stage {
+        Some(CcleanerSoftlinkProgressStage::Validating) => "softlink_progress_validating",
+        Some(CcleanerSoftlinkProgressStage::Estimating) => "softlink_progress_estimating",
+        Some(CcleanerSoftlinkProgressStage::Moving) => "softlink_progress_moving_items",
+        Some(CcleanerSoftlinkProgressStage::Linking) => "softlink_progress_creating_link",
+        Some(CcleanerSoftlinkProgressStage::Recording) => "softlink_progress_saving_history",
+        Some(CcleanerSoftlinkProgressStage::Undoing) => "softlink_progress_restoring",
+        Some(CcleanerSoftlinkProgressStage::Done) => "softlink_activity_done_stage",
+        None => match operation {
+            Operation::Analysis => "softlink_activity_analysis_stage",
+            Operation::Recommendation => "softlink_activity_recommendation_stage",
+            Operation::Migration => "softlink_activity_migration_stage",
+            Operation::History => "softlink_activity_history_stage",
+            Operation::Undo => "softlink_activity_undo_stage",
+        },
+    }
 }
 
 fn set_progress(progress: &Mutex<Option<ProgressSnapshot>>, value: ProgressSnapshot) {
@@ -1601,8 +1832,8 @@ pub(super) fn localize_softlink_message(language: Language, message: &str) -> St
         return text("softlink_recommendation_none").to_owned();
     }
     if let Some(counts) = message.strip_prefix("已扫描 ") {
-        if let Some((completed, total)) = counts.split_once(" 个磁盘") {
-            if let Some((completed, total)) = completed.split_once('/') {
+        if let Some((count_text, _)) = counts.split_once(" 个磁盘") {
+            if let Some((completed, total)) = count_text.split_once('/') {
                 return text("softlink_progress_roots")
                     .replace("{completed}", completed)
                     .replace("{total}", total);

@@ -1833,6 +1833,7 @@ impl UnifiedApp {
         > = std::sync::Arc::new(app_platform_windows::WindowsCcleanerSoftlink);
         #[cfg(windows)]
         let ccleaner_softlink_panel = ccleaner_softlink_panel::CcleanerSoftlinkPanel::new(
+            activity_task_handle.clone(),
             std::sync::Arc::clone(&ccleaner_softlink_provider),
         );
         #[cfg(windows)]
@@ -5548,8 +5549,12 @@ impl UnifiedApp {
         }
         #[cfg(windows)]
         {
-            self.ccleaner_softlink_panel.poll(context);
-            for (action, target, detail) in self.ccleaner_softlink_panel.take_history_events() {
+            self.ccleaner_softlink_panel
+                .poll(context, self.preferences.language);
+            for (action, target, detail) in self
+                .ccleaner_softlink_panel
+                .take_history_events(self.preferences.language)
+            {
                 self.record_automation_action(&action, &target, &detail);
             }
         }
