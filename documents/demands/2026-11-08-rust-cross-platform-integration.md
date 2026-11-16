@@ -888,7 +888,8 @@ Windows 端共用旧配置 resolver 读取 `cdisk_cleaner_bootstrap.json`、全�
 - 切换前仅迁移受支持 Rust 状态文件和经格式校验的规则包缓存；每个状态文件有字节上限，规则包缓存迁移另有限额。目标已有普通文件优先保留，源目录不删除；目录指针在迁移完成后原子更新。切换会重载规则管理、估算、执行和商店面板；后台规则操作运行时禁用切换，待保存规则会先写入旧目录，保存失败则中止切换。
 - 旧 `cdisk_cleaner_*` 配置读取器优先检查当前选择目录，兼容旧版手动配置目录中的设置/规则数据。Rust 诊断导出单独分组展示规则清理、计划清理、下载整理、软链接及缓存迁移操作摘要，兼容旧规则清理历史标记；并以有界 Activity 事件流提供当前运行会话记录。旧页面文本框逐行日志和未进入 Activity/操作历史的会话消息仍未完整迁入。Python 主程序仍有其它页面、日志、设置和工作流没有 Rust 对等实现，因此保留其主程序和两个上游测试。
 - 当前受跟踪产品源码为 Swift 0、C# 0、Python 3；此前已迁完的 Swift、C# 与许可证收集 Python 工具源码已不在跟踪清单中。Cargo 工具链/依赖目录中的第三方源码不计入。没有发现可进一步删除的整文件。
-- 验证：定向 Rust 格式检查、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过。Windows `cargo check --target x86_64-pc-windows-msvc` 因目标标准库缺少 `core` 失败，因此 Windows 专属 UI/API 分支未编译；未运行测试、GUI 或 Windows 实机行为。
+- 2026-11-17 Cleaner Plus 空文件夹扫描和移入系统废纸篓/回收站现写入共享 Activity：摘要只含结果数与跳过目录数，不含目标路径或 provider 原始错误；扫描出现不可读目录时标记部分完成，处置工作线程异常断开时标记结果未知。成功处置后的自动复扫单独记为扫描任务。该子功能的操作日志已迁移，Python 主程序其余页面日志/设置/工作流仍未完成对照，因此暂不删除剩余 Python 主程序和两份上游回归测试。
+- 验证：语言表 `rustfmt --check`、本次 `main.rs` 区段格式复核、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过。`main.rs` 全文件 rustfmt 检查仍报告未修改区段的既有格式差异，未重排无关代码。Windows `cargo check --target x86_64-pc-windows-msvc` 因目标标准库缺少 `core` 失败，因此 Windows 专属 UI/API 分支未编译；未运行测试、GUI 或 Windows 实机行为。
 
 ## 2026-11-17 Windows 软件卸载强制复核迁移
 

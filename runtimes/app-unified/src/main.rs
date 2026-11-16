@@ -898,6 +898,7 @@ struct UnifiedApp {
     pending_empty_folder_scan: Option<Receiver<Result<cleanup::EmptyFolderReport, String>>>,
     confirm_empty_folder_trash: Option<std::path::PathBuf>,
     pending_empty_folder_trash: Option<Receiver<Result<String, String>>>,
+    empty_folder_activity: Option<activity_task_reporter::ActivityTaskReporter>,
     empty_folder_trash_notice: Option<Result<String, String>>,
     orphan_report: Option<macos_orphans::ScanReport>,
     orphan_error: Option<String>,
@@ -2334,6 +2335,7 @@ impl UnifiedApp {
             pending_empty_folder_scan: None,
             confirm_empty_folder_trash: None,
             pending_empty_folder_trash: None,
+            empty_folder_activity: None,
             empty_folder_trash_notice: None,
             orphan_report: None,
             orphan_error: None,
@@ -3836,6 +3838,13 @@ impl UnifiedApp {
         if self.cleanup_busy() {
             return;
         }
+        self.empty_folder_activity = Some(self.activity_task_handle.begin(
+            language::text(
+                self.preferences.language,
+                "cleanup_activity_empty_folder_scan_title",
+            ),
+            language::text(self.preferences.language, "nav_cleanup"),
+        ));
         let path = self.cleanup_path.clone();
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
@@ -3858,6 +3867,16 @@ impl UnifiedApp {
         else {
             return;
         };
+        self.empty_folder_activity = Some(
+            self.activity_task_handle.begin(
+                language::text(
+                    self.preferences.language,
+                    "cleanup_activity_empty_folder_trash_title",
+                )
+                .replace("{trash}", cleanup::trash_name()),
+                language::text(self.preferences.language, "nav_cleanup"),
+            ),
+        );
         self.pending_cleanup_action_context = Some((
             "Move Empty Folder to Trash".to_owned(),
             folder.display().to_string(),
@@ -3868,6 +3887,16 @@ impl UnifiedApp {
         });
         self.empty_folder_trash_notice = None;
         self.pending_empty_folder_trash = Some(receiver);
+    }
+
+    fn finish_empty_folder_activity(
+        &mut self,
+        status: app_core::status::OperationStatus,
+        summary: String,
+    ) {
+        if let Some(mut activity) = self.empty_folder_activity.take() {
+            activity.finish(status, summary);
+        }
     }
 
     fn start_orphan_scan(&mut self) {
@@ -5849,14 +5878,42 @@ impl UnifiedApp {
         if let Some(receiver) = &self.pending_empty_folder_scan {
             match receiver.try_recv() {
                 Ok(Ok(report)) => {
+                    let status = if report.skipped_directories > 0 {
+                        app_core::status::OperationStatus::Partial
+                    } else {
+                        app_core::status::OperationStatus::Success
+                    };
+                    let summary = language::text(
+                        self.preferences.language,
+                        "cleanup_activity_empty_folder_scan_summary",
+                    )
+                    .replace("{count}", &report.total_count.to_string())
+                    .replace("{skipped}", &report.skipped_directories.to_string());
+                    self.finish_empty_folder_activity(status, summary);
                     self.empty_folder_report = Some(report);
                     self.pending_empty_folder_scan = None;
                 }
                 Ok(Err(error)) => {
+                    self.finish_empty_folder_activity(
+                        app_core::status::OperationStatus::Failure,
+                        language::text(
+                            self.preferences.language,
+                            "cleanup_activity_empty_folder_scan_failed",
+                        )
+                        .to_owned(),
+                    );
                     self.empty_folder_error = Some(error);
                     self.pending_empty_folder_scan = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
+                    self.finish_empty_folder_activity(
+                        app_core::status::OperationStatus::Failure,
+                        language::text(
+                            self.preferences.language,
+                            "cleanup_activity_empty_folder_scan_failed",
+                        )
+                        .to_owned(),
+                    );
                     self.empty_folder_error =
                         Some("Empty folder scan stopped unexpectedly.".to_owned());
                     self.pending_empty_folder_scan = None;
@@ -5870,6 +5927,20 @@ impl UnifiedApp {
             match receiver.try_recv() {
                 Ok(result) => {
                     let succeeded = result.is_ok();
+                    let (status, summary_key) = if succeeded {
+                        (
+                            app_core::status::OperationStatus::Success,
+                            "cleanup_activity_empty_folder_trash_succeeded",
+                        )
+                    } else {
+                        (
+                            app_core::status::OperationStatus::Failure,
+                            "cleanup_activity_empty_folder_trash_failed",
+                        )
+                    };
+                    let summary = language::text(self.preferences.language, summary_key)
+                        .replace("{trash}", cleanup::trash_name());
+                    self.finish_empty_folder_activity(status, summary);
                     self.record_cleanup_action(&result);
                     self.empty_folder_trash_notice = Some(result);
                     self.pending_empty_folder_trash = None;
@@ -5879,6 +5950,14 @@ impl UnifiedApp {
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     let error = "Moving folder to Trash stopped unexpectedly.".to_owned();
+                    self.finish_empty_folder_activity(
+                        app_core::status::OperationStatus::Unknown,
+                        language::text(
+                            self.preferences.language,
+                            "cleanup_activity_empty_folder_trash_unknown",
+                        )
+                        .to_owned(),
+                    );
                     self.record_cleanup_action(&Err(error.clone()));
                     self.empty_folder_trash_notice = Some(Err(error));
                     self.pending_empty_folder_trash = None;
