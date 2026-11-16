@@ -1,11 +1,43 @@
-use crate::{UnifiedApp, language, material_card};
+use crate::{language, material_card, UnifiedApp};
 use eframe::egui::{self, RichText};
 
 impl UnifiedApp {
-    pub(super) fn show_activity(&self, ui: &mut egui::Ui) {
+    pub(super) fn show_activity(&mut self, ui: &mut egui::Ui) {
         let language = self.preferences.language;
-        ui.heading(language::text(language, "activity_title"));
+        let mut export_requested = false;
+        ui.horizontal(|ui| {
+            ui.heading(language::text(language, "activity_title"));
+            if ui
+                .button(language::text(language, "activity_export_diagnostics"))
+                .clicked()
+            {
+                export_requested = true;
+            }
+        });
         ui.label(language::text(language, "activity_description"));
+        ui.small(language::text(language, "activity_export_privacy_note"));
+        if export_requested {
+            if let Some(result) = self.export_diagnostics() {
+                match result {
+                    Ok(path) => ui.colored_label(
+                        app_material::success(),
+                        language::text_with_values(
+                            language,
+                            "activity_export_succeeded",
+                            &[("path", path)],
+                        ),
+                    ),
+                    Err(error) => ui.colored_label(
+                        app_material::error(),
+                        language::text_with_values(
+                            language,
+                            "activity_export_failed",
+                            &[("error", error)],
+                        ),
+                    ),
+                };
+            }
+        }
         ui.add_space(12.0);
         if let Some(error) = &self.automation_notice {
             ui.colored_label(app_material::error(), error);
@@ -168,4 +200,138 @@ impl UnifiedApp {
                 });
         });
     }
+
+    fn export_diagnostics(&self) -> Option<Result<String, String>> {
+        let epoch_millis = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_millis())
+            .unwrap_or_default();
+        let file_name = format!("osxutility-diagnostics-{epoch_millis}.txt");
+        let path = rfd::FileDialog::new()
+            .add_filter("Text report", &["txt"])
+            .set_file_name(&file_name)
+            .save_file()?;
+        let report = self.build_diagnostics_report();
+        let result =
+            write_diagnostics_report(&path, &report).map(|()| path.to_string_lossy().into_owned());
+        Some(result)
+    }
+
+    fn build_diagnostics_report(&self) -> String {
+        let mut report = vec![
+            "OSXUtility diagnostic export".to_owned(),
+            format!("Application version: {}", env!("CARGO_PKG_VERSION")),
+            format!("Operating system: {}", std::env::consts::OS),
+            format!("Architecture: {}", std::env::consts::ARCH),
+            format!("Update channel: {:?}", self.preferences.update_channel),
+            format!("Exported at Unix milliseconds: {}", unix_millis()),
+        ];
+        if let Ok(executable) = std::env::current_exe() {
+            report.push(format!(
+                "Executable: {}",
+                redact_diagnostic_text(&executable.to_string_lossy())
+            ));
+        }
+
+        report.push(String::new());
+        report.push("===== Recent background tasks =====".to_owned());
+        for task in self.activity_task_center.snapshots().into_iter().take(40) {
+            let status = task
+                .status
+                .map(|status| format!("{status:?}"))
+                .unwrap_or_else(|| "Running".to_owned());
+            report.push(format!(
+                "[{}] {} / {} | status={} | elapsed_ms={}",
+                task.started_at_unix_millis,
+                redact_diagnostic_text(&task.metadata.category),
+                redact_diagnostic_text(&task.metadata.title),
+                status,
+                task.elapsed_milliseconds
+            ));
+            if !task.stage.is_empty() {
+                report.push(format!("Stage: {}", redact_diagnostic_text(&task.stage)));
+            }
+            if !task.message.is_empty() {
+                report.push(format!(
+                    "Message: {}",
+                    redact_diagnostic_text(&task.message)
+                ));
+            }
+            if !task.summary.is_empty() && task.summary != task.message {
+                report.push(format!(
+                    "Summary: {}",
+                    redact_diagnostic_text(&task.summary)
+                ));
+            }
+            for line in task.logs {
+                report.push(redact_diagnostic_text(&line));
+            }
+        }
+
+        report.push(String::new());
+        report.push("===== Recent automation actions =====".to_owned());
+        for event in self.automation.actions.iter().take(40) {
+            report.push(format!(
+                "[{}] {} | {} | {}",
+                crate::memory_automation::format_timestamp(event.captured_at_millis),
+                redact_diagnostic_text(&event.action),
+                redact_diagnostic_text(&event.target),
+                redact_diagnostic_text(&event.detail)
+            ));
+        }
+        report.join("\n") + "\n"
+    }
+}
+
+fn write_diagnostics_report(path: &std::path::Path, report: &str) -> Result<(), String> {
+    if path.as_os_str().is_empty() {
+        return Err("The export path is empty.".to_owned());
+    }
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
+            return Err("The export target must be a regular file.".to_owned());
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("Could not inspect the export target: {error}")),
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(path)
+        .map_err(|error| format!("Could not open the export target: {error}"))?;
+    use std::io::Write;
+    file.write_all(report.as_bytes())
+        .and_then(|()| file.sync_all())
+        .map_err(|error| format!("Could not write the diagnostic report: {error}"))
+}
+
+fn redact_diagnostic_text(value: &str) -> String {
+    static USER_PATHS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    let user_paths = USER_PATHS.get_or_init(|| {
+        let mut paths = ["LOCALAPPDATA", "APPDATA", "USERPROFILE", "HOME"]
+            .into_iter()
+            .filter_map(|name| std::env::var(name).ok())
+            .filter(|path| !path.is_empty())
+            .collect::<Vec<_>>();
+        paths.sort_by_key(|path| std::cmp::Reverse(path.len()));
+        paths
+    });
+    let mut redacted = value
+        .chars()
+        .take(4_096)
+        .filter(|character| !character.is_control() || *character == '\t')
+        .collect::<String>();
+    for path in user_paths {
+        redacted = redacted.replace(path.as_str(), "~");
+    }
+    redacted
+}
+
+fn unix_millis() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or_default()
 }

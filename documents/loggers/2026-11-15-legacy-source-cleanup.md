@@ -202,3 +202,10 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - Windows 配置层将规则保护和隐藏身份保存到 `LOCALAPPDATA/AntiDefender/ccleaner-rule-manager-preferences.json`，采用 256 KiB 读取上限、普通文件与重解析点检查、版本/字段验证、临时文件和原子替换。规则管理页保留完整内置目录用于保存排序；估算、审计和执行只接收未隐藏规则。
 - 受跟踪旧源码仍为 Swift 0、C# 0、Python 3、PowerShell 230。Cleaner Plus Python 主程序仍包含托盘、可移植配置目录迁移、诊断导出及其它页面/兼容流程，不删除主程序或测试。
 - 复核：核心规则、Windows 规则持久化/管理/商店模块和规则管理 UI 的定向 `rustfmt --check`、`git diff --check` 与锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。`main.rs` 与历史未全量格式化的 `language.rs` 仅做差异检查。Windows Rust target 未安装，Windows 平台 crate 不能在 macOS 主机上做有效目标检查；未运行测试、GUI、Release 打包或 Windows/Linux 构建。
+
+## 2026-11-16 Cleaner Plus 诊断日志导出迁入 Rust
+
+- Activity 页新增诊断日志导出，报告应用版本、系统/架构、更新通道、最近 40 项后台任务及其有界日志，以及最近 40 项 Automation 操作。保存路径由原生文件对话框选择，写入前拒绝符号链接和非普通文件。
+- 报告逐项截断日志字段、移除控制字符，并将本机 `HOME`、`USERPROFILE`、`LOCALAPPDATA`、`APPDATA` 路径替换为 `~`；界面提示分享前检查内容。该导出使用统一 Activity 数据，尚未复刻 Python 各旧页面独立文本框的日志内容。
+- 受跟踪 Swift/C# 仍为 0；3 个 Cleaner Plus Python 文件仍不能删除，主程序还承担其它页面和托盘/配置兼容流程，且两份回归测试未迁移。
+- 复核：Activity UI 定向 `rustfmt --check`、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI/保存对话框、Release 打包或 Windows/Linux 构建。
