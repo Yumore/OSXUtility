@@ -83,7 +83,7 @@ mod ccleaner_rule_store_panel;
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/cleanup/ccleaner_space_usage_panel.rs"]
 mod ccleaner_space_usage_panel;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(windows)]
 #[path = "features/cleanup/ccleaner_download_organizer_panel.rs"]
 mod ccleaner_download_organizer_panel;
 #[cfg(windows)]
