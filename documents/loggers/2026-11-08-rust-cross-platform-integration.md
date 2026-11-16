@@ -514,3 +514,5 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 2026-11-17 Activity 页面日志类别筛选：Activity 任务卡片按当前保留快照的类别筛选，默认显示全部；诊断导出也按类别分组包含最多 100 个快照。筛选结果保持最近顺序及 100 条上限，选中类别退出保留集后自动清除筛选。只影响已接入 Activity 的操作。新增两条三语文案；rustfmt、`git diff --check` 和锁定离线 macOS cargo check 通过，未运行测试或 GUI。
 
 2026-11-17 Cleaner Plus 空文件夹日志迁移：Rust 清理页的空文件夹扫描与移入系统废纸篓/回收站操作接入共享 Activity。扫描仅报告发现数和跳过目录数；存在跳过项时标为部分完成。处置仅输出本地化通用结果，工作线程断开时标为结果未知并提示重新扫描；成功处置触发的复扫作为独立任务。Activity 不包含空文件夹路径和原始错误，详情仍留在清理页面。三种语言新增扫描/处置文案。语言表 `rustfmt --check`、本次 `main.rs` 区段格式复核、`git diff --check` 和锁定离线 macOS cargo check 通过；全文件 `main.rs` 检查仍有未修改区段的既有格式差异。未运行测试、GUI 或空文件夹操作。Python 旧页面的其它日志行为仍需逐项核对；旧主程序暂不删除。
+
+2026-11-17 Windows 无效快捷方式 Activity：扫描使用与页面相同的取消令牌，Activity 显示扫描开始和结果计数；隔离操作只汇报移动/失败数，并保持不可取消。扫描有部分错误时标为 Partial；配置错误标为 Failure；隔离确认/权限/顶层执行器错误标为 Failure，panic 或工作线程断开记为 Unknown，要求重新扫描复核。当前执行器将逐文件处置错误放在结构化结果中，顶层错误发生在源文件移动之前。Activity 标题/结果支持简中、繁中和英语，不包含路径或原始诊断。定向 rustfmt、语言占位符核对、`git diff --check` 和锁定离线 macOS cargo check 通过；Windows-only 面板不在该 host 编译范围内，当前工具链没有 Windows 标准库 target。未运行测试、Windows 构建、扫描、隔离或 GUI。

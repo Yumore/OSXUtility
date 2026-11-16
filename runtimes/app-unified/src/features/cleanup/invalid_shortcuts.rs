@@ -1,3 +1,5 @@
+use crate::activity_task_handle::ActivityTaskHandle;
+use crate::activity_task_reporter::ActivityTaskReporter;
 use app_core::cancellation::CancellationToken;
 use app_core::cleanup_operation::{CleanupExecutor, CleanupOperationResult};
 use app_core::invalid_shortcut_scan::{
@@ -6,6 +8,7 @@ use app_core::invalid_shortcut_scan::{
 };
 use app_core::operation_id::OperationId;
 use app_core::platform::PlatformInfo;
+use app_core::status::OperationStatus;
 use eframe::egui;
 use std::collections::BTreeSet;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -26,11 +29,17 @@ enum WorkerMessage {
         generation: u64,
         audit: InvalidShortcutScanAudit,
     },
-    Quarantine(Result<CleanupOperationResult, String>),
+    Quarantine(Result<CleanupOperationResult, QuarantineFailure>),
     Reveal(Result<(), String>),
 }
 
+enum QuarantineFailure {
+    Rejected(String),
+    OutcomeUnknown(String),
+}
+
 pub(super) struct KuduInvalidShortcutsPanel {
+    activity_task_handle: ActivityTaskHandle,
     scanner: Arc<dyn InvalidShortcutScanner>,
     cleanup_executor: Arc<dyn CleanupExecutor>,
     platform: Arc<dyn PlatformInfo>,
@@ -45,12 +54,13 @@ pub(super) struct KuduInvalidShortcutsPanel {
     error: Option<String>,
     operation: Option<Operation>,
     receiver: Option<mpsc::Receiver<WorkerMessage>>,
+    activity: Option<ActivityTaskReporter>,
     history_events: Vec<(String, String, String)>,
     entry_scan_started: bool,
 }
 
 impl KuduInvalidShortcutsPanel {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(activity_task_handle: ActivityTaskHandle) -> Self {
         use app_core::drive_roots::DriveRootsProvider;
 
         let mut roots = app_platform_windows::WindowsDriveRoots.available_roots();
@@ -66,6 +76,7 @@ impl KuduInvalidShortcutsPanel {
             .collect();
 
         Self {
+            activity_task_handle,
             scanner: Arc::new(app_platform_windows::WindowsInvalidShortcutScanner),
             cleanup_executor: Arc::new(app_platform_windows::WindowsCleanupExecutor),
             platform: Arc::new(app_platform_windows::WindowsPlatform),
@@ -80,6 +91,7 @@ impl KuduInvalidShortcutsPanel {
             error: None,
             operation: None,
             receiver: None,
+            activity: None,
             history_events: Vec::new(),
             entry_scan_started: false,
         }
@@ -104,6 +116,11 @@ impl KuduInvalidShortcutsPanel {
                 self.receiver = None;
                 self.operation = None;
                 if generation != self.scan_generation || audit.cancelled {
+                    self.finish_activity(
+                        OperationStatus::Cancelled,
+                        crate::language::text(language, "invalid_shortcuts_history_cancelled")
+                            .to_owned(),
+                    );
                     self.audit = None;
                     self.selected_paths.clear();
                     self.confirmation.clear();
@@ -116,6 +133,7 @@ impl KuduInvalidShortcutsPanel {
                     );
                 } else {
                     let candidate_count = audit.candidates.len();
+                    let configuration_failed = audit.configuration_error.is_some();
                     let error_count =
                         audit.scan_errors.len() + usize::from(audit.configuration_error.is_some());
                     self.error = None;
@@ -130,6 +148,16 @@ impl KuduInvalidShortcutsPanel {
                             ("candidates", candidate_count.to_string()),
                             ("errors", error_count.to_string()),
                         ],
+                    );
+                    self.finish_activity(
+                        if configuration_failed {
+                            OperationStatus::Failure
+                        } else if error_count > 0 {
+                            OperationStatus::Partial
+                        } else {
+                            OperationStatus::Success
+                        },
+                        detail.clone(),
                     );
                     self.record_history(
                         language,
@@ -151,6 +179,16 @@ impl KuduInvalidShortcutsPanel {
                         ("failed", failed.to_string()),
                     ],
                 );
+                self.finish_activity(
+                    if failed == 0 {
+                        OperationStatus::Success
+                    } else if result.moved_file_count > 0 {
+                        OperationStatus::Partial
+                    } else {
+                        OperationStatus::Failure
+                    },
+                    detail.clone(),
+                );
                 self.record_history(
                     language,
                     "invalid_shortcuts_action",
@@ -163,16 +201,31 @@ impl KuduInvalidShortcutsPanel {
                 self.confirmation.clear();
                 self.error = None;
             }
-            Some(Ok(WorkerMessage::Quarantine(Err(error)))) => {
+            Some(Ok(WorkerMessage::Quarantine(Err(failure)))) => {
                 self.receiver = None;
                 self.operation = None;
+                let (status, summary_key, error) = match failure {
+                    QuarantineFailure::Rejected(error) => (
+                        OperationStatus::Failure,
+                        "invalid_shortcuts_history_quarantine_failed",
+                        error,
+                    ),
+                    QuarantineFailure::OutcomeUnknown(error) => (
+                        OperationStatus::Unknown,
+                        "invalid_shortcuts_history_quarantine_unknown",
+                        error,
+                    ),
+                };
+                self.finish_activity(
+                    status,
+                    crate::language::text(language, summary_key).to_owned(),
+                );
                 self.error = Some(error);
                 self.record_history(
                     language,
                     "invalid_shortcuts_action",
                     "invalid_shortcuts_target_quarantine",
-                    crate::language::text(language, "invalid_shortcuts_history_quarantine_failed")
-                        .to_owned(),
+                    crate::language::text(language, summary_key).to_owned(),
                 );
             }
             Some(Ok(WorkerMessage::Reveal(Ok(())))) => {
@@ -185,9 +238,30 @@ impl KuduInvalidShortcutsPanel {
                 self.error = Some(error);
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
-                let message = match self.operation {
-                    Some(Operation::Scan) => "Shortcut scan exited unexpectedly.",
-                    Some(Operation::Quarantine) => "Shortcut quarantine exited unexpectedly.",
+                let operation = self.operation;
+                let message = match operation {
+                    Some(Operation::Scan) => {
+                        self.finish_activity(
+                            OperationStatus::Failure,
+                            crate::language::text(
+                                language,
+                                "invalid_shortcuts_history_scan_failed",
+                            )
+                            .to_owned(),
+                        );
+                        "Shortcut scan exited unexpectedly."
+                    }
+                    Some(Operation::Quarantine) => {
+                        self.finish_activity(
+                            OperationStatus::Unknown,
+                            crate::language::text(
+                                language,
+                                "invalid_shortcuts_history_quarantine_unknown",
+                            )
+                            .to_owned(),
+                        );
+                        "Shortcut quarantine exited unexpectedly."
+                    }
                     Some(Operation::Reveal) => "Reveal-location action exited unexpectedly.",
                     None => return,
                 };
@@ -210,7 +284,7 @@ impl KuduInvalidShortcutsPanel {
     ) {
         if !self.entry_scan_started && !other_operations_busy {
             self.entry_scan_started = true;
-            self.start_scan();
+            self.start_scan(language);
         }
         let controls_busy = other_operations_busy || self.is_busy();
         ui.heading(crate::language::text(language, "invalid_shortcuts_tab"));
@@ -248,7 +322,7 @@ impl KuduInvalidShortcutsPanel {
                 )
                 .clicked()
             {
-                self.start_scan();
+                self.start_scan(language);
             }
             if ui
                 .add_enabled(
@@ -465,7 +539,7 @@ impl KuduInvalidShortcutsPanel {
                     )
                     .clicked()
                 {
-                    self.start_quarantine();
+                    self.start_quarantine(language);
                 }
             });
         }
@@ -503,7 +577,7 @@ impl KuduInvalidShortcutsPanel {
         self.error = None;
     }
 
-    fn start_scan(&mut self) {
+    fn start_scan(&mut self, language: crate::language::Language) {
         if self.is_busy() {
             return;
         }
@@ -517,6 +591,15 @@ impl KuduInvalidShortcutsPanel {
         let generation = self.scan_generation;
         let cancellation = CancellationToken::default();
         self.scan_cancellation = cancellation.clone();
+        self.activity = Some(self.activity_task_handle.begin_cancellable(
+            format!(
+                "{} · {}",
+                crate::language::text(language, "invalid_shortcuts_action"),
+                crate::language::text(language, "invalid_shortcuts_target_scan")
+            ),
+            crate::language::text(language, "nav_cleanup"),
+            cancellation.clone(),
+        ));
         let (sender, receiver) = mpsc::channel();
         thread::spawn(move || {
             let audit = catch_unwind(AssertUnwindSafe(|| scanner.scan(&roots, &cancellation)))
@@ -539,7 +622,7 @@ impl KuduInvalidShortcutsPanel {
         self.error = None;
     }
 
-    fn start_quarantine(&mut self) {
+    fn start_quarantine(&mut self, language: crate::language::Language) {
         if self.is_busy()
             || self.confirmation != INVALID_SHORTCUT_CLEAN_CONFIRMATION
             || self.selected_paths.is_empty()
@@ -558,14 +641,24 @@ impl KuduInvalidShortcutsPanel {
         let scanner = Arc::clone(&self.scanner);
         let executor = Arc::clone(&self.cleanup_executor);
         let platform = Arc::clone(&self.platform);
+        self.activity = Some(self.activity_task_handle.begin(
+            format!(
+                "{} · {}",
+                crate::language::text(language, "invalid_shortcuts_action"),
+                crate::language::text(language, "invalid_shortcuts_target_quarantine")
+            ),
+            crate::language::text(language, "nav_cleanup"),
+        ));
         let (sender, receiver) = mpsc::channel();
         thread::spawn(move || {
             let result = catch_unwind(AssertUnwindSafe(|| {
-                let snapshot = platform.snapshot().map_err(|error| error.to_string())?;
+                let snapshot = platform
+                    .snapshot()
+                    .map_err(|error| QuarantineFailure::Rejected(error.to_string()))?;
                 if !snapshot.elevated {
-                    return Err(
+                    return Err(QuarantineFailure::Rejected(
                         "Quarantining invalid shortcuts requires administrator rights.".to_owned(),
-                    );
+                    ));
                 }
                 let cancellation = CancellationToken::default();
                 let current = scanner.scan(&roots, &cancellation);
@@ -574,13 +667,16 @@ impl KuduInvalidShortcutsPanel {
                     &current,
                     &selected,
                     &confirmation,
-                )?;
+                )
+                .map_err(|error| QuarantineFailure::Rejected(error.to_string()))?;
                 executor
                     .quarantine(&candidates, &OperationId::new().to_string(), false)
-                    .map_err(|error| error.to_string())
+                    .map_err(|error| QuarantineFailure::Rejected(error.to_string()))
             }))
             .unwrap_or_else(|_| {
-                Err("The invalid-shortcut quarantine worker exited unexpectedly.".to_owned())
+                Err(QuarantineFailure::OutcomeUnknown(
+                    "The invalid-shortcut quarantine worker exited unexpectedly.".to_owned(),
+                ))
             });
             let _ = sender.send(WorkerMessage::Quarantine(result));
         });
@@ -607,6 +703,12 @@ impl KuduInvalidShortcutsPanel {
         self.receiver = Some(receiver);
         self.operation = Some(Operation::Reveal);
         self.error = None;
+    }
+
+    fn finish_activity(&mut self, status: OperationStatus, summary: String) {
+        if let Some(mut activity) = self.activity.take() {
+            activity.finish(status, summary);
+        }
     }
 
     fn record_history(

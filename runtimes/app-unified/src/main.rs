@@ -1871,7 +1871,8 @@ impl UnifiedApp {
             app_space.history_provider(),
         );
         #[cfg(windows)]
-        let kudu_invalid_shortcuts_panel = invalid_shortcuts::KuduInvalidShortcutsPanel::new();
+        let kudu_invalid_shortcuts_panel =
+            invalid_shortcuts::KuduInvalidShortcutsPanel::new(activity_task_handle.clone());
         #[cfg(windows)]
         let kudu_network_cleanup_panel = network_cleanup::KuduNetworkCleanupPanel::new(
             std::sync::Arc::new(app_platform_windows::WindowsKuduNetworkCleanup::default()),
