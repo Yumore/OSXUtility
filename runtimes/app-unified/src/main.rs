@@ -796,6 +796,10 @@ struct UnifiedApp {
     #[cfg(windows)]
     ccleaner_rule_store_tab_active: bool,
     #[cfg(windows)]
+    ccleaner_config_directory_error: Option<String>,
+    #[cfg(windows)]
+    ccleaner_config_directory_changed: bool,
+    #[cfg(windows)]
     ccleaner_space_usage_panel: ccleaner_space_usage_panel::CCleanerSpaceUsagePanel,
     #[cfg(windows)]
     ccleaner_space_usage_tab_active: bool,
@@ -1122,6 +1126,99 @@ struct UnifiedApp {
 }
 
 impl UnifiedApp {
+    #[cfg(windows)]
+    fn change_ccleaner_data_directory(&mut self, directory: Option<&std::path::Path>) {
+        self.ccleaner_config_directory_error = None;
+        self.ccleaner_config_directory_changed = false;
+        let language = self.preferences.language;
+        let busy = self.ccleaner_rule_store_panel.is_busy()
+            || self.ccleaner_rule_execution_panel.is_busy()
+            || self.ccleaner_rule_estimate_panel.is_busy()
+            || self.ccleaner_rule_manager_panel.has_unsaved_changes();
+        if busy {
+            self.ccleaner_config_directory_error = Some(
+                language::text(language, "ccleaner_data_directory_busy").to_owned(),
+            );
+            return;
+        }
+        if let Err(error) = app_platform_windows::set_ccleaner_data_directory(directory) {
+            self.ccleaner_config_directory_error = Some(error.to_string());
+            return;
+        }
+        self.reload_ccleaner_rule_configuration();
+        self.ccleaner_config_directory_changed = true;
+    }
+
+    #[cfg(windows)]
+    fn reload_ccleaner_rule_configuration(&mut self) {
+        let mut errors = Vec::new();
+        let (builtin_rules, mut preferences) =
+            match app_platform_windows::load_default_ccleaner_rules_for_manager() {
+                Ok((rules, preferences)) => (rules, preferences),
+                Err(error) => {
+                    errors.push(error.to_string());
+                    (
+                        Vec::new(),
+                        app_core::ccleaner_rules::CcleanerRuleManagerPreferences::default(),
+                    )
+                }
+            };
+        let custom_rules = match app_platform_windows::load_custom_ccleaner_rules() {
+            Ok(rules) => rules,
+            Err(error) => {
+                errors.push(error.to_string());
+                Vec::new()
+            }
+        };
+        if preferences.rule_type_order.is_empty() {
+            match app_platform_windows::import_legacy_ccleaner_rule_type_order(
+                &builtin_rules,
+                &custom_rules,
+            ) {
+                Ok(Some(order)) => preferences.rule_type_order = order,
+                Ok(None) => {}
+                Err(error) => errors.push(error.to_string()),
+            }
+        }
+        let load_error = (!errors.is_empty()).then(|| errors.join(" "));
+        let visible_builtin_rules = app_core::ccleaner_rules::visible_builtin_ccleaner_rules(
+            &builtin_rules,
+            &preferences,
+        );
+        let estimate_rules = app_core::ccleaner_rules::merge_ccleaner_rule_sets(
+            &builtin_rules,
+            &custom_rules,
+            &preferences.rule_type_order,
+        )
+        .into_iter()
+        .filter(|rule| {
+            rule.is_custom
+                || !preferences
+                    .deleted_builtin_rule_identities
+                    .contains(&app_core::ccleaner_rules::ccleaner_rule_identity(rule))
+        })
+        .collect::<Vec<_>>();
+        self.ccleaner_rule_manager_panel.replace_loaded_rule_set(
+            builtin_rules,
+            custom_rules.clone(),
+            preferences,
+            load_error.clone(),
+        );
+        self.ccleaner_rule_estimate_panel.set_rule_set(
+            estimate_rules,
+            visible_builtin_rules.len(),
+            custom_rules.len(),
+        );
+        self.ccleaner_rule_estimate_panel
+            .set_rule_load_error(load_error);
+        self.ccleaner_rule_execution_panel.invalidate();
+        self.ccleaner_rule_store_panel = ccleaner_rule_store_panel::CcleanerRuleStorePanel::new(
+            std::sync::Arc::new(app_platform_windows::WindowsCcleanerRuleStore::default()),
+        );
+        self.ccleaner_rule_store_tab_active = false;
+        self.ccleaner_rule_estimate_tab_active = false;
+    }
+
     pub(crate) fn windows_uninstaller_operations_busy(&self) -> bool {
         #[cfg(windows)]
         {
@@ -2099,6 +2196,10 @@ impl UnifiedApp {
             ccleaner_rule_store_panel,
             #[cfg(windows)]
             ccleaner_rule_store_tab_active: false,
+            #[cfg(windows)]
+            ccleaner_config_directory_error: None,
+            #[cfg(windows)]
+            ccleaner_config_directory_changed: false,
             #[cfg(windows)]
             ccleaner_space_usage_panel,
             #[cfg(windows)]
@@ -7537,6 +7638,72 @@ impl eframe::App for UnifiedApp {
                         "material_workspace",
                     ));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        #[cfg(windows)]
+                        {
+                            let language = self.preferences.language;
+                            let current_directory =
+                                app_platform_windows::current_ccleaner_data_directory()
+                                    .map_err(|error| error.to_string());
+                            let ccleaner_busy = self.ccleaner_rule_store_panel.is_busy()
+                                || self.ccleaner_rule_execution_panel.is_busy()
+                                || self.ccleaner_rule_estimate_panel.is_busy()
+                                || self.ccleaner_rule_manager_panel.has_unsaved_changes();
+                            egui::ComboBox::from_id_salt("ccleaner_data_directory")
+                                .selected_text(language::text(language, "ccleaner_data_directory"))
+                                .show_ui(ui, |ui| {
+                                    match current_directory.as_ref() {
+                                        Ok(path) => {
+                                            ui.label(path.to_string_lossy().into_owned());
+                                        }
+                                        Err(error) => {
+                                            ui.colored_label(
+                                                app_material::error(),
+                                                error.as_str(),
+                                            );
+                                        }
+                                    }
+                                    if let Some(error) =
+                                        self.ccleaner_config_directory_error.as_deref()
+                                    {
+                                        ui.colored_label(app_material::error(), error);
+                                    }
+                                    if self.ccleaner_config_directory_changed {
+                                        ui.colored_label(
+                                            app_material::success(),
+                                            language::text(
+                                                language,
+                                                "ccleaner_data_directory_changed",
+                                            ),
+                                        );
+                                    }
+                                    ui.add_enabled_ui(!ccleaner_busy, |ui| {
+                                        if ui
+                                            .button(language::text(
+                                                language,
+                                                "ccleaner_data_directory_choose",
+                                            ))
+                                            .clicked()
+                                        {
+                                            if let Some(directory) =
+                                                rfd::FileDialog::new().pick_folder()
+                                            {
+                                                self.change_ccleaner_data_directory(Some(
+                                                    &directory,
+                                                ));
+                                            }
+                                        }
+                                        if ui
+                                            .button(language::text(
+                                                language,
+                                                "ccleaner_data_directory_reset",
+                                            ))
+                                            .clicked()
+                                        {
+                                            self.change_ccleaner_data_directory(None);
+                                        }
+                                    });
+                                });
+                        }
                         egui::ComboBox::from_id_salt("ui_language")
                             .selected_text(self.preferences.language.native_label())
                             .show_ui(ui, |ui| {

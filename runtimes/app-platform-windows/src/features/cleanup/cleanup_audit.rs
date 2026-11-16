@@ -1,4 +1,4 @@
-use app_core::ccleaner_rules::{parse_rule_pack, CcleanerRule, CleanupRuleKind};
+use app_core::ccleaner_rules::{CcleanerRule, CleanupRuleKind};
 use app_core::cleanup_audit::{CleanupAudit, CleanupAuditProvider, CleanupCandidate};
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -451,39 +451,7 @@ fn collect_windows_cleanup_candidates(
 
 #[cfg(windows)]
 fn load_custom_cleanup_rules() -> Result<Vec<CcleanerRule>, String> {
-    let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") else {
-        return Ok(Vec::new());
-    };
-    let path = std::path::PathBuf::from(local_app_data)
-        .join("AntiDefender")
-        .join("ccleaner-custom-rules.json");
-    match std::fs::symlink_metadata(&path) {
-        Ok(metadata)
-            if metadata.file_type().is_symlink()
-                || !metadata.is_file()
-                || metadata.len() > app_core::ccleaner_rules::MAX_RULE_PACK_BYTES as u64 =>
-        {
-            return Err("C Cleaner Plus 自定义规则文件类型或大小无效。".to_owned());
-        }
-        Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => {
-            return Err(format!(
-                "读取 C Cleaner Plus 自定义规则文件状态失败：{error}"
-            ));
-        }
-    };
-    if has_reparse_ancestor(&path)? {
-        return Err("C Cleaner Plus 自定义规则路径包含重解析点。".to_owned());
-    }
-    match std::fs::read_to_string(&path) {
-        Ok(json) => parse_rule_pack(&json).map_err(|error| error.to_string()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-        Err(error) => Err(format!(
-            "读取 C Cleaner Plus 自定义规则 {} 失败：{error}",
-            path.display()
-        )),
-    }
+    crate::load_custom_ccleaner_rules().map_err(|error| error.to_string())
 }
 
 #[cfg(windows)]

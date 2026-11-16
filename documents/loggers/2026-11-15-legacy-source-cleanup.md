@@ -1,6 +1,6 @@
-# 已迁移旧语言源码清理记录
+# 已迁移旧语言源码清理记录（更新至 2026-11-17）
 
-日期：2026-11-16（更新）
+日期：2026-11-17（更新）
 
 ## 本次清理
 
@@ -235,3 +235,9 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - Cleaner Plus 规则偏好新增内置/自定义类别交错序列。旧合并规则状态在 Rust 规则存储缺失时导入；本地 JSON 和规则商店的有状态导入也将该顺序传到规则管理页，并写回统一规则存储。规则表移动、导出状态、估算与执行均使用这一顺序。
 - 远程 `origin/main` 与本地 `main` 在开始时同为 `f8e2c52c`，无待合入提交。`cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；macOS host 不会编译 Windows 专属调用点，Windows/Linux sysroot 未安装，未运行测试、GUI 或实机验证。
 - 格式复核中 `rustfmt 1.10.0` 与仓库既有格式产生了大量无关重排，且在默认 2015 edition 下无法解析本工程 2021 语法；未应用全文件重排。仅保留本切片涉及的格式调整，并用 `git diff --check` 做空白检查。
+
+## 2026-11-17 Cleaner Plus 配置迁移后的源码清理复核
+
+- 当前受跟踪产品源码为 Swift 0、C# 0、Cleaner Plus Python 3。已完成 Rust 替代的 Swift/C# 源及许可证收集 Python 构建脚本已不在跟踪清单中；未发现新的可整文件删除项。
+- Cleaner Plus Python 主程序和两份回归测试仍保留：主程序的其它设置、页面日志与工作流尚未全部迁入 Rust，旧测试仍覆盖这部分实现。Cargo 工具链与 vendored 目录中的 Python/Swift 示例不属于产品代码，不清理。
+- 本次完成配置目录选择器并统一 Rust Cleaner Plus 存储路径，但不把单一配置目录切片误报为整个 Python 文件已迁完。macOS host 检查通过；Windows target 标准库未安装，Windows 专属分支未编译或运行。

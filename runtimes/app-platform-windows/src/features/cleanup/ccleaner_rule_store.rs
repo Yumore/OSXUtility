@@ -17,6 +17,8 @@ use crate::hosts_update::download_https_payload;
 const RULE_STORE_INDEX_URL: &str =
     "https://gitee.com/kio0/c_cleaner_plus/raw/master/config_store.json";
 const RULE_PACK_DOWNLOAD_BASE: &str = "https://gitee.com/kio0/c_cleaner_plus/raw/master/config";
+const MAX_LEGACY_CACHE_ENTRIES: usize = 4096;
+const MAX_LEGACY_CACHE_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CachedRulePack {
@@ -429,21 +431,18 @@ fn delete_cached_rule_pack_in(directory: &Path, filename: &str) -> Result<(), Ap
 }
 
 fn rule_pack_cache_directory() -> Result<PathBuf, AppError> {
-    let local_app_data = std::env::var_os("LOCALAPPDATA")
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| AppError::new("未设置 LOCALAPPDATA，无法缓存规则包。"))?;
-    let directory = PathBuf::from(local_app_data)
-        .join("AntiDefender")
-        .join("ccleaner-rule-packs");
+    let directory = crate::current_ccleaner_data_directory()?.join("ccleaner-rule-packs");
     if !directory.is_absolute() {
         return Err(AppError::new(
-            "LOCALAPPDATA 必须是绝对路径，无法缓存规则包。",
+            "C Cleaner Plus 配置目录必须是绝对路径，无法缓存规则包。",
         ));
     }
     Ok(directory)
 }
 
 fn migrate_legacy_rule_pack_cache(destination: &Path) -> Result<(), AppError> {
+    let selected_directory = crate::current_ccleaner_data_directory()?;
+    migrate_legacy_rule_pack_cache_from(&selected_directory, destination)?;
     let Some(application_directory) = std::env::current_exe()
         .ok()
         .and_then(|path| path.parent().map(Path::to_path_buf))
@@ -483,7 +482,13 @@ fn migrate_legacy_rule_pack_cache(destination: &Path) -> Result<(), AppError> {
 
 fn migrate_legacy_rule_pack_cache_from(source: &Path, destination: &Path) -> Result<(), AppError> {
     ensure_cache_path_safe(source)?;
-    let marker = destination.join("legacy-config-dir-cache-migrated-v1.state");
+    use std::hash::{Hash, Hasher};
+    let mut source_hasher = std::collections::hash_map::DefaultHasher::new();
+    source.to_string_lossy().hash(&mut source_hasher);
+    let marker = destination.join(format!(
+        "legacy-config-dir-cache-{:016x}-migrated-v1.state",
+        source_hasher.finish()
+    ));
     ensure_cache_path_safe(&marker)?;
     if marker.exists() {
         return Ok(());
@@ -500,7 +505,13 @@ fn migrate_legacy_rule_pack_cache_from(source: &Path, destination: &Path) -> Res
     std::fs::create_dir_all(destination)
         .map_err(|error| AppError::new(format!("创建规则包缓存目录失败：{error}")))?;
     ensure_cache_path_safe(destination)?;
+    let mut scanned_entries = 0usize;
+    let mut copied_bytes = 0u64;
     for entry in entries {
+        if scanned_entries >= MAX_LEGACY_CACHE_ENTRIES {
+            break;
+        }
+        scanned_entries += 1;
         let entry =
             entry.map_err(|error| AppError::new(format!("读取旧版规则包缓存条目失败：{error}")))?;
         let Some(filename) = entry.file_name().to_str().map(str::to_owned) else {
@@ -513,7 +524,10 @@ fn migrate_legacy_rule_pack_cache_from(source: &Path, destination: &Path) -> Res
         ensure_cache_path_safe(&source_file)?;
         let metadata = std::fs::symlink_metadata(&source_file)
             .map_err(|error| AppError::new(format!("读取旧版规则包信息失败：{error}")))?;
-        if !metadata.file_type().is_file() || metadata.len() > MAX_RULE_PACK_BYTES as u64 {
+        if !metadata.file_type().is_file()
+            || metadata.len() > MAX_RULE_PACK_BYTES as u64
+            || copied_bytes.saturating_add(metadata.len()) > MAX_LEGACY_CACHE_BYTES
+        {
             continue;
         }
         let bytes = std::fs::read(&source_file)
@@ -530,6 +544,7 @@ fn migrate_legacy_rule_pack_cache_from(source: &Path, destination: &Path) -> Res
             continue;
         }
         write_cache_file_atomically(&target, &bytes)?;
+        copied_bytes = copied_bytes.saturating_add(bytes.len() as u64);
     }
     write_cache_file_atomically(&marker, b"copied-legacy-rule-packs-v1\n")
 }

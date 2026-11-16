@@ -43,7 +43,7 @@ impl LegacyCcleanerConfigFile {
 pub fn read_legacy_ccleaner_config_file(
     file: LegacyCcleanerConfigFile,
 ) -> Result<Option<Vec<u8>>, AppError> {
-    for directory in legacy_config_directories() {
+    for directory in legacy_config_directories()? {
         let path = directory.join(file.file_name());
         let metadata = match fs::symlink_metadata(&path) {
             Ok(metadata) => metadata,
@@ -84,11 +84,11 @@ pub fn read_legacy_ccleaner_config_file(
     Ok(None)
 }
 
-fn legacy_config_directories() -> Vec<PathBuf> {
+fn legacy_config_directories() -> Result<Vec<PathBuf>, AppError> {
     let executable_directory = std::env::current_exe()
         .ok()
         .and_then(|path| path.parent().map(Path::to_path_buf));
-    let mut directories = Vec::new();
+    let mut directories = vec![crate::current_ccleaner_data_directory()?];
     if let Some(executable_directory) = &executable_directory {
         if let Some(directory) = legacy_locator_directory(executable_directory) {
             directories.push(directory);
@@ -102,8 +102,13 @@ fn legacy_config_directories() -> Vec<PathBuf> {
         directories.push(local_app_data.join("C Cleaner Plus").join("configs"));
         directories.push(local_app_data);
     }
-    directories.dedup();
-    directories
+    let mut unique = Vec::new();
+    for directory in directories {
+        if !unique.contains(&directory) {
+            unique.push(directory);
+        }
+    }
+    Ok(unique)
 }
 
 fn legacy_locator_directory(executable_directory: &Path) -> Option<PathBuf> {

@@ -747,6 +747,34 @@ impl CcleanerRuleManagerPanel {
         }
     }
 
+    pub(super) fn has_unsaved_changes(&self) -> bool {
+        self.dirty
+    }
+
+    pub(super) fn replace_loaded_rule_set(
+        &mut self,
+        builtin_rules: Vec<CcleanerRule>,
+        custom_rules: Vec<CcleanerRule>,
+        mut preferences: CcleanerRuleManagerPreferences,
+        load_error: Option<String>,
+    ) {
+        preferences.rule_type_order = normalize_ccleaner_rule_type_order(
+            &preferences.rule_type_order,
+            builtin_rules.len(),
+            custom_rules.len(),
+        );
+        self.builtin_rules = builtin_rules;
+        self.custom_rules = custom_rules;
+        self.preferences = preferences;
+        self.editing_rule = None;
+        self.pending_delete = None;
+        self.load_failed = load_error.is_some();
+        self.error = load_error;
+        self.notice = None;
+        self.import_result = None;
+        self.dirty = false;
+    }
+
     fn import_rules(&mut self, language: Language) -> bool {
         let Some(path) = rfd::FileDialog::new()
             .add_filter("JSON", &["json"])

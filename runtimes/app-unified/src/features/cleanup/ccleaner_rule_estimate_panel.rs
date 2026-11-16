@@ -74,6 +74,10 @@ impl CcleanerRuleEstimatePanel {
         self.notice = None;
     }
 
+    pub(super) fn set_rule_load_error(&mut self, error: Option<String>) {
+        self.rule_load_error = error;
+    }
+
     pub(super) fn refresh_on_entry(&mut self, host_busy: bool) {
         if host_busy || self.busy {
             return;
