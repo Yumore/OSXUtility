@@ -918,6 +918,12 @@ Rust Activity 现在在任务详情中按序保留开始、进度、日志和终
 
 `rustfmt --edition 2021 --check` 与锁定离线 macOS `cargo check -p app-unified --jobs 6` 通过；本机检查不编译 Windows 专属 API。尝试同时检查 `app-cli` 时，构建在未修改的 Windows 平台源码中失败（包括 Windows 标准库 API 在 macOS 目标不可用及 `kudu_recovery.rs` 的重复函数）；未运行测试、Windows 构建、GUI 或卸载操作。
 
+## 2026-11-17 Cleaner Plus 卸载 Activity 日志
+
+统一 Windows 卸载页的清单扫描、标准卸载、强制卸载、残留扫描、隔离和还原操作均接入共享 Activity。Activity 显示本地化操作名、开始/结束状态和不含目标信息的计数摘要；卸载、强制卸载、残留扫描和隔离沿用原操作的取消令牌，Activity 中的取消与页面取消一致。失败时 Activity 只显示通用提示，软件名称、路径、清单位置和逐项错误继续保留在卸载页。
+
+定向 rustfmt、差异空白检查和锁定离线 macOS `cargo check -p app-unified --jobs 6` 通过。Windows 专属面板没有在 macOS 条件编译中参与 cargo 检查；未运行测试、Windows 构建、GUI 或卸载/隔离操作。
+
 ## 2026-11-17 Cleaner Plus 自动保存偏好迁移
 
 Windows Rust 偏好新增 Cleaner Plus 规则自动保存开关，首次读取旧配置时导入旧 `auto_save` 值，默认开启。开启时规则编辑、启用状态和排序立即保存；关闭时保留当前会话内改动，提供显式保存按钮，并在未保存时禁止估算与执行。关闭状态退出不写入待保存更改；切换配置目录前会先把待保存规则写入旧目录，再按既有迁移流程复制和重载。规则商店显式导入仍立即保存，与旧行为一致。简中、繁中、英语文案已补齐。

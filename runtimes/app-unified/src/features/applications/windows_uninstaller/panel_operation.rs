@@ -9,6 +9,13 @@ pub(super) enum PanelOperation {
 }
 
 impl PanelOperation {
+    pub(super) fn is_cancellable(self) -> bool {
+        matches!(
+            self,
+            Self::Uninstall | Self::ForceUninstall | Self::ResidueScan | Self::Quarantine
+        )
+    }
+
     pub(super) fn history_label(self, language: crate::language::Language) -> &'static str {
         let key = match self {
             Self::InventoryScan => "windows_uninstaller_action_scan",

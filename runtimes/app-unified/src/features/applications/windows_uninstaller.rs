@@ -1,3 +1,5 @@
+use crate::activity_task_handle::ActivityTaskHandle;
+use crate::activity_task_reporter::ActivityTaskReporter;
 use crate::UnifiedApp;
 use app_core::c_cleaner_leftovers::{
     UninstallLeftoverAudit, UninstallLeftoverCandidate, UninstallLeftoverKind,
@@ -8,12 +10,15 @@ use app_core::c_cleaner_uninstall::{
     UninstallRiskKind, RISKY_UNINSTALL_CONFIRMATION,
 };
 use app_core::cancellation::CancellationToken;
+use app_core::status::OperationStatus;
 use app_platform_windows::{
     quarantine_ccleaner_uninstall_leftovers, restore_ccleaner_uninstall_leftovers,
     run_ccleaner_force_uninstall_review, scan_ccleaner_uninstall_leftovers,
     scan_kudu_uninstaller_inventory, ScheduledStandardUninstallSummary,
     WindowsScheduledStandardUninstaller,
 };
+#[path = "windows_uninstaller/panel_activity.rs"]
+mod panel_activity;
 #[path = "windows_uninstaller/panel_message.rs"]
 mod panel_message;
 #[path = "windows_uninstaller/panel_operation.rs"]
@@ -32,6 +37,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const PAGE_SIZE: usize = 100;
 
 pub struct KuduUninstallerPanel {
+    activity_tasks: ActivityTaskHandle,
+    activity: Option<ActivityTaskReporter>,
     audit: Option<Arc<SoftwareUninstallAudit>>,
     operation: Option<PanelOperation>,
     receiver: Option<mpsc::Receiver<PanelMessage>>,
@@ -67,9 +74,11 @@ pub struct KuduUninstallerPanel {
     completion_history: Option<(String, String, String)>,
 }
 
-impl Default for KuduUninstallerPanel {
-    fn default() -> Self {
+impl KuduUninstallerPanel {
+    pub fn new(activity_tasks: ActivityTaskHandle) -> Self {
         Self {
+            activity_tasks,
+            activity: None,
             audit: None,
             operation: None,
             receiver: None,
@@ -105,9 +114,6 @@ impl Default for KuduUninstallerPanel {
             completion_history: None,
         }
     }
-}
-
-impl KuduUninstallerPanel {
     pub fn set_search(&mut self, query: String) {
         self.search = query;
         self.shown = PAGE_SIZE;
@@ -157,15 +163,7 @@ impl KuduUninstallerPanel {
             {
                 self.start_inventory_scan(language);
             }
-            let cancellable = matches!(
-                self.operation,
-                Some(
-                    PanelOperation::Uninstall
-                        | PanelOperation::ForceUninstall
-                        | PanelOperation::ResidueScan
-                        | PanelOperation::Quarantine
-                )
-            );
+            let cancellable = self.operation.is_some_and(PanelOperation::is_cancellable);
             if ui
                 .add_enabled(
                     cancellable,
@@ -684,7 +682,7 @@ impl KuduUninstallerPanel {
                 });
             }
             if let Some(application) = scan {
-                self.start_residue_scan(application);
+                self.start_residue_scan(application, language);
             }
         }
 
@@ -835,6 +833,7 @@ impl KuduUninstallerPanel {
                         audit.as_ref().clone(),
                         selected,
                         confirmation,
+                        language,
                     );
                 }
             });
@@ -851,7 +850,7 @@ impl KuduUninstallerPanel {
                     )
                     .clicked()
                 {
-                    self.start_restore(manifest.clone());
+                    self.start_restore(manifest.clone(), language);
                 }
             });
         }
@@ -872,7 +871,7 @@ impl KuduUninstallerPanel {
                 .clicked()
             {
                 let path = self.restore_manifest.trim().to_owned();
-                self.start_restore(path);
+                self.start_restore(path, language);
             }
         });
         if let Some(path) = &self.restored_manifest {
@@ -900,12 +899,23 @@ impl KuduUninstallerPanel {
         let received = self.receiver.as_ref().map(|receiver| receiver.try_recv());
         match received {
             Some(Ok(message)) => {
+                let cancelled = self.cancellation.is_cancelled();
+                if let Some(mut activity) = self.activity.take() {
+                    let (status, summary) = panel_activity::result(&message, language, cancelled);
+                    activity.finish(status, summary);
+                }
                 self.receiver = None;
                 self.operation = None;
                 self.handle_message(message, language);
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
                 self.receiver = None;
+                if let Some(mut activity) = self.activity.take() {
+                    activity.finish(
+                        OperationStatus::Failure,
+                        text("windows_uninstaller_activity_failed").to_owned(),
+                    );
+                }
                 if let Some(operation) = self.operation.take() {
                     let action = operation.history_label(language);
                     self.record_completion(
@@ -1145,7 +1155,7 @@ impl KuduUninstallerPanel {
         self.operation_target = Some(
             crate::language::text(language, "windows_uninstaller_inventory_target").to_owned(),
         );
-        self.begin_operation(PanelOperation::InventoryScan);
+        self.begin_operation(PanelOperation::InventoryScan, language);
         let (sender, receiver) = mpsc::channel();
         thread::spawn(move || {
             let result = scan_kudu_uninstaller_inventory().map_err(|error| error.to_string());
@@ -1169,7 +1179,7 @@ impl KuduUninstallerPanel {
         );
         self.uninstall_result = None;
         self.residue_scan_error = None;
-        self.begin_operation(PanelOperation::Uninstall);
+        self.begin_operation(PanelOperation::Uninstall, language);
         let cancellation = self.cancellation.clone();
         let prefer_silent = self.prefer_silent;
         let timeout_seconds = u64::from(self.timeout_minutes.clamp(1, 240)) * 60;
@@ -1206,7 +1216,7 @@ impl KuduUninstallerPanel {
         self.residue_selected.clear();
         self.residue_confirmation.clear();
         self.residue_scan_error = None;
-        self.begin_operation(PanelOperation::ForceUninstall);
+        self.begin_operation(PanelOperation::ForceUninstall, language);
         let cancellation = self.cancellation.clone();
         let worker_application = application.clone();
         let prefer_silent = self.prefer_silent;
@@ -1226,7 +1236,11 @@ impl KuduUninstallerPanel {
         self.receiver = Some(receiver);
     }
 
-    fn start_residue_scan(&mut self, application: SoftwareUninstallEntry) {
+    fn start_residue_scan(
+        &mut self,
+        application: SoftwareUninstallEntry,
+        language: crate::language::Language,
+    ) {
         if self.operation.is_some() {
             return;
         }
@@ -1235,7 +1249,7 @@ impl KuduUninstallerPanel {
         self.residue_audit = None;
         self.residue_scan_error = None;
         self.residue_shown = PAGE_SIZE;
-        self.begin_operation(PanelOperation::ResidueScan);
+        self.begin_operation(PanelOperation::ResidueScan, language);
         let cancellation = self.cancellation.clone();
         let (sender, receiver) = mpsc::channel();
         thread::spawn(move || {
@@ -1252,12 +1266,13 @@ impl KuduUninstallerPanel {
         audit: UninstallLeftoverAudit,
         selected: Vec<UninstallLeftoverCandidate>,
         confirmation: String,
+        language: crate::language::Language,
     ) {
         if self.operation.is_some() {
             return;
         }
         self.operation_target = Some(application.name.clone());
-        self.begin_operation(PanelOperation::Quarantine);
+        self.begin_operation(PanelOperation::Quarantine, language);
         let cancellation = self.cancellation.clone();
         let (sender, receiver) = mpsc::channel();
         thread::spawn(move || {
@@ -1274,12 +1289,12 @@ impl KuduUninstallerPanel {
         self.receiver = Some(receiver);
     }
 
-    fn start_restore(&mut self, manifest_path: String) {
+    fn start_restore(&mut self, manifest_path: String, language: crate::language::Language) {
         if self.operation.is_some() {
             return;
         }
         self.operation_target = Some(manifest_path.clone());
-        self.begin_operation(PanelOperation::Restore);
+        self.begin_operation(PanelOperation::Restore, language);
         let (sender, receiver) = mpsc::channel();
         thread::spawn(move || {
             let result = restore_ccleaner_uninstall_leftovers(&manifest_path)
@@ -1289,9 +1304,17 @@ impl KuduUninstallerPanel {
         self.receiver = Some(receiver);
     }
 
-    fn begin_operation(&mut self, operation: PanelOperation) {
+    fn begin_operation(&mut self, operation: PanelOperation, language: crate::language::Language) {
         self.operation = Some(operation);
         self.cancellation = CancellationToken::default();
+        let title = operation.history_label(language);
+        let category = crate::language::text(language, "nav_applications");
+        self.activity = Some(if operation.is_cancellable() {
+            self.activity_tasks
+                .begin_cancellable(title, category, self.cancellation.clone())
+        } else {
+            self.activity_tasks.begin(title, category)
+        });
         self.error = None;
         self.message = None;
     }

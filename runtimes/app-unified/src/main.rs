@@ -2169,7 +2169,9 @@ impl UnifiedApp {
             #[cfg(windows)]
             kudu_malware_quarantine_error,
             #[cfg(windows)]
-            windows_uninstaller_panel: windows_uninstaller::KuduUninstallerPanel::default(),
+            windows_uninstaller_panel: windows_uninstaller::KuduUninstallerPanel::new(
+                activity_task_handle.clone(),
+            ),
             #[cfg(windows)]
             kudu_context_menu_panel,
             #[cfg(windows)]
