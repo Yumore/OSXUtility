@@ -1,3 +1,5 @@
+use crate::activity_task_handle::ActivityTaskHandle;
+use crate::activity_task_reporter::ActivityTaskReporter;
 use crate::material_card;
 use app_core::c_cleaner_uninstall::{SoftwareUninstallAudit, UninstallRiskKind};
 use app_core::scheduled_cleanup_preset::{
@@ -9,6 +11,7 @@ use app_core::scheduled_cleanup_task::{
     ScheduledCleanupWeekday, SCHEDULED_CLEANUP_CONVERT_CONFIRMATION,
     SCHEDULED_CLEANUP_TASK_CONFIRMATION,
 };
+use app_core::status::OperationStatus;
 use app_material::ThemeMode;
 use eframe::egui;
 use std::collections::BTreeSet;
@@ -30,6 +33,49 @@ enum TaskCommand {
     Run(String),
 }
 
+#[derive(Clone, Copy)]
+enum TaskActivityKind {
+    Refresh,
+    LoadApplications,
+    Create,
+    ConvertLegacy,
+    Delete,
+    Run,
+}
+
+impl TaskCommand {
+    fn activity_kind(&self) -> TaskActivityKind {
+        match self {
+            Self::Refresh => TaskActivityKind::Refresh,
+            Self::LoadApplications => TaskActivityKind::LoadApplications,
+            Self::Create(..) => TaskActivityKind::Create,
+            Self::ConvertLegacy(..) => TaskActivityKind::ConvertLegacy,
+            Self::Delete(..) => TaskActivityKind::Delete,
+            Self::Run(..) => TaskActivityKind::Run,
+        }
+    }
+}
+
+impl TaskActivityKind {
+    fn title_key(self) -> &'static str {
+        match self {
+            Self::Refresh => "scheduled_cleanup_refresh_tasks",
+            Self::LoadApplications => "scheduled_cleanup_uninstall_load_apps",
+            Self::Create => "scheduled_cleanup_create_task",
+            Self::ConvertLegacy => "scheduled_cleanup_migrate_legacy",
+            Self::Delete => "scheduled_cleanup_delete_task",
+            Self::Run => "scheduled_cleanup_run_now",
+        }
+    }
+
+    fn may_have_changed_state(self) -> bool {
+        matches!(
+            self,
+            Self::Create | Self::ConvertLegacy | Self::Delete | Self::Run
+        )
+    }
+}
+
 enum TaskCommandResult {
     Tasks {
         items: Vec<ScheduledCleanupTaskInfo>,
@@ -40,6 +86,9 @@ enum TaskCommandResult {
 }
 
 pub(super) struct ScheduledCleanupPanel {
+    activity_tasks: ActivityTaskHandle,
+    activity: Option<ActivityTaskReporter>,
+    activity_kind: Option<TaskActivityKind>,
     attempted: bool,
     tasks: Vec<ScheduledCleanupTaskInfo>,
     selected_task: Option<String>,
@@ -74,6 +123,45 @@ pub(super) struct ScheduledCleanupPanel {
 }
 
 impl ScheduledCleanupPanel {
+    pub(super) fn new(activity_tasks: ActivityTaskHandle) -> Self {
+        Self {
+            activity_tasks,
+            activity: None,
+            activity_kind: None,
+            attempted: false,
+            tasks: Vec::new(),
+            selected_task: None,
+            task_name: String::new(),
+            schedule_type: "Daily".to_owned(),
+            interval: "1".to_owned(),
+            time: "03:00".to_owned(),
+            weekday: ScheduledCleanupWeekday::Monday,
+            deletion_mode: ScheduledCleanupDeletionMode::PermanentDelete,
+            feature_clean: true,
+            feature_empty_dirs: false,
+            feature_shortcuts: false,
+            feature_registry: false,
+            feature_uninstall: false,
+            uninstall_inventory: SoftwareUninstallAudit::default(),
+            uninstall_inventory_loaded: false,
+            uninstall_search: String::new(),
+            uninstall_targets: Vec::new(),
+            uninstall_selected_registry_paths: BTreeSet::new(),
+            uninstall_prefer_silent: false,
+            uninstall_timeout_minutes: "20".to_owned(),
+            legacy_schedule_reviewed: false,
+            confirmation: String::new(),
+            receiver: None,
+            error: None,
+            notice: None,
+            logs: Vec::new(),
+            selected_log: None,
+            log_contents: None,
+            log_error: None,
+            history_events: Vec::new(),
+        }
+    }
+
     pub(super) fn busy(&self) -> bool {
         self.receiver.is_some()
     }
@@ -94,7 +182,7 @@ impl ScheduledCleanupPanel {
         language: crate::language::Language,
     ) {
         if !self.attempted {
-            self.start_command(TaskCommand::Refresh);
+            self.start_command(TaskCommand::Refresh, language);
             self.attempted = true;
         }
         material_card(ui, theme, |ui| {
@@ -276,7 +364,7 @@ impl ScheduledCleanupPanel {
                     ))
                     .clicked()
                 {
-                    self.start_command(TaskCommand::LoadApplications);
+                    self.start_command(TaskCommand::LoadApplications, language);
                 }
             });
             if !self.uninstall_inventory_loaded {
@@ -472,7 +560,7 @@ impl ScheduledCleanupPanel {
                 match self.task_from_form(language) {
                     Ok(task) => match self.uninstall_configuration_from_form(language) {
                         Ok(configuration) => {
-                            self.start_command(TaskCommand::Create(task, configuration));
+                            self.start_command(TaskCommand::Create(task, configuration), language);
                         }
                         Err(error) => self.error = Some(error),
                     },
@@ -490,7 +578,7 @@ impl ScheduledCleanupPanel {
                 )
                 .clicked()
             {
-                self.start_command(TaskCommand::Refresh);
+                self.start_command(TaskCommand::Refresh, language);
             }
         });
         if self.selected_task.as_ref().is_some_and(|name| {
@@ -533,6 +621,7 @@ impl ScheduledCleanupPanel {
                                 match self.uninstall_configuration_from_form(language) {
                                     Ok(configuration) => self.start_command(
                                         TaskCommand::ConvertLegacy(task, configuration),
+                                        language,
                                     ),
                                     Err(error) => self.error = Some(error),
                                 }
@@ -663,7 +752,7 @@ impl ScheduledCleanupPanel {
                 .clicked()
             {
                 if let Some(name) = selected.clone() {
-                    self.start_command(TaskCommand::Run(name));
+                    self.start_command(TaskCommand::Run(name), language);
                 }
                 self.confirmation.clear();
             }
@@ -678,7 +767,7 @@ impl ScheduledCleanupPanel {
                 .clicked()
             {
                 if let Some(name) = selected {
-                    self.start_command(TaskCommand::Delete(name));
+                    self.start_command(TaskCommand::Delete(name), language);
                 }
                 self.confirmation.clear();
             }
@@ -1005,10 +1094,18 @@ impl ScheduledCleanupPanel {
         self.feature_uninstall = features[4];
     }
 
-    fn start_command(&mut self, command: TaskCommand) {
+    fn start_command(&mut self, command: TaskCommand, language: crate::language::Language) {
         if self.busy() {
             return;
         }
+        let kind = command.activity_kind();
+        let title = crate::language::text(language, kind.title_key());
+        let mut activity = self
+            .activity_tasks
+            .begin(title, crate::language::text(language, "nav_automation"));
+        activity.progress(title, None, None, title);
+        self.activity = Some(activity);
+        self.activity_kind = Some(kind);
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let manager = app_platform_windows::WindowsScheduledCleanupTaskManager;
@@ -1082,6 +1179,7 @@ impl ScheduledCleanupPanel {
         let result = self.receiver.as_ref().map(Receiver::try_recv);
         match result {
             Some(Ok(Ok(TaskCommandResult::Tasks { items, message }))) => {
+                let count = items.len();
                 if let Some(message) = &message {
                     self.history_events.push((
                         crate::language::text(language, "scheduled_cleanup_history_action")
@@ -1102,8 +1200,34 @@ impl ScheduledCleanupPanel {
                 self.notice = message.map(|message| task_notice(language, &message));
                 self.error = None;
                 self.receiver = None;
+                let summary = match self.activity_kind {
+                    Some(TaskActivityKind::Refresh) => interpolate(
+                        language,
+                        "scheduled_cleanup_activity_tasks_loaded",
+                        &[("count", count.to_string())],
+                    ),
+                    _ => crate::language::text(language, "scheduled_cleanup_activity_completed")
+                        .to_owned(),
+                };
+                self.finish_activity(OperationStatus::Success, summary);
             }
             Some(Ok(Ok(TaskCommandResult::Applications(audit)))) => {
+                let issues = audit.scan_error_count;
+                let omitted = audit.omitted_count;
+                let status = if issues > 0 || omitted > 0 {
+                    OperationStatus::Partial
+                } else {
+                    OperationStatus::Success
+                };
+                let summary = interpolate(
+                    language,
+                    "scheduled_cleanup_activity_inventory_loaded",
+                    &[
+                        ("count", audit.entries.len().to_string()),
+                        ("issues", issues.to_string()),
+                        ("omitted", omitted.to_string()),
+                    ],
+                );
                 self.uninstall_inventory = audit;
                 self.uninstall_inventory_loaded = true;
                 self.sync_uninstall_targets_from_selection();
@@ -1113,6 +1237,7 @@ impl ScheduledCleanupPanel {
                 );
                 self.error = None;
                 self.receiver = None;
+                self.finish_activity(status, summary);
             }
             Some(Ok(Ok(TaskCommandResult::Message(message)))) => {
                 self.history_events.push((
@@ -1123,22 +1248,68 @@ impl ScheduledCleanupPanel {
                 self.notice = Some(task_notice(language, &message));
                 self.error = None;
                 self.receiver = None;
+                self.finish_activity(
+                    OperationStatus::Partial,
+                    crate::language::text(language, "scheduled_cleanup_activity_refresh_failed")
+                        .to_owned(),
+                );
             }
             Some(Ok(Err(error))) => {
+                let status = if self
+                    .activity_kind
+                    .is_some_and(TaskActivityKind::may_have_changed_state)
+                {
+                    OperationStatus::Unknown
+                } else {
+                    OperationStatus::Failure
+                };
+                let summary_key = if status == OperationStatus::Unknown {
+                    "scheduled_cleanup_activity_unknown"
+                } else {
+                    "scheduled_cleanup_activity_failed"
+                };
                 self.error = Some(error);
                 self.receiver = None;
+                self.finish_activity(
+                    status,
+                    crate::language::text(language, summary_key).to_owned(),
+                );
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
+                let status = if self
+                    .activity_kind
+                    .is_some_and(TaskActivityKind::may_have_changed_state)
+                {
+                    OperationStatus::Unknown
+                } else {
+                    OperationStatus::Failure
+                };
+                let summary_key = if status == OperationStatus::Unknown {
+                    "scheduled_cleanup_activity_unknown"
+                } else {
+                    "scheduled_cleanup_activity_failed"
+                };
                 self.error = Some(
                     crate::language::text(language, "scheduled_cleanup_error_disconnected")
                         .to_owned(),
                 );
                 self.receiver = None;
+                self.finish_activity(
+                    status,
+                    crate::language::text(language, summary_key).to_owned(),
+                );
             }
             Some(Err(mpsc::TryRecvError::Empty)) => {
                 context.request_repaint_after(Duration::from_millis(120));
             }
             None => {}
+        }
+    }
+
+    fn finish_activity(&mut self, status: OperationStatus, summary: String) {
+        self.activity_kind = None;
+        if let Some(mut activity) = self.activity.take() {
+            activity.finish(status, summary);
         }
     }
 }
@@ -1698,42 +1869,4 @@ fn legacy_deletion_mode(command: &str) -> Option<ScheduledCleanupDeletionMode> {
     } else {
         ScheduledCleanupDeletionMode::PermanentDelete
     })
-}
-
-impl Default for ScheduledCleanupPanel {
-    fn default() -> Self {
-        Self {
-            attempted: false,
-            tasks: Vec::new(),
-            selected_task: None,
-            task_name: String::new(),
-            schedule_type: "Daily".to_owned(),
-            interval: "1".to_owned(),
-            time: "03:00".to_owned(),
-            weekday: ScheduledCleanupWeekday::Monday,
-            deletion_mode: ScheduledCleanupDeletionMode::PermanentDelete,
-            feature_clean: true,
-            feature_empty_dirs: false,
-            feature_shortcuts: false,
-            feature_registry: false,
-            feature_uninstall: false,
-            uninstall_inventory: SoftwareUninstallAudit::default(),
-            uninstall_inventory_loaded: false,
-            uninstall_search: String::new(),
-            uninstall_targets: Vec::new(),
-            uninstall_selected_registry_paths: BTreeSet::new(),
-            uninstall_prefer_silent: false,
-            uninstall_timeout_minutes: "20".to_owned(),
-            legacy_schedule_reviewed: false,
-            confirmation: String::new(),
-            receiver: None,
-            error: None,
-            notice: None,
-            logs: Vec::new(),
-            selected_log: None,
-            log_contents: None,
-            log_error: None,
-            history_events: Vec::new(),
-        }
-    }
 }

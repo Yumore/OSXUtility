@@ -498,3 +498,7 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 定向 `rustfmt --check`、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过，保留既有 Android dead-code、Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。Windows target、GUI、真实扫描/迁移和测试未验证。
 
 2026-11-17 Cleaner Plus 磁盘空间 Activity 日志：空间扫描、确认后的删除/回收站处置与位置打开接入共享 Activity；扫描/删除的 Activity 与页面复用同一取消令牌。摘要只包含扫描项、候选、跳过、问题和处置计数，不记录路径或原始错误；根目录不可访问时记为失败，部分扫描记为部分完成，删除线程异常断开时记为 Unknown 并要求重扫。成功处置后的自动复扫单独创建 Activity。定向 rustfmt、`git diff --check` 与锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；Windows provider/路由、真实清理与 GUI 未验证，未运行测试。
+
+2026-11-17 Cleaner Plus 计划清理 Activity：任务列表刷新、应用卸载清单读取、任务创建/更新、旧任务迁移、删除和立即触发现在产生共享 Activity 生命周期事件。操作摘要仅含任务或应用数量与通用结果，不包含自定义任务名、应用名或 provider 错误；卸载清单部分扫描会标为部分完成，变更操作报错或工作线程断开时标记结果未知，因为创建/删除可能已经产生部分系统或配置更改，并要求刷新复核。计划任务各次运行的独立日志仍通过既有只读预览展示。定向 rustfmt 和锁定离线 macOS cargo check 通过，但该 host 构建排除 Windows 面板/provider；未运行 Windows 构建、测试、GUI 或计划任务操作。
+
+2026-11-17 旧语言源码复核：git ls-files 统计 Swift 0、C# 0、Python 3（Cleaner Plus 主程序 1、上游测试 2）。主程序仍包含多个页面、设置和日志实现；本轮只迁入计划清理异步操作 Activity，不据此删除 Python 文件。

@@ -2274,7 +2274,9 @@ impl UnifiedApp {
             #[cfg(windows)]
             kudu_history_share_panel,
             #[cfg(windows)]
-            scheduled_cleanup_panel: scheduled_cleanup_ui::ScheduledCleanupPanel::default(),
+            scheduled_cleanup_panel: scheduled_cleanup_ui::ScheduledCleanupPanel::new(
+                activity_task_handle.clone(),
+            ),
             #[cfg(windows)]
             kudu_schedules_panel,
             #[cfg(windows)]
