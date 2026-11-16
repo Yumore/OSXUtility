@@ -17,3 +17,6 @@ url.workspace = true
 getrandom.workspace = true
 sha1.workspace = true
 zip.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+app-fast-ntfs.workspace = true

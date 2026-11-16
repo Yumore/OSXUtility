@@ -293,6 +293,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-fast-ntfs"
+version = "0.1.0"
+
+[[package]]
 name = "app-integration"
 version = "0.1.0"
 dependencies = [
@@ -330,6 +334,7 @@ version = "0.1.0"
 dependencies = [
  "app-android-backup",
  "app-core",
+ "app-fast-ntfs",
  "getrandom 0.3.4",
  "quick-xml",
  "regex",

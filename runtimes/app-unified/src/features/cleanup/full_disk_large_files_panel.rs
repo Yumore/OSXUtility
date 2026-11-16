@@ -378,6 +378,9 @@ impl FullDiskLargeFilesPanel {
                     .replace("{count}", &audit.scan_errors.len().to_string())
             };
             ui.colored_label(app_material::warning(), error_message);
+            for error in audit.scan_errors.iter().take(3) {
+                ui.small(error);
+            }
         }
         ui.label(
             crate::language::text(language, "full_disk_scan_summary")

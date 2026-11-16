@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+[dependencies]
+app-fast-ntfs = { path = "../../../../../runtimes/app-fast-ntfs" }
+
 [workspace]
 
 [profile.release]

@@ -122,3 +122,9 @@
 - 为全盘递归扫描增加最多 4,096 个待处理目录的上限；超限时丢弃部分扫描结果并停止，避免不完整候选项进入处置。错误明细最多保留 100 条。
 - `cargo check -p app-unified --locked --offline --jobs 6` 在 macOS 主机通过，`rustfmt --check` 覆盖扫描器、清理 UI、语言表和新面板，`git diff --check` 通过；编译输出包含仓库已有的未使用代码警告。
 - 本机只安装了 `x86_64-apple-darwin` 标准库。直接在 macOS 上检查 `app-platform-windows` 会尝试编译 Win32 专用代码并因缺少 `std::os::windows` 等平台 API 失败，不能用于验证 Windows 实现；Windows 条件编译、实际全盘扫描或处置 UI 尚未验证，需要 Windows 目标编译和运行确认后再判断行为等价。
+
+## 2026-11-17 NTFS MFT 扫描库接入
+
+- 将 MFT parser 收入 `runtimes/app-fast-ntfs`，同时供统一 Windows Rust provider 与旧 Python helper 的 JSON-lines wrapper 调用；Rust app 不再依赖 Python 进程完成 NTFS 快速扫描。
+- 统一扫描优先读取 NTFS `$MFT`，取消信号会传入读取与记录处理过程；非 NTFS、权限不足或受支持边界外的 MFT 返回后回退 Rust 目录遍历。完整候选结果在 UI 前重新检查重解析路径、文件类型和大小，并读取当前修改时间供后续复核。
+- `cargo metadata --locked --offline --no-deps`、`cargo check -p app-fast-ntfs -p app-unified --locked --offline --jobs 6`、旧 helper crate 的离线 Cargo 检查、格式检查和 `git diff --check` 均通过；Windows 分支未编译，NTFS 实盘扫描尚未运行。旧 Python UI 和 helper 可执行文件保留，不宣称旧 Cleaner Plus 全部功能已迁移。

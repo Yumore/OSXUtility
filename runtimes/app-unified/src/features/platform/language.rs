@@ -4565,7 +4565,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "full_disk_no_selection" => ["请至少选择一个磁盘。", "請至少選擇一個磁碟。", "Select at least one drive."],
         "full_disk_invalid_minimum" => ["最小大小必须是 50 到 10240 MiB 之间的整数。", "最小大小必須是 50 到 10240 MiB 之間的整數。", "Minimum size must be a whole number from 50 to 10240 MiB."],
         "full_disk_cancelled" => ["扫描已取消，未保留部分结果。", "掃描已取消，未保留部分結果。", "Scan cancelled; partial results were discarded."],
-        "full_disk_scan_errors" => ["扫描遇到 {count} 个无法读取的项目。", "掃描遇到 {count} 個無法讀取的項目。", "The scan encountered {count} unreadable entries."],
+        "full_disk_scan_errors" => ["扫描记录了 {count} 条问题。", "掃描記錄了 {count} 個問題。", "The scan recorded {count} issues."],
         "full_disk_scan_errors_truncated" => ["扫描错误超过 100 条，已省略后续错误明细。", "掃描錯誤超過 100 筆，已省略後續錯誤明細。", "More than 100 scan errors occurred; remaining details were omitted."],
         "full_disk_directory_limit" => ["待扫描目录超过 4096 个安全上限，扫描已停止且部分结果已丢弃。", "待掃描資料夾超過 4096 個安全上限，掃描已停止且部分結果已捨棄。", "The scan stopped after exceeding the safe limit of 4096 pending directories; partial results were discarded."],
         "full_disk_scan_summary" => ["找到 {count} 个候选文件。", "找到 {count} 個候選檔案。", "Found {count} candidate files."],

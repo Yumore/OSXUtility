@@ -122,7 +122,122 @@ fn scan_windows_large_files(
     }
 
     let exclusions = large_file_exclusions(&root);
-    scan_large_file_tree(&root, request, cancellation, &exclusions)
+    let fast_request = app_fast_ntfs::ScanRequest {
+        roots: vec![root.clone()],
+        excludes: exclusions.clone(),
+        minimum_size_bytes: request.minimum_size_bytes,
+        result_limit: request.result_limit,
+        skip_optional_images: request.skip_optional_images,
+    };
+    let is_cancelled = || cancellation.is_cancelled();
+    match app_fast_ntfs::scan_roots(&fast_request, &is_cancelled) {
+        Ok(app_fast_ntfs::ScanOutcome::Complete(candidates)) => {
+            return audit_from_fast_ntfs_candidates(&root, candidates, &exclusions, cancellation);
+        }
+        Ok(app_fast_ntfs::ScanOutcome::Cancelled) => {
+            return LargeFileScanAudit {
+                candidates: Vec::new(),
+                scan_errors: Vec::new(),
+                cancelled: true,
+                configuration_error: None,
+            };
+        }
+        Err(error) => {
+            if cancellation.is_cancelled() {
+                return LargeFileScanAudit {
+                    candidates: Vec::new(),
+                    scan_errors: Vec::new(),
+                    cancelled: true,
+                    configuration_error: None,
+                };
+            }
+            let mut audit = scan_large_file_tree(&root, request, cancellation, &exclusions);
+            if !audit.cancelled && audit.configuration_error.is_none() {
+                record_scan_error(
+                    &mut audit.scan_errors,
+                    format!("NTFS MFT 快速扫描不可用，已回退目录遍历：{error}"),
+                );
+            }
+            audit
+        }
+    }
+}
+
+#[cfg(windows)]
+fn audit_from_fast_ntfs_candidates(
+    root: &std::path::Path,
+    fast_candidates: Vec<app_fast_ntfs::LargeFileCandidate>,
+    exclusions: &[std::path::PathBuf],
+    cancellation: &CancellationToken,
+) -> LargeFileScanAudit {
+    let mut audit = LargeFileScanAudit {
+        candidates: Vec::with_capacity(fast_candidates.len()),
+        scan_errors: Vec::new(),
+        cancelled: false,
+        configuration_error: None,
+    };
+    for candidate in fast_candidates {
+        if cancellation.is_cancelled() {
+            audit.candidates.clear();
+            audit.cancelled = true;
+            return audit;
+        }
+        let path = candidate.path;
+        if is_excluded_path(&path, exclusions) {
+            continue;
+        }
+        if let Err(error) = super::portable_migration::ensure_no_reparse_ancestors(&path) {
+            record_scan_error(&mut audit.scan_errors, error);
+            continue;
+        }
+        match reparse_attributes(&path) {
+            Ok(true) => continue,
+            Ok(false) => {}
+            Err(error) => {
+                record_scan_error(&mut audit.scan_errors, error);
+                continue;
+            }
+        }
+        let metadata = match std::fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.is_file() && metadata.len() == candidate.size_bytes => {
+                metadata
+            }
+            Ok(_) => {
+                record_scan_error(
+                    &mut audit.scan_errors,
+                    format!("MFT 结果在复核时已变化，已跳过：{}", path.display()),
+                );
+                continue;
+            }
+            Err(error) => {
+                record_scan_error(
+                    &mut audit.scan_errors,
+                    format!("MFT 结果在复核时不可读取：{}：{error}", path.display()),
+                );
+                continue;
+            }
+        };
+        let modified = metadata.modified().unwrap_or(std::time::UNIX_EPOCH);
+        let modified_seconds = modified
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let relative_path = path
+            .strip_prefix(root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .trim_start_matches(['\\', '/'])
+            .to_owned();
+        audit.candidates.push(CleanupCandidate {
+            category: "CCleanerLargeFile".to_owned(),
+            root_path: root.to_string_lossy().into_owned(),
+            path: path.to_string_lossy().into_owned(),
+            relative_path,
+            byte_count: candidate.size_bytes,
+            last_modified_unix_seconds: modified_seconds,
+        });
+    }
+    audit
 }
 
 #[cfg(windows)]
