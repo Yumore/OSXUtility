@@ -1475,14 +1475,22 @@ impl UnifiedApp {
         #[cfg(windows)]
         let mut ccleaner_rule_load_errors = Vec::new();
         #[cfg(windows)]
-        let ccleaner_builtin_rules =
-            match app_platform_windows::load_default_ccleaner_rules_with_state() {
-                Ok(rules) => rules,
+        let (ccleaner_manager_builtin_rules, ccleaner_rule_manager_preferences) =
+            match app_platform_windows::load_default_ccleaner_rules_for_manager() {
+                Ok((rules, preferences)) => (rules, preferences),
                 Err(error) => {
                     ccleaner_rule_load_errors.push(error.to_string());
-                    Vec::new()
+                    (
+                        Vec::new(),
+                        app_core::ccleaner_rules::CcleanerRuleManagerPreferences::default(),
+                    )
                 }
             };
+        #[cfg(windows)]
+        let ccleaner_builtin_rules = app_core::ccleaner_rules::visible_builtin_ccleaner_rules(
+            &ccleaner_manager_builtin_rules,
+            &ccleaner_rule_manager_preferences,
+        );
         #[cfg(windows)]
         let ccleaner_custom_rules = match app_platform_windows::load_custom_ccleaner_rules() {
             Ok(rules) => rules,
@@ -1504,8 +1512,9 @@ impl UnifiedApp {
         let ccleaner_rule_manager_panel =
             ccleaner_rule_manager_panel::CcleanerRuleManagerPanel::new(
                 std::sync::Arc::new(app_platform_windows::WindowsCcleanerRuleManager),
-                ccleaner_builtin_rules,
+                ccleaner_manager_builtin_rules,
                 ccleaner_custom_rules,
+                ccleaner_rule_manager_preferences,
                 (!ccleaner_rule_load_errors.is_empty())
                     .then(|| ccleaner_rule_load_errors.join(" ")),
             );

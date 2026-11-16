@@ -42,6 +42,49 @@ pub struct CcleanerRule {
     pub pattern: String,
 }
 
+/// Per-user controls that are not part of the frozen built-in rule catalog.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CcleanerRuleManagerPreferences {
+    pub protect_builtin_rules: bool,
+    pub deleted_builtin_rule_identities: Vec<String>,
+}
+
+impl Default for CcleanerRuleManagerPreferences {
+    fn default() -> Self {
+        Self {
+            protect_builtin_rules: true,
+            deleted_builtin_rule_identities: Vec::new(),
+        }
+    }
+}
+
+/// Stable identity used for rule tombstones and kept separate from editable state.
+pub fn ccleaner_rule_identity(rule: &CcleanerRule) -> String {
+    serde_json::to_string(&(
+        rule.name.as_str(),
+        rule.path.as_str(),
+        rule.kind.as_str(),
+        rule.pattern.as_str(),
+    ))
+    .unwrap_or_default()
+}
+
+pub fn visible_builtin_ccleaner_rules(
+    rules: &[CcleanerRule],
+    preferences: &CcleanerRuleManagerPreferences,
+) -> Vec<CcleanerRule> {
+    let deleted = preferences
+        .deleted_builtin_rule_identities
+        .iter()
+        .cloned()
+        .collect::<std::collections::BTreeSet<_>>();
+    rules
+        .iter()
+        .filter(|rule| !rule.is_custom && !deleted.contains(&ccleaner_rule_identity(rule)))
+        .cloned()
+        .collect()
+}
+
 pub const RULE_STATE_FILE_VERSION: u64 = 2;
 pub const RULE_STATE_KEY_MODE: &str = "rule_token";
 

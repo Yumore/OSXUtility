@@ -7740,9 +7740,24 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
             "C Cleaner Plus rule manager",
         ],
         "rule_manager_description" => [
-            "内置规则可以启用、停用和排序；自定义规则可以新增、排序和删除。规则选择会保存到当前用户配置。",
-            "內建規則可以啟用、停用和排序；自訂規則可以新增、排序和刪除。規則選擇會儲存至目前使用者設定。",
-            "Built-in rules can be enabled, disabled, and reordered. Custom rules can be added, reordered, and deleted. Rule settings are saved for the current user.",
+            "内置规则可以启用、停用和排序；关闭保护后也可隐藏，随时能恢复。自定义规则可以新增、排序和删除。",
+            "內建規則可以啟用、停用和排序；關閉保護後也可隱藏，隨時能復原。自訂規則可以新增、排序和刪除。",
+            "Built-in rules can be enabled, disabled, reordered, or hidden when protection is off; hidden rules can be restored. Custom rules can be added, reordered, and deleted.",
+        ],
+        "rule_manager_protect_builtin" => [
+            "保护内置规则，避免误删",
+            "保護內建規則，避免誤刪",
+            "Protect built-in rules from deletion",
+        ],
+        "rule_manager_restore_builtin" => [
+            "恢复已隐藏的内置规则",
+            "復原已隱藏的內建規則",
+            "Restore hidden built-in rules",
+        ],
+        "rule_manager_builtin_protected" => [
+            "内置规则保护已开启，无法删除。",
+            "內建規則保護已開啟，無法刪除。",
+            "Built-in rule protection is on, so this rule cannot be deleted.",
         ],
         "rule_manager_load_failed_read_only" => [
             "规则未能完整加载，因此此页只读，且不能执行规则清理。",
@@ -8077,11 +8092,11 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
             "找不到要編輯的自訂規則；請重新整理後再試。",
             "The custom rule being edited was not found. Refresh and try again.",
         ],
-        "rule_manager_delete_title" => ["删除自定义规则", "刪除自訂規則", "Delete custom rule"],
+        "rule_manager_delete_title" => ["删除规则", "刪除規則", "Delete rule"],
         "rule_manager_delete_confirm" => [
-            "确认删除这条规则？",
-            "確定要刪除這條規則嗎？",
-            "Delete this rule?",
+            "确认从规则列表中删除这条规则？",
+            "確定要從規則清單中刪除這條規則嗎？",
+            "Remove this rule from the rule list?",
         ],
         "rule_manager_confirm" => ["确认", "確認", "Confirm"],
         "rule_manager_cancel" => ["取消", "取消", "Cancel"],

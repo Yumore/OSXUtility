@@ -184,7 +184,7 @@ impl WindowsCcleanerRuleStore {
             .map_err(|error| AppError::new(format!("规则包不是有效 UTF-8：{error}")))?;
         let (imported, saved_state, pack_duplicates) = parse_rule_pack_for_import(json)?;
 
-        let mut all_rules = crate::load_default_ccleaner_rules_with_state()?;
+        let (mut all_rules, _) = crate::load_default_ccleaner_rules_for_manager()?;
         let existing_custom = crate::load_custom_ccleaner_rules()?;
         all_rules.extend(existing_custom);
         let mut identities = crate::default_ccleaner_rule_import_identities()?;

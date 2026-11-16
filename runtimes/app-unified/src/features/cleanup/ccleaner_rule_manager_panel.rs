@@ -1,9 +1,10 @@
-use crate::language::{Language, text};
+use crate::language::{text, Language};
 use crate::material_card;
 use app_core::ccleaner_rule_manager::CcleanerRuleManagementProvider;
 use app_core::ccleaner_rules::{
-    CcleanerRule, CleanupRuleKind, MAX_RULE_PACK_BYTES, apply_saved_rule_state,
-    build_saved_rule_state, parse_rule_pack_for_import, serialize_rule_pack,
+    apply_saved_rule_state, build_saved_rule_state, ccleaner_rule_identity,
+    parse_rule_pack_for_import, serialize_rule_pack, visible_builtin_ccleaner_rules, CcleanerRule,
+    CcleanerRuleManagerPreferences, CleanupRuleKind, MAX_RULE_PACK_BYTES,
 };
 use app_material::ThemeMode;
 use eframe::egui;
@@ -15,6 +16,7 @@ pub(super) struct CcleanerRuleManagerPanel {
     provider: Arc<dyn CcleanerRuleManagementProvider>,
     builtin_rules: Vec<CcleanerRule>,
     custom_rules: Vec<CcleanerRule>,
+    preferences: CcleanerRuleManagerPreferences,
     query: String,
     new_name: String,
     new_path: String,
@@ -35,6 +37,7 @@ impl CcleanerRuleManagerPanel {
         provider: Arc<dyn CcleanerRuleManagementProvider>,
         builtin_rules: Vec<CcleanerRule>,
         custom_rules: Vec<CcleanerRule>,
+        preferences: CcleanerRuleManagerPreferences,
         load_error: Option<String>,
     ) -> Self {
         let load_failed = load_error.is_some();
@@ -42,6 +45,7 @@ impl CcleanerRuleManagerPanel {
             provider,
             builtin_rules,
             custom_rules,
+            preferences,
             query: String::new(),
             new_name: String::new(),
             new_path: String::new(),
@@ -68,7 +72,10 @@ impl CcleanerRuleManagerPanel {
     }
 
     pub(super) fn rules(&self) -> (Vec<CcleanerRule>, Vec<CcleanerRule>) {
-        (self.builtin_rules.clone(), self.custom_rules.clone())
+        (
+            visible_builtin_ccleaner_rules(&self.builtin_rules, &self.preferences),
+            self.custom_rules.clone(),
+        )
     }
 
     pub(super) fn can_execute(&self) -> bool {
@@ -86,6 +93,12 @@ impl CcleanerRuleManagerPanel {
         let mut save_requested = false;
         let mut import_requested = false;
         let mut export_requested = false;
+        let deleted_builtin_rule_identities = self
+            .preferences
+            .deleted_builtin_rule_identities
+            .iter()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>();
         material_card(ui, theme, |ui| {
             ui.heading(text(language, "rule_manager_title"));
             ui.label(text(language, "rule_manager_description"));
@@ -121,6 +134,26 @@ impl CcleanerRuleManagerPanel {
                 save_requested = true;
             }
 
+            let mut protect_builtin_rules = self.preferences.protect_builtin_rules;
+            if ui
+                .checkbox(
+                    &mut protect_builtin_rules,
+                    text(language, "rule_manager_protect_builtin"),
+                )
+                .changed()
+            {
+                self.preferences.protect_builtin_rules = protect_builtin_rules;
+                changed = true;
+            }
+            if !self.preferences.deleted_builtin_rule_identities.is_empty()
+                && ui
+                    .button(text(language, "rule_manager_restore_builtin"))
+                    .clicked()
+            {
+                self.preferences.deleted_builtin_rule_identities.clear();
+                changed = true;
+            }
+
             ui.horizontal(|ui| {
                 ui.label(text(language, "rule_manager_filter"));
                 ui.add(
@@ -131,6 +164,9 @@ impl CcleanerRuleManagerPanel {
                 let visible_rule_count = self
                     .builtin_rules
                     .iter()
+                    .filter(|rule| {
+                        !deleted_builtin_rule_identities.contains(&ccleaner_rule_identity(rule))
+                    })
                     .chain(&self.custom_rules)
                     .filter(|rule| matches_query(rule, &self.query))
                     .count();
@@ -138,6 +174,9 @@ impl CcleanerRuleManagerPanel {
                     && self
                         .builtin_rules
                         .iter()
+                        .filter(|rule| {
+                            !deleted_builtin_rule_identities.contains(&ccleaner_rule_identity(rule))
+                        })
                         .chain(&self.custom_rules)
                         .filter(|rule| matches_query(rule, &self.query))
                         .all(|rule| rule.enabled);
@@ -157,6 +196,9 @@ impl CcleanerRuleManagerPanel {
                     for rule in self
                         .builtin_rules
                         .iter_mut()
+                        .filter(|rule| {
+                            !deleted_builtin_rule_identities.contains(&ccleaner_rule_identity(rule))
+                        })
                         .chain(self.custom_rules.iter_mut())
                         .filter(|rule| matches_query(rule, &self.query))
                     {
@@ -164,7 +206,14 @@ impl CcleanerRuleManagerPanel {
                     }
                     changed = true;
                 }
-                let builtins = self.builtin_rules.len().to_string();
+                let builtins = self
+                    .builtin_rules
+                    .iter()
+                    .filter(|rule| {
+                        !deleted_builtin_rule_identities.contains(&ccleaner_rule_identity(rule))
+                    })
+                    .count()
+                    .to_string();
                 let custom = self.custom_rules.len().to_string();
                 ui.label(
                     text(language, "rule_manager_counts")
@@ -198,12 +247,25 @@ impl CcleanerRuleManagerPanel {
                             ui.strong(text(language, "rule_manager_actions"));
                             ui.end_row();
 
+                            let visible_builtin_indices = self
+                                .builtin_rules
+                                .iter()
+                                .enumerate()
+                                .filter(|(_, rule)| {
+                                    !deleted_builtin_rule_identities
+                                        .contains(&ccleaner_rule_identity(rule))
+                                        && matches_query(rule, &self.query)
+                                })
+                                .map(|(index, _)| index)
+                                .collect::<Vec<_>>();
                             let mut builtin_move_request = None;
-                            let builtin_count = self.builtin_rules.len();
-                            for (index, rule) in self.builtin_rules.iter_mut().enumerate() {
-                                if !matches_query(rule, &self.query) {
-                                    continue;
-                                }
+                            let mut builtin_delete_request = None;
+                            let builtin_count = visible_builtin_indices.len();
+                            let protect_builtin_rules = self.preferences.protect_builtin_rules;
+                            for (visible_index, index) in
+                                visible_builtin_indices.iter().copied().enumerate()
+                            {
+                                let rule = &mut self.builtin_rules[index];
                                 if ui.checkbox(&mut rule.enabled, "").changed() {
                                     changed = true;
                                 }
@@ -212,12 +274,31 @@ impl CcleanerRuleManagerPanel {
                                 ui.label(kind_label(language, rule.kind));
                                 ui.label(&rule.note).on_hover_text(&rule.note);
                                 ui.horizontal(|ui| {
-                                    if ui.small_button("↑").clicked() && index > 0 {
-                                        builtin_move_request = Some((index, index - 1));
+                                    if ui.small_button("↑").clicked() && visible_index > 0 {
+                                        builtin_move_request = Some((
+                                            index,
+                                            visible_builtin_indices[visible_index - 1],
+                                        ));
                                     }
-                                    if ui.small_button("↓").clicked() && index + 1 < builtin_count
+                                    if ui.small_button("↓").clicked()
+                                        && visible_index + 1 < builtin_count
                                     {
-                                        builtin_move_request = Some((index, index + 1));
+                                        builtin_move_request = Some((
+                                            index,
+                                            visible_builtin_indices[visible_index + 1],
+                                        ));
+                                    }
+                                    if ui
+                                        .add_enabled(
+                                            !protect_builtin_rules,
+                                            egui::Button::new(text(
+                                                language,
+                                                "rule_manager_delete",
+                                            )),
+                                        )
+                                        .clicked()
+                                    {
+                                        builtin_delete_request = Some(rule.clone());
                                     }
                                     ui.weak(text(language, "rule_manager_builtin"));
                                 });
@@ -226,6 +307,9 @@ impl CcleanerRuleManagerPanel {
                             if let Some((from, to)) = builtin_move_request {
                                 self.builtin_rules.swap(from, to);
                                 changed = true;
+                            }
+                            if let Some(rule) = builtin_delete_request {
+                                self.pending_delete = Some(rule);
                             }
 
                             let mut move_request = None;
@@ -498,12 +582,30 @@ impl CcleanerRuleManagerPanel {
             return false;
         }
         if confirmed {
-            if let Some(index) = self
-                .custom_rules
-                .iter()
-                .position(|candidate| candidate == &rule)
-            {
-                self.custom_rules.remove(index);
+            if rule.is_custom {
+                if let Some(index) = self
+                    .custom_rules
+                    .iter()
+                    .position(|candidate| candidate == &rule)
+                {
+                    self.custom_rules.remove(index);
+                }
+            } else if self.preferences.protect_builtin_rules {
+                self.error = Some(text(language, "rule_manager_builtin_protected").to_owned());
+                self.notice = None;
+                self.pending_delete = None;
+                return false;
+            } else {
+                let identity = ccleaner_rule_identity(&rule);
+                if !self
+                    .preferences
+                    .deleted_builtin_rule_identities
+                    .contains(&identity)
+                {
+                    self.preferences
+                        .deleted_builtin_rule_identities
+                        .push(identity);
+                }
             }
             if self
                 .editing_rule
@@ -519,10 +621,11 @@ impl CcleanerRuleManagerPanel {
     }
 
     fn persist(&mut self) {
-        match self
-            .provider
-            .save_rule_set(&self.builtin_rules, &self.custom_rules)
-        {
+        match self.provider.save_rule_set(
+            &self.builtin_rules,
+            &self.custom_rules,
+            &self.preferences,
+        ) {
             Ok(()) => {
                 self.error = None;
                 self.notice = Some("rule_manager_saved".to_owned());

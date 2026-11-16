@@ -1,15 +1,20 @@
 use app_core::ccleaner_rules::{
     apply_saved_rule_state, parse_rule_pack, parse_rule_pack_for_import, serialize_rule_pack,
-    CcleanerRule, MAX_RULE_PACK_BYTES, RULE_STATE_FILE_VERSION, RULE_STATE_KEY_MODE,
+    visible_builtin_ccleaner_rules, CcleanerRule, CcleanerRuleManagerPreferences,
+    MAX_RULE_PACK_BYTES, RULE_STATE_FILE_VERSION, RULE_STATE_KEY_MODE,
 };
 use app_core::error::AppError;
-use std::io::Write;
+use serde::{Deserialize, Serialize};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 const BUILTIN_RULES: &str = include_str!("../../../resources/ccleaner_default_rules.json");
 const STATE_FILE_NAME: &str = "ccleaner-default-rule-state.json";
 const CUSTOM_RULES_FILE_NAME: &str = "ccleaner-custom-rules.json";
+const MANAGER_PREFERENCES_FILE_NAME: &str = "ccleaner-rule-manager-preferences.json";
 const MAX_STATE_BYTES: u64 = 64 * 1024;
+const MAX_MANAGER_PREFERENCES_BYTES: u64 = 256 * 1024;
+const MANAGER_PREFERENCES_VERSION: u64 = 1;
 
 pub fn load_default_ccleaner_rules() -> Result<Vec<CcleanerRule>, AppError> {
     let mut rules = parse_rule_pack(BUILTIN_RULES)?;
@@ -96,33 +101,177 @@ fn rule_identity_without_path(rule: &CcleanerRule) -> String {
 }
 
 pub fn load_default_ccleaner_rules_with_state() -> Result<Vec<CcleanerRule>, AppError> {
+    let (rules, preferences) = load_default_ccleaner_rules_for_manager()?;
+    Ok(visible_builtin_ccleaner_rules(&rules, &preferences))
+}
+
+pub fn load_default_ccleaner_rules_for_manager(
+) -> Result<(Vec<CcleanerRule>, CcleanerRuleManagerPreferences), AppError> {
     let mut rules = load_default_ccleaner_rules()?;
-    let Some(path) = default_rule_state_path() else {
-        return Ok(rules);
+    if let Some(path) = default_rule_state_path() {
+        if !path.is_absolute() {
+            return Err(AppError::new(
+                "LOCALAPPDATA 必须是绝对路径，无法读取 C Cleaner Plus 内置规则状态。",
+            ));
+        }
+        let metadata = match std::fs::symlink_metadata(&path) {
+            Ok(metadata) => Some(metadata),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => {
+                return Err(AppError::new(format!(
+                    "读取 C Cleaner Plus 内置规则状态失败：{error}"
+                )));
+            }
+        };
+        if let Some(metadata) = metadata {
+            if !metadata.is_file()
+                || metadata.file_type().is_symlink()
+                || metadata.len() > MAX_STATE_BYTES
+            {
+                return Err(AppError::new(
+                    "C Cleaner Plus 内置规则状态必须是 64 KiB 内的普通文件。",
+                ));
+            }
+            ensure_no_reparse_ancestors(&path)?;
+            let bytes = std::fs::read(&path)
+                .map_err(|error| AppError::new(format!("读取内置规则状态文件失败：{error}")))?;
+            let state: serde_json::Value = serde_json::from_slice(&bytes)
+                .map_err(|error| AppError::new(format!("内置规则状态 JSON 无效：{error}")))?;
+            validate_saved_state(&state)?;
+            apply_saved_rule_state(&mut rules, &state);
+        }
+    }
+    let preferences = load_ccleaner_rule_manager_preferences()?;
+    Ok((rules, preferences))
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ManagerPreferencesFile {
+    version: u64,
+    protect_builtin_rules: bool,
+    deleted_builtin_rule_identities: Vec<String>,
+}
+
+pub fn load_ccleaner_rule_manager_preferences() -> Result<CcleanerRuleManagerPreferences, AppError>
+{
+    let Some(path) = manager_preferences_path() else {
+        return Ok(CcleanerRuleManagerPreferences::default());
     };
+    if !path.is_absolute() {
+        return Err(AppError::new(
+            "LOCALAPPDATA 必须是绝对路径，无法读取 C Cleaner Plus 规则偏好。",
+        ));
+    }
     let metadata = match std::fs::symlink_metadata(&path) {
         Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(rules),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(CcleanerRuleManagerPreferences::default());
+        }
         Err(error) => {
             return Err(AppError::new(format!(
-                "读取 C Cleaner Plus 内置规则状态失败：{error}"
+                "读取 C Cleaner Plus 规则偏好失败：{error}"
             )));
         }
     };
-    if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > MAX_STATE_BYTES
+    if !metadata.is_file()
+        || metadata.file_type().is_symlink()
+        || metadata.len() > MAX_MANAGER_PREFERENCES_BYTES
     {
         return Err(AppError::new(
-            "C Cleaner Plus 内置规则状态必须是 64 KiB 内的普通文件。",
+            "C Cleaner Plus 规则偏好必须是 256 KiB 内的普通文件。",
         ));
     }
     ensure_no_reparse_ancestors(&path)?;
-    let bytes = std::fs::read(&path)
-        .map_err(|error| AppError::new(format!("读取内置规则状态文件失败：{error}")))?;
-    let state: serde_json::Value = serde_json::from_slice(&bytes)
-        .map_err(|error| AppError::new(format!("内置规则状态 JSON 无效：{error}")))?;
-    validate_saved_state(&state)?;
-    apply_saved_rule_state(&mut rules, &state);
-    Ok(rules)
+    let mut bytes = Vec::new();
+    std::fs::File::open(&path)
+        .and_then(|file| {
+            file.take(MAX_MANAGER_PREFERENCES_BYTES + 1)
+                .read_to_end(&mut bytes)
+        })
+        .map_err(|error| AppError::new(format!("读取 C Cleaner Plus 规则偏好失败：{error}")))?;
+    if bytes.len() as u64 > MAX_MANAGER_PREFERENCES_BYTES {
+        return Err(AppError::new(
+            "C Cleaner Plus 规则偏好超过 256 KiB 大小限制。",
+        ));
+    }
+    let persisted: ManagerPreferencesFile = serde_json::from_slice(&bytes)
+        .map_err(|error| AppError::new(format!("C Cleaner Plus 规则偏好 JSON 无效：{error}")))?;
+    validate_manager_preferences_file(&persisted)?;
+    Ok(CcleanerRuleManagerPreferences {
+        protect_builtin_rules: persisted.protect_builtin_rules,
+        deleted_builtin_rule_identities: persisted.deleted_builtin_rule_identities,
+    })
+}
+
+pub fn save_ccleaner_rule_manager_preferences(
+    preferences: &CcleanerRuleManagerPreferences,
+) -> Result<(), AppError> {
+    let persisted = ManagerPreferencesFile {
+        version: MANAGER_PREFERENCES_VERSION,
+        protect_builtin_rules: preferences.protect_builtin_rules,
+        deleted_builtin_rule_identities: preferences.deleted_builtin_rule_identities.clone(),
+    };
+    validate_manager_preferences_file(&persisted)?;
+    let json = serde_json::to_vec_pretty(&persisted)
+        .map_err(|error| AppError::new(format!("序列化 C Cleaner Plus 规则偏好失败：{error}")))?;
+    if json.len() as u64 > MAX_MANAGER_PREFERENCES_BYTES {
+        return Err(AppError::new(
+            "C Cleaner Plus 规则偏好超过 256 KiB 大小限制。",
+        ));
+    }
+    let path = manager_preferences_path()
+        .ok_or_else(|| AppError::new("当前用户缺少 LOCALAPPDATA 路径。"))?;
+    if !path.is_absolute() {
+        return Err(AppError::new(
+            "LOCALAPPDATA 必须是绝对路径，无法保存 C Cleaner Plus 规则偏好。",
+        ));
+    }
+    let parent = path
+        .parent()
+        .ok_or_else(|| AppError::new("无法解析规则偏好目录。"))?;
+    ensure_no_reparse_ancestors(&path)?;
+    std::fs::create_dir_all(parent)
+        .map_err(|error| AppError::new(format!("创建规则偏好目录失败：{error}")))?;
+    ensure_no_reparse_ancestors(&path)?;
+    let temporary = parent.join(format!(
+        "ccleaner-rule-preferences-{}.tmp",
+        app_core::operation_id::OperationId::new()
+    ));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)
+        .map_err(|error| AppError::new(format!("创建规则偏好临时文件失败：{error}")))?;
+    if let Err(error) = file.write_all(&json).and_then(|_| file.sync_all()) {
+        drop(file);
+        let _ = std::fs::remove_file(&temporary);
+        return Err(AppError::new(format!("写入规则偏好临时文件失败：{error}")));
+    }
+    drop(file);
+    ensure_no_reparse_ancestors(&temporary)?;
+    publish_state_atomically(&temporary, &path)
+}
+
+fn validate_manager_preferences_file(file: &ManagerPreferencesFile) -> Result<(), AppError> {
+    if file.version != MANAGER_PREFERENCES_VERSION
+        || file.deleted_builtin_rule_identities.len() > 10_000
+        || file.deleted_builtin_rule_identities.iter().any(|identity| {
+            identity.is_empty() || identity.len() > 32 * 1024 || identity.contains('\0')
+        })
+    {
+        return Err(AppError::new("C Cleaner Plus 规则偏好版本或结构不受支持。"));
+    }
+    let identities = file
+        .deleted_builtin_rule_identities
+        .iter()
+        .collect::<std::collections::BTreeSet<_>>();
+    if identities.len() != file.deleted_builtin_rule_identities.len() {
+        return Err(AppError::new(
+            "C Cleaner Plus 规则偏好包含重复内置规则身份。",
+        ));
+    }
+    Ok(())
 }
 
 pub fn load_custom_ccleaner_rules() -> Result<Vec<CcleanerRule>, AppError> {
@@ -222,6 +371,14 @@ pub fn default_rule_state_path() -> Option<PathBuf> {
         PathBuf::from(path)
             .join("AntiDefender")
             .join(STATE_FILE_NAME)
+    })
+}
+
+fn manager_preferences_path() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|path| {
+        PathBuf::from(path)
+            .join("AntiDefender")
+            .join(MANAGER_PREFERENCES_FILE_NAME)
     })
 }
 

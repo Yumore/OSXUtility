@@ -195,3 +195,10 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 将 `origin/main` 从 `273749e2` 快进到 `8d1ffc88`。远程提交移除了剩余受跟踪产品 Swift 源码；当前受跟踪产品源码统计为 Swift 0、C# 0、Python 3、PowerShell 230（171 `.ps1`、35 `.psm1`、24 `.psd1`）。Cleaner Plus 主程序和两份 Python 回归测试仍覆盖未迁移流程；本机未跟踪 `runtimes/toolchains/` 保留且未纳入提交。
 - 修复 Rust 代码中的 Core Foundation 指针转换、Option 解包和下载通知语言枚举覆盖；锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。
 - 下一切片：迁移 Cleaner Plus 内置规则保护、隐藏删除和重置偏好。未运行测试、GUI、Release 打包或 Windows/Linux 构建。
+
+## 2026-11-16 Cleaner Plus 内置规则保护迁入 Rust
+
+- Rust 规则管理页新增“保护内置规则”偏好，默认开启；关闭后可确认隐藏内置规则，并可一键恢复已隐藏项。删除只写用户偏好 tombstone，冻结规则目录和排序/启停状态格式保持独立。
+- Windows 配置层将规则保护和隐藏身份保存到 `LOCALAPPDATA/AntiDefender/ccleaner-rule-manager-preferences.json`，采用 256 KiB 读取上限、普通文件与重解析点检查、版本/字段验证、临时文件和原子替换。规则管理页保留完整内置目录用于保存排序；估算、审计和执行只接收未隐藏规则。
+- 受跟踪旧源码仍为 Swift 0、C# 0、Python 3、PowerShell 230。Cleaner Plus Python 主程序仍包含托盘、可移植配置目录迁移、诊断导出及其它页面/兼容流程，不删除主程序或测试。
+- 复核：核心规则、Windows 规则持久化/管理/商店模块和规则管理 UI 的定向 `rustfmt --check`、`git diff --check` 与锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。`main.rs` 与历史未全量格式化的 `language.rs` 仅做差异检查。Windows Rust target 未安装，Windows 平台 crate 不能在 macOS 主机上做有效目标检查；未运行测试、GUI、Release 打包或 Windows/Linux 构建。
