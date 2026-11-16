@@ -935,3 +935,9 @@ Windows Rust 偏好新增 Cleaner Plus 规则自动保存开关，首次读取�
 规则清理扫描和执行现在会在 Activity 中记录任务开始、计数进度、耗时、终态和摘要；Activity 取消复用页面任务的同一取消令牌。摘要只包含候选数、访问项数、成功/失败数和释放大小，不记录目标路径或 provider 原始错误。完整错误和候选明细仍在 Cleaner Plus 当前页面供用户复核；其余旧页面文本框日志和完整旧版多区段导出仍待迁移。
 
 Windows 面板代码通过定向 `rustfmt` 与静态差异审查；本机没有 Windows Rust 标准库目标，macOS `cargo check` 不能编译这些 Windows 条件分支。未运行测试、Windows 构建、GUI 或清理操作。
+
+## 2026-11-17 Cleaner Plus 重复文件 Activity 日志
+
+统一清理页的重复文件扫描与确认后移入废纸篓操作现在接入共享 Activity。扫描摘要仅包含扫描文件数、重复组数、跳过目录数和哈希失败数；扫描有跳过项或哈希失败时标为部分完成。移入废纸篓的 Activity 只写本地化成功/失败，不包含候选路径或原始错误；原详情仍显示在清理页和已有操作历史中。成功移动后，自动复扫作为独立 Activity 任务记录。现有 provider 不支持取消，因此任务中心不提供取消。
+
+定向 `rustfmt --check`、`git diff --check` 和锁定离线 macOS `cargo check -p app-unified --jobs 6` 通过。未运行测试、GUI 或实际扫描/移动操作。

@@ -576,7 +576,7 @@ impl UnifiedApp {
                     )
                     .clicked()
                 {
-                    self.start_duplicate_scan();
+                    self.start_duplicate_scan(self.preferences.language);
                 }
             }
             CleanupTab::EmptyFolders => {
@@ -1720,7 +1720,7 @@ impl UnifiedApp {
         }
         if confirm {
             self.confirm_duplicate_trash = None;
-            self.start_duplicate_trash(keeper, candidate, size, hash);
+            self.start_duplicate_trash(keeper, candidate, size, hash, self.preferences.language);
         }
     }
 }

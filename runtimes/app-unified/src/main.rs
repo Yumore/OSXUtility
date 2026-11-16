@@ -883,6 +883,7 @@ struct UnifiedApp {
     duplicate_report: Option<cleanup::DuplicateReport>,
     duplicate_error: Option<String>,
     pending_duplicate_scan: Option<Receiver<Result<cleanup::DuplicateReport, String>>>,
+    duplicate_activity: Option<activity_task_reporter::ActivityTaskReporter>,
     confirm_duplicate_trash: Option<(std::path::PathBuf, std::path::PathBuf, u64, [u8; 32])>,
     pending_duplicate_trash: Option<Receiver<Result<String, String>>>,
     duplicate_trash_notice: Option<Result<String, String>>,
@@ -2298,6 +2299,7 @@ impl UnifiedApp {
             duplicate_report: None,
             duplicate_error: None,
             pending_duplicate_scan: None,
+            duplicate_activity: None,
             confirm_duplicate_trash: None,
             pending_duplicate_trash: None,
             duplicate_trash_notice: None,
@@ -3736,10 +3738,14 @@ impl UnifiedApp {
             || self.windows_software_operations_busy_excluding_schedule()
     }
 
-    fn start_duplicate_scan(&mut self) {
+    fn start_duplicate_scan(&mut self, language: language::Language) {
         if self.cleanup_busy() {
             return;
         }
+        self.duplicate_activity = Some(self.activity_task_handle.begin(
+            language::text(language, "cleanup_activity_duplicate_scan_title"),
+            language::text(language, "nav_cleanup"),
+        ));
         let path = self.cleanup_path.clone();
         let minimum_mb = self.duplicate_minimum_mb.clone();
         let (sender, receiver) = mpsc::channel();
@@ -3758,6 +3764,7 @@ impl UnifiedApp {
         candidate: std::path::PathBuf,
         size: u64,
         hash: [u8; 32],
+        language: language::Language,
     ) {
         if self.cleanup_busy() {
             return;
@@ -3769,6 +3776,11 @@ impl UnifiedApp {
         else {
             return;
         };
+        self.duplicate_activity = Some(self.activity_task_handle.begin(
+            language::text(language, "cleanup_activity_duplicate_trash_title")
+                .replace("{trash}", cleanup::trash_name()),
+            language::text(language, "nav_cleanup"),
+        ));
         self.pending_cleanup_action_context = Some((
             "Move Duplicate to Trash".to_owned(),
             candidate.display().to_string(),
@@ -3781,6 +3793,16 @@ impl UnifiedApp {
         });
         self.duplicate_trash_notice = None;
         self.pending_duplicate_trash = Some(receiver);
+    }
+
+    fn finish_duplicate_activity(
+        &mut self,
+        status: app_core::status::OperationStatus,
+        summary: String,
+    ) {
+        if let Some(mut activity) = self.duplicate_activity.take() {
+            activity.finish(status, summary);
+        }
     }
 
     fn start_empty_folder_scan(&mut self) {
@@ -5693,49 +5715,107 @@ impl UnifiedApp {
                 }
             }
         }
-        if let Some(receiver) = &self.pending_duplicate_scan {
-            match receiver.try_recv() {
-                Ok(Ok(report)) => {
-                    self.duplicate_report = Some(report);
-                    self.pending_duplicate_scan = None;
-                }
-                Ok(Err(error)) => {
-                    self.duplicate_error = Some(error);
-                    self.pending_duplicate_scan = None;
-                }
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    self.duplicate_error = Some("Duplicate scan stopped unexpectedly.".to_owned());
-                    self.pending_duplicate_scan = None;
-                }
-                Err(mpsc::TryRecvError::Empty) => {
-                    context.request_repaint_after(std::time::Duration::from_millis(100))
-                }
+        let duplicate_scan_result = self
+            .pending_duplicate_scan
+            .as_ref()
+            .map(|receiver| receiver.try_recv());
+        match duplicate_scan_result {
+            Some(Ok(Ok(report))) => {
+                let status = if report.hash_failures > 0 || report.skipped_directories > 0 {
+                    app_core::status::OperationStatus::Partial
+                } else {
+                    app_core::status::OperationStatus::Success
+                };
+                let summary = language::text(
+                    self.preferences.language,
+                    "cleanup_activity_duplicate_scan_summary",
+                )
+                .replace("{groups}", &report.total_groups.to_string())
+                .replace("{files}", &report.scanned_files.to_string())
+                .replace("{skipped}", &report.skipped_directories.to_string())
+                .replace("{errors}", &report.hash_failures.to_string());
+                self.finish_duplicate_activity(status, summary);
+                self.duplicate_report = Some(report);
+                self.pending_duplicate_scan = None;
             }
+            Some(Ok(Err(error))) => {
+                self.finish_duplicate_activity(
+                    app_core::status::OperationStatus::Failure,
+                    language::text(
+                        self.preferences.language,
+                        "cleanup_activity_duplicate_failed",
+                    )
+                    .to_owned(),
+                );
+                self.duplicate_error = Some(error);
+                self.pending_duplicate_scan = None;
+            }
+            Some(Err(mpsc::TryRecvError::Disconnected)) => {
+                self.finish_duplicate_activity(
+                    app_core::status::OperationStatus::Failure,
+                    language::text(
+                        self.preferences.language,
+                        "cleanup_activity_duplicate_failed",
+                    )
+                    .to_owned(),
+                );
+                self.duplicate_error = Some("Duplicate scan stopped unexpectedly.".to_owned());
+                self.pending_duplicate_scan = None;
+            }
+            Some(Err(mpsc::TryRecvError::Empty)) => {
+                context.request_repaint_after(std::time::Duration::from_millis(100));
+            }
+            None => {}
         }
-        if let Some(receiver) = &self.pending_duplicate_trash {
-            match receiver.try_recv() {
-                Ok(result) => {
-                    let succeeded = result.is_ok();
-                    self.record_cleanup_action(&result);
-                    self.duplicate_trash_notice = Some(result);
-                    self.pending_duplicate_trash = None;
-                    if succeeded {
-                        self.start_duplicate_scan();
-                    }
-                }
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    let error = format!(
-                        "Moving duplicate to {} stopped unexpectedly.",
-                        cleanup::trash_name()
-                    );
-                    self.record_cleanup_action(&Err(error.clone()));
-                    self.duplicate_trash_notice = Some(Err(error));
-                    self.pending_duplicate_trash = None;
-                }
-                Err(mpsc::TryRecvError::Empty) => {
-                    context.request_repaint_after(std::time::Duration::from_millis(100))
+        let duplicate_trash_result = self
+            .pending_duplicate_trash
+            .as_ref()
+            .map(|receiver| receiver.try_recv());
+        match duplicate_trash_result {
+            Some(Ok(result)) => {
+                let succeeded = result.is_ok();
+                let (status, summary_key) = if succeeded {
+                    (
+                        app_core::status::OperationStatus::Success,
+                        "cleanup_activity_duplicate_trash_succeeded",
+                    )
+                } else {
+                    (
+                        app_core::status::OperationStatus::Failure,
+                        "cleanup_activity_duplicate_failed",
+                    )
+                };
+                let summary = language::text(self.preferences.language, summary_key)
+                    .replace("{trash}", cleanup::trash_name());
+                self.finish_duplicate_activity(status, summary);
+                self.record_cleanup_action(&result);
+                self.duplicate_trash_notice = Some(result);
+                self.pending_duplicate_trash = None;
+                if succeeded {
+                    self.start_duplicate_scan(self.preferences.language);
                 }
             }
+            Some(Err(mpsc::TryRecvError::Disconnected)) => {
+                let error = format!(
+                    "Moving duplicate to {} stopped unexpectedly.",
+                    cleanup::trash_name()
+                );
+                self.finish_duplicate_activity(
+                    app_core::status::OperationStatus::Failure,
+                    language::text(
+                        self.preferences.language,
+                        "cleanup_activity_duplicate_failed",
+                    )
+                    .to_owned(),
+                );
+                self.record_cleanup_action(&Err(error.clone()));
+                self.duplicate_trash_notice = Some(Err(error));
+                self.pending_duplicate_trash = None;
+            }
+            Some(Err(mpsc::TryRecvError::Empty)) => {
+                context.request_repaint_after(std::time::Duration::from_millis(100));
+            }
+            None => {}
         }
         if let Some(receiver) = &self.pending_empty_folder_scan {
             match receiver.try_recv() {
