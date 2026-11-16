@@ -981,3 +981,9 @@ Windows Cleaner Plus 数据目录菜单新增手动检查和迁移旧版配置�
 Activity 页和诊断导出现在最多展示/包含任务中心保留的 100 个近期任务快照（每任务日志仍受 200 行/50 KB 上限约束），不再只暴露最近 40 个。日志仍是当前会话内存数据；这扩大了已经迁入 Activity 的页面操作日志访问范围，不代表旧 Python 全局会话日志和全部页面文本框日志已逐项完成行为对照。
 
 定向 rustfmt、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过后记录；未运行测试或 GUI。
+
+## 2026-11-17 Cleaner Plus Settings 对照复核
+
+旧 Settings 中的自动保存/内置规则保护已迁入规则管理偏好；Windows 开机自启在 Startup 页，托盘及启动后隐藏、主题和语言在统一偏好；磁盘类型缓存刷新移到 Cleanup 大文件扫描页并按当前扫描目录重新检测；旧配置检查、恢复默认和配置目录切换已迁入 Rust；日志导出已合并到 Activity 诊断导出。横向侧边栏选项由用户要求的固定左侧导航取代。
+
+尚有一个与发布流程绑定的差异：旧 Cleaner Plus 的 stable/beta 更新检查读取的是 Python 产品更新源；当前统一 Rust app 的签名自更新仅接入 macOS Sparkle，仓库尚无 Windows 统一 app 更新 feed/installer 契约。不会把旧 Python 安装包更新源接到 Rust 统一 app。旧 Python 源码和测试继续保留，待建立统一 Windows 发布元数据与更新安装流程后再补此项；页面逐行日志及非 Activity 会话消息也仍需逐项审计。
