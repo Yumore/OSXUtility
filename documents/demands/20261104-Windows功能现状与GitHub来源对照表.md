@@ -1,7 +1,7 @@
-# Windows 功能现状与 GitHub 来源对照表（更新于 2026-11-07）
+# Windows 功能现状与 GitHub 来源对照表（更新于 2026-11-17）
 
-**日期：** 2026-11-07
-**状态：** 2026-11-07 静态调用链复核；Hosts 写入旧 PowerShell 逻辑已迁至 Rust CLI 兼容入口，PowerShell 仅保留参数转发；仓库外调用者仍未知，未执行 Hosts 写入或实机验收。驱动库存/主动导出、PnPUtil XML 优先枚举、Kudu YARA 手动更新与 Tasks XML 只读 advisory 均已有源码实现；Win11Debloat 独立 1.0 `Settings` 分类导入现可加载随附默认配置且只更新本地 profile。Sandbox/WSL/VirtualMachinePlatform 状态查询已由 Rust DISM API 接管，GNU Windows 目标 crate 检查与非管理员失败关闭 smoke test 通过；管理员成功查询仍待实机验证。此前的 `cargo fmt -p app-core -- --check` 与 workspace 离线 `cargo check` 通过，编译仅报告 13 条既有 `app-ui` 警告；本轮磁盘盘卷清单、TRIM 事件历史、BitLocker 与 ReTrim 均已迁至 Rust，并通过定向 rustfmt 和独立 `rustc --emit=metadata` 检查；完整 Cargo 检查仍受 Windows linker/SDK 工具链缺失阻塞，磁盘维护尚待隔离卷实机验收。Rust 发行链改造的 PowerShell AST 与必需路径静态复核已通过，但未构建/准备资源/生成 ZIP；旧版 PnPUtil 文本回退、其他 Windows 版本验证和上游版本差异迁移仍未完成。
+**日期：** 2026-11-17
+**状态：** 本次复核确认 Windows 激活 PowerShell 模块没有产品或发行调用点，已退役其模块、上游诊断脚本和专属 Pester 测试；Rust GUI/CLI、原生 WMI 状态读取、固定 `/ato` 确认流程继续保留。Hosts 写入旧 PowerShell 逻辑已迁至 Rust CLI 兼容入口，PowerShell 仅保留参数转发；仓库外调用者仍未知，未执行 Hosts 写入或实机验收。驱动库存/主动导出、PnPUtil XML 优先枚举、Kudu YARA 手动更新与 Tasks XML 只读 advisory 均已有源码实现；Win11Debloat 独立 1.0 `Settings` 分类导入现可加载随附默认配置且只更新本地 profile。Sandbox/WSL/VirtualMachinePlatform 状态查询已由 Rust DISM API 接管；管理员成功查询仍待实机验证。Rust 发行链改造的 PowerShell AST 与必需路径静态复核已通过，但未构建/准备资源/生成 ZIP；旧版 PnPUtil 文本回退、其他 Windows 版本验证和上游版本差异迁移仍未完成。
 **范围：** 用户提出的 Windows 系统优化、系统精简、杀毒清理、系统激活、驱动管理
 
 ## 结论摘要
@@ -254,13 +254,12 @@ Kudu 的安全说明指出其清理行为具备文件移除风险；清理项依
 
 RAPR 的“强制删除正在使用的驱动”不纳入。Windows 官方 PnPUtil 提供显式 INF `/add-driver ... /install`、导出及删除参数；文档指出 `/force` 可在使用中删除包，因此本地实现不得开启该参数。[Microsoft PnPUtil syntax](https://learn.microsoft.com/en-us/windows-hardware/drivers/devtest/pnputil-command-syntax)。
 
-### WindowsActivation.psm1 及既有第三方来源
+### WindowsActivation PowerShell 模块退役（2026-11-17）
 
-`scripts/modules/WindowsActivation.psm1` 中：
-
-- `Get-AntiDefenderWindowsActivationStatus` 先校验来源 manifest 和 SHA-256，再调用 `scripts/thirdParty/windowsActivation/upstream/Check-Activation-Status-WMI.ps1` 做只读授权诊断；source manifest 明示其基于 CAS MIT / CLIC MIT，并带本地限制补丁。
-- `New-AntiDefenderWindowsActivationCommand` 固定为 Windows 系统目录下 `cscript.exe` + `slmgr.vbs /ato`；`Invoke-AntiDefenderWindowsActivation` 要求 `-Confirmed`，并由 `ShouldProcess` 再次保护。
-- 该脚本实现是调查证据，不会作为 Rust GUI/CLI 后门调用；计划中的 Rust provider 单独实现 WMI 状态读取和固定命令，且不读取该第三方脚本输出到产品密钥字段。
+- Rust `app-platform-windows` 原生读取 Software Licensing WMI；`app-core` 约束许可通道和组织确认；`app-integration` 对激活进程输出作产品密钥字段脱敏；Rust GUI/CLI 只允许固定系统 `cscript.exe` + `slmgr.vbs /ato`，且需要显式确认。产品密钥不读取、不保存、不展示。
+- 全仓调用检索表明旧 `scripts/modules/WindowsActivation.psm1` 仅由其专属 `scripts/WindowsActivation.Tests.ps1` 加载；没有产品或发行路径引用。现已删除这两个 PowerShell 文件以及专用上游 `Check-Activation-Status-WMI.ps1`，保留 CAS MIT 和 CLIC MIT 许可证文本与来源/提交/哈希记录。`SourceManifest.json` 标记该源为历史退役实现。
+- Rust 单元源码已覆盖许可状态分类、显式组织确认、WMI 枚举边界、状态原因码和密钥样式输出脱敏。macOS 主机的锁定 Cargo 检查不会编译 Windows WMI/API 分支；本次未运行测试、Windows 构建、实际状态查询或 `/ato`。
+- 根目录 `Sha256Sums.txt` 已删除该模块的哈希项，并清除此前已不存在的 12 个 C#/PowerShell 文件旧条目；检查后所有剩余清单路径均存在。
 
 Task 4/5 本轮完成驱动和 Windows 集成的关键 Rust 调用链复核。WinUtil Task 5 的本地能力映射已按上表补充入口及 Rust 源码行号；但本地没有 WinUtil 固定源码/配置快照、来源 manifest 或逐文件 SHA，无法完成所记录 26.10.28 / `a94bf5d` 的上游条目逐项差异审计。版本依据是本表历史核对记录（本表 L13、L23、L107），不是本轮在线复核；上游 Tweaks 与 DNS 文件链接见 L107。Win11Debloat 新增 AppX ID 已逐项核对并纳入独立默认关闭目录；本地配置导入/导出与上游 schema 的兼容性、WinUtil 全部 tweaks/fixes，以及 Kudu 从 v3.8.0 到 v3.12.0 的完整逐项等价仍未审完。不得将本轮静态审计描述为全量功能对等，也不把字符串未命中单独作为“缺失”证据。
 

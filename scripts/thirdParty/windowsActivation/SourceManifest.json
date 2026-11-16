@@ -1,20 +1,20 @@
 {
+  "Status": "Legacy PowerShell implementation retired; Windows activation behavior is implemented by the Rust app-core, app-platform-windows, app-integration, app-unified, and app-cli modules.",
   "Repository": "https://github.com/gravesoft/CAS",
   "Commit": "5d2f48b18af15719a289c3de860af87ce2063838",
   "License": "MIT",
-  "LocalPatches": [
-    {
-      "File": "upstream/Check-Activation-Status-WMI.ps1",
-      "Description": "Do not start sppsvc, slsvc, or osppsvc; inspect licensing data only when the corresponding service is already running. Remove AcquireModernLicenseForWindows because it may request a license rather than only read status.",
-      "UpstreamSha256": "D3291BF4AB095462D43CDD0A64FFB28CC397A02DA47E16F37AC3494306ABFEC5"
-    }
-  ],
+  "RetiredSource": {
+    "Path": "upstream/Check-Activation-Status-WMI.ps1",
+    "Sha256": "7671EBF63B827C6751E758186E95C78E44F0844989E9A7FE4F1AAD9A3F965617",
+    "HistoricalPatches": [
+      {
+        "File": "upstream/Check-Activation-Status-WMI.ps1",
+        "Description": "Do not start sppsvc, slsvc, or osppsvc; inspect licensing data only when the corresponding service is already running. Remove AcquireModernLicenseForWindows because it may request a license rather than only read status.",
+        "UpstreamSha256": "D3291BF4AB095462D43CDD0A64FFB28CC397A02DA47E16F37AC3494306ABFEC5"
+      }
+    ]
+  },
   "Files": [
-    {
-      "Path": "upstream/Check-Activation-Status-WMI.ps1",
-      "Sha256": "7671EBF63B827C6751E758186E95C78E44F0844989E9A7FE4F1AAD9A3F965617",
-      "Purpose": "Read-only Windows and Office activation status diagnostics"
-    },
     {
       "Path": "upstream/LICENSE",
       "Sha256": "A77344E6DE1E79889E5539DC5468DF546641F016916834E3BBDC3907407F48B1",
@@ -31,7 +31,7 @@
       "Repository": "https://github.com/asdcorp/clic",
       "Commit": "aaa0c7a86da1cbd59a793c45a80bf5ae67302a9f",
       "License": "MIT",
-      "EmbeddedIn": "upstream/Check-Activation-Status-WMI.ps1"
+      "HistoricallyEmbeddedIn": "upstream/Check-Activation-Status-WMI.ps1"
     }
   ]
 }
