@@ -874,7 +874,7 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 
 统一 egui UI 的用户偏好现支持跨平台托盘启用与启动后隐藏。托盘创建成功后，关闭/最小化主窗口转为隐藏；托盘单击或菜单可恢复窗口，菜单可退出；初始化失败时自动关闭托盘偏好并保持主窗口可见。菜单文案支持简中、繁中和英语，并通过有界共享事件队列与 macOS 菜单栏监控共存。Windows/macOS 使用既有 `tray-icon` crate；Linux 采用该 crate 的 KSNI 后端，新增依赖 `ksni` 0.3.7（Unlicense），已登记在 `LICENSES/ThirdPartyNotices.md`。
 
-旧 Cleaner Plus 的配置定位文件可指向自定义目录，其托盘设置从该旧目录导入的兼容流程尚未迁入。Cleaner Plus 主 Python 程序和两份回归测试仍有其它未迁移 UI/设置行为，继续保留；产品 Swift/C# 跟踪文件已为零。macOS 锁定离线 `cargo check` 通过；当前 sysroot 只包含 macOS 标准库，Windows/Linux 编译、托盘运行和 GUI 行为仍待目标平台验证。
+2026-11-17 复核：Windows Rust `UserPreferences` 在对应字段缺失时通过有界旧配置 resolver 导入 Cleaner Plus 的主题、语言、更新通道、托盘启用和启动后隐藏设置；配置定位文件中的自定义目录也参与查找。Cleaner Plus 主 Python 程序和两份回归测试仍有其它未迁移 UI/设置行为，继续保留；产品 Swift/C# 跟踪文件已为零。Windows/Linux 编译、托盘运行和 GUI 行为仍待目标平台验证。
 
 ## 2026-11-17 Cleaner Plus 旧配置定位与偏好导入
 

@@ -486,3 +486,5 @@ Activity 诊断导出新增 Cleaner Plus 规则清理、计划清理、下载整
 2026-11-17 Cleaner Plus 恢复默认规则迁移：规则管理页增加确认操作，重新读取冻结的 36 条内置规则及其初始状态，清空自定义规则、隐藏标记和混合排序，并恢复默认内置规则保护。复用既有自动保存与保存失败重试行为，配置目录使用当前选择项；其他应用设置不受影响。新增三语按钮、确认、结果文案。保存先发布偏好和内置状态，最后发布自定义规则，避免前两步失败时提前清空用户规则；三份配置仍不是一个原子事务，异常中断可能留下部分更新状态，界面会保留脏状态并允许重试。
 
 2026-11-17 Cleaner Plus 大文件扫描自适应并发迁移：统一 Cleanup 大文件扫描根据 `sysinfo` 检测用户选择目录所属挂载卷的介质类型，并用版本化 JSON 缓存结果；SSD/HDD 缓存 24 小时，未知类型 5 分钟，提供异步手动刷新。SSD/HDD/未知分别采用 12/2/4 个线程进行逐层并行扫描；保留隐藏文件、符号链接及 macOS `.app` 跳过策略，扫描上限仍为 200,000 项、30 秒和最大文件结果 500 条。缓存限制 64 条/64 KiB、同目录临时文件原子替换，Unix 权限设为 0600；目录无效时先拒绝刷新再清除缓存。固定文案支持简中/繁中/英语。定向 rustfmt、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；Windows/Linux target、实机磁盘类型、GUI 和测试未验证。
+
+2026-11-17 Cleaner Plus 旧托盘偏好导入状态复核：检查 `legacy_cleaner_preferences`、`UserPreferences::load` 和 Windows 旧配置目录 resolver 后确认，主题、语言、更新通道、`tray_enabled` 与 `tray_start_hidden` 已在 Rust 偏好字段缺失时导入；旧 locator 指定的自定义目录包含在候选目录中。更正需求文档里“托盘设置兼容流程尚未迁入”的过期描述。该复核未更改代码，也不代表 Windows target 编译或托盘实机验收。
