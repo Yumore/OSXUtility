@@ -876,4 +876,6 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 
 ## 2026-11-17 Cleaner Plus 旧配置定位与偏好导入
 
-Windows 端开始兼容读取旧版 `cdisk_cleaner_bootstrap.json` 指向的配置目录；定位文件仅接受小体积普通文件，支持 `%ENV_VAR%` 展开，并在缺少定位文件时检查旧安装器默认目录及 `%LOCALAPPDATA%`。首次导入仅填补 Rust UI 偏好中缺失的主题、语言、更新渠道与托盘字段，现有 Rust 设置优先，旧 JSON 保留不删除；旧文件无效时继续使用现有偏好或默认值。Cleaner Plus 规则状态、自定义规则及旧设置页的手动目录切换尚未迁完。
+Windows 端共用旧配置 resolver 读取 `cdisk_cleaner_bootstrap.json`、全局设置、内置规则状态与自定义规则文件。定位支持 `%ENV_VAR%` 展开及旧安装器默认目录；文件读取有大小和链接/重解析点约束。Rust 仅在对应新字段/文件缺失时导入主题、语言、更新渠道、托盘设置、规则启停/排序、保护偏好/删除 tombstone 和自定义规则；Rust 已有设置始终优先，旧文件只读保留。
+
+自定义规则的旧 JSON 已映射到 Rust 规则类型；旧合并规则表中自定义项与内置项之间的整体排序尚未映射，旧版手动更换配置目录 UI、其它全局设置及 Cleaner Plus 其它页面/日志仍待迁移。Python 主程序及两个回归测试继续保留。macOS app-unified 和隔离模块检查只覆盖 macOS host 可编译代码，Windows target/runtime 验证仍待 Windows 环境。

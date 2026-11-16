@@ -16,6 +16,8 @@ mod auto_update_task;
 mod background_task_log;
 #[path = "features/cleanup/ccleaner_builtin_rules.rs"]
 mod ccleaner_builtin_rules;
+#[path = "features/cleanup/legacy_ccleaner_config.rs"]
+mod legacy_ccleaner_config;
 #[path = "features/cleanup/ccleaner_cache_migration.rs"]
 mod ccleaner_cache_migration;
 #[path = "features/cleanup/ccleaner_default_associations.rs"]
@@ -278,6 +280,7 @@ pub use ccleaner_builtin_rules::{
     save_ccleaner_rule_manager_preferences, save_custom_ccleaner_rules,
     save_default_ccleaner_rule_state,
 };
+pub use legacy_ccleaner_config::{read_legacy_ccleaner_config_file, LegacyCcleanerConfigFile};
 pub use ccleaner_cache_migration::WindowsCcleanerCacheMigration;
 pub use ccleaner_default_associations::{
     restore_default_explorer_associations, CCLEANER_ASSOCIATIONS_CONFIRMATION,

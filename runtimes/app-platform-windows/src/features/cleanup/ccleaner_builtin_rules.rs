@@ -1,7 +1,9 @@
+use crate::legacy_ccleaner_config::{read_legacy_ccleaner_config_file, LegacyCcleanerConfigFile};
 use app_core::ccleaner_rules::{
-    apply_saved_rule_state, parse_rule_pack, parse_rule_pack_for_import, serialize_rule_pack,
-    visible_builtin_ccleaner_rules, CcleanerRule, CcleanerRuleManagerPreferences,
-    MAX_RULE_PACK_BYTES, RULE_STATE_FILE_VERSION, RULE_STATE_KEY_MODE,
+    apply_saved_rule_state, ccleaner_rule_identity, parse_rule_pack, parse_rule_pack_for_import,
+    serialize_rule_pack, visible_builtin_ccleaner_rules, CcleanerRule,
+    CcleanerRuleManagerPreferences, MAX_RULE_PACK_BYTES, RULE_STATE_FILE_VERSION,
+    RULE_STATE_KEY_MODE,
 };
 use app_core::error::AppError;
 use serde::{Deserialize, Serialize};
@@ -139,6 +141,10 @@ pub fn load_default_ccleaner_rules_for_manager(
                 .map_err(|error| AppError::new(format!("内置规则状态 JSON 无效：{error}")))?;
             validate_saved_state(&state)?;
             apply_saved_rule_state(&mut rules, &state);
+        } else if let Some(bytes) =
+            read_legacy_ccleaner_config_file(LegacyCcleanerConfigFile::RuleState)?
+        {
+            import_legacy_ccleaner_rule_state(&mut rules, &bytes)?;
         }
     }
     let preferences = load_ccleaner_rule_manager_preferences()?;
@@ -166,7 +172,7 @@ pub fn load_ccleaner_rule_manager_preferences() -> Result<CcleanerRuleManagerPre
     let metadata = match std::fs::symlink_metadata(&path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(CcleanerRuleManagerPreferences::default());
+            return load_legacy_ccleaner_rule_manager_preferences();
         }
         Err(error) => {
             return Err(AppError::new(format!(
@@ -201,6 +207,74 @@ pub fn load_ccleaner_rule_manager_preferences() -> Result<CcleanerRuleManagerPre
     Ok(CcleanerRuleManagerPreferences {
         protect_builtin_rules: persisted.protect_builtin_rules,
         deleted_builtin_rule_identities: persisted.deleted_builtin_rule_identities,
+    })
+}
+
+fn load_legacy_ccleaner_rule_manager_preferences(
+) -> Result<CcleanerRuleManagerPreferences, AppError> {
+    let Some(bytes) = read_legacy_ccleaner_config_file(LegacyCcleanerConfigFile::GlobalSettings)?
+    else {
+        return Ok(CcleanerRuleManagerPreferences::default());
+    };
+    let settings: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|error| AppError::new(format!("旧版 Cleaner Plus 设置 JSON 无效：{error}")))?;
+    if !settings.is_object() {
+        return Err(AppError::new("旧版 Cleaner Plus 设置必须是 JSON 对象。"));
+    }
+    let protect_builtin_rules = settings
+        .get("protect_builtin_rules")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true);
+    let rules = load_default_ccleaner_rules()?;
+    let mut deleted_builtin_rule_identities = std::collections::BTreeSet::new();
+    if let Some(deleted) = settings
+        .get("deleted_builtin_rules")
+        .and_then(serde_json::Value::as_array)
+    {
+        for item in deleted.iter().take(10_000) {
+            let Some(key) = item.as_array() else {
+                continue;
+            };
+            let Some(name) = key.first().and_then(serde_json::Value::as_str) else {
+                continue;
+            };
+            let Some(path) = key.get(1).and_then(serde_json::Value::as_str) else {
+                continue;
+            };
+            let Some(kind) = key.get(2).and_then(serde_json::Value::as_str) else {
+                continue;
+            };
+            let kind = match kind.trim().to_ascii_lowercase().as_str() {
+                "dir" | "directory" => "dir",
+                "file" => "file",
+                "glob" => "glob",
+                _ => continue,
+            };
+            let Ok(path) = expand_windows_environment(path) else {
+                continue;
+            };
+            let pattern = if kind == "glob" {
+                key.get(3)
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::trim)
+                    .filter(|pattern| !pattern.is_empty())
+                    .unwrap_or("thumbcache*.db")
+            } else {
+                ""
+            };
+            if let Some(rule) = rules.iter().find(|rule| {
+                rule.name == name
+                    && rule.path == path
+                    && rule.kind.as_str() == kind
+                    && rule.pattern == pattern
+            }) {
+                deleted_builtin_rule_identities.insert(ccleaner_rule_identity(rule));
+            }
+        }
+    }
+    Ok(CcleanerRuleManagerPreferences {
+        protect_builtin_rules,
+        deleted_builtin_rule_identities: deleted_builtin_rule_identities.into_iter().collect(),
     })
 }
 
@@ -285,7 +359,17 @@ pub fn load_custom_ccleaner_rules() -> Result<Vec<CcleanerRule>, AppError> {
     }
     let metadata = match std::fs::symlink_metadata(&path) {
         Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let Some(bytes) =
+                read_legacy_ccleaner_config_file(LegacyCcleanerConfigFile::CustomRules)?
+            else {
+                return Ok(Vec::new());
+            };
+            let json = std::str::from_utf8(&bytes)
+                .map_err(|error| AppError::new(format!("旧版自定义规则编码无效：{error}")))?;
+            let (rules, _, _) = parse_rule_pack_for_import(json)?;
+            return Ok(rules);
+        }
         Err(error) => {
             return Err(AppError::new(format!(
                 "读取 C Cleaner Plus 自定义规则状态失败：{error}"
@@ -568,7 +652,7 @@ fn expand_windows_environment(value: &str) -> Result<String, AppError> {
     Ok(expanded)
 }
 
-fn ensure_no_reparse_ancestors(path: &Path) -> Result<(), AppError> {
+pub(crate) fn ensure_no_reparse_ancestors(path: &Path) -> Result<(), AppError> {
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;

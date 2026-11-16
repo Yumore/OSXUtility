@@ -219,6 +219,6 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 
 ## 2026-11-17 Cleaner Plus 旧配置定位与偏好导入
 
-- Windows 首次读取 Rust UI 偏好时，会检查当前可执行文件旁的 `cdisk_cleaner_bootstrap.json`，支持安装器使用的 `%ENV_VAR%` 路径，并按旧版默认位置回退到 `configs`、`%LOCALAPPDATA%/C Cleaner Plus/configs` 和 `%LOCALAPPDATA%`。旧全局设置文件限 64 KiB、拒绝符号链接及非普通文件。
-- 仅把 Rust 偏好文件中缺失的主题、语言、更新渠道、托盘启用和启动后隐藏字段从 `cdisk_cleaner_global_settings.json` 导入；不覆盖已有 Rust 字段、不删除旧文件。导入成功后写回 Rust 偏好存储。旧 JSON 无法读取时保留现有 Rust 偏好或使用默认值。旧规则状态、自定义规则、其它全局设置和手动更换配置目录的 UI 流程尚未迁完。
-- Python 主程序和两个回归测试仍需保留；本次未删除旧源码。格式检查和 macOS 锁定离线 Cargo 检查通过。Windows target 在本机不可用，未做 Windows 文件发现/导入运行验证，也未运行测试。
+- Windows `app-platform-windows` 的共享 resolver 检查当前可执行文件旁的 `cdisk_cleaner_bootstrap.json`，支持安装器 `%ENV_VAR%` 展开，并回退检查 `<app>/configs`、`%LOCALAPPDATA%/C Cleaner Plus/configs` 和 `%LOCALAPPDATA%`。全局设置、规则状态和自定义规则分别有 64 KiB/64 KiB/4 MiB 上限；拒绝链接及重解析祖先。
+- Rust 偏好只填补旧全局设置中对应的缺失主题、语言、更新渠道、托盘启用和启动后隐藏值。Rust 规则存储缺失时，读取旧规则排序/启停状态、导入旧自定义规则，并映射内置保护/删除 tombstone。Rust 已有存储优先，旧 JSON 只读且不删除；旧规则状态对自定义项跨类型排序仍未迁完。
+- Python 主程序和两个回归测试仍需保留；手动更换配置目录的设置 UI、旧合并顺序中的自定义项排序、其它 Python 页面/日志及部分全局设置尚未迁完。定向格式检查、`git diff --check`、离线隔离 Cargo 模块检查和 app-unified macOS `cargo check` 通过。Windows target 不在本机 sysroot；Windows 平台 crate 无法用 macOS host 直接检查，未做 Windows runtime 验证，也未运行测试。
