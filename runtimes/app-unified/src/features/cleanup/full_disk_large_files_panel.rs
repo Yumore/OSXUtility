@@ -278,7 +278,7 @@ impl FullDiskLargeFilesPanel {
         }
 
         self.show_audit(ui, theme, language, host_busy);
-        self.show_confirmation(ui.ctx(), language, host_busy);
+        self.show_confirmation(ui.ctx(), language, activity_tasks, host_busy);
     }
 
     pub(super) fn take_history_events(&mut self) -> Vec<(String, String, String)> {
@@ -593,6 +593,7 @@ impl FullDiskLargeFilesPanel {
         &mut self,
         context: &egui::Context,
         language: crate::language::Language,
+        activity_tasks: &ActivityTaskHandle,
         host_busy: bool,
     ) {
         if !self.confirmation_open {
@@ -655,7 +656,7 @@ impl FullDiskLargeFilesPanel {
         }
         if confirm {
             let candidates = std::mem::take(&mut self.confirmation_candidates);
-            self.start_disposition(permanent, candidates);
+            self.start_disposition(permanent, candidates, language, activity_tasks);
         } else if cancel || !open {
             self.confirmation_candidates.clear();
         }
@@ -665,15 +666,89 @@ impl FullDiskLargeFilesPanel {
         &mut self,
         permanent: bool,
         candidates: Vec<app_core::cleanup_audit::CleanupCandidate>,
+        language: crate::language::Language,
+        activity_tasks: &ActivityTaskHandle,
     ) {
         if candidates.is_empty() {
             return;
         }
+        let candidate_count = candidates.len();
+        let title_key = if permanent {
+            "full_disk_activity_delete_title"
+        } else {
+            "full_disk_activity_recycle_title"
+        };
+        let mut activity = activity_tasks.begin(
+            crate::language::text(language, title_key),
+            crate::language::text(language, "full_disk_activity_category"),
+        );
+        activity.progress(
+            crate::language::text(language, "full_disk_activity_disposition_stage"),
+            Some(0),
+            Some(candidate_count as u64),
+            crate::language::text_with_values(
+                language,
+                "full_disk_activity_disposition_started",
+                &[("count", candidate_count.to_string())],
+            ),
+        );
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let result = WindowsCleanupExecutor
                 .dispose_for_scheduled_task(&candidates, permanent)
                 .map_err(|error| error.to_string());
+            let (status, summary, completed) = match &result {
+                Ok(result) => {
+                    let total = result.items.len();
+                    let succeeded = result.items.iter().filter(|item| item.succeeded).count();
+                    let status = if total > 0 && succeeded == total {
+                        app_core::status::OperationStatus::Success
+                    } else if succeeded > 0 {
+                        app_core::status::OperationStatus::Partial
+                    } else {
+                        app_core::status::OperationStatus::Failure
+                    };
+                    let summary_key = match status {
+                        app_core::status::OperationStatus::Success => {
+                            "full_disk_activity_disposition_complete"
+                        }
+                        app_core::status::OperationStatus::Partial => {
+                            "full_disk_activity_disposition_partial"
+                        }
+                        _ => "full_disk_activity_disposition_failed",
+                    };
+                    let summary = if matches!(
+                        status,
+                        app_core::status::OperationStatus::Success
+                            | app_core::status::OperationStatus::Partial
+                    ) {
+                        crate::language::text_with_values(
+                            language,
+                            summary_key,
+                            &[
+                                ("succeeded", succeeded.to_string()),
+                                ("total", total.to_string()),
+                            ],
+                        )
+                    } else {
+                        crate::language::text(language, summary_key).to_owned()
+                    };
+                    (status, summary, total.min(candidate_count))
+                }
+                Err(_) => (
+                    app_core::status::OperationStatus::Failure,
+                    crate::language::text(language, "full_disk_activity_disposition_failed")
+                        .to_owned(),
+                    0,
+                ),
+            };
+            activity.progress(
+                crate::language::text(language, "full_disk_activity_finished_stage"),
+                Some(completed as u64),
+                Some(candidate_count as u64),
+                summary.clone(),
+            );
+            activity.finish(status, summary);
             let _ = sender.send(result);
         });
         self.pending_action = Some(receiver);
