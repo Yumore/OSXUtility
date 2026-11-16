@@ -2,7 +2,8 @@ use crate::language::{text, Language};
 use crate::material_card;
 use app_core::ccleaner_rule_manager::CcleanerRuleManagementProvider;
 use app_core::ccleaner_rules::{
-    apply_saved_rule_state, build_saved_rule_state, ccleaner_rule_identity,
+    apply_saved_rule_state, build_ccleaner_rule_type_order, build_saved_rule_state,
+    ccleaner_rule_identity, merge_ccleaner_rule_sets, normalize_ccleaner_rule_type_order,
     parse_rule_pack_for_import, serialize_rule_pack, visible_builtin_ccleaner_rules, CcleanerRule,
     CcleanerRuleManagerPreferences, CleanupRuleKind, MAX_RULE_PACK_BYTES,
 };
@@ -37,10 +38,15 @@ impl CcleanerRuleManagerPanel {
         provider: Arc<dyn CcleanerRuleManagementProvider>,
         builtin_rules: Vec<CcleanerRule>,
         custom_rules: Vec<CcleanerRule>,
-        preferences: CcleanerRuleManagerPreferences,
+        mut preferences: CcleanerRuleManagerPreferences,
         load_error: Option<String>,
     ) -> Self {
         let load_failed = load_error.is_some();
+        preferences.rule_type_order = normalize_ccleaner_rule_type_order(
+            &preferences.rule_type_order,
+            builtin_rules.len(),
+            custom_rules.len(),
+        );
         Self {
             provider,
             builtin_rules,
@@ -62,13 +68,38 @@ impl CcleanerRuleManagerPanel {
         }
     }
 
-    pub(super) fn set_custom_rules(&mut self, rules: Vec<CcleanerRule>) {
+    pub(super) fn set_imported_rule_set(
+        &mut self,
+        builtin_rules: Option<Vec<CcleanerRule>>,
+        rules: Vec<CcleanerRule>,
+        rule_type_order: Option<Vec<bool>>,
+    ) {
+        let previous_count = self.custom_rules.len();
+        if let Some(builtin_rules) = builtin_rules {
+            self.builtin_rules = builtin_rules;
+        }
         self.custom_rules = rules;
+        if let Some(rule_type_order) = rule_type_order {
+            self.preferences.rule_type_order = normalize_ccleaner_rule_type_order(
+                &rule_type_order,
+                self.builtin_rules.len(),
+                self.custom_rules.len(),
+            );
+        } else if self.custom_rules.len() >= previous_count {
+            self.preferences
+                .rule_type_order
+                .extend(std::iter::repeat(true).take(self.custom_rules.len() - previous_count));
+        }
+        self.reconcile_rule_type_order();
         self.editing_rule = None;
         self.error = None;
-        self.notice = Some("rule_manager_import_refreshed".to_owned());
+        self.notice = None;
         self.import_result = None;
-        self.dirty = false;
+        self.dirty = true;
+        self.persist();
+        if self.error.is_none() {
+            self.notice = Some("rule_manager_import_refreshed".to_owned());
+        }
     }
 
     pub(super) fn rules(&self) -> (Vec<CcleanerRule>, Vec<CcleanerRule>) {
@@ -76,6 +107,95 @@ impl CcleanerRuleManagerPanel {
             visible_builtin_ccleaner_rules(&self.builtin_rules, &self.preferences),
             self.custom_rules.clone(),
         )
+    }
+
+    pub(super) fn ordered_rules(&self) -> Vec<CcleanerRule> {
+        let deleted = self
+            .preferences
+            .deleted_builtin_rule_identities
+            .iter()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>();
+        merge_ccleaner_rule_sets(
+            &self.builtin_rules,
+            &self.custom_rules,
+            &self.preferences.rule_type_order,
+        )
+        .into_iter()
+        .filter(|rule| rule.is_custom || !deleted.contains(&ccleaner_rule_identity(rule)))
+        .collect()
+    }
+
+    fn ordered_rule_indices(&self) -> Vec<(bool, usize)> {
+        let mut builtin_index = 0;
+        let mut custom_index = 0;
+        let mut indices = Vec::with_capacity(self.builtin_rules.len() + self.custom_rules.len());
+        for is_custom in &self.preferences.rule_type_order {
+            if *is_custom {
+                if custom_index < self.custom_rules.len() {
+                    indices.push((true, custom_index));
+                    custom_index += 1;
+                }
+            } else if builtin_index < self.builtin_rules.len() {
+                indices.push((false, builtin_index));
+                builtin_index += 1;
+            }
+        }
+        indices.extend((builtin_index..self.builtin_rules.len()).map(|index| (false, index)));
+        indices.extend((custom_index..self.custom_rules.len()).map(|index| (true, index)));
+        indices
+    }
+
+    fn reconcile_rule_type_order(&mut self) {
+        self.preferences.rule_type_order = normalize_ccleaner_rule_type_order(
+            &self.preferences.rule_type_order,
+            self.builtin_rules.len(),
+            self.custom_rules.len(),
+        );
+    }
+
+    fn swap_ordered_rules(&mut self, from: usize, to: usize) {
+        let mut rules = merge_ccleaner_rule_sets(
+            &self.builtin_rules,
+            &self.custom_rules,
+            &self.preferences.rule_type_order,
+        );
+        if from >= rules.len() || to >= rules.len() {
+            return;
+        }
+        rules.swap(from, to);
+        self.builtin_rules = rules
+            .iter()
+            .filter(|rule| !rule.is_custom)
+            .cloned()
+            .collect();
+        self.custom_rules = rules
+            .iter()
+            .filter(|rule| rule.is_custom)
+            .cloned()
+            .collect();
+        self.preferences.rule_type_order = build_ccleaner_rule_type_order(&rules);
+    }
+
+    fn remove_custom_rule_order_entry(&mut self, custom_index: usize) {
+        let mut seen = 0;
+        if let Some(order_index) = self
+            .preferences
+            .rule_type_order
+            .iter()
+            .enumerate()
+            .find_map(|(index, is_custom)| {
+                if *is_custom {
+                    let matches = seen == custom_index;
+                    seen += 1;
+                    matches.then_some(index)
+                } else {
+                    None
+                }
+            })
+        {
+            self.preferences.rule_type_order.remove(order_index);
+        }
     }
 
     pub(super) fn can_execute(&self) -> bool {
@@ -231,6 +351,25 @@ impl CcleanerRuleManagerPanel {
                 }
             });
 
+            let query = self.query.clone();
+            let visible_rule_indices = self
+                .ordered_rule_indices()
+                .into_iter()
+                .enumerate()
+                .filter_map(|(order_index, (is_custom, index))| {
+                    let rule = if is_custom {
+                        &self.custom_rules[index]
+                    } else {
+                        &self.builtin_rules[index]
+                    };
+                    let visible = (is_custom
+                        || !deleted_builtin_rule_identities
+                            .contains(&ccleaner_rule_identity(rule)))
+                        && matches_query(rule, &query);
+                    visible.then_some((order_index, is_custom, index))
+                })
+                .collect::<Vec<_>>();
+
             ui.separator();
             egui::ScrollArea::vertical()
                 .id_salt("ccleaner_rule_manager_rows")
@@ -247,25 +386,18 @@ impl CcleanerRuleManagerPanel {
                             ui.strong(text(language, "rule_manager_actions"));
                             ui.end_row();
 
-                            let visible_builtin_indices = self
-                                .builtin_rules
-                                .iter()
-                                .enumerate()
-                                .filter(|(_, rule)| {
-                                    !deleted_builtin_rule_identities
-                                        .contains(&ccleaner_rule_identity(rule))
-                                        && matches_query(rule, &self.query)
-                                })
-                                .map(|(index, _)| index)
-                                .collect::<Vec<_>>();
-                            let mut builtin_move_request = None;
-                            let mut builtin_delete_request = None;
-                            let builtin_count = visible_builtin_indices.len();
+                            let mut move_request = None;
+                            let mut delete_request = None;
+                            let mut edit_request = None;
                             let protect_builtin_rules = self.preferences.protect_builtin_rules;
-                            for (visible_index, index) in
-                                visible_builtin_indices.iter().copied().enumerate()
+                            for (visible_index, (order_index, is_custom, index)) in
+                                visible_rule_indices.iter().copied().enumerate()
                             {
-                                let rule = &mut self.builtin_rules[index];
+                                let rule = if is_custom {
+                                    &mut self.custom_rules[index]
+                                } else {
+                                    &mut self.builtin_rules[index]
+                                };
                                 if ui.checkbox(&mut rule.enabled, "").changed() {
                                     changed = true;
                                 }
@@ -275,83 +407,56 @@ impl CcleanerRuleManagerPanel {
                                 ui.label(&rule.note).on_hover_text(&rule.note);
                                 ui.horizontal(|ui| {
                                     if ui.small_button("↑").clicked() && visible_index > 0 {
-                                        builtin_move_request = Some((
-                                            index,
-                                            visible_builtin_indices[visible_index - 1],
+                                        move_request = Some((
+                                            order_index,
+                                            visible_rule_indices[visible_index - 1].0,
                                         ));
                                     }
                                     if ui.small_button("↓").clicked()
-                                        && visible_index + 1 < builtin_count
+                                        && visible_index + 1 < visible_rule_indices.len()
                                     {
-                                        builtin_move_request = Some((
-                                            index,
-                                            visible_builtin_indices[visible_index + 1],
+                                        move_request = Some((
+                                            order_index,
+                                            visible_rule_indices[visible_index + 1].0,
                                         ));
                                     }
-                                    if ui
-                                        .add_enabled(
-                                            !protect_builtin_rules,
-                                            egui::Button::new(text(
-                                                language,
-                                                "rule_manager_delete",
-                                            )),
-                                        )
-                                        .clicked()
-                                    {
-                                        builtin_delete_request = Some(rule.clone());
-                                    }
-                                    ui.weak(text(language, "rule_manager_builtin"));
-                                });
-                                ui.end_row();
-                            }
-                            if let Some((from, to)) = builtin_move_request {
-                                self.builtin_rules.swap(from, to);
-                                changed = true;
-                            }
-                            if let Some(rule) = builtin_delete_request {
-                                self.pending_delete = Some(rule);
-                            }
-
-                            let mut move_request = None;
-                            let mut edit_request = None;
-                            let custom_count = self.custom_rules.len();
-                            for (index, rule) in self.custom_rules.iter_mut().enumerate() {
-                                if !matches_query(rule, &self.query) {
-                                    continue;
-                                }
-                                if ui.checkbox(&mut rule.enabled, "").changed() {
-                                    changed = true;
-                                }
-                                ui.label(&rule.name);
-                                ui.label(&rule.path).on_hover_text(&rule.path);
-                                ui.label(kind_label(language, rule.kind));
-                                ui.label(&rule.note).on_hover_text(&rule.note);
-                                ui.horizontal(|ui| {
-                                    if ui.small_button("↑").clicked() && index > 0 {
-                                        move_request = Some((index, index - 1));
-                                    }
-                                    if ui.small_button("↓").clicked() && index + 1 < custom_count
-                                    {
-                                        move_request = Some((index, index + 1));
-                                    }
-                                    if ui
-                                        .small_button(text(language, "rule_manager_edit"))
-                                        .clicked()
-                                    {
-                                        edit_request = Some(rule.clone());
-                                    }
-                                    if ui
-                                        .small_button(text(language, "rule_manager_delete"))
-                                        .clicked()
-                                    {
-                                        self.pending_delete = Some(rule.clone());
+                                    if is_custom {
+                                        if ui
+                                            .small_button(text(language, "rule_manager_edit"))
+                                            .clicked()
+                                        {
+                                            edit_request = Some(rule.clone());
+                                        }
+                                        if ui
+                                            .small_button(text(language, "rule_manager_delete"))
+                                            .clicked()
+                                        {
+                                            delete_request = Some(rule.clone());
+                                        }
+                                    } else {
+                                        if ui
+                                            .add_enabled(
+                                                !protect_builtin_rules,
+                                                egui::Button::new(text(
+                                                    language,
+                                                    "rule_manager_delete",
+                                                )),
+                                            )
+                                            .clicked()
+                                        {
+                                            delete_request = Some(rule.clone());
+                                        }
+                                        ui.weak(text(language, "rule_manager_builtin"));
                                     }
                                 });
                                 ui.end_row();
                             }
                             if let Some((from, to)) = move_request {
-                                self.custom_rules.swap(from, to);
+                                self.swap_ordered_rules(from, to);
                                 changed = true;
+                            }
+                            if let Some(rule) = delete_request {
+                                self.pending_delete = Some(rule);
                             }
                             if let Some(rule) = edit_request {
                                 self.begin_edit(rule);
@@ -446,6 +551,7 @@ impl CcleanerRuleManagerPanel {
                                 }
                             } else {
                                 self.custom_rules.push(rule);
+                                self.preferences.rule_type_order.push(true);
                                 self.clear_edit_form();
                                 changed = true;
                             }
@@ -473,6 +579,7 @@ impl CcleanerRuleManagerPanel {
             self.export_rules(language);
         }
         if changed {
+            self.reconcile_rule_type_order();
             self.dirty = true;
             self.persist();
         } else if save_requested {
@@ -588,6 +695,7 @@ impl CcleanerRuleManagerPanel {
                     .iter()
                     .position(|candidate| candidate == &rule)
                 {
+                    self.remove_custom_rule_order_entry(index);
                     self.custom_rules.remove(index);
                 }
             } else if self.preferences.protect_builtin_rules {
@@ -671,11 +779,11 @@ impl CcleanerRuleManagerPanel {
 
             let old_builtins = self.builtin_rules.clone();
             let old_custom = self.custom_rules.clone();
-            let mut all_rules = old_builtins
-                .iter()
-                .chain(&old_custom)
-                .cloned()
-                .collect::<Vec<_>>();
+            let mut all_rules = merge_ccleaner_rule_sets(
+                &old_builtins,
+                &old_custom,
+                &self.preferences.rule_type_order,
+            );
             let mut identities = all_rules
                 .iter()
                 .map(identity_key)
@@ -694,6 +802,7 @@ impl CcleanerRuleManagerPanel {
             if let Some(state) = saved_state.as_ref() {
                 apply_saved_rule_state(&mut all_rules, state);
             }
+            let rule_type_order = build_ccleaner_rule_type_order(&all_rules);
             self.builtin_rules = all_rules
                 .iter()
                 .filter(|rule| !rule.is_custom)
@@ -703,7 +812,10 @@ impl CcleanerRuleManagerPanel {
                 .into_iter()
                 .filter(|rule| rule.is_custom)
                 .collect();
-            let changed = old_builtins != self.builtin_rules || old_custom != self.custom_rules;
+            let changed = old_builtins != self.builtin_rules
+                || old_custom != self.custom_rules
+                || self.preferences.rule_type_order != rule_type_order;
+            self.preferences.rule_type_order = rule_type_order;
             self.import_result = Some((added, skipped));
             self.error = None;
             if changed {
@@ -739,12 +851,11 @@ impl CcleanerRuleManagerPanel {
                 &serialize_rule_pack(&self.custom_rules).map_err(|error| error.to_string())?,
             )
             .map_err(|error| format!("无法读取导出规则数据：{error}"))?;
-            let all_rules = self
-                .builtin_rules
-                .iter()
-                .chain(&self.custom_rules)
-                .cloned()
-                .collect::<Vec<_>>();
+            let all_rules = merge_ccleaner_rule_sets(
+                &self.builtin_rules,
+                &self.custom_rules,
+                &self.preferences.rule_type_order,
+            );
             payload["state"] = build_saved_rule_state(&all_rules);
             let bytes = serde_json::to_vec_pretty(&payload)
                 .map_err(|error| format!("无法生成规则导出文件：{error}"))?;

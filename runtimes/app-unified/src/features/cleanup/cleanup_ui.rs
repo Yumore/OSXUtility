@@ -677,18 +677,17 @@ impl UnifiedApp {
                 );
                 if changed {
                     let (builtin_rules, custom_rules) = self.ccleaner_rule_manager_panel.rules();
-                    self.ccleaner_rule_estimate_panel
-                        .set_rule_set(builtin_rules, custom_rules);
+                    self.ccleaner_rule_estimate_panel.set_rule_set(
+                        self.ccleaner_rule_manager_panel.ordered_rules(),
+                        builtin_rules.len(),
+                        custom_rules.len(),
+                    );
                     self.ccleaner_rule_execution_panel.invalidate();
                 }
             }
             #[cfg(windows)]
             CleanupTab::CcleanerRuleExecution => {
-                let (builtin_rules, custom_rules) = self.ccleaner_rule_manager_panel.rules();
-                let rules = builtin_rules
-                    .into_iter()
-                    .chain(custom_rules)
-                    .collect::<Vec<_>>();
+                let rules = self.ccleaner_rule_manager_panel.ordered_rules();
                 let rules_saved = self.ccleaner_rule_manager_panel.can_execute();
                 let operations_busy = self.cleanup_busy() || self.security_operation_running();
                 self.ccleaner_rule_execution_panel.show(

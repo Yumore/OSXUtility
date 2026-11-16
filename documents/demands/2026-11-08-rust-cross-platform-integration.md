@@ -878,4 +878,4 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 
 Windows 端共用旧配置 resolver 读取 `cdisk_cleaner_bootstrap.json`、全局设置、内置规则状态与自定义规则文件。定位支持 `%ENV_VAR%` 展开及旧安装器默认目录；文件读取有大小和链接/重解析点约束。Rust 仅在对应新字段/文件缺失时导入主题、语言、更新渠道、托盘设置、规则启停/排序、保护偏好/删除 tombstone 和自定义规则；Rust 已有设置始终优先，旧文件只读保留。
 
-自定义规则的旧 JSON 已映射到 Rust 规则类型；首次从旧文件导入时也会恢复旧状态文件中的自定义项启用状态和自定义项相互顺序。旧合并规则表中自定义项与内置项之间的整体排序尚未映射，旧版手动更换配置目录 UI、其它全局设置及 Cleaner Plus 其它页面/日志仍待迁移。Python 主程序及两个回归测试继续保留。macOS app-unified 和隔离模块检查只覆盖 macOS host 可编译代码，Windows target/runtime 验证仍待 Windows 环境。
+自定义规则的旧 JSON 已映射到 Rust 规则类型；首次从旧文件导入时也会恢复旧状态文件中的自定义项启用状态和自定义项相互顺序。Rust 现以持久化的类别序列保留内置与自定义规则的交错顺序，并用于规则管理表、导入/导出、估算和执行；旧版混排顺序会在 Rust 规则存储尚未接管时导入。旧版手动更换配置目录 UI、其它全局设置及 Cleaner Plus 其它页面/日志仍待迁移。产品 Swift/C# 跟踪源码为零；Python 主程序及两个回归测试因仍有未迁移行为继续保留。macOS app-unified 检查和隔离模块检查只覆盖 macOS host 可编译代码，Windows target/runtime 验证仍待 Windows 环境。

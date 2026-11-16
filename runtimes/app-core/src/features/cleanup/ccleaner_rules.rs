@@ -47,6 +47,9 @@ pub struct CcleanerRule {
 pub struct CcleanerRuleManagerPreferences {
     pub protect_builtin_rules: bool,
     pub deleted_builtin_rule_identities: Vec<String>,
+    /// Interleaves the separately persisted built-in and custom rule lists.
+    /// `false` consumes the next built-in rule and `true` the next custom rule.
+    pub rule_type_order: Vec<bool>,
 }
 
 impl Default for CcleanerRuleManagerPreferences {
@@ -54,8 +57,60 @@ impl Default for CcleanerRuleManagerPreferences {
         Self {
             protect_builtin_rules: true,
             deleted_builtin_rule_identities: Vec::new(),
+            rule_type_order: Vec::new(),
         }
     }
+}
+
+pub fn merge_ccleaner_rule_sets(
+    builtin_rules: &[CcleanerRule],
+    custom_rules: &[CcleanerRule],
+    rule_type_order: &[bool],
+) -> Vec<CcleanerRule> {
+    let mut builtin = builtin_rules.iter();
+    let mut custom = custom_rules.iter();
+    let mut rules = Vec::with_capacity(builtin_rules.len() + custom_rules.len());
+    for is_custom in rule_type_order {
+        let rule = if *is_custom {
+            custom.next()
+        } else {
+            builtin.next()
+        };
+        if let Some(rule) = rule {
+            rules.push(rule.clone());
+        }
+    }
+    rules.extend(builtin.cloned());
+    rules.extend(custom.cloned());
+    rules
+}
+
+pub fn build_ccleaner_rule_type_order(rules: &[CcleanerRule]) -> Vec<bool> {
+    rules.iter().map(|rule| rule.is_custom).collect()
+}
+
+pub fn normalize_ccleaner_rule_type_order(
+    rule_type_order: &[bool],
+    builtin_count: usize,
+    custom_count: usize,
+) -> Vec<bool> {
+    let mut builtin_used = 0;
+    let mut custom_used = 0;
+    let mut normalized = Vec::with_capacity(builtin_count.saturating_add(custom_count));
+    for is_custom in rule_type_order {
+        if *is_custom {
+            if custom_used < custom_count {
+                normalized.push(true);
+                custom_used += 1;
+            }
+        } else if builtin_used < builtin_count {
+            normalized.push(false);
+            builtin_used += 1;
+        }
+    }
+    normalized.extend(std::iter::repeat(false).take(builtin_count - builtin_used));
+    normalized.extend(std::iter::repeat(true).take(custom_count - custom_used));
+    normalized
 }
 
 /// Stable identity used for rule tombstones and kept separate from editable state.

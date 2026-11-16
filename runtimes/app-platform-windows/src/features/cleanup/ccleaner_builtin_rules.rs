@@ -157,6 +157,8 @@ struct ManagerPreferencesFile {
     version: u64,
     protect_builtin_rules: bool,
     deleted_builtin_rule_identities: Vec<String>,
+    #[serde(default)]
+    rule_type_order: Vec<bool>,
 }
 
 pub fn load_ccleaner_rule_manager_preferences() -> Result<CcleanerRuleManagerPreferences, AppError>
@@ -207,6 +209,7 @@ pub fn load_ccleaner_rule_manager_preferences() -> Result<CcleanerRuleManagerPre
     Ok(CcleanerRuleManagerPreferences {
         protect_builtin_rules: persisted.protect_builtin_rules,
         deleted_builtin_rule_identities: persisted.deleted_builtin_rule_identities,
+        rule_type_order: persisted.rule_type_order,
     })
 }
 
@@ -275,6 +278,7 @@ fn load_legacy_ccleaner_rule_manager_preferences(
     Ok(CcleanerRuleManagerPreferences {
         protect_builtin_rules,
         deleted_builtin_rule_identities: deleted_builtin_rule_identities.into_iter().collect(),
+        rule_type_order: Vec::new(),
     })
 }
 
@@ -285,6 +289,7 @@ pub fn save_ccleaner_rule_manager_preferences(
         version: MANAGER_PREFERENCES_VERSION,
         protect_builtin_rules: preferences.protect_builtin_rules,
         deleted_builtin_rule_identities: preferences.deleted_builtin_rule_identities.clone(),
+        rule_type_order: preferences.rule_type_order.clone(),
     };
     validate_manager_preferences_file(&persisted)?;
     let json = serde_json::to_vec_pretty(&persisted)
@@ -330,6 +335,7 @@ pub fn save_ccleaner_rule_manager_preferences(
 fn validate_manager_preferences_file(file: &ManagerPreferencesFile) -> Result<(), AppError> {
     if file.version != MANAGER_PREFERENCES_VERSION
         || file.deleted_builtin_rule_identities.len() > 10_000
+        || file.rule_type_order.len() > app_core::ccleaner_rules::MAX_RULES_PER_PACK + 36
         || file.deleted_builtin_rule_identities.iter().any(|identity| {
             identity.is_empty() || identity.len() > 32 * 1024 || identity.contains('\0')
         })
@@ -346,6 +352,55 @@ fn validate_manager_preferences_file(file: &ManagerPreferencesFile) -> Result<()
         ));
     }
     Ok(())
+}
+
+pub fn import_legacy_ccleaner_rule_type_order(
+    builtin_rules: &[CcleanerRule],
+    custom_rules: &[CcleanerRule],
+) -> Result<Option<Vec<bool>>, AppError> {
+    for path in [
+        default_rule_state_path(),
+        custom_rules_path(),
+        manager_preferences_path(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        match std::fs::symlink_metadata(&path) {
+            Ok(_) => return Ok(None),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(AppError::new(format!(
+                    "检查 Rust C Cleaner Plus 规则存储失败：{error}"
+                )))
+            }
+        }
+    }
+
+    let Some(bytes) = read_legacy_ccleaner_config_file(LegacyCcleanerConfigFile::RuleState)? else {
+        return Ok(None);
+    };
+    if bytes.len() as u64 > MAX_STATE_BYTES {
+        return Err(AppError::new("旧版规则状态文件超过 64 KiB 限制。"));
+    }
+    let payload: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|error| AppError::new(format!("旧版规则状态 JSON 无效：{error}")))?;
+    let state = payload
+        .get("state")
+        .or_else(|| payload.get("rule_state"))
+        .unwrap_or(&payload);
+    if !state.is_object() {
+        return Err(AppError::new("旧版规则状态必须是 JSON 对象。"));
+    }
+    if state.get("key_mode").is_some() {
+        validate_saved_state(state)?;
+    }
+    let mut rules = builtin_rules.to_vec();
+    rules.extend(custom_rules.iter().cloned());
+    apply_imported_ccleaner_rule_state(&mut rules, state)?;
+    Ok(Some(
+        app_core::ccleaner_rules::build_ccleaner_rule_type_order(&rules),
+    ))
 }
 
 pub fn load_custom_ccleaner_rules() -> Result<Vec<CcleanerRule>, AppError> {

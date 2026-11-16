@@ -1596,7 +1596,7 @@ impl UnifiedApp {
         #[cfg(windows)]
         let mut ccleaner_rule_load_errors = Vec::new();
         #[cfg(windows)]
-        let (ccleaner_manager_builtin_rules, ccleaner_rule_manager_preferences) =
+        let (ccleaner_manager_builtin_rules, mut ccleaner_rule_manager_preferences) =
             match app_platform_windows::load_default_ccleaner_rules_for_manager() {
                 Ok((rules, preferences)) => (rules, preferences),
                 Err(error) => {
@@ -1621,11 +1621,39 @@ impl UnifiedApp {
             }
         };
         #[cfg(windows)]
+        if ccleaner_rule_manager_preferences.rule_type_order.is_empty() {
+            match app_platform_windows::import_legacy_ccleaner_rule_type_order(
+                &ccleaner_manager_builtin_rules,
+                &ccleaner_custom_rules,
+            ) {
+                Ok(Some(order)) => {
+                    ccleaner_rule_manager_preferences.rule_type_order = order;
+                }
+                Ok(None) => {}
+                Err(error) => ccleaner_rule_load_errors.push(error.to_string()),
+            }
+        }
+        #[cfg(windows)]
+        let ccleaner_estimate_rules = app_core::ccleaner_rules::merge_ccleaner_rule_sets(
+            &ccleaner_manager_builtin_rules,
+            &ccleaner_custom_rules,
+            &ccleaner_rule_manager_preferences.rule_type_order,
+        )
+        .into_iter()
+        .filter(|rule| {
+            rule.is_custom
+                || !ccleaner_rule_manager_preferences
+                    .deleted_builtin_rule_identities
+                    .contains(&app_core::ccleaner_rules::ccleaner_rule_identity(rule))
+        })
+        .collect::<Vec<_>>();
+        #[cfg(windows)]
         let ccleaner_rule_estimate_panel =
             ccleaner_rule_estimate_panel::CcleanerRuleEstimatePanel::new(
                 std::sync::Arc::new(app_platform_windows::WindowsCcleanerRuleEstimator),
-                ccleaner_builtin_rules.clone(),
-                ccleaner_custom_rules.clone(),
+                ccleaner_estimate_rules,
+                ccleaner_builtin_rules.len(),
+                ccleaner_custom_rules.len(),
                 (!ccleaner_rule_load_errors.is_empty())
                     .then(|| ccleaner_rule_load_errors.join(" ")),
             );
@@ -5263,11 +5291,20 @@ impl UnifiedApp {
         #[cfg(windows)]
         {
             self.ccleaner_rule_store_panel.poll(context);
-            if let Some(custom_rules) = self.ccleaner_rule_store_panel.take_imported_custom_rules() {
-                self.ccleaner_rule_manager_panel
-                    .set_custom_rules(custom_rules.clone());
-                self.ccleaner_rule_estimate_panel
-                    .set_custom_rules(custom_rules);
+            if let Some((builtin_rules, custom_rules, rule_type_order)) =
+                self.ccleaner_rule_store_panel.take_imported_rule_set()
+            {
+                self.ccleaner_rule_manager_panel.set_imported_rule_set(
+                    builtin_rules,
+                    custom_rules,
+                    rule_type_order,
+                );
+                let (builtin_rules, custom_rules) = self.ccleaner_rule_manager_panel.rules();
+                self.ccleaner_rule_estimate_panel.set_rule_set(
+                    self.ccleaner_rule_manager_panel.ordered_rules(),
+                    builtin_rules.len(),
+                    custom_rules.len(),
+                );
                 self.ccleaner_rule_execution_panel.invalidate();
             }
         }

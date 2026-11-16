@@ -33,7 +33,11 @@ pub(super) struct CcleanerRuleStorePanel {
     receiver: Option<mpsc::Receiver<WorkerMessage>>,
     error: Option<String>,
     notice: Option<String>,
-    imported_custom_rules: Option<Vec<CcleanerRule>>,
+    imported_rule_set: Option<(
+        Option<Vec<CcleanerRule>>,
+        Vec<CcleanerRule>,
+        Option<Vec<bool>>,
+    )>,
     cache_dialog_open: bool,
     cache_loading: bool,
     cached_packs: Vec<CachedRulePack>,
@@ -59,7 +63,7 @@ impl CcleanerRuleStorePanel {
             receiver: None,
             error: None,
             notice: None,
-            imported_custom_rules: None,
+            imported_rule_set: None,
             cache_dialog_open: false,
             cache_loading: false,
             cached_packs: Vec::new(),
@@ -81,8 +85,14 @@ impl CcleanerRuleStorePanel {
         }
     }
 
-    pub(super) fn take_imported_custom_rules(&mut self) -> Option<Vec<CcleanerRule>> {
-        self.imported_custom_rules.take()
+    pub(super) fn take_imported_rule_set(
+        &mut self,
+    ) -> Option<(
+        Option<Vec<CcleanerRule>>,
+        Vec<CcleanerRule>,
+        Option<Vec<bool>>,
+    )> {
+        self.imported_rule_set.take()
     }
 
     pub(super) fn poll(&mut self, context: &egui::Context) {
@@ -376,7 +386,11 @@ impl CcleanerRuleStorePanel {
     }
 
     fn apply_import_result(&mut self, outcome: RulePackImportOutcome) {
-        self.imported_custom_rules = Some(outcome.custom_rules);
+        self.imported_rule_set = Some((
+            outcome.builtin_rules,
+            outcome.custom_rules,
+            outcome.rule_type_order,
+        ));
         let (added, skipped) = (
             outcome.added_rules.to_string(),
             outcome.skipped_duplicates.to_string(),

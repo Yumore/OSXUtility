@@ -274,11 +274,11 @@ pub use auto_update_task::WindowsAutoUpdateTaskManager;
 pub use background_task_log::WindowsBackgroundTaskLogWriter;
 pub use ccleaner_builtin_rules::{
     apply_imported_ccleaner_rule_state, default_ccleaner_rule_import_identities,
-    import_legacy_ccleaner_rule_state, load_ccleaner_rule_manager_preferences,
-    load_custom_ccleaner_rules, load_default_ccleaner_rules,
-    load_default_ccleaner_rules_for_manager, load_default_ccleaner_rules_with_state,
-    save_ccleaner_rule_manager_preferences, save_custom_ccleaner_rules,
-    save_default_ccleaner_rule_state,
+    import_legacy_ccleaner_rule_state, import_legacy_ccleaner_rule_type_order,
+    load_ccleaner_rule_manager_preferences, load_custom_ccleaner_rules,
+    load_default_ccleaner_rules, load_default_ccleaner_rules_for_manager,
+    load_default_ccleaner_rules_with_state, save_ccleaner_rule_manager_preferences,
+    save_custom_ccleaner_rules, save_default_ccleaner_rule_state,
 };
 pub use legacy_ccleaner_config::{read_legacy_ccleaner_config_file, LegacyCcleanerConfigFile};
 pub use ccleaner_cache_migration::WindowsCcleanerCacheMigration;

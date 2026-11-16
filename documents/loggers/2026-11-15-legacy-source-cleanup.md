@@ -228,3 +228,10 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 旧规则状态文件同时记录内置和自定义规则的逐项启用状态与顺序。此前 Rust 只把它应用于内置规则；现在当 Rust 自定义规则文件不存在、首次从旧自定义规则文件导入时，也将同一状态应用于自定义规则，从而保留自定义项之间的旧顺序和勾选状态。
 - 既有 Rust 自定义规则文件仍优先，不会被旧状态覆盖；旧配置只读且不删除。旧版内置/自定义规则交错顺序、手动配置目录选择与迁移、其它页面及页面日志仍未完成，Python 主程序和两份 Python 回归测试继续保留。产品 Swift/C# 源码当前均为 0。
 - 复核：确认只在 Rust 自定义规则存储缺失且成功发现旧自定义规则文件时读取旧规则状态；Rust 自定义规则文件已存在时不会再应用旧状态，旧 JSON 也不会写入或删除。`rustfmt --check`、`git diff --check`、隔离 Cargo 模块 `cargo check --locked --offline --jobs 6` 与 app-unified macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。隔离检查在 macOS host 编译共享代码，但不覆盖 Windows API/cfg；本机无 Windows target。未运行测试、GUI 或 Windows runtime。
+
+## 2026-11-17 已迁移旧语言源码清理复核与规则混排
+
+- 重新检查 Git 跟踪源码扩展名：产品 Swift 0、C# 0、Python 3。当前没有可删除的 Swift/C# 产品文件；3 个 Python 文件仍是 Cleaner Plus 主程序和上游回归源码。Rust 已迁移配置定位、偏好和规则数据的一部分，但旧版配置目录选择、其它 Cleaner Plus 页面/日志仍未迁入，因此保留 Python 文件及其测试。
+- Cleaner Plus 规则偏好新增内置/自定义类别交错序列。旧合并规则状态在 Rust 规则存储缺失时导入；本地 JSON 和规则商店的有状态导入也将该顺序传到规则管理页，并写回统一规则存储。规则表移动、导出状态、估算与执行均使用这一顺序。
+- 远程 `origin/main` 与本地 `main` 在开始时同为 `f8e2c52c`，无待合入提交。`cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；macOS host 不会编译 Windows 专属调用点，Windows/Linux sysroot 未安装，未运行测试、GUI 或实机验证。
+- 格式复核中 `rustfmt 1.10.0` 与仓库既有格式产生了大量无关重排，且在默认 2015 edition 下无法解析本工程 2021 语法；未应用全文件重排。仅保留本切片涉及的格式调整，并用 `git diff --check` 做空白检查。

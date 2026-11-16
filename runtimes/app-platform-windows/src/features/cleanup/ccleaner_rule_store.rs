@@ -6,7 +6,8 @@ use app_core::ccleaner_rule_store::{
     MAX_RULE_STORE_INDEX_BYTES,
 };
 use app_core::ccleaner_rules::{
-    parse_rule_pack, parse_rule_pack_for_import, CcleanerRule, MAX_RULE_PACK_BYTES,
+    build_ccleaner_rule_type_order, parse_rule_pack, parse_rule_pack_for_import, CcleanerRule,
+    MAX_RULE_PACK_BYTES,
 };
 use app_core::error::AppError;
 use app_core::operation_id::OperationId;
@@ -31,7 +32,9 @@ pub struct RulePackDownloadOutcome {
 
 #[derive(Clone, Debug)]
 pub struct RulePackImportOutcome {
+    pub builtin_rules: Option<Vec<CcleanerRule>>,
     pub custom_rules: Vec<CcleanerRule>,
+    pub rule_type_order: Option<Vec<bool>>,
     pub added_rules: usize,
     pub skipped_duplicates: usize,
     pub used_cached_fallback: bool,
@@ -210,6 +213,7 @@ impl WindowsCcleanerRuleStore {
         if let Some(state) = saved_state.as_ref() {
             crate::apply_imported_ccleaner_rule_state(&mut all_rules, state)?;
         }
+        let rule_type_order = state_applied.then(|| build_ccleaner_rule_type_order(&all_rules));
         let custom_rules = all_rules
             .iter()
             .filter(|rule| rule.is_custom)
@@ -236,7 +240,9 @@ impl WindowsCcleanerRuleStore {
         };
 
         Ok(RulePackImportOutcome {
+            builtin_rules: state_applied.then_some(builtin_rules),
             custom_rules,
+            rule_type_order,
             added_rules,
             skipped_duplicates,
             used_cached_fallback: download.used_cached_fallback,

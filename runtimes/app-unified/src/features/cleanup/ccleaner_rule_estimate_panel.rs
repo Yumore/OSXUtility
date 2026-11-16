@@ -19,8 +19,9 @@ enum WorkerMessage {
 /// Read-only size estimates for the existing Windows C Cleaner Plus rule sets.
 pub(super) struct CcleanerRuleEstimatePanel {
     provider: Arc<dyn CcleanerRuleEstimateProvider>,
-    builtin_rules: Vec<CcleanerRule>,
-    custom_rules: Vec<CcleanerRule>,
+    rules: Vec<CcleanerRule>,
+    builtin_count: usize,
+    custom_count: usize,
     rule_load_error: Option<String>,
     cancellation: CancellationToken,
     progress: Arc<Mutex<Option<CcleanerRuleEstimateProgress>>>,
@@ -34,14 +35,16 @@ pub(super) struct CcleanerRuleEstimatePanel {
 impl CcleanerRuleEstimatePanel {
     pub(super) fn new(
         provider: Arc<dyn CcleanerRuleEstimateProvider>,
-        builtin_rules: Vec<CcleanerRule>,
-        custom_rules: Vec<CcleanerRule>,
+        rules: Vec<CcleanerRule>,
+        builtin_count: usize,
+        custom_count: usize,
         rule_load_error: Option<String>,
     ) -> Self {
         Self {
             provider,
-            builtin_rules,
-            custom_rules,
+            rules,
+            builtin_count,
+            custom_count,
             rule_load_error,
             cancellation: CancellationToken::default(),
             progress: Arc::new(Mutex::new(None)),
@@ -57,27 +60,25 @@ impl CcleanerRuleEstimatePanel {
         self.busy
     }
 
-    pub(super) fn set_custom_rules(&mut self, rules: Vec<CcleanerRule>) {
-        self.custom_rules = rules;
+    pub(super) fn set_rule_set(
+        &mut self,
+        rules: Vec<CcleanerRule>,
+        builtin_count: usize,
+        custom_count: usize,
+    ) {
+        self.rules = rules;
+        self.builtin_count = builtin_count;
+        self.custom_count = custom_count;
         self.report = None;
         self.error = None;
         self.notice = None;
-    }
-
-    pub(super) fn set_rule_set(
-        &mut self,
-        builtin_rules: Vec<CcleanerRule>,
-        custom_rules: Vec<CcleanerRule>,
-    ) {
-        self.builtin_rules = builtin_rules;
-        self.set_custom_rules(custom_rules);
     }
 
     pub(super) fn refresh_on_entry(&mut self, host_busy: bool) {
         if host_busy || self.busy {
             return;
         }
-        let enabled = rules_for_estimate(&self.builtin_rules, &self.custom_rules, true);
+        let enabled = self.enabled_rules();
         if !enabled.is_empty() {
             self.start_estimate(enabled);
         }
@@ -153,8 +154,8 @@ impl CcleanerRuleEstimatePanel {
                         "Stop requested. The current directory entry will finish first.".to_owned(),
                     );
                 }
-                let built_in = self.builtin_rules.len().to_string();
-                let custom = self.custom_rules.len().to_string();
+                let built_in = self.builtin_count.to_string();
+                let custom = self.custom_count.to_string();
                 ui.label(render_estimate_template(
                     estimate_text(language, "rule_estimate_rule_counts"),
                     &[("builtin", &built_in), ("custom", &custom)],
@@ -233,11 +234,15 @@ impl CcleanerRuleEstimatePanel {
     }
 
     fn enabled_rules(&self) -> Vec<CcleanerRule> {
-        rules_for_estimate(&self.builtin_rules, &self.custom_rules, true)
+        self.rules
+            .iter()
+            .filter(|rule| rule.enabled)
+            .cloned()
+            .collect()
     }
 
     fn all_rules(&self) -> Vec<CcleanerRule> {
-        rules_for_estimate(&self.builtin_rules, &self.custom_rules, false)
+        self.rules.clone()
     }
 
     fn start_estimate(&mut self, rules: Vec<CcleanerRule>) {
@@ -303,19 +308,6 @@ impl CcleanerRuleEstimatePanel {
             WorkerMessage::Estimate(Err(error)) => self.error = Some(error),
         }
     }
-}
-
-fn rules_for_estimate(
-    builtin_rules: &[CcleanerRule],
-    custom_rules: &[CcleanerRule],
-    enabled_only: bool,
-) -> Vec<CcleanerRule> {
-    builtin_rules
-        .iter()
-        .chain(custom_rules)
-        .filter(|rule| !enabled_only || rule.enabled)
-        .cloned()
-        .collect()
 }
 
 fn estimate_text(language: Language, key: &str) -> &'static str {
