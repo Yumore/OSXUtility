@@ -234,6 +234,15 @@ impl UnifiedApp {
         }
 
         report.push(String::new());
+        report.push("===== Current session log =====".to_owned());
+        let session_log = self.activity_task_center.session_log();
+        if session_log.is_empty() {
+            report.push("(no recorded session events)".to_owned());
+        } else {
+            report.extend(session_log.iter().map(|line| redact_diagnostic_text(line)));
+        }
+
+        report.push(String::new());
         report.push("===== Recent background tasks =====".to_owned());
         for task in self.activity_task_center.snapshots().into_iter().take(40) {
             let status = task

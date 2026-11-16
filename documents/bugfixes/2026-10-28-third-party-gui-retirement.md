@@ -135,3 +135,9 @@
 - 确认后的回收站/永久删除操作也显示 Activity 任务和耗时，按候选处理结果区分成功、部分完成或失败。删除 provider 没有取消接口，因此任务明确为不可取消。
 - 两种任务的摘要与日志都只包含候选/问题计数、状态和阶段，不含磁盘路径或原始 provider 错误。
 - `cargo check -p app-unified --locked --offline --jobs 6`、定向格式检查、三语言 key/placeholder 检查和 `git diff --check` 通过。Windows cfg 页面未被 macOS 构建覆盖，Windows 构建与 UI 运行仍待验证。
+
+## 2026-11-17 Rust Activity 会话日志迁移
+
+- Activity 任务中心现在按接收顺序保留任务开始、进度、日志和终态消息，兼作当前运行会话的内存日志；诊断导出新增独立会话日志章节，并沿用现有路径裁剪和控制字符过滤。
+- 缓冲最多保留 1200 行、200 KB，单行最多 4096 字符。旧 Cleaner Plus 页面文本框逐行日志及未进入 Activity/操作历史的会话消息仍未完成迁移，因此 Python 主程序继续保留。
+- `rustfmt --check`、`git diff --check` 和锁定离线 macOS `cargo check -p app-unified --jobs 6` 通过；本机检查不覆盖 Windows cfg，未运行测试、GUI 或 Windows 实机验证。

@@ -11,11 +11,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const MAX_RECENT_TASKS: usize = 100;
 const MAX_TASK_LOG_LINES: usize = 200;
 const MAX_TASK_LOG_BYTES: usize = 50_000;
+const MAX_SESSION_LOG_LINES: usize = 1_200;
+const MAX_SESSION_LOG_BYTES: usize = 200_000;
+const MAX_SESSION_LOG_LINE_CHARS: usize = 4_096;
 
 pub(crate) struct ActivityTaskCenter {
     receiver: Receiver<(OperationId, TaskEvent)>,
     tasks: HashMap<OperationId, ActivityTaskSnapshot>,
     order: VecDeque<OperationId>,
+    session_log: VecDeque<String>,
+    session_log_bytes: usize,
 }
 
 impl ActivityTaskCenter {
@@ -27,6 +32,8 @@ impl ActivityTaskCenter {
                 receiver,
                 tasks: HashMap::new(),
                 order: VecDeque::new(),
+                session_log: VecDeque::new(),
+                session_log_bytes: 0,
             },
             ActivityTaskHandle::new(sender, cancellations),
         )
@@ -39,6 +46,10 @@ impl ActivityTaskCenter {
                     metadata,
                     started_at_unix_millis,
                 } => {
+                    self.append_session_log_line(format!(
+                        "[{started_at_unix_millis}] [{}] {}: started",
+                        metadata.category, metadata.title
+                    ));
                     if !self.tasks.contains_key(&operation_id) {
                         self.order.push_front(operation_id.clone());
                     }
@@ -59,6 +70,24 @@ impl ActivityTaskCenter {
                     );
                 }
                 TaskEvent::Progress(progress) => {
+                    let session_line = self.tasks.get(&progress.operation_id).map(|task| {
+                        let progress_text = progress
+                            .total
+                            .map(|total| format!(" {}/{}", progress.completed, total))
+                            .unwrap_or_default();
+                        format!(
+                            "[{}] [{}] {}: {}{} {}",
+                            unix_millis(),
+                            task.metadata.category,
+                            task.metadata.title,
+                            progress.stage,
+                            progress_text,
+                            progress.message
+                        )
+                    });
+                    if let Some(line) = session_line {
+                        self.append_session_log_line(line);
+                    }
                     if let Some(task) = self.tasks.get_mut(&progress.operation_id) {
                         task.stage = progress.stage;
                         task.completed = Some(progress.completed);
@@ -69,18 +98,46 @@ impl ActivityTaskCenter {
                     }
                 }
                 TaskEvent::Completed(result) => {
+                    let context = self.task_context(&result.operation_id);
+                    self.append_session_log_line(format!(
+                        "[{}] {}: finished ({:?}) {}",
+                        unix_millis(),
+                        context,
+                        result.status,
+                        result.summary
+                    ));
                     self.finish(&result.operation_id, result.status, result.summary)
                 }
                 TaskEvent::Failed(error) => {
                     if let Some(operation_id) = error.operation_id.as_ref() {
+                        let context = self.task_context(operation_id);
+                        self.append_session_log_line(format!(
+                            "[{}] {}: failed {}",
+                            unix_millis(),
+                            context,
+                            error
+                        ));
                         self.finish(operation_id, OperationStatus::Failure, error.to_string());
                     }
                 }
                 TaskEvent::Log {
                     operation_id,
+                    severity,
                     message,
-                    ..
                 } => {
+                    let session_line = self.tasks.get(&operation_id).map(|task| {
+                        format!(
+                            "[{}] [{}] {}: {:?}: {}",
+                            unix_millis(),
+                            task.metadata.category,
+                            task.metadata.title,
+                            severity,
+                            message
+                        )
+                    });
+                    if let Some(line) = session_line {
+                        self.append_session_log_line(line);
+                    }
                     if let Some(task) = self.tasks.get_mut(&operation_id) {
                         task.logs
                             .push_back(message.chars().take(4_096).collect::<String>());
@@ -109,6 +166,10 @@ impl ActivityTaskCenter {
             .iter()
             .filter_map(|operation_id| self.tasks.get(operation_id).cloned())
             .collect()
+    }
+
+    pub(crate) fn session_log(&self) -> &VecDeque<String> {
+        &self.session_log
     }
 
     pub(crate) fn has_running_tasks(&self) -> bool {
@@ -142,6 +203,36 @@ impl ActivityTaskCenter {
             retained.push_back(operation_id);
         }
         self.order = retained;
+    }
+
+    fn task_context(&self, operation_id: &OperationId) -> String {
+        self.tasks
+            .get(operation_id)
+            .map(|task| format!("[{}] {}", task.metadata.category, task.metadata.title))
+            .unwrap_or_else(|| format!("task {}", operation_id))
+    }
+
+    fn append_session_log_line(&mut self, line: String) {
+        let line = line
+            .chars()
+            .take(MAX_SESSION_LOG_LINE_CHARS)
+            .filter(|character| !character.is_control() || *character == '\t')
+            .collect::<String>();
+        if line.is_empty() {
+            return;
+        }
+        self.session_log_bytes = self.session_log_bytes.saturating_add(line.len());
+        self.session_log.push_back(line);
+        while self.session_log.len() > MAX_SESSION_LOG_LINES
+            || self.session_log_bytes > MAX_SESSION_LOG_BYTES
+        {
+            if let Some(removed) = self.session_log.pop_front() {
+                self.session_log_bytes = self.session_log_bytes.saturating_sub(removed.len());
+            } else {
+                self.session_log_bytes = 0;
+                break;
+            }
+        }
     }
 }
 
