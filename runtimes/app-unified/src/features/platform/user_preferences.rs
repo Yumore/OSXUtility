@@ -107,6 +107,8 @@ pub(crate) struct UserPreferences {
     pub(crate) download_notifications_enabled: bool,
     pub(crate) application_tray_enabled: bool,
     pub(crate) application_tray_start_hidden: bool,
+    #[cfg(windows)]
+    pub(crate) ccleaner_auto_save: bool,
     pub(crate) automatic_update_checks: bool,
     pub(crate) update_channel: UpdateChannel,
     #[serde(deserialize_with = "deserialize_app_store_region")]
@@ -131,6 +133,8 @@ impl Default for UserPreferences {
             download_notifications_enabled: true,
             application_tray_enabled: false,
             application_tray_start_hidden: false,
+            #[cfg(windows)]
+            ccleaner_auto_save: true,
             automatic_update_checks: true,
             update_channel: UpdateChannel::Stable,
             app_store_region: AppStoreRegion::default(),
@@ -168,7 +172,7 @@ impl UserPreferences {
                     let imported = matches!(
                         crate::legacy_cleaner_preferences::import_supported(
                             &mut preferences,
-                            (true, true, true, true, true),
+                            (true, true, true, true, true, true),
                         ),
                         Ok(true)
                     );
@@ -199,6 +203,7 @@ impl UserPreferences {
             values.get("update_channel").is_none(),
             values.get("application_tray_enabled").is_none(),
             values.get("application_tray_start_hidden").is_none(),
+            values.get("ccleaner_auto_save").is_none(),
         );
         #[cfg(target_os = "macos")]
         let missing_legacy_settings = (

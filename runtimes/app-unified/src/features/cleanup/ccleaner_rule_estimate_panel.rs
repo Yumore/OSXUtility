@@ -78,8 +78,8 @@ impl CcleanerRuleEstimatePanel {
         self.rule_load_error = error;
     }
 
-    pub(super) fn refresh_on_entry(&mut self, host_busy: bool) {
-        if host_busy || self.busy {
+    pub(super) fn refresh_on_entry(&mut self, host_busy: bool, rules_saved: bool) {
+        if host_busy || self.busy || !rules_saved {
             return;
         }
         let enabled = self.enabled_rules();
@@ -100,6 +100,7 @@ impl CcleanerRuleEstimatePanel {
         ui: &mut egui::Ui,
         theme: ThemeMode,
         language: Language,
+        rules_saved: bool,
         host_busy: bool,
     ) {
         self.poll(ui.ctx());
@@ -125,8 +126,14 @@ impl CcleanerRuleEstimatePanel {
                     localize_estimate_message(language, notice),
                 );
             }
+            if !rules_saved {
+                ui.colored_label(
+                    app_material::warning(),
+                    estimate_text(language, "rule_estimate_rules_not_saved"),
+                );
+            }
 
-            let controls_enabled = !host_busy && !self.busy;
+            let controls_enabled = rules_saved && !host_busy && !self.busy;
             ui.horizontal(|ui| {
                 if ui
                     .add_enabled(

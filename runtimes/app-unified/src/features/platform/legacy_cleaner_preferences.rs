@@ -5,7 +5,7 @@ use serde_json::Value;
 
 pub(crate) fn import_supported(
     preferences: &mut UserPreferences,
-    missing: (bool, bool, bool, bool, bool),
+    missing: (bool, bool, bool, bool, bool, bool),
 ) -> Result<bool, String> {
     let Some(settings) = load_legacy_settings()? else {
         return Ok(false);
@@ -61,6 +61,13 @@ pub(crate) fn import_supported(
     if missing.4 {
         if let Some(value) = settings.get("tray_start_hidden").and_then(Value::as_bool) {
             preferences.application_tray_start_hidden = value;
+            imported = true;
+        }
+    }
+    #[cfg(windows)]
+    if missing.5 {
+        if let Some(value) = settings.get("auto_save").and_then(Value::as_bool) {
+            preferences.ccleaner_auto_save = value;
             imported = true;
         }
     }

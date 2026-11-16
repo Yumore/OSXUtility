@@ -1144,13 +1144,18 @@ impl UnifiedApp {
         let language = self.preferences.language;
         let busy = self.ccleaner_rule_store_panel.is_busy()
             || self.ccleaner_rule_execution_panel.is_busy()
-            || self.ccleaner_rule_estimate_panel.is_busy()
-            || self.ccleaner_rule_manager_panel.has_unsaved_changes();
+            || self.ccleaner_rule_estimate_panel.is_busy();
         if busy {
             self.ccleaner_config_directory_error = Some(
                 language::text(language, "ccleaner_data_directory_busy").to_owned(),
             );
             return;
+        }
+        if self.ccleaner_rule_manager_panel.has_unsaved_changes() {
+            if let Err(error) = self.ccleaner_rule_manager_panel.save_pending_changes() {
+                self.ccleaner_config_directory_error = Some(error);
+                return;
+            }
         }
         if let Err(error) = app_platform_windows::set_ccleaner_data_directory(directory) {
             self.ccleaner_config_directory_error = Some(error.to_string());
@@ -7720,8 +7725,7 @@ impl eframe::App for UnifiedApp {
                                     .map_err(|error| error.to_string());
                             let ccleaner_busy = self.ccleaner_rule_store_panel.is_busy()
                                 || self.ccleaner_rule_execution_panel.is_busy()
-                                || self.ccleaner_rule_estimate_panel.is_busy()
-                                || self.ccleaner_rule_manager_panel.has_unsaved_changes();
+                                || self.ccleaner_rule_estimate_panel.is_busy();
                             egui::ComboBox::from_id_salt("ccleaner_data_directory")
                                 .selected_text(language::text(language, "ccleaner_data_directory"))
                                 .show_ui(ui, |ui| {
@@ -7869,6 +7873,28 @@ impl eframe::App for UnifiedApp {
                                 );
                             });
                         ui.label(language::text(self.preferences.language, "theme"));
+                        #[cfg(windows)]
+                        {
+                            let rule_settings_language = self.preferences.language;
+                            egui::ComboBox::from_id_salt("ccleaner_rule_settings")
+                                .selected_text(language::text(
+                                    rule_settings_language,
+                                    "rule_manager_settings",
+                                ))
+                                .show_ui(ui, |ui| {
+                                    ui.checkbox(
+                                        &mut self.preferences.ccleaner_auto_save,
+                                        language::text(
+                                            rule_settings_language,
+                                            "rule_manager_auto_save",
+                                        ),
+                                    )
+                                    .on_hover_text(language::text(
+                                        rule_settings_language,
+                                        "rule_manager_auto_save_description",
+                                    ));
+                                });
+                        }
                         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
                         {
                             let tray_language = self.preferences.language;
@@ -7942,7 +7968,20 @@ impl eframe::App for UnifiedApp {
                 app_material::apply_theme_preference(context, self.preferences.theme.into());
                 self.theme = theme_mode(context.theme());
             }
+            #[cfg(windows)]
+            let rule_save_error =
+                if self.preferences.ccleaner_auto_save != previous_preferences.ccleaner_auto_save {
+                    self.ccleaner_rule_manager_panel
+                        .set_auto_save_enabled(self.preferences.ccleaner_auto_save)
+                        .err()
+                } else {
+                    None
+                };
             self.preferences_error = self.preferences.save().err();
+            #[cfg(windows)]
+            if self.preferences_error.is_none() {
+                self.preferences_error = rule_save_error;
+            }
         }
         egui::SidePanel::left("navigation")
             .exact_width(205.0)
@@ -8622,6 +8661,11 @@ impl eframe::App for UnifiedApp {
         self.persist_automation();
         #[cfg(windows)]
         {
+            if self.preferences.ccleaner_auto_save {
+                if let Err(error) = self.ccleaner_rule_manager_panel.save_pending_changes() {
+                    eprintln!("Could not save Cleaner Plus rules on exit: {error}");
+                }
+            }
             self.kudu_schedule_runner.cancel_active();
             let _ = self.kudu_schedule_runtime.stop();
         }

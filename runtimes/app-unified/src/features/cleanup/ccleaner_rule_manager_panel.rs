@@ -98,8 +98,8 @@ impl CcleanerRuleManagerPanel {
         self.notice = None;
         self.import_result = None;
         self.dirty = true;
-        self.persist();
-        if self.error.is_none() {
+        let saved = self.persist().is_ok();
+        if saved {
             self.notice = Some("rule_manager_import_refreshed".to_owned());
         }
     }
@@ -209,6 +209,7 @@ impl CcleanerRuleManagerPanel {
         ui: &mut egui::Ui,
         theme: ThemeMode,
         language: Language,
+        auto_save_enabled: bool,
         operations_busy: bool,
     ) -> bool {
         let mut changed = false;
@@ -250,12 +251,18 @@ impl CcleanerRuleManagerPanel {
                         .replace("{skipped}", &skipped),
                 );
             }
-            if self.dirty
-                && ui
-                    .button(text(language, "rule_manager_save_retry"))
-                    .clicked()
-            {
-                save_requested = true;
+            if self.dirty {
+                if self.error.is_none() {
+                    ui.small(text(language, "rule_manager_changes_pending"));
+                }
+                let save_label = if self.error.is_some() {
+                    "rule_manager_save_retry"
+                } else {
+                    "rule_manager_save"
+                };
+                if ui.button(text(language, save_label)).clicked() {
+                    save_requested = true;
+                }
             }
 
             let mut protect_builtin_rules = self.preferences.protect_builtin_rules;
@@ -598,12 +605,16 @@ impl CcleanerRuleManagerPanel {
         if changed {
             self.reconcile_rule_type_order();
             self.dirty = true;
-            self.persist();
+            if auto_save_enabled {
+                let _ = self.persist();
+            } else if self.error.is_none() {
+                self.notice = None;
+            }
             if reset_completed && !self.dirty {
                 self.notice = Some("rule_manager_defaults_restored".to_owned());
             }
         } else if save_requested {
-            self.persist();
+            let _ = self.persist();
         }
         changed
     }
@@ -801,7 +812,7 @@ impl CcleanerRuleManagerPanel {
         }
     }
 
-    fn persist(&mut self) {
+    fn persist(&mut self) -> Result<(), String> {
         match self.provider.save_rule_set(
             &self.builtin_rules,
             &self.custom_rules,
@@ -811,12 +822,30 @@ impl CcleanerRuleManagerPanel {
                 self.error = None;
                 self.notice = Some("rule_manager_saved".to_owned());
                 self.dirty = false;
+                Ok(())
             }
             Err(error) => {
-                self.error = Some(error);
+                self.error = Some(error.clone());
                 self.notice = None;
                 self.dirty = true;
+                Err(error)
             }
+        }
+    }
+
+    pub(super) fn set_auto_save_enabled(&mut self, enabled: bool) -> Result<(), String> {
+        if enabled && self.dirty {
+            self.persist()
+        } else {
+            Ok(())
+        }
+    }
+
+    pub(super) fn save_pending_changes(&mut self) -> Result<(), String> {
+        if self.dirty {
+            self.persist()
+        } else {
+            Ok(())
         }
     }
 

@@ -885,7 +885,7 @@ Windows 端共用旧配置 resolver 读取 `cdisk_cleaner_bootstrap.json`、全�
 ## 2026-11-17 Cleaner Plus 配置目录选择与旧源码复核
 
 - Windows Material 顶栏新增 Cleaner Plus 数据目录菜单，可选择已有文件夹或恢复 `%LOCALAPPDATA%/AntiDefender` 默认目录。路径选择保存在 `%APPDATA%/OSXUtility/ccleaner-config-directory.json`（缺少 `%APPDATA%` 时回退到 `%LOCALAPPDATA%`）；规则状态、自定义规则、管理器偏好、规则包缓存和清理审计统一读取当前目录。
-- 切换前仅迁移受支持 Rust 状态文件和经格式校验的规则包缓存；每个状态文件有字节上限，规则包缓存迁移另有限额。目标已有普通文件优先保留，源目录不删除；目录指针在迁移完成后原子更新。切换会重载规则管理、估算、执行和商店面板；有后台规则操作或未保存规则改动时禁用切换。
+- 切换前仅迁移受支持 Rust 状态文件和经格式校验的规则包缓存；每个状态文件有字节上限，规则包缓存迁移另有限额。目标已有普通文件优先保留，源目录不删除；目录指针在迁移完成后原子更新。切换会重载规则管理、估算、执行和商店面板；后台规则操作运行时禁用切换，待保存规则会先写入旧目录，保存失败则中止切换。
 - 旧 `cdisk_cleaner_*` 配置读取器优先检查当前选择目录，兼容旧版手动配置目录中的设置/规则数据。Rust 诊断导出单独分组展示规则清理、计划清理、下载整理、软链接及缓存迁移操作摘要，兼容旧规则清理历史标记；并以有界 Activity 事件流提供当前运行会话记录。旧页面文本框逐行日志和未进入 Activity/操作历史的会话消息仍未完整迁入。Python 主程序仍有其它页面、日志、设置和工作流没有 Rust 对等实现，因此保留其主程序和两个上游测试。
 - 当前受跟踪产品源码为 Swift 0、C# 0、Python 3；此前已迁完的 Swift、C# 与许可证收集 Python 工具源码已不在跟踪清单中。Cargo 工具链/依赖目录中的第三方源码不计入。没有发现可进一步删除的整文件。
 - 验证：定向 Rust 格式检查、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过。Windows `cargo check --target x86_64-pc-windows-msvc` 因目标标准库缺少 `core` 失败，因此 Windows 专属 UI/API 分支未编译；未运行测试、GUI 或 Windows 实机行为。
@@ -917,3 +917,9 @@ Rust Activity 现在在任务详情中按序保留开始、进度、日志和终
 统一计划任务面板现可异步读取 Windows 已安装应用清单，按名称/发布者筛选并选择标准卸载目标；同一流程迁入旧版静默卸载偏好和单应用 1–120 分钟超时。目标继续写入兼容的 `scheduled_task_presets.json` 格式，旧任务配置在用户未替换时保留。系统组件与极高风险项不能新选；已保存目标若当前被识别为此类风险，可在界面取消选择。保存前由 Windows provider 限制目标数量、卸载注册表根、名称和重复项；计划执行时仍会复核当前应用身份及风险，不匹配或风险目标会跳过。创建/迁移任务仍要求管理权限和确认短语，计划任务本身保持无人值守触发语义。
 
 `rustfmt --edition 2021 --check` 与锁定离线 macOS `cargo check -p app-unified --jobs 6` 通过；本机检查不编译 Windows 专属 API。尝试同时检查 `app-cli` 时，构建在未修改的 Windows 平台源码中失败（包括 Windows 标准库 API 在 macOS 目标不可用及 `kudu_recovery.rs` 的重复函数）；未运行测试、Windows 构建、GUI 或卸载操作。
+
+## 2026-11-17 Cleaner Plus 自动保存偏好迁移
+
+Windows Rust 偏好新增 Cleaner Plus 规则自动保存开关，首次读取旧配置时导入旧 `auto_save` 值，默认开启。开启时规则编辑、启用状态和排序立即保存；关闭时保留当前会话内改动，提供显式保存按钮，并在未保存时禁止估算与执行。关闭状态退出不写入待保存更改；切换配置目录前会先把待保存规则写入旧目录，再按既有迁移流程复制和重载。规则商店显式导入仍立即保存，与旧行为一致。简中、繁中、英语文案已补齐。
+
+定向 Rust 格式与差异检查通过，锁定离线 macOS `cargo check -p app-unified --jobs 6` 通过；该检查不编译 Windows 条件分支。未运行测试、Windows 构建、GUI 或实际 Cleaner Plus 配置迁移。

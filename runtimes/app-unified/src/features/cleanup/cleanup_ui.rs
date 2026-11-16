@@ -90,7 +90,8 @@ impl UnifiedApp {
                 if self.ccleaner_rule_estimate_panel.is_busy() {
                     self.ccleaner_rule_estimate_tab_active = true;
                 } else if !self.cleanup_busy() && !self.security_operation_running() {
-                    self.ccleaner_rule_estimate_panel.refresh_on_entry(false);
+                    self.ccleaner_rule_estimate_panel
+                        .refresh_on_entry(false, self.ccleaner_rule_manager_panel.can_execute());
                     self.ccleaner_rule_estimate_tab_active = true;
                 }
             }
@@ -721,6 +722,7 @@ impl UnifiedApp {
                 ui,
                 self.theme,
                 self.preferences.language,
+                self.ccleaner_rule_manager_panel.can_execute(),
                 cleanup_busy || self.security_operation_running(),
             ),
             #[cfg(windows)]
@@ -730,6 +732,7 @@ impl UnifiedApp {
                     ui,
                     self.theme,
                     self.preferences.language,
+                    self.preferences.ccleaner_auto_save,
                     operations_busy,
                 );
                 if changed {
