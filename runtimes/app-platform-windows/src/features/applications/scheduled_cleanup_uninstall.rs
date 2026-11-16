@@ -541,7 +541,7 @@ fn expand_windows_environment_variables(value: &str) -> Option<String> {
     Some(String::from_utf16_lossy(&expanded))
 }
 
-fn validate_uninstall_registry_path(value: &str) -> Option<(&'static str, String)> {
+pub(crate) fn validate_uninstall_registry_path(value: &str) -> Option<(&'static str, String)> {
     let (hive, path) = value.split_once('\\')?;
     let hive = if hive.eq_ignore_ascii_case("HKLM") {
         "HKLM"

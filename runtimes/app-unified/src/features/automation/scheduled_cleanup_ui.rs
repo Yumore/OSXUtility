@@ -1,4 +1,8 @@
 use crate::material_card;
+use app_core::c_cleaner_uninstall::{SoftwareUninstallAudit, UninstallRiskKind};
+use app_core::scheduled_cleanup_preset::{
+    LegacyScheduledUninstallApplication, ScheduledCleanupUninstallConfiguration,
+};
 use app_core::scheduled_cleanup_task::{
     normalize_scheduled_cleanup_task_name, ScheduledCleanupDeletionMode, ScheduledCleanupLogInfo,
     ScheduledCleanupSchedule, ScheduledCleanupTask, ScheduledCleanupTaskInfo,
@@ -13,8 +17,15 @@ use std::time::Duration;
 
 enum TaskCommand {
     Refresh,
-    Create(ScheduledCleanupTask),
-    ConvertLegacy(ScheduledCleanupTask),
+    LoadApplications,
+    Create(
+        ScheduledCleanupTask,
+        Option<ScheduledCleanupUninstallConfiguration>,
+    ),
+    ConvertLegacy(
+        ScheduledCleanupTask,
+        Option<ScheduledCleanupUninstallConfiguration>,
+    ),
     Delete(String),
     Run(String),
 }
@@ -24,6 +35,7 @@ enum TaskCommandResult {
         items: Vec<ScheduledCleanupTaskInfo>,
         message: Option<String>,
     },
+    Applications(SoftwareUninstallAudit),
     Message(String),
 }
 
@@ -42,6 +54,13 @@ pub(super) struct ScheduledCleanupPanel {
     feature_shortcuts: bool,
     feature_registry: bool,
     feature_uninstall: bool,
+    uninstall_inventory: SoftwareUninstallAudit,
+    uninstall_inventory_loaded: bool,
+    uninstall_search: String,
+    uninstall_targets: Vec<LegacyScheduledUninstallApplication>,
+    uninstall_selected_registry_paths: BTreeSet<String>,
+    uninstall_prefer_silent: bool,
+    uninstall_timeout_minutes: String,
     legacy_schedule_reviewed: bool,
     confirmation: String,
     receiver: Option<Receiver<Result<TaskCommandResult, String>>>,
@@ -223,6 +242,171 @@ impl ScheduledCleanupPanel {
                 crate::language::text(language, "scheduled_cleanup_unattended_uninstall"),
             );
         });
+        if self.feature_uninstall {
+            ui.separator();
+            ui.strong(crate::language::text(
+                language,
+                "scheduled_cleanup_uninstall_settings",
+            ));
+            ui.label(crate::language::text(
+                language,
+                "scheduled_cleanup_uninstall_note",
+            ));
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(
+                    &mut self.uninstall_prefer_silent,
+                    crate::language::text(language, "scheduled_cleanup_uninstall_prefer_silent"),
+                );
+                ui.label(crate::language::text(
+                    language,
+                    "scheduled_cleanup_uninstall_timeout",
+                ));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.uninstall_timeout_minutes)
+                        .desired_width(54.0),
+                );
+                ui.label(crate::language::text(
+                    language,
+                    "scheduled_cleanup_uninstall_minutes",
+                ));
+                if ui
+                    .button(crate::language::text(
+                        language,
+                        "scheduled_cleanup_uninstall_load_apps",
+                    ))
+                    .clicked()
+                {
+                    self.start_command(TaskCommand::LoadApplications);
+                }
+            });
+            if !self.uninstall_inventory_loaded {
+                ui.small(crate::language::text(
+                    language,
+                    "scheduled_cleanup_uninstall_load_hint",
+                ));
+            } else {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(interpolate(
+                        language,
+                        "scheduled_cleanup_uninstall_inventory_summary",
+                        &[
+                            (
+                                "installed",
+                                self.uninstall_inventory.entries.len().to_string(),
+                            ),
+                            ("selected", self.uninstall_targets.len().to_string()),
+                            (
+                                "omitted",
+                                self.uninstall_inventory.omitted_count.to_string(),
+                            ),
+                            (
+                                "errors",
+                                self.uninstall_inventory.scan_error_count.to_string(),
+                            ),
+                        ],
+                    ));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.uninstall_search)
+                            .desired_width(220.0)
+                            .hint_text(crate::language::text(
+                                language,
+                                "scheduled_cleanup_uninstall_search",
+                            )),
+                    );
+                });
+                if self.uninstall_inventory.scan_error_count > 0
+                    || self.uninstall_inventory.omitted_count > 0
+                {
+                    ui.colored_label(
+                        app_material::warning(),
+                        crate::language::text(
+                            language,
+                            "scheduled_cleanup_uninstall_inventory_partial",
+                        ),
+                    );
+                }
+                let query = self.uninstall_search.trim().to_lowercase();
+                let mut changes = Vec::new();
+                egui::ScrollArea::vertical()
+                    .id_salt("unified_scheduled_uninstall_applications")
+                    .max_height(190.0)
+                    .show(ui, |ui| {
+                        for entry in &self.uninstall_inventory.entries {
+                            let matches = query.is_empty()
+                                || entry.name.to_lowercase().contains(&query)
+                                || entry.publisher.to_lowercase().contains(&query);
+                            if !matches {
+                                continue;
+                            }
+                            let blocked = matches!(
+                                entry.risk_kind,
+                                UninstallRiskKind::System | UninstallRiskKind::Critical
+                            );
+                            let key = entry.registry_path.to_ascii_lowercase();
+                            let mut selected =
+                                self.uninstall_selected_registry_paths.contains(&key);
+                            ui.horizontal_wrapped(|ui| {
+                                let response = ui.add_enabled(
+                                    !blocked || selected,
+                                    egui::Checkbox::new(&mut selected, &entry.name),
+                                );
+                                if response.changed() {
+                                    changes.push((key.clone(), selected));
+                                }
+                                let detail = [entry.version.as_str(), entry.publisher.as_str()]
+                                    .into_iter()
+                                    .filter(|value| !value.trim().is_empty())
+                                    .collect::<Vec<_>>()
+                                    .join(" · ");
+                                if !detail.is_empty() {
+                                    ui.small(detail);
+                                }
+                                if blocked {
+                                    ui.colored_label(
+                                        app_material::warning(),
+                                        crate::language::text(
+                                            language,
+                                            "scheduled_cleanup_uninstall_blocked",
+                                        ),
+                                    );
+                                }
+                            });
+                        }
+                    });
+                for (key, selected) in changes {
+                    if selected {
+                        self.uninstall_selected_registry_paths.insert(key);
+                    } else {
+                        self.uninstall_selected_registry_paths.remove(&key);
+                    }
+                }
+                self.sync_uninstall_targets_from_selection();
+            }
+            if !self.uninstall_targets.is_empty() {
+                let names = self
+                    .uninstall_targets
+                    .iter()
+                    .take(5)
+                    .map(|application| application.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                ui.small(interpolate(
+                    language,
+                    "scheduled_cleanup_uninstall_targets",
+                    &[
+                        ("names", names),
+                        (
+                            "suffix",
+                            if self.uninstall_targets.len() > 5 {
+                                ", …".to_owned()
+                            } else {
+                                String::new()
+                            },
+                        ),
+                    ],
+                ));
+            }
+        }
         ui.horizontal_wrapped(|ui| {
             ui.label(crate::language::text(
                 language,
@@ -286,7 +470,12 @@ impl ScheduledCleanupPanel {
                 .clicked()
             {
                 match self.task_from_form(language) {
-                    Ok(task) => self.start_command(TaskCommand::Create(task)),
+                    Ok(task) => match self.uninstall_configuration_from_form(language) {
+                        Ok(configuration) => {
+                            self.start_command(TaskCommand::Create(task, configuration));
+                        }
+                        Err(error) => self.error = Some(error),
+                    },
                     Err(error) => self.error = Some(error),
                 }
                 self.confirmation.clear();
@@ -339,9 +528,14 @@ impl ScheduledCleanupPanel {
                 {
                     match self.task_from_form(language) {
                         Ok(mut task) => {
-                            if let Some(name) = &self.selected_task {
-                                task.name = name.clone();
-                                self.start_command(TaskCommand::ConvertLegacy(task));
+                            if let Some(name) = self.selected_task.clone() {
+                                task.name = name;
+                                match self.uninstall_configuration_from_form(language) {
+                                    Ok(configuration) => self.start_command(
+                                        TaskCommand::ConvertLegacy(task, configuration),
+                                    ),
+                                    Err(error) => self.error = Some(error),
+                                }
                             }
                         }
                         Err(error) => self.error = Some(error),
@@ -636,19 +830,7 @@ impl ScheduledCleanupPanel {
             }
         }
         if self.feature_uninstall {
-            let task_name = normalize_scheduled_cleanup_task_name(&self.task_name)
-                .map_err(|error| error.to_string())?;
-            let configured = self.tasks.iter().any(|task| {
-                task.name.eq_ignore_ascii_case(&task_name)
-                    && (rust_task_features(&task.command).is_some()
-                        || legacy_task_features(&task.command).is_some())
-                    && task.preset.as_ref().is_some_and(|preset| {
-                        preset.uninstall_application_count > 0
-                            && preset.uninstall_application_count
-                                == preset.uninstall_applications.len()
-                    })
-            });
-            if !configured {
+            if self.uninstall_targets.is_empty() {
                 return Err(crate::language::text(
                     language,
                     "scheduled_cleanup_error_uninstall_targets",
@@ -673,6 +855,89 @@ impl ScheduledCleanupPanel {
         })
     }
 
+    fn uninstall_configuration_from_form(
+        &self,
+        language: crate::language::Language,
+    ) -> Result<Option<ScheduledCleanupUninstallConfiguration>, String> {
+        if !self.feature_uninstall {
+            return Ok(None);
+        }
+        if self.uninstall_targets.is_empty() {
+            return Err(crate::language::text(
+                language,
+                "scheduled_cleanup_error_uninstall_targets",
+            )
+            .to_owned());
+        }
+        let timeout_minutes = self
+            .uninstall_timeout_minutes
+            .trim()
+            .parse::<u64>()
+            .ok()
+            .filter(|minutes| (1..=120).contains(minutes))
+            .ok_or_else(|| {
+                crate::language::text(language, "scheduled_cleanup_error_uninstall_timeout")
+                    .to_owned()
+            })?;
+        Ok(Some(ScheduledCleanupUninstallConfiguration {
+            applications: self.uninstall_targets.clone(),
+            prefer_silent: self.uninstall_prefer_silent,
+            timeout_seconds: Some(timeout_minutes.saturating_mul(60)),
+        }))
+    }
+
+    fn sync_uninstall_targets_from_selection(&mut self) {
+        let mut targets = self
+            .uninstall_inventory
+            .entries
+            .iter()
+            .filter(|entry| {
+                self.uninstall_selected_registry_paths
+                    .contains(&entry.registry_path.to_ascii_lowercase())
+            })
+            .map(|entry| LegacyScheduledUninstallApplication {
+                name: entry.name.clone(),
+                registry_path: entry.registry_path.clone(),
+            })
+            .collect::<Vec<_>>();
+        let inventory_paths = self
+            .uninstall_inventory
+            .entries
+            .iter()
+            .map(|entry| entry.registry_path.to_ascii_lowercase())
+            .collect::<BTreeSet<_>>();
+        if self.uninstall_inventory.scan_error_count > 0
+            || self.uninstall_inventory.omitted_count > 0
+        {
+            targets.extend(
+                self.uninstall_targets
+                    .iter()
+                    .filter(|application| {
+                        self.uninstall_selected_registry_paths
+                            .contains(&application.registry_path.to_ascii_lowercase())
+                            && !inventory_paths
+                                .contains(&application.registry_path.to_ascii_lowercase())
+                    })
+                    .cloned(),
+            );
+        }
+        targets.sort_by(|left, right| {
+            left.name
+                .to_lowercase()
+                .cmp(&right.name.to_lowercase())
+                .then_with(|| {
+                    left.registry_path
+                        .to_lowercase()
+                        .cmp(&right.registry_path.to_lowercase())
+                })
+        });
+        targets.dedup_by(|left, right| {
+            left.registry_path
+                .eq_ignore_ascii_case(&right.registry_path)
+        });
+        self.uninstall_targets = targets;
+    }
+
     fn select_task(&mut self, name: &str, language: crate::language::Language) {
         let Some(task) = self.tasks.iter().find(|task| task.name == name).cloned() else {
             return;
@@ -680,6 +945,22 @@ impl ScheduledCleanupPanel {
         self.selected_task = Some(task.name.clone());
         self.task_name = task.name.clone();
         self.legacy_schedule_reviewed = false;
+        let preset = task.preset.as_ref();
+        self.uninstall_targets = preset
+            .map(|preset| preset.uninstall_applications.clone())
+            .unwrap_or_default();
+        self.uninstall_selected_registry_paths = self
+            .uninstall_targets
+            .iter()
+            .map(|application| application.registry_path.to_ascii_lowercase())
+            .collect();
+        self.uninstall_prefer_silent = preset.is_some_and(|preset| preset.uninstall_prefer_silent);
+        self.uninstall_timeout_minutes = preset
+            .and_then(|preset| preset.uninstall_timeout_seconds)
+            .unwrap_or(1200)
+            .div_ceil(60)
+            .clamp(1, 120)
+            .to_string();
         if let Some(features) = rust_task_features(&task.command) {
             self.set_features(features);
             self.deletion_mode = rust_deletion_mode(&task.command)
@@ -739,20 +1020,34 @@ impl ScheduledCleanupPanel {
                         message: None,
                     })
                     .map_err(|error| error.to_string()),
-                TaskCommand::Create(task) => manager
-                    .create(&task)
-                    .map_err(|error| error.to_string())
-                    .and_then(|()| {
+                TaskCommand::LoadApplications => {
+                    app_platform_windows::scan_software_uninstall_inventory()
+                        .map(TaskCommandResult::Applications)
+                        .map_err(|error| error.to_string())
+                }
+                TaskCommand::Create(task, configuration) => {
+                    let create = match configuration.as_ref() {
+                        Some(configuration) => {
+                            manager.create_with_uninstall_configuration(&task, configuration)
+                        }
+                        None => manager.create(&task),
+                    };
+                    create.map_err(|error| error.to_string()).and_then(|()| {
                         task_update_result(&manager, &task.name, "Created or updated")
                             .map_err(|error| error.to_string())
-                    }),
-                TaskCommand::ConvertLegacy(task) => manager
-                    .convert_legacy(&task)
-                    .map_err(|error| error.to_string())
-                    .and_then(|()| {
+                    })
+                }
+                TaskCommand::ConvertLegacy(task, configuration) => {
+                    let convert = match configuration.as_ref() {
+                        Some(configuration) => manager
+                            .convert_legacy_with_uninstall_configuration(&task, configuration),
+                        None => manager.convert_legacy(&task),
+                    };
+                    convert.map_err(|error| error.to_string()).and_then(|()| {
                         task_update_result(&manager, &task.name, "Migrated legacy task")
                             .map_err(|error| error.to_string())
-                    }),
+                    })
+                }
                 TaskCommand::Delete(name) => manager
                     .delete(&name)
                     .map_err(|error| error.to_string())
@@ -805,6 +1100,17 @@ impl ScheduledCleanupPanel {
                     self.selected_task = None;
                 }
                 self.notice = message.map(|message| task_notice(language, &message));
+                self.error = None;
+                self.receiver = None;
+            }
+            Some(Ok(Ok(TaskCommandResult::Applications(audit)))) => {
+                self.uninstall_inventory = audit;
+                self.uninstall_inventory_loaded = true;
+                self.sync_uninstall_targets_from_selection();
+                self.notice = Some(
+                    crate::language::text(language, "scheduled_cleanup_uninstall_inventory_loaded")
+                        .to_owned(),
+                );
                 self.error = None;
                 self.receiver = None;
             }
@@ -1411,6 +1717,13 @@ impl Default for ScheduledCleanupPanel {
             feature_shortcuts: false,
             feature_registry: false,
             feature_uninstall: false,
+            uninstall_inventory: SoftwareUninstallAudit::default(),
+            uninstall_inventory_loaded: false,
+            uninstall_search: String::new(),
+            uninstall_targets: Vec::new(),
+            uninstall_selected_registry_paths: BTreeSet::new(),
+            uninstall_prefer_silent: false,
+            uninstall_timeout_minutes: "20".to_owned(),
             legacy_schedule_reviewed: false,
             confirmation: String::new(),
             receiver: None,

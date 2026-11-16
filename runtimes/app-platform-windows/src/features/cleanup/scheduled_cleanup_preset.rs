@@ -1,6 +1,7 @@
 use app_core::error::AppError;
 use app_core::scheduled_cleanup_preset::{
-    parse_scheduled_cleanup_presets, ScheduledCleanupTaskPreset, MAX_SCHEDULED_CLEANUP_PRESET_BYTES,
+    parse_scheduled_cleanup_presets, ScheduledCleanupTaskPreset,
+    ScheduledCleanupUninstallConfiguration, MAX_SCHEDULED_CLEANUP_PRESET_BYTES,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -24,12 +25,13 @@ impl WindowsScheduledCleanupPresetStore {
         &self,
         task_name: &str,
         features: &std::collections::BTreeSet<&'static str>,
+        uninstall_configuration: Option<&ScheduledCleanupUninstallConfiguration>,
     ) -> Result<(), AppError> {
         let destination = preset_store_path()?;
         if !destination.exists() {
             migrate_legacy_presets(&destination)?;
         }
-        save_task_in(&destination, task_name, features)
+        save_task_in(&destination, task_name, features, uninstall_configuration)
     }
 
     pub fn delete_task(&self, task_name: &str) -> Result<(), AppError> {
@@ -45,6 +47,7 @@ fn save_task_in(
     destination: &Path,
     task_name: &str,
     features: &std::collections::BTreeSet<&'static str>,
+    uninstall_configuration: Option<&ScheduledCleanupUninstallConfiguration>,
 ) -> Result<(), AppError> {
     let mut value = read_raw_presets(destination)?;
     let object = value
@@ -97,6 +100,56 @@ fn save_task_in(
         "updated_at".to_owned(),
         serde_json::Value::String(current_timestamp()),
     );
+    if let Some(configuration) = uninstall_configuration {
+        let mut uninstall = preset
+            .get("uninstall_std")
+            .and_then(serde_json::Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        let existing_items = uninstall
+            .get("items")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|item| {
+                let object = item.as_object()?;
+                let registry_path = object.get("reg")?.as_str()?.trim();
+                (!registry_path.is_empty()).then(|| (registry_path.to_ascii_lowercase(), object))
+            })
+            .collect::<BTreeMap<_, _>>();
+        let items = configuration
+            .applications
+            .iter()
+            .map(|application| {
+                let mut item = existing_items
+                    .get(&application.registry_path.to_ascii_lowercase())
+                    .map(|object| (*object).clone())
+                    .unwrap_or_default();
+                item.insert(
+                    "name".to_owned(),
+                    serde_json::Value::String(application.name.clone()),
+                );
+                item.insert(
+                    "reg".to_owned(),
+                    serde_json::Value::String(application.registry_path.clone()),
+                );
+                serde_json::Value::Object(item)
+            })
+            .collect::<Vec<_>>();
+        uninstall.insert("items".to_owned(), serde_json::Value::Array(items));
+        uninstall.insert(
+            "prefer_silent".to_owned(),
+            serde_json::Value::Bool(configuration.prefer_silent),
+        );
+        uninstall.insert(
+            "timeout_sec".to_owned(),
+            serde_json::Value::from(configuration.timeout_seconds.unwrap_or(1200)),
+        );
+        preset.insert(
+            "uninstall_std".to_owned(),
+            serde_json::Value::Object(uninstall),
+        );
+    }
     if let Some(existing_key) = existing_key {
         object.remove(&existing_key);
     }
@@ -473,6 +526,7 @@ mod tests {
             &destination,
             "C盘强力清理工具 - nightly",
             &std::collections::BTreeSet::from(["empty_dirs", "shortcuts", "uninstall_std"]),
+            None,
         )
         .unwrap();
         let updated: serde_json::Value =

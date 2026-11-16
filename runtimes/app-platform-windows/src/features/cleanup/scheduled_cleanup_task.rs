@@ -4,6 +4,7 @@ use std::process::Command;
 
 use crate::scheduled_cleanup_preset::WindowsScheduledCleanupPresetStore;
 use app_core::error::AppError;
+use app_core::scheduled_cleanup_preset::ScheduledCleanupUninstallConfiguration;
 pub use app_core::scheduled_cleanup_task::ScheduledCleanupTask;
 use app_core::scheduled_cleanup_task::{
     normalize_scheduled_cleanup_task_name, ScheduledCleanupDeletionMode, ScheduledCleanupLogInfo,
@@ -127,17 +128,34 @@ impl WindowsScheduledCleanupTaskManager {
     }
 
     pub fn create(&self, task: &ScheduledCleanupTask) -> Result<(), AppError> {
-        self.create_task(task, false)
+        self.create_task(task, false, None)
+    }
+
+    pub fn create_with_uninstall_configuration(
+        &self,
+        task: &ScheduledCleanupTask,
+        configuration: &ScheduledCleanupUninstallConfiguration,
+    ) -> Result<(), AppError> {
+        self.create_task(task, false, Some(configuration))
     }
 
     pub fn convert_legacy(&self, task: &ScheduledCleanupTask) -> Result<(), AppError> {
-        self.create_task(task, true)
+        self.create_task(task, true, None)
+    }
+
+    pub fn convert_legacy_with_uninstall_configuration(
+        &self,
+        task: &ScheduledCleanupTask,
+        configuration: &ScheduledCleanupUninstallConfiguration,
+    ) -> Result<(), AppError> {
+        self.create_task(task, true, Some(configuration))
     }
 
     fn create_task(
         &self,
         task: &ScheduledCleanupTask,
         convert_legacy: bool,
+        uninstall_configuration: Option<&ScheduledCleanupUninstallConfiguration>,
     ) -> Result<(), AppError> {
         ensure_administrator()?;
         let task_name = normalize_scheduled_cleanup_task_name(&task.name)?;
@@ -155,6 +173,25 @@ impl WindowsScheduledCleanupTaskManager {
             .contains(feature)
         }) {
             return Err(AppError::new("定时任务包含尚未迁移的清理功能。"));
+        }
+        if task.features.contains("uninstall_std") {
+            if let Some(configuration) = uninstall_configuration {
+                validate_scheduled_uninstall_configuration(configuration)?;
+            } else {
+                let saved = WindowsScheduledCleanupPresetStore
+                    .load_all()?
+                    .into_iter()
+                    .find(|(name, _)| name.eq_ignore_ascii_case(&task_name))
+                    .map(|(_, preset)| preset)
+                    .ok_or_else(|| AppError::new("标准卸载需要已保存的完整应用目标列表。"))?;
+                if saved.uninstall_application_count == 0
+                    || saved.uninstall_application_count != saved.uninstall_applications.len()
+                {
+                    return Err(AppError::new("标准卸载需要已保存的完整应用目标列表。"));
+                }
+            }
+        } else if uninstall_configuration.is_some() {
+            return Err(AppError::new("未启用标准卸载时不能保存卸载应用目标。"));
         }
         let schedule_args = task.schedule.schtasks_arguments()?;
         let executable = cli_executable_path()?;
@@ -225,7 +262,7 @@ impl WindowsScheduledCleanupTaskManager {
             .args(schedule_args);
         run_scheduler_command(command, &executable)?;
         WindowsScheduledCleanupPresetStore
-            .save_task(&task_name, &task.features)
+            .save_task(&task_name, &task.features, uninstall_configuration)
             .map_err(|error| {
                 AppError::new(format!(
                     "计划任务已创建或更新，但保存其 Rust 预设失败：{error}"
@@ -307,6 +344,41 @@ impl WindowsScheduledCleanupTaskManager {
         tasks.sort_by_key(|task| task.name.to_lowercase());
         Ok(tasks)
     }
+}
+
+fn validate_scheduled_uninstall_configuration(
+    configuration: &ScheduledCleanupUninstallConfiguration,
+) -> Result<(), AppError> {
+    use app_core::c_cleaner_uninstall::MAX_UNINSTALL_ENTRIES;
+
+    if configuration.applications.is_empty()
+        || configuration.applications.len() > MAX_UNINSTALL_ENTRIES
+    {
+        return Err(AppError::new("标准卸载应用数量必须在 1 到 800 之间。"));
+    }
+    if configuration
+        .timeout_seconds
+        .is_some_and(|seconds| !(30..=7200).contains(&seconds))
+    {
+        return Err(AppError::new("标准卸载超时必须在 30 到 7200 秒之间。"));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for application in &configuration.applications {
+        if application.name.trim().is_empty()
+            || application.name.chars().count() > 512
+            || application.name.chars().any(char::is_control)
+            || crate::scheduled_cleanup_uninstall::validate_uninstall_registry_path(
+                &application.registry_path,
+            )
+            .is_none()
+            || !seen.insert(application.registry_path.to_ascii_lowercase())
+        {
+            return Err(AppError::new(
+                "标准卸载目标名称或卸载注册表路径无效，已拒绝保存。",
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn scheduled_logs_directory() -> Result<PathBuf, AppError> {

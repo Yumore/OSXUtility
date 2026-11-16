@@ -22,6 +22,13 @@ pub struct LegacyScheduledUninstallApplication {
     pub registry_path: String,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ScheduledCleanupUninstallConfiguration {
+    pub applications: Vec<LegacyScheduledUninstallApplication>,
+    pub prefer_silent: bool,
+    pub timeout_seconds: Option<u64>,
+}
+
 pub fn parse_scheduled_cleanup_presets(
     bytes: &[u8],
 ) -> Result<BTreeMap<String, ScheduledCleanupTaskPreset>, AppError> {
