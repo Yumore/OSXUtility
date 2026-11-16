@@ -520,3 +520,5 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 2026-11-17 Windows 文件关联恢复 Activity：用户确认后记录任务开始和恢复阶段；成功写入关联为 Success，写入完成但 Explorer 刷新通知失败为 Partial，提供方报错为 Failure，后台线程断开为 Unknown。摘要只使用固定三语文案，不包含注册表路径或提供方诊断；页面错误详情及既有 Automation 记录仍保留。定向格式、三语文案键/占位符与差异检查通过后，锁定离线 macOS app-unified 检查通过；Windows 条件编译路由/provider 未由本机检查覆盖。未运行测试、Windows 构建、GUI 或真实关联恢复。
 
 2026-11-17 Windows 右键菜单 Activity：自动/手动扫描及禁用、启用、删除任务接入共享 Activity；扫描与应用均复用页面 CancellationToken，因此页面取消和任务中心取消作用于同一工作。扫描进度只记录固定阶段与计数，终态汇总按 Rust provider 来源分类记录总数、系统/第三方/未知计数与耗时；应用只记录成功/失败计数和是否取消。provider 错误、扩展名称和注册表路径仍留在页面或原 Automation 历史，不进入 Activity。扫描取消为 Cancelled，已发生部分应用后取消为 Partial，typed 失败/完全成功分别为 Failure/Success，工作线程断开为 Unknown。定向 `rustfmt --check`、右键菜单引用词条三语/占位符静态审计、`git diff --check` 与锁定离线 macOS Cargo 检查通过；Windows cfg 主程序接线/provider、Windows 构建和运行均未验证，未运行测试。
+
+2026-11-17 Cleaner Plus 重复文件系统盘保护：重复文件候选若位于当前 Windows 系统盘，UI 不允许选中移入废纸篓；处置函数执行前再次核对。系统盘来自运行时 `SystemDrive`/`SystemRoot`，两者冲突、系统盘未知或卷 GUID 路径无法确认时按保护拒绝；非 Windows 平台保持原行为。拒绝结果本地化显示，Activity 终态为 Skipped，不将 sentinel 或系统环境数据写入 Activity。定向 Rust 格式审查、三语键/占位符审计、`git diff --check` 和锁定离线 macOS Cargo 检查通过；Windows 目标、UI 与真实文件操作未验证，未运行测试。

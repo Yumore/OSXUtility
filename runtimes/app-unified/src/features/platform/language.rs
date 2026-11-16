@@ -4722,6 +4722,8 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "cleanup_label_keep" => ["保留", "保留", "Keep"],
         "cleanup_label_move_candidate" => ["移入", "移至", "Move"],
         "cleanup_duplicate_recheck_before_trash" => ["移入前会再次核对两个文件与扫描时的内容一致。", "移至前會再次核對兩個檔案與掃描時的內容一致。", "Both files must still match the scanned content before moving."],
+        "cleanup_duplicate_system_drive_protected" => ["Windows 系统盘上的重复文件受保护，不能移入废纸篓。", "Windows 系統磁碟上的重複檔案受保護，無法移至垃圾桶。", "Duplicates on the Windows system drive are protected from trashing."],
+        "cleanup_duplicate_system_drive_unknown" => ["无法确认 Windows 系统盘，已阻止移入废纸篓。", "無法確認 Windows 系統磁碟，已阻止移至垃圾桶。", "Could not identify the Windows system drive, so this item was not trashed."],
         "cleanup_move_duplicate_title" => ["将重复文件移入{trash}", "將重複檔案移至{trash}", "Move duplicate to {trash}"],
         "cleanup_orphan_description" => ["复核通过应用标识发现、且不属于已安装应用的 Library 项目。只有完整签名扫描未发现匹配的权限所有者或 Team ID 应用时，才会列出群组容器。项目中可能包含个人数据；移除前必须逐项确认。", "複核透過應用程式識別資訊找到、且不屬於已安裝應用程式的 Library 項目。只有完整簽章掃描未找到相符的權限擁有者或 Team ID 應用程式時，才會列出群組容器。項目中可能包含個人資料；移除前必須逐項確認。", "Review Library items identified by app metadata that do not match an installed app. Group Containers appear only when a complete signing scan finds no matching entitlement owner or app from that Team ID. Items may contain personal data; confirm each removal."],
         "cleanup_loading_scan_orphaned_leftovers" => ["正在检查已安装应用和 macOS 残留…", "正在檢查已安裝應用程式和 macOS 殘留…", "Checking installed applications and macOS leftovers…"],

@@ -5833,20 +5833,65 @@ impl UnifiedApp {
             .map(|receiver| receiver.try_recv());
         match duplicate_trash_result {
             Some(Ok(result)) => {
+                let system_drive_blocked = matches!(
+                    result.as_ref(),
+                    Err(error) if error.as_str() == cleanup::DUPLICATE_SYSTEM_DRIVE_BLOCKED
+                );
+                let system_drive_unknown = matches!(
+                    result.as_ref(),
+                    Err(error) if error.as_str() == cleanup::DUPLICATE_SYSTEM_DRIVE_UNKNOWN
+                );
+                let result = result.map_err(|error| match error.as_str() {
+                    cleanup::DUPLICATE_SYSTEM_DRIVE_BLOCKED => language::text(
+                        self.preferences.language,
+                        "cleanup_duplicate_system_drive_protected",
+                    )
+                    .to_owned(),
+                    cleanup::DUPLICATE_SYSTEM_DRIVE_UNKNOWN => language::text(
+                        self.preferences.language,
+                        "cleanup_duplicate_system_drive_unknown",
+                    )
+                    .to_owned(),
+                    _ => error,
+                });
                 let succeeded = result.is_ok();
-                let (status, summary_key) = if succeeded {
+                let (status, summary) = if succeeded {
                     (
                         app_core::status::OperationStatus::Success,
-                        "cleanup_activity_duplicate_trash_succeeded",
+                        language::text(
+                            self.preferences.language,
+                            "cleanup_activity_duplicate_trash_succeeded",
+                        )
+                        .replace("{trash}", cleanup::trash_name()),
+                    )
+                } else if system_drive_blocked {
+                    (
+                        app_core::status::OperationStatus::Skipped,
+                        language::text(
+                            self.preferences.language,
+                            "cleanup_duplicate_system_drive_protected",
+                        )
+                        .to_owned(),
+                    )
+                } else if system_drive_unknown {
+                    (
+                        app_core::status::OperationStatus::Skipped,
+                        language::text(
+                            self.preferences.language,
+                            "cleanup_duplicate_system_drive_unknown",
+                        )
+                        .to_owned(),
                     )
                 } else {
                     (
                         app_core::status::OperationStatus::Failure,
-                        "cleanup_activity_duplicate_failed",
+                        language::text(
+                            self.preferences.language,
+                            "cleanup_activity_duplicate_failed",
+                        )
+                        .to_owned(),
                     )
                 };
-                let summary = language::text(self.preferences.language, summary_key)
-                    .replace("{trash}", cleanup::trash_name());
                 self.finish_duplicate_activity(status, summary);
                 self.record_cleanup_action(&result);
                 self.duplicate_trash_notice = Some(result);

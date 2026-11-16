@@ -1629,11 +1629,15 @@ impl UnifiedApp {
                             keeper.path.display()
                         ));
                         for file in group.files.iter().skip(1) {
+                            let system_drive_guard =
+                                crate::cleanup::duplicate_candidate_system_drive_guard(&file.path);
                             ui.horizontal(|ui| {
                                 ui.small(file.path.display().to_string());
                                 if ui
                                     .add_enabled(
-                                        !busy,
+                                        !busy
+                                            && system_drive_guard
+                                                == crate::cleanup::DuplicateSystemDriveGuard::Allowed,
                                         egui::Button::new(
                                             crate::language::text(
                                                 self.preferences.language,
@@ -1650,6 +1654,21 @@ impl UnifiedApp {
                                         file.size,
                                         group.sha256,
                                     ));
+                                }
+                                match system_drive_guard {
+                                    crate::cleanup::DuplicateSystemDriveGuard::Allowed => {}
+                                    crate::cleanup::DuplicateSystemDriveGuard::Protected => {
+                                        ui.small(crate::language::text(
+                                            self.preferences.language,
+                                            "cleanup_duplicate_system_drive_protected",
+                                        ));
+                                    }
+                                    crate::cleanup::DuplicateSystemDriveGuard::Indeterminate => {
+                                        ui.small(crate::language::text(
+                                            self.preferences.language,
+                                            "cleanup_duplicate_system_drive_unknown",
+                                        ));
+                                    }
                                 }
                             });
                         }

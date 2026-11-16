@@ -7,12 +7,21 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 const MAX_VISITED: usize = 200_000;
 const MAX_RESULTS: usize = 500;
 const MAX_DURATION: Duration = Duration::from_secs(30);
+pub const DUPLICATE_SYSTEM_DRIVE_BLOCKED: &str = "__duplicate_system_drive_blocked__";
+pub const DUPLICATE_SYSTEM_DRIVE_UNKNOWN: &str = "__duplicate_system_drive_unknown__";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DuplicateSystemDriveGuard {
+    Allowed,
+    Protected,
+    Indeterminate,
+}
 
 pub struct LargeFileReport {
     pub root: PathBuf,
@@ -190,6 +199,15 @@ pub fn move_duplicate_to_trash(
     size: u64,
     expected_hash: [u8; 32],
 ) -> Result<String, String> {
+    match duplicate_candidate_system_drive_guard(candidate) {
+        DuplicateSystemDriveGuard::Allowed => {}
+        DuplicateSystemDriveGuard::Protected => {
+            return Err(DUPLICATE_SYSTEM_DRIVE_BLOCKED.to_owned());
+        }
+        DuplicateSystemDriveGuard::Indeterminate => {
+            return Err(DUPLICATE_SYSTEM_DRIVE_UNKNOWN.to_owned());
+        }
+    }
     verify_duplicate_pair(root, keeper, candidate, size, expected_hash)?;
     trash::delete(candidate)
         .map_err(|error| format!("Could not move duplicate to {}: {error}", trash_name()))?;
@@ -198,6 +216,55 @@ pub fn move_duplicate_to_trash(
         candidate.display(),
         trash_name()
     ))
+}
+
+pub fn duplicate_candidate_system_drive_guard(path: &Path) -> DuplicateSystemDriveGuard {
+    if !cfg!(windows) {
+        return DuplicateSystemDriveGuard::Allowed;
+    }
+    let Some(path_drive) = path_drive_letter(path) else {
+        if is_volume_guid_path(path) {
+            return DuplicateSystemDriveGuard::Indeterminate;
+        }
+        return DuplicateSystemDriveGuard::Allowed;
+    };
+    match windows_system_drive_letter() {
+        Some(system_drive) if system_drive == path_drive => DuplicateSystemDriveGuard::Protected,
+        Some(_) => DuplicateSystemDriveGuard::Allowed,
+        None => DuplicateSystemDriveGuard::Indeterminate,
+    }
+}
+
+fn is_volume_guid_path(path: &Path) -> bool {
+    let path = path.to_string_lossy();
+    let volume_prefix = r"\\?\Volume{";
+    path.get(..volume_prefix.len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case(volume_prefix))
+}
+
+fn path_drive_letter(path: &Path) -> Option<u8> {
+    let path = path.to_string_lossy();
+    let path = path.strip_prefix(r"\\?\").unwrap_or(&path);
+    let bytes = path.as_bytes();
+    (bytes.len() >= 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic())
+        .then(|| bytes[0].to_ascii_uppercase())
+}
+
+fn windows_system_drive_letter() -> Option<u8> {
+    static SYSTEM_DRIVE: OnceLock<Option<u8>> = OnceLock::new();
+    *SYSTEM_DRIVE.get_or_init(|| {
+        let system_drive = std::env::var("SystemDrive")
+            .ok()
+            .and_then(|value| path_drive_letter(Path::new(&value)));
+        let system_root = std::env::var("SystemRoot")
+            .ok()
+            .and_then(|value| path_drive_letter(Path::new(&value)));
+        match (system_drive, system_root) {
+            (Some(drive), Some(root_drive)) if drive == root_drive => Some(drive),
+            (Some(drive), None) | (None, Some(drive)) => Some(drive),
+            (None, None) | (Some(_), Some(_)) => None,
+        }
+    })
 }
 
 fn verify_duplicate_pair(
