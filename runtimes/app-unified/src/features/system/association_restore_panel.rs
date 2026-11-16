@@ -1,9 +1,15 @@
+use crate::activity_task_handle::ActivityTaskHandle;
+use crate::activity_task_reporter::ActivityTaskReporter;
 use crate::{loading, material_card};
+use app_core::status::OperationStatus;
 use app_material::ThemeMode;
 use eframe::egui;
 use std::sync::mpsc;
 
 pub struct AssociationRestorePanel {
+    activity_tasks: ActivityTaskHandle,
+    activity: Option<ActivityTaskReporter>,
+    activity_language: crate::language::Language,
     confirmed: bool,
     confirmation_phrase: String,
     running: bool,
@@ -13,9 +19,12 @@ pub struct AssociationRestorePanel {
     completed: Option<bool>,
 }
 
-impl Default for AssociationRestorePanel {
-    fn default() -> Self {
+impl AssociationRestorePanel {
+    pub fn new(activity_tasks: ActivityTaskHandle) -> Self {
         Self {
+            activity_tasks,
+            activity: None,
+            activity_language: crate::language::Language::SimplifiedChinese,
             confirmed: false,
             confirmation_phrase: String::new(),
             running: false,
@@ -25,9 +34,7 @@ impl Default for AssociationRestorePanel {
             completed: None,
         }
     }
-}
 
-impl AssociationRestorePanel {
     pub fn is_busy(&self) -> bool {
         self.running
     }
@@ -40,8 +47,24 @@ impl AssociationRestorePanel {
         let received = self.receiver.as_ref().map(mpsc::Receiver::try_recv);
         match received {
             Some(Ok(Ok(message))) => {
+                let notify_failed = message.starts_with(NOTIFY_FAILED_PREFIX);
                 self.receiver = None;
                 self.running = false;
+                self.finish_activity(
+                    if notify_failed {
+                        OperationStatus::Partial
+                    } else {
+                        OperationStatus::Success
+                    },
+                    crate::language::text(
+                        self.activity_language,
+                        if notify_failed {
+                            "association_restore_activity_partial"
+                        } else {
+                            "association_restore_history_success"
+                        },
+                    ),
+                );
                 self.result = Some(message);
                 self.error = None;
                 self.confirmed = false;
@@ -51,6 +74,13 @@ impl AssociationRestorePanel {
             Some(Ok(Err(error))) => {
                 self.receiver = None;
                 self.running = false;
+                self.finish_activity(
+                    OperationStatus::Failure,
+                    crate::language::text(
+                        self.activity_language,
+                        "association_restore_history_failed",
+                    ),
+                );
                 self.error = Some(error);
                 self.result = None;
                 self.completed = Some(false);
@@ -58,6 +88,13 @@ impl AssociationRestorePanel {
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
                 self.receiver = None;
                 self.running = false;
+                self.finish_activity(
+                    OperationStatus::Unknown,
+                    crate::language::text(
+                        self.activity_language,
+                        "association_restore_activity_unknown",
+                    ),
+                );
                 self.error = Some(String::new());
                 self.result = None;
                 self.completed = Some(false);
@@ -135,17 +172,31 @@ impl AssociationRestorePanel {
         });
 
         if let Some(phrase) = requested_phrase {
-            self.start(phrase, confirmation, restore);
+            self.start(phrase, confirmation, language, restore);
         }
     }
 
-    fn start<F>(&mut self, phrase: String, confirmation: &'static str, restore: F)
-    where
+    fn start<F>(
+        &mut self,
+        phrase: String,
+        confirmation: &'static str,
+        language: crate::language::Language,
+        restore: F,
+    ) where
         F: FnOnce(String) -> Result<String, String> + Send + 'static,
     {
         if self.is_busy() || !self.confirmed || phrase != confirmation {
             return;
         }
+        self.activity_language = language;
+        let text = |key| crate::language::text(language, key);
+        let running = text("association_restore_running");
+        let mut activity = self.activity_tasks.begin(
+            text("association_restore_title"),
+            text("association_restore_nav"),
+        );
+        activity.progress(running, None, None, running);
+        self.activity = Some(activity);
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = sender.send(restore(phrase));
@@ -155,6 +206,12 @@ impl AssociationRestorePanel {
         self.result = None;
         self.error = None;
         self.completed = None;
+    }
+
+    fn finish_activity(&mut self, status: OperationStatus, summary: impl Into<String>) {
+        if let Some(mut activity) = self.activity.take() {
+            activity.finish(status, summary);
+        }
     }
 }
 

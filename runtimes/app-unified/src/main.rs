@@ -1519,7 +1519,7 @@ impl UnifiedApp {
             kudu_settings_panel::KuduSettingsPanel::new(std::sync::Arc::clone(&kudu_settings));
         #[cfg(windows)]
         let windows_association_restore_panel =
-            association_restore_panel::AssociationRestorePanel::default();
+            association_restore_panel::AssociationRestorePanel::new(activity_task_handle.clone());
         #[cfg(windows)]
         let kudu_context_menu_panel = kudu_context_menu_panel::KuduContextMenuPanel::new(
             std::sync::Arc::new(app_platform_windows::WindowsKuduContextMenuProvider::default()),

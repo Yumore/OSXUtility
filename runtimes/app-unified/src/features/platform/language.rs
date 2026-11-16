@@ -7540,6 +7540,8 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "association_restore_target" => ["Windows 文件/资源管理器关联", "Windows 檔案/檔案總管關聯", "Windows file and Explorer associations"],
         "association_restore_history_success" => ["已恢复当前用户常见 Windows 文件和目录关联。", "已還原目前使用者常見的 Windows 檔案和目錄關聯。", "Restored common Windows file and directory associations for the current user."],
         "association_restore_history_failed" => ["文件关联恢复失败。请查看页面中的错误详情。", "檔案關聯還原失敗。請檢視頁面中的錯誤詳細資料。", "File association restore failed. Review the error details on the page."],
+        "association_restore_activity_partial" => ["关联已恢复，但 Explorer 刷新通知失败。", "關聯已還原，但檔案總管重新整理通知失敗。", "Associations were restored, but the Explorer refresh notification failed."],
+        "association_restore_activity_unknown" => ["后台恢复任务意外停止；关联状态可能需要复核。", "背景還原工作意外停止；關聯狀態可能需要複核。", "The background restore task stopped unexpectedly; review the association state."],
         "kudu_about_nav" => ["Kudu 关于", "Kudu 關於", "Kudu About"],
         "kudu_about_title" => ["Kudu 产品信息与来源", "Kudu 產品資訊與來源", "Kudu product information and sources"],
         "kudu_about_description" => ["查看上游工具的只读产品信息、固定源码版本和许可证来源。", "檢視上游工具的唯讀產品資訊、固定原始碼版本和授權來源。", "Read-only product information, pinned source revision, and license attribution for the upstream tool."],
