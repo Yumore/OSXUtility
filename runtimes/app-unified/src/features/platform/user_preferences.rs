@@ -162,7 +162,22 @@ impl UserPreferences {
                     true,
                     true,
                 )?);
-                #[cfg(not(target_os = "macos"))]
+                #[cfg(windows)]
+                {
+                    let mut preferences = Self::default();
+                    let imported = matches!(
+                        crate::legacy_cleaner_preferences::import_supported(
+                            &mut preferences,
+                            (true, true, true, true, true),
+                        ),
+                        Ok(true)
+                    );
+                    if imported {
+                        let _ = preferences.save();
+                    }
+                    return Ok(preferences);
+                }
+                #[cfg(all(not(target_os = "macos"), not(windows)))]
                 return Ok(Self::default());
             }
             Err(error) => return Err(format!("Could not inspect UI preferences: {error}")),
@@ -177,6 +192,14 @@ impl UserPreferences {
             fs::read(&path).map_err(|error| format!("Could not read UI preferences: {error}"))?;
         let values: serde_json::Value = serde_json::from_slice(&bytes)
             .map_err(|error| format!("UI preferences are invalid: {error}"))?;
+        #[cfg(windows)]
+        let missing_legacy_settings = (
+            values.get("theme").is_none(),
+            values.get("language").is_none(),
+            values.get("update_channel").is_none(),
+            values.get("application_tray_enabled").is_none(),
+            values.get("application_tray_start_hidden").is_none(),
+        );
         #[cfg(target_os = "macos")]
         let missing_legacy_settings = (
             values.get("desktop_overlay_enabled").is_none(),
@@ -191,6 +214,21 @@ impl UserPreferences {
         );
         let preferences = serde_json::from_value(values)
             .map_err(|error| format!("UI preferences are invalid: {error}"))?;
+        #[cfg(windows)]
+        let preferences = {
+            let mut preferences = preferences;
+            let imported = matches!(
+                crate::legacy_cleaner_preferences::import_supported(
+                    &mut preferences,
+                    missing_legacy_settings,
+                ),
+                Ok(true)
+            );
+            if imported {
+                let _ = preferences.save();
+            }
+            preferences
+        };
         #[cfg(target_os = "macos")]
         let preferences = import_legacy_preferences(
             preferences,

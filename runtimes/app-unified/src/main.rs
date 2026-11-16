@@ -363,6 +363,10 @@ mod tray_event_dispatcher;
 mod operation_log;
 #[path = "features/platform/user_preferences.rs"]
 mod user_preferences;
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[allow(dead_code)]
+#[path = "features/platform/legacy_cleaner_preferences.rs"]
+mod legacy_cleaner_preferences;
 #[path = "features/security/process_visibility.rs"]
 mod process_visibility;
 #[path = "features/security/rootkit_ui.rs"]

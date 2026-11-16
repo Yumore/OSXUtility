@@ -216,3 +216,9 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - Windows、macOS 使用现有 `tray-icon` 0.25.1（MIT OR Apache-2.0）；Linux 启用 KSNI 后端，依赖 `ksni` 0.3.7（Unlicense），版本与许可证已记录在 `LICENSES/ThirdPartyNotices.md`。统一事件分发按菜单项 ID 路由，避免同时启用 macOS 菜单栏监控时丢失其打开/退出事件。
 - 旧 Python 托盘标志迁移尚未覆盖 `cdisk_cleaner_bootstrap.json` 指向的自定义配置目录读取；Cleaner Plus 的其它页面、旧设置迁移与测试仍未全部对等。因此保留 3 个受跟踪 Python 文件，本次没有删除源文件。Swift/C# 产品源码当前均为 0。
 - 复核：定向 Rust 格式化、`git diff --check` 及锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。当前 Rust sysroot 仅含 `x86_64-apple-darwin`；未做 Windows/Linux target 编译或 GUI、托盘、通知实机验证，也未运行测试。
+
+## 2026-11-17 Cleaner Plus 旧配置定位与偏好导入
+
+- Windows 首次读取 Rust UI 偏好时，会检查当前可执行文件旁的 `cdisk_cleaner_bootstrap.json`，支持安装器使用的 `%ENV_VAR%` 路径，并按旧版默认位置回退到 `configs`、`%LOCALAPPDATA%/C Cleaner Plus/configs` 和 `%LOCALAPPDATA%`。旧全局设置文件限 64 KiB、拒绝符号链接及非普通文件。
+- 仅把 Rust 偏好文件中缺失的主题、语言、更新渠道、托盘启用和启动后隐藏字段从 `cdisk_cleaner_global_settings.json` 导入；不覆盖已有 Rust 字段、不删除旧文件。导入成功后写回 Rust 偏好存储。旧 JSON 无法读取时保留现有 Rust 偏好或使用默认值。旧规则状态、自定义规则、其它全局设置和手动更换配置目录的 UI 流程尚未迁完。
+- Python 主程序和两个回归测试仍需保留；本次未删除旧源码。格式检查和 macOS 锁定离线 Cargo 检查通过。Windows target 在本机不可用，未做 Windows 文件发现/导入运行验证，也未运行测试。
