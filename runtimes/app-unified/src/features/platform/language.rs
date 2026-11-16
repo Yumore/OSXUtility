@@ -2472,6 +2472,8 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "activity_export_failed" => ["诊断日志导出失败：{error}", "診斷記錄匯出失敗：{error}", "Could not export diagnostic log: {error}"],
         "activity_empty" => ["暂无已记录的操作。", "目前沒有已記錄的操作。", "No recorded operations yet."],
         "activity_tasks_title" => ["运行中和最近完成的任务", "執行中與最近完成的任務", "Running and recently completed tasks"],
+        "activity_filter_category" => ["按类别筛选", "依類別篩選", "Filter by category"],
+        "activity_all_categories" => ["全部类别", "所有類別", "All categories"],
         "activity_tasks_empty" => ["暂无运行中或最近完成的任务。", "目前沒有執行中或最近完成的任務。", "No running or recently completed tasks."],
         "activity_task_running" => ["运行中", "執行中", "Running"],
         "activity_task_status_success" => ["成功", "成功", "Succeeded"],

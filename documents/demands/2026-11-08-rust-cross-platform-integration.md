@@ -987,3 +987,9 @@ Activity 页和诊断导出现在最多展示/包含任务中心保留的 100 �
 旧 Settings 中的自动保存/内置规则保护已迁入规则管理偏好；Windows 开机自启在 Startup 页，托盘及启动后隐藏、主题和语言在统一偏好；磁盘类型缓存刷新移到 Cleanup 大文件扫描页并按当前扫描目录重新检测；旧配置检查、恢复默认和配置目录切换已迁入 Rust；日志导出已合并到 Activity 诊断导出。横向侧边栏选项由用户要求的固定左侧导航取代。
 
 尚有一个与发布流程绑定的差异：旧 Cleaner Plus 的 stable/beta 更新检查读取的是 Python 产品更新源；当前统一 Rust app 的签名自更新仅接入 macOS Sparkle，仓库尚无 Windows 统一 app 更新 feed/installer 契约。不会把旧 Python 安装包更新源接到 Rust 统一 app。旧 Python 源码和测试继续保留，待建立统一 Windows 发布元数据与更新安装流程后再补此项；页面逐行日志及非 Activity 会话消息也仍需逐项审计。
+
+## 2026-11-17 Activity 页面日志类别筛选
+
+Activity 任务卡片新增类别筛选，来源为当前保留任务快照中的类别；默认显示全部类别，选择后只显示对应类别的运行中与最近任务。任务顺序、输出明细和 100 条上限不变，当前类别没有保留任务时自动回到全部。筛选只作用于已进入 Activity 的操作，不会补回旧 Python 中未进入 Activity 的页面文本框或会话消息。
+
+简中、繁中、英语各新增两个文案；定向 rustfmt、差异检查及锁定离线 macOS cargo check 通过。未运行测试或 GUI。

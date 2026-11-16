@@ -50,14 +50,60 @@ impl UnifiedApp {
                 ui.label(language::text(language, "activity_tasks_empty"));
                 return;
             }
+            let mut categories = tasks
+                .iter()
+                .map(|task| task.metadata.category.clone())
+                .collect::<Vec<_>>();
+            categories.sort();
+            categories.dedup();
+            if self
+                .activity_task_category_filter
+                .as_ref()
+                .is_some_and(|selected| !categories.contains(selected))
+            {
+                self.activity_task_category_filter = None;
+            }
+            ui.horizontal(|ui| {
+                ui.label(language::text(language, "activity_filter_category"));
+                egui::ComboBox::from_id_salt("activity_task_category_filter")
+                    .selected_text(
+                        self.activity_task_category_filter
+                            .as_deref()
+                            .unwrap_or(language::text(language, "activity_all_categories")),
+                    )
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(
+                            &mut self.activity_task_category_filter,
+                            None,
+                            language::text(language, "activity_all_categories"),
+                        );
+                        for category in &categories {
+                            ui.selectable_value(
+                                &mut self.activity_task_category_filter,
+                                Some(category.clone()),
+                                category,
+                            );
+                        }
+                    });
+            });
+            let visible_tasks = tasks
+                .iter()
+                .filter(|task| {
+                    self.activity_task_category_filter
+                        .as_ref()
+                        .map_or(true, |category| task.metadata.category == *category)
+                })
+                .take(crate::activity_task_center::MAX_RECENT_TASKS)
+                .collect::<Vec<_>>();
+            if visible_tasks.is_empty() {
+                ui.label(language::text(language, "activity_tasks_empty"));
+                return;
+            }
             egui::ScrollArea::vertical()
                 .id_salt("activity_running_and_recent_tasks")
                 .max_height(320.0)
                 .show(ui, |ui| {
-                    for task in tasks
-                        .iter()
-                        .take(crate::activity_task_center::MAX_RECENT_TASKS)
-                    {
+                    for task in visible_tasks {
                         let status = match task.status {
                             None => language::text(language, "activity_task_running"),
                             Some(status) => {
