@@ -2,6 +2,7 @@
 pub(super) enum PanelOperation {
     InventoryScan,
     Uninstall,
+    ForceUninstall,
     ResidueScan,
     Quarantine,
     Restore,
@@ -12,6 +13,7 @@ impl PanelOperation {
         let key = match self {
             Self::InventoryScan => "windows_uninstaller_action_scan",
             Self::Uninstall => "windows_uninstaller_action_uninstall",
+            Self::ForceUninstall => "windows_uninstaller_action_force_uninstall",
             Self::ResidueScan => "windows_uninstaller_action_audit_residues",
             Self::Quarantine => "windows_uninstaller_action_quarantine_residues",
             Self::Restore => "windows_uninstaller_action_restore_residues",

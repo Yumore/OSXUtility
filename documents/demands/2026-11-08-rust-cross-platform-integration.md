@@ -887,3 +887,9 @@ Windows 端共用旧配置 resolver 读取 `cdisk_cleaner_bootstrap.json`、全�
 - 旧 `cdisk_cleaner_*` 配置读取器优先检查当前选择目录，兼容旧版手动配置目录中的设置/规则数据。Rust 诊断导出现在单独分组展示规则清理、计划清理、下载整理、软链接及缓存迁移操作摘要，兼容旧规则清理历史标记；这不等同于迁入 Python 会话和页面逐行日志。Python 主程序仍有其它页面、日志、设置和工作流没有 Rust 对等实现，因此保留其主程序和两个上游测试。
 - 当前受跟踪产品源码为 Swift 0、C# 0、Python 3；此前已迁完的 Swift、C# 与许可证收集 Python 工具源码已不在跟踪清单中。Cargo 工具链/依赖目录中的第三方源码不计入。没有发现可进一步删除的整文件。
 - 验证：定向 Rust 格式检查、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过。Windows `cargo check --target x86_64-pc-windows-msvc` 因目标标准库缺少 `core` 失败，因此 Windows 专属 UI/API 分支未编译；未运行测试、GUI 或 Windows 实机行为。
+
+## 2026-11-17 Windows 软件卸载强制复核迁移
+
+统一 Windows 软件卸载页新增单项强制卸载与后续残留扫描。该流程复用现有 `run_ccleaner_force_uninstall_review` provider，禁止 Critical 目标，风险目标要求精确短语，支持可取消运行、静默偏好和 1–240 分钟超时；扫描结果进入已有候选逐项审核与可还原隔离，不会自动处置。provider 返回的残留扫描错误与清单刷新状态分开展示。固定 UI 文案支持简中、繁中和英语。
+
+锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；该检查不编译 Windows 专属运行路径。未运行测试、Windows 构建、GUI 或实际卸载/隔离操作。

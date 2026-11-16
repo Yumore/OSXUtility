@@ -474,3 +474,7 @@
 Activity 诊断导出新增 Cleaner Plus 规则清理、计划清理、下载整理、软链接和缓存迁移的分组操作历史；匹配当前三种 UI 语言及历史记录采用的语言，规则清理也识别旧版以 Windows 为目标的记录。每类最多读取现有 Automation 最近 200 条事件，继续使用诊断路径脱敏；没有新增路径读取或持久化。Python 原始会话日志和页面逐行文本仍未迁入，不能据此删除 Python 主程序或测试。
 
 定向 `rustfmt --check`、`git diff --check`、锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。Cargo 仅验证 macOS host 可编译代码；Windows 专属运行行为和 GUI 未验证。未运行测试。
+
+2026-11-17 Windows 软件卸载强制复核迁移：统一 egui Material 卸载页接入 `run_ccleaner_force_uninstall_review`，补回旧界面的单项强制卸载、静默偏好和 1–240 分钟超时。Critical 组件仍被禁用，非 None 风险需要准确输入 `UNINSTALL-RISKY-SOFTWARE`。后台操作可取消；扫描候选只默认选择安全项，Blocked 项不可选，用户仍需审核并使用现有可还原隔离流程；强制卸载不自动处置扫描结果。provider 的可选扫描错误存于独立 UI 状态，清单重扫不会覆盖。
+
+强制与标准卸载共用静默/超时设置。操作历史只记录软件目标与计数摘要，不记录残留路径或 provider 错误。新增固定文案支持简中、繁中、英语。`rustfmt --check`、三语键和值占位符静态审计、`git diff --check`、锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；host cargo check 不覆盖 Windows target/cfg 的运行验证。未运行测试、GUI 或真实卸载/隔离。

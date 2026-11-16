@@ -10,8 +10,9 @@ use app_core::c_cleaner_uninstall::{
 use app_core::cancellation::CancellationToken;
 use app_platform_windows::{
     quarantine_ccleaner_uninstall_leftovers, restore_ccleaner_uninstall_leftovers,
-    scan_ccleaner_uninstall_leftovers, scan_kudu_uninstaller_inventory,
-    ScheduledStandardUninstallSummary, WindowsScheduledStandardUninstaller,
+    run_ccleaner_force_uninstall_review, scan_ccleaner_uninstall_leftovers,
+    scan_kudu_uninstaller_inventory, ScheduledStandardUninstallSummary,
+    WindowsScheduledStandardUninstaller,
 };
 #[path = "windows_uninstaller/panel_message.rs"]
 mod panel_message;
@@ -44,9 +45,13 @@ pub struct KuduUninstallerPanel {
     selected_registry_paths: BTreeSet<String>,
     shown: usize,
     pending_uninstall: Option<SoftwareUninstallEntry>,
+    pending_force_uninstall: Option<SoftwareUninstallEntry>,
     pending_batch: bool,
     dependency_acknowledged: bool,
     uninstall_confirmation: String,
+    force_uninstall_confirmation: String,
+    prefer_silent: bool,
+    timeout_minutes: u32,
     last_attempts: Vec<SoftwareUninstallEntry>,
     uninstall_result: Option<ScheduledStandardUninstallSummary>,
     residue_application: Option<SoftwareUninstallEntry>,
@@ -54,6 +59,7 @@ pub struct KuduUninstallerPanel {
     residue_shown: usize,
     residue_selected: BTreeSet<String>,
     residue_confirmation: String,
+    residue_scan_error: Option<String>,
     restore_manifest: String,
     receipt_manifest: Option<String>,
     restored_manifest: Option<String>,
@@ -77,9 +83,13 @@ impl Default for KuduUninstallerPanel {
             selected_registry_paths: BTreeSet::new(),
             shown: PAGE_SIZE,
             pending_uninstall: None,
+            pending_force_uninstall: None,
             pending_batch: false,
             dependency_acknowledged: false,
             uninstall_confirmation: String::new(),
+            force_uninstall_confirmation: String::new(),
+            prefer_silent: false,
+            timeout_minutes: 20,
             last_attempts: Vec::new(),
             uninstall_result: None,
             residue_application: None,
@@ -87,6 +97,7 @@ impl Default for KuduUninstallerPanel {
             residue_shown: PAGE_SIZE,
             residue_selected: BTreeSet::new(),
             residue_confirmation: String::new(),
+            residue_scan_error: None,
             restore_manifest: String::new(),
             receipt_manifest: None,
             restored_manifest: None,
@@ -126,6 +137,16 @@ impl KuduUninstallerPanel {
         self.poll(language);
 
         ui.label(text("windows_uninstaller_intro"));
+        self.timeout_minutes = self.timeout_minutes.clamp(1, 240);
+        ui.horizontal_wrapped(|ui| {
+            ui.checkbox(
+                &mut self.prefer_silent,
+                text("windows_uninstaller_prefer_silent"),
+            );
+            ui.label(text("windows_uninstaller_timeout_minutes"));
+            ui.add(egui::DragValue::new(&mut self.timeout_minutes).range(1..=240));
+        });
+        ui.small(text("windows_uninstaller_silent_preference_note"));
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(
@@ -140,6 +161,7 @@ impl KuduUninstallerPanel {
                 self.operation,
                 Some(
                     PanelOperation::Uninstall
+                        | PanelOperation::ForceUninstall
                         | PanelOperation::ResidueScan
                         | PanelOperation::Quarantine
                 )
@@ -158,6 +180,9 @@ impl KuduUninstallerPanel {
             let status = match operation {
                 PanelOperation::InventoryScan => text("windows_uninstaller_status_scan"),
                 PanelOperation::Uninstall => text("windows_uninstaller_status_uninstall"),
+                PanelOperation::ForceUninstall => {
+                    text("windows_uninstaller_status_force_uninstall")
+                }
                 PanelOperation::ResidueScan => text("windows_uninstaller_status_residue_scan"),
                 PanelOperation::Quarantine => text("windows_uninstaller_status_quarantine"),
                 PanelOperation::Restore => text("windows_uninstaller_status_restore"),
@@ -273,6 +298,7 @@ impl KuduUninstallerPanel {
             {
                 self.pending_batch = true;
                 self.pending_uninstall = None;
+                self.pending_force_uninstall = None;
                 self.dependency_acknowledged = false;
                 self.uninstall_confirmation.clear();
             }
@@ -298,12 +324,13 @@ impl KuduUninstallerPanel {
             .max_height(460.0)
             .show(ui, |ui| {
                 let mut pending = None;
+                let mut pending_force = None;
                 for index in &indices {
                     let entry = &audit.entries[*index];
                     let shared = is_shared_component(entry);
                     let selected = self.selected_registry_paths.contains(&entry.registry_path);
                     ui.group(|ui| {
-                        ui.horizontal(|ui| {
+                        ui.horizontal_wrapped(|ui| {
                             if !shared {
                                 let mut checked = selected;
                                 if ui
@@ -341,6 +368,21 @@ impl KuduUninstallerPanel {
                             {
                                 pending = Some(entry.clone());
                             }
+                            let critical = entry.risk_kind == UninstallRiskKind::Critical;
+                            let force_button = ui.add_enabled(
+                                self.operation.is_none() && !external_busy && !critical,
+                                egui::Button::new(text(
+                                    "windows_uninstaller_force_uninstall_and_scan",
+                                )),
+                            );
+                            if force_button.clicked() {
+                                pending_force = Some(entry.clone());
+                            }
+                            if critical {
+                                force_button.on_disabled_hover_text(text(
+                                    "windows_uninstaller_force_critical_blocked",
+                                ));
+                            }
                         });
                         ui.horizontal_wrapped(|ui| {
                             ui.small(text("windows_uninstaller_publisher").replace(
@@ -377,9 +419,16 @@ impl KuduUninstallerPanel {
                 }
                 if let Some(entry) = pending {
                     self.pending_uninstall = Some(entry);
+                    self.pending_force_uninstall = None;
                     self.pending_batch = false;
                     self.dependency_acknowledged = false;
                     self.uninstall_confirmation.clear();
+                }
+                if let Some(entry) = pending_force {
+                    self.pending_force_uninstall = Some(entry);
+                    self.pending_uninstall = None;
+                    self.pending_batch = false;
+                    self.force_uninstall_confirmation.clear();
                 }
             });
         if self.shown
@@ -405,6 +454,9 @@ impl KuduUninstallerPanel {
                 external_busy,
                 language,
             );
+        }
+        if let Some(entry) = self.pending_force_uninstall.clone() {
+            self.show_force_uninstall_confirmation(&entry, ui, external_busy, language);
         }
         self.show_uninstall_result(ui, language);
         self.show_residue_workflow(ui, external_busy, language);
@@ -517,10 +569,71 @@ impl KuduUninstallerPanel {
         });
     }
 
+    fn show_force_uninstall_confirmation(
+        &mut self,
+        application: &SoftwareUninstallEntry,
+        ui: &mut egui::Ui,
+        external_busy: bool,
+        language: crate::language::Language,
+    ) {
+        let text = |key| crate::language::text(language, key);
+        let has_risk = application.risk_kind != UninstallRiskKind::None;
+        ui.group(|ui| {
+            ui.strong(
+                text("windows_uninstaller_force_confirmation_title")
+                    .replace("{name}", &application.name),
+            );
+            ui.colored_label(
+                egui::Color32::from_rgb(143, 91, 16),
+                text("windows_uninstaller_force_confirmation_warning"),
+            );
+            if has_risk {
+                ui.label(
+                    text("windows_uninstaller_risk_confirmation_prompt")
+                        .replace("{token}", RISKY_UNINSTALL_CONFIRMATION),
+                );
+                ui.add(
+                    TextEdit::singleline(&mut self.force_uninstall_confirmation)
+                        .desired_width(280.0)
+                        .hint_text(
+                            text("windows_uninstaller_risk_confirmation_hint")
+                                .replace("{token}", RISKY_UNINSTALL_CONFIRMATION),
+                        ),
+                );
+            }
+            ui.horizontal(|ui| {
+                let authorized = (!has_risk
+                    || self.force_uninstall_confirmation.trim() == RISKY_UNINSTALL_CONFIRMATION)
+                    && !external_busy
+                    && self.operation.is_none();
+                if ui
+                    .add_enabled(
+                        authorized,
+                        egui::Button::new(text("windows_uninstaller_force_uninstall_confirm")),
+                    )
+                    .clicked()
+                {
+                    let confirmation = if has_risk {
+                        RISKY_UNINSTALL_CONFIRMATION.to_owned()
+                    } else {
+                        String::new()
+                    };
+                    self.pending_force_uninstall = None;
+                    self.force_uninstall_confirmation.clear();
+                    self.start_force_uninstall(application.clone(), confirmation, language);
+                }
+                if ui.button(text("cancel")).clicked() {
+                    self.pending_force_uninstall = None;
+                    self.force_uninstall_confirmation.clear();
+                }
+            });
+        });
+    }
+
     fn show_uninstall_result(&mut self, ui: &mut egui::Ui, language: crate::language::Language) {
         let text = |key| crate::language::text(language, key);
         if let Some(result) = &self.uninstall_result {
-            ui.collapsing(text("windows_uninstaller_latest_result"), |ui| {
+            ui.collapsing(text("windows_uninstaller_latest_uninstall_result"), |ui| {
                 let cancelled = if result.cancelled {
                     text("windows_uninstaller_cancelled_suffix")
                 } else {
@@ -573,6 +686,13 @@ impl KuduUninstallerPanel {
             if let Some(application) = scan {
                 self.start_residue_scan(application);
             }
+        }
+
+        if let Some(error) = &self.residue_scan_error {
+            ui.colored_label(
+                egui::Color32::from_rgb(143, 91, 16),
+                text("windows_uninstaller_force_residue_scan_error").replace("{error}", error),
+            );
         }
 
         if let Some(audit) = self.residue_audit.clone() {
@@ -868,6 +988,74 @@ impl KuduUninstallerPanel {
                 self.audit = None;
                 self.start_inventory_scan(language);
             }
+            PanelMessage::ForceUninstall(_, Err(error)) => {
+                self.record_completion(
+                    PanelOperation::ForceUninstall.history_label(language),
+                    text("windows_uninstaller_force_failed_history").to_owned(),
+                    language,
+                );
+                self.error = Some(error);
+            }
+            PanelMessage::ForceUninstall(application, Ok(review)) => {
+                let summary = review.uninstall_summary;
+                let candidate_count = review
+                    .leftover_audit
+                    .as_ref()
+                    .map_or(0, |audit| audit.candidates.len());
+                let scan_error_count = review
+                    .leftover_audit
+                    .as_ref()
+                    .map_or(0, |audit| audit.scan_error_count)
+                    + if review.leftover_scan_error.is_some() {
+                        1
+                    } else {
+                        0
+                    };
+                let has_residue_audit = review.leftover_audit.is_some();
+                let cancelled = if summary.cancelled {
+                    text("windows_uninstaller_cancel_status_yes")
+                } else {
+                    text("windows_uninstaller_cancel_status_no")
+                };
+                self.record_completion(
+                    PanelOperation::ForceUninstall.history_label(language),
+                    text("windows_uninstaller_force_completion_detail")
+                        .replace("{succeeded}", &summary.succeeded.to_string())
+                        .replace("{failed}", &summary.failed.to_string())
+                        .replace("{skipped}", &summary.skipped.to_string())
+                        .replace("{cancelled}", cancelled)
+                        .replace("{candidates}", &candidate_count.to_string())
+                        .replace("{errors}", &scan_error_count.to_string()),
+                    language,
+                );
+                self.last_attempts = if has_residue_audit {
+                    Vec::new()
+                } else {
+                    summary.leftover_scan_entries.clone()
+                };
+                self.uninstall_result = Some(summary);
+                self.residue_scan_error = review.leftover_scan_error;
+                self.residue_audit = review.leftover_audit.map(Arc::new);
+                self.residue_application = Some(application);
+                self.residue_shown = PAGE_SIZE;
+                self.residue_selected = self
+                    .residue_audit
+                    .as_ref()
+                    .map(|audit| {
+                        audit
+                            .candidates
+                            .iter()
+                            .take(PAGE_SIZE)
+                            .filter(|candidate| {
+                                candidate.default_selected
+                                    && candidate.risk != UninstallLeftoverRisk::Blocked
+                            })
+                            .map(leftover_key)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                self.start_inventory_scan(language);
+            }
             PanelMessage::Residues(Err(error)) => {
                 self.record_completion(
                     PanelOperation::ResidueScan.history_label(language),
@@ -980,14 +1168,60 @@ impl KuduUninstallerPanel {
                 .replace("{count}", &entries.len().to_string()),
         );
         self.uninstall_result = None;
+        self.residue_scan_error = None;
         self.begin_operation(PanelOperation::Uninstall);
         let cancellation = self.cancellation.clone();
+        let prefer_silent = self.prefer_silent;
+        let timeout_seconds = u64::from(self.timeout_minutes.clamp(1, 240)) * 60;
         let (sender, receiver) = mpsc::channel();
         thread::spawn(move || {
             let result = WindowsScheduledStandardUninstaller
-                .run_interactive(&entries, false, 600, &confirmation, &cancellation)
+                .run_interactive(
+                    &entries,
+                    prefer_silent,
+                    timeout_seconds,
+                    &confirmation,
+                    &cancellation,
+                )
                 .map_err(|error| error.to_string());
             let _ = sender.send(PanelMessage::Uninstall(result));
+        });
+        self.receiver = Some(receiver);
+    }
+
+    fn start_force_uninstall(
+        &mut self,
+        application: SoftwareUninstallEntry,
+        confirmation: String,
+        language: crate::language::Language,
+    ) {
+        if self.operation.is_some() || application.risk_kind == UninstallRiskKind::Critical {
+            return;
+        }
+        self.operation_target = Some(application.name.clone());
+        self.uninstall_result = None;
+        self.last_attempts.clear();
+        self.residue_application = None;
+        self.residue_audit = None;
+        self.residue_selected.clear();
+        self.residue_confirmation.clear();
+        self.residue_scan_error = None;
+        self.begin_operation(PanelOperation::ForceUninstall);
+        let cancellation = self.cancellation.clone();
+        let worker_application = application.clone();
+        let prefer_silent = self.prefer_silent;
+        let timeout_seconds = u64::from(self.timeout_minutes.clamp(1, 240)) * 60;
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            let result = run_ccleaner_force_uninstall_review(
+                &worker_application,
+                prefer_silent,
+                timeout_seconds,
+                &confirmation,
+                &cancellation,
+            )
+            .map_err(|error| error.to_string());
+            let _ = sender.send(PanelMessage::ForceUninstall(application, result));
         });
         self.receiver = Some(receiver);
     }
@@ -999,6 +1233,7 @@ impl KuduUninstallerPanel {
         self.residue_application = Some(application.clone());
         self.operation_target = Some(application.name.clone());
         self.residue_audit = None;
+        self.residue_scan_error = None;
         self.residue_shown = PAGE_SIZE;
         self.begin_operation(PanelOperation::ResidueScan);
         let cancellation = self.cancellation.clone();
