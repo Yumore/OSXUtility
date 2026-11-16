@@ -1,3 +1,6 @@
+use crate::activity_task_handle::ActivityTaskHandle;
+use crate::activity_task_reporter::ActivityTaskReporter;
+use app_core::cancellation::CancellationToken;
 use app_core::kudu_history::{
     HistoryCategory, HistoryEntryType, KuduHistoryProvider, ScanHistoryEntry,
 };
@@ -34,6 +37,10 @@ enum WorkerMessage {
 }
 
 pub(super) struct KuduRegistryCleanerPanel {
+    activity_tasks: ActivityTaskHandle,
+    activity: Option<ActivityTaskReporter>,
+    activity_cancellation: Option<CancellationToken>,
+    activity_cancel_dispatched: bool,
     provider: Arc<dyn KuduRegistryCleanerProvider>,
     history: Arc<dyn KuduHistoryProvider>,
     entries: Vec<RegistryEntry>,
@@ -56,10 +63,15 @@ pub(super) struct KuduRegistryCleanerPanel {
 
 impl KuduRegistryCleanerPanel {
     pub(super) fn new(
+        activity_tasks: ActivityTaskHandle,
         provider: Arc<dyn KuduRegistryCleanerProvider>,
         history: Arc<dyn KuduHistoryProvider>,
     ) -> Self {
         Self {
+            activity_tasks,
+            activity: None,
+            activity_cancellation: None,
+            activity_cancel_dispatched: false,
             provider,
             history,
             entries: Vec::new(),
@@ -96,8 +108,36 @@ impl KuduRegistryCleanerPanel {
     pub(super) fn poll(&mut self, context: &egui::Context, language: crate::language::Language) {
         loop {
             let received = self.receiver.as_ref().map(|receiver| receiver.try_recv());
+            let provider_can_still_be_cancelled = matches!(
+                received.as_ref(),
+                Some(Err(mpsc::TryRecvError::Empty)) | Some(Ok(WorkerMessage::FixProgress { .. }))
+            );
+            if provider_can_still_be_cancelled && self.activity_cancelled() {
+                self.dispatch_provider_cancellation();
+            }
             match received {
                 Some(Ok(WorkerMessage::Scan(Ok(entries)))) => {
+                    let cancelled = self.scan_cancel_requested;
+                    let (status, summary) = if cancelled {
+                        (
+                            app_core::status::OperationStatus::Cancelled,
+                            crate::language::text(
+                                language,
+                                "registry_cleaner_error_scan_cancelled",
+                            )
+                            .to_owned(),
+                        )
+                    } else {
+                        (
+                            app_core::status::OperationStatus::Success,
+                            registry_cleaner_text(
+                                language,
+                                "registry_cleaner_activity_scan_summary",
+                                &[("count", entries.len().to_string())],
+                            ),
+                        )
+                    };
+                    self.finish_activity(status, summary);
                     self.operation = None;
                     self.receiver = None;
                     if self.scan_cancel_requested {
@@ -121,6 +161,24 @@ impl KuduRegistryCleanerPanel {
                     break;
                 }
                 Some(Ok(WorkerMessage::Scan(Err(error)))) => {
+                    let cancelled = self.scan_cancel_requested || error == "Operation cancelled";
+                    let (status, summary) = if cancelled {
+                        (
+                            app_core::status::OperationStatus::Cancelled,
+                            crate::language::text(
+                                language,
+                                "registry_cleaner_error_scan_cancelled",
+                            )
+                            .to_owned(),
+                        )
+                    } else {
+                        (
+                            app_core::status::OperationStatus::Failure,
+                            crate::language::text(language, "registry_cleaner_activity_failed")
+                                .to_owned(),
+                        )
+                    };
+                    self.finish_activity(status, summary);
                     self.operation = None;
                     self.receiver = None;
                     self.scanned = false;
@@ -141,11 +199,42 @@ impl KuduRegistryCleanerPanel {
                     total,
                     label,
                 })) => {
+                    if let Some(activity) = self.activity.as_mut() {
+                        let stage =
+                            crate::language::text(language, "registry_cleaner_activity_fix_stage");
+                        activity.progress(stage, Some(current as u64), Some(total as u64), stage);
+                    }
                     self.progress = Some((current, total, label));
                 }
                 Some(Ok(WorkerMessage::FixFinished(Ok(outcome)))) => {
+                    let cancelled = self.activity_cancel_dispatched;
                     self.fix_incomplete = outcome.result.fixed.checked_add(outcome.result.failed)
                         != Some(self.fixing_entry_ids.len());
+                    let has_history_error = outcome.history_error.is_some();
+                    let status = if cancelled {
+                        app_core::status::OperationStatus::Cancelled
+                    } else if outcome.result.fixed == 0 && outcome.result.failed > 0 {
+                        app_core::status::OperationStatus::Failure
+                    } else if outcome.result.failed > 0 || self.fix_incomplete || has_history_error
+                    {
+                        app_core::status::OperationStatus::Partial
+                    } else {
+                        app_core::status::OperationStatus::Success
+                    };
+                    let summary_key = if has_history_error {
+                        "registry_cleaner_activity_fix_history_summary"
+                    } else {
+                        "registry_cleaner_activity_fix_summary"
+                    };
+                    let summary = registry_cleaner_text(
+                        language,
+                        summary_key,
+                        &[
+                            ("fixed", outcome.result.fixed.to_string()),
+                            ("failed", outcome.result.failed.to_string()),
+                        ],
+                    );
+                    self.finish_activity(status, summary);
                     settle_registry_fix(&mut self.entries, &self.fixing_entry_ids, &outcome.result);
                     self.fixable_entry_ids
                         .retain(|id| self.entries.iter().any(|entry| &entry.id == id));
@@ -176,6 +265,22 @@ impl KuduRegistryCleanerPanel {
                     break;
                 }
                 Some(Ok(WorkerMessage::FixFinished(Err(error)))) => {
+                    let cancelled =
+                        self.activity_cancel_dispatched || error == "Operation cancelled";
+                    let (status, summary) = if cancelled {
+                        (
+                            app_core::status::OperationStatus::Cancelled,
+                            crate::language::text(language, "registry_cleaner_activity_cancelled")
+                                .to_owned(),
+                        )
+                    } else {
+                        (
+                            app_core::status::OperationStatus::Failure,
+                            crate::language::text(language, "registry_cleaner_activity_failed")
+                                .to_owned(),
+                        )
+                    };
+                    self.finish_activity(status, summary);
                     self.fixing_entry_ids.clear();
                     self.operation = None;
                     self.receiver = None;
@@ -189,6 +294,29 @@ impl KuduRegistryCleanerPanel {
                 }
                 Some(Err(mpsc::TryRecvError::Disconnected)) => {
                     let operation = self.operation;
+                    let cancellation_requested = self.scan_cancel_requested;
+                    let (status, summary) = match operation {
+                        Some(Operation::Scan) if cancellation_requested => (
+                            app_core::status::OperationStatus::Cancelled,
+                            crate::language::text(
+                                language,
+                                "registry_cleaner_error_scan_cancelled",
+                            )
+                            .to_owned(),
+                        ),
+                        Some(Operation::Scan) => (
+                            app_core::status::OperationStatus::Failure,
+                            crate::language::text(language, "registry_cleaner_activity_failed")
+                                .to_owned(),
+                        ),
+                        Some(Operation::Fix) => (
+                            app_core::status::OperationStatus::Unknown,
+                            crate::language::text(language, "registry_cleaner_error_fix_worker")
+                                .to_owned(),
+                        ),
+                        None => break,
+                    };
+                    self.finish_activity(status, summary);
                     let (target_key, error_key) = match operation {
                         Some(Operation::Scan) => (
                             "registry_cleaner_target_scan",
@@ -231,7 +359,7 @@ impl KuduRegistryCleanerPanel {
         if !self.entry_scan_started && !other_operations_busy {
             self.entry_scan_started = true;
             if self.provider.is_available() {
-                self.start_scan();
+                self.start_scan(language);
             }
         }
         ui.heading(crate::language::text(language, "registry_cleaner_tab"));
@@ -275,7 +403,7 @@ impl KuduRegistryCleanerPanel {
                 )
                 .clicked()
             {
-                self.start_scan();
+                self.start_scan(language);
             }
             if ui
                 .add_enabled(
@@ -307,8 +435,7 @@ impl KuduRegistryCleanerPanel {
                         ))
                         .clicked()
                     {
-                        self.scan_cancel_requested = true;
-                        self.provider.cancel_scan();
+                        self.request_cancel();
                     }
                 });
             }
@@ -326,7 +453,7 @@ impl KuduRegistryCleanerPanel {
                         ))
                         .clicked()
                     {
-                        self.provider.cancel_fix();
+                        self.request_cancel();
                     }
                 });
                 if let Some((current, total, label)) = &self.progress {
@@ -382,10 +509,21 @@ impl KuduRegistryCleanerPanel {
         }
     }
 
-    fn start_scan(&mut self) {
+    fn start_scan(&mut self, language: crate::language::Language) {
         if self.is_busy() || !self.provider.is_available() {
             return;
         }
+        let cancellation = CancellationToken::default();
+        let stage = crate::language::text(language, "registry_cleaner_progress_scan");
+        let mut activity = self.activity_tasks.begin_cancellable(
+            crate::language::text(language, "registry_cleaner_target_scan"),
+            crate::language::text(language, "nav_cleanup"),
+            cancellation.clone(),
+        );
+        activity.progress(stage, None, None, stage);
+        self.activity = Some(activity);
+        self.activity_cancellation = Some(cancellation);
+        self.activity_cancel_dispatched = false;
         let provider = Arc::clone(&self.provider);
         let (sender, receiver) = mpsc::channel();
         thread::spawn(move || {
@@ -403,7 +541,7 @@ impl KuduRegistryCleanerPanel {
         self.show_confirmation = false;
     }
 
-    fn start_fix(&mut self, other_operations_busy: bool) {
+    fn start_fix(&mut self, other_operations_busy: bool, language: crate::language::Language) {
         if other_operations_busy || self.is_busy() {
             return;
         }
@@ -423,6 +561,17 @@ impl KuduRegistryCleanerPanel {
             .collect::<Vec<_>>();
         let selected_count = ids.len();
         let total_found = self.entries.len();
+        let cancellation = CancellationToken::default();
+        let stage = crate::language::text(language, "registry_cleaner_activity_fix_stage");
+        let mut activity = self.activity_tasks.begin_cancellable(
+            crate::language::text(language, "registry_cleaner_target_apply"),
+            crate::language::text(language, "nav_cleanup"),
+            cancellation.clone(),
+        );
+        activity.progress(stage, Some(0), Some(selected_count as u64), stage);
+        self.activity = Some(activity);
+        self.activity_cancellation = Some(cancellation);
+        self.activity_cancel_dispatched = false;
         let provider = Arc::clone(&self.provider);
         let history = Arc::clone(&self.history);
         let (sender, receiver) = mpsc::channel();
@@ -465,6 +614,42 @@ impl KuduRegistryCleanerPanel {
         self.show_failures = false;
         self.error = None;
         self.show_confirmation = false;
+    }
+
+    fn activity_cancelled(&self) -> bool {
+        self.activity_cancellation
+            .as_ref()
+            .is_some_and(CancellationToken::is_cancelled)
+    }
+
+    fn request_cancel(&mut self) {
+        if let Some(cancellation) = &self.activity_cancellation {
+            cancellation.cancel();
+        }
+        self.dispatch_provider_cancellation();
+    }
+
+    fn dispatch_provider_cancellation(&mut self) {
+        if self.activity_cancel_dispatched {
+            return;
+        }
+        match self.operation {
+            Some(Operation::Scan) => {
+                self.scan_cancel_requested = true;
+                self.provider.cancel_scan();
+            }
+            Some(Operation::Fix) => self.provider.cancel_fix(),
+            None => return,
+        }
+        self.activity_cancel_dispatched = true;
+    }
+
+    fn finish_activity(&mut self, status: app_core::status::OperationStatus, summary: String) {
+        if let Some(mut activity) = self.activity.take() {
+            activity.finish(status, summary);
+        }
+        self.activity_cancellation = None;
+        self.activity_cancel_dispatched = false;
     }
 
     fn render_categories(
@@ -791,7 +976,7 @@ impl KuduRegistryCleanerPanel {
             self.show_confirmation = false;
         }
         if confirmed {
-            self.start_fix(other_operations_busy);
+            self.start_fix(other_operations_busy, language);
         }
     }
 

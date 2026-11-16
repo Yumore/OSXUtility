@@ -1856,6 +1856,7 @@ impl UnifiedApp {
         );
         #[cfg(windows)]
         let kudu_registry_cleaner_panel = registry_cleaner::KuduRegistryCleanerPanel::new(
+            activity_task_handle.clone(),
             std::sync::Arc::new(
                 app_platform_windows::WindowsKuduRegistryCleaner::with_stores(
                     std::sync::Arc::clone(&registry_backup_provider),

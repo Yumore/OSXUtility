@@ -941,3 +941,9 @@ Windows 面板代码通过定向 `rustfmt` 与静态差异审查；本机没有 
 统一清理页的重复文件扫描与确认后移入废纸篓操作现在接入共享 Activity。扫描摘要仅包含扫描文件数、重复组数、跳过目录数和哈希失败数；扫描有跳过项或哈希失败时标为部分完成。移入废纸篓的 Activity 只写本地化成功/失败，不包含候选路径或原始错误；原详情仍显示在清理页和已有操作历史中。成功移动后，自动复扫作为独立 Activity 任务记录。现有 provider 不支持取消，因此任务中心不提供取消。
 
 定向 `rustfmt --check`、`git diff --check` 和锁定离线 macOS `cargo check -p app-unified --jobs 6` 通过。未运行测试、GUI 或实际扫描/移动操作。
+
+## 2026-11-17 Windows 注册表清理 Activity 日志
+
+Windows 注册表候选扫描和已复核修复现在进入共享 Activity。修复任务把现有 provider 进度映射为本地化阶段与项目计数，忽略可能包含目标信息的 provider 标签；终态只记录应用/失败数和必要的历史记录警告。Activity 取消通过面板轮询桥接到现有 `cancel_scan` / `cancel_fix` provider 接口，页面取消按钮继续使用相同流程。修复工作线程异常断开时 Activity 使用“结果待确认”，页面保留重新扫描提示。
+
+定向 rustfmt、差异检查和锁定离线 macOS `cargo check -p app-unified --jobs 6` 通过；该主机检查不编译 Windows 条件分支。未运行测试、Windows 构建、GUI 或注册表扫描/修复操作。
