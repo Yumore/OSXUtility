@@ -1782,9 +1782,12 @@ impl UnifiedApp {
             );
         #[cfg(windows)]
         let ccleaner_rule_execution_panel =
-            ccleaner_rule_execution_panel::CcleanerRuleExecutionPanel::new(std::sync::Arc::new(
-                app_platform_windows::WindowsCcleanerRuleExecutionProvider::default(),
-            ));
+            ccleaner_rule_execution_panel::CcleanerRuleExecutionPanel::new(
+                std::sync::Arc::new(
+                    app_platform_windows::WindowsCcleanerRuleExecutionProvider::default(),
+                ),
+                activity_task_handle.clone(),
+            );
         #[cfg(windows)]
         let ccleaner_rule_store_panel = ccleaner_rule_store_panel::CcleanerRuleStorePanel::new(
             std::sync::Arc::new(app_platform_windows::WindowsCcleanerRuleStore::default()),

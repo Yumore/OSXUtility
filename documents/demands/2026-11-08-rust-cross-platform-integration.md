@@ -923,3 +923,9 @@ Rust Activity 现在在任务详情中按序保留开始、进度、日志和终
 Windows Rust 偏好新增 Cleaner Plus 规则自动保存开关，首次读取旧配置时导入旧 `auto_save` 值，默认开启。开启时规则编辑、启用状态和排序立即保存；关闭时保留当前会话内改动，提供显式保存按钮，并在未保存时禁止估算与执行。关闭状态退出不写入待保存更改；切换配置目录前会先把待保存规则写入旧目录，再按既有迁移流程复制和重载。规则商店显式导入仍立即保存，与旧行为一致。简中、繁中、英语文案已补齐。
 
 定向 Rust 格式与差异检查通过，锁定离线 macOS `cargo check -p app-unified --jobs 6` 通过；该检查不编译 Windows 条件分支。未运行测试、Windows 构建、GUI 或实际 Cleaner Plus 配置迁移。
+
+## 2026-11-17 Cleaner Plus 规则清理 Activity 日志
+
+规则清理扫描和执行现在会在 Activity 中记录任务开始、计数进度、耗时、终态和摘要；Activity 取消复用页面任务的同一取消令牌。摘要只包含候选数、访问项数、成功/失败数和释放大小，不记录目标路径或 provider 原始错误。完整错误和候选明细仍在 Cleaner Plus 当前页面供用户复核；其余旧页面文本框日志和完整旧版多区段导出仍待迁移。
+
+Windows 面板代码通过定向 `rustfmt` 与静态差异审查；本机没有 Windows Rust 标准库目标，macOS `cargo check` 不能编译这些 Windows 条件分支。未运行测试、Windows 构建、GUI 或清理操作。

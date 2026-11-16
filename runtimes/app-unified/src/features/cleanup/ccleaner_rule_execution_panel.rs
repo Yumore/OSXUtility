@@ -1,3 +1,4 @@
+use crate::activity_task_handle::ActivityTaskHandle;
 use crate::language::{text, Language};
 use crate::material_card;
 use app_core::cancellation::CancellationToken;
@@ -21,6 +22,7 @@ enum WorkerMessage {
 /// Bounded review and execution flow for saved C Cleaner Plus rules.
 pub(super) struct CcleanerRuleExecutionPanel {
     provider: Arc<dyn CcleanerRuleExecutionProvider>,
+    activity_tasks: ActivityTaskHandle,
     cancellation: CancellationToken,
     scan_progress: Arc<Mutex<Option<CcleanerRuleScanProgress>>>,
     execution_progress: Arc<Mutex<Option<CcleanerRuleExecutionProgress>>>,
@@ -62,9 +64,13 @@ struct ConfirmationSnapshot {
 }
 
 impl CcleanerRuleExecutionPanel {
-    pub(super) fn new(provider: Arc<dyn CcleanerRuleExecutionProvider>) -> Self {
+    pub(super) fn new(
+        provider: Arc<dyn CcleanerRuleExecutionProvider>,
+        activity_tasks: ActivityTaskHandle,
+    ) -> Self {
         Self {
             provider,
+            activity_tasks,
             cancellation: CancellationToken::default(),
             scan_progress: Arc::new(Mutex::new(None)),
             execution_progress: Arc::new(Mutex::new(None)),
@@ -720,14 +726,66 @@ impl CcleanerRuleExecutionPanel {
         let cancellation = self.cancellation.clone();
         let progress = Arc::clone(&self.scan_progress);
         let provider = Arc::clone(&self.provider);
+        let mut activity = self.activity_tasks.begin_cancellable(
+            text(language, "rule_execution_activity_scan_title"),
+            text(language, "nav_cleanup"),
+            cancellation.clone(),
+        );
+        activity.progress(
+            text(language, "rule_execution_activity_scan_stage"),
+            Some(0),
+            Some(enabled.len() as u64),
+            text(language, "rule_execution_activity_scan_started")
+                .replace("{count}", &enabled.len().to_string()),
+        );
+        let activity = Arc::new(Mutex::new(activity));
+        let worker_activity = Arc::clone(&activity);
         let (sender, receiver) = mpsc::channel();
         self.receiver = Some(receiver);
         thread::spawn(move || {
             let result = provider.scan(&enabled, &cancellation, &|update| {
+                let completed = update.completed_rules as u64;
+                let total = update.total_rules as u64;
+                let message = text(language, "rule_execution_activity_scan_progress")
+                    .replace("{completed}", &completed.to_string())
+                    .replace("{total}", &total.to_string())
+                    .replace("{entries}", &update.visited_entries.to_string());
                 if let Ok(mut slot) = progress.lock() {
                     *slot = Some(update);
                 }
+                worker_activity
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .progress(
+                        text(language, "rule_execution_activity_scan_stage"),
+                        Some(completed),
+                        Some(total),
+                        message,
+                    );
             });
+            let (status, summary) = scan_activity_result(language, &result);
+            let mut activity = worker_activity
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            activity.progress(
+                text(language, "rule_execution_activity_finished_stage"),
+                Some(1),
+                Some(1),
+                summary.clone(),
+            );
+            if let Ok(report) = &result {
+                let warning_count = report
+                    .risk_warnings
+                    .len()
+                    .saturating_add(report.scan_errors.len());
+                if warning_count > 0 {
+                    activity.log(
+                        text(language, "rule_execution_activity_warning_count")
+                            .replace("{count}", &warning_count.to_string()),
+                    );
+                }
+            }
+            activity.finish(status, summary);
             let _ = sender.send(WorkerMessage::Scan(generation, result));
         });
     }
@@ -794,6 +852,20 @@ impl CcleanerRuleExecutionPanel {
         let provider = Arc::clone(&self.provider);
         let mode = snapshot.mode;
         let create_restore_point = snapshot.create_restore_point;
+        let mut activity = self.activity_tasks.begin_cancellable(
+            text(language, "rule_execution_activity_execute_title"),
+            text(language, "nav_cleanup"),
+            cancellation.clone(),
+        );
+        activity.progress(
+            text(language, "rule_execution_activity_execute_stage"),
+            Some(0),
+            Some(candidates.len() as u64),
+            text(language, "rule_execution_activity_execute_started")
+                .replace("{count}", &candidates.len().to_string()),
+        );
+        let activity = Arc::new(Mutex::new(activity));
+        let worker_activity = Arc::clone(&activity);
         let (sender, receiver) = mpsc::channel();
         self.receiver = Some(receiver);
         thread::spawn(move || {
@@ -810,15 +882,49 @@ impl CcleanerRuleExecutionPanel {
                 })
             } else {
                 provider.execute(&candidates, mode, &cancellation, &|update| {
+                    let completed = update.completed_items as u64;
+                    let total = update.total_items as u64;
+                    let message = text(language, "rule_execution_activity_execute_progress")
+                        .replace("{completed}", &completed.to_string())
+                        .replace("{total}", &total.to_string());
                     if let Ok(mut slot) = progress.lock() {
                         *slot = Some(update);
                     }
+                    worker_activity
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .progress(
+                            text(language, "rule_execution_activity_execute_stage"),
+                            Some(completed),
+                            Some(total),
+                            message,
+                        );
                 })
             };
             let result = result.map(|mut report| {
                 report.restore_point_error = restore_point_error;
                 report
             });
+            let (status, summary) = execution_activity_result(language, &result);
+            let mut activity = worker_activity
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            activity.progress(
+                text(language, "rule_execution_activity_finished_stage"),
+                Some(1),
+                Some(1),
+                summary.clone(),
+            );
+            if result
+                .as_ref()
+                .is_ok_and(|report| report.restore_point_error.is_some())
+            {
+                activity.log(text(
+                    language,
+                    "rule_execution_activity_restore_point_failed",
+                ));
+            }
+            activity.finish(status, summary);
             let _ = sender.send(WorkerMessage::Execute(generation, result));
         });
     }
@@ -849,6 +955,66 @@ impl CcleanerRuleExecutionPanel {
             "Windows".to_owned(),
             text(self.history_language, "rule_execution_history_unknown").to_owned(),
         ));
+    }
+}
+
+fn scan_activity_result(
+    language: Language,
+    result: &Result<CcleanerRuleScanReport, String>,
+) -> (app_core::status::OperationStatus, String) {
+    match result {
+        Err(_) => (
+            app_core::status::OperationStatus::Failure,
+            text(language, "rule_execution_activity_scan_failed").to_owned(),
+        ),
+        Ok(report) => {
+            let status = if report.cancelled {
+                app_core::status::OperationStatus::Cancelled
+            } else if report.budget_exhausted || !report.scan_errors.is_empty() {
+                app_core::status::OperationStatus::Partial
+            } else {
+                app_core::status::OperationStatus::Success
+            };
+            let warnings = report
+                .risk_warnings
+                .len()
+                .saturating_add(report.scan_errors.len());
+            let summary = text(language, "rule_execution_activity_scan_summary")
+                .replace("{candidates}", &report.candidates.len().to_string())
+                .replace("{entries}", &report.visited_entries.to_string())
+                .replace("{warnings}", &warnings.to_string());
+            (status, summary)
+        }
+    }
+}
+
+fn execution_activity_result(
+    language: Language,
+    result: &Result<CcleanerRuleExecutionReport, String>,
+) -> (app_core::status::OperationStatus, String) {
+    match result {
+        Err(_) => (
+            app_core::status::OperationStatus::Failure,
+            text(language, "rule_execution_activity_execute_failed").to_owned(),
+        ),
+        Ok(report) => {
+            let succeeded = report.succeeded_count();
+            let failed = report.failed_count();
+            let status = if report.cancelled {
+                app_core::status::OperationStatus::Cancelled
+            } else if succeeded == 0 {
+                app_core::status::OperationStatus::Failure
+            } else if failed > 0 || report.restore_point_error.is_some() {
+                app_core::status::OperationStatus::Partial
+            } else {
+                app_core::status::OperationStatus::Success
+            };
+            let summary = text(language, "rule_execution_activity_execute_summary")
+                .replace("{succeeded}", &succeeded.to_string())
+                .replace("{failed}", &failed.to_string())
+                .replace("{bytes}", &format_size(report.succeeded_bytes()));
+            (status, summary)
+        }
     }
 }
 
