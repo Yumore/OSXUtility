@@ -7,6 +7,16 @@ use app_core::large_file_scan::{
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
+#[cfg(windows)]
+const MAX_PENDING_SCAN_DIRECTORIES: usize = 4_096;
+#[cfg(windows)]
+const MAX_SCAN_ERRORS: usize = 100;
+#[cfg(windows)]
+const MORE_SCAN_ERRORS_OMITTED: &str = "更多扫描错误因数量上限而省略。";
+#[cfg(windows)]
+const DIRECTORY_LIMIT_CONFIGURATION_ERROR: &str =
+    "扫描目录数量超过安全上限（4096），本次扫描结果已丢弃。";
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WindowsLargeFileScanner;
 
@@ -40,19 +50,23 @@ impl LargeFileScanner for WindowsLargeFileScanner {
                     combined.candidates.clear();
                     return combined;
                 }
-                combined.scan_errors.extend(audit.scan_errors);
+                for error in audit.scan_errors {
+                    record_scan_error(&mut combined.scan_errors, error);
+                }
                 if let Some(error) = audit.configuration_error {
                     combined.configuration_error.get_or_insert(error);
+                    combined.candidates.clear();
+                    return combined;
                 }
                 combined.candidates.extend(audit.candidates);
+                combined.candidates.sort_by(|left, right| {
+                    right
+                        .byte_count
+                        .cmp(&left.byte_count)
+                        .then_with(|| left.path.to_lowercase().cmp(&right.path.to_lowercase()))
+                });
+                combined.candidates.truncate(request.result_limit);
             }
-            combined.candidates.sort_by(|left, right| {
-                right
-                    .byte_count
-                    .cmp(&left.byte_count)
-                    .then_with(|| left.path.to_lowercase().cmp(&right.path.to_lowercase()))
-            });
-            combined.candidates.truncate(request.result_limit);
             combined
         }
         #[cfg(not(windows))]
@@ -122,6 +136,7 @@ fn scan_large_file_tree(
     let mut scan_errors = Vec::new();
     let mut ranked = BinaryHeap::<Reverse<(u64, String, String, u64)>>::new();
     let mut cancelled = false;
+    let mut directory_limit_exceeded = false;
     while let Some(directory) = pending.pop() {
         if cancellation.is_cancelled() {
             cancelled = true;
@@ -130,7 +145,10 @@ fn scan_large_file_tree(
         let entries = match std::fs::read_dir(&directory) {
             Ok(entries) => entries,
             Err(error) => {
-                scan_errors.push(format!("读取目录 {} 失败：{error}", directory.display()));
+                record_scan_error(
+                    &mut scan_errors,
+                    format!("读取目录 {} 失败：{error}", directory.display()),
+                );
                 continue;
             }
         };
@@ -142,10 +160,10 @@ fn scan_large_file_tree(
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(error) => {
-                    scan_errors.push(format!(
-                        "读取目录项失败（{}）：{error}",
-                        directory.display()
-                    ));
+                    record_scan_error(
+                        &mut scan_errors,
+                        format!("读取目录项失败（{}）：{error}", directory.display()),
+                    );
                     continue;
                 }
             };
@@ -157,18 +175,34 @@ fn scan_large_file_tree(
                 Ok(true) => continue,
                 Ok(false) => {}
                 Err(error) => {
-                    scan_errors.push(format!("读取文件属性失败（{}）：{error}", path.display()));
+                    record_scan_error(
+                        &mut scan_errors,
+                        format!("读取文件属性失败（{}）：{error}", path.display()),
+                    );
                     continue;
                 }
             }
             let metadata = match std::fs::symlink_metadata(&path) {
                 Ok(metadata) => metadata,
                 Err(error) => {
-                    scan_errors.push(format!("读取文件元数据失败（{}）：{error}", path.display()));
+                    record_scan_error(
+                        &mut scan_errors,
+                        format!("读取文件元数据失败（{}）：{error}", path.display()),
+                    );
                     continue;
                 }
             };
             if metadata.is_dir() {
+                if pending.len() >= MAX_PENDING_SCAN_DIRECTORIES {
+                    record_scan_error(
+                        &mut scan_errors,
+                        format!(
+                            "待扫描目录超过安全上限（{MAX_PENDING_SCAN_DIRECTORIES}），已停止本次扫描。"
+                        ),
+                    );
+                    directory_limit_exceeded = true;
+                    break;
+                }
                 pending.push(path);
                 continue;
             }
@@ -194,11 +228,11 @@ fn scan_large_file_tree(
                 ranked.pop();
             }
         }
-        if cancelled {
+        if cancelled || directory_limit_exceeded {
             break;
         }
     }
-    let candidates = if cancelled {
+    let candidates = if cancelled || directory_limit_exceeded {
         Vec::new()
     } else {
         let mut candidates = ranked
@@ -235,7 +269,17 @@ fn scan_large_file_tree(
         candidates,
         scan_errors,
         cancelled,
-        configuration_error: None,
+        configuration_error: directory_limit_exceeded
+            .then(|| DIRECTORY_LIMIT_CONFIGURATION_ERROR.to_owned()),
+    }
+}
+
+#[cfg(windows)]
+fn record_scan_error(scan_errors: &mut Vec<String>, error: String) {
+    if scan_errors.len() < MAX_SCAN_ERRORS {
+        scan_errors.push(error);
+    } else if scan_errors.len() == MAX_SCAN_ERRORS {
+        scan_errors.push(MORE_SCAN_ERRORS_OMITTED.to_owned());
     }
 }
 

@@ -3,6 +3,12 @@ use crate::{loading, material_card, UnifiedApp};
 use app_core::drive_roots::DriveRootsProvider;
 use eframe::egui;
 
+#[cfg(windows)]
+#[path = "full_disk_large_files_panel.rs"]
+mod full_disk_large_files_panel;
+#[cfg(windows)]
+pub(super) use full_disk_large_files_panel::FullDiskLargeFilesPanel;
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum CleanupTab {
     LargeFiles,
@@ -55,6 +61,8 @@ pub(super) enum CleanupTab {
     StorageHistory,
     #[cfg(windows)]
     FileShredder,
+    #[cfg(windows)]
+    FullDiskLargeFiles,
 }
 
 impl UnifiedApp {
@@ -167,6 +175,10 @@ impl UnifiedApp {
         }
         #[cfg(windows)]
         match self.cleanup_tab {
+            CleanupTab::FullDiskLargeFiles => ui.label(crate::language::text(
+                self.preferences.language,
+                "full_disk_large_files_description",
+            )),
             CleanupTab::ApplicationCaches => ui.label(crate::language::text(
                 self.preferences.language,
                 "cleanup_overview_application_caches",
@@ -311,6 +323,15 @@ impl UnifiedApp {
                 &mut self.cleanup_tab,
                 CleanupTab::MacOsCaches,
                 crate::language::text(self.preferences.language, "cleanup_tab_macos_caches"),
+            );
+            #[cfg(windows)]
+            ui.selectable_value(
+                &mut self.cleanup_tab,
+                CleanupTab::FullDiskLargeFiles,
+                crate::language::text(
+                    self.preferences.language,
+                    "cleanup_tab_full_disk_large_files",
+                ),
             );
             #[cfg(windows)]
             ui.selectable_value(
@@ -474,6 +495,9 @@ impl UnifiedApp {
             && self.cleanup_tab != CleanupTab::DownloadsReview
             && self.cleanup_tab != CleanupTab::StorageHistory
             && self.cleanup_tab != CleanupTab::FileShredder;
+        #[cfg(windows)]
+        let show_folder_path =
+            show_folder_path && self.cleanup_tab != CleanupTab::FullDiskLargeFiles;
         #[cfg(target_os = "macos")]
         let show_folder_path = show_folder_path && self.cleanup_tab != CleanupTab::MacOsCaches;
         if show_folder_path {
@@ -583,6 +607,8 @@ impl UnifiedApp {
                 }
             }
             #[cfg(windows)]
+            CleanupTab::FullDiskLargeFiles => {}
+            #[cfg(windows)]
             CleanupTab::ApplicationCaches => {}
             #[cfg(windows)]
             CleanupTab::WindowsClear => {}
@@ -632,6 +658,18 @@ impl UnifiedApp {
             CleanupTab::Duplicates => self.show_duplicates(ui),
             CleanupTab::EmptyFolders => self.show_empty_folders(ui),
             CleanupTab::OrphanedLeftovers => self.show_orphaned_leftovers(ui),
+            #[cfg(windows)]
+            CleanupTab::FullDiskLargeFiles => {
+                let host_busy = self.cleanup_busy_excluding_full_disk_panel()
+                    || self.kudu_schedule_execution_busy()
+                    || self.security_operation_running();
+                self.full_disk_large_files_panel.show(
+                    ui,
+                    self.theme,
+                    self.preferences.language,
+                    host_busy,
+                );
+            }
             #[cfg(windows)]
             CleanupTab::ApplicationCaches => {
                 let other_operations_busy = cleanup_busy || self.security_operation_running();

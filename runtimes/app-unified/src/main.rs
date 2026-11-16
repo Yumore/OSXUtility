@@ -782,6 +782,8 @@ struct UnifiedApp {
     cleanup_path: String,
     cleanup_tab: cleanup_ui::CleanupTab,
     #[cfg(windows)]
+    full_disk_large_files_panel: cleanup_ui::FullDiskLargeFilesPanel,
+    #[cfg(windows)]
     app_space: app_space::AppSpacePanel,
     #[cfg(windows)]
     windows_clear_panel: windows_clear_panel::WindowsClearPanel,
@@ -2189,6 +2191,8 @@ impl UnifiedApp {
             scan_path: String::new(),
             cleanup_path: cleanup::default_scan_path(),
             cleanup_tab: cleanup_ui::CleanupTab::LargeFiles,
+            #[cfg(windows)]
+            full_disk_large_files_panel: cleanup_ui::FullDiskLargeFilesPanel::default(),
             #[cfg(windows)]
             app_space,
             #[cfg(windows)]
@@ -3842,6 +3846,20 @@ impl UnifiedApp {
     }
 
     fn cleanup_busy_excluding_schedule(&self) -> bool {
+        self.cleanup_busy_excluding_full_disk_panel()
+            || {
+                #[cfg(windows)]
+                {
+                    self.full_disk_large_files_panel.is_busy()
+                }
+                #[cfg(not(windows))]
+                {
+                    false
+                }
+            }
+    }
+
+    fn cleanup_busy_excluding_full_disk_panel(&self) -> bool {
         self.cleanup_busy_excluding_specialized_panels() || {
             #[cfg(windows)]
             {
@@ -7381,6 +7399,14 @@ impl eframe::App for UnifiedApp {
         self.poll_tasks(context);
         #[cfg(windows)]
         {
+            self.full_disk_large_files_panel
+                .poll(context, self.preferences.language);
+            for (action, target, detail) in self
+                .full_disk_large_files_panel
+                .take_history_events()
+            {
+                self.record_automation_action(&action, &target, &detail);
+            }
             self.windows_clear_panel
                 .poll(context, self.preferences.language);
             self.kudu_schedules_panel
