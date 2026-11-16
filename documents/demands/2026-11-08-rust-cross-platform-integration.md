@@ -905,3 +905,5 @@ Windows 端共用旧配置 resolver 读取 `cdisk_cleaner_bootstrap.json`、全�
 Windows Startup 页新增注册当前 Rust 应用的登录计划任务入口，沿用旧 Cleaner Plus 任务名，登录时启动当前可执行文件并使用最高权限；固定界面文案支持简中、繁中和英语，创建前显示影响说明并要求用户确认。注册前完整扫描 Windows 启动项并查询精确任务名，扫描不完整或存在警告时拒绝创建；同名任务不覆盖。创建命令不使用强制覆盖参数，完成后按任务路径和目标命令验证。Windows 专属 provider/API 路径尚未在 Windows 目标编译或实机运行，后续需 Windows 构建与 UI 验收。
 
 2026-11-17 MFT helper 的 NTFS parser 已迁入 Rust `app-fast-ntfs` 库。统一 Windows 大文件 provider 现直接调用库；不可用、非 NTFS 或权限不足时回退 Rust 目录遍历。旧 Python UI 保留 JSON-lines helper wrapper 和原有扫描回退。Windows 目标编译和实机扫描仍待验证。
+
+全盘大文件扫描接入共享 Activity：启动后显示本地化任务阶段、运行耗时，并允许从 Activity 发出相同的扫描取消信号；结束时记录候选/问题计数和终态，不记录磁盘路径或原始错误。当前 provider 不暴露扫描中间进度，Activity 仅显示不定进度阶段，完成时更新为终态。Windows 目标编译和实盘扫描仍待验证。

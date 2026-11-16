@@ -1,3 +1,4 @@
+use crate::activity_task_handle::ActivityTaskHandle;
 use app_core::cancellation::CancellationToken;
 use app_core::cleanup_operation::ScheduledCleanupDispositionResult;
 use app_core::drive_roots::DriveRootsProvider;
@@ -145,6 +146,7 @@ impl FullDiskLargeFilesPanel {
         ui: &mut egui::Ui,
         theme: crate::ThemeMode,
         language: crate::language::Language,
+        activity_tasks: &ActivityTaskHandle,
         host_busy: bool,
     ) {
         ui.label(crate::language::text(
@@ -228,7 +230,7 @@ impl FullDiskLargeFilesPanel {
                     .button(crate::language::text(language, "full_disk_scan"))
                     .clicked()
                 {
-                    self.start_scan(language);
+                    self.start_scan(language, activity_tasks);
                 }
             });
         });
@@ -299,7 +301,11 @@ impl FullDiskLargeFilesPanel {
         self.roots = roots;
     }
 
-    fn start_scan(&mut self, language: crate::language::Language) {
+    fn start_scan(
+        &mut self,
+        language: crate::language::Language,
+        activity_tasks: &ActivityTaskHandle,
+    ) {
         if self.selected_roots.is_empty() {
             self.scan_error =
                 Some(crate::language::text(language, "full_disk_no_selection").to_owned());
@@ -325,9 +331,75 @@ impl FullDiskLargeFilesPanel {
         let scanner = Arc::clone(&self.scanner);
         let cancellation = CancellationToken::default();
         let worker_cancellation = cancellation.clone();
+        let mut activity = activity_tasks.begin_cancellable(
+            crate::language::text(language, "full_disk_activity_title"),
+            crate::language::text(language, "full_disk_activity_category"),
+            cancellation.clone(),
+        );
+        activity.progress(
+            crate::language::text(language, "full_disk_activity_stage"),
+            None,
+            None,
+            crate::language::text_with_values(
+                language,
+                "full_disk_activity_started",
+                &[("count", roots.len().to_string())],
+            ),
+        );
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let audit = scanner.scan(&roots, &request, &worker_cancellation);
+            let issue_count = audit.scan_errors.len();
+            let candidate_count = audit.candidates.len();
+            let (status, summary) = if audit.cancelled {
+                (
+                    app_core::status::OperationStatus::Cancelled,
+                    crate::language::text(language, "full_disk_activity_cancelled").to_owned(),
+                )
+            } else if audit.configuration_error.is_some() {
+                (
+                    app_core::status::OperationStatus::Failure,
+                    crate::language::text(language, "full_disk_activity_failed").to_owned(),
+                )
+            } else if issue_count > 0 {
+                (
+                    app_core::status::OperationStatus::Partial,
+                    crate::language::text_with_values(
+                        language,
+                        "full_disk_activity_partial",
+                        &[
+                            ("candidates", candidate_count.to_string()),
+                            ("issues", issue_count.to_string()),
+                        ],
+                    ),
+                )
+            } else {
+                (
+                    app_core::status::OperationStatus::Success,
+                    crate::language::text_with_values(
+                        language,
+                        "full_disk_activity_complete",
+                        &[
+                            ("candidates", candidate_count.to_string()),
+                            ("issues", issue_count.to_string()),
+                        ],
+                    ),
+                )
+            };
+            activity.progress(
+                crate::language::text(language, "full_disk_activity_finished_stage"),
+                Some(1),
+                Some(1),
+                summary.clone(),
+            );
+            if issue_count > 0 {
+                activity.log(crate::language::text_with_values(
+                    language,
+                    "full_disk_activity_issue_count",
+                    &[("count", issue_count.to_string())],
+                ));
+            }
+            activity.finish(status, summary);
             let _ = sender.send(audit);
         });
         self.scan_cancellation = cancellation;

@@ -128,3 +128,9 @@
 - 将 MFT parser 收入 `runtimes/app-fast-ntfs`，同时供统一 Windows Rust provider 与旧 Python helper 的 JSON-lines wrapper 调用；Rust app 不再依赖 Python 进程完成 NTFS 快速扫描。
 - 统一扫描优先读取 NTFS `$MFT`，取消信号会传入读取与记录处理过程；非 NTFS、权限不足或受支持边界外的 MFT 返回后回退 Rust 目录遍历。完整候选结果在 UI 前重新检查重解析路径、文件类型和大小，并读取当前修改时间供后续复核。
 - `cargo metadata --locked --offline --no-deps`、`cargo check -p app-fast-ntfs -p app-unified --locked --offline --jobs 6`、旧 helper crate 的离线 Cargo 检查、格式检查和 `git diff --check` 均通过；Windows 分支未编译，NTFS 实盘扫描尚未运行。旧 Python UI 和 helper 可执行文件保留，不宣称旧 Cleaner Plus 全部功能已迁移。
+
+## 2026-11-17 全盘扫描 Activity 任务接入
+
+- 统一全盘扫描现在在 Activity 中显示本地化运行任务、阶段和耗时；Activity 取消与页面停止按钮共享同一个取消令牌。
+- 结束状态按取消、配置失败、部分问题和完整扫描区分，摘要仅包含候选数和问题数，避免将磁盘路径或原始错误写入共享历史。当前 provider 没有中间进度回调，因此运行期间显示不定进度阶段。
+- `cargo check -p app-unified --locked --offline --jobs 6`、定向格式检查、三语言 key/placeholder 检查和 `git diff --check` 通过。Windows cfg 页面未被 macOS 构建覆盖，Windows 构建与 UI 运行仍待验证。

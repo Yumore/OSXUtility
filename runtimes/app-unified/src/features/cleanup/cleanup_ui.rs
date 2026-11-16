@@ -667,6 +667,7 @@ impl UnifiedApp {
                     ui,
                     self.theme,
                     self.preferences.language,
+                    &self.activity_task_handle,
                     host_busy,
                 );
             }
