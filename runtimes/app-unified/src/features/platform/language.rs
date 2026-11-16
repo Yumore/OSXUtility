@@ -183,6 +183,26 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "theme_system" => ["跟随系统", "跟隨系統", "System"],
         "theme_light" => ["白天模式", "日間模式", "Light"],
         "theme_dark" => ["黑夜模式", "夜間模式", "Dark"],
+        "application_tray_settings" => ["系统托盘设置", "系統匣設定", "Tray settings"],
+        "application_tray_enabled" => ["启用系统托盘", "啟用系統匣", "Enable system tray"],
+        "application_tray_enabled_description" => [
+            "最小化或关闭窗口时将应用保留在系统托盘中。",
+            "最小化或關閉視窗時，讓應用程式繼續在系統匣執行。",
+            "Keep the app in the system tray when its window is minimized or closed.",
+        ],
+        "application_tray_start_hidden" => ["启动后隐藏到托盘", "啟動後隱藏至系統匣", "Start hidden in tray"],
+        "application_tray_start_hidden_description" => [
+            "启动时不显示主窗口；可从托盘菜单恢复。",
+            "啟動時不顯示主視窗；可從系統匣選單還原。",
+            "Start without showing the main window; restore it from the tray menu.",
+        ],
+        "application_tray_restore" => ["显示主窗口", "顯示主視窗", "Show main window"],
+        "application_tray_quit" => ["退出", "結束", "Quit"],
+        "application_tray_hidden_notification" => [
+            "应用已隐藏到系统托盘，可从托盘菜单恢复或退出。",
+            "應用程式已隱藏至系統匣，可從系統匣選單還原或結束。",
+            "The app is hidden in the system tray. Use its menu to restore or quit.",
+        ],
         "download_notifications" => ["下载通知", "下載通知", "Download alerts"],
         "download_notifications_description" => [
             "显示下载完成与失败的系统通知。",

@@ -105,6 +105,8 @@ pub(crate) struct UserPreferences {
     pub(crate) language: Language,
     pub(crate) desktop_overlay_enabled: bool,
     pub(crate) download_notifications_enabled: bool,
+    pub(crate) application_tray_enabled: bool,
+    pub(crate) application_tray_start_hidden: bool,
     pub(crate) automatic_update_checks: bool,
     pub(crate) update_channel: UpdateChannel,
     #[serde(deserialize_with = "deserialize_app_store_region")]
@@ -127,6 +129,8 @@ impl Default for UserPreferences {
             language: Language::System,
             desktop_overlay_enabled: false,
             download_notifications_enabled: true,
+            application_tray_enabled: false,
+            application_tray_start_hidden: false,
             automatic_update_checks: true,
             update_channel: UpdateChannel::Stable,
             app_store_region: AppStoreRegion::default(),

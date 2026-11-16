@@ -349,6 +349,15 @@ mod platform;
 mod language;
 #[path = "features/platform/theme_choice.rs"]
 mod theme_choice;
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[path = "features/platform/application_tray.rs"]
+mod application_tray;
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[path = "features/platform/application_tray_action.rs"]
+mod application_tray_action;
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[path = "features/platform/tray_event_dispatcher.rs"]
+mod tray_event_dispatcher;
 #[cfg(target_os = "macos")]
 #[path = "features/platform/operation_log.rs"]
 mod operation_log;
@@ -904,6 +913,18 @@ struct UnifiedApp {
     monitor_process_sort: monitoring::ProcessSort,
     monitor_last_refresh: Option<std::time::Instant>,
     pending_monitoring: Option<Receiver<Result<monitoring::Snapshot, String>>>,
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    application_tray: Option<application_tray::ApplicationTray>,
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    application_tray_error: Option<String>,
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    application_tray_window_hidden: bool,
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    application_tray_initial_state_applied: bool,
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    application_tray_notice_shown: bool,
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    application_tray_exit_requested: bool,
     #[cfg(windows)]
     process_management_panel: process_management_ui::ProcessManagementPanel,
     #[cfg(target_os = "macos")]
@@ -1202,12 +1223,108 @@ impl UnifiedApp {
         }
     }
 
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    fn update_application_tray(&mut self, context: &egui::Context) {
+        if self.preferences.application_tray_enabled && self.application_tray.is_none() {
+            match application_tray::ApplicationTray::install(self.preferences.language) {
+                Ok(tray) => {
+                    self.application_tray = Some(tray);
+                    self.application_tray_error = None;
+                }
+                Err(error) => {
+                    self.preferences.application_tray_enabled = false;
+                    self.preferences.application_tray_start_hidden = false;
+                    self.preferences_error = self.preferences.save().err();
+                    self.application_tray_error = Some(error);
+                }
+            }
+        } else if !self.preferences.application_tray_enabled {
+            self.application_tray.take();
+            if self.application_tray_window_hidden {
+                self.application_tray_window_hidden = false;
+                context.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                context.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+        }
+
+        let action = self.application_tray.as_mut().and_then(|tray| {
+            tray.update_language(self.preferences.language);
+            tray.poll_action()
+        });
+        match action {
+            Some(application_tray_action::Action::Restore) => {
+                self.application_tray_window_hidden = false;
+                context.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                context.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+            Some(application_tray_action::Action::Quit) => {
+                self.application_tray_exit_requested = true;
+                context.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            None => {}
+        }
+
+        if !self.application_tray_initial_state_applied {
+            self.application_tray_initial_state_applied = true;
+            if self.preferences.application_tray_enabled
+                && self.preferences.application_tray_start_hidden
+                && self.application_tray.is_some()
+            {
+                self.hide_application_window_to_tray(context);
+            }
+        }
+
+        if self.application_tray.is_none() {
+            return;
+        }
+        let close_requested = context.input(|input| input.viewport().close_requested());
+        if close_requested && !self.application_tray_exit_requested {
+            context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.hide_application_window_to_tray(context);
+            return;
+        }
+        let minimized = context.input(|input| input.viewport().minimized == Some(true));
+        if minimized && !self.application_tray_window_hidden {
+            self.hide_application_window_to_tray(context);
+        }
+    }
+
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    fn hide_application_window_to_tray(&mut self, context: &egui::Context) {
+        if self.application_tray.is_none() || self.application_tray_window_hidden {
+            return;
+        }
+        self.application_tray_window_hidden = true;
+        context.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        if self.application_tray_notice_shown {
+            return;
+        }
+        self.application_tray_notice_shown = true;
+        let mut notification = notify_rust::Notification::new();
+        notification
+            .summary(language::text(
+                self.preferences.language,
+                "application_tray_settings",
+            ))
+            .body(language::text(
+                self.preferences.language,
+                "application_tray_hidden_notification",
+            ))
+            .timeout(notify_rust::Timeout::Milliseconds(2500));
+        let _ = notification.show();
+    }
+
     fn new(context: &egui::Context) -> Self {
-        let (preferences, preferences_error) =
+        let (mut preferences, preferences_error) =
             match user_preferences::UserPreferences::load() {
                 Ok(preferences) => (preferences, None),
                 Err(error) => (user_preferences::UserPreferences::default(), Some(error)),
             };
+        if !preferences.application_tray_enabled {
+            preferences.application_tray_start_hidden = false;
+        }
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+        tray_event_dispatcher::initialize();
         let (install_queue, install_queue_notice, install_queue_error) =
             match macports_install_queue::load() {
                 Ok((queue, notice)) => (queue, notice, None),
@@ -2070,6 +2187,18 @@ impl UnifiedApp {
             monitor_process_sort: monitoring::ProcessSort::Memory,
             monitor_last_refresh: None,
             pending_monitoring: None,
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+            application_tray: None,
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+            application_tray_error: None,
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+            application_tray_window_hidden: false,
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+            application_tray_initial_state_applied: false,
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+            application_tray_notice_shown: false,
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+            application_tray_exit_requested: false,
             #[cfg(windows)]
             process_management_panel: process_management_ui::ProcessManagementPanel::new(
                 activity_task_handle.clone(),
@@ -7002,6 +7131,8 @@ impl UnifiedApp {
 impl eframe::App for UnifiedApp {
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         self.theme = theme_mode(context.theme());
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+        self.update_application_tray(context);
         if let Some(error) = self
             .osxutility_update_panel
             .poll(context, &mut self.preferences)
@@ -7456,7 +7587,58 @@ impl eframe::App for UnifiedApp {
                                 );
                             });
                         ui.label(language::text(self.preferences.language, "theme"));
+                        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+                        {
+                            let tray_language = self.preferences.language;
+                            egui::ComboBox::from_id_salt("application_tray_settings")
+                                .selected_text(language::text(
+                                    tray_language,
+                                    "application_tray_settings",
+                                ))
+                                .show_ui(ui, |ui| {
+                                    ui.checkbox(
+                                        &mut self.preferences.application_tray_enabled,
+                                        language::text(
+                                            tray_language,
+                                            "application_tray_enabled",
+                                        ),
+                                    )
+                                    .on_hover_text(language::text(
+                                        tray_language,
+                                        "application_tray_enabled_description",
+                                    ));
+                                    ui.add_enabled_ui(
+                                        self.preferences.application_tray_enabled,
+                                        |ui| {
+                                            ui.checkbox(
+                                                &mut self
+                                                    .preferences
+                                                    .application_tray_start_hidden,
+                                                language::text(
+                                                    tray_language,
+                                                    "application_tray_start_hidden",
+                                                ),
+                                            )
+                                            .on_hover_text(language::text(
+                                                tray_language,
+                                                "application_tray_start_hidden_description",
+                                            ));
+                                        },
+                                    );
+                                });
+                        }
                         if let Some(error) = self.preferences_error.as_deref() {
+                            ui.colored_label(
+                                app_material::warning(),
+                                language::text(
+                                    self.preferences.language,
+                                    "preferences_unavailable",
+                                ),
+                            )
+                            .on_hover_text(error);
+                        }
+                        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+                        if let Some(error) = self.application_tray_error.as_deref() {
                             ui.colored_label(
                                 app_material::warning(),
                                 language::text(
@@ -7469,6 +7651,10 @@ impl eframe::App for UnifiedApp {
                     });
                 });
             });
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+        if !self.preferences.application_tray_enabled {
+            self.preferences.application_tray_start_hidden = false;
+        }
         if self.preferences != previous_preferences {
             if self.preferences.theme != previous_preferences.theme {
                 app_material::apply_theme_preference(context, self.preferences.theme.into());

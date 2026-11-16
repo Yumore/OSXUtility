@@ -1,5 +1,6 @@
 use crate::menu_bar_settings::MenuBarSettings;
 use crate::monitoring::Snapshot;
+use crate::tray_event_dispatcher;
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{TrayIcon, TrayIconBuilder};
 
@@ -95,12 +96,13 @@ impl MenuBarTray {
     }
 
     pub fn poll_action(&self) -> Option<MenuBarAction> {
-        for event in MenuEvent::receiver().try_iter() {
-            if let Some(action) = self.action_for_event(&event) {
-                return Some(action);
-            }
+        if tray_event_dispatcher::take_menu_event(&self.open_item_id) {
+            Some(MenuBarAction::OpenApplication)
+        } else if tray_event_dispatcher::take_menu_event(&self.quit_item_id) {
+            Some(MenuBarAction::QuitApplication)
+        } else {
+            None
         }
-        None
     }
 
     pub fn action_for_event(&self, event: &MenuEvent) -> Option<MenuBarAction> {

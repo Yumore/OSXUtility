@@ -209,3 +209,10 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 报告逐项截断日志字段、移除控制字符，并将本机 `HOME`、`USERPROFILE`、`LOCALAPPDATA`、`APPDATA` 路径替换为 `~`；界面提示分享前检查内容。该导出使用统一 Activity 数据，尚未复刻 Python 各旧页面独立文本框的日志内容。
 - 受跟踪 Swift/C# 仍为 0；3 个 Cleaner Plus Python 文件仍不能删除，主程序还承担其它页面和托盘/配置兼容流程，且两份回归测试未迁移。
 - 复核：Activity UI 定向 `rustfmt --check`、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI/保存对话框、Release 打包或 Windows/Linux 构建。
+
+## 2026-11-16 Cleaner Plus 系统托盘迁入 Rust
+
+- 统一 Rust UI 增加持久化的托盘开关和“启动后隐藏”设置，支持简中、繁中、英语。成功安装托盘后，最小化或关闭主窗口会隐藏窗口；托盘菜单与左键单击可恢复窗口，菜单可退出应用；首次隐藏显示一次系统通知。托盘未能创建时自动关闭该偏好并保留可见窗口。
+- Windows、macOS 使用现有 `tray-icon` 0.25.1（MIT OR Apache-2.0）；Linux 启用 KSNI 后端，依赖 `ksni` 0.3.7（Unlicense），版本与许可证已记录在 `LICENSES/ThirdPartyNotices.md`。统一事件分发按菜单项 ID 路由，避免同时启用 macOS 菜单栏监控时丢失其打开/退出事件。
+- 旧 Python 托盘标志迁移尚未覆盖 `cdisk_cleaner_bootstrap.json` 指向的自定义配置目录读取；Cleaner Plus 的其它页面、旧设置迁移与测试仍未全部对等。因此保留 3 个受跟踪 Python 文件，本次没有删除源文件。Swift/C# 产品源码当前均为 0。
+- 复核：定向 Rust 格式化、`git diff --check` 及锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。当前 Rust sysroot 仅含 `x86_64-apple-darwin`；未做 Windows/Linux target 编译或 GUI、托盘、通知实机验证，也未运行测试。

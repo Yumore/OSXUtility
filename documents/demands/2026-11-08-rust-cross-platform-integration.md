@@ -867,3 +867,9 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - 所有 31 个第一方 Swift 源文件均有审计结论，所有仍需支持的行为都有 Rust 实现或明确的平台限制；`OSXUtility/` 不再包含第一方产品逻辑 Swift 源。
 - 每组至少进行定向 Rust 格式检查、可用目标的 Cargo 编译检查、旧类型/调用点静态检索和独立改动审查。验证结果只覆盖实际运行的目标；静态检查或编译不等于 macOS 实机、GUI 或系统操作验收。
 - `documents/` 下的设计、计划和日志仅作本地记录，不加入 Git 暂存或提交。
+
+## 2026-11-16 Cleaner Plus 系统托盘行为迁移
+
+统一 egui UI 的用户偏好现支持跨平台托盘启用与启动后隐藏。托盘创建成功后，关闭/最小化主窗口转为隐藏；托盘单击或菜单可恢复窗口，菜单可退出；初始化失败时自动关闭托盘偏好并保持主窗口可见。菜单文案支持简中、繁中和英语，并通过有界共享事件队列与 macOS 菜单栏监控共存。Windows/macOS 使用既有 `tray-icon` crate；Linux 采用该 crate 的 KSNI 后端，新增依赖 `ksni` 0.3.7（Unlicense），已登记在 `LICENSES/ThirdPartyNotices.md`。
+
+旧 Cleaner Plus 的配置定位文件可指向自定义目录，其托盘设置从该旧目录导入的兼容流程尚未迁入。Cleaner Plus 主 Python 程序和两份回归测试仍有其它未迁移 UI/设置行为，继续保留；产品 Swift/C# 跟踪文件已为零。macOS 锁定离线 `cargo check` 通过；当前 sysroot 只包含 macOS 标准库，Windows/Linux 编译、托盘运行和 GUI 行为仍待目标平台验证。
