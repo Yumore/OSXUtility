@@ -89,7 +89,7 @@ mod ccleaner_download_organizer_panel;
 #[cfg(windows)]
 #[path = "features/cleanup/ccleaner_softlink_panel.rs"]
 mod ccleaner_softlink_panel;
-#[cfg(windows)]
+#[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/cleanup/ccleaner_cache_migration_panel.rs"]
 mod ccleaner_cache_migration_panel;
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -1822,6 +1822,7 @@ impl UnifiedApp {
         #[cfg(windows)]
         let ccleaner_cache_migration_panel =
             ccleaner_cache_migration_panel::CcleanerCacheMigrationPanel::new(
+                activity_task_handle.clone(),
                 ccleaner_cache_migration_provider,
             );
         #[cfg(windows)]
@@ -5497,7 +5498,8 @@ impl UnifiedApp {
         }
         #[cfg(windows)]
         {
-            self.ccleaner_cache_migration_panel.poll(context);
+            self.ccleaner_cache_migration_panel
+                .poll(context, self.preferences.language);
             for (action, target, detail) in
                 self.ccleaner_cache_migration_panel.take_history_events()
             {

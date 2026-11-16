@@ -1,3 +1,5 @@
+use crate::activity_task_handle::ActivityTaskHandle;
+use crate::activity_task_reporter::ActivityTaskReporter;
 use crate::language::Language;
 use crate::material_card as app_material_card;
 use app_core::cancellation::CancellationToken;
@@ -33,6 +35,8 @@ enum WorkerMessage {
 /// Standalone Material workflow for the legacy C Cleaner Plus common-cache presets.
 /// The host can mount it independently and inject `CcleanerCacheMigrationProvider`.
 pub(super) struct CcleanerCacheMigrationPanel {
+    activity_tasks: ActivityTaskHandle,
+    activity: Option<ActivityTaskReporter>,
     provider: Arc<dyn CcleanerCacheMigrationProvider>,
     categories: Vec<String>,
     selected_category: String,
@@ -87,7 +91,10 @@ enum PanelSummary {
 }
 
 impl CcleanerCacheMigrationPanel {
-    pub(super) fn new(provider: Arc<dyn CcleanerCacheMigrationProvider>) -> Self {
+    pub(super) fn new(
+        activity_tasks: ActivityTaskHandle,
+        provider: Arc<dyn CcleanerCacheMigrationProvider>,
+    ) -> Self {
         let mut categories = provider
             .presets()
             .into_iter()
@@ -96,6 +103,8 @@ impl CcleanerCacheMigrationPanel {
         let mut seen = BTreeSet::new();
         categories.retain(|category| seen.insert(category.clone()));
         Self {
+            activity_tasks,
+            activity: None,
             provider,
             categories,
             selected_category: ALL_CACHES_CATEGORY.to_owned(),
@@ -148,7 +157,7 @@ impl CcleanerCacheMigrationPanel {
     ) -> Vec<(String, String, String)> {
         std::mem::take(&mut self.history_events)
             .into_iter()
-            .map(|(action, target, detail)| {
+            .map(|(action, _target, detail)| {
                 (
                     localize_cache_history_action(language, &action),
                     cache_text(language, "cache_migration_history_target").to_owned(),
@@ -165,7 +174,7 @@ impl CcleanerCacheMigrationPanel {
         language: Language,
         host_busy: bool,
     ) {
-        self.poll(ui.ctx());
+        self.poll(ui.ctx(), language);
         ui.label(cache_text(language, "cache_migration_description"));
         ui.add_space(6.0);
 
@@ -239,7 +248,7 @@ impl CcleanerCacheMigrationPanel {
                     )
                     .clicked()
                 {
-                    self.start_scan();
+                    self.start_scan(language);
                 }
                 if ui
                     .add_enabled(
@@ -580,7 +589,7 @@ impl CcleanerCacheMigrationPanel {
                     )
                     .clicked()
                 {
-                    self.start_migration();
+                    self.start_migration(language);
                 }
                 let count = selected_count.to_string();
                 ui.label(
@@ -613,11 +622,11 @@ impl CcleanerCacheMigrationPanel {
         });
     }
 
-    fn start_scan(&mut self) {
+    fn start_scan(&mut self, language: Language) {
         if self.is_busy() {
             return;
         }
-        self.begin_operation(ActiveOperation::Scan);
+        self.begin_operation(ActiveOperation::Scan, language);
         self.error = None;
         self.summary = None;
         self.last_result = None;
@@ -665,7 +674,7 @@ impl CcleanerCacheMigrationPanel {
         });
     }
 
-    fn start_migration(&mut self) {
+    fn start_migration(&mut self, language: Language) {
         if self.is_busy() {
             return;
         }
@@ -682,7 +691,7 @@ impl CcleanerCacheMigrationPanel {
             return;
         }
         self.requested_migration_count = preset_ids.len();
-        self.begin_operation(ActiveOperation::Migration);
+        self.begin_operation(ActiveOperation::Migration, language);
         self.error = None;
         self.last_result = None;
         self.summary = None;
@@ -726,26 +735,63 @@ impl CcleanerCacheMigrationPanel {
         });
     }
 
-    pub(super) fn poll(&mut self, context: &egui::Context) {
-        self.poll_worker();
+    pub(super) fn poll(&mut self, context: &egui::Context, language: Language) {
+        self.poll_worker(language);
+        self.report_activity_progress(language);
         if self.is_busy() {
             context.request_repaint_after(Duration::from_millis(120));
         }
     }
 
-    fn poll_worker(&mut self) {
+    fn poll_worker(&mut self, language: Language) {
         let received = match self.receiver.as_ref() {
             Some(receiver) => receiver.try_recv(),
             None => return,
         };
         match received {
             Ok(message) => {
-                let operation = self.active.take();
                 self.receiver = None;
                 self.clear_progress();
+                let Some(_operation) = self.active.take() else {
+                    self.candidates.clear();
+                    self.selected.clear();
+                    self.focused_candidate = None;
+                    self.last_result = None;
+                    self.error = Some("缓存迁移操作状态丢失，请重新扫描。".to_owned());
+                    self.finish_activity(
+                        app_core::status::OperationStatus::Unknown,
+                        cache_text(language, "cache_migration_activity_unknown").to_owned(),
+                    );
+                    return;
+                };
                 match message {
                     WorkerMessage::Scan(Ok(result)) => {
                         let count = result.candidates.len();
+                        let issues = result
+                            .candidates
+                            .iter()
+                            .filter(|candidate| {
+                                matches!(
+                                    candidate.status,
+                                    CcleanerCacheCandidateStatus::Incomplete
+                                        | CcleanerCacheCandidateStatus::EstimateFailed
+                                )
+                            })
+                            .count();
+                        let activity_status = if result.cancelled {
+                            app_core::status::OperationStatus::Cancelled
+                        } else if issues > 0 {
+                            app_core::status::OperationStatus::Partial
+                        } else {
+                            app_core::status::OperationStatus::Success
+                        };
+                        let activity_summary = render_cache_template(
+                            cache_text(language, "cache_migration_activity_scan_summary"),
+                            &[
+                                ("count", &count.to_string()),
+                                ("issues", &issues.to_string()),
+                            ],
+                        );
                         let total_size_bytes = result
                             .candidates
                             .iter()
@@ -762,6 +808,7 @@ impl CcleanerCacheMigrationPanel {
                             total_size_bytes,
                             cancelled: result.cancelled,
                         });
+                        self.finish_activity(activity_status, activity_summary);
                         self.error = None;
                         self.push_history(
                             "Scan Cache Migration Candidates",
@@ -780,6 +827,10 @@ impl CcleanerCacheMigrationPanel {
                         self.selected.clear();
                         self.focused_candidate = None;
                         self.error = Some(error);
+                        self.finish_activity(
+                            app_core::status::OperationStatus::Failure,
+                            cache_text(language, "cache_migration_activity_failed").to_owned(),
+                        );
                         self.push_history("Scan Cache Migration Candidates", "result=failed");
                     }
                     WorkerMessage::Migration(Ok(result)) => {
@@ -808,12 +859,38 @@ impl CcleanerCacheMigrationPanel {
                             .requested_migration_count
                             .saturating_sub(result.items.len());
                         let remaining = cancelled.saturating_add(not_started);
+                        let activity_status = if was_cancelled || remaining > 0 {
+                            if succeeded + failed > 0 {
+                                app_core::status::OperationStatus::Partial
+                            } else {
+                                app_core::status::OperationStatus::Cancelled
+                            }
+                        } else if failed > 0 && succeeded == 0 {
+                            app_core::status::OperationStatus::Failure
+                        } else if failed > 0
+                            || skipped > 0
+                            || succeeded < self.requested_migration_count
+                        {
+                            app_core::status::OperationStatus::Partial
+                        } else {
+                            app_core::status::OperationStatus::Success
+                        };
+                        let activity_summary = render_cache_template(
+                            cache_text(language, "cache_migration_activity_migration_summary"),
+                            &[
+                                ("moved", &succeeded.to_string()),
+                                ("failed", &failed.to_string()),
+                                ("skipped", &skipped.to_string()),
+                                ("remaining", &remaining.to_string()),
+                            ],
+                        );
                         self.summary = Some(PanelSummary::Migration {
                             succeeded,
                             failed,
                             remaining,
                             paused: was_cancelled || remaining > 0,
                         });
+                        self.finish_activity(activity_status, activity_summary);
                         for item in result
                             .items
                             .iter()
@@ -852,11 +929,12 @@ impl CcleanerCacheMigrationPanel {
                         self.confirmed = false;
                         self.confirmation.clear();
                         self.error = Some(error);
+                        self.finish_activity(
+                            app_core::status::OperationStatus::Failure,
+                            cache_text(language, "cache_migration_activity_failed").to_owned(),
+                        );
                         self.push_history("Migrate Cache Candidates", "result=failed");
                     }
-                }
-                if operation.is_none() {
-                    self.error = Some("缓存迁移操作状态丢失，请重新扫描。".to_owned());
                 }
             }
             Err(mpsc::TryRecvError::Empty) => {}
@@ -887,6 +965,21 @@ impl CcleanerCacheMigrationPanel {
                     }
                     .to_owned(),
                 );
+                let (status, summary_key) = match operation {
+                    ActiveOperation::Scan if self.cancellation.is_cancelled() => (
+                        app_core::status::OperationStatus::Cancelled,
+                        "cache_migration_activity_cancelled",
+                    ),
+                    ActiveOperation::Scan => (
+                        app_core::status::OperationStatus::Failure,
+                        "cache_migration_activity_failed",
+                    ),
+                    ActiveOperation::Migration => (
+                        app_core::status::OperationStatus::Unknown,
+                        "cache_migration_error_migration_worker",
+                    ),
+                };
+                self.finish_activity(status, cache_text(language, summary_key).to_owned());
                 self.push_history(
                     match operation {
                         ActiveOperation::Scan => "Scan Cache Migration Candidates",
@@ -898,11 +991,49 @@ impl CcleanerCacheMigrationPanel {
         }
     }
 
-    fn begin_operation(&mut self, operation: ActiveOperation) {
+    fn begin_operation(&mut self, operation: ActiveOperation, language: Language) {
         self.active = Some(operation);
         self.cancellation = CancellationToken::default();
         self.clear_progress();
         self.pending_action = None;
+        let (title_key, stage_key) = match operation {
+            ActiveOperation::Scan => (
+                "cache_migration_history_action_scan",
+                "cache_migration_progress_prepare_scan",
+            ),
+            ActiveOperation::Migration => (
+                "cache_migration_history_action_migrate",
+                "cache_migration_progress_prepare_migration",
+            ),
+        };
+        let mut activity = self.activity_tasks.begin_cancellable(
+            cache_text(language, title_key),
+            cache_text(language, "nav_cleanup"),
+            self.cancellation.clone(),
+        );
+        let stage = cache_text(language, stage_key);
+        activity.progress(stage, None, None, stage);
+        self.activity = Some(activity);
+    }
+
+    fn report_activity_progress(&mut self, language: Language) {
+        let Some(progress) = self.current_task_progress() else {
+            return;
+        };
+        let Some(activity) = self.activity.as_mut() else {
+            return;
+        };
+        let stage = cache_text(
+            language,
+            progress.stage.unwrap_or("cache_migration_loading"),
+        );
+        activity.progress(stage, progress.completed, progress.total, stage);
+    }
+
+    fn finish_activity(&mut self, status: app_core::status::OperationStatus, summary: String) {
+        if let Some(mut activity) = self.activity.take() {
+            activity.finish(status, summary);
+        }
     }
 
     fn clear_progress(&mut self) {
@@ -1317,7 +1448,15 @@ fn localize_cache_message(language: Language, message: &str) -> String {
         }
     }
 
-    super::ccleaner_softlink_panel::localize_softlink_message(language, message)
+    #[cfg(windows)]
+    {
+        super::ccleaner_softlink_panel::localize_softlink_message(language, message)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = language;
+        message.to_owned()
+    }
 }
 
 fn cache_preset_name_from_source<'a>(language: Language, source_name: &'a str) -> &'a str {

@@ -947,3 +947,9 @@ Windows 面板代码通过定向 `rustfmt` 与静态差异审查；本机没有 
 Windows 注册表候选扫描和已复核修复现在进入共享 Activity。修复任务把现有 provider 进度映射为本地化阶段与项目计数，忽略可能包含目标信息的 provider 标签；终态只记录应用/失败数和必要的历史记录警告。Activity 取消通过面板轮询桥接到现有 `cancel_scan` / `cancel_fix` provider 接口，页面取消按钮继续使用相同流程。修复工作线程异常断开时 Activity 使用“结果待确认”，页面保留重新扫描提示。
 
 定向 rustfmt、差异检查和锁定离线 macOS `cargo check -p app-unified --jobs 6` 通过；该主机检查不编译 Windows 条件分支。未运行测试、Windows 构建、GUI 或注册表扫描/修复操作。
+
+## 2026-11-17 Cleaner Plus 缓存迁移 Activity 日志
+
+统一 Cleanup 的常用缓存扫描与批量迁移现在接入共享 Activity。任务进度只记录本地化阶段和项目计数；扫描摘要只包含候选数及读取/估算异常数；迁移摘要只包含成功、失败、跳过和未完成项数。Activity 取消复用页面现有取消令牌。源/目标路径、预设名和 provider 错误仍只显示在原缓存迁移页面；迁移线程异常断开时 Activity 使用“结果未知”并要求重新扫描。
+
+缓存迁移面板现可在非 Windows host 条件编译下进行类型检查，实际导航和 Windows provider 仍保持 Windows 限定。定向 rustfmt、差异检查和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；本机检查未编译 Windows 路由/provider，也未运行测试、GUI 或实际缓存扫描/迁移。

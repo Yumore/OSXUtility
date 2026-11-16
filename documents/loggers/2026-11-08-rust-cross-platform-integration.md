@@ -1,4 +1,4 @@
-# 2026-11-15 Rust 跨平台整合记录
+# 2026-11-17 Rust 跨平台整合记录
 
 - Windows Rust Release GUI 构建入口已由 `app-ui` 切换到 `app-unified`，部署文件仍命名为 `AntiDefender.exe`；统一版窗口标题按目标平台显示 `AntiDefender` 或 `OSXUtility`，Windows 构建通过 MinGW `windres` 嵌入 AntiDefender 图标。旧 `app-ui` 暂留作迁移对照，不再参与正式 Release GUI 构建。macOS 锁定离线 `cargo check -p app-unified` 与 Release 构建（含 Finder 扩展）通过，生成的主程序为 15 MiB；`app-cli` host 检查被已有 `app-platform-windows` Windows-only 条件代码错误阻断。macOS 本机不具备 Windows Rust target，Windows Release 构建和运行未验证。
 - 统一源码归并：Kudu 引擎偏好模型移入 `app-core`；Kudu 计划任务运行器的唯一源码移入 `app-unified`，旧 `app-ui` 仅按路径复用该文件。`app-unified` 不再通过源码路径依赖 `app-ui`。定向格式检查、`git diff --check` 和离线 macOS `cargo check -p app-unified` 通过；Windows 计划任务提供器及旧 UI crate 未作 Windows 目标编译。
@@ -492,3 +492,7 @@ Activity 诊断导出新增 Cleaner Plus 规则清理、计划清理、下载整
 2026-11-17 Fast MFT helper 边界加固：旧 Cleaner Plus 的可选 NTFS helper 现限制 `$MFT` 为 256 MiB、读取缓冲区为 1 MiB、run-list 为 4,096 项、结果为 2,000 条、JSON 输出为 16 MiB；校验 NTFS 几何与 checked offsets，并限制父路径深度/UTF-16 长度，拒绝重解析点祖先及非法路径组件。超限或无效卷元数据会让 helper 非零退出，旧 Python 调用方随后回退原 `os.scandir()` 扫描。定向 `rustfmt` 和 `git diff --check` 通过；未运行测试或 Windows 实机扫描。主机没有 rustup/Windows 标准库 target，因此 Windows `cfg` 实现未编译验证。该 helper 尚未接入统一 Rust 全磁盘扫描 UI 或 Rust 发行包。
 
 Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_TARGET_DIR=/tmp/osxutility-fast-mft-target cargo check --manifest-path scripts/cCleanerPlus/upstream/tools/fast_large_files/Cargo.toml --locked --offline --jobs 6` 通过。该 macOS check 仅编译非 Windows 入口 stub；本机仅安装 `x86_64-apple-darwin` 标准库，MFT 的 `cfg(windows)` 实现仍未编译。
+
+2026-11-17 Cleaner Plus 缓存迁移 Activity 日志：统一缓存迁移面板的扫描和批量迁移现在通过共享 Activity 记录开始、阶段/数量进度、耗时及终态；取消复用既有 provider 取消令牌。Activity 摘要只含候选/异常或成功/失败/跳过/未完成数量，不含源/目标路径、缓存预设名、当前路径或 provider 错误。迁移工作线程断开时状态记为 Unknown，页面保留重新扫描和重新确认要求。非 Windows host 也编译无平台 API 的缓存迁移面板用于类型检查，实际路由与 Windows provider 仍受 Windows 条件限制。
+
+定向 `rustfmt --check`、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过，保留既有 Android dead-code、Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。Windows target、GUI、真实扫描/迁移和测试未验证。
