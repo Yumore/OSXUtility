@@ -367,7 +367,12 @@ pub fn load_custom_ccleaner_rules() -> Result<Vec<CcleanerRule>, AppError> {
             };
             let json = std::str::from_utf8(&bytes)
                 .map_err(|error| AppError::new(format!("旧版自定义规则编码无效：{error}")))?;
-            let (rules, _, _) = parse_rule_pack_for_import(json)?;
+            let (mut rules, _, _) = parse_rule_pack_for_import(json)?;
+            if let Some(state) =
+                read_legacy_ccleaner_config_file(LegacyCcleanerConfigFile::RuleState)?
+            {
+                import_legacy_ccleaner_rule_state(&mut rules, &state)?;
+            }
             return Ok(rules);
         }
         Err(error) => {

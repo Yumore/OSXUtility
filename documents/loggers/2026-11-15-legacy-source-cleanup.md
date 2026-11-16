@@ -222,3 +222,9 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - Windows `app-platform-windows` 的共享 resolver 检查当前可执行文件旁的 `cdisk_cleaner_bootstrap.json`，支持安装器 `%ENV_VAR%` 展开，并回退检查 `<app>/configs`、`%LOCALAPPDATA%/C Cleaner Plus/configs` 和 `%LOCALAPPDATA%`。全局设置、规则状态和自定义规则分别有 64 KiB/64 KiB/4 MiB 上限；拒绝链接及重解析祖先。
 - Rust 偏好只填补旧全局设置中对应的缺失主题、语言、更新渠道、托盘启用和启动后隐藏值。Rust 规则存储缺失时，读取旧规则排序/启停状态、导入旧自定义规则，并映射内置保护/删除 tombstone。Rust 已有存储优先，旧 JSON 只读且不删除；旧规则状态对自定义项跨类型排序仍未迁完。
 - Python 主程序和两个回归测试仍需保留；手动更换配置目录的设置 UI、旧合并顺序中的自定义项排序、其它 Python 页面/日志及部分全局设置尚未迁完。定向格式检查、`git diff --check`、离线隔离 Cargo 模块检查和 app-unified macOS `cargo check` 通过。Windows target 不在本机 sysroot；Windows 平台 crate 无法用 macOS host 直接检查，未做 Windows runtime 验证，也未运行测试。
+
+## 2026-11-17 Cleaner Plus 自定义规则状态导入
+
+- 旧规则状态文件同时记录内置和自定义规则的逐项启用状态与顺序。此前 Rust 只把它应用于内置规则；现在当 Rust 自定义规则文件不存在、首次从旧自定义规则文件导入时，也将同一状态应用于自定义规则，从而保留自定义项之间的旧顺序和勾选状态。
+- 既有 Rust 自定义规则文件仍优先，不会被旧状态覆盖；旧配置只读且不删除。旧版内置/自定义规则交错顺序、手动配置目录选择与迁移、其它页面及页面日志仍未完成，Python 主程序和两份 Python 回归测试继续保留。产品 Swift/C# 源码当前均为 0。
+- 复核：确认只在 Rust 自定义规则存储缺失且成功发现旧自定义规则文件时读取旧规则状态；Rust 自定义规则文件已存在时不会再应用旧状态，旧 JSON 也不会写入或删除。`rustfmt --check`、`git diff --check`、隔离 Cargo 模块 `cargo check --locked --offline --jobs 6` 与 app-unified macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。隔离检查在 macOS host 编译共享代码，但不覆盖 Windows API/cfg；本机无 Windows target。未运行测试、GUI 或 Windows runtime。
