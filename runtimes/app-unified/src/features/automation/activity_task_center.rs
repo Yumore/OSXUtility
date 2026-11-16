@@ -54,7 +54,7 @@ impl ActivityTaskCenter {
                         self.order.push_front(operation_id.clone());
                     }
                     self.tasks.insert(
-                        operation_id,
+                        operation_id.clone(),
                         ActivityTaskSnapshot {
                             metadata,
                             status: None,
@@ -68,6 +68,7 @@ impl ActivityTaskCenter {
                             summary: String::new(),
                         },
                     );
+                    self.append_task_log_line(&operation_id, self.task_context(&operation_id));
                 }
                 TaskEvent::Progress(progress) => {
                     let session_line = self.tasks.get(&progress.operation_id).map(|task| {
@@ -88,6 +89,16 @@ impl ActivityTaskCenter {
                     if let Some(line) = session_line {
                         self.append_session_log_line(line);
                     }
+                    let task_log_line = self.tasks.get(&progress.operation_id).map(|_| {
+                        let progress_text = progress
+                            .total
+                            .map(|total| format!(" {}/{}", progress.completed, total))
+                            .unwrap_or_default();
+                        format!("{}{}: {}", progress.stage, progress_text, progress.message)
+                    });
+                    if let Some(line) = task_log_line {
+                        self.append_task_log_line(&progress.operation_id, line);
+                    }
                     if let Some(task) = self.tasks.get_mut(&progress.operation_id) {
                         task.stage = progress.stage;
                         task.completed = Some(progress.completed);
@@ -106,6 +117,7 @@ impl ActivityTaskCenter {
                         result.status,
                         result.summary
                     ));
+                    self.append_task_log_line(&result.operation_id, result.summary.clone());
                     self.finish(&result.operation_id, result.status, result.summary)
                 }
                 TaskEvent::Failed(error) => {
@@ -117,7 +129,9 @@ impl ActivityTaskCenter {
                             context,
                             error
                         ));
-                        self.finish(operation_id, OperationStatus::Failure, error.to_string());
+                        let detail = error.to_string();
+                        self.append_task_log_line(operation_id, detail.clone());
+                        self.finish(operation_id, OperationStatus::Failure, detail);
                     }
                 }
                 TaskEvent::Log {
@@ -138,15 +152,7 @@ impl ActivityTaskCenter {
                     if let Some(line) = session_line {
                         self.append_session_log_line(line);
                     }
-                    if let Some(task) = self.tasks.get_mut(&operation_id) {
-                        task.logs
-                            .push_back(message.chars().take(4_096).collect::<String>());
-                        while task.logs.len() > MAX_TASK_LOG_LINES
-                            || task.logs.iter().map(String::len).sum::<usize>() > MAX_TASK_LOG_BYTES
-                        {
-                            task.logs.pop_front();
-                        }
-                    }
+                    self.append_task_log_line(&operation_id, message);
                 }
                 TaskEvent::ConfirmationRequired(_) | TaskEvent::ReportReady { .. } => {}
             }
@@ -231,6 +237,25 @@ impl ActivityTaskCenter {
             } else {
                 self.session_log_bytes = 0;
                 break;
+            }
+        }
+    }
+
+    fn append_task_log_line(&mut self, operation_id: &OperationId, line: String) {
+        let line = line
+            .chars()
+            .take(4_096)
+            .filter(|character| !character.is_control() || *character == '\t')
+            .collect::<String>();
+        if line.is_empty() {
+            return;
+        }
+        if let Some(task) = self.tasks.get_mut(operation_id) {
+            task.logs.push_back(line);
+            while task.logs.len() > MAX_TASK_LOG_LINES
+                || task.logs.iter().map(String::len).sum::<usize>() > MAX_TASK_LOG_BYTES
+            {
+                task.logs.pop_front();
             }
         }
     }
