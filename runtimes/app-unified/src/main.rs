@@ -1795,9 +1795,12 @@ impl UnifiedApp {
         );
         #[cfg(windows)]
         let ccleaner_space_usage_panel =
-            ccleaner_space_usage_panel::CCleanerSpaceUsagePanel::new(std::sync::Arc::new(
-                app_platform_windows::WindowsCCleanerSpaceUsageProvider::default(),
-            ));
+            ccleaner_space_usage_panel::CCleanerSpaceUsagePanel::new(
+                activity_task_handle.clone(),
+                std::sync::Arc::new(
+                    app_platform_windows::WindowsCCleanerSpaceUsageProvider::default(),
+                ),
+            );
         #[cfg(windows)]
         let ccleaner_download_organizer_panel =
             ccleaner_download_organizer_panel::CCleanerDownloadOrganizerPanel::new(
@@ -5478,7 +5481,8 @@ impl UnifiedApp {
             }
         }
         #[cfg(windows)]
-        self.ccleaner_space_usage_panel.poll(context);
+        self.ccleaner_space_usage_panel
+            .poll(context, self.preferences.language);
         #[cfg(windows)]
         {
             self.ccleaner_download_organizer_panel

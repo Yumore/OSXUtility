@@ -496,3 +496,5 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 2026-11-17 Cleaner Plus 缓存迁移 Activity 日志：统一缓存迁移面板的扫描和批量迁移现在通过共享 Activity 记录开始、阶段/数量进度、耗时及终态；取消复用既有 provider 取消令牌。Activity 摘要只含候选/异常或成功/失败/跳过/未完成数量，不含源/目标路径、缓存预设名、当前路径或 provider 错误。迁移工作线程断开时状态记为 Unknown，页面保留重新扫描和重新确认要求。非 Windows host 也编译无平台 API 的缓存迁移面板用于类型检查，实际路由与 Windows provider 仍受 Windows 条件限制。
 
 定向 `rustfmt --check`、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过，保留既有 Android dead-code、Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。Windows target、GUI、真实扫描/迁移和测试未验证。
+
+2026-11-17 Cleaner Plus 磁盘空间 Activity 日志：空间扫描、确认后的删除/回收站处置与位置打开接入共享 Activity；扫描/删除的 Activity 与页面复用同一取消令牌。摘要只包含扫描项、候选、跳过、问题和处置计数，不记录路径或原始错误；根目录不可访问时记为失败，部分扫描记为部分完成，删除线程异常断开时记为 Unknown 并要求重扫。成功处置后的自动复扫单独创建 Activity。定向 rustfmt、`git diff --check` 与锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；Windows provider/路由、真实清理与 GUI 未验证，未运行测试。

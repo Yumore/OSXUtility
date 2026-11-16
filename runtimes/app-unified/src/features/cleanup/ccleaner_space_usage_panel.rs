@@ -1,3 +1,5 @@
+use crate::activity_task_handle::ActivityTaskHandle;
+use crate::activity_task_reporter::ActivityTaskReporter;
 use crate::{language::Language, material_card};
 use app_core::cancellation::CancellationToken;
 use app_core::ccleaner_space_usage::{
@@ -44,6 +46,8 @@ enum DeleteReportLine {
 /// The result list is a read-only preview; actions require selection, a second review,
 /// a mode-specific phrase, and backend identity/path/safety checks.
 pub(super) struct CCleanerSpaceUsagePanel {
+    activity_tasks: ActivityTaskHandle,
+    activity: Option<ActivityTaskReporter>,
     provider: Arc<dyn CCleanerSpaceUsageProvider>,
     available_roots: Vec<String>,
     selected_roots: BTreeSet<String>,
@@ -61,13 +65,17 @@ pub(super) struct CCleanerSpaceUsagePanel {
     active_operation: Option<ActiveOperation>,
     entry_scan_pending: bool,
     delete_result: Option<SpaceDeleteResult>,
+    requested_delete_count: usize,
     delete_report: Vec<DeleteReportLine>,
     error: Option<String>,
     notice: Option<String>,
 }
 
 impl CCleanerSpaceUsagePanel {
-    pub(super) fn new(provider: Arc<dyn CCleanerSpaceUsageProvider>) -> Self {
+    pub(super) fn new(
+        activity_tasks: ActivityTaskHandle,
+        provider: Arc<dyn CCleanerSpaceUsageProvider>,
+    ) -> Self {
         let available_roots = provider.available_roots();
         let selected_roots = available_roots
             .iter()
@@ -77,6 +85,8 @@ impl CCleanerSpaceUsagePanel {
             .into_iter()
             .collect();
         Self {
+            activity_tasks,
+            activity: None,
             provider,
             available_roots,
             selected_roots,
@@ -94,6 +104,7 @@ impl CCleanerSpaceUsagePanel {
             active_operation: None,
             entry_scan_pending: false,
             delete_result: None,
+            requested_delete_count: 0,
             delete_report: Vec::new(),
             error: None,
             notice: None,
@@ -104,21 +115,22 @@ impl CCleanerSpaceUsagePanel {
         self.active_operation.is_some()
     }
 
-    pub(super) fn refresh_on_entry(&mut self, host_busy: bool) {
+    pub(super) fn refresh_on_entry(&mut self, host_busy: bool, language: Language) {
         self.entry_scan_pending = true;
         if !self.has_local_entry_target() {
             self.error = Some("Automatic scans only run on local directories without reparse points. Use Scan to validate a custom path.".to_owned());
             return;
         }
-        self.try_start_entry_scan(host_busy);
+        self.try_start_entry_scan(host_busy, language);
     }
 
     pub(super) fn clear_entry_scan_pending(&mut self) {
         self.entry_scan_pending = false;
     }
 
-    pub(super) fn poll(&mut self, context: &egui::Context) {
-        self.poll_worker();
+    pub(super) fn poll(&mut self, context: &egui::Context, language: Language) {
+        self.poll_worker(language);
+        self.report_activity_progress(language);
         if self.is_busy() {
             context.request_repaint_after(Duration::from_millis(120));
         }
@@ -131,7 +143,7 @@ impl CCleanerSpaceUsagePanel {
         language: Language,
         host_busy: bool,
     ) {
-        self.poll(ui.ctx());
+        self.poll(ui.ctx(), language);
         material_card(ui, theme, |ui| self.show_contents(ui, language, host_busy));
     }
 
@@ -199,7 +211,7 @@ impl CCleanerSpaceUsagePanel {
         if scan_options_changed {
             self.invalidate_preview();
         }
-        self.try_start_entry_scan(host_busy);
+        self.try_start_entry_scan(host_busy, language);
         match self.active_operation {
             Some(ActiveOperation::Scan) => {
                 crate::loading(ui, text("space_usage_loading_scan"));
@@ -240,7 +252,7 @@ impl CCleanerSpaceUsagePanel {
                 )
                 .clicked()
             {
-                self.start_scan(host_busy);
+                self.start_scan(host_busy, language);
             }
             if ui
                 .add_enabled(
@@ -376,7 +388,7 @@ impl CCleanerSpaceUsagePanel {
                         if let RowAction::Reveal(id) =
                             self.render_candidate_row(ui, language, candidate, host_busy)
                         {
-                            self.start_reveal(result.scan_id.clone(), id);
+                            self.start_reveal(result.scan_id.clone(), id, language);
                         }
                     }
                 });
@@ -553,7 +565,7 @@ impl CCleanerSpaceUsagePanel {
                     )
                     .clicked()
                 {
-                    self.execute_delete(host_busy);
+                    self.execute_delete(host_busy, language);
                 }
                 if ui
                     .add_enabled(!self.is_busy(), egui::Button::new(text("space_usage_back")))
@@ -589,7 +601,7 @@ impl CCleanerSpaceUsagePanel {
         );
     }
 
-    fn start_scan(&mut self, host_busy: bool) {
+    fn start_scan(&mut self, host_busy: bool, language: Language) {
         if self.is_busy() || host_busy {
             return;
         }
@@ -610,8 +622,7 @@ impl CCleanerSpaceUsagePanel {
             min_size_bytes: u64::from(self.min_size_mib).saturating_mul(MIB),
             ..SpaceScanOptions::default()
         };
-        let cancellation = CancellationToken::default();
-        self.cancellation = cancellation.clone();
+        let cancellation = self.begin_activity(ActiveOperation::Scan, language);
         let progress = Arc::clone(&self.scan_progress);
         if let Ok(mut slot) = progress.lock() {
             *slot = None;
@@ -636,7 +647,6 @@ impl CCleanerSpaceUsagePanel {
             let _ = sender.send(WorkerMessage::Scan(result));
         });
         self.receiver = Some(receiver);
-        self.active_operation = Some(ActiveOperation::Scan);
         self.result = None;
         self.selected.clear();
         self.pending_confirmation = false;
@@ -645,10 +655,10 @@ impl CCleanerSpaceUsagePanel {
         self.notice = None;
     }
 
-    fn try_start_entry_scan(&mut self, host_busy: bool) {
+    fn try_start_entry_scan(&mut self, host_busy: bool, language: Language) {
         if self.entry_scan_pending && !self.is_busy() && !host_busy && self.has_local_entry_target()
         {
-            self.start_scan(host_busy);
+            self.start_scan(host_busy, language);
         }
     }
 
@@ -666,7 +676,7 @@ impl CCleanerSpaceUsagePanel {
         }
     }
 
-    fn execute_delete(&mut self, host_busy: bool) {
+    fn execute_delete(&mut self, host_busy: bool, language: Language) {
         if host_busy || self.is_busy() || !self.pending_confirmation {
             return;
         }
@@ -676,12 +686,12 @@ impl CCleanerSpaceUsagePanel {
             return;
         };
         let ids = self.selected.iter().cloned().collect::<Vec<_>>();
+        self.requested_delete_count = ids.len();
         let scan_id = scan.scan_id.clone();
         let confirmation = self.confirmation.clone();
         let mode = self.mode;
         let provider = Arc::clone(&self.provider);
-        let cancellation = CancellationToken::default();
-        self.cancellation = cancellation.clone();
+        let cancellation = self.begin_activity(ActiveOperation::Delete, language);
         let progress = Arc::clone(&self.delete_progress);
         if let Ok(mut slot) = progress.lock() {
             *slot = None;
@@ -703,16 +713,16 @@ impl CCleanerSpaceUsagePanel {
             let _ = sender.send(WorkerMessage::Delete(result));
         });
         self.receiver = Some(receiver);
-        self.active_operation = Some(ActiveOperation::Delete);
         self.pending_confirmation = false;
         self.error = None;
         self.notice = None;
     }
 
-    fn start_reveal(&mut self, scan_id: String, id: String) {
+    fn start_reveal(&mut self, scan_id: String, id: String, language: Language) {
         if self.is_busy() {
             return;
         }
+        let _cancellation = self.begin_activity(ActiveOperation::Reveal, language);
         let provider = Arc::clone(&self.provider);
         let (sender, receiver) = mpsc::channel();
         thread::spawn(move || {
@@ -723,7 +733,8 @@ impl CCleanerSpaceUsagePanel {
         self.error = None;
     }
 
-    fn poll_worker(&mut self) {
+    fn poll_worker(&mut self, language: Language) {
+        let text = |key| crate::language::text(language, key);
         let Some(receiver) = self.receiver.as_ref() else {
             return;
         };
@@ -735,8 +746,28 @@ impl CCleanerSpaceUsagePanel {
                 self.receiver = None;
                 self.active_operation = None;
                 if operation == Some(ActiveOperation::Delete) {
+                    self.requested_delete_count = 0;
                     self.clear_scan_after_uncertain_delete();
                 }
+                let (status, summary_key) = match operation {
+                    Some(ActiveOperation::Scan) if self.cancellation.is_cancelled() => (
+                        app_core::status::OperationStatus::Cancelled,
+                        "space_usage_activity_cancelled",
+                    ),
+                    Some(ActiveOperation::Scan) => (
+                        app_core::status::OperationStatus::Failure,
+                        "space_usage_activity_failed",
+                    ),
+                    Some(ActiveOperation::Delete) => (
+                        app_core::status::OperationStatus::Unknown,
+                        "space_usage_activity_unknown",
+                    ),
+                    Some(ActiveOperation::Reveal) | None => (
+                        app_core::status::OperationStatus::Failure,
+                        "space_usage_activity_failed",
+                    ),
+                };
+                self.finish_activity(status, text(summary_key).to_owned());
                 self.error = Some(match operation {
                     Some(ActiveOperation::Delete) => "The cleanup worker stopped unexpectedly. Scan again before another cleanup.",
                     Some(ActiveOperation::Scan) => "The disk-space scan stopped unexpectedly.",
@@ -749,19 +780,80 @@ impl CCleanerSpaceUsagePanel {
         self.active_operation = None;
         match message {
             WorkerMessage::Scan(Ok(result)) => {
+                let candidates = result.candidates.len();
+                let issues = result.errors.len().saturating_add(result.errors_truncated);
+                let activity_status = if result.cancelled {
+                    app_core::status::OperationStatus::Cancelled
+                } else if result.roots.is_empty() && result.scanned_entries == 0 {
+                    app_core::status::OperationStatus::Failure
+                } else if result.skipped_entries > 0 || issues > 0 || result.limited {
+                    app_core::status::OperationStatus::Partial
+                } else {
+                    app_core::status::OperationStatus::Success
+                };
+                let activity_summary = render_space_activity_template(
+                    language,
+                    "space_usage_activity_scan_summary",
+                    &[
+                        ("scanned", result.scanned_entries.to_string()),
+                        ("candidates", candidates.to_string()),
+                        ("skipped", result.skipped_entries.to_string()),
+                        ("issues", issues.to_string()),
+                    ],
+                );
                 self.notice = Some(result.message.clone());
                 self.result = Some(result);
                 self.selected.clear();
+                self.finish_activity(activity_status, activity_summary);
             }
             WorkerMessage::Scan(Err(error)) => {
+                self.finish_activity(
+                    app_core::status::OperationStatus::Failure,
+                    text("space_usage_activity_failed").to_owned(),
+                );
                 self.error = Some(error);
                 self.notice = None;
             }
             WorkerMessage::Delete(Ok(result)) => {
+                let recycled = result.recycled_ids.len();
+                let deleted = result.permanently_deleted_ids.len();
+                let failed = result.failed.len();
+                let partial = result.partially_changed_ids.len();
+                let accounted = result
+                    .recycled_ids
+                    .iter()
+                    .chain(result.permanently_deleted_ids.iter())
+                    .chain(result.failed.iter().map(|(id, _)| id))
+                    .chain(result.partially_changed_ids.iter())
+                    .map(String::as_str)
+                    .collect::<BTreeSet<_>>();
+                let remaining = self.requested_delete_count.saturating_sub(accounted.len());
+                let has_success = recycled > 0 || deleted > 0 || partial > 0;
+                let activity_status = if result.cancelled {
+                    if has_success || failed > 0 {
+                        app_core::status::OperationStatus::Partial
+                    } else {
+                        app_core::status::OperationStatus::Cancelled
+                    }
+                } else if failed > 0 && recycled == 0 && deleted == 0 && partial == 0 {
+                    app_core::status::OperationStatus::Failure
+                } else if failed > 0 || partial > 0 || remaining > 0 {
+                    app_core::status::OperationStatus::Partial
+                } else {
+                    app_core::status::OperationStatus::Success
+                };
+                let activity_summary = render_space_activity_template(
+                    language,
+                    "space_usage_activity_delete_summary",
+                    &[
+                        ("recycled", recycled.to_string()),
+                        ("deleted", deleted.to_string()),
+                        ("failed", failed.to_string()),
+                        ("partial", partial.to_string()),
+                        ("remaining", remaining.to_string()),
+                    ],
+                );
                 self.prepare_delete_report(&result);
-                let has_success = !result.recycled_ids.is_empty()
-                    || !result.permanently_deleted_ids.is_empty()
-                    || !result.partially_changed_ids.is_empty();
                 self.delete_result = Some(result);
                 self.selected.clear();
                 self.confirmation.clear();
@@ -769,21 +861,121 @@ impl CCleanerSpaceUsagePanel {
                 if has_success {
                     self.notice =
                         Some("Selected items were processed or partially changed.".to_owned());
-                    self.start_scan(false);
                 } else {
                     self.notice =
                         Some("No item was processed. Failures are listed individually.".to_owned());
                 }
+                self.requested_delete_count = 0;
+                self.finish_activity(activity_status, activity_summary);
+                if has_success {
+                    self.start_scan(false, language);
+                }
             }
             WorkerMessage::Delete(Err(error)) => {
+                self.finish_activity(
+                    app_core::status::OperationStatus::Unknown,
+                    text("space_usage_activity_unknown").to_owned(),
+                );
+                self.requested_delete_count = 0;
                 self.clear_scan_after_uncertain_delete();
                 self.error = Some(error);
                 self.notice = None;
             }
             WorkerMessage::Reveal(Ok(())) => {
+                self.finish_activity(
+                    app_core::status::OperationStatus::Success,
+                    crate::language::text(language, "space_usage_activity_reveal_success")
+                        .to_owned(),
+                );
                 self.notice = Some("Opened the selected location.".to_owned())
             }
-            WorkerMessage::Reveal(Err(error)) => self.error = Some(error),
+            WorkerMessage::Reveal(Err(error)) => {
+                self.finish_activity(
+                    app_core::status::OperationStatus::Failure,
+                    crate::language::text(language, "space_usage_activity_failed").to_owned(),
+                );
+                self.error = Some(error);
+            }
+        }
+    }
+
+    fn begin_activity(
+        &mut self,
+        operation: ActiveOperation,
+        language: Language,
+    ) -> CancellationToken {
+        let cancellation = CancellationToken::default();
+        self.cancellation = cancellation.clone();
+        self.active_operation = Some(operation);
+        let (title_key, stage_key) = match operation {
+            ActiveOperation::Scan => ("space_usage_loading_scan", "space_usage_loading_scan"),
+            ActiveOperation::Delete => ("space_usage_loading_delete", "space_usage_loading_delete"),
+            ActiveOperation::Reveal => ("space_usage_loading_reveal", "space_usage_loading_reveal"),
+        };
+        let text = |key| crate::language::text(language, key);
+        let mut activity = if operation == ActiveOperation::Reveal {
+            self.activity_tasks
+                .begin(text(title_key), text("nav_cleanup"))
+        } else {
+            self.activity_tasks.begin_cancellable(
+                text(title_key),
+                text("nav_cleanup"),
+                cancellation.clone(),
+            )
+        };
+        let stage = text(stage_key);
+        activity.progress(stage, None, None, stage);
+        self.activity = Some(activity);
+        cancellation
+    }
+
+    fn report_activity_progress(&mut self, language: Language) {
+        let operation = self.active_operation;
+        let Some(activity) = self.activity.as_mut() else {
+            return;
+        };
+        let text = |key| crate::language::text(language, key);
+        match operation {
+            Some(ActiveOperation::Scan) => {
+                let progress = self.scan_progress.lock().ok().and_then(|slot| slot.clone());
+                if let Some(progress) = progress {
+                    activity.progress(
+                        text("space_usage_loading_scan"),
+                        Some(progress.scanned_entries as u64),
+                        None,
+                        render_space_activity_template(
+                            language,
+                            "space_usage_activity_scan_progress",
+                            &[
+                                ("scanned", progress.scanned_entries.to_string()),
+                                ("candidates", progress.candidates_found.to_string()),
+                            ],
+                        ),
+                    );
+                }
+            }
+            Some(ActiveOperation::Delete) => {
+                let progress = self
+                    .delete_progress
+                    .lock()
+                    .ok()
+                    .and_then(|slot| slot.clone());
+                if let Some(progress) = progress {
+                    activity.progress(
+                        text("space_usage_loading_delete"),
+                        Some(progress.completed as u64),
+                        Some(progress.total as u64),
+                        text("space_usage_activity_delete_progress"),
+                    );
+                }
+            }
+            Some(ActiveOperation::Reveal) | None => {}
+        }
+    }
+
+    fn finish_activity(&mut self, status: app_core::status::OperationStatus, summary: String) {
+        if let Some(mut activity) = self.activity.take() {
+            activity.finish(status, summary);
         }
     }
 
@@ -835,6 +1027,18 @@ impl CCleanerSpaceUsagePanel {
             self.delete_report.push(DeleteReportLine::Cancelled);
         }
     }
+}
+
+fn render_space_activity_template(
+    language: Language,
+    key: &str,
+    values: &[(&str, String)],
+) -> String {
+    let mut rendered = crate::language::text(language, key).to_owned();
+    for (placeholder, value) in values {
+        rendered = rendered.replace(&format!("{{{placeholder}}}"), value);
+    }
+    rendered
 }
 
 fn same_local_drive(left: &str, right: &str) -> bool {

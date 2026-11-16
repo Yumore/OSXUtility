@@ -117,7 +117,8 @@ impl UnifiedApp {
                 if self.ccleaner_space_usage_panel.is_busy() {
                     self.ccleaner_space_usage_tab_active = true;
                 } else if !self.cleanup_busy() && !self.security_operation_running() {
-                    self.ccleaner_space_usage_panel.refresh_on_entry(false);
+                    self.ccleaner_space_usage_panel
+                        .refresh_on_entry(false, self.preferences.language);
                     self.ccleaner_space_usage_tab_active = true;
                 }
             }

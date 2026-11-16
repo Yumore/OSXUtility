@@ -953,3 +953,9 @@ Windows 注册表候选扫描和已复核修复现在进入共享 Activity。修
 统一 Cleanup 的常用缓存扫描与批量迁移现在接入共享 Activity。任务进度只记录本地化阶段和项目计数；扫描摘要只包含候选数及读取/估算异常数；迁移摘要只包含成功、失败、跳过和未完成项数。Activity 取消复用页面现有取消令牌。源/目标路径、预设名和 provider 错误仍只显示在原缓存迁移页面；迁移线程异常断开时 Activity 使用“结果未知”并要求重新扫描。
 
 缓存迁移面板现可在非 Windows host 条件编译下进行类型检查，实际导航和 Windows provider 仍保持 Windows 限定。定向 rustfmt、差异检查和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；本机检查未编译 Windows 路由/provider，也未运行测试、GUI 或实际缓存扫描/迁移。
+
+## 2026-11-17 Cleaner Plus 磁盘空间 Activity 日志
+
+磁盘空间扫描、确认后的回收站/永久删除、打开所选位置现在接入共享 Activity。扫描和处置复用页面的取消令牌；进度与终态仅记录扫描/处置计数，不包含根目录、候选路径和 provider 原始错误。扫描无可访问根目录时标记失败；部分访问、跳过或受限扫描标记为部分完成。处置异常断开时标记结果未知并清除旧扫描预览；成功处置后的自动复扫作为单独 Activity 任务记录。路径和逐项错误仍保留在磁盘空间页面。
+
+定向 `rustfmt --check`、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过。Windows 专属 provider/路由与实际扫描、处置及 UI 未验证；未运行测试。
