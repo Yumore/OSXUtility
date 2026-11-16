@@ -878,12 +878,12 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 
 Windows 端共用旧配置 resolver 读取 `cdisk_cleaner_bootstrap.json`、全局设置、内置规则状态与自定义规则文件。定位支持 `%ENV_VAR%` 展开及旧安装器默认目录；文件读取有大小和链接/重解析点约束。Rust 仅在对应新字段/文件缺失时导入主题、语言、更新渠道、托盘设置、规则启停/排序、保护偏好/删除 tombstone 和自定义规则；Rust 已有设置始终优先，旧文件只读保留。
 
-自定义规则的旧 JSON 已映射到 Rust 规则类型；首次从旧文件导入时也会恢复旧状态文件中的自定义项启用状态和自定义项相互顺序。Rust 现以持久化的类别序列保留内置与自定义规则的交错顺序，并用于规则管理表、导入/导出、估算和执行；旧版混排顺序会在 Rust 规则存储尚未接管时导入。旧版手动更换配置目录 UI、其它全局设置及 Cleaner Plus 其它页面/日志仍待迁移。产品 Swift/C# 跟踪源码为零；Python 主程序及两个回归测试因仍有未迁移行为继续保留。macOS app-unified 检查和隔离模块检查只覆盖 macOS host 可编译代码，Windows target/runtime 验证仍待 Windows 环境。
+自定义规则的旧 JSON 已映射到 Rust 规则类型；首次从旧文件导入时也会恢复旧状态文件中的自定义项启用状态和自定义项相互顺序。Rust 现以持久化的类别序列保留内置与自定义规则的交错顺序，并用于规则管理表、导入/导出、估算和执行；旧版混排顺序会在 Rust 规则存储尚未接管时导入。Cleaner Plus 手动更换配置目录已迁入；诊断导出按规则清理、计划清理、下载整理、软链接和缓存迁移分组包含现有操作历史摘要，但 Python 会话日志及各页面逐行日志仍未完整迁入。其它全局设置和页面工作流仍待复核。产品 Swift/C# 跟踪源码为零；Python 主程序及两个回归测试因仍有未迁移行为继续保留。macOS app-unified 检查和隔离模块检查只覆盖 macOS host 可编译代码，Windows target/runtime 验证仍待 Windows 环境。
 
 ## 2026-11-17 Cleaner Plus 配置目录选择与旧源码复核
 
 - Windows Material 顶栏新增 Cleaner Plus 数据目录菜单，可选择已有文件夹或恢复 `%LOCALAPPDATA%/AntiDefender` 默认目录。路径选择保存在 `%APPDATA%/OSXUtility/ccleaner-config-directory.json`（缺少 `%APPDATA%` 时回退到 `%LOCALAPPDATA%`）；规则状态、自定义规则、管理器偏好、规则包缓存和清理审计统一读取当前目录。
 - 切换前仅迁移受支持 Rust 状态文件和经格式校验的规则包缓存；每个状态文件有字节上限，规则包缓存迁移另有限额。目标已有普通文件优先保留，源目录不删除；目录指针在迁移完成后原子更新。切换会重载规则管理、估算、执行和商店面板；有后台规则操作或未保存规则改动时禁用切换。
-- 旧 `cdisk_cleaner_*` 配置读取器优先检查当前选择目录，兼容旧版手动配置目录中的设置/规则数据。Python 主程序还有其它页面、日志、设置和工作流没有 Rust 对等实现，因此本次不删除其主程序或两个上游测试。
+- 旧 `cdisk_cleaner_*` 配置读取器优先检查当前选择目录，兼容旧版手动配置目录中的设置/规则数据。Rust 诊断导出现在单独分组展示规则清理、计划清理、下载整理、软链接及缓存迁移操作摘要，兼容旧规则清理历史标记；这不等同于迁入 Python 会话和页面逐行日志。Python 主程序仍有其它页面、日志、设置和工作流没有 Rust 对等实现，因此保留其主程序和两个上游测试。
 - 当前受跟踪产品源码为 Swift 0、C# 0、Python 3；此前已迁完的 Swift、C# 与许可证收集 Python 工具源码已不在跟踪清单中。Cargo 工具链/依赖目录中的第三方源码不计入。没有发现可进一步删除的整文件。
 - 验证：定向 Rust 格式检查、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过。Windows `cargo check --target x86_64-pc-windows-msvc` 因目标标准库缺少 `core` 失败，因此 Windows 专属 UI/API 分支未编译；未运行测试、GUI 或 Windows 实机行为。

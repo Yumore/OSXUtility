@@ -8024,6 +8024,11 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
             "清理 Cleaner Plus 規則",
             "Clean Cleaner Plus rules",
         ],
+        "rule_execution_history_target" => [
+            "Cleaner Plus 规则清理",
+            "Cleaner Plus 規則清理",
+            "Cleaner Plus rule cleanup",
+        ],
         "rule_execution_history_summary" => [
             "成功 {succeeded} 项 · 失败 {failed} 项 · {bytes}",
             "成功 {succeeded} 項 · 失敗 {failed} 項 · {bytes}",

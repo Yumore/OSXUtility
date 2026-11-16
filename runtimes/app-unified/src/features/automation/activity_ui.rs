@@ -279,8 +279,56 @@ impl UnifiedApp {
                 redact_diagnostic_text(&event.detail)
             ));
         }
+
+        report.push(String::new());
+        report.push("===== Cleaner Plus workflow action history =====".to_owned());
+        for (page, target_key) in [
+            ("Rule cleanup", "rule_execution_history_target"),
+            ("Scheduled cleanup", "scheduled_cleanup_history_target"),
+            ("Download organizer", "download_organizer_history_target"),
+            ("Soft-link", "softlink_history_target"),
+            ("Cache migration", "cache_migration_history_target"),
+        ] {
+            report.push(format!("--- {page} ---"));
+            let events = self
+                .automation
+                .actions
+                .iter()
+                .filter(|event| {
+                    matches_localized_value(&event.target, target_key)
+                        || (target_key == "rule_execution_history_target"
+                            && matches_localized_value(
+                                &event.action,
+                                "rule_execution_history_action",
+                            ))
+                })
+                .take(200)
+                .collect::<Vec<_>>();
+            if events.is_empty() {
+                report.push("(no recorded actions)".to_owned());
+                continue;
+            }
+            for event in events {
+                report.push(format!(
+                    "[{}] {} | {}",
+                    crate::memory_automation::format_timestamp(event.captured_at_millis),
+                    redact_diagnostic_text(&event.action),
+                    redact_diagnostic_text(&event.detail)
+                ));
+            }
+        }
         report.join("\n") + "\n"
     }
+}
+
+fn matches_localized_value(value: &str, key: &str) -> bool {
+    [
+        crate::language::Language::SimplifiedChinese,
+        crate::language::Language::TraditionalChinese,
+        crate::language::Language::English,
+    ]
+    .into_iter()
+    .any(|language| crate::language::text(language, key) == value)
 }
 
 fn write_diagnostics_report(path: &std::path::Path, report: &str) -> Result<(), String> {

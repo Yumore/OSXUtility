@@ -1,4 +1,4 @@
-use crate::language::{Language, text};
+use crate::language::{text, Language};
 use crate::material_card;
 use app_core::cancellation::CancellationToken;
 use app_core::ccleaner_rule_execution::{
@@ -9,7 +9,7 @@ use app_core::ccleaner_rule_execution::{
 use app_core::ccleaner_rules::CcleanerRule;
 use app_material::ThemeMode;
 use eframe::egui;
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -920,7 +920,7 @@ fn execution_history_event(
     }
     (
         text(language, "rule_execution_history_action").to_owned(),
-        "Windows".to_owned(),
+        text(language, "rule_execution_history_target").to_owned(),
         summary,
     )
 }

@@ -468,3 +468,9 @@
 - Kudu Malware Protection 固定界面文案已接入简中、繁中和英语目录，覆盖扫描、隔离区、允许列表、确认流程、严重级别及结果摘要；原始路径、命中详情和扫描器/提供器诊断保留为动态数据。103 个引用键占位符审计、定向 rustfmt、`git diff --check` 和锁定离线 macOS `cargo check -p app-unified` 通过。Windows 专属页面路由未在本机 Windows 目标编译或运行。
 
 2026-11-16 C Cleaner Plus 规则商店迁入：统一 Windows Cleanup 新增 egui Material 规则商店页，后台加载/刷新远程规则索引，显示包来源/摘要/详情，支持取消下载并导入、缓存回退、查看/打开/删除/清理通过校验的缓存包。导入保留旧版精确规则身份、重复跳过统计及规则包勾选/排序状态，原子写入自定义规则；导入后刷新规则估算面板。列表未完成加载时右侧详情卡显示 loading，固定文案支持简中/繁中/英语。macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified`、定向 rustfmt、39 个规则商店/导航翻译键检查及 `git diff --check` 通过。Windows Rust target 标准库未安装，故 Windows 专属 UI/provider 未能目标编译；未运行测试、GUI、网络下载或缓存写操作。
+
+## 2026-11-17 Cleaner Plus 诊断操作历史分组
+
+Activity 诊断导出新增 Cleaner Plus 规则清理、计划清理、下载整理、软链接和缓存迁移的分组操作历史；匹配当前三种 UI 语言及历史记录采用的语言，规则清理也识别旧版以 Windows 为目标的记录。每类最多读取现有 Automation 最近 200 条事件，继续使用诊断路径脱敏；没有新增路径读取或持久化。Python 原始会话日志和页面逐行文本仍未迁入，不能据此删除 Python 主程序或测试。
+
+定向 `rustfmt --check`、`git diff --check`、锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。Cargo 仅验证 macOS host 可编译代码；Windows 专属运行行为和 GUI 未验证。未运行测试。
