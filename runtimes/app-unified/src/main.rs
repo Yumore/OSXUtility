@@ -61,6 +61,8 @@ mod android_quickapp_panel;
 mod android_stay_awake_restore_panel;
 #[path = "features/cleanup/cleanup.rs"]
 mod cleanup;
+#[path = "features/cleanup/disk_scan_profile.rs"]
+mod disk_scan_profile;
 #[path = "features/cleanup/cleanup_ui.rs"]
 mod cleanup_ui;
 #[cfg(windows)]
@@ -865,6 +867,12 @@ struct UnifiedApp {
     cleanup_report: Option<cleanup::LargeFileReport>,
     cleanup_error: Option<String>,
     pending_cleanup_scan: Option<Receiver<Result<cleanup::LargeFileReport, String>>>,
+    large_file_disk_profile: Option<disk_scan_profile::DiskScanProfile>,
+    pending_large_file_profile_refresh: Option<(
+        String,
+        Receiver<Result<disk_scan_profile::DiskScanProfile, String>>,
+    )>,
+    large_file_profile_error: Option<String>,
     confirm_large_file_trash: Option<cleanup::LargeFile>,
     pending_large_file_trash: Option<Receiver<Result<String, String>>>,
     pending_cleanup_action_context: Option<(String, String)>,
@@ -2265,6 +2273,9 @@ impl UnifiedApp {
             cleanup_report: None,
             cleanup_error: None,
             pending_cleanup_scan: None,
+            large_file_disk_profile: None,
+            pending_large_file_profile_refresh: None,
+            large_file_profile_error: None,
             confirm_large_file_trash: None,
             pending_large_file_trash: None,
             pending_cleanup_action_context: None,
@@ -2941,7 +2952,7 @@ impl UnifiedApp {
     }
 
     fn start_large_file_scan(&mut self) {
-        if self.cleanup_busy() {
+        if self.cleanup_busy() || self.pending_large_file_profile_refresh.is_some() {
             return;
         }
         let path = self.cleanup_path.clone();
@@ -2952,6 +2963,8 @@ impl UnifiedApp {
         });
         self.cleanup_report = None;
         self.cleanup_error = None;
+        self.large_file_disk_profile = None;
+        self.large_file_profile_error = None;
         self.confirm_large_file_trash = None;
         self.pending_cleanup_scan = Some(receiver);
     }
@@ -4018,6 +4031,7 @@ impl UnifiedApp {
 
     fn cleanup_busy_excluding_windows_clear_base(&self) -> bool {
         self.pending_cleanup_scan.is_some()
+            || self.pending_large_file_profile_refresh.is_some()
             || self.pending_duplicate_scan.is_some()
             || self.pending_empty_folder_scan.is_some()
             || self.pending_empty_folder_trash.is_some()
@@ -5808,6 +5822,10 @@ impl UnifiedApp {
         if let Some(receiver) = &self.pending_cleanup_scan {
             match receiver.try_recv() {
                 Ok(Ok(report)) => {
+                    if report.disk_profile.requested_path == self.cleanup_path.trim() {
+                        self.large_file_profile_error = report.disk_profile.cache_warning.clone();
+                    }
+                    self.large_file_disk_profile = Some(report.disk_profile.clone());
                     self.cleanup_report = Some(report);
                     self.pending_cleanup_scan = None;
                 }
@@ -5821,6 +5839,34 @@ impl UnifiedApp {
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
+        if let Some((requested_path, receiver)) = &self.pending_large_file_profile_refresh {
+            let request_is_current = requested_path.trim() == self.cleanup_path.trim();
+            match receiver.try_recv() {
+                Ok(Ok(profile)) => {
+                    if request_is_current {
+                        self.large_file_profile_error = profile.cache_warning.clone();
+                        self.large_file_disk_profile = Some(profile);
+                    }
+                    self.pending_large_file_profile_refresh = None;
+                }
+                Ok(Err(error)) => {
+                    if request_is_current {
+                        self.large_file_profile_error = Some(error);
+                    }
+                    self.pending_large_file_profile_refresh = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    if request_is_current {
+                        self.large_file_profile_error =
+                            Some("Disk type detection stopped unexpectedly.".to_owned());
+                    }
+                    self.pending_large_file_profile_refresh = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100));
                 }
             }
         }

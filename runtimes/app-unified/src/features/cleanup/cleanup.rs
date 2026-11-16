@@ -1,8 +1,13 @@
+#[cfg(test)]
+use crate::disk_scan_profile::DiskMediaKind;
+use crate::disk_scan_profile::DiskScanProfile;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
 const MAX_VISITED: usize = 200_000;
@@ -11,6 +16,7 @@ const MAX_DURATION: Duration = Duration::from_secs(30);
 
 pub struct LargeFileReport {
     pub root: PathBuf,
+    pub disk_profile: DiskScanProfile,
     pub files: Vec<LargeFile>,
     pub matching_count: usize,
     pub matching_bytes: u64,
@@ -55,7 +61,8 @@ pub fn default_scan_path() -> String {
 pub fn scan(path: &str, minimum_mb: &str) -> Result<LargeFileReport, String> {
     let minimum_bytes = parse_minimum(minimum_mb)?;
     let root = prepare_root(path)?;
-    scan_folder(&root, minimum_bytes)
+    let disk_profile = crate::disk_scan_profile::profile_for_path(path, false)?;
+    scan_folder_parallel(&root, minimum_bytes, disk_profile)
 }
 
 pub fn scan_duplicates(path: &str, minimum_mb: &str) -> Result<DuplicateReport, String> {
@@ -307,6 +314,7 @@ fn prepare_root_path(root: &Path) -> Result<PathBuf, String> {
     Ok(root)
 }
 
+#[cfg(test)]
 fn scan_folder(root: &Path, minimum_bytes: u64) -> Result<LargeFileReport, String> {
     let mut top = BTreeSet::new();
     let mut matching_count = 0;
@@ -321,6 +329,164 @@ fn scan_folder(root: &Path, minimum_bytes: u64) -> Result<LargeFileReport, Strin
     })?;
     Ok(LargeFileReport {
         root: root.to_path_buf(),
+        disk_profile: DiskScanProfile {
+            requested_path: root.to_string_lossy().into_owned(),
+            media_kind: DiskMediaKind::Unknown,
+            workers: DiskMediaKind::Unknown.worker_count(),
+            force_refreshed: false,
+            cache_warning: None,
+        },
+        files: top
+            .into_iter()
+            .rev()
+            .map(|(size, path, modified)| LargeFile {
+                path,
+                size,
+                modified,
+            })
+            .collect(),
+        matching_count,
+        matching_bytes,
+        skipped_directories,
+    })
+}
+
+#[derive(Default)]
+struct ParallelScanBatch {
+    next_directories: Vec<PathBuf>,
+    top: BTreeSet<(u64, PathBuf, Option<SystemTime>)>,
+    matching_count: usize,
+    matching_bytes: u64,
+    skipped_directories: usize,
+}
+
+fn scan_folder_parallel(
+    root: &Path,
+    minimum_bytes: u64,
+    disk_profile: DiskScanProfile,
+) -> Result<LargeFileReport, String> {
+    let started = Instant::now();
+    let workers = disk_profile.workers.max(1);
+    let mut directories = vec![root.to_path_buf()];
+    let mut top = BTreeSet::new();
+    let mut matching_count = 0;
+    let mut matching_bytes = 0_u64;
+    let mut skipped_directories = 0;
+    let visited = AtomicUsize::new(0);
+    let entry_limit_reached = AtomicBool::new(false);
+
+    while !directories.is_empty() {
+        if started.elapsed() > MAX_DURATION {
+            return Err("Scan exceeded 30 seconds. Choose a smaller folder.".to_owned());
+        }
+        let next_directory = AtomicUsize::new(0);
+        let next_directories = Mutex::new(Vec::new());
+        let batches = Mutex::new(Vec::<ParallelScanBatch>::new());
+        let worker_count = workers.min(directories.len()).max(1);
+        std::thread::scope(|scope| {
+            for _ in 0..worker_count {
+                scope.spawn(|| {
+                    let mut batch = ParallelScanBatch::default();
+                    loop {
+                        if started.elapsed() > MAX_DURATION
+                            || entry_limit_reached.load(Ordering::Relaxed)
+                        {
+                            break;
+                        }
+                        let index = next_directory.fetch_add(1, Ordering::Relaxed);
+                        let Some(directory) = directories.get(index) else {
+                            break;
+                        };
+                        let entries = match fs::read_dir(directory) {
+                            Ok(entries) => entries,
+                            Err(_) => {
+                                batch.skipped_directories += 1;
+                                continue;
+                            }
+                        };
+                        for entry in entries {
+                            if started.elapsed() > MAX_DURATION
+                                || entry_limit_reached.load(Ordering::Relaxed)
+                            {
+                                break;
+                            }
+                            if visited
+                                .try_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+                                    (count < MAX_VISITED).then_some(count + 1)
+                                })
+                                .is_err()
+                            {
+                                entry_limit_reached.store(true, Ordering::Relaxed);
+                                break;
+                            }
+                            let Ok(entry) = entry else { continue };
+                            let name = entry.file_name();
+                            if name.to_string_lossy().starts_with('.') {
+                                continue;
+                            }
+                            let path = entry.path();
+                            let Ok(metadata) = fs::symlink_metadata(&path) else {
+                                continue;
+                            };
+                            if metadata.file_type().is_symlink() {
+                                continue;
+                            }
+                            if metadata.is_dir() {
+                                if cfg!(target_os = "macos")
+                                    && path.extension().is_some_and(|value| value == "app")
+                                {
+                                    continue;
+                                }
+                                batch.next_directories.push(path);
+                            } else if metadata.is_file() && metadata.len() >= minimum_bytes {
+                                let size = metadata.len();
+                                batch.matching_count += 1;
+                                batch.matching_bytes = batch.matching_bytes.saturating_add(size);
+                                batch.top.insert((size, path, metadata.modified().ok()));
+                                if batch.top.len() > MAX_RESULTS {
+                                    batch.top.pop_first();
+                                }
+                            }
+                        }
+                    }
+                    next_directories
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner())
+                        .append(&mut batch.next_directories);
+                    batches
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner())
+                        .push(batch);
+                });
+            }
+        });
+
+        if started.elapsed() > MAX_DURATION {
+            return Err("Scan exceeded 30 seconds. Choose a smaller folder.".to_owned());
+        }
+        if entry_limit_reached.load(Ordering::Relaxed) {
+            return Err("Scan exceeded 200,000 entries. Choose a smaller folder.".to_owned());
+        }
+        for mut batch in batches
+            .into_inner()
+            .unwrap_or_else(|error| error.into_inner())
+        {
+            matching_count += batch.matching_count;
+            matching_bytes = matching_bytes.saturating_add(batch.matching_bytes);
+            skipped_directories += batch.skipped_directories;
+            top.append(&mut batch.top);
+            while top.len() > MAX_RESULTS {
+                top.pop_first();
+            }
+        }
+        directories = next_directories
+            .into_inner()
+            .unwrap_or_else(|error| error.into_inner());
+    }
+
+    Ok(LargeFileReport {
+        root: root.to_path_buf(),
+        disk_profile,
         files: top
             .into_iter()
             .rev()

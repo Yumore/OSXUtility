@@ -482,14 +482,20 @@ impl UnifiedApp {
                     self.preferences.language,
                     "cleanup_folder_label",
                 ));
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.cleanup_path).hint_text(
-                        crate::language::text(
-                            self.preferences.language,
-                            "cleanup_folder_path_hint",
+                if ui
+                    .add(
+                        egui::TextEdit::singleline(&mut self.cleanup_path).hint_text(
+                            crate::language::text(
+                                self.preferences.language,
+                                "cleanup_folder_path_hint",
+                            ),
                         ),
-                    ),
-                );
+                    )
+                    .changed()
+                {
+                    self.large_file_disk_profile = None;
+                    self.large_file_profile_error = None;
+                }
             });
         }
         let cleanup_busy = self.cleanup_busy();
@@ -513,6 +519,18 @@ impl UnifiedApp {
                     .clicked()
                 {
                     self.start_large_file_scan();
+                }
+                if ui
+                    .add_enabled(
+                        !cleanup_busy,
+                        egui::Button::new(crate::language::text(
+                            self.preferences.language,
+                            "cleanup_refresh_disk_profile",
+                        )),
+                    )
+                    .clicked()
+                {
+                    self.start_large_file_profile_refresh();
                 }
             }
             CleanupTab::Duplicates => {
@@ -1264,6 +1282,50 @@ impl UnifiedApp {
                 ),
             );
         }
+        if self.pending_large_file_profile_refresh.is_some() {
+            loading(
+                ui,
+                crate::language::text(self.preferences.language, "cleanup_disk_profile_refreshing"),
+            );
+        }
+        if let Some(profile) = self
+            .large_file_disk_profile
+            .as_ref()
+            .filter(|profile| profile.requested_path == self.cleanup_path.trim())
+        {
+            ui.small(
+                crate::language::text(self.preferences.language, "cleanup_disk_profile_summary")
+                    .replace(
+                        "{type}",
+                        crate::language::text(
+                            self.preferences.language,
+                            profile.media_kind.label_key(),
+                        ),
+                    )
+                    .replace("{workers}", &profile.workers.to_string()),
+            );
+            if profile.force_refreshed && profile.cache_warning.is_none() {
+                ui.colored_label(
+                    app_material::success(),
+                    crate::language::text(
+                        self.preferences.language,
+                        "cleanup_disk_profile_refreshed",
+                    ),
+                );
+            }
+        }
+        if let Some(error) = &self.large_file_profile_error {
+            ui.colored_label(
+                app_material::warning(),
+                format!(
+                    "{} {error}",
+                    crate::language::text(
+                        self.preferences.language,
+                        "cleanup_disk_profile_cache_warning"
+                    )
+                ),
+            );
+        }
         if self.pending_large_file_trash.is_some() {
             loading(
                 ui,
@@ -1357,6 +1419,23 @@ impl UnifiedApp {
         if let Some(file) = selected {
             self.confirm_large_file_trash = Some(file);
         }
+    }
+
+    fn start_large_file_profile_refresh(&mut self) {
+        if self.cleanup_busy() || self.pending_large_file_profile_refresh.is_some() {
+            return;
+        }
+        let path = self.cleanup_path.clone();
+        let worker_path = path.clone();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(crate::disk_scan_profile::refresh_profile_for_path(
+                &worker_path,
+            ));
+        });
+        self.large_file_disk_profile = None;
+        self.large_file_profile_error = None;
+        self.pending_large_file_profile_refresh = Some((path, receiver));
     }
 
     pub(super) fn show_large_file_confirmation(&mut self, context: &egui::Context) {
