@@ -1,5 +1,5 @@
-use std::sync::mpsc::{self, SyncSender};
 use std::sync::OnceLock;
+use std::sync::mpsc::{self, SyncSender};
 
 const MAX_PENDING_NOTIFICATIONS: usize = 4;
 
@@ -48,11 +48,19 @@ pub(super) fn send(events: &[Result<String, String>], language: crate::language:
 }
 
 fn download_count(language: crate::language::Language, count: usize) -> String {
-    let noun = match language {
+    let noun = match language.effective() {
         crate::language::Language::SimplifiedChinese => "个下载任务",
         crate::language::Language::TraditionalChinese => "個下載工作",
         crate::language::Language::English if count == 1 => "download",
         crate::language::Language::English => "downloads",
+        crate::language::Language::Italian => "download",
+        crate::language::Language::Spanish => "descargas",
+        crate::language::Language::French => "téléchargements",
+        crate::language::Language::German => "Downloads",
+        crate::language::Language::Portuguese => "downloads",
+        crate::language::Language::Japanese => "件のダウンロード",
+        crate::language::Language::Korean => "개 다운로드",
+        crate::language::Language::System => "downloads",
     };
     format!("{count} {noun}")
 }

@@ -189,3 +189,9 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - Rust 现在也会回读旧 macOS `ClamAV.communityDatabaseDirectory` 偏好；仅当配置路径是旧签名库版本目录的直接子级、不是符号链接且数据库文件有效时，才将其作为旧版目录加载，保证 Swift 下载的现存 TwinClams 库继续可用。
 - 全仓活动 Swift/Rust/scripts 引用检索未发现已删除类型的剩余调用。保留 `BeagleXAlertEvent.swift`，因为仍被保留的旧 Swift Automation manager 引用；Cleaner Plus Python 主程序和两个测试仍含未迁完工作流；受跟踪 C# 源码为 0。
 - 清理后受跟踪产品源码为 31 个 Swift、3 个 Cleaner Plus Python、0 个 C#。`cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过，存在未改动 Android integration dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、安全扫描/隔离操作、Release 打包或 Windows/Linux 构建；工作区既有 `.DS_Store` 与 `security_ui.rs` 修改未纳入。
+
+## 2026-11-16 合入远程 Rust 迁移并修复编译回归
+
+- 将 `origin/main` 从 `273749e2` 快进到 `8d1ffc88`。远程提交移除了剩余受跟踪产品 Swift 源码；当前受跟踪产品源码统计为 Swift 0、C# 0、Python 3、PowerShell 230（171 `.ps1`、35 `.psm1`、24 `.psd1`）。Cleaner Plus 主程序和两份 Python 回归测试仍覆盖未迁移流程；本机未跟踪 `runtimes/toolchains/` 保留且未纳入提交。
+- 修复 Rust 代码中的 Core Foundation 指针转换、Option 解包和下载通知语言枚举覆盖；锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。
+- 下一切片：迁移 Cleaner Plus 内置规则保护、隐藏删除和重置偏好。未运行测试、GUI、Release 打包或 Windows/Linux 构建。

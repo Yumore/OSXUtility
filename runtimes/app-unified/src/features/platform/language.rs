@@ -67,8 +67,8 @@ impl Language {
         if languages.is_null() {
             return None;
         }
-        let languages = unsafe { CFType::wrap_under_create_rule(languages) };
-        let languages = languages.downcast::<CFArray>().ok()?;
+        let languages = unsafe { CFType::wrap_under_create_rule(languages.cast()) };
+        let languages = languages.downcast::<CFArray>()?;
         for pointer in languages.get_values(core_foundation::base::CFRange {
             location: 0,
             length: languages.len(),

@@ -831,13 +831,12 @@ fn read_legacy_json<T: DeserializeOwned>(
     domain: &core_foundation::string::CFString,
     remaining_bytes: &mut usize,
 ) -> Result<Option<T>, ()> {
-    use core_foundation::base::TCFType;
     use core_foundation::data::CFData;
 
     let Some(value) = copy_legacy_preference(key, domain) else {
         return Ok(None);
     };
-    let data = value.downcast::<CFData>().map_err(|_| ())?;
+    let data = value.downcast::<CFData>().ok_or(())?;
     let length = usize::try_from(data.len()).map_err(|_| ())?;
     if length > *remaining_bytes {
         return Err(());
@@ -861,7 +860,7 @@ fn read_legacy_threshold_settings(
     let Some(value) = copy_legacy_preference("BeagleX.automationSettings", domain) else {
         return Ok(None);
     };
-    let dictionary = value.downcast::<CFDictionary>().map_err(|_| ())?;
+    let dictionary = value.downcast::<CFDictionary>().ok_or(())?;
     if dictionary.len() > 32 {
         return Err(());
     }
@@ -887,7 +886,7 @@ fn read_legacy_threshold_settings(
         }
         let number = unsafe { CFType::wrap_under_get_rule(raw.cast()) }
             .downcast::<CFNumber>()
-            .map_err(|_| ())?;
+            .ok_or(())?;
         let value = number.to_f64().ok_or(())?;
         *slot = Some(value);
         any_value = true;
@@ -902,7 +901,7 @@ fn read_legacy_threshold_settings(
     if !raw.is_null() {
         let number = unsafe { CFType::wrap_under_get_rule(raw.cast()) }
             .downcast::<CFNumber>()
-            .map_err(|_| ())?;
+            .ok_or(())?;
         settings.auto_purge_enabled = Some(number.to_f64().ok_or(())? == 1.0);
         any_value = true;
     }

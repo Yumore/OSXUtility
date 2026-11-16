@@ -251,7 +251,7 @@ fn load_legacy_queue() -> Result<Option<(Vec<String>, usize)>, String> {
         location: 0,
         length: array.len(),
     }) {
-        let value = unsafe { CFType::wrap_under_get_rule(CFTypeRef::from_void_ptr(pointer)) };
+        let value = unsafe { CFType::wrap_under_get_rule(TCFTypeRef::from_void_ptr(pointer)) };
         let Some(name) = value.downcast::<CFString>().map(|value| value.to_string()) else {
             skipped += 1;
             continue;
