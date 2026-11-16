@@ -292,42 +292,54 @@ impl UnifiedApp {
         }
 
         report.push(String::new());
-        report.push("===== Recent background tasks =====".to_owned());
+        report.push("===== Recent task logs by category =====".to_owned());
+        let mut tasks_by_category = std::collections::BTreeMap::new();
         for task in self
             .activity_task_center
             .snapshots()
             .into_iter()
             .take(crate::activity_task_center::MAX_RECENT_TASKS)
         {
-            let status = task
-                .status
-                .map(|status| format!("{status:?}"))
-                .unwrap_or_else(|| "Running".to_owned());
-            report.push(format!(
-                "[{}] {} / {} | status={} | elapsed_ms={}",
-                task.started_at_unix_millis,
-                redact_diagnostic_text(&task.metadata.category),
-                redact_diagnostic_text(&task.metadata.title),
-                status,
-                task.elapsed_milliseconds
-            ));
-            if !task.stage.is_empty() {
-                report.push(format!("Stage: {}", redact_diagnostic_text(&task.stage)));
-            }
-            if !task.message.is_empty() {
+            tasks_by_category
+                .entry(task.metadata.category.clone())
+                .or_insert_with(Vec::new)
+                .push(task);
+        }
+        if tasks_by_category.is_empty() {
+            report.push("(no recorded tasks)".to_owned());
+        }
+        for (category, tasks) in tasks_by_category {
+            report.push(format!("--- {} ---", redact_diagnostic_text(&category)));
+            for task in tasks {
+                let status = task
+                    .status
+                    .map(|status| format!("{status:?}"))
+                    .unwrap_or_else(|| "Running".to_owned());
                 report.push(format!(
-                    "Message: {}",
-                    redact_diagnostic_text(&task.message)
+                    "[{}] {} | status={} | elapsed_ms={}",
+                    task.started_at_unix_millis,
+                    redact_diagnostic_text(&task.metadata.title),
+                    status,
+                    task.elapsed_milliseconds
                 ));
-            }
-            if !task.summary.is_empty() && task.summary != task.message {
-                report.push(format!(
-                    "Summary: {}",
-                    redact_diagnostic_text(&task.summary)
-                ));
-            }
-            for line in task.logs {
-                report.push(redact_diagnostic_text(&line));
+                if !task.stage.is_empty() {
+                    report.push(format!("Stage: {}", redact_diagnostic_text(&task.stage)));
+                }
+                if !task.message.is_empty() {
+                    report.push(format!(
+                        "Message: {}",
+                        redact_diagnostic_text(&task.message)
+                    ));
+                }
+                if !task.summary.is_empty() && task.summary != task.message {
+                    report.push(format!(
+                        "Summary: {}",
+                        redact_diagnostic_text(&task.summary)
+                    ));
+                }
+                for line in task.logs {
+                    report.push(redact_diagnostic_text(&line));
+                }
             }
         }
 

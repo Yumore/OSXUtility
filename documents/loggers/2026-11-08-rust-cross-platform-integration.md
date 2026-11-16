@@ -511,4 +511,4 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 
 2026-11-17 Cleaner Plus Settings 对照复核：自动保存/内置规则保护由规则管理偏好承接，开机自启位于 Startup，托盘/启动后隐藏/主题/语言位于统一偏好，磁盘类型缓存刷新位于 Cleanup 大文件页，配置迁移/恢复默认/目录变更已有 Rust 入口，诊断导出位于 Activity。横向侧边栏被固定左侧导航需求取代。旧 Cleaner Plus 的 stable/beta 更新源属于 Python 产品；统一 Rust app 目前没有 Windows 更新 feed/安装契约，macOS Sparkle 自更新不能替代它，因此不连接旧产品包源。Python 源码保留；逐行页面日志与非 Activity 会话消息仍待审计。
 
-2026-11-17 Activity 页面日志类别筛选：Activity 任务卡片按当前保留快照的类别筛选，默认显示全部；筛选结果保持最近顺序及 100 条上限，选中类别退出保留集后自动清除筛选。只影响已接入 Activity 的操作。新增两条三语文案；rustfmt、`git diff --check` 和锁定离线 macOS cargo check 通过，未运行测试或 GUI。
+2026-11-17 Activity 页面日志类别筛选：Activity 任务卡片按当前保留快照的类别筛选，默认显示全部；诊断导出也按类别分组包含最多 100 个快照。筛选结果保持最近顺序及 100 条上限，选中类别退出保留集后自动清除筛选。只影响已接入 Activity 的操作。新增两条三语文案；rustfmt、`git diff --check` 和锁定离线 macOS cargo check 通过，未运行测试或 GUI。
