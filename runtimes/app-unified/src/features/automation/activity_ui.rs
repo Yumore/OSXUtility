@@ -54,7 +54,10 @@ impl UnifiedApp {
                 .id_salt("activity_running_and_recent_tasks")
                 .max_height(320.0)
                 .show(ui, |ui| {
-                    for task in tasks.iter().take(40) {
+                    for task in tasks
+                        .iter()
+                        .take(crate::activity_task_center::MAX_RECENT_TASKS)
+                    {
                         let status = match task.status {
                             None => language::text(language, "activity_task_running"),
                             Some(status) => {
@@ -244,7 +247,12 @@ impl UnifiedApp {
 
         report.push(String::new());
         report.push("===== Recent background tasks =====".to_owned());
-        for task in self.activity_task_center.snapshots().into_iter().take(40) {
+        for task in self
+            .activity_task_center
+            .snapshots()
+            .into_iter()
+            .take(crate::activity_task_center::MAX_RECENT_TASKS)
+        {
             let status = task
                 .status
                 .map(|status| format!("{status:?}"))

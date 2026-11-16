@@ -975,3 +975,9 @@ Windows Cleaner Plus 数据目录菜单新增手动检查和迁移旧版配置�
 ## 2026-11-17 第一方旧语言源码复核
 
 当前 Git 跟踪的 Swift 与 C# 产品源码均为 0；Python 仍跟踪 3 个文件：Cleaner Plus 主程序 main.py（14,978 行）及两份上游回归测试（111 与 1,055 行）。Python 主程序仍含计划任务、清理/卸载/大文件/更多清理/工具箱、设置、全局会话日志和页面文本日志等实现。Rust 已迁入多个对应页面，但这次复核只确认计划清理操作日志迁入 Activity，不等于这些页面及设置均已逐项完成行为对照；保留 Python 主程序和测试，后续按工作流继续审计并迁移。
+
+## 2026-11-17 Cleaner Plus Activity 日志历史访问
+
+Activity 页和诊断导出现在最多展示/包含任务中心保留的 100 个近期任务快照（每任务日志仍受 200 行/50 KB 上限约束），不再只暴露最近 40 个。日志仍是当前会话内存数据；这扩大了已经迁入 Activity 的页面操作日志访问范围，不代表旧 Python 全局会话日志和全部页面文本框日志已逐项完成行为对照。
+
+定向 rustfmt、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过后记录；未运行测试或 GUI。

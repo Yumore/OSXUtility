@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const MAX_RECENT_TASKS: usize = 100;
+pub(crate) const MAX_RECENT_TASKS: usize = 100;
 const MAX_TASK_LOG_LINES: usize = 200;
 const MAX_TASK_LOG_BYTES: usize = 50_000;
 const MAX_SESSION_LOG_LINES: usize = 1_200;

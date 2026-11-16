@@ -506,3 +506,5 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 2026-11-17 Cleaner Plus 旧配置提示与手动迁移：Windows Cleaner Plus 启动时异步检查 `%LOCALAPPDATA%` 根目录的三份旧配置；存在可迁移文件且尚未确认时自动打开迁移面板，不为启动探测新增 Activity 项。关闭面板不确认；迁移成功或选择“不再提示”会持久化 Rust 偏好，阻止后续启动重复提示。首次读取 Rust 偏好时，也会从旧 `cdisk_cleaner_bootstrap.json` 导入 `skip_legacy_migration` / `legacy_migration_acknowledged`。面板支持检查、复制、目标覆盖提示及可选旧源清理；文件读取受大小上限和普通文件/重解析路径校验保护，逐文件原子替换，所有复制成功后才删除源文件，并在删除前核对源内容。Activity 摘要只记录文件数，路径与原始错误只显示在面板；重启后按兼容优先级读取旧文件，已有 Rust 原生配置可能优先。Python 主程序其它页面/日志仍待迁移，旧源码继续保留。
 
 定向 `rustfmt --check`、三语键/占位符静态审计、`git diff --check` 和锁定离线 macOS Cargo host 检查通过后记录。Host 检查不覆盖 Windows 条件编译模块；本轮未运行测试、Windows 构建、GUI 或真实复制/删除。
+
+2026-11-17 Cleaner Plus Activity 日志历史访问：Activity 视图和诊断导出改为读取任务中心保留的最多 100 个近期快照（每任务最多 200 行/50 KB），此前只显示或导出 40 个。会话日志仍在内存中且仅覆盖已接入 Activity 的操作；这不是旧 Python 页面文本框日志的完整迁移结论。定向 rustfmt、差异检查和锁定离线 macOS cargo check 通过，未运行测试或 GUI。
