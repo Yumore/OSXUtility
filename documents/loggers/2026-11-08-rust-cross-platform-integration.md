@@ -488,3 +488,7 @@ Activity 诊断导出新增 Cleaner Plus 规则清理、计划清理、下载整
 2026-11-17 Cleaner Plus 大文件扫描自适应并发迁移：统一 Cleanup 大文件扫描根据 `sysinfo` 检测用户选择目录所属挂载卷的介质类型，并用版本化 JSON 缓存结果；SSD/HDD 缓存 24 小时，未知类型 5 分钟，提供异步手动刷新。SSD/HDD/未知分别采用 12/2/4 个线程进行逐层并行扫描；保留隐藏文件、符号链接及 macOS `.app` 跳过策略，扫描上限仍为 200,000 项、30 秒和最大文件结果 500 条。缓存限制 64 条/64 KiB、同目录临时文件原子替换，Unix 权限设为 0600；目录无效时先拒绝刷新再清除缓存。固定文案支持简中/繁中/英语。定向 rustfmt、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；Windows/Linux target、实机磁盘类型、GUI 和测试未验证。
 
 2026-11-17 Cleaner Plus 旧托盘偏好导入状态复核：检查 `legacy_cleaner_preferences`、`UserPreferences::load` 和 Windows 旧配置目录 resolver 后确认，主题、语言、更新通道、`tray_enabled` 与 `tray_start_hidden` 已在 Rust 偏好字段缺失时导入；旧 locator 指定的自定义目录包含在候选目录中。更正需求文档里“托盘设置兼容流程尚未迁入”的过期描述。该复核未更改代码，也不代表 Windows target 编译或托盘实机验收。
+
+2026-11-17 Fast MFT helper 边界加固：旧 Cleaner Plus 的可选 NTFS helper 现限制 `$MFT` 为 256 MiB、读取缓冲区为 1 MiB、run-list 为 4,096 项、结果为 2,000 条、JSON 输出为 16 MiB；校验 NTFS 几何与 checked offsets，并限制父路径深度/UTF-16 长度，拒绝重解析点祖先及非法路径组件。超限或无效卷元数据会让 helper 非零退出，旧 Python 调用方随后回退原 `os.scandir()` 扫描。定向 `rustfmt` 和 `git diff --check` 通过；未运行测试或 Windows 实机扫描。主机没有 rustup/Windows 标准库 target，因此 Windows `cfg` 实现未编译验证。该 helper 尚未接入统一 Rust 全磁盘扫描 UI 或 Rust 发行包。
+
+Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_TARGET_DIR=/tmp/osxutility-fast-mft-target cargo check --manifest-path scripts/cCleanerPlus/upstream/tools/fast_large_files/Cargo.toml --locked --offline --jobs 6` 通过。该 macOS check 仅编译非 Windows 入口 stub；本机仅安装 `x86_64-apple-darwin` 标准库，MFT 的 `cfg(windows)` 实现仍未编译。

@@ -903,3 +903,5 @@ Windows 端共用旧配置 resolver 读取 `cdisk_cleaner_bootstrap.json`、全�
 ## 2026-11-17 Cleaner Plus 应用开机自启迁移
 
 Windows Startup 页新增注册当前 Rust 应用的登录计划任务入口，沿用旧 Cleaner Plus 任务名，登录时启动当前可执行文件并使用最高权限；固定界面文案支持简中、繁中和英语，创建前显示影响说明并要求用户确认。注册前完整扫描 Windows 启动项并查询精确任务名，扫描不完整或存在警告时拒绝创建；同名任务不覆盖。创建命令不使用强制覆盖参数，完成后按任务路径和目标命令验证。Windows 专属 provider/API 路径尚未在 Windows 目标编译或实机运行，后续需 Windows 构建与 UI 验收。
+
+2026-11-17 补充差距：旧 Cleaner Plus 的可选全磁盘 NTFS MFT helper 已补资源、几何和路径边界，超限时保留旧 Python 扫描回退；helper 目前仍由旧 Python 调用，未接入统一 Rust 全磁盘扫描页面或 Rust 发行包。不能据此认定全磁盘扫描迁移完成。

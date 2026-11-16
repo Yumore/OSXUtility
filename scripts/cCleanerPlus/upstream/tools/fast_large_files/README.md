@@ -28,3 +28,9 @@ The helper prints JSON lines to stdout:
 
 If the helper is missing, fails, or lacks permission to read the NTFS volume,
 the Python application falls back to its original `os.scandir()` scanner.
+
+The helper rejects unsupported NTFS geometry and `$MFT` files larger than
+256 MiB. It caps each run-list at 4,096 entries, result count at 2,000, and
+serialized output at 16 MiB. Invalid, oversized, or unsupported metadata
+returns a non-zero exit code so the Python caller can use the filesystem
+scanner fallback.

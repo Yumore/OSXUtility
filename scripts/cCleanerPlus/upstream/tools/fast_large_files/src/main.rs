@@ -37,12 +37,21 @@ mod windows {
     const FILE_RECORD_DIRECTORY: u16 = 0x0002;
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
 
-    const CHUNK_RECORDS: usize = 16 * 1024;
+    const MAX_MFT_BYTES: u64 = 256 * 1024 * 1024;
+    const MAX_MFT_RECORD_SIZE: usize = 64 * 1024;
+    const MAX_DATA_RUNS: usize = 4096;
+    const MAX_ROOTS: usize = 26;
+    const MAX_EXCLUDES: usize = 1024;
+    const MAX_RESULTS: usize = 2000;
+    const MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
+    const MAX_PATH_DEPTH: usize = 2048;
+    const MAX_PATH_UTF16_UNITS: usize = 32_767;
     const READ_CHUNK_SIZE: u64 = 1 << 20;
 
     pub fn run() -> Result<()> {
         let args = Args::parse()?;
         let mut rows = Vec::new();
+        let mut output_budget = MAX_OUTPUT_BYTES;
 
         for root in &args.roots {
             let mut root_rows = scan_root(
@@ -51,6 +60,7 @@ mod windows {
                 args.limit,
                 args.skip_optional,
                 &args.excludes,
+                &mut output_budget,
             )?;
             rows.append(&mut root_rows);
         }
@@ -130,8 +140,20 @@ mod windows {
             if roots.is_empty() {
                 roots.push(PathBuf::from("C:\\"));
             }
+            if roots.len() > MAX_ROOTS {
+                return Err(invalid_input("at most 26 drive roots can be scanned").into());
+            }
+            if excludes.len() > MAX_EXCLUDES {
+                return Err(invalid_input("too many excluded paths").into());
+            }
             if min_bytes == 0 {
                 return Err(invalid_input("--min-bytes must be greater than zero").into());
+            }
+            if limit > MAX_RESULTS {
+                return Err(invalid_input("--limit cannot exceed 2000 results").into());
+            }
+            if limit == 0 {
+                limit = MAX_RESULTS;
             }
 
             Ok(Self {
@@ -191,6 +213,7 @@ mod windows {
         limit: usize,
         skip_optional: bool,
         exclude_prefixes: &[PathBuf],
+        output_budget: &mut usize,
     ) -> Result<Vec<FastLargeFile>> {
         let drive = drive_letter(root).ok_or_else(|| {
             invalid_input(format!(
@@ -204,14 +227,24 @@ mod windows {
         let mut reader = SectorReader::new(volume);
 
         let (layout, mft_runs, mft_size) = load_layout_and_mft_runs(&mut reader)?;
-        let entry_count =
-            (mft_size as usize).saturating_add(layout.record_size - 1) / layout.record_size;
+        if mft_size == 0 || mft_size > MAX_MFT_BYTES {
+            return Err(invalid_data("$MFT size exceeds the supported scan limit").into());
+        }
+        let record_size = u64::try_from(layout.record_size)
+            .map_err(|_| invalid_data("invalid MFT record size"))?;
+        let entry_count = usize::try_from(
+            mft_size
+                .checked_add(record_size - 1)
+                .ok_or_else(|| invalid_data("$MFT entry count overflow"))?
+                / record_size,
+        )
+        .map_err(|_| invalid_data("$MFT entry count is not supported"))?;
         if entry_count <= ROOT_RECORD {
             return Ok(Vec::new());
         }
 
         let mut records = vec![FastRecord::default(); entry_count];
-        read_records_from_runs(&mut reader, &mft_runs, layout, &mut records)?;
+        read_records_from_runs(&mut reader, &mft_runs, layout, mft_size, &mut records)?;
         merge_extension_records(&mut records);
 
         if ROOT_RECORD < records.len() {
@@ -220,14 +253,15 @@ mod windows {
             records[ROOT_RECORD].parent = ROOT_RECORD as u64;
         }
 
-        Ok(build_large_file_entries(
+        build_large_file_entries(
             &records,
             &drive_root,
             min_bytes,
             limit,
             skip_optional,
             exclude_prefixes,
-        ))
+            output_budget,
+        )
     }
 
     fn open_volume(drive: char) -> io::Result<File> {
@@ -251,11 +285,18 @@ mod windows {
 
         let bytes_per_sector = read_u16(&boot, 11) as usize;
         let sectors_per_cluster = boot[13] as u64;
-        if bytes_per_sector == 0 || sectors_per_cluster == 0 {
+        if !(512..=4096).contains(&bytes_per_sector)
+            || !bytes_per_sector.is_power_of_two()
+            || sectors_per_cluster == 0
+            || !sectors_per_cluster.is_power_of_two()
+        {
             return Err(invalid_data("invalid NTFS boot sector").into());
         }
 
-        let cluster_size = bytes_per_sector as u64 * sectors_per_cluster;
+        let cluster_size = (bytes_per_sector as u64)
+            .checked_mul(sectors_per_cluster)
+            .filter(|size| *size <= 2 * 1024 * 1024)
+            .ok_or_else(|| invalid_data("invalid NTFS cluster size"))?;
         let clusters_per_record = boot[64] as i8;
         let record_size = if clusters_per_record < 0 {
             let exponent = (-i32::from(clusters_per_record)) as u32;
@@ -264,9 +305,14 @@ mod windows {
                 .ok_or_else(|| invalid_data("invalid MFT record size"))?
         } else {
             let clusters = clusters_per_record as u64;
-            (cluster_size * clusters) as usize
+            usize::try_from(
+                cluster_size
+                    .checked_mul(clusters)
+                    .ok_or_else(|| invalid_data("invalid MFT record size"))?,
+            )
+            .map_err(|_| invalid_data("invalid MFT record size"))?
         };
-        if record_size == 0 {
+        if !(512..=MAX_MFT_RECORD_SIZE).contains(&record_size) {
             return Err(invalid_data("invalid MFT record size").into());
         }
 
@@ -282,11 +328,16 @@ mod windows {
         };
 
         let mut mft_record = vec![0u8; record_size];
-        let mft_offset = mft_lcn as u64 * cluster_size;
+        let mft_offset = (mft_lcn as u64)
+            .checked_mul(cluster_size)
+            .ok_or_else(|| invalid_data("invalid MFT offset"))?;
         reader.seek(SeekFrom::Start(mft_offset))?;
         reader.read_exact(&mut mft_record)?;
         apply_fixup(&mut mft_record, bytes_per_sector)?;
         let (runs, mft_size) = parse_mft_data_runs(&mft_record)?;
+        if mft_size == 0 || mft_size > MAX_MFT_BYTES {
+            return Err(invalid_data("$MFT size exceeds the supported scan limit").into());
+        }
         Ok((layout, runs, mft_size))
     }
 
@@ -294,33 +345,51 @@ mod windows {
         reader: &mut R,
         runs: &[DataRun],
         layout: NtfsLayout,
+        mft_size: u64,
         records: &mut [FastRecord],
     ) -> Result<()> {
-        let mut buffer = vec![0u8; layout.record_size * CHUNK_RECORDS];
+        let buffer_size = (READ_CHUNK_SIZE as usize).max(layout.record_size);
+        let mut buffer = vec![0u8; buffer_size];
         let mut logical_offset = 0u64;
 
         for run in runs {
-            let run_bytes = run.clusters.saturating_mul(layout.cluster_size);
+            if logical_offset >= mft_size {
+                break;
+            }
+            let run_bytes = run
+                .clusters
+                .checked_mul(layout.cluster_size)
+                .ok_or_else(|| invalid_data("NTFS data run size overflow"))?
+                .min(mft_size - logical_offset);
             if run.lcn < 0 {
-                logical_offset = logical_offset.saturating_add(run_bytes);
+                logical_offset = logical_offset
+                    .checked_add(run_bytes)
+                    .ok_or_else(|| invalid_data("NTFS logical offset overflow"))?;
                 continue;
             }
 
             let mut run_offset = 0u64;
             while run_offset < run_bytes {
-                let remaining = (run_bytes - run_offset) as usize;
+                let remaining = usize::try_from(run_bytes - run_offset).unwrap_or(usize::MAX);
                 let mut read_len = remaining.min(buffer.len());
                 read_len = (read_len / layout.record_size) * layout.record_size;
                 if read_len == 0 {
                     break;
                 }
 
-                let disk_offset = run.lcn as u64 * layout.cluster_size + run_offset;
+                let disk_offset = (run.lcn as u64)
+                    .checked_mul(layout.cluster_size)
+                    .and_then(|offset| offset.checked_add(run_offset))
+                    .ok_or_else(|| invalid_data("NTFS disk offset overflow"))?;
                 reader.seek(SeekFrom::Start(disk_offset))?;
                 reader.read_exact(&mut buffer[..read_len])?;
 
+                let logical_record_offset = logical_offset
+                    .checked_add(run_offset)
+                    .ok_or_else(|| invalid_data("NTFS logical offset overflow"))?;
                 let base_record =
-                    ((logical_offset + run_offset) / layout.record_size as u64) as usize;
+                    usize::try_from(logical_record_offset / layout.record_size as u64)
+                        .map_err(|_| invalid_data("NTFS record index is not supported"))?;
                 for (record_offset, record_bytes) in buffer[..read_len]
                     .chunks_exact(layout.record_size)
                     .enumerate()
@@ -338,12 +407,19 @@ mod windows {
                     }
                 }
 
-                run_offset += read_len as u64;
+                run_offset = run_offset
+                    .checked_add(read_len as u64)
+                    .ok_or_else(|| invalid_data("NTFS run offset overflow"))?;
             }
 
-            logical_offset = logical_offset.saturating_add(run_bytes);
+            logical_offset = logical_offset
+                .checked_add(run_bytes)
+                .ok_or_else(|| invalid_data("NTFS logical offset overflow"))?;
         }
 
+        if logical_offset < mft_size {
+            return Err(invalid_data("NTFS data runs do not cover the declared $MFT size").into());
+        }
         Ok(())
     }
 
@@ -445,7 +521,9 @@ mod windows {
         let mut extensions = Vec::new();
         for (idx, record) in records.iter().enumerate() {
             if record.active && record.base_ref != 0 && record.size > 0 {
-                extensions.push((idx, record.base_ref as usize, record.size));
+                if let Ok(base_idx) = usize::try_from(record.base_ref) {
+                    extensions.push((idx, base_idx, record.size));
+                }
             }
         }
 
@@ -476,7 +554,7 @@ mod windows {
         for chunk in value[name_start..name_start + name_bytes].chunks_exact(2) {
             chars.push(u16::from_le_bytes([chunk[0], chunk[1]]));
         }
-        let name = String::from_utf16_lossy(&chars);
+        let name = String::from_utf16(&chars).ok()?;
         let score = match namespace {
             1 | 3 => 3,
             0 => 2,
@@ -534,7 +612,11 @@ mod windows {
             if len_size == 0 || len_size > 8 || off_size > 8 {
                 return Err(invalid_data("invalid NTFS data run field width").into());
             }
-            if idx + len_size + off_size > data.len() {
+            let field_end = idx
+                .checked_add(len_size)
+                .and_then(|end| end.checked_add(off_size))
+                .ok_or_else(|| invalid_data("NTFS data run offset overflow"))?;
+            if field_end > data.len() {
                 return Err(invalid_data("truncated NTFS data run").into());
             }
 
@@ -545,6 +627,11 @@ mod windows {
             }
 
             if off_size == 0 {
+                if runs.len() >= MAX_DATA_RUNS {
+                    return Err(
+                        invalid_data("NTFS data run count exceeds the supported limit").into(),
+                    );
+                }
                 runs.push(DataRun { lcn: -1, clusters });
                 continue;
             }
@@ -556,6 +643,9 @@ mod windows {
                 .ok_or_else(|| invalid_data("NTFS data run LCN overflow"))?;
             if current_lcn < 0 {
                 return Err(invalid_data("NTFS data run resolved to a negative LCN").into());
+            }
+            if runs.len() >= MAX_DATA_RUNS {
+                return Err(invalid_data("NTFS data run count exceeds the supported limit").into());
             }
             runs.push(DataRun {
                 lcn: current_lcn,
@@ -602,7 +692,8 @@ mod windows {
         limit: usize,
         skip_optional: bool,
         exclude_prefixes: &[PathBuf],
-    ) -> Vec<FastLargeFile> {
+        output_budget: &mut usize,
+    ) -> Result<Vec<FastLargeFile>> {
         let mut refs: Vec<(usize, u64)> = records
             .iter()
             .enumerate()
@@ -637,29 +728,55 @@ mod windows {
 
             let key = normalize_path(&path);
             if seen.insert(key) {
+                let serialized_path = path.to_string_lossy();
+                let serialized_bytes = json_escape(&serialized_path).len().saturating_add(32);
+                if serialized_bytes > *output_budget {
+                    return Err(
+                        invalid_data("MFT result output exceeds the supported size limit").into(),
+                    );
+                }
+                *output_budget -= serialized_bytes;
                 rows.push(FastLargeFile { path, size });
             }
         }
 
-        rows
+        Ok(rows)
     }
 
     fn build_path(records: &[FastRecord], idx: usize, drive_root: &Path) -> Option<PathBuf> {
         let mut current = idx;
         let mut segments = Vec::new();
-        let mut guard = 0usize;
+        let mut path_units = drive_root
+            .as_os_str()
+            .to_string_lossy()
+            .encode_utf16()
+            .count();
 
         while current != ROOT_RECORD {
-            guard += 1;
-            if guard > records.len() {
+            if segments.len() >= MAX_PATH_DEPTH {
                 return None;
             }
             let rec = records.get(current)?;
-            if !rec.active || rec.name.is_empty() {
+            if !rec.active
+                || rec.is_reparse
+                || rec.name.is_empty()
+                || matches!(rec.name.as_str(), "." | "..")
+                || rec.name.chars().any(|character| {
+                    character == '\0'
+                        || character == '\\'
+                        || character == '/'
+                        || matches!(character, '<' | '>' | ':' | '"' | '|' | '?' | '*')
+                        || character.is_control()
+                })
+            {
+                return None;
+            }
+            path_units = path_units.checked_add(rec.name.encode_utf16().count() + 1)?;
+            if path_units > MAX_PATH_UTF16_UNITS {
                 return None;
             }
             segments.push(rec.name.clone());
-            let parent = rec.parent as usize;
+            let parent = usize::try_from(rec.parent).ok()?;
             if parent >= records.len() {
                 return None;
             }
