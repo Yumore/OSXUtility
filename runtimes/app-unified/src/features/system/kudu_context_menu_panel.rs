@@ -1,3 +1,5 @@
+use crate::activity_task_handle::ActivityTaskHandle;
+use crate::activity_task_reporter::ActivityTaskReporter;
 use app_core::cancellation::CancellationToken;
 use app_core::kudu_config::KuduSettingsProvider;
 use app_core::kudu_context_menu::{
@@ -9,6 +11,7 @@ use app_core::kudu_context_menu::{
     group_kudu_context_menu_entries, kudu_context_menu_base_entries,
     prepare_kudu_context_menu_apply, selected_kudu_context_menu_actions,
 };
+use app_core::status::OperationStatus;
 use eframe::egui;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -23,6 +26,9 @@ type ApplyProgressReceiver = mpsc::Receiver<KuduContextMenuApplyProgress>;
 type SettingsReceiver = mpsc::Receiver<Result<bool, String>>;
 
 pub(super) struct KuduContextMenuPanel {
+    activity_tasks: ActivityTaskHandle,
+    scan_activity: Option<ActivityTaskReporter>,
+    apply_activity: Option<ActivityTaskReporter>,
     provider: Arc<dyn KuduContextMenuProvider>,
     settings: Arc<dyn KuduSettingsProvider>,
     scan: Option<KuduContextMenuScanResult>,
@@ -56,8 +62,12 @@ impl KuduContextMenuPanel {
     pub(super) fn new(
         provider: Arc<dyn KuduContextMenuProvider>,
         settings: Arc<dyn KuduSettingsProvider>,
+        activity_tasks: ActivityTaskHandle,
     ) -> Self {
         Self {
+            activity_tasks,
+            scan_activity: None,
+            apply_activity: None,
             provider,
             settings,
             scan: None,
@@ -115,13 +125,13 @@ impl KuduContextMenuPanel {
         }
         self.poll_notice_preference(language);
         self.poll_notice_save(language);
+        self.poll_scan_progress(language);
         self.poll_scan(language);
-        self.poll_scan_progress();
+        self.poll_apply_progress(language);
         self.poll_apply(language);
-        self.poll_apply_progress();
         if self.scan_requested && !other_operations_busy && !self.busy() {
             self.scan_requested = false;
-            self.start_scan();
+            self.start_scan(language);
         }
         if self.busy() {
             context.request_repaint_after(Duration::from_millis(150));
@@ -234,6 +244,19 @@ impl KuduContextMenuPanel {
         };
         match receiver.try_recv() {
             Ok(Ok(scan)) => {
+                let (system, third_party, unknown) = context_menu_source_counts(&scan.entries);
+                let summary = context_text(language, "context_menu_activity_scan_summary")
+                    .replace("{total}", &scan.entries.len().to_string())
+                    .replace("{system}", &system.to_string())
+                    .replace("{third_party}", &third_party.to_string())
+                    .replace("{unknown}", &unknown.to_string())
+                    .replace("{duration}", &scan.scan_duration_ms.to_string());
+                let status = if scan.cancelled {
+                    OperationStatus::Cancelled
+                } else {
+                    OperationStatus::Success
+                };
+                self.finish_scan_activity(status, summary);
                 self.scan = Some(scan);
                 self.selected_ids.clear();
                 self.expanded_groups.clear();
@@ -244,12 +267,20 @@ impl KuduContextMenuPanel {
                 self.error = None;
             }
             Ok(Err(error)) => {
+                self.finish_scan_activity(
+                    OperationStatus::Failure,
+                    context_text(language, "context_menu_activity_scan_failed"),
+                );
                 self.error = Some(error);
                 self.scan_receiver = None;
                 self.scan_progress_receiver = None;
                 self.scan_progress = None;
             }
             Err(mpsc::TryRecvError::Disconnected) => {
+                self.finish_scan_activity(
+                    OperationStatus::Unknown,
+                    context_text(language, "context_menu_activity_scan_unknown"),
+                );
                 self.error =
                     Some(context_text(language, "context_menu_error_scan_worker").to_owned());
                 self.scan_receiver = None;
@@ -260,9 +291,18 @@ impl KuduContextMenuPanel {
         }
     }
 
-    fn poll_scan_progress(&mut self) {
+    fn poll_scan_progress(&mut self, language: crate::language::Language) {
         if let Some(receiver) = &self.scan_progress_receiver {
             while let Ok(progress) = receiver.try_recv() {
+                if let Some(activity) = self.scan_activity.as_mut() {
+                    let stage = context_text(language, "context_menu_scanning");
+                    activity.progress(
+                        stage,
+                        Some(progress.current as u64),
+                        Some(progress.total as u64),
+                        "",
+                    );
+                }
                 self.scan_progress = Some(progress);
             }
         }
@@ -281,6 +321,19 @@ impl KuduContextMenuPanel {
                     self.selected_ids.remove(&update.entry_id);
                 }
                 let action = self.running_action.take();
+                let summary = context_text(language, "context_menu_history_result")
+                    .replace("{succeeded}", &result.succeeded.to_string())
+                    .replace("{failed}", &result.failed.to_string())
+                    .replace(
+                        "{cancelled}",
+                        if result.cancelled {
+                            context_text(language, "context_menu_history_cancelled")
+                        } else {
+                            ""
+                        },
+                    );
+                let status = context_menu_apply_status(&result);
+                self.finish_apply_activity(status, summary);
                 self.history_events.push((
                     context_text(language, "context_menu_history_action")
                         .replace("{action}", context_action_label(language, action)),
@@ -305,6 +358,10 @@ impl KuduContextMenuPanel {
             }
             Ok(Err(error)) => {
                 self.running_action = None;
+                self.finish_apply_activity(
+                    OperationStatus::Failure,
+                    context_text(language, "context_menu_history_failed_detail"),
+                );
                 self.history_events.push((
                     context_text(language, "context_menu_history_failed").to_owned(),
                     context_text(language, "context_menu_title").to_owned(),
@@ -317,6 +374,10 @@ impl KuduContextMenuPanel {
             }
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.running_action = None;
+                self.finish_apply_activity(
+                    OperationStatus::Unknown,
+                    context_text(language, "context_menu_activity_apply_unknown"),
+                );
                 self.history_events.push((
                     context_text(language, "context_menu_history_failed").to_owned(),
                     context_text(language, "context_menu_title").to_owned(),
@@ -332,15 +393,23 @@ impl KuduContextMenuPanel {
         }
     }
 
-    fn poll_apply_progress(&mut self) {
+    fn poll_apply_progress(&mut self, language: crate::language::Language) {
         if let Some(receiver) = &self.apply_progress_receiver {
             while let Ok(progress) = receiver.try_recv() {
+                if let Some(activity) = self.apply_activity.as_mut() {
+                    activity.progress(
+                        context_text(language, "context_menu_activity_applying"),
+                        Some(progress.current as u64),
+                        Some(progress.total as u64),
+                        "",
+                    );
+                }
                 self.apply_progress = Some(progress);
             }
         }
     }
 
-    fn start_scan(&mut self) {
+    fn start_scan(&mut self, language: crate::language::Language) {
         if self.busy() {
             return;
         }
@@ -353,6 +422,18 @@ impl KuduContextMenuPanel {
         self.scan_progress = None;
         self.scan_cancellation = CancellationToken::default();
         let cancellation = self.scan_cancellation.clone();
+        let mut activity = self.activity_tasks.begin_cancellable(
+            context_text(language, "context_menu_scanning"),
+            context_text(language, "context_menu_title"),
+            cancellation.clone(),
+        );
+        activity.progress(
+            context_text(language, "context_menu_scanning"),
+            None,
+            None,
+            "",
+        );
+        self.scan_activity = Some(activity);
         let provider = Arc::clone(&self.provider);
         let (result_sender, result_receiver) = mpsc::channel();
         let (progress_sender, progress_receiver) = mpsc::channel();
@@ -370,7 +451,12 @@ impl KuduContextMenuPanel {
         self.scan_cancellation.cancel();
     }
 
-    fn begin_apply(&mut self, actions: Vec<KuduContextMenuActionRequest>, delete_confirmed: bool) {
+    fn begin_apply(
+        &mut self,
+        actions: Vec<KuduContextMenuActionRequest>,
+        delete_confirmed: bool,
+        language: crate::language::Language,
+    ) {
         if self.busy() {
             return;
         }
@@ -390,6 +476,22 @@ impl KuduContextMenuPanel {
         self.apply_progress = None;
         self.apply_cancellation = CancellationToken::default();
         let cancellation = self.apply_cancellation.clone();
+        let activity_title = context_text(language, "context_menu_history_action").replace(
+            "{action}",
+            context_action_label(language, self.running_action),
+        );
+        let mut activity = self.activity_tasks.begin_cancellable(
+            activity_title,
+            context_text(language, "context_menu_title"),
+            cancellation.clone(),
+        );
+        activity.progress(
+            context_text(language, "context_menu_activity_applying"),
+            None,
+            None,
+            "",
+        );
+        self.apply_activity = Some(activity);
         let provider = Arc::clone(&self.provider);
         let (result_sender, result_receiver) = mpsc::channel();
         let (progress_sender, progress_receiver) = mpsc::channel();
@@ -403,14 +505,30 @@ impl KuduContextMenuPanel {
         self.apply_progress_receiver = Some(progress_receiver);
     }
 
-    fn request_action(&mut self, actions: Vec<KuduContextMenuActionRequest>) {
+    fn request_action(
+        &mut self,
+        actions: Vec<KuduContextMenuActionRequest>,
+        language: crate::language::Language,
+    ) {
         if actions
             .iter()
             .any(|action| action.action == KuduContextMenuAction::Delete)
         {
             self.pending_delete = Some(actions);
         } else {
-            self.begin_apply(actions, false);
+            self.begin_apply(actions, false, language);
+        }
+    }
+
+    fn finish_scan_activity(&mut self, status: OperationStatus, summary: impl Into<String>) {
+        if let Some(mut activity) = self.scan_activity.take() {
+            activity.finish(status, summary);
+        }
+    }
+
+    fn finish_apply_activity(&mut self, status: OperationStatus, summary: impl Into<String>) {
+        if let Some(mut activity) = self.apply_activity.take() {
+            activity.finish(status, summary);
         }
     }
 
@@ -466,7 +584,7 @@ impl KuduContextMenuPanel {
                 )
                 .clicked()
             {
-                self.start_scan();
+                self.start_scan(language);
             }
             if self.scan_receiver.is_some()
                 && ui
@@ -763,10 +881,13 @@ impl KuduContextMenuPanel {
                     )
                     .clicked()
                 {
-                    self.request_action(vec![KuduContextMenuActionRequest {
-                        entry_id: entry.id.clone(),
-                        action,
-                    }]);
+                    self.request_action(
+                        vec![KuduContextMenuActionRequest {
+                            entry_id: entry.id.clone(),
+                            action,
+                        }],
+                        language,
+                    );
                 }
                 if ui
                     .add_enabled(
@@ -775,10 +896,13 @@ impl KuduContextMenuPanel {
                     )
                     .clicked()
                 {
-                    self.request_action(vec![KuduContextMenuActionRequest {
-                        entry_id: entry.id.clone(),
-                        action: KuduContextMenuAction::Delete,
-                    }]);
+                    self.request_action(
+                        vec![KuduContextMenuActionRequest {
+                            entry_id: entry.id.clone(),
+                            action: KuduContextMenuAction::Delete,
+                        }],
+                        language,
+                    );
                 }
             }
         });
@@ -865,7 +989,7 @@ impl KuduContextMenuPanel {
                         &self.selected_ids,
                         action,
                     );
-                    self.request_action(actions);
+                    self.request_action(actions, language);
                 }
             }
         });
@@ -904,7 +1028,7 @@ impl KuduContextMenuPanel {
                             .clicked()
                         {
                             if let Some(actions) = self.pending_delete.take() {
-                                self.begin_apply(actions, true);
+                                self.begin_apply(actions, true, language);
                             }
                         }
                         if ui
@@ -940,6 +1064,43 @@ fn context_action_label(
         Some(KuduContextMenuAction::Enable) => context_text(language, "context_menu_enable"),
         Some(KuduContextMenuAction::Delete) => context_text(language, "context_menu_delete"),
         None => context_text(language, "context_menu_update"),
+    }
+}
+
+fn context_menu_source_counts(entries: &[KuduContextMenuEntry]) -> (usize, usize, usize) {
+    let system = entries
+        .iter()
+        .filter(|entry| {
+            matches!(
+                entry.source,
+                KuduContextMenuSource::Microsoft
+                    | KuduContextMenuSource::Windows
+                    | KuduContextMenuSource::Defender
+            )
+        })
+        .count();
+    let unknown = entries
+        .iter()
+        .filter(|entry| entry.source == KuduContextMenuSource::Unknown)
+        .count();
+    (
+        system,
+        entries.len().saturating_sub(system + unknown),
+        unknown,
+    )
+}
+
+fn context_menu_apply_status(result: &KuduContextMenuApplyResult) -> OperationStatus {
+    if (result.failed > 0 && result.succeeded > 0)
+        || (result.cancelled && result.succeeded.saturating_add(result.failed) > 0)
+    {
+        OperationStatus::Partial
+    } else if result.failed > 0 {
+        OperationStatus::Failure
+    } else if result.cancelled {
+        OperationStatus::Cancelled
+    } else {
+        OperationStatus::Success
     }
 }
 

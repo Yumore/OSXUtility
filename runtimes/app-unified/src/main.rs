@@ -1524,6 +1524,7 @@ impl UnifiedApp {
         let kudu_context_menu_panel = kudu_context_menu_panel::KuduContextMenuPanel::new(
             std::sync::Arc::new(app_platform_windows::WindowsKuduContextMenuProvider::default()),
             std::sync::Arc::clone(&kudu_settings),
+            activity_task_handle.clone(),
         );
         #[cfg(windows)]
         let windows_activation_panel = windows_activation_panel::WindowsActivationPanel::new(
