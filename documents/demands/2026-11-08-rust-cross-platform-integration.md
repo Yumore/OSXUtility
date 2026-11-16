@@ -893,3 +893,7 @@ Windows 端共用旧配置 resolver 读取 `cdisk_cleaner_bootstrap.json`、全�
 统一 Windows 软件卸载页新增单项强制卸载与后续残留扫描。该流程复用现有 `run_ccleaner_force_uninstall_review` provider，禁止 Critical 目标，风险目标要求精确短语，支持可取消运行、静默偏好和 1–240 分钟超时；扫描结果进入已有候选逐项审核与可还原隔离，不会自动处置。provider 返回的残留扫描错误与清单刷新状态分开展示。固定 UI 文案支持简中、繁中和英语。
 
 锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；该检查不编译 Windows 专属运行路径。未运行测试、Windows 构建、GUI 或实际卸载/隔离操作。
+
+## 2026-11-17 Cleaner Plus 应用开机自启迁移
+
+Windows Startup 页新增注册当前 Rust 应用的登录计划任务入口，沿用旧 Cleaner Plus 任务名，登录时启动当前可执行文件并使用最高权限；固定界面文案支持简中、繁中和英语，创建前显示影响说明并要求用户确认。注册前完整扫描 Windows 启动项并查询精确任务名，扫描不完整或存在警告时拒绝创建；同名任务不覆盖。创建命令不使用强制覆盖参数，完成后按任务路径和目标命令验证。Windows 专属 provider/API 路径尚未在 Windows 目标编译或实机运行，后续需 Windows 构建与 UI 验收。

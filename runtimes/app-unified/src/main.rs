@@ -994,6 +994,7 @@ struct UnifiedApp {
     pending_startup_action: Option<Receiver<Result<(), String>>>,
     startup_action_context: Option<(String, String)>,
     startup_confirmation: Option<(StartupItem, startup_ui::StartupAction)>,
+    ccleaner_autostart_confirmation_open: bool,
     startup_error: Option<String>,
     startup_boot_trace_error: Option<String>,
     startup_message: Option<String>,
@@ -2397,6 +2398,7 @@ impl UnifiedApp {
             pending_startup_action: None,
             startup_action_context: None,
             startup_confirmation: None,
+            ccleaner_autostart_confirmation_open: false,
             startup_error: None,
             startup_boot_trace_error: None,
             startup_message: None,
@@ -8514,6 +8516,7 @@ impl eframe::App for UnifiedApp {
         self.show_download_confirmation(context);
         self.show_process_confirmation(context);
         self.show_startup_confirmation(context);
+        self.show_ccleaner_autostart_confirmation(context);
         self.show_linux_startup_confirmation(context);
         self.show_mac_startup_confirmation(context);
         self.show_empty_folder_confirmation(context);

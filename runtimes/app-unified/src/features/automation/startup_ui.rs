@@ -93,6 +93,41 @@ impl UnifiedApp {
         let Some(report) = self.startup_report.clone() else {
             return;
         };
+        material_card(ui, self.theme, |ui| {
+            ui.heading(startup_text(language, "startup_ccleaner_autostart_title"));
+            ui.label(startup_text(
+                language,
+                "startup_ccleaner_autostart_description",
+            ));
+            let registered = report.items.iter().any(|item| {
+                item.source == StartupSource::ScheduledTask
+                    && item
+                        .location
+                        .eq_ignore_ascii_case("\\C盘强力清理工具 开机自启")
+            });
+            if registered {
+                ui.label(startup_text(
+                    language,
+                    "startup_ccleaner_autostart_existing",
+                ));
+            } else if report.truncated || !report.warnings.is_empty() {
+                ui.colored_label(
+                    app_material::warning(),
+                    startup_text(language, "startup_ccleaner_autostart_scan_incomplete"),
+                );
+            } else if ui
+                .add_enabled(
+                    self.pending_startup_scan.is_none() && self.pending_startup_action.is_none(),
+                    egui::Button::new(startup_text(
+                        language,
+                        "startup_ccleaner_autostart_register",
+                    )),
+                )
+                .clicked()
+            {
+                self.ccleaner_autostart_confirmation_open = true;
+            }
+        });
         ui.label(startup_format(
             language,
             "startup_windows_count",
@@ -1286,6 +1321,77 @@ impl UnifiedApp {
         });
         self.pending_startup_action = Some(receiver);
         self.startup_message = None;
+    }
+
+    fn start_ccleaner_autostart_registration(&mut self) {
+        if self.pending_startup_scan.is_some() || self.pending_startup_action.is_some() {
+            return;
+        }
+        self.startup_action_context = Some((
+            startup_text(
+                self.preferences.language,
+                "startup_ccleaner_autostart_action",
+            )
+            .to_owned(),
+            startup_text(
+                self.preferences.language,
+                "startup_ccleaner_autostart_target",
+            )
+            .to_owned(),
+        ));
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(startup::register_ccleaner_application_autostart());
+        });
+        self.pending_startup_action = Some(receiver);
+        self.startup_message = None;
+        self.startup_error = None;
+    }
+
+    pub(super) fn show_ccleaner_autostart_confirmation(&mut self, context: &egui::Context) {
+        if !self.ccleaner_autostart_confirmation_open {
+            return;
+        }
+        let language = self.preferences.language;
+        let mut open = true;
+        egui::Window::new(startup_text(
+            language,
+            "startup_ccleaner_autostart_confirm_title",
+        ))
+        .collapsible(false)
+        .resizable(false)
+        .open(&mut open)
+        .show(context, |ui| {
+            ui.label(startup_text(
+                language,
+                "startup_ccleaner_autostart_confirm_description",
+            ));
+            ui.horizontal(|ui| {
+                if ui
+                    .button(startup_text(language, "startup_cancel"))
+                    .clicked()
+                {
+                    self.ccleaner_autostart_confirmation_open = false;
+                }
+                if ui
+                    .add_enabled(
+                        self.pending_startup_scan.is_none()
+                            && self.pending_startup_action.is_none(),
+                        egui::Button::new(startup_text(
+                            language,
+                            "startup_ccleaner_autostart_register",
+                        )),
+                    )
+                    .clicked()
+                {
+                    self.ccleaner_autostart_confirmation_open = false;
+                    self.start_ccleaner_autostart_registration();
+                }
+            });
+        });
+        if !open {
+            self.ccleaner_autostart_confirmation_open = false;
+        }
     }
 
     pub(super) fn poll_startup_tasks(&mut self, context: &egui::Context) {

@@ -14,6 +14,8 @@ mod audit_report;
 mod auto_update_task;
 #[path = "features/automation/background_task_log.rs"]
 mod background_task_log;
+#[path = "features/applications/ccleaner_application_autostart.rs"]
+mod ccleaner_application_autostart;
 #[path = "features/cleanup/ccleaner_builtin_rules.rs"]
 mod ccleaner_builtin_rules;
 #[path = "features/cleanup/ccleaner_config_directory.rs"]
@@ -274,6 +276,7 @@ pub use appx_deployment::WindowsAppInstallerBootstrap;
 pub use audit_report::WindowsAuditReportWriter;
 pub use auto_update_task::WindowsAutoUpdateTaskManager;
 pub use background_task_log::WindowsBackgroundTaskLogWriter;
+pub use ccleaner_application_autostart::register_current_application as register_ccleaner_application_autostart;
 pub use ccleaner_builtin_rules::{
     apply_imported_ccleaner_rule_state, default_ccleaner_rule_import_identities,
     import_legacy_ccleaner_rule_state, import_legacy_ccleaner_rule_type_order,

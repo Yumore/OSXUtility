@@ -774,7 +774,7 @@ fn ensure_administrator() -> Result<(), AppError> {
 }
 
 #[cfg(windows)]
-pub(super) fn schtasks_path() -> Result<PathBuf, AppError> {
+pub(crate) fn schtasks_path() -> Result<PathBuf, AppError> {
     use std::os::windows::ffi::OsStringExt;
     use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 

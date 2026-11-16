@@ -478,3 +478,7 @@ Activity 诊断导出新增 Cleaner Plus 规则清理、计划清理、下载整
 2026-11-17 Windows 软件卸载强制复核迁移：统一 egui Material 卸载页接入 `run_ccleaner_force_uninstall_review`，补回旧界面的单项强制卸载、静默偏好和 1–240 分钟超时。Critical 组件仍被禁用，非 None 风险需要准确输入 `UNINSTALL-RISKY-SOFTWARE`。后台操作可取消；扫描候选只默认选择安全项，Blocked 项不可选，用户仍需审核并使用现有可还原隔离流程；强制卸载不自动处置扫描结果。provider 的可选扫描错误存于独立 UI 状态，清单重扫不会覆盖。
 
 强制与标准卸载共用静默/超时设置。操作历史只记录软件目标与计数摘要，不记录残留路径或 provider 错误。新增固定文案支持简中、繁中、英语。`rustfmt --check`、三语键和值占位符静态审计、`git diff --check`、锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；host cargo check 不覆盖 Windows target/cfg 的运行验证。未运行测试、GUI 或真实卸载/隔离。
+
+2026-11-17 Cleaner Plus 应用登录自启迁移：统一 Windows Startup 页新增“注册当前应用”入口，复用旧任务身份 `C盘强力清理工具 开机自启`，创建前显示影响说明并要求用户确认；计划任务以当前可执行文件作为目标、ONLOGON 触发和最高运行级别运行。创建前完整扫描 Task Scheduler 并精确查询任务名；扫描被截断或含警告时拒绝注册，已发现同名计划任务时拒绝覆盖。创建时不传 `/F`，stdin 关闭以避免同名异常时等待交互；创建后按任务路径和目标命令复核。自动化历史以本地化操作和通用“当前应用”作为目标，不把可执行文件路径作为目标字段写入。
+
+定向模块 rustfmt、9 个三语键和值占位符审计、`git diff --check`、锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过。`main.rs` 全文件 rustfmt 检查仍报告大量未修改区域的既有格式差异，未做无关重排。额外尝试 `cargo check -p app-platform-windows` 的 macOS host 编译失败：未修改的 Windows 专属文件直接引用 `std::os::windows`，并且 `kudu_recovery.rs` 有重复 `unprotect_legacy_body` 定义；该 host 检查不能代替 Windows target 验证。实际 provider 受 `cfg(windows)` 保护，本机 `rustup` 命令不可用，未执行 Windows 目标构建、测试、GUI 或实际注册。

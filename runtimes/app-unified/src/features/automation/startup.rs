@@ -58,6 +58,17 @@ pub fn delete(item: &StartupItem) -> Result<(), String> {
     }
 }
 
+pub fn register_ccleaner_application_autostart() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        app_platform_windows::register_ccleaner_application_autostart()
+    }
+    #[cfg(not(windows))]
+    {
+        Err("Application logon task registration is only available on Windows.".to_owned())
+    }
+}
+
 #[derive(Clone)]
 pub struct LinuxStartupItem {
     pub id: String,
