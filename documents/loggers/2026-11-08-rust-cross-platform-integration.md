@@ -503,6 +503,6 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 
 2026-11-17 旧语言源码复核：git ls-files 统计 Swift 0、C# 0、Python 3（Cleaner Plus 主程序 1、上游测试 2）。主程序仍包含多个页面、设置和日志实现；本轮只迁入计划清理异步操作 Activity，不据此删除 Python 文件。
 
-2026-11-17 Cleaner Plus 旧配置手动迁移：Windows Cleaner Plus 数据目录菜单接入三份 `%LOCALAPPDATA%` 旧配置的检查、复制与可选源清理。文件按既有限额读取，拒绝非普通文件/重解析路径，目标同名文件会在界面明确提示后以同目录临时文件原子替换；全部复制成功后才尝试清理旧文件，并在清理前核对源内容。Activity 摘要只记录文件数，路径与错误只留在迁移窗口；提示重启后按兼容优先级读取旧文件，已有 Rust 原生配置可能优先。旧版启动自动弹窗及持久化跳过/确认标记仍待迁移，Python 源文件继续保留。
+2026-11-17 Cleaner Plus 旧配置提示与手动迁移：Windows Cleaner Plus 启动时异步检查 `%LOCALAPPDATA%` 根目录的三份旧配置；存在可迁移文件且尚未确认时自动打开迁移面板，不为启动探测新增 Activity 项。关闭面板不确认；迁移成功或选择“不再提示”会持久化 Rust 偏好，阻止后续启动重复提示。首次读取 Rust 偏好时，也会从旧 `cdisk_cleaner_bootstrap.json` 导入 `skip_legacy_migration` / `legacy_migration_acknowledged`。面板支持检查、复制、目标覆盖提示及可选旧源清理；文件读取受大小上限和普通文件/重解析路径校验保护，逐文件原子替换，所有复制成功后才删除源文件，并在删除前核对源内容。Activity 摘要只记录文件数，路径与原始错误只显示在面板；重启后按兼容优先级读取旧文件，已有 Rust 原生配置可能优先。Python 主程序其它页面/日志仍待迁移，旧源码继续保留。
 
 定向 `rustfmt --check`、三语键/占位符静态审计、`git diff --check` 和锁定离线 macOS Cargo host 检查通过后记录。Host 检查不覆盖 Windows 条件编译模块；本轮未运行测试、Windows 构建、GUI 或真实复制/删除。

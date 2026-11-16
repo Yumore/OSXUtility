@@ -1459,6 +1459,16 @@ impl UnifiedApp {
         let (activity_task_center, activity_task_handle) =
             activity_task_center::ActivityTaskCenter::new();
         #[cfg(windows)]
+        let mut legacy_ccleaner_config_migration_panel =
+            legacy_ccleaner_config_migration_ui::LegacyCcleanerConfigMigrationPanel::new(
+                activity_task_handle.clone(),
+            );
+        #[cfg(windows)]
+        if !preferences.ccleaner_legacy_migration_acknowledged {
+            legacy_ccleaner_config_migration_panel
+                .check_for_startup_prompt(preferences.language);
+        }
+        #[cfg(windows)]
         let windows_system_audit_panel = Some(system_audit_panel::SystemAuditPanel::new(
             std::sync::Arc::new(app_platform_windows::WindowsPlatform),
             std::sync::Arc::new(app_platform_windows::WindowsSystemMetrics),
@@ -2236,10 +2246,7 @@ impl UnifiedApp {
             #[cfg(windows)]
             ccleaner_config_directory_changed: false,
             #[cfg(windows)]
-            legacy_ccleaner_config_migration_panel:
-                legacy_ccleaner_config_migration_ui::LegacyCcleanerConfigMigrationPanel::new(
-                    activity_task_handle.clone(),
-                ),
+            legacy_ccleaner_config_migration_panel,
             #[cfg(windows)]
             ccleaner_space_usage_panel,
             #[cfg(windows)]
@@ -8083,6 +8090,13 @@ impl eframe::App for UnifiedApp {
         #[cfg(windows)]
         self.legacy_ccleaner_config_migration_panel
             .show(context, self.preferences.language);
+        #[cfg(windows)]
+        if self
+            .legacy_ccleaner_config_migration_panel
+            .take_acknowledgement_request()
+        {
+            self.preferences.ccleaner_legacy_migration_acknowledged = true;
+        }
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         if !self.preferences.application_tray_enabled {
             self.preferences.application_tray_start_hidden = false;

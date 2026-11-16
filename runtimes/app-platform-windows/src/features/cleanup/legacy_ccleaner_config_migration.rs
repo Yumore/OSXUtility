@@ -64,6 +64,49 @@ pub fn inspect_legacy_ccleaner_configuration()
     })
 }
 
+/// Returns the previous Python client's persisted skip/acknowledgment flag.
+pub fn read_legacy_ccleaner_migration_acknowledged() -> Result<Option<bool>, AppError> {
+    let executable = std::env::current_exe()
+        .map_err(|error| AppError::new(format!("读取旧配置定位状态失败：{error}")))?;
+    let directory = executable
+        .parent()
+        .ok_or_else(|| AppError::new("应用程序路径缺少父目录。"))?;
+    let locator = directory.join(crate::legacy_ccleaner_config::LOCATOR_FILE_NAME);
+    let metadata = match std::fs::symlink_metadata(&locator) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(AppError::new(format!("检查旧配置定位状态失败：{error}"))),
+    };
+    if !metadata.is_file()
+        || metadata.file_type().is_symlink()
+        || metadata.len() > crate::legacy_ccleaner_config::MAX_LOCATOR_BYTES
+    {
+        return Err(AppError::new("旧配置定位状态不是受支持的普通文件。"));
+    }
+    ensure_no_reparse_ancestors(&locator)?;
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    std::fs::File::open(locator)
+        .and_then(|file| {
+            file.take(crate::legacy_ccleaner_config::MAX_LOCATOR_BYTES + 1)
+                .read_to_end(&mut bytes)
+        })
+        .map_err(|error| AppError::new(format!("读取旧配置定位状态失败：{error}")))?;
+    if bytes.len() as u64 > crate::legacy_ccleaner_config::MAX_LOCATOR_BYTES {
+        return Err(AppError::new("旧配置定位状态超过大小限制。"));
+    }
+    let locator: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|error| AppError::new(format!("旧配置定位状态 JSON 无效：{error}")))?;
+    let skipped = locator
+        .get("skip_legacy_migration")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    let acknowledged = locator
+        .get("legacy_migration_acknowledged")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    Ok(Some(skipped || acknowledged))
+}
+
 pub fn migrate_legacy_ccleaner_configuration(
     expected_audit: LegacyCcleanerConfigMigrationAudit,
     cleanup_old: bool,

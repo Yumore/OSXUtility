@@ -109,6 +109,8 @@ pub(crate) struct UserPreferences {
     pub(crate) application_tray_start_hidden: bool,
     #[cfg(windows)]
     pub(crate) ccleaner_auto_save: bool,
+    #[cfg(windows)]
+    pub(crate) ccleaner_legacy_migration_acknowledged: bool,
     pub(crate) automatic_update_checks: bool,
     pub(crate) update_channel: UpdateChannel,
     #[serde(deserialize_with = "deserialize_app_store_region")]
@@ -135,6 +137,8 @@ impl Default for UserPreferences {
             application_tray_start_hidden: false,
             #[cfg(windows)]
             ccleaner_auto_save: true,
+            #[cfg(windows)]
+            ccleaner_legacy_migration_acknowledged: false,
             automatic_update_checks: true,
             update_channel: UpdateChannel::Stable,
             app_store_region: AppStoreRegion::default(),
@@ -169,6 +173,12 @@ impl UserPreferences {
                 #[cfg(windows)]
                 {
                     let mut preferences = Self::default();
+                    let legacy_acknowledged =
+                        app_platform_windows::read_legacy_ccleaner_migration_acknowledged()
+                            .ok()
+                            .flatten()
+                            .unwrap_or(false);
+                    preferences.ccleaner_legacy_migration_acknowledged = legacy_acknowledged;
                     let imported = matches!(
                         crate::legacy_cleaner_preferences::import_supported(
                             &mut preferences,
@@ -176,7 +186,7 @@ impl UserPreferences {
                         ),
                         Ok(true)
                     );
-                    if imported {
+                    if imported || legacy_acknowledged {
                         let _ = preferences.save();
                     }
                     return Ok(preferences);
@@ -205,6 +215,10 @@ impl UserPreferences {
             values.get("application_tray_start_hidden").is_none(),
             values.get("ccleaner_auto_save").is_none(),
         );
+        #[cfg(windows)]
+        let legacy_migration_ack_missing = values
+            .get("ccleaner_legacy_migration_acknowledged")
+            .is_none();
         #[cfg(target_os = "macos")]
         let missing_legacy_settings = (
             values.get("desktop_overlay_enabled").is_none(),
@@ -229,7 +243,17 @@ impl UserPreferences {
                 ),
                 Ok(true)
             );
-            if imported {
+            let legacy_acknowledged = if legacy_migration_ack_missing {
+                app_platform_windows::read_legacy_ccleaner_migration_acknowledged()
+                    .ok()
+                    .flatten()
+            } else {
+                None
+            };
+            if let Some(acknowledged) = legacy_acknowledged {
+                preferences.ccleaner_legacy_migration_acknowledged = acknowledged;
+            }
+            if imported || legacy_acknowledged == Some(true) {
                 let _ = preferences.save();
             }
             preferences

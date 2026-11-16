@@ -5,8 +5,8 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-const LOCATOR_FILE_NAME: &str = "cdisk_cleaner_bootstrap.json";
-const MAX_LOCATOR_BYTES: u64 = 16 * 1024;
+pub(crate) const LOCATOR_FILE_NAME: &str = "cdisk_cleaner_bootstrap.json";
+pub(crate) const MAX_LOCATOR_BYTES: u64 = 16 * 1024;
 
 #[derive(Clone, Copy)]
 pub enum LegacyCcleanerConfigFile {

@@ -3560,6 +3560,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "legacy_config_migration_migrate" => ["迁移配置", "遷移設定", "Migrate configuration"],
         "legacy_config_migration_refresh" => ["重新检查", "重新檢查", "Inspect again"],
         "legacy_config_migration_close" => ["关闭", "關閉", "Close"],
+        "legacy_config_migration_skip_future" => ["不再提示", "不再提示", "Don't ask again"],
         "legacy_config_migration_no_scan" => ["尚未检查配置文件。", "尚未檢查設定檔。", "Configuration files have not been inspected yet."],
         "legacy_config_migration_refresh_prompt" => ["操作完成后请重新检查旧版目录中的剩余文件。", "操作完成後請重新檢查舊版資料夾中的剩餘檔案。", "Inspect the legacy folder again to check for remaining files."],
         "legacy_config_migration_restart_note" => ["重启后应用会按兼容规则读取旧文件；已保存的 Rust 配置可能优先。", "重新啟動後，應用程式會依相容規則讀取舊檔案；已儲存的 Rust 設定可能優先。", "After restart, legacy files are read through compatibility rules; saved Rust settings may take precedence."],

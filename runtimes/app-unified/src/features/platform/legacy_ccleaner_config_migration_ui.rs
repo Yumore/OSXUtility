@@ -30,6 +30,8 @@ pub(crate) struct LegacyCcleanerConfigMigrationPanel {
     activity: Option<ActivityTaskReporter>,
     error: Option<String>,
     notice: Option<String>,
+    auto_open_on_legacy_files: bool,
+    acknowledgement_requested: bool,
 }
 
 impl LegacyCcleanerConfigMigrationPanel {
@@ -44,14 +46,24 @@ impl LegacyCcleanerConfigMigrationPanel {
             activity: None,
             error: None,
             notice: None,
+            auto_open_on_legacy_files: false,
+            acknowledgement_requested: false,
         }
     }
 
     pub(crate) fn open(&mut self, language: crate::language::Language) {
         self.open = true;
         if !self.busy() {
-            self.start_inspect(language);
+            self.start_inspect(language, true, false);
         }
+    }
+
+    pub(crate) fn check_for_startup_prompt(&mut self, language: crate::language::Language) {
+        self.start_inspect(language, false, true);
+    }
+
+    pub(crate) fn take_acknowledgement_request(&mut self) -> bool {
+        std::mem::take(&mut self.acknowledgement_requested)
     }
 
     pub(crate) fn show(&mut self, context: &egui::Context, language: crate::language::Language) {
@@ -69,6 +81,7 @@ impl LegacyCcleanerConfigMigrationPanel {
         let busy = self.busy();
         let mut requested_action = None;
         let mut close_requested = false;
+        let mut skip_requested = false;
         egui::Window::new(crate::language::text(
             language,
             "legacy_config_migration_title",
@@ -190,6 +203,18 @@ impl LegacyCcleanerConfigMigrationPanel {
                     {
                         requested_action = Some(PanelAction::Refresh);
                     }
+                    if ui
+                        .add_enabled(
+                            !busy && available > 0,
+                            egui::Button::new(crate::language::text(
+                                language,
+                                "legacy_config_migration_skip_future",
+                            )),
+                        )
+                        .clicked()
+                    {
+                        skip_requested = true;
+                    }
                 });
             } else if !busy {
                 ui.label(crate::language::text(
@@ -226,11 +251,15 @@ impl LegacyCcleanerConfigMigrationPanel {
         if close_requested {
             open = false;
         }
+        if skip_requested {
+            self.acknowledgement_requested = true;
+            open = false;
+        }
         self.open = open;
         self.cleanup_old = cleanup_old;
         if let Some(action) = requested_action {
             match action {
-                PanelAction::Refresh if !self.busy() => self.start_inspect(language),
+                PanelAction::Refresh if !self.busy() => self.start_inspect(language, true, false),
                 PanelAction::Migrate { cleanup_old } if !self.busy() && self.audit.is_some() => {
                     self.cleanup_old = cleanup_old;
                     if let Some(audit) = self.audit.clone() {
@@ -250,17 +279,27 @@ impl LegacyCcleanerConfigMigrationPanel {
         self.open || self.busy()
     }
 
-    fn start_inspect(&mut self, language: crate::language::Language) {
+    fn start_inspect(
+        &mut self,
+        language: crate::language::Language,
+        record_activity: bool,
+        auto_open_on_legacy_files: bool,
+    ) {
         if self.busy() {
             return;
         }
-        let title = crate::language::text(language, "legacy_config_migration_title");
-        let mut activity = self
-            .activity_tasks
-            .begin(title, crate::language::text(language, "nav_cleanup"));
-        activity.progress(title, None, None, title);
-        self.activity = Some(activity);
+        self.activity = if record_activity {
+            let title = crate::language::text(language, "legacy_config_migration_title");
+            let mut activity = self
+                .activity_tasks
+                .begin(title, crate::language::text(language, "nav_cleanup"));
+            activity.progress(title, None, None, title);
+            Some(activity)
+        } else {
+            None
+        };
         self.operation = Some(MigrationOperation::Inspect);
+        self.auto_open_on_legacy_files = auto_open_on_legacy_files;
         self.audit = None;
         self.error = None;
         self.notice = None;
@@ -289,6 +328,7 @@ impl LegacyCcleanerConfigMigrationPanel {
         activity.progress(title, None, None, title);
         self.activity = Some(activity);
         self.operation = Some(MigrationOperation::Migrate);
+        self.auto_open_on_legacy_files = false;
         self.audit = None;
         self.error = None;
         self.notice = None;
@@ -312,6 +352,10 @@ impl LegacyCcleanerConfigMigrationPanel {
                     .filter(|entry| entry.source_bytes.is_some())
                     .count();
                 self.audit = Some(audit);
+                if count > 0 && self.auto_open_on_legacy_files {
+                    self.open = true;
+                }
+                self.auto_open_on_legacy_files = false;
                 self.receiver = None;
                 self.operation = None;
                 self.error = None;
@@ -324,6 +368,7 @@ impl LegacyCcleanerConfigMigrationPanel {
             }
             Some(Ok(WorkerMessage::Audit(Err(error)))) => {
                 self.error = Some(error);
+                self.auto_open_on_legacy_files = false;
                 self.receiver = None;
                 self.operation = None;
                 self.finish_activity(
@@ -332,6 +377,8 @@ impl LegacyCcleanerConfigMigrationPanel {
                 );
             }
             Some(Ok(WorkerMessage::Migration(Ok(report)))) => {
+                self.acknowledgement_requested = report.copied > 0;
+                self.auto_open_on_legacy_files = false;
                 let status = if report.source_removal_failed > 0 {
                     OperationStatus::Partial
                 } else {
@@ -361,6 +408,7 @@ impl LegacyCcleanerConfigMigrationPanel {
             }
             Some(Ok(WorkerMessage::Migration(Err(error)))) => {
                 self.error = Some(error);
+                self.auto_open_on_legacy_files = false;
                 self.audit = None;
                 self.receiver = None;
                 self.operation = None;
@@ -370,6 +418,7 @@ impl LegacyCcleanerConfigMigrationPanel {
                 );
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
+                self.auto_open_on_legacy_files = false;
                 let migration =
                     matches!(self.operation.as_ref(), Some(MigrationOperation::Migrate));
                 self.error = Some(
