@@ -2,7 +2,7 @@
 
 ## Applite Homebrew integration reference
 
-The Homebrew Cask integration uses ideas from [Applite](https://github.com/milanvarady/applite), including ranked local catalog search, pseudo-terminal progress output, and a private Homebrew fallback. `AnnexHomebrewManager`'s small Git version shim is adapted from Applite's `GitShim.swift`. Copyright © 2023-2026 Milán Várady. Applite is licensed under the MIT License; the full text is in [LICENSES/Applite-MIT.txt](LICENSES/Applite-MIT.txt).
+The Rust Homebrew integration retains Applite-derived ideas for pseudo-terminal progress output and a private Homebrew fallback. Its small Git version shim is adapted from Applite's `GitShim.swift`. Copyright © 2023-2026 Milán Várady. Applite is licensed under the MIT License; the full text is in [LICENSES/Applite-MIT.txt](LICENSES/Applite-MIT.txt). The ranked local catalog search was confined to a retired Swift helper with no product call sites and was not carried into Rust.
 
 When no system Homebrew is available, OSXUtility downloads the official Homebrew `main` tarball at the user's request and installs it in the user's Application Support directory. It is not bundled in the app; the upstream source and its license files remain in that runtime installation.
 
@@ -22,7 +22,7 @@ The Rust CPU monitoring implementation uses `mach2` 0.6.0 from [JohnTitor/mach2]
 
 ## XStats CPU sampler
 
-`OSXUtility/Features/Monitoring/Services/OSXStatsCPUSampler.swift` is adapted from `CPUSampler.swift` in [ysicing/XStats](https://github.com/ysicing/XStats). Copyright © 2026 ysicing. The adapted file is licensed under AGPL-3.0-or-later. The full license text is in [LICENSES/XStats-AGPL-3.0-or-later.txt](LICENSES/XStats-AGPL-3.0-or-later.txt).
+The retired Swift file `OSXUtility/Features/Monitoring/Services/OSXStatsCPUSampler.swift` was adapted from `CPUSampler.swift` in [ysicing/XStats](https://github.com/ysicing/XStats). No XStats-derived source is present in the Rust implementation. Copyright © 2026 ysicing. The legacy source's AGPL-3.0-or-later license text remains in [LICENSES/XStats-AGPL-3.0-or-later.txt](LICENSES/XStats-AGPL-3.0-or-later.txt).
 
 ## Machunt macOS security scanner
 

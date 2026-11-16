@@ -195,6 +195,9 @@ pub(super) fn install(
 
 #[cfg(target_os = "macos")]
 fn emit(events: &Sender<InstallEvent>, event: InstallEvent) {
+    if let InstallEvent::Log(message) = &event {
+        crate::operation_log::record(&format!("[Applications] {message}"));
+    }
     let _ = events.send(event);
 }
 

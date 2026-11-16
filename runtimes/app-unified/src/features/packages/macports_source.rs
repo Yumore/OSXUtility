@@ -149,7 +149,16 @@ fn validate_source(input: &str) -> Result<String, String> {
 pub fn apply(preview: &SourcePreview) -> Result<String, String> {
     #[cfg(target_os = "macos")]
     {
-        apply_macos(preview)
+        let result = apply_macos(preview);
+        match &result {
+            Ok(message) => {
+                crate::operation_log::record(&format!("[MacPorts] Update sources: {message}"))
+            }
+            Err(error) => {
+                crate::operation_log::record(&format!("[MacPorts] Update sources failed: {error}"))
+            }
+        }
+        result
     }
     #[cfg(not(target_os = "macos"))]
     {

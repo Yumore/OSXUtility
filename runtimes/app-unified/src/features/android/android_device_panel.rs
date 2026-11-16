@@ -1658,10 +1658,10 @@ fn android_adb_binary_name() -> &'static str {
 
 fn device_count_label(language: crate::language::Language, count: usize) -> String {
     let title = crate::language::text(language, "android_device_list");
-    match language {
+    match language.effective() {
         crate::language::Language::SimplifiedChinese
         | crate::language::Language::TraditionalChinese => format!("{title}（共 {count} 台）"),
-        crate::language::Language::English => format!(
+        _ => format!(
             "{title} ({count} {})",
             crate::language::text(language, "android_devices_total")
         ),

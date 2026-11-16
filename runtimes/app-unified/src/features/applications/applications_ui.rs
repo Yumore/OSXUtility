@@ -1,6 +1,8 @@
 #[cfg(target_os = "macos")]
 use crate::homebrew::{BrewAction, Operation as BrewOperation, PackageKind};
-use crate::{loading, material_card, sparkle_installer, UnifiedApp};
+#[cfg(target_os = "macos")]
+use crate::sparkle_installer;
+use crate::{loading, material_card, UnifiedApp};
 use eframe::egui;
 
 fn localized_application_source(language: crate::language::Language, source: &str) -> String {
@@ -139,6 +141,24 @@ impl UnifiedApp {
             {
                 self.check_homebrew_cask_updates();
             }
+            #[cfg(target_os = "macos")]
+            if ui
+                .add_enabled(
+                    !self.sparkle_update_busy()
+                        && self
+                            .applications
+                            .iter()
+                            .any(|app| app.has_app_store_receipt),
+                    egui::Button::new(if self.pending_app_store_update.is_some() {
+                        crate::language::text(language, "apps_checking_app_store_updates")
+                    } else {
+                        crate::language::text(language, "apps_check_app_store_updates")
+                    }),
+                )
+                .clicked()
+            {
+                self.check_app_store_updates();
+            }
         });
         self.application_collections_panel
             .show(ui, self.theme, language);
@@ -182,6 +202,13 @@ impl UnifiedApp {
             loading(
                 ui,
                 crate::language::text(language, "apps_checking_installed_casks"),
+            );
+        }
+        #[cfg(target_os = "macos")]
+        if self.pending_app_store_update.is_some() {
+            loading(
+                ui,
+                crate::language::text(language, "apps_checking_app_store_updates"),
             );
         }
         #[cfg(target_os = "macos")]
@@ -348,6 +375,63 @@ impl UnifiedApp {
                         ui.colored_label(app_material::error(), message);
                     }
                 }
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(report) = self.app_store_update_report.clone() {
+            ui.label(format!(
+                "{} · {}: {} · {}: {} · {}: {} · {}: {} · {}: {}",
+                crate::language::text(language, "apps_app_store_updates"),
+                crate::language::text(language, "apps_checked"),
+                report.checked,
+                crate::language::text(language, "apps_current"),
+                report.current,
+                crate::language::text(language, "apps_updates"),
+                report.updates.len(),
+                crate::language::text(language, "apps_failed"),
+                report.failed,
+                crate::language::text(language, "apps_skipped"),
+                report.skipped
+            ));
+            for error in &report.errors {
+                ui.colored_label(app_material::warning(), error);
+            }
+            for update in &report.updates {
+                material_card(ui, self.theme, |ui| {
+                    ui.strong(&update.app.name);
+                    ui.label(format!(
+                        "{} → {} · App Store",
+                        update.app.version, update.latest_version
+                    ));
+                    if let Some(track_id) = update.track_id {
+                        if let Ok(operation) = crate::app_store::MasOperation::new(
+                            track_id,
+                            &update.app.name,
+                            crate::app_store::MasAction::Update,
+                        ) {
+                            if ui
+                                .add_enabled(
+                                    !self.sparkle_update_busy()
+                                        && crate::platform::mas_executable().is_some(),
+                                    egui::Button::new(crate::language::text(
+                                        language,
+                                        "apps_update_via_app_store",
+                                    )),
+                                )
+                                .clicked()
+                            {
+                                self.confirm_mas_operation = Some(operation);
+                            }
+                        }
+                    }
+                    if let Some(url) = &update.store_url {
+                        ui.hyperlink_to(
+                            crate::language::text(language, "apps_open_app_store_page"),
+                            url,
+                        );
+                    }
+                });
+                ui.add_space(8.0);
             }
         }
         let query = self.search.to_lowercase();

@@ -1329,6 +1329,12 @@ impl UnifiedApp {
         let language = self.preferences.language;
         let text = |key| crate::language::text(language, key);
         ui.heading(text("packages_macports_title"));
+        if let Some(notice) = self.install_queue_notice.as_deref() {
+            ui.small(notice);
+        }
+        if let Some(error) = self.install_queue_error.as_deref() {
+            ui.colored_label(app_material::error(), error);
+        }
         #[cfg(target_os = "macos")]
         self.macports_credentials_panel
             .show(ui, self.theme, language);
@@ -1415,6 +1421,15 @@ impl UnifiedApp {
                     text("packages_macports_queue_header")
                         .replace("{count}", &self.install_queue.len().to_string()),
                 );
+                if self.install_queue.len() > crate::macports::MAX_INSTALL_QUEUE_ITEMS {
+                    ui.colored_label(
+                        app_material::warning(),
+                        text("packages_macports_queue_limit_warning").replace(
+                            "{limit}",
+                            &crate::macports::MAX_INSTALL_QUEUE_ITEMS.to_string(),
+                        ),
+                    );
+                }
                 let mut remove = None;
                 egui::ScrollArea::vertical()
                     .max_height(100.0)
@@ -1437,6 +1452,7 @@ impl UnifiedApp {
                     });
                 if let Some(name) = remove {
                     self.install_queue.retain(|queued| queued != &name);
+                    self.persist_macports_install_queue();
                 }
                 ui.horizontal(|ui| {
                     if ui
@@ -1447,6 +1463,7 @@ impl UnifiedApp {
                         .clicked()
                     {
                         self.install_queue.clear();
+                        self.persist_macports_install_queue();
                     }
                     if ui
                         .add_enabled(
@@ -1456,7 +1473,9 @@ impl UnifiedApp {
                                 && self.pending_port_batch.is_none()
                                 && self.pending_port_selfupdate.is_none()
                                 && self.pending_port_source_apply.is_none()
-                                && !self.install_queue.is_empty(),
+                                && !self.install_queue.is_empty()
+                                && self.install_queue.len()
+                                    <= crate::macports::MAX_INSTALL_QUEUE_ITEMS,
                             egui::Button::new(text("packages_macports_install_queued")),
                         )
                         .clicked()
@@ -2330,7 +2349,8 @@ impl UnifiedApp {
                             !queued
                                 && !installed
                                 && PortOperation::new(PortAction::Install, &result.name).is_ok()
-                                && self.install_queue.len() < 100
+                                && self.install_queue.len()
+                                    < crate::macports::MAX_INSTALL_QUEUE_ITEMS
                                 && self.pending_operation.is_none()
                                 && !self.running_install_queue,
                             egui::Button::new(if queued {
@@ -2355,6 +2375,7 @@ impl UnifiedApp {
                 && !self.install_queue.contains(&name)
             {
                 self.install_queue.push(name);
+                self.persist_macports_install_queue();
             }
         }
     }
@@ -2381,16 +2402,32 @@ impl UnifiedApp {
                 );
                 ui.label(self.install_queue.join(", "));
                 ui.label(text("packages_macports_authorization_note"));
+                if self.install_queue.len() > crate::macports::MAX_INSTALL_QUEUE_ITEMS {
+                    ui.colored_label(
+                        app_material::warning(),
+                        text("packages_macports_queue_limit_warning").replace(
+                            "{limit}",
+                            &crate::macports::MAX_INSTALL_QUEUE_ITEMS.to_string(),
+                        ),
+                    );
+                }
                 ui.horizontal(|ui| {
                     if ui.button(text("cancel")).clicked() {
                         self.confirm_install_queue = false;
                     }
-                    if ui.add_enabled(
-                        self.pending_operation.is_none() && self.pending_ports.is_none()
-                            && self.pending_port_batch.is_none() && self.pending_port_selfupdate.is_none()
-                            && self.pending_port_source_apply.is_none(),
-                        egui::Button::new(text("packages_macports_install_queued")),
-                    ).clicked() {
+                    if ui
+                        .add_enabled(
+                            self.pending_operation.is_none()
+                                && self.pending_ports.is_none()
+                                && self.pending_port_batch.is_none()
+                                && self.pending_port_selfupdate.is_none()
+                                && self.pending_port_source_apply.is_none()
+                                && self.install_queue.len()
+                                    <= crate::macports::MAX_INSTALL_QUEUE_ITEMS,
+                            egui::Button::new(text("packages_macports_install_queued")),
+                        )
+                        .clicked()
+                    {
                         self.start_port_install_queue();
                         self.confirm_install_queue = false;
                     }

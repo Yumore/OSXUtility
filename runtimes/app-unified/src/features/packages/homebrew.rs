@@ -1,10 +1,14 @@
 use crate::platform;
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 #[cfg(target_os = "macos")]
 use std::fs;
+use std::io::Read;
 #[cfg(target_os = "macos")]
 use std::io::Write;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, SyncSender};
+use std::thread;
 #[cfg(target_os = "macos")]
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -619,21 +623,88 @@ fn installed_packages_with(executable: &std::path::Path) -> Result<Vec<BrewPacka
 }
 
 pub fn run_operation(operation: &Operation) -> Result<String, String> {
-    if !valid_name(&operation.name) {
-        return Err("Invalid Homebrew package name.".to_owned());
-    }
-    let executable = resolve_executable()?;
-    run_operation_with(&executable, operation)
+    run_operation_with_output(operation, |_| {})
+}
+
+pub fn run_operation_with_output(
+    operation: &Operation,
+    mut on_output: impl FnMut(String),
+) -> Result<String, String> {
+    let result = (|| {
+        if !valid_name(&operation.name) {
+            return Err("Invalid Homebrew package name.".to_owned());
+        }
+        let executable = resolve_executable()?;
+        run_operation_with_executable_output(&executable, operation, &mut on_output)
+    })();
+    #[cfg(target_os = "macos")]
+    record_operation(
+        &format!(
+            "{} {} {}",
+            operation.action.label(),
+            operation.kind.label(),
+            operation.name
+        ),
+        &result,
+    );
+    result
 }
 
 pub fn run_batch_upgrade(plan: &BatchUpgrade) -> Result<String, String> {
-    let executable = resolve_executable()?;
-    run_batch_upgrade_with(&executable, plan)
+    run_batch_upgrade_with_output(plan, |_| {})
+}
+
+pub fn run_batch_upgrade_with_output(
+    plan: &BatchUpgrade,
+    mut on_output: impl FnMut(String),
+) -> Result<String, String> {
+    let result = (|| {
+        let executable = resolve_executable()?;
+        run_batch_upgrade_with_output_for_executable(&executable, plan, &mut on_output)
+    })();
+    #[cfg(target_os = "macos")]
+    record_operation(
+        &format!("Upgrade {} Homebrew packages", plan.len()),
+        &result,
+    );
+    result
 }
 
 pub fn run_batch_uninstall(plan: &BatchUninstall) -> Result<String, String> {
-    let executable = resolve_executable()?;
-    run_batch_uninstall_with(&executable, plan)
+    let result = (|| {
+        let executable = resolve_executable()?;
+        run_batch_uninstall_with(&executable, plan)
+    })();
+    #[cfg(target_os = "macos")]
+    record_operation(
+        &format!("Uninstall {} Homebrew packages", plan.len()),
+        &result,
+    );
+    result
+}
+
+pub fn run_batch_uninstall_with_output(
+    plan: &BatchUninstall,
+    mut on_output: impl FnMut(String),
+) -> Result<String, String> {
+    let result = (|| {
+        let executable = resolve_executable()?;
+        run_batch_uninstall_with_output_for_executable(&executable, plan, &mut on_output)
+    })();
+    #[cfg(target_os = "macos")]
+    record_operation(
+        &format!("Uninstall {} Homebrew packages", plan.len()),
+        &result,
+    );
+    result
+}
+
+#[cfg(target_os = "macos")]
+fn record_operation(action: &str, result: &Result<String, String>) {
+    match result {
+        Ok(message) => crate::operation_log::record(&format!("[Homebrew] {action}: {message}")),
+        Err(error) => crate::operation_log::record(&format!("[Homebrew] {action} failed: {error}")),
+    }
 }
 
 pub fn update_catalog() -> Result<String, String> {
@@ -641,17 +712,32 @@ pub fn update_catalog() -> Result<String, String> {
     update_catalog_with(&executable)
 }
 
+pub fn update_catalog_with_output(mut on_output: impl FnMut(String)) -> Result<String, String> {
+    let executable = resolve_executable()?;
+    update_catalog_with_output_for_executable(&executable, &mut on_output)
+}
+
 fn update_catalog_with(executable: &std::path::Path) -> Result<String, String> {
-    let output = brew_command(executable)
-        .arg("update")
-        .output()
-        .map_err(|error| format!("Could not update Homebrew metadata: {error}"))?;
-    if output.status.success() {
+    update_catalog_with_output_for_executable(executable, &mut |_| {})
+}
+
+fn update_catalog_with_output_for_executable(
+    executable: &std::path::Path,
+    on_output: &mut impl FnMut(String),
+) -> Result<String, String> {
+    let output = run_streaming_brew_command(
+        executable,
+        &[OsString::from("update")],
+        "更新 Homebrew 数据",
+        on_output,
+    )
+    .map_err(|error| format!("Could not update Homebrew metadata: {error}"))?;
+    if output.success {
         Ok("Homebrew metadata updated. Refreshing package inventory.".to_owned())
     } else {
         Err(format!(
             "Homebrew metadata update failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
+            output.failure_details()
         ))
     }
 }
@@ -659,6 +745,14 @@ fn update_catalog_with(executable: &std::path::Path) -> Result<String, String> {
 fn run_batch_upgrade_with(
     executable: &std::path::Path,
     plan: &BatchUpgrade,
+) -> Result<String, String> {
+    run_batch_upgrade_with_output_for_executable(executable, plan, &mut |_| {})
+}
+
+fn run_batch_upgrade_with_output_for_executable(
+    executable: &std::path::Path,
+    plan: &BatchUpgrade,
+    on_output: &mut impl FnMut(String),
 ) -> Result<String, String> {
     if plan.len() == 0
         || plan.len() > 500
@@ -684,17 +778,20 @@ fn run_batch_upgrade_with(
         if names.is_empty() {
             continue;
         }
-        let output = brew_command(executable)
-            .arg("upgrade")
-            .arg(kind.argument())
-            .args(names)
-            .output()
-            .map_err(|error| format!("Could not upgrade Homebrew {}s: {error}", kind.label()))?;
-        if !output.status.success() {
+        let mut arguments = vec![OsString::from("upgrade"), OsString::from(kind.argument())];
+        arguments.extend(names.iter().map(|name| OsString::from(name.as_str())));
+        let output = run_streaming_brew_command(
+            executable,
+            &arguments,
+            &format!("升级 Homebrew {}", kind.label()),
+            on_output,
+        )
+        .map_err(|error| format!("Could not upgrade Homebrew {}s: {error}", kind.label()))?;
+        if !output.success {
             return Err(format!(
                 "Homebrew {} upgrade failed; some packages may already have changed: {}",
                 kind.label(),
-                String::from_utf8_lossy(&output.stderr).trim()
+                output.failure_details()
             ));
         }
     }
@@ -704,6 +801,14 @@ fn run_batch_upgrade_with(
 fn run_batch_uninstall_with(
     executable: &std::path::Path,
     plan: &BatchUninstall,
+) -> Result<String, String> {
+    run_batch_uninstall_with_output_for_executable(executable, plan, &mut |_| {})
+}
+
+fn run_batch_uninstall_with_output_for_executable(
+    executable: &std::path::Path,
+    plan: &BatchUninstall,
+    on_output: &mut impl FnMut(String),
 ) -> Result<String, String> {
     let names = plan.formulae.iter().chain(&plan.casks).collect::<Vec<_>>();
     if plan.len() == 0
@@ -740,7 +845,7 @@ fn run_batch_uninstall_with(
     ] {
         for name in names {
             let operation = Operation::new(BrewAction::Uninstall, kind, name)?.with_zap(plan.zap);
-            match run_operation_with(executable, &operation) {
+            match run_operation_with_executable_output(executable, &operation, on_output) {
                 Ok(_) => removed += 1,
                 Err(error) => {
                     failure_count += 1;
@@ -771,6 +876,14 @@ fn run_operation_with(
     executable: &std::path::Path,
     operation: &Operation,
 ) -> Result<String, String> {
+    run_operation_with_executable_output(executable, operation, &mut |_| {})
+}
+
+fn run_operation_with_executable_output(
+    executable: &std::path::Path,
+    operation: &Operation,
+    on_output: &mut impl FnMut(String),
+) -> Result<String, String> {
     if operation.zap
         && (operation.action != BrewAction::Uninstall || operation.kind != PackageKind::Cask)
     {
@@ -781,23 +894,37 @@ fn run_operation_with(
     {
         return Err("Homebrew --greedy is only valid when upgrading a Cask.".to_owned());
     }
-    let mut command = brew_command(executable);
-    command
-        .arg(operation.action.argument())
-        .arg(operation.kind.argument());
+    let mut arguments = vec![
+        OsString::from(operation.action.argument()),
+        OsString::from(operation.kind.argument()),
+    ];
     if operation.zap {
-        command.arg("--zap");
+        arguments.push(OsString::from("--zap"));
     }
     if operation.greedy {
-        command.arg("--greedy");
+        arguments.push(OsString::from("--greedy"));
     }
-    let output = command.arg(&operation.name).output().map_err(|error| {
+    arguments.push(OsString::from(&operation.name));
+    if operation.action == BrewAction::Install && operation.kind == PackageKind::Cask {
+        arguments.push(OsString::from("--force"));
+    }
+    let operation_label = match operation.kind {
+        PackageKind::Cask => operation.name.clone(),
+        PackageKind::Formula => format!("Homebrew Formula {}", operation.name),
+    };
+    let output = run_streaming_brew_command(
+        executable,
+        &arguments,
+        &operation_label,
+        on_output,
+    )
+    .map_err(|error| {
         format!(
             "Could not run Homebrew {}: {error}",
             operation.action.label()
         )
     })?;
-    if output.status.success() {
+    if output.success {
         Ok(format!(
             "{} {} {}.",
             operation.action.label(),
@@ -808,13 +935,360 @@ fn run_operation_with(
         Err(format!(
             "Homebrew {} failed: {}",
             operation.action.label(),
-            String::from_utf8_lossy(&output.stderr).trim()
+            output.failure_details()
         ))
+    }
+}
+
+const MAX_BREW_CAPTURE_CHARS: usize = 50_000;
+const MAX_BREW_LINE_BYTES: usize = 64 * 1024;
+const BREW_OUTPUT_CHANNEL_CAPACITY: usize = 256;
+#[cfg(target_os = "macos")]
+const BREW_LOG_QUEUE_CAPACITY: usize = 64;
+
+struct BrewCommandOutput {
+    success: bool,
+    captured_output: String,
+}
+
+impl BrewCommandOutput {
+    fn failure_details(&self) -> &str {
+        self.captured_output
+            .lines()
+            .last()
+            .unwrap_or("Homebrew exited unsuccessfully without diagnostic output.")
+    }
+}
+
+enum BrewStreamMessage {
+    Line(String),
+    ReadError(String),
+    Finished,
+}
+
+struct BrewOutputLogWriter {
+    sender: Option<SyncSender<String>>,
+    worker: Option<thread::JoinHandle<()>>,
+}
+
+impl BrewOutputLogWriter {
+    fn new() -> Self {
+        #[cfg(target_os = "macos")]
+        {
+            let (sender, receiver) = mpsc::sync_channel(BREW_LOG_QUEUE_CAPACITY);
+            let worker = thread::Builder::new()
+                .name("osxutility-homebrew-log".to_owned())
+                .spawn(move || {
+                    while let Ok(line) = receiver.recv() {
+                        crate::operation_log::record(&format!("[Homebrew] {line}"));
+                    }
+                })
+                .ok();
+            return Self {
+                sender: worker.as_ref().map(|_| sender),
+                worker,
+            };
+        }
+
+        #[cfg(not(target_os = "macos"))]
+        Self {
+            sender: None,
+            worker: None,
+        }
+    }
+
+    fn record(&self, line: &str) {
+        #[cfg(target_os = "macos")]
+        {
+            let message = line.to_owned();
+            if let Some(sender) = &self.sender {
+                if let Err(error) = sender.send(message) {
+                    crate::operation_log::record(&format!("[Homebrew] {}", error.0));
+                }
+            } else {
+                crate::operation_log::record(&format!("[Homebrew] {line}"));
+            }
+        }
+
+        #[cfg(not(target_os = "macos"))]
+        let _ = line;
+    }
+}
+
+impl Drop for BrewOutputLogWriter {
+    fn drop(&mut self) {
+        self.sender.take();
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+fn run_streaming_brew_command(
+    executable: &std::path::Path,
+    arguments: &[OsString],
+    operation_label: &str,
+    on_output: &mut impl FnMut(String),
+) -> Result<BrewCommandOutput, String> {
+    let mut command = brew_stream_command(executable, arguments);
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("Could not start Homebrew command: {error}"))?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "Homebrew command output was not captured.".to_owned())?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| "Homebrew command errors were not captured.".to_owned())?;
+    let log_writer = BrewOutputLogWriter::new();
+    let (sender, receiver) = mpsc::sync_channel(BREW_OUTPUT_CHANNEL_CAPACITY);
+    let stdout_reader = spawn_brew_output_reader(stdout, sender.clone());
+    let stderr_reader = spawn_brew_output_reader(stderr, sender.clone());
+    drop(sender);
+
+    let mut output = BrewCommandOutput {
+        success: false,
+        captured_output: String::new(),
+    };
+    let mut last_progress = None;
+    let mut readers_finished = 0;
+    while readers_finished < 2 {
+        match receiver.recv() {
+            Ok(BrewStreamMessage::Line(raw_line)) => {
+                if let Some(line) =
+                    format_brew_output_line(&raw_line, operation_label, &mut last_progress)
+                {
+                    append_bounded_capture(&mut output.captured_output, &line);
+                    log_writer.record(&line);
+                    on_output(line);
+                }
+            }
+            Ok(BrewStreamMessage::ReadError(message)) => {
+                let line = format!("[output read error: {message}]");
+                append_bounded_capture(&mut output.captured_output, &line);
+                log_writer.record(&line);
+                on_output(line);
+            }
+            Ok(BrewStreamMessage::Finished) => readers_finished += 1,
+            Err(_) => break,
+        }
+    }
+
+    let status = child
+        .wait()
+        .map_err(|error| format!("Could not wait for Homebrew command: {error}"))?;
+    output.success = status.success();
+    let _ = stdout_reader.join();
+    let _ = stderr_reader.join();
+    Ok(output)
+}
+
+fn brew_stream_command(executable: &std::path::Path, arguments: &[OsString]) -> Command {
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = Command::new("/usr/bin/script");
+        command
+            .args([
+                "-q",
+                "/dev/null",
+                "/bin/sh",
+                "-c",
+                "stty rows 50 cols 200 2>/dev/null; exec \"$0\" \"$@\"",
+            ])
+            .arg(executable)
+            .args(arguments)
+            .env("TERM", "xterm-256color");
+        command
+    };
+
+    #[cfg(not(target_os = "macos"))]
+    let mut command = {
+        let mut command = Command::new(executable);
+        command.args(arguments);
+        command
+    };
+
+    configure_brew_environment(&mut command, executable);
+    command.env("HOMEBREW_FORCE_API_AUTO_UPDATE", "1");
+    command
+}
+
+fn spawn_brew_output_reader<R: Read + Send + 'static>(
+    mut reader: R,
+    sender: SyncSender<BrewStreamMessage>,
+) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
+        let mut pending = Vec::new();
+        let mut buffer = [0_u8; 16 * 1024];
+        loop {
+            match reader.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(length) => {
+                    for byte in &buffer[..length] {
+                        if *byte == b'\n' || *byte == b'\r' {
+                            send_brew_line(&sender, &mut pending);
+                        } else {
+                            pending.push(*byte);
+                            if pending.len() >= MAX_BREW_LINE_BYTES {
+                                send_brew_line(&sender, &mut pending);
+                            }
+                        }
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) => {
+                    let _ = sender.send(BrewStreamMessage::ReadError(error.to_string()));
+                    break;
+                }
+            }
+        }
+        send_brew_line(&sender, &mut pending);
+        let _ = sender.send(BrewStreamMessage::Finished);
+    })
+}
+
+fn send_brew_line(sender: &SyncSender<BrewStreamMessage>, pending: &mut Vec<u8>) {
+    if pending.is_empty() {
+        return;
+    }
+    let line = String::from_utf8_lossy(pending).into_owned();
+    pending.clear();
+    let _ = sender.send(BrewStreamMessage::Line(line));
+}
+
+fn format_brew_output_line(
+    raw: &str,
+    operation_label: &str,
+    last_progress: &mut Option<u64>,
+) -> Option<String> {
+    let line = strip_terminal_controls(raw).trim().to_owned();
+    if line.is_empty() {
+        return None;
+    }
+    if line.to_ascii_lowercase().contains("downloading") {
+        *last_progress = None;
+    }
+    if line.contains('#') {
+        if let Some(percent) = parse_brew_percent(&line) {
+            if *last_progress == Some(percent) {
+                return None;
+            }
+            *last_progress = Some(percent);
+            return Some(format!("[下载进度] {operation_label}：{percent}%"));
+        }
+    }
+    Some(line)
+}
+
+fn parse_brew_percent(line: &str) -> Option<u64> {
+    for (percent_index, byte) in line.bytes().enumerate() {
+        if byte != b'%' || percent_index == 0 {
+            continue;
+        }
+        let bytes = line.as_bytes();
+        let mut start = percent_index;
+        while start > 0 && (bytes[start - 1].is_ascii_digit() || bytes[start - 1] == b'.') {
+            start -= 1;
+        }
+        let value = &line[start..percent_index];
+        let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
+        if whole.is_empty()
+            || whole.len() > 3
+            || !whole.bytes().all(|digit| digit.is_ascii_digit())
+            || (value.contains('.')
+                && (fraction.is_empty() || !fraction.bytes().all(|digit| digit.is_ascii_digit())))
+        {
+            continue;
+        }
+        let value = value.parse::<f64>().ok()?;
+        if value.is_finite() && (0.0..=100.0).contains(&value) {
+            return Some(value.round() as u64);
+        }
+    }
+    None
+}
+
+fn strip_terminal_controls(value: &str) -> String {
+    #[derive(Clone, Copy)]
+    enum EscapeState {
+        Normal,
+        Escape,
+        Csi,
+        Osc,
+        OscEscape,
+    }
+
+    let mut state = EscapeState::Normal;
+    let mut cleaned = String::with_capacity(value.len());
+    for character in value.chars() {
+        match state {
+            EscapeState::Normal if character == '\u{1b}' => state = EscapeState::Escape,
+            EscapeState::Normal => {
+                if character == '\t' || (!character.is_control() && character != '\u{7f}') {
+                    cleaned.push(character);
+                }
+            }
+            EscapeState::Escape => {
+                state = match character {
+                    '[' => EscapeState::Csi,
+                    ']' => EscapeState::Osc,
+                    _ => EscapeState::Normal,
+                };
+            }
+            EscapeState::Csi => {
+                if ('@'..='~').contains(&character) {
+                    state = EscapeState::Normal;
+                }
+            }
+            EscapeState::Osc => {
+                state = match character {
+                    '\u{7}' => EscapeState::Normal,
+                    '\u{1b}' => EscapeState::OscEscape,
+                    _ => EscapeState::Osc,
+                };
+            }
+            EscapeState::OscEscape => {
+                state = if character == '\\' {
+                    EscapeState::Normal
+                } else if character == '\u{1b}' {
+                    EscapeState::OscEscape
+                } else {
+                    EscapeState::Osc
+                };
+            }
+        }
+    }
+    cleaned
+}
+
+fn append_bounded_capture(capture: &mut String, line: &str) {
+    capture.push_str(line);
+    capture.push('\n');
+    let character_count = capture.chars().count();
+    let excess = character_count.saturating_sub(MAX_BREW_CAPTURE_CHARS);
+    if excess > 0 {
+        let remove_bytes = capture
+            .char_indices()
+            .nth(excess)
+            .map(|(index, _)| index)
+            .unwrap_or(capture.len());
+        capture.drain(..remove_bytes);
     }
 }
 
 pub(super) fn brew_command(executable: &std::path::Path) -> Command {
     let mut command = Command::new(executable);
+    configure_brew_environment(&mut command, executable);
+    command
+}
+
+fn configure_brew_environment(command: &mut Command, executable: &std::path::Path) {
     command.env("HOMEBREW_NO_AUTO_UPDATE", "1");
     command.env("HOMEBREW_NO_ANALYTICS", "1");
     command.env("HOMEBREW_NO_ENV_HINTS", "1");
@@ -833,7 +1307,6 @@ pub(super) fn brew_command(executable: &std::path::Path) -> Command {
             command.env("HOMEBREW_GIT_PATH", support_directory.join("git-shim/git"));
         }
     }
-    command
 }
 
 pub(super) fn resolve_executable() -> Result<std::path::PathBuf, String> {

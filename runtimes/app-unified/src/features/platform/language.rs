@@ -1,48 +1,179 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::OnceLock;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Language {
+    #[serde(rename = "system")]
+    System,
     SimplifiedChinese,
     TraditionalChinese,
     English,
+    #[serde(rename = "it")]
+    Italian,
+    #[serde(rename = "es")]
+    Spanish,
+    #[serde(rename = "fr")]
+    French,
+    #[serde(rename = "de")]
+    German,
+    #[serde(rename = "pt")]
+    Portuguese,
+    #[serde(rename = "ja")]
+    Japanese,
+    #[serde(rename = "ko")]
+    Korean,
 }
 
 impl Language {
     pub(crate) fn detect() -> Self {
-        for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        static DETECTED: OnceLock<Language> = OnceLock::new();
+        *DETECTED.get_or_init(Self::detect_from_environment)
+    }
+
+    fn detect_from_environment() -> Self {
+        #[cfg(target_os = "macos")]
+        if let Some(language) = Self::from_preferred_languages() {
+            return language;
+        }
+        for key in ["LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"] {
             let Some(locale) = std::env::var(key).ok() else {
                 continue;
             };
             let locale = locale.to_ascii_lowercase();
-            if locale.starts_with("zh_tw") || locale.starts_with("zh_hk") || locale.contains("hant")
-            {
-                return Self::TraditionalChinese;
-            }
-            if locale.starts_with("zh") {
-                return Self::SimplifiedChinese;
-            }
-            if locale.starts_with("en") {
-                return Self::English;
+            if let Some(language) = Self::from_locale(&locale) {
+                return language;
             }
         }
-        Self::SimplifiedChinese
+        #[cfg(target_os = "macos")]
+        {
+            Self::English
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            Self::SimplifiedChinese
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn from_preferred_languages() -> Option<Self> {
+        use core_foundation::array::CFArray;
+        use core_foundation::base::{CFType, TCFType, TCFTypeRef};
+        use core_foundation::string::CFString;
+        use core_foundation_sys::locale::CFLocaleCopyPreferredLanguages;
+
+        let languages = unsafe { CFLocaleCopyPreferredLanguages() };
+        if languages.is_null() {
+            return None;
+        }
+        let languages = unsafe { CFType::wrap_under_create_rule(languages) };
+        let languages = languages.downcast::<CFArray>().ok()?;
+        for pointer in languages.get_values(core_foundation::base::CFRange {
+            location: 0,
+            length: languages.len(),
+        }) {
+            let value = unsafe { CFType::wrap_under_get_rule(TCFTypeRef::from_void_ptr(pointer)) };
+            let Some(locale) = value.downcast::<CFString>() else {
+                continue;
+            };
+            if let Some(language) = Self::from_locale(&locale.to_string().to_ascii_lowercase()) {
+                return Some(language);
+            }
+        }
+        None
+    }
+
+    pub(crate) fn effective(self) -> Self {
+        if self == Self::System {
+            Self::detect()
+        } else {
+            self
+        }
+    }
+
+    pub(crate) fn from_legacy_identifier(value: &str) -> Option<Self> {
+        match value {
+            "system" => Some(Self::System),
+            "en" => Some(Self::English),
+            "it" => Some(Self::Italian),
+            "es" => Some(Self::Spanish),
+            "fr" => Some(Self::French),
+            "de" => Some(Self::German),
+            "pt" => Some(Self::Portuguese),
+            "ja" => Some(Self::Japanese),
+            "ko" => Some(Self::Korean),
+            "zh-Hans" => Some(Self::SimplifiedChinese),
+            "zh-Hant" => Some(Self::TraditionalChinese),
+            _ => None,
+        }
+    }
+
+    fn from_locale(locale: &str) -> Option<Self> {
+        if locale.starts_with("zh_tw") || locale.starts_with("zh_hk") || locale.contains("hant") {
+            Some(Self::TraditionalChinese)
+        } else if locale.starts_with("zh") {
+            Some(Self::SimplifiedChinese)
+        } else if locale.starts_with("en") {
+            Some(Self::English)
+        } else if locale.starts_with("it") {
+            Some(Self::Italian)
+        } else if locale.starts_with("es") {
+            Some(Self::Spanish)
+        } else if locale.starts_with("fr") {
+            Some(Self::French)
+        } else if locale.starts_with("de") {
+            Some(Self::German)
+        } else if locale.starts_with("pt") {
+            Some(Self::Portuguese)
+        } else if locale.starts_with("ja") {
+            Some(Self::Japanese)
+        } else if locale.starts_with("ko") {
+            Some(Self::Korean)
+        } else {
+            None
+        }
+    }
+
+    fn localization_code(self) -> &'static str {
+        match self.effective() {
+            Self::System => "zh-Hans",
+            Self::SimplifiedChinese => "zh-Hans",
+            Self::TraditionalChinese => "zh-Hant",
+            Self::English => "en",
+            Self::Italian => "it",
+            Self::Spanish => "es",
+            Self::French => "fr",
+            Self::German => "de",
+            Self::Portuguese => "pt",
+            Self::Japanese => "ja",
+            Self::Korean => "ko",
+        }
     }
 
     pub(crate) fn native_label(self) -> &'static str {
         match self {
+            Self::System => "Follow System",
             Self::SimplifiedChinese => "简体中文",
             Self::TraditionalChinese => "繁體中文",
             Self::English => "English",
+            Self::Italian => "Italiano",
+            Self::Spanish => "Español",
+            Self::French => "Français",
+            Self::German => "Deutsch",
+            Self::Portuguese => "Português",
+            Self::Japanese => "日本語",
+            Self::Korean => "한국어",
         }
     }
 }
 
 pub(crate) fn text(language: Language, key: &str) -> &'static str {
+    let language = language.effective();
     let index = match language {
         Language::SimplifiedChinese => 0,
         Language::TraditionalChinese => 1,
-        Language::English => 2,
+        _ => 2,
     };
     let values = match key {
         "workspace" => ["工作区", "工作區", "Workspace"],
@@ -526,6 +657,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "packages_macports_installing_queue" => ["正在安装队列中的 MacPorts 端口…", "正在安裝佇列中的 MacPorts port…", "Installing queued MacPorts ports…"],
         "packages_macports_upgrading_batch" => ["正在升级 {count} 个过期 MacPorts 端口…", "正在升級 {count} 個過期 MacPorts port…", "Upgrading {count} outdated MacPorts ports…"],
         "packages_macports_queue_header" => ["安装队列 · {count} 个端口", "安裝佇列 · {count} 個 port", "Install queue · {count} ports"],
+        "packages_macports_queue_limit_warning" => ["队列超过单次安装上限，请移除项目直到不超过 {limit} 个。", "佇列超過單次安裝上限，請移除項目直到不超過 {limit} 個。", "The queue exceeds the per-run limit. Remove items until it contains no more than {limit} ports."],
         "packages_macports_clear_queue" => ["清空队列", "清除佇列", "Clear queue"],
         "packages_macports_install_queued" => ["安装队列中的端口", "安裝佇列中的 port", "Install queued ports"],
         "packages_macports_source_title" => ["MacPorts 默认来源", "MacPorts 預設來源", "MacPorts default source"],
@@ -1037,6 +1169,8 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "apps_recovering_sparkle_updates" => ["正在恢复中断的应用更新…", "正在復原中斷的應用程式更新…", "Recovering interrupted application updates…"],
         "apps_checking_signed_feeds" => ["正在检查已签名的 Sparkle 更新源…", "正在檢查已簽署的 Sparkle 更新來源…", "Checking signed Sparkle appcast feeds…"],
         "apps_checking_installed_casks" => ["正在检查已安装的 Homebrew Cask 应用…", "正在檢查已安裝的 Homebrew Cask 應用程式…", "Checking installed Homebrew Cask applications…"],
+        "apps_check_app_store_updates" => ["检查 App Store 应用更新", "檢查 App Store 應用程式更新", "Check App Store app updates"],
+        "apps_checking_app_store_updates" => ["正在检查 App Store 应用更新…", "正在檢查 App Store 應用程式更新…", "Checking App Store app updates…"],
         "apps_installing_signed_update" => ["正在安装已签名的应用更新…", "正在安裝已簽署的應用程式更新…", "Installing signed application update…"],
         "apps_sparkle_feeds" => ["Sparkle 更新源", "Sparkle 更新來源", "Sparkle feeds"],
         "apps_homebrew_casks" => ["Homebrew Cask", "Homebrew Cask", "Homebrew Casks"],
@@ -1048,6 +1182,9 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "apps_skipped" => ["已跳过", "已略過", "skipped"],
         "apps_install_signed_update" => ["安装已签名更新", "安裝已簽署更新", "Install signed update"],
         "apps_open_vendor_update_page" => ["打开厂商更新页面", "開啟廠商更新頁面", "Open vendor update page"],
+        "apps_app_store_updates" => ["App Store 应用", "App Store 應用程式", "App Store apps"],
+        "apps_update_via_app_store" => ["通过 App Store 更新", "透過 App Store 更新", "Update via App Store"],
+        "apps_open_app_store_page" => ["打开 App Store 页面", "開啟 App Store 頁面", "Open App Store page"],
         "apps_open_https_update_page" => ["打开 HTTPS 更新页面", "開啟 HTTPS 更新頁面", "Open HTTPS update page"],
         "apps_unknown_version" => ["版本未知", "版本未知", "Unknown version"],
         "apps_cask" => ["Cask", "Cask", "Cask"],
@@ -2288,6 +2425,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "activity_task_status_unknown" => ["结果待确认", "結果待確認", "Outcome pending confirmation"],
         "activity_task_stage" => ["阶段", "階段", "Stage"],
         "activity_task_progress" => ["进度 {completed}/{total}", "進度 {completed}/{total}", "Progress {completed}/{total}"],
+        "activity_task_output" => ["运行输出", "執行輸出", "Command output"],
         "activity_task_elapsed_seconds" => ["用时 {seconds} 秒", "耗時 {seconds} 秒", "Elapsed {seconds} sec"],
         "activity_task_elapsed_minutes" => ["用时 {minutes} 分 {seconds} 秒", "耗時 {minutes} 分 {seconds} 秒", "Elapsed {minutes} min {seconds} sec"],
         "activity_task_applications_scan" => ["扫描已安装应用", "掃描已安裝應用程式", "Scan installed applications"],
@@ -7960,7 +8098,357 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "rule_manager_save_retry" => ["重试保存", "重試儲存", "Retry save"],
         _ => return "Unknown",
     };
+    if matches!(
+        language,
+        Language::Italian
+            | Language::Spanish
+            | Language::French
+            | Language::German
+            | Language::Portuguese
+            | Language::Japanese
+            | Language::Korean
+    ) {
+        if let Some(translated) = legacy_translation(language.localization_code(), values[2]) {
+            if translated != values[2] {
+                return translated;
+            }
+        }
+        if let Some(translated) = additional_translation(language, key) {
+            return translated;
+        }
+    }
     values[index]
+}
+
+fn legacy_translation(localization: &str, english: &str) -> Option<&'static str> {
+    legacy_localizations()
+        .get(localization)?
+        .get(english)
+        .map(String::as_str)
+}
+
+fn additional_translation(language: Language, key: &str) -> Option<&'static str> {
+    let language_index = match language.effective() {
+        Language::Italian => 0,
+        Language::Spanish => 1,
+        Language::French => 2,
+        Language::German => 3,
+        Language::Portuguese => 4,
+        Language::Japanese => 5,
+        Language::Korean => 6,
+        _ => return None,
+    };
+    let translations = match key {
+        "activity_task_output" => [
+            "Output del comando",
+            "Salida del comando",
+            "Sortie de la commande",
+            "Befehlsausgabe",
+            "Saída do comando",
+            "コマンド出力",
+            "명령 출력",
+        ],
+        "apps_check_app_store_updates" => [
+            "Verifica aggiornamenti App Store",
+            "Buscar actualizaciones de App Store",
+            "Rechercher les mises à jour de l’App Store",
+            "Nach App-Store-Updates suchen",
+            "Verificar atualizações da App Store",
+            "App Storeのアップデートを確認",
+            "App Store 업데이트 확인",
+        ],
+        "apps_checking_app_store_updates" => [
+            "Controllo aggiornamenti App Store…",
+            "Buscando actualizaciones de App Store…",
+            "Recherche des mises à jour de l’App Store…",
+            "App-Store-Updates werden gesucht…",
+            "Verificando atualizações da App Store…",
+            "App Storeのアップデートを確認中…",
+            "App Store 업데이트 확인 중…",
+        ],
+        "apps_app_store_updates" => [
+            "App di App Store",
+            "Apps de App Store",
+            "Apps de l’App Store",
+            "App-Store-Apps",
+            "Apps da App Store",
+            "App Storeアプリ",
+            "App Store 앱",
+        ],
+        "apps_checked" => [
+            "controllate",
+            "comprobadas",
+            "vérifiées",
+            "geprüft",
+            "verificados",
+            "確認済み",
+            "확인됨",
+        ],
+        "apps_current" => [
+            "aggiornate",
+            "actualizadas",
+            "à jour",
+            "aktuell",
+            "atualizados",
+            "最新",
+            "최신",
+        ],
+        "apps_updates" => [
+            "aggiornamenti",
+            "actualizaciones",
+            "mises à jour",
+            "Updates",
+            "atualizações",
+            "アップデート",
+            "업데이트",
+        ],
+        "apps_failed" => [
+            "non riuscite",
+            "fallidas",
+            "échecs",
+            "fehlgeschlagen",
+            "falharam",
+            "失敗",
+            "실패",
+        ],
+        "apps_skipped" => [
+            "ignorate",
+            "omitidas",
+            "ignorées",
+            "übersprungen",
+            "ignorados",
+            "スキップ",
+            "건너뜀",
+        ],
+        "apps_update_via_app_store" => [
+            "Aggiorna tramite App Store",
+            "Actualizar mediante App Store",
+            "Mettre à jour via l’App Store",
+            "Über den App Store aktualisieren",
+            "Atualizar pela App Store",
+            "App Storeからアップデート",
+            "App Store에서 업데이트",
+        ],
+        "apps_open_app_store_page" => [
+            "Apri la pagina dell’App Store",
+            "Abrir la página de App Store",
+            "Ouvrir la page de l’App Store",
+            "App-Store-Seite öffnen",
+            "Abrir a página da App Store",
+            "App Storeページを開く",
+            "App Store 페이지 열기",
+        ],
+        "apps_app_store_receipt" => [
+            "Ricevuta App Store rilevata",
+            "Recibo de App Store detectado",
+            "Reçu de l’App Store détecté",
+            "App-Store-Beleg erkannt",
+            "Recibo da App Store detectado",
+            "App Storeのレシートを検出",
+            "App Store 영수증 감지됨",
+        ],
+        _ => return None,
+    };
+    Some(translations[language_index])
+}
+
+fn legacy_localizations() -> &'static HashMap<&'static str, HashMap<String, String>> {
+    static LOCALIZATIONS: OnceLock<HashMap<&'static str, HashMap<String, String>>> =
+        OnceLock::new();
+    LOCALIZATIONS.get_or_init(|| {
+        HashMap::from([
+            (
+                "en",
+                parse_strings(include_str!(
+                    "../../../../../OSXUtility/en.lproj/Localizable.strings"
+                )),
+            ),
+            (
+                "it",
+                parse_strings(include_str!(
+                    "../../../../../OSXUtility/it.lproj/Localizable.strings"
+                )),
+            ),
+            (
+                "es",
+                parse_strings(include_str!(
+                    "../../../../../OSXUtility/es.lproj/Localizable.strings"
+                )),
+            ),
+            (
+                "fr",
+                parse_strings(include_str!(
+                    "../../../../../OSXUtility/fr.lproj/Localizable.strings"
+                )),
+            ),
+            (
+                "de",
+                parse_strings(include_str!(
+                    "../../../../../OSXUtility/de.lproj/Localizable.strings"
+                )),
+            ),
+            (
+                "pt",
+                parse_strings(include_str!(
+                    "../../../../../OSXUtility/pt.lproj/Localizable.strings"
+                )),
+            ),
+            (
+                "ja",
+                parse_strings(include_str!(
+                    "../../../../../OSXUtility/ja.lproj/Localizable.strings"
+                )),
+            ),
+            (
+                "ko",
+                parse_strings(include_str!(
+                    "../../../../../OSXUtility/ko.lproj/Localizable.strings"
+                )),
+            ),
+            (
+                "zh-Hans",
+                parse_strings(include_str!(
+                    "../../../../../OSXUtility/zh-Hans.lproj/Localizable.strings"
+                )),
+            ),
+            (
+                "zh-Hant",
+                parse_strings(include_str!(
+                    "../../../../../OSXUtility/zh-Hant.lproj/Localizable.strings"
+                )),
+            ),
+        ])
+    })
+}
+
+fn parse_strings(source: &str) -> HashMap<String, String> {
+    let mut parser = StringsParser {
+        characters: source.chars().collect(),
+        cursor: 0,
+    };
+    let mut entries = HashMap::new();
+    while parser.skip_ignored() {
+        let Some(key) = parser.quoted_string() else {
+            parser.cursor += 1;
+            continue;
+        };
+        parser.skip_whitespace();
+        if !parser.consume('=') {
+            continue;
+        }
+        parser.skip_whitespace();
+        let Some(value) = parser.quoted_string() else {
+            continue;
+        };
+        parser.skip_whitespace();
+        if parser.consume(';') {
+            entries.insert(key, value);
+        }
+    }
+    entries
+}
+
+struct StringsParser {
+    characters: Vec<char>,
+    cursor: usize,
+}
+
+impl StringsParser {
+    fn skip_ignored(&mut self) -> bool {
+        loop {
+            self.skip_whitespace();
+            match (self.peek(), self.peek_next()) {
+                (Some('/'), Some('/')) => {
+                    self.cursor += 2;
+                    while let Some(character) = self.peek() {
+                        self.cursor += 1;
+                        if character == '\n' {
+                            break;
+                        }
+                    }
+                }
+                (Some('/'), Some('*')) => {
+                    self.cursor += 2;
+                    while self.cursor + 1 < self.characters.len() {
+                        if self.characters[self.cursor] == '*'
+                            && self.characters[self.cursor + 1] == '/'
+                        {
+                            self.cursor += 2;
+                            break;
+                        }
+                        self.cursor += 1;
+                    }
+                }
+                _ => return self.cursor < self.characters.len(),
+            }
+        }
+    }
+
+    fn skip_whitespace(&mut self) {
+        while self.peek().is_some_and(char::is_whitespace) {
+            self.cursor += 1;
+        }
+    }
+
+    fn quoted_string(&mut self) -> Option<String> {
+        if !self.consume('"') {
+            return None;
+        }
+        let mut value = String::new();
+        while let Some(character) = self.peek() {
+            self.cursor += 1;
+            match character {
+                '"' => return Some(value),
+                '\\' => {
+                    let escaped = self.peek()?;
+                    self.cursor += 1;
+                    match escaped {
+                        'n' => value.push('\n'),
+                        'r' => value.push('\r'),
+                        't' => value.push('\t'),
+                        'b' => value.push('\u{0008}'),
+                        'f' => value.push('\u{000c}'),
+                        '\n' => {}
+                        'U' => {
+                            let end = self.cursor.saturating_add(4);
+                            if end <= self.characters.len() {
+                                let digits =
+                                    self.characters[self.cursor..end].iter().collect::<String>();
+                                if let Ok(codepoint) = u32::from_str_radix(&digits, 16) {
+                                    value.push(char::from_u32(codepoint).unwrap_or('\u{fffd}'));
+                                    self.cursor = end;
+                                } else {
+                                    value.push('U');
+                                }
+                            } else {
+                                value.push('U');
+                            }
+                        }
+                        other => value.push(other),
+                    }
+                }
+                other => value.push(other),
+            }
+        }
+        None
+    }
+
+    fn consume(&mut self, expected: char) -> bool {
+        if self.peek() == Some(expected) {
+            self.cursor += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn peek(&self) -> Option<char> {
+        self.characters.get(self.cursor).copied()
+    }
+
+    fn peek_next(&self) -> Option<char> {
+        self.characters.get(self.cursor + 1).copied()
+    }
 }
 
 pub(crate) fn text_with_values(language: Language, key: &str, values: &[(&str, String)]) -> String {

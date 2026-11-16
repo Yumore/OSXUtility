@@ -150,6 +150,9 @@ mod file_shredder;
 #[cfg(target_os = "macos")]
 #[path = "features/applications/homebrew_cask_updates.rs"]
 mod homebrew_cask_updates;
+#[cfg(target_os = "macos")]
+#[path = "features/applications/app_store_updates.rs"]
+mod app_store_updates;
 #[cfg(windows)]
 #[path = "features/cleanup/kudu_cleanup_receipts.rs"]
 mod kudu_cleanup_receipts;
@@ -275,6 +278,8 @@ mod machunt_audit;
 mod macos_orphans;
 #[path = "features/packages/macports.rs"]
 mod macports;
+#[path = "features/packages/macports_install_queue.rs"]
+mod macports_install_queue;
 #[cfg(target_os = "macos")]
 #[path = "features/packages/macports_credentials.rs"]
 mod macports_credentials;
@@ -344,6 +349,9 @@ mod platform;
 mod language;
 #[path = "features/platform/theme_choice.rs"]
 mod theme_choice;
+#[cfg(target_os = "macos")]
+#[path = "features/platform/operation_log.rs"]
+mod operation_log;
 #[path = "features/platform/user_preferences.rs"]
 mod user_preferences;
 #[path = "features/security/process_visibility.rs"]
@@ -521,6 +529,10 @@ struct UnifiedApp {
     #[cfg(target_os = "macos")]
     homebrew_cask_activity_language: Option<language::Language>,
     #[cfg(target_os = "macos")]
+    app_store_update_report: Option<app_store_updates::AppStoreCheckReport>,
+    #[cfg(target_os = "macos")]
+    pending_app_store_update: Option<Receiver<app_store_updates::AppStoreCheckReport>>,
+    #[cfg(target_os = "macos")]
     pending_sparkle_install: Option<Receiver<sparkle_installer::InstallEvent>>,
     #[cfg(target_os = "macos")]
     sparkle_install_path: Option<String>,
@@ -608,6 +620,8 @@ struct UnifiedApp {
     running_operation: Option<PortOperation>,
     pending_operation: Option<Receiver<Result<String, String>>>,
     install_queue: Vec<String>,
+    install_queue_notice: Option<String>,
+    install_queue_error: Option<String>,
     confirm_install_queue: bool,
     running_install_queue: bool,
     confirm_port_batch: Option<PortBatchUpgrade>,
@@ -653,6 +667,7 @@ struct UnifiedApp {
     pending_brew_uninstall: Option<Receiver<Result<String, String>>>,
     confirm_brew_update: bool,
     pending_brew_update: Option<Receiver<Result<String, String>>>,
+    pending_brew_output: Option<Receiver<String>>,
     brew_update_activity_task: Option<activity_task_reporter::ActivityTaskReporter>,
     brew_update_activity_language: Option<language::Language>,
     brew_notice: Option<Result<String, String>>,
@@ -1180,11 +1195,23 @@ impl UnifiedApp {
         }
     }
 
+    fn persist_macports_install_queue(&mut self) {
+        self.install_queue_error = macports_install_queue::save(&self.install_queue).err();
+        if self.install_queue_error.is_none() {
+            self.install_queue_notice = None;
+        }
+    }
+
     fn new(context: &egui::Context) -> Self {
         let (preferences, preferences_error) =
             match user_preferences::UserPreferences::load() {
                 Ok(preferences) => (preferences, None),
                 Err(error) => (user_preferences::UserPreferences::default(), Some(error)),
+            };
+        let (install_queue, install_queue_notice, install_queue_error) =
+            match macports_install_queue::load() {
+                Ok((queue, notice)) => (queue, notice, None),
+                Err(error) => (Vec::new(), None, Some(error)),
             };
         app_material::apply_theme_preference(context, preferences.theme.into());
         let theme = theme_mode(context.theme());
@@ -1668,6 +1695,10 @@ impl UnifiedApp {
             #[cfg(target_os = "macos")]
             homebrew_cask_activity_language: None,
             #[cfg(target_os = "macos")]
+            app_store_update_report: None,
+            #[cfg(target_os = "macos")]
+            pending_app_store_update: None,
+            #[cfg(target_os = "macos")]
             pending_sparkle_install: None,
             #[cfg(target_os = "macos")]
             sparkle_install_path: None,
@@ -1760,7 +1791,9 @@ impl UnifiedApp {
             confirm_operation: None,
             running_operation: None,
             pending_operation: None,
-            install_queue: Vec::new(),
+            install_queue,
+            install_queue_notice,
+            install_queue_error,
             confirm_install_queue: false,
             running_install_queue: false,
             confirm_port_batch: None,
@@ -1806,6 +1839,7 @@ impl UnifiedApp {
             pending_brew_uninstall: None,
             confirm_brew_update: false,
             pending_brew_update: None,
+            pending_brew_output: None,
             brew_update_activity_task: None,
             brew_update_activity_language: None,
             brew_notice: None,
@@ -2243,12 +2277,14 @@ impl UnifiedApp {
         {
             if self.pending_sparkle_check.is_some()
                 || self.pending_homebrew_cask_update.is_some()
+                || self.pending_app_store_update.is_some()
                 || self.pending_sparkle_install.is_some()
                 || self.pending_sparkle_recovery.is_some()
             {
                 return;
             }
             self.sparkle_check_report = None;
+            self.app_store_update_report = None;
         }
         let (sender, receiver) = mpsc::channel();
         let language_id = self.preferences.language;
@@ -2348,6 +2384,13 @@ impl UnifiedApp {
         if let Some(task) = &mut self.sparkle_check_activity_task {
             task.finish(status, summary);
         }
+        crate::operation_log::record(&format!(
+            "[Applications] Sparkle update check: {} checked, {} updates, {} failed, {} skipped",
+            report.checked,
+            report.updates.len(),
+            report.failed,
+            report.skipped
+        ));
         self.sparkle_check_activity_task = None;
         self.sparkle_check_activity_language = None;
     }
@@ -2380,6 +2423,29 @@ impl UnifiedApp {
     }
 
     #[cfg(target_os = "macos")]
+    fn check_app_store_updates(&mut self) {
+        if self.sparkle_update_busy() {
+            return;
+        }
+        let applications = self.applications.clone();
+        let region = self.preferences.app_store_region;
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let report = app_store_updates::check(&applications, region);
+            crate::operation_log::record(&format!(
+                "[Applications] App Store update check: {} checked, {} updates, {} failed, {} skipped",
+                report.checked,
+                report.updates.len(),
+                report.failed,
+                report.skipped
+            ));
+            let _ = sender.send(report);
+        });
+        self.app_store_update_report = None;
+        self.pending_app_store_update = Some(receiver);
+    }
+
+    #[cfg(target_os = "macos")]
     fn finish_homebrew_cask_activity(&mut self, report: &homebrew_cask_updates::CaskUpdateReport) {
         let status = if report.failed == 0 {
             app_core::status::OperationStatus::Success
@@ -2401,6 +2467,12 @@ impl UnifiedApp {
         if let Some(task) = &mut self.homebrew_cask_activity_task {
             task.finish(status, summary);
         }
+        crate::operation_log::record(&format!(
+            "[Applications] Homebrew Cask update check: {} matched, {} updates, {} failed",
+            report.checked,
+            report.updates.len(),
+            report.failed
+        ));
         self.homebrew_cask_activity_task = None;
         self.homebrew_cask_activity_language = None;
     }
@@ -2411,6 +2483,7 @@ impl UnifiedApp {
             || self.pending_scan.is_some()
             || self.pending_sparkle_check.is_some()
             || self.pending_homebrew_cask_update.is_some()
+            || self.pending_app_store_update.is_some()
             || self.pending_sparkle_install.is_some()
             || self.pending_sparkle_recovery.is_some()
             || self.pending_mas_operation.is_some()
@@ -2460,6 +2533,16 @@ impl UnifiedApp {
         let worker_sender = sender.clone();
         std::thread::spawn(move || {
             let result = sparkle_installer::install(&update.app, &update, &worker_sender);
+            match &result {
+                Ok(()) => crate::operation_log::record(&format!(
+                    "[Applications] Sparkle update installed for {}",
+                    update.name
+                )),
+                Err(error) => crate::operation_log::record(&format!(
+                    "[Applications] Sparkle update failed for {}: {error}",
+                    update.name
+                )),
+            }
             let _ = worker_sender.send(sparkle_installer::InstallEvent::Finished(result));
         });
         self.sparkle_install_path = Some(install_path);
@@ -3960,6 +4043,7 @@ impl UnifiedApp {
             || self.pending_brew_search.is_some()
             || self.pending_brew_batch.is_some()
             || self.pending_brew_uninstall.is_some()
+            || self.pending_brew_output.is_some()
             || self.homebrew_cask_update_busy()
             || self.pending_brew_update.is_some()
         {
@@ -3972,12 +4056,18 @@ impl UnifiedApp {
         };
         self.begin_brew_operation_activity(title_key);
         let (sender, receiver) = mpsc::channel();
+        let (output_sender, output_receiver) = mpsc::sync_channel(128);
         let task = operation.clone();
         std::thread::spawn(move || {
-            let _ = sender.send(homebrew::run_operation(&task));
+            let result = homebrew::run_operation_with_output(&task, |line| {
+                let _ = output_sender.send(line);
+            });
+            drop(output_sender);
+            let _ = sender.send(result);
         });
         self.running_brew_operation = Some(operation);
         self.pending_brew_operation = Some(receiver);
+        self.pending_brew_output = Some(output_receiver);
         self.brew_notice = None;
     }
 
@@ -3988,6 +4078,7 @@ impl UnifiedApp {
             || self.pending_brew_search.is_some()
             || self.pending_brew_batch.is_some()
             || self.pending_brew_uninstall.is_some()
+            || self.pending_brew_output.is_some()
             || self.homebrew_cask_update_busy()
             || self.pending_brew_update.is_some()
         {
@@ -3995,12 +4086,18 @@ impl UnifiedApp {
         }
         self.begin_brew_operation_activity("activity_task_homebrew_batch_upgrade");
         let (sender, receiver) = mpsc::channel();
+        let (output_sender, output_receiver) = mpsc::sync_channel(128);
         let task = plan.clone();
         std::thread::spawn(move || {
-            let _ = sender.send(homebrew::run_batch_upgrade(&task));
+            let result = homebrew::run_batch_upgrade_with_output(&task, |line| {
+                let _ = output_sender.send(line);
+            });
+            drop(output_sender);
+            let _ = sender.send(result);
         });
         self.running_brew_batch = Some(plan);
         self.pending_brew_batch = Some(receiver);
+        self.pending_brew_output = Some(output_receiver);
         self.brew_notice = None;
     }
 
@@ -4011,6 +4108,7 @@ impl UnifiedApp {
             || self.pending_brew_search.is_some()
             || self.pending_brew_batch.is_some()
             || self.pending_brew_uninstall.is_some()
+            || self.pending_brew_output.is_some()
             || self.homebrew_cask_update_busy()
             || self.pending_brew_update.is_some()
         {
@@ -4018,12 +4116,18 @@ impl UnifiedApp {
         }
         self.begin_brew_operation_activity("activity_task_homebrew_batch_uninstall");
         let (sender, receiver) = mpsc::channel();
+        let (output_sender, output_receiver) = mpsc::sync_channel(128);
         let task = plan.clone();
         std::thread::spawn(move || {
-            let _ = sender.send(homebrew::run_batch_uninstall(&task));
+            let result = homebrew::run_batch_uninstall_with_output(&task, |line| {
+                let _ = output_sender.send(line);
+            });
+            drop(output_sender);
+            let _ = sender.send(result);
         });
         self.running_brew_uninstall = Some(plan);
         self.pending_brew_uninstall = Some(receiver);
+        self.pending_brew_output = Some(output_receiver);
         self.brew_notice = None;
     }
 
@@ -4072,6 +4176,7 @@ impl UnifiedApp {
             || self.pending_brew_search.is_some()
             || self.pending_brew_batch.is_some()
             || self.pending_brew_uninstall.is_some()
+            || self.pending_brew_output.is_some()
             || self.homebrew_cask_update_busy()
             || self.pending_brew_update.is_some()
         {
@@ -4089,12 +4194,18 @@ impl UnifiedApp {
             "",
         );
         let (sender, receiver) = mpsc::channel();
+        let (output_sender, output_receiver) = mpsc::sync_channel(128);
         std::thread::spawn(move || {
-            let _ = sender.send(homebrew::update_catalog());
+            let result = homebrew::update_catalog_with_output(|line| {
+                let _ = output_sender.send(line);
+            });
+            drop(output_sender);
+            let _ = sender.send(result);
         });
         self.brew_update_activity_task = Some(activity);
         self.brew_update_activity_language = Some(language_id);
         self.pending_brew_update = Some(receiver);
+        self.pending_brew_output = Some(output_receiver);
         self.brew_notice = None;
     }
 
@@ -4780,7 +4891,38 @@ impl UnifiedApp {
         self.pending_compression = Some(receiver);
     }
 
+    fn poll_brew_output(&mut self) {
+        let mut lines = Vec::new();
+        let mut disconnected = false;
+        if let Some(receiver) = &self.pending_brew_output {
+            for _ in 0..256 {
+                match receiver.try_recv() {
+                    Ok(line) => lines.push(line),
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        disconnected = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if disconnected {
+            self.pending_brew_output = None;
+        }
+        if let Some(task) = &self.brew_operation_activity_task {
+            for line in &lines {
+                task.log(line.clone());
+            }
+        }
+        if let Some(task) = &self.brew_update_activity_task {
+            for line in lines {
+                task.log(line);
+            }
+        }
+    }
+
     fn poll_tasks(&mut self, context: &egui::Context) {
+        self.poll_brew_output();
         self.activity_task_center.poll();
         #[cfg(target_os = "macos")]
         self.poll_repo_store_tasks(context);
@@ -5062,6 +5204,13 @@ impl UnifiedApp {
                     let observation = self
                         .automation
                         .observe(&snapshot, memory_automation::now_millis());
+                    #[cfg(target_os = "macos")]
+                    if let Some(alert) = &observation.alert {
+                        crate::operation_log::record(&format!(
+                            "[Automation] {:?}: {}",
+                            alert.level, alert.message
+                        ));
+                    }
                     if observation.alert.is_some() {
                         context.request_repaint();
                     }
@@ -5122,6 +5271,10 @@ impl UnifiedApp {
                 .map(|()| "Completed successfully.")
                 .unwrap_or_else(|error| error.as_str())
                 .to_owned();
+            #[cfg(target_os = "macos")]
+            crate::operation_log::record(&format!(
+                "[Automation] {action} on System memory: {detail}"
+            ));
             self.automation.record_action(
                 memory_automation::now_millis(),
                 action,
@@ -5453,6 +5606,26 @@ impl UnifiedApp {
                 }
             }
         }
+        #[cfg(target_os = "macos")]
+        if let Some(receiver) = &self.pending_app_store_update {
+            match receiver.try_recv() {
+                Ok(report) => {
+                    self.app_store_update_report = Some(report);
+                    self.pending_app_store_update = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.app_store_update_report = Some(app_store_updates::AppStoreCheckReport {
+                        failed: 1,
+                        errors: vec!["App Store update check stopped unexpectedly.".to_owned()],
+                        ..app_store_updates::AppStoreCheckReport::default()
+                    });
+                    self.pending_app_store_update = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100))
+                }
+            }
+        }
         if let Some(receiver) = &self.pending_ports {
             match receiver.try_recv() {
                 Ok(Ok(inventory)) => {
@@ -5460,6 +5633,11 @@ impl UnifiedApp {
                     let queued_before_refresh = self.install_queue.len();
                     self.install_queue
                         .retain(|name| !self.ports.iter().any(|port| &port.name == name));
+                    if self.install_queue.len() != queued_before_refresh {
+                        self.install_queue_error =
+                            macports_install_queue::save(&self.install_queue).err();
+                        self.install_queue_notice = None;
+                    }
                     if self.running_install_queue {
                         if self.install_queue.is_empty()
                             && matches!(self.operation_notice.as_ref(), Some(Ok(_)))
@@ -7183,6 +7361,11 @@ impl eframe::App for UnifiedApp {
                             .show_ui(ui, |ui| {
                                 ui.selectable_value(
                                     &mut self.preferences.language,
+                                    language::Language::System,
+                                    language::Language::System.native_label(),
+                                );
+                                ui.selectable_value(
+                                    &mut self.preferences.language,
                                     language::Language::SimplifiedChinese,
                                     "简体中文",
                                 );
@@ -7195,6 +7378,41 @@ impl eframe::App for UnifiedApp {
                                     &mut self.preferences.language,
                                     language::Language::English,
                                     "English",
+                                );
+                                ui.selectable_value(
+                                    &mut self.preferences.language,
+                                    language::Language::Italian,
+                                    language::Language::Italian.native_label(),
+                                );
+                                ui.selectable_value(
+                                    &mut self.preferences.language,
+                                    language::Language::Spanish,
+                                    language::Language::Spanish.native_label(),
+                                );
+                                ui.selectable_value(
+                                    &mut self.preferences.language,
+                                    language::Language::French,
+                                    language::Language::French.native_label(),
+                                );
+                                ui.selectable_value(
+                                    &mut self.preferences.language,
+                                    language::Language::German,
+                                    language::Language::German.native_label(),
+                                );
+                                ui.selectable_value(
+                                    &mut self.preferences.language,
+                                    language::Language::Portuguese,
+                                    language::Language::Portuguese.native_label(),
+                                );
+                                ui.selectable_value(
+                                    &mut self.preferences.language,
+                                    language::Language::Japanese,
+                                    language::Language::Japanese.native_label(),
+                                );
+                                ui.selectable_value(
+                                    &mut self.preferences.language,
+                                    language::Language::Korean,
+                                    language::Language::Korean.native_label(),
                                 );
                             });
                         ui.label(language::text(self.preferences.language, "language"));

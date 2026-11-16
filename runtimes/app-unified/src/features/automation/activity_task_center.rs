@@ -9,6 +9,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_RECENT_TASKS: usize = 100;
+const MAX_TASK_LOG_LINES: usize = 200;
+const MAX_TASK_LOG_BYTES: usize = 50_000;
 
 pub(crate) struct ActivityTaskCenter {
     receiver: Receiver<(OperationId, TaskEvent)>,
@@ -49,6 +51,7 @@ impl ActivityTaskCenter {
                             completed: None,
                             total: None,
                             message: String::new(),
+                            logs: VecDeque::new(),
                             started_at_unix_millis,
                             elapsed_milliseconds: 0,
                             summary: String::new(),
@@ -73,9 +76,22 @@ impl ActivityTaskCenter {
                         self.finish(operation_id, OperationStatus::Failure, error.to_string());
                     }
                 }
-                TaskEvent::Log { .. }
-                | TaskEvent::ConfirmationRequired(_)
-                | TaskEvent::ReportReady { .. } => {}
+                TaskEvent::Log {
+                    operation_id,
+                    message,
+                    ..
+                } => {
+                    if let Some(task) = self.tasks.get_mut(&operation_id) {
+                        task.logs
+                            .push_back(message.chars().take(4_096).collect::<String>());
+                        while task.logs.len() > MAX_TASK_LOG_LINES
+                            || task.logs.iter().map(String::len).sum::<usize>() > MAX_TASK_LOG_BYTES
+                        {
+                            task.logs.pop_front();
+                        }
+                    }
+                }
+                TaskEvent::ConfirmationRequired(_) | TaskEvent::ReportReady { .. } => {}
             }
         }
 

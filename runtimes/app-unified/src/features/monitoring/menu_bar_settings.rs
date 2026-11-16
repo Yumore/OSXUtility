@@ -113,6 +113,21 @@ pub(super) fn save(settings: &MenuBarSettings) -> Result<(), String> {
     temporary
         .persist(&path)
         .map_err(|error| format!("Could not replace menu bar settings state: {}", error.error))?;
+    #[cfg(target_os = "macos")]
+    crate::operation_log::record(&format!(
+        "[Settings] Menu bar monitoring {} with metrics: {}",
+        if settings.enabled {
+            "enabled"
+        } else {
+            "disabled"
+        },
+        settings
+            .metrics
+            .iter()
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(", ")
+    ));
     Ok(())
 }
 

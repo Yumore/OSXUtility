@@ -208,7 +208,10 @@ pub fn sample() -> Result<Snapshot, String> {
                     receive_rate: None,
                     transmit_rate: None,
                 })
-                .filter(|row| row.received > 0 || row.transmitted > 0)
+                .filter(|row| {
+                    include_network_interface(&row.name)
+                        && (row.received > 0 || row.transmitted > 0)
+                })
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
@@ -297,7 +300,10 @@ pub fn sample_menu_bar(sample_accelerator: bool) -> Result<Snapshot, String> {
                     receive_rate: None,
                     transmit_rate: None,
                 })
-                .filter(|row| row.received > 0 || row.transmitted > 0)
+                .filter(|row| {
+                    include_network_interface(&row.name)
+                        && (row.received > 0 || row.transmitted > 0)
+                })
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
@@ -367,6 +373,20 @@ fn collect_system_information() -> SystemInformation {
             .filter(|version| !version.trim().is_empty())
             .or_else(|| System::name().ok().filter(|name| !name.trim().is_empty())),
         uptime_seconds: System::uptime().ok(),
+    }
+}
+
+fn include_network_interface(name: &str) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        !["lo", "awdl", "llw", "utun", "bridge", "gif", "stf", "p2p"]
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = name;
+        true
     }
 }
 

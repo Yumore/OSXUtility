@@ -558,7 +558,7 @@ fn nonempty(value: String) -> Option<String> {
 }
 
 #[cfg(target_os = "macos")]
-fn compare_versions(left: &str, right: &str) -> Option<Ordering> {
+pub(crate) fn compare_versions(left: &str, right: &str) -> Option<Ordering> {
     #[derive(PartialEq, Eq)]
     enum Part {
         Number(String),

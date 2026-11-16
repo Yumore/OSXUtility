@@ -148,7 +148,7 @@ fn menu_bar_title(snapshot: &Snapshot, settings: &MenuBarSettings) -> String {
     if settings.metrics.contains("memory") {
         metrics.push(format!(
             "RAM {}",
-            percent(snapshot.used_memory, snapshot.total_memory)
+            percent(menu_bar_used_memory(snapshot), snapshot.total_memory)
         ));
     }
     if settings.metrics.contains("storage") {
@@ -183,6 +183,20 @@ fn menu_bar_title(snapshot: &Snapshot, settings: &MenuBarSettings) -> String {
         metrics.push(format!("FAN {}", revolutions(snapshot.fan_speed_rpm)));
     }
     metrics.join("   ")
+}
+
+fn menu_bar_used_memory(snapshot: &Snapshot) -> u64 {
+    match (
+        snapshot.memory_active_bytes,
+        snapshot.memory_wired_bytes,
+        snapshot.memory_compressed_bytes,
+    ) {
+        (Some(active), Some(wired), Some(compressed)) => active
+            .saturating_add(wired)
+            .saturating_add(compressed)
+            .min(snapshot.total_memory),
+        _ => snapshot.used_memory,
+    }
 }
 
 fn percentage(value: Option<f64>) -> String {

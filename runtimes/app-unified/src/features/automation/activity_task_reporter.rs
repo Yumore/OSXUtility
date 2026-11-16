@@ -3,9 +3,9 @@ use app_core::error::AppError;
 use app_core::event::{ProgressUpdate, TaskEvent};
 use app_core::operation_id::OperationId;
 use app_core::result::OperationResult;
-use app_core::status::OperationStatus;
+use app_core::status::{OperationStatus, Severity};
 use std::collections::HashMap;
-use std::sync::{mpsc::Sender, Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc::Sender};
 use std::time::Instant;
 
 use app_core::background_task::TaskMetadata;
@@ -65,6 +65,18 @@ impl ActivityTaskReporter {
                 total,
                 message,
             }),
+        ));
+    }
+
+    pub(crate) fn log(&self, message: impl Into<String>) {
+        let message = message.into();
+        let _ = self.sender.send((
+            self.metadata.id.clone(),
+            TaskEvent::Log {
+                operation_id: self.metadata.id.clone(),
+                severity: Severity::Info,
+                message,
+            },
         ));
     }
 

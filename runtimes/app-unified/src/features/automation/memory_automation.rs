@@ -192,8 +192,13 @@ impl State {
             return Observation::default();
         }
 
-        let used_percent = (snapshot.used_memory as f64 / snapshot.total_memory as f64 * 100.0)
-            .clamp(0.0, 100.0) as f32;
+        let free_bytes = snapshot
+            .memory_free_bytes
+            .unwrap_or_else(|| snapshot.total_memory.saturating_sub(snapshot.used_memory))
+            .min(snapshot.total_memory);
+        let used_bytes = snapshot.total_memory.saturating_sub(free_bytes);
+        let used_percent =
+            (used_bytes as f64 / snapshot.total_memory as f64 * 100.0).clamp(0.0, 100.0) as f32;
         if self
             .runtime
             .last_memory_record_at_millis
@@ -202,7 +207,7 @@ impl State {
             self.memory_history.push(MemoryPoint {
                 captured_at_millis: now,
                 used_percent,
-                free_bytes: snapshot.total_memory.saturating_sub(snapshot.used_memory),
+                free_bytes,
                 swap_out_bytes_per_second: snapshot.swap_out_bytes_per_second,
             });
             self.runtime.last_memory_record_at_millis = Some(now);
@@ -216,7 +221,7 @@ impl State {
             self.process_history
                 .extend(
                     snapshot
-                        .processes
+                        .processes_by_memory
                         .iter()
                         .take(10)
                         .map(|process| ProcessPoint {
@@ -231,8 +236,13 @@ impl State {
         }
         self.trim_history(now);
 
-        let swap_pressure =
-            self.swap_growth_bytes_per_second(snapshot.used_swap, now) > 32.0 * 1_024.0 * 1_024.0;
+        let swap_pressure = snapshot
+            .swap_out_bytes_per_second
+            .map(|rate| rate > 32.0 * 1_024.0 * 1_024.0)
+            .unwrap_or_else(|| {
+                self.swap_growth_bytes_per_second(snapshot.used_swap, now)
+                    > 32.0 * 1_024.0 * 1_024.0
+            });
         update_hold(
             &mut self.runtime.warning_since_millis,
             used_percent >= self.settings.warning_percent,
@@ -393,21 +403,6 @@ impl State {
         self.actions.truncate(MAX_ACTIONS);
     }
 
-    fn swap_growth_bytes_per_second(&mut self, current: u64, now: u64) -> f64 {
-        let previous = self.runtime.previous_swap.replace((current, now));
-        let Some((previous_bytes, previous_at)) = previous else {
-            return 0.0;
-        };
-        let elapsed = now.saturating_sub(previous_at);
-        if !(1_000..=15_000).contains(&elapsed) {
-            return 0.0;
-        }
-        current
-            .checked_sub(previous_bytes)
-            .map(|delta| delta as f64 * 1_000.0 / elapsed as f64)
-            .unwrap_or(0.0)
-    }
-
     fn trim_history(&mut self, now: u64) {
         let cutoff = now.saturating_sub(HISTORY_WINDOW_MILLIS);
         self.memory_history
@@ -422,6 +417,21 @@ impl State {
             self.process_history
                 .drain(..self.process_history.len() - MAX_PROCESS_POINTS);
         }
+    }
+
+    fn swap_growth_bytes_per_second(&mut self, current: u64, now: u64) -> f64 {
+        let previous = self.runtime.previous_swap.replace((current, now));
+        let Some((previous_bytes, previous_at)) = previous else {
+            return 0.0;
+        };
+        let elapsed = now.saturating_sub(previous_at);
+        if !(1_000..=15_000).contains(&elapsed) {
+            return 0.0;
+        }
+        current
+            .checked_sub(previous_bytes)
+            .map(|delta| delta as f64 * 1_000.0 / elapsed as f64)
+            .unwrap_or(0.0)
     }
 }
 

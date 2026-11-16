@@ -2,6 +2,8 @@ use crate::platform;
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 
+pub const MAX_INSTALL_QUEUE_ITEMS: usize = 100;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PortAction {
     Install,
@@ -51,39 +53,46 @@ pub fn perform(operation: &PortOperation) -> Result<String, String> {
         .ok_or_else(|| "MacPorts is unavailable on this system.".to_owned())?;
     #[cfg(target_os = "macos")]
     {
-        let command = privileged_port_command(&executable, &operation);
-        let output = crate::macports_credentials::run_privileged_command(&command)?;
-        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-        if output.status.success() {
-            if operation.action == PortAction::Uninstall {
-                return match stdout.as_str() {
-                    "OSXUTILITY_CACHE_CLEAN_OK" => Ok(format!(
-                        "Uninstalled {} and cleared its MacPorts cache.",
-                        operation.name
-                    )),
-                    "OSXUTILITY_CACHE_CLEAN_FAILED" => Err(format!(
-                        "Uninstalled {}, but MacPorts cache cleanup failed.",
-                        operation.name
-                    )),
-                    _ => Err(format!(
-                        "Uninstalled {}, but cache cleanup status could not be verified.",
-                        operation.name
-                    )),
-                };
-            }
-            Ok(if stdout.is_empty() {
-                format!("{} {} completed.", operation.action.label(), operation.name)
+        let result = (|| {
+            let command = privileged_port_command(&executable, &operation);
+            let output = crate::macports_credentials::run_privileged_command(&command)?;
+            let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+            if output.status.success() {
+                if operation.action == PortAction::Uninstall {
+                    return match stdout.as_str() {
+                        "OSXUTILITY_CACHE_CLEAN_OK" => Ok(format!(
+                            "Uninstalled {} and cleared its MacPorts cache.",
+                            operation.name
+                        )),
+                        "OSXUTILITY_CACHE_CLEAN_FAILED" => Err(format!(
+                            "Uninstalled {}, but MacPorts cache cleanup failed.",
+                            operation.name
+                        )),
+                        _ => Err(format!(
+                            "Uninstalled {}, but cache cleanup status could not be verified.",
+                            operation.name
+                        )),
+                    };
+                }
+                Ok(if stdout.is_empty() {
+                    format!("{} {} completed.", operation.action.label(), operation.name)
+                } else {
+                    stdout
+                })
             } else {
-                stdout
-            })
-        } else {
-            Err(format!(
-                "{} {} failed: {}",
-                operation.action.label(),
-                operation.name,
-                String::from_utf8_lossy(&output.stderr).trim()
-            ))
-        }
+                Err(format!(
+                    "{} {} failed: {}",
+                    operation.action.label(),
+                    operation.name,
+                    String::from_utf8_lossy(&output.stderr).trim()
+                ))
+            }
+        })();
+        record_operation_result(
+            &format!("{} {}", operation.action.label(), operation.name),
+            &result,
+        );
+        result
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -95,13 +104,15 @@ pub fn perform(operation: &PortOperation) -> Result<String, String> {
 pub fn perform_install_queue(names: &[String]) -> Result<String, String> {
     let unique = names.iter().collect::<BTreeSet<_>>();
     if names.is_empty()
-        || names.len() > 100
+        || names.len() > MAX_INSTALL_QUEUE_ITEMS
         || unique.len() != names.len()
         || names
             .iter()
             .any(|name| PortOperation::new(PortAction::Install, name).is_err())
     {
-        return Err("MacPorts install queue must contain 1–100 distinct valid ports.".to_owned());
+        return Err(format!(
+            "MacPorts install queue must contain 1–{MAX_INSTALL_QUEUE_ITEMS} distinct valid ports."
+        ));
     }
     let inventory = scan()?;
     if names
@@ -116,19 +127,23 @@ pub fn perform_install_queue(names: &[String]) -> Result<String, String> {
         .ok_or_else(|| "MacPorts is unavailable on this system.".to_owned())?;
     #[cfg(target_os = "macos")]
     {
-        let command = privileged_install_queue_command(&executable, names);
-        let output = crate::macports_credentials::run_privileged_command(&command)?;
-        if output.status.success() {
-            Ok(format!(
-                "MacPorts install command completed for {} queued ports; verifying inventory.",
-                names.len()
-            ))
-        } else {
-            Err(format!(
-                "MacPorts queue install failed; some ports may already be installed: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            ))
-        }
+        let result = (|| {
+            let command = privileged_install_queue_command(&executable, names);
+            let output = crate::macports_credentials::run_privileged_command(&command)?;
+            if output.status.success() {
+                Ok(format!(
+                    "MacPorts install command completed for {} queued ports; verifying inventory.",
+                    names.len()
+                ))
+            } else {
+                Err(format!(
+                    "MacPorts queue install failed; some ports may already be installed: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                ))
+            }
+        })();
+        record_operation_result("Install queued ports", &result);
+        result
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -227,22 +242,26 @@ pub fn perform_batch_upgrade(plan: &PortBatchUpgrade) -> Result<String, String> 
         .ok_or_else(|| "MacPorts is unavailable on this system.".to_owned())?;
     #[cfg(target_os = "macos")]
     {
-        let command = format!(
-            "{} upgrade outdated > /dev/null",
-            shell_quote(&executable.to_string_lossy())
-        );
-        let output = crate::macports_credentials::run_privileged_command(&command)?;
-        if output.status.success() {
-            Ok(format!(
-                "MacPorts batch upgrade completed for {} outdated ports.",
-                plan.updates.len()
-            ))
-        } else {
-            Err(format!(
-                "MacPorts batch upgrade failed; some ports may already have changed: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            ))
-        }
+        let result = (|| {
+            let command = format!(
+                "{} upgrade outdated > /dev/null",
+                shell_quote(&executable.to_string_lossy())
+            );
+            let output = crate::macports_credentials::run_privileged_command(&command)?;
+            if output.status.success() {
+                Ok(format!(
+                    "MacPorts batch upgrade completed for {} outdated ports.",
+                    plan.updates.len()
+                ))
+            } else {
+                Err(format!(
+                    "MacPorts batch upgrade failed; some ports may already have changed: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                ))
+            }
+        })();
+        record_operation_result("Upgrade outdated ports", &result);
+        result
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -256,24 +275,36 @@ pub fn perform_selfupdate() -> Result<String, String> {
         .ok_or_else(|| "MacPorts is unavailable on this system.".to_owned())?;
     #[cfg(target_os = "macos")]
     {
-        let command = format!(
-            "{} selfupdate > /dev/null",
-            shell_quote(&executable.to_string_lossy())
-        );
-        let output = crate::macports_credentials::run_privileged_command(&command)?;
-        if output.status.success() {
-            Ok("MacPorts self-update completed. Refreshing installed ports.".to_owned())
-        } else {
-            Err(format!(
-                "MacPorts self-update failed: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            ))
-        }
+        let result = (|| {
+            let command = format!(
+                "{} selfupdate > /dev/null",
+                shell_quote(&executable.to_string_lossy())
+            );
+            let output = crate::macports_credentials::run_privileged_command(&command)?;
+            if output.status.success() {
+                Ok("MacPorts self-update completed. Refreshing installed ports.".to_owned())
+            } else {
+                Err(format!(
+                    "MacPorts self-update failed: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                ))
+            }
+        })();
+        record_operation_result("Self-update MacPorts", &result);
+        result
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = executable;
         Err("MacPorts self-update requires macOS.".to_owned())
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn record_operation_result(action: &str, result: &Result<String, String>) {
+    match result {
+        Ok(message) => crate::operation_log::record(&format!("[MacPorts] {action}: {message}")),
+        Err(error) => crate::operation_log::record(&format!("[MacPorts] {action} failed: {error}")),
     }
 }
 

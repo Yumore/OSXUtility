@@ -40,18 +40,18 @@ impl UnifiedApp {
 }
 
 fn localized_help_text(language: crate::language::Language) -> &'static str {
-    match language {
+    match language.effective() {
         crate::language::Language::SimplifiedChinese => HELP_TEXT_SIMPLIFIED_CHINESE,
         crate::language::Language::TraditionalChinese => HELP_TEXT_TRADITIONAL_CHINESE,
-        crate::language::Language::English => HELP_TEXT_ENGLISH,
+        _ => HELP_TEXT_ENGLISH,
     }
 }
 
 fn localized_prompt_text(language: crate::language::Language) -> &'static str {
-    match language {
+    match language.effective() {
         crate::language::Language::SimplifiedChinese => PROMPT_TEXT_SIMPLIFIED_CHINESE,
         crate::language::Language::TraditionalChinese => PROMPT_TEXT_TRADITIONAL_CHINESE,
-        crate::language::Language::English => PROMPT_TEXT_ENGLISH,
+        _ => PROMPT_TEXT_ENGLISH,
     }
 }
 

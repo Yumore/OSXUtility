@@ -124,7 +124,7 @@ impl Default for UserPreferences {
     fn default() -> Self {
         Self {
             theme: ThemeChoice::System,
-            language: Language::detect(),
+            language: Language::System,
             desktop_overlay_enabled: false,
             download_notifications_enabled: true,
             automatic_update_checks: true,
@@ -156,6 +156,7 @@ impl UserPreferences {
                     true,
                     true,
                     true,
+                    true,
                 )?);
                 #[cfg(not(target_os = "macos"))]
                 return Ok(Self::default());
@@ -182,6 +183,7 @@ impl UserPreferences {
                 .and_then(serde_json::Value::as_str)
                 .and_then(AppStoreRegion::from_code)
                 .is_none(),
+            values.get("language").is_none(),
         );
         let preferences = serde_json::from_value(values)
             .map_err(|error| format!("UI preferences are invalid: {error}"))?;
@@ -192,6 +194,7 @@ impl UserPreferences {
             missing_legacy_settings.1,
             missing_legacy_settings.2,
             missing_legacy_settings.3,
+            missing_legacy_settings.4,
         )?;
         Ok(preferences)
     }
@@ -244,13 +247,16 @@ fn import_legacy_preferences(
     import_automatic_checks: bool,
     import_channel: bool,
     import_store_region: bool,
+    import_language: bool,
 ) -> Result<UserPreferences, String> {
-    let (overlay, automatic_checks, update_channel, store_region) = load_legacy_preferences(
-        import_overlay,
-        import_automatic_checks,
-        import_channel,
-        import_store_region,
-    )?;
+    let (overlay, automatic_checks, update_channel, store_region, language) =
+        load_legacy_preferences(
+            import_overlay,
+            import_automatic_checks,
+            import_channel,
+            import_store_region,
+            import_language,
+        )?;
     let mut imported = false;
     if import_overlay {
         if let Some(enabled) = overlay {
@@ -276,6 +282,12 @@ fn import_legacy_preferences(
             imported = true;
         }
     }
+    if import_language {
+        if let Some(language) = language {
+            preferences.language = language;
+            imported = true;
+        }
+    }
     if imported {
         let _ = preferences.save();
     }
@@ -288,17 +300,24 @@ fn load_legacy_preferences(
     import_automatic_checks: bool,
     import_channel: bool,
     import_store_region: bool,
+    import_language: bool,
 ) -> Result<
     (
         Option<bool>,
         Option<bool>,
         Option<UpdateChannel>,
         Option<AppStoreRegion>,
+        Option<Language>,
     ),
     String,
 > {
-    if !import_overlay && !import_automatic_checks && !import_channel && !import_store_region {
-        return Ok((None, None, None, None));
+    if !import_overlay
+        && !import_automatic_checks
+        && !import_channel
+        && !import_store_region
+        && !import_language
+    {
+        return Ok((None, None, None, None, None));
     }
     use core_foundation::base::TCFType;
     use core_foundation::boolean::CFBoolean;
@@ -348,7 +367,14 @@ fn load_legacy_preferences(
     } else {
         None
     };
-    Ok((overlay, automatic_checks, channel, store_region))
+    let language = if import_language {
+        copy_legacy_value("applicationLanguage", &domain)
+            .and_then(|value| value.downcast::<CFString>())
+            .and_then(|value| Language::from_legacy_identifier(&value.to_string()))
+    } else {
+        None
+    };
+    Ok((overlay, automatic_checks, channel, store_region, language))
 }
 
 #[cfg(target_os = "macos")]

@@ -1,4 +1,4 @@
-use crate::{language, material_card, UnifiedApp};
+use crate::{UnifiedApp, language, material_card};
 use eframe::egui::{self, RichText};
 
 impl UnifiedApp {
@@ -98,6 +98,24 @@ impl UnifiedApp {
                         }
                         if !task.summary.is_empty() && task.summary != task.message {
                             ui.label(&task.summary);
+                        }
+                        if !task.logs.is_empty() {
+                            ui.push_id(&task.metadata.id, |ui| {
+                                egui::CollapsingHeader::new(language::text(
+                                    language,
+                                    "activity_task_output",
+                                ))
+                                .default_open(task.status.is_none())
+                                .show(ui, |ui| {
+                                    egui::ScrollArea::vertical()
+                                        .max_height(160.0)
+                                        .show(ui, |ui| {
+                                            for line in &task.logs {
+                                                ui.monospace(line);
+                                            }
+                                        });
+                                });
+                            });
                         }
                         let seconds = (task.elapsed_milliseconds / 1_000) as u64;
                         let elapsed = if seconds < 60 {

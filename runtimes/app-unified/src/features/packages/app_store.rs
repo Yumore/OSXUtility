@@ -77,6 +77,24 @@ impl MasOperation {
 }
 
 pub fn perform(operation: &MasOperation) -> Result<String, String> {
+    let result = perform_inner(operation);
+    #[cfg(target_os = "macos")]
+    match &result {
+        Ok(message) => crate::operation_log::record(&format!(
+            "[App Store] {} {}: {message}",
+            operation.action.label(),
+            operation.name
+        )),
+        Err(error) => crate::operation_log::record(&format!(
+            "[App Store] {} {} failed: {error}",
+            operation.action.label(),
+            operation.name
+        )),
+    }
+    result
+}
+
+fn perform_inner(operation: &MasOperation) -> Result<String, String> {
     let operation = MasOperation::new(operation.id, &operation.name, operation.action)?;
     let inventory = scan_installed()?;
     let installed = inventory.apps.iter().find(|app| app.id == operation.id);

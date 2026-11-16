@@ -833,3 +833,37 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 - macOS 社区签名目录会兼容读取旧 `ClamAV.communityDatabaseDirectory` 偏好；Rust 校验路径必须位于原 TwinClams 版本目录之下、拒绝符号链接并检查数据库文件后才使用，因此旧 Swift 已下载的有效签名库仍可被复用。
 - 当前受跟踪产品源码为 31 个 Swift、3 个 Cleaner Plus Python 源/测试、0 个 C#。Cleaner Plus 尚有未迁移工作流；`BeagleXAlertEvent.swift` 继续由旧 Automation manager 使用。Cargo/toolchain/vendor 内第三方语言源码不计入。
 - 锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；未运行测试、GUI、安全操作、Release 打包或 Windows/Linux 构建，不能据此认定跨平台实机行为已验收。
+
+## 2026-11-16 剩余 Swift 功能 Rust 迁移设计
+
+### 目标与范围
+
+- 将 `OSXUtility/` 中剩余 31 个第一方 Swift 源文件承载的产品行为迁入现有 Rust 工作区。Cleaner Plus Python 主程序与测试、Cargo/toolchain/vendor 中的第三方源码不属于本轮范围。
+- 目标是功能对等并退役遗留 Swift 源，不按文件逐行翻译。Rust 已有功能优先作为唯一实现；只有静态行为和调用关系审计确认存在缺口时才新增 Rust 逻辑。
+- 每个旧源文件必须有可追溯结论：行为由哪个 Rust 模块承接，或为何确认没有产品调用及无需迁移。
+
+### 架构与职责
+
+- `app-unified` 继续承载 egui + Material 用户界面与应用级流程；现有 `features/monitoring`、`features/automation`、`features/applications`、`features/packages` 是对应业务的首选 Rust 归属。
+- 监控采样产生 Rust 快照，Automation 消费快照并维护告警、操作历史和兼容设置；应用清单与 OSXUtility 自更新归 Applications；Homebrew、MAS、MacPorts 操作按现有职责归 Packages。将旧 `PortsManager` 的混合职责拆分映射到这些现有模块，不复制成单一大型服务。
+- 工作区、语言、操作日志等共享 Swift 服务先核实仍需保留的行为和实际 Rust 调用点，再复用或扩展现有公共模块；不因旧文件存在而新建抽象层。
+- 系统专属能力留在 Rust 的目标平台适配代码中。跨平台 UI 对当前平台不可用的能力应说明状态，不静默执行替代操作。
+
+### 迁移顺序与切换
+
+1. 审计 31 个 Swift 源的类型、调用点、持久化格式、用户可见行为及对应 Rust 页面/服务，记录缺口和依赖；标记已被 Rust 完整覆盖或没有产品调用的文件。
+2. 先处理 Monitoring 与共享数据，再处理 Automation，然后审查 Applications 和 Packages（含 Homebrew、MAS、MacPorts、自更新）。每组只实现已核实的差异，并沿用 Rust 现有 UI、配置和错误呈现方式。
+3. 需要旧设置或历史数据迁入时，复用已存在的一次性兼容迁移；先确认迁移是否已经实现，防止重复覆盖用户数据。
+4. 每组的 Rust 调用全部切换、功能映射无遗漏、旧类型无产品引用后，再删除该组 Swift 源。只有无法确认功能对等时才保留并记录具体缺口，不扩大清理范围。
+
+### 安全与失败处理
+
+- 安装、卸载、清理、内存 purge、登录项变更和其他系统状态写入继续要求明确的用户操作与确认；迁移不扩大权限，也不把用户授权变为自动执行。
+- 管理员凭据沿用 Rust 现有凭据存储和调用边界，不写入日志或界面历史。操作失败须保留可理解的错误和部分成功状态，不以泛化成功提示掩盖。
+- 对无法读取的旧数据或不支持的平台行为采取保守处理，报告原因，不静默丢弃或伪造完成状态。
+
+### 完成与验证标准
+
+- 所有 31 个第一方 Swift 源文件均有审计结论，所有仍需支持的行为都有 Rust 实现或明确的平台限制；`OSXUtility/` 不再包含第一方产品逻辑 Swift 源。
+- 每组至少进行定向 Rust 格式检查、可用目标的 Cargo 编译检查、旧类型/调用点静态检索和独立改动审查。验证结果只覆盖实际运行的目标；静态检查或编译不等于 macOS 实机、GUI 或系统操作验收。
+- `documents/` 下的设计、计划和日志仅作本地记录，不加入 Git 暂存或提交。
