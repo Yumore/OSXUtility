@@ -502,3 +502,7 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 2026-11-17 Cleaner Plus 计划清理 Activity：任务列表刷新、应用卸载清单读取、任务创建/更新、旧任务迁移、删除和立即触发现在产生共享 Activity 生命周期事件。操作摘要仅含任务或应用数量与通用结果，不包含自定义任务名、应用名或 provider 错误；卸载清单部分扫描会标为部分完成，变更操作报错或工作线程断开时标记结果未知，因为创建/删除可能已经产生部分系统或配置更改，并要求刷新复核。计划任务各次运行的独立日志仍通过既有只读预览展示。定向 rustfmt 和锁定离线 macOS cargo check 通过，但该 host 构建排除 Windows 面板/provider；未运行 Windows 构建、测试、GUI 或计划任务操作。
 
 2026-11-17 旧语言源码复核：git ls-files 统计 Swift 0、C# 0、Python 3（Cleaner Plus 主程序 1、上游测试 2）。主程序仍包含多个页面、设置和日志实现；本轮只迁入计划清理异步操作 Activity，不据此删除 Python 文件。
+
+2026-11-17 Cleaner Plus 旧配置手动迁移：Windows Cleaner Plus 数据目录菜单接入三份 `%LOCALAPPDATA%` 旧配置的检查、复制与可选源清理。文件按既有限额读取，拒绝非普通文件/重解析路径，目标同名文件会在界面明确提示后以同目录临时文件原子替换；全部复制成功后才尝试清理旧文件，并在清理前核对源内容。Activity 摘要只记录文件数，路径与错误只留在迁移窗口；提示重启后按兼容优先级读取旧文件，已有 Rust 原生配置可能优先。旧版启动自动弹窗及持久化跳过/确认标记仍待迁移，Python 源文件继续保留。
+
+定向 `rustfmt --check`、三语键/占位符静态审计、`git diff --check` 和锁定离线 macOS Cargo host 检查通过后记录。Host 检查不覆盖 Windows 条件编译模块；本轮未运行测试、Windows 构建、GUI 或真实复制/删除。

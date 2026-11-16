@@ -177,6 +177,9 @@ mod mole;
 #[path = "features/automation/scheduled_cleanup_ui.rs"]
 mod scheduled_cleanup_ui;
 #[cfg(windows)]
+#[path = "features/platform/legacy_ccleaner_config_migration_ui.rs"]
+mod legacy_ccleaner_config_migration_ui;
+#[cfg(windows)]
 #[path = "features/automation/kudu_schedules_panel.rs"]
 mod kudu_schedules_panel;
 #[cfg(windows)]
@@ -803,6 +806,9 @@ struct UnifiedApp {
     ccleaner_config_directory_error: Option<String>,
     #[cfg(windows)]
     ccleaner_config_directory_changed: bool,
+    #[cfg(windows)]
+    legacy_ccleaner_config_migration_panel:
+        legacy_ccleaner_config_migration_ui::LegacyCcleanerConfigMigrationPanel,
     #[cfg(windows)]
     ccleaner_space_usage_panel: ccleaner_space_usage_panel::CCleanerSpaceUsagePanel,
     #[cfg(windows)]
@@ -2229,6 +2235,11 @@ impl UnifiedApp {
             ccleaner_config_directory_error: None,
             #[cfg(windows)]
             ccleaner_config_directory_changed: false,
+            #[cfg(windows)]
+            legacy_ccleaner_config_migration_panel:
+                legacy_ccleaner_config_migration_ui::LegacyCcleanerConfigMigrationPanel::new(
+                    activity_task_handle.clone(),
+                ),
             #[cfg(windows)]
             ccleaner_space_usage_panel,
             #[cfg(windows)]
@@ -7819,7 +7830,10 @@ impl eframe::App for UnifiedApp {
                                     .map_err(|error| error.to_string());
                             let ccleaner_busy = self.ccleaner_rule_store_panel.is_busy()
                                 || self.ccleaner_rule_execution_panel.is_busy()
-                                || self.ccleaner_rule_estimate_panel.is_busy();
+                                || self.ccleaner_rule_estimate_panel.is_busy()
+                                || self
+                                    .legacy_ccleaner_config_migration_panel
+                                    .blocks_directory_change();
                             egui::ComboBox::from_id_salt("ccleaner_data_directory")
                                 .selected_text(language::text(language, "ccleaner_data_directory"))
                                 .show_ui(ui, |ui| {
@@ -7874,6 +7888,19 @@ impl eframe::App for UnifiedApp {
                                             self.change_ccleaner_data_directory(None);
                                         }
                                     });
+                                    if ui
+                                        .add_enabled(
+                                            !ccleaner_busy,
+                                            egui::Button::new(language::text(
+                                                language,
+                                                "legacy_config_migration_open",
+                                            )),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.legacy_ccleaner_config_migration_panel
+                                            .open(language);
+                                    }
                                 });
                         }
                         egui::ComboBox::from_id_salt("ui_language")
@@ -8053,6 +8080,9 @@ impl eframe::App for UnifiedApp {
                     });
                 });
             });
+        #[cfg(windows)]
+        self.legacy_ccleaner_config_migration_panel
+            .show(context, self.preferences.language);
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         if !self.preferences.application_tray_enabled {
             self.preferences.application_tray_start_hidden = false;

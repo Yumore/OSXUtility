@@ -22,6 +22,8 @@ mod ccleaner_builtin_rules;
 mod ccleaner_config_directory;
 #[path = "features/cleanup/legacy_ccleaner_config.rs"]
 mod legacy_ccleaner_config;
+#[path = "features/cleanup/legacy_ccleaner_config_migration.rs"]
+mod legacy_ccleaner_config_migration;
 #[path = "features/cleanup/ccleaner_cache_migration.rs"]
 mod ccleaner_cache_migration;
 #[path = "features/cleanup/ccleaner_default_associations.rs"]
@@ -289,6 +291,11 @@ pub use ccleaner_config_directory::{
     current_ccleaner_data_directory, set_ccleaner_data_directory,
 };
 pub use legacy_ccleaner_config::{read_legacy_ccleaner_config_file, LegacyCcleanerConfigFile};
+pub use legacy_ccleaner_config_migration::{
+    inspect_legacy_ccleaner_configuration, migrate_legacy_ccleaner_configuration,
+    LegacyCcleanerConfigMigrationAudit, LegacyCcleanerConfigMigrationEntry,
+    LegacyCcleanerConfigMigrationReport,
+};
 pub use ccleaner_cache_migration::WindowsCcleanerCacheMigration;
 pub use ccleaner_default_associations::{
     restore_default_explorer_associations, CCLEANER_ASSOCIATIONS_CONFIRMATION,

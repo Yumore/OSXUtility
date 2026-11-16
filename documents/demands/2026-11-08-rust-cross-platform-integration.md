@@ -966,6 +966,12 @@ Windows 注册表候选扫描和已复核修复现在进入共享 Activity。修
 
 定向 `rustfmt --check`、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；主机编译不包含 Windows 条件编译的计划清理面板/provider。未运行测试、Windows 构建、GUI 或计划任务操作。
 
+## 2026-11-17 Cleaner Plus 旧配置手动迁移
+
+Windows Cleaner Plus 数据目录菜单新增手动检查和迁移旧版配置入口，处理 `%LOCALAPPDATA%` 根目录中的全局设置、规则状态和自定义规则三个文件。复制前显示源/目标路径和目标覆盖提示；文件需满足现有大小上限且为普通文件，拒绝符号链接/重解析路径。逐文件以同目录临时文件原子替换 Rust 目标；可选在全部复制完成后删除旧文件，删除前重新读取并比较内容，删除失败会单独显示为部分完成。共享 Activity 仅记录文件数量，不记录路径或原始错误。窗口提示重启后按兼容优先级读取旧文件；已有 Rust 原生配置可能优先。此入口覆盖手动迁移；旧版启动时自动弹窗及“跳过/已确认”标记尚未迁入，不能据此删除 Python 主程序或测试。
+
+定向格式检查、三语文案键/占位符审计、`git diff --check` 与锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 验证通过后记录。macOS host 不包含 Windows provider 与路由；当前环境无 Windows 标准库 target，未做 Windows 编译、运行、GUI、真实文件复制或测试。
+
 ## 2026-11-17 第一方旧语言源码复核
 
 当前 Git 跟踪的 Swift 与 C# 产品源码均为 0；Python 仍跟踪 3 个文件：Cleaner Plus 主程序 main.py（14,978 行）及两份上游回归测试（111 与 1,055 行）。Python 主程序仍含计划任务、清理/卸载/大文件/更多清理/工具箱、设置、全局会话日志和页面文本日志等实现。Rust 已迁入多个对应页面，但这次复核只确认计划清理操作日志迁入 Activity，不等于这些页面及设置均已逐项完成行为对照；保留 Python 主程序和测试，后续按工作流继续审计并迁移。

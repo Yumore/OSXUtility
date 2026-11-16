@@ -16,7 +16,7 @@ pub enum LegacyCcleanerConfigFile {
 }
 
 impl LegacyCcleanerConfigFile {
-    fn file_name(self) -> &'static str {
+    pub(crate) fn file_name(self) -> &'static str {
         match self {
             Self::GlobalSettings => "cdisk_cleaner_global_settings.json",
             Self::RuleState => "cdisk_cleaner_config.json",
@@ -24,7 +24,7 @@ impl LegacyCcleanerConfigFile {
         }
     }
 
-    fn size_limit(self) -> u64 {
+    pub(crate) fn size_limit(self) -> u64 {
         match self {
             Self::CustomRules => app_core::ccleaner_rules::MAX_RULE_PACK_BYTES as u64,
             Self::GlobalSettings | Self::RuleState => 64 * 1024,
