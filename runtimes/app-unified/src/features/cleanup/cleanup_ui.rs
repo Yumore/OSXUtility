@@ -134,8 +134,11 @@ impl UnifiedApp {
                 } else if !self.cleanup_busy() && !self.security_operation_running() {
                     let local_drive_roots =
                         app_platform_windows::WindowsDriveRoots.available_roots();
-                    self.ccleaner_download_organizer_panel
-                        .refresh_on_entry(&local_drive_roots, false);
+                    self.ccleaner_download_organizer_panel.refresh_on_entry(
+                        &local_drive_roots,
+                        false,
+                        self.preferences.language,
+                    );
                     self.ccleaner_download_organizer_tab_active = true;
                 }
             }

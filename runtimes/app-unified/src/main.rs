@@ -83,7 +83,7 @@ mod ccleaner_rule_store_panel;
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/cleanup/ccleaner_space_usage_panel.rs"]
 mod ccleaner_space_usage_panel;
-#[cfg(windows)]
+#[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/cleanup/ccleaner_download_organizer_panel.rs"]
 mod ccleaner_download_organizer_panel;
 #[cfg(windows)]
@@ -1823,6 +1823,7 @@ impl UnifiedApp {
         #[cfg(windows)]
         let ccleaner_download_organizer_panel =
             ccleaner_download_organizer_panel::CCleanerDownloadOrganizerPanel::new(
+                activity_task_handle.clone(),
                 std::sync::Arc::new(
                     app_platform_windows::WindowsCCleanerDownloadOrganizer::default(),
                 ),

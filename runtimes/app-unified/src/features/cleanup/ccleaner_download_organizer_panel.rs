@@ -1,3 +1,5 @@
+use crate::activity_task_handle::ActivityTaskHandle;
+use crate::activity_task_reporter::ActivityTaskReporter;
 use crate::{language::Language, material_card};
 use app_core::cancellation::CancellationToken;
 use app_core::ccleaner_download_organizer::{
@@ -6,6 +8,7 @@ use app_core::ccleaner_download_organizer::{
     DownloadScanOptions, DownloadScanProgress, DownloadScanResult, DownloadSortOrder,
     CCLEANER_DOWNLOAD_MAX_SELECTION,
 };
+use app_core::status::OperationStatus;
 use app_material::{self, ThemeMode};
 use eframe::egui::{self, Color32, RichText, TextEdit};
 use std::collections::BTreeSet;
@@ -46,6 +49,8 @@ enum DeleteReportLine {
 /// The result list is a read-only preview; cleanup requires a second review area,
 /// a mode-specific phrase, and a backend scan-session/file-identity recheck.
 pub(super) struct CCleanerDownloadOrganizerPanel {
+    activity_tasks: ActivityTaskHandle,
+    activity: Option<ActivityTaskReporter>,
     provider: Arc<dyn CCleanerDownloadOrganizerProvider>,
     root: String,
     min_size_mib: u32,
@@ -75,13 +80,18 @@ pub(super) struct CCleanerDownloadOrganizerPanel {
 }
 
 impl CCleanerDownloadOrganizerPanel {
-    pub(super) fn new(provider: Arc<dyn CCleanerDownloadOrganizerProvider>) -> Self {
+    pub(super) fn new(
+        activity_tasks: ActivityTaskHandle,
+        provider: Arc<dyn CCleanerDownloadOrganizerProvider>,
+    ) -> Self {
         let root = provider
             .default_roots()
             .into_iter()
             .next()
             .unwrap_or_default();
         Self {
+            activity_tasks,
+            activity: None,
             provider,
             root,
             min_size_mib: 20,
@@ -121,12 +131,18 @@ impl CCleanerDownloadOrganizerPanel {
 
     pub(super) fn poll(&mut self, context: &egui::Context, language: Language) {
         self.poll_worker(language);
+        self.report_activity_progress(language);
         if self.is_busy() {
             context.request_repaint_after(Duration::from_millis(120));
         }
     }
 
-    pub(super) fn refresh_on_entry(&mut self, local_drive_roots: &[String], host_busy: bool) {
+    pub(super) fn refresh_on_entry(
+        &mut self,
+        local_drive_roots: &[String],
+        host_busy: bool,
+        language: Language,
+    ) {
         self.entry_local_drive_roots = local_drive_roots.to_vec();
         self.entry_scan_pending = true;
         if !self.has_local_entry_target() {
@@ -136,7 +152,7 @@ impl CCleanerDownloadOrganizerPanel {
             );
             return;
         }
-        self.try_start_entry_scan(host_busy);
+        self.try_start_entry_scan(host_busy, language);
     }
 
     pub(super) fn clear_entry_scan_pending(&mut self) {
@@ -237,9 +253,9 @@ impl CCleanerDownloadOrganizerPanel {
         if scan_options_changed {
             self.invalidate_preview();
         }
-        self.try_start_entry_scan(host_busy);
+        self.try_start_entry_scan(host_busy, language);
         if scan_requested {
-            self.start_scan(host_busy, false);
+            self.start_scan(host_busy, false, language);
         }
 
         match self.active_operation {
@@ -458,7 +474,7 @@ impl CCleanerDownloadOrganizerPanel {
                     if let RowAction::Reveal(id) =
                         self.render_candidate_row(ui, language, candidate, operation_blocked)
                     {
-                        self.start_reveal(result.scan_id.clone(), id);
+                        self.start_reveal(result.scan_id.clone(), id, language);
                     }
                 }
             });
@@ -643,7 +659,7 @@ impl CCleanerDownloadOrganizerPanel {
                     )
                     .clicked()
                 {
-                    self.execute_delete(host_busy);
+                    self.execute_delete(host_busy, language);
                 }
                 if ui
                     .add_enabled(
@@ -691,7 +707,7 @@ impl CCleanerDownloadOrganizerPanel {
         self.notice = Some("扫描设置已变化；请重新扫描后再选择清理项目。".to_owned());
     }
 
-    fn start_scan(&mut self, host_busy: bool, automatic_entry: bool) {
+    fn start_scan(&mut self, host_busy: bool, automatic_entry: bool, language: Language) {
         if self.is_busy() || host_busy {
             return;
         }
@@ -716,6 +732,7 @@ impl CCleanerDownloadOrganizerPanel {
         };
         let cancellation = CancellationToken::default();
         self.cancellation = cancellation.clone();
+        self.begin_activity(ActiveOperation::Scan, language, Some(cancellation.clone()));
         let progress = Arc::clone(&self.scan_progress);
         if let Ok(mut slot) = progress.lock() {
             *slot = None;
@@ -749,10 +766,10 @@ impl CCleanerDownloadOrganizerPanel {
         self.notice = None;
     }
 
-    fn try_start_entry_scan(&mut self, host_busy: bool) {
+    fn try_start_entry_scan(&mut self, host_busy: bool, language: Language) {
         if self.entry_scan_pending && !host_busy && !self.is_busy() && self.has_local_entry_target()
         {
-            self.start_scan(host_busy, true);
+            self.start_scan(host_busy, true, language);
         }
     }
 
@@ -764,7 +781,7 @@ impl CCleanerDownloadOrganizerPanel {
                 .any(|root| existing_directory_is_under_local_drive(&self.root, root))
     }
 
-    fn execute_delete(&mut self, host_busy: bool) {
+    fn execute_delete(&mut self, host_busy: bool, language: Language) {
         if host_busy || self.is_busy() || !self.pending_confirmation {
             return;
         }
@@ -780,6 +797,11 @@ impl CCleanerDownloadOrganizerPanel {
         let provider = Arc::clone(&self.provider);
         let cancellation = CancellationToken::default();
         self.cancellation = cancellation.clone();
+        self.begin_activity(
+            ActiveOperation::Delete,
+            language,
+            Some(cancellation.clone()),
+        );
         let progress = Arc::clone(&self.delete_progress);
         if let Ok(mut slot) = progress.lock() {
             *slot = None;
@@ -807,11 +829,12 @@ impl CCleanerDownloadOrganizerPanel {
         self.notice = None;
     }
 
-    fn start_reveal(&mut self, scan_id: String, id: String) {
+    fn start_reveal(&mut self, scan_id: String, id: String, language: Language) {
         if self.is_busy() {
             return;
         }
         let provider = Arc::clone(&self.provider);
+        self.begin_activity(ActiveOperation::Reveal, language, None);
         let (sender, receiver) = mpsc::channel();
         thread::spawn(move || {
             let _ = sender.send(WorkerMessage::Reveal(provider.reveal(&scan_id, &id)));
@@ -832,12 +855,22 @@ impl CCleanerDownloadOrganizerPanel {
             Err(mpsc::TryRecvError::Disconnected) => {
                 let previous_operation = self.active_operation.take();
                 self.receiver = None;
+                let unknown_summary_key = match previous_operation {
+                    Some(ActiveOperation::Scan) => "download_organizer_activity_scan_unknown",
+                    Some(ActiveOperation::Delete) => "download_organizer_activity_delete_unknown",
+                    Some(ActiveOperation::Reveal) => "download_organizer_activity_reveal_unknown",
+                    None => "download_organizer_activity_delete_unknown",
+                };
+                self.finish_activity(
+                    OperationStatus::Unknown,
+                    text(unknown_summary_key).to_owned(),
+                );
                 if previous_operation == Some(ActiveOperation::Delete) {
                     self.result = None;
                     self.selected.clear();
                     self.pending_confirmation = false;
                     self.confirmation.clear();
-                    self.start_scan(false, false);
+                    self.start_scan(false, false, language);
                 }
                 self.error = Some("下载整理后台操作意外结束。".to_owned());
                 let action_key = match previous_operation {
@@ -859,6 +892,43 @@ impl CCleanerDownloadOrganizerPanel {
         self.active_operation = None;
         match message {
             WorkerMessage::Scan(Ok(result)) => {
+                let candidates = result.candidates.len();
+                let issues = result.errors.len() + result.errors_truncated;
+                let status = if result.cancelled {
+                    OperationStatus::Cancelled
+                } else if result.skipped_entries > 0 || issues > 0 || result.limited {
+                    OperationStatus::Partial
+                } else {
+                    OperationStatus::Success
+                };
+                let scanned = result.scanned_entries.to_string();
+                let candidates_text = candidates.to_string();
+                let skipped = result.skipped_entries.to_string();
+                let issues_text = issues.to_string();
+                let limited = text(if result.limited {
+                    "download_organizer_yes"
+                } else {
+                    "download_organizer_no"
+                });
+                let cancelled = text(if result.cancelled {
+                    "download_organizer_yes"
+                } else {
+                    "download_organizer_no"
+                });
+                self.finish_activity(
+                    status,
+                    render_download_activity_template(
+                        text("download_organizer_activity_scan_summary"),
+                        &[
+                            ("scanned", &scanned),
+                            ("candidates", &candidates_text),
+                            ("skipped", &skipped),
+                            ("issues", &issues_text),
+                            ("limited", limited),
+                            ("cancelled", cancelled),
+                        ],
+                    ),
+                );
                 self.notice = Some(result.message.clone());
                 self.push_history(
                     language,
@@ -891,6 +961,18 @@ impl CCleanerDownloadOrganizerPanel {
                 self.error = None;
             }
             WorkerMessage::Scan(Err(error)) => {
+                let (status, summary_key) = if self.cancellation.is_cancelled() {
+                    (
+                        OperationStatus::Cancelled,
+                        "download_organizer_activity_cancelled",
+                    )
+                } else {
+                    (
+                        OperationStatus::Failure,
+                        "download_organizer_activity_failed",
+                    )
+                };
+                self.finish_activity(status, text(summary_key).to_owned());
                 self.error = Some(error.clone());
                 self.notice = None;
                 self.push_history(
@@ -900,6 +982,48 @@ impl CCleanerDownloadOrganizerPanel {
                 );
             }
             WorkerMessage::Delete(Ok(result)) => {
+                let recycled = result.recycled_ids.len();
+                let deleted = result.permanently_deleted_ids.len();
+                let failed = result.failed.len();
+                let completed = recycled + deleted;
+                let remaining = self
+                    .pending_delete_count
+                    .saturating_sub(completed.saturating_add(failed));
+                let status = if completed == self.pending_delete_count && failed == 0 {
+                    OperationStatus::Success
+                } else if completed > 0 {
+                    OperationStatus::Partial
+                } else if result.cancelled && failed == 0 {
+                    OperationStatus::Cancelled
+                } else {
+                    OperationStatus::Failure
+                };
+                let selected = self.pending_delete_count.to_string();
+                let recycled_text = recycled.to_string();
+                let deleted_text = deleted.to_string();
+                let failed_text = failed.to_string();
+                let remaining_text = remaining.to_string();
+                let mode = delete_mode_label(language, self.mode);
+                let cancelled = text(if result.cancelled {
+                    "download_organizer_yes"
+                } else {
+                    "download_organizer_no"
+                });
+                self.finish_activity(
+                    status,
+                    render_download_activity_template(
+                        text("download_organizer_activity_delete_summary"),
+                        &[
+                            ("mode", mode),
+                            ("selected", &selected),
+                            ("recycled", &recycled_text),
+                            ("deleted", &deleted_text),
+                            ("failed", &failed_text),
+                            ("remaining", &remaining_text),
+                            ("cancelled", cancelled),
+                        ],
+                    ),
+                );
                 self.push_history(
                     language,
                     "download_organizer_history_delete_action",
@@ -926,9 +1050,13 @@ impl CCleanerDownloadOrganizerPanel {
                 self.confirmation.clear();
                 self.pending_confirmation = false;
                 self.notice = Some("清理完成。".to_owned());
-                self.start_scan(false, false);
+                self.start_scan(false, false, language);
             }
             WorkerMessage::Delete(Err(error)) => {
+                self.finish_activity(
+                    OperationStatus::Unknown,
+                    text("download_organizer_activity_delete_unknown").to_owned(),
+                );
                 self.error = Some(error.clone());
                 self.notice = None;
                 self.push_history(
@@ -941,11 +1069,15 @@ impl CCleanerDownloadOrganizerPanel {
                 self.selected.clear();
                 self.confirmation.clear();
                 self.pending_confirmation = false;
-                self.start_scan(false, false);
+                self.start_scan(false, false, language);
                 self.error = Some(error);
                 self.notice = Some("Cleanup did not complete. The previous scan is invalid; review fresh results before trying again.".to_owned());
             }
             WorkerMessage::Reveal(Ok(())) => {
+                self.finish_activity(
+                    OperationStatus::Success,
+                    text("download_organizer_location_opened").to_owned(),
+                );
                 self.notice = Some("已打开所选项目的位置。".to_owned());
                 self.push_history(
                     language,
@@ -954,6 +1086,10 @@ impl CCleanerDownloadOrganizerPanel {
                 );
             }
             WorkerMessage::Reveal(Err(error)) => {
+                self.finish_activity(
+                    OperationStatus::Failure,
+                    text("download_organizer_history_reveal_failed").to_owned(),
+                );
                 self.error = Some(error.clone());
                 self.push_history(
                     language,
@@ -970,6 +1106,103 @@ impl CCleanerDownloadOrganizerPanel {
             crate::language::text(language, "download_organizer_history_target").to_owned(),
             detail,
         ));
+    }
+
+    fn begin_activity(
+        &mut self,
+        operation: ActiveOperation,
+        language: Language,
+        cancellation: Option<CancellationToken>,
+    ) {
+        let (title_key, stage_key) = download_activity_keys(operation);
+        let title = crate::language::text(language, title_key);
+        let stage = crate::language::text(language, stage_key);
+        let mut activity = if let Some(cancellation) = cancellation {
+            self.activity_tasks.begin_cancellable(
+                title,
+                crate::language::text(language, "nav_cleanup"),
+                cancellation,
+            )
+        } else {
+            self.activity_tasks
+                .begin(title, crate::language::text(language, "nav_cleanup"))
+        };
+        activity.progress(stage, None, None, stage);
+        self.activity = Some(activity);
+    }
+
+    fn report_activity_progress(&mut self, language: Language) {
+        let Some(operation) = self.active_operation else {
+            return;
+        };
+        let update = match operation {
+            ActiveOperation::Scan => self
+                .scan_progress
+                .lock()
+                .ok()
+                .and_then(|slot| slot.clone())
+                .map(|progress| {
+                    let scanned = progress.scanned_entries;
+                    let candidates = progress.candidates_found;
+                    (
+                        "download_organizer_activity_scan_stage",
+                        Some(scanned as u64),
+                        None,
+                        render_download_activity_template(
+                            crate::language::text(
+                                language,
+                                "download_organizer_activity_scan_progress",
+                            ),
+                            &[
+                                ("scanned", &scanned.to_string()),
+                                ("candidates", &candidates.to_string()),
+                            ],
+                        ),
+                    )
+                }),
+            ActiveOperation::Delete => self
+                .delete_progress
+                .lock()
+                .ok()
+                .and_then(|slot| slot.clone())
+                .map(|progress| {
+                    let completed = progress.completed as u64;
+                    let total = progress.total as u64;
+                    let completed_text = completed.to_string();
+                    let total_text = total.to_string();
+                    (
+                        "download_organizer_activity_delete_stage",
+                        Some(completed),
+                        (total > 0).then_some(total),
+                        render_download_activity_template(
+                            crate::language::text(
+                                language,
+                                "download_organizer_activity_delete_progress",
+                            ),
+                            &[("completed", &completed_text), ("total", &total_text)],
+                        ),
+                    )
+                }),
+            ActiveOperation::Reveal => None,
+        };
+        let Some((stage_key, completed, total, message)) = update else {
+            return;
+        };
+        let Some(activity) = self.activity.as_mut() else {
+            return;
+        };
+        activity.progress(
+            crate::language::text(language, stage_key),
+            completed,
+            total,
+            message,
+        );
+    }
+
+    fn finish_activity(&mut self, status: OperationStatus, summary: String) {
+        if let Some(mut activity) = self.activity.take() {
+            activity.finish(status, summary);
+        }
     }
 
     fn prepare_delete_report(&mut self, result: &DownloadDeleteResult) {
@@ -1010,6 +1243,45 @@ impl CCleanerDownloadOrganizerPanel {
             self.delete_report.push(DeleteReportLine::Cancelled);
         }
     }
+}
+
+fn download_activity_keys(operation: ActiveOperation) -> (&'static str, &'static str) {
+    match operation {
+        ActiveOperation::Scan => (
+            "download_organizer_activity_scan_title",
+            "download_organizer_activity_scan_stage",
+        ),
+        ActiveOperation::Delete => (
+            "download_organizer_activity_delete_title",
+            "download_organizer_activity_delete_stage",
+        ),
+        ActiveOperation::Reveal => (
+            "download_organizer_activity_reveal_title",
+            "download_organizer_activity_reveal_stage",
+        ),
+    }
+}
+
+fn render_download_activity_template(template: &str, values: &[(&str, &str)]) -> String {
+    let mut rendered = String::with_capacity(template.len());
+    let mut remaining = template;
+    while let Some(open) = remaining.find('{') {
+        let Some(close_offset) = remaining[open..].find('}') else {
+            rendered.push_str(remaining);
+            return rendered;
+        };
+        let close = open + close_offset;
+        rendered.push_str(&remaining[..open]);
+        let name = &remaining[open + 1..close];
+        if let Some((_, value)) = values.iter().find(|(key, _)| *key == name) {
+            rendered.push_str(value);
+        } else {
+            rendered.push_str(&remaining[open..=close]);
+        }
+        remaining = &remaining[close + 1..];
+    }
+    rendered.push_str(remaining);
+    rendered
 }
 
 fn all_categories() -> [DownloadCategory; 9] {
