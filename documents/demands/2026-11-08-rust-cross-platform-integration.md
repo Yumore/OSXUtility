@@ -894,6 +894,10 @@ Windows 端共用旧配置 resolver 读取 `cdisk_cleaner_bootstrap.json`、全�
 
 锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；该检查不编译 Windows 专属运行路径。未运行测试、Windows 构建、GUI 或实际卸载/隔离操作。
 
+## 2026-11-17 Cleaner Plus 恢复默认规则迁移
+
+统一规则管理页新增“恢复默认规则”操作，二次确认后从冻结内置目录重新加载初始规则状态，清空自定义规则及隐藏规则记录、恢复默认保护设置并重置混合排序。规则变更通过既有保存 provider 写入当前 Cleaner Plus 配置目录；保存失败保留待保存状态和重试入口。该操作只重置 Cleaner Plus 规则，不清除主题、语言或其他应用偏好。简体中文、繁体中文和英语文案齐备。
+
 ## 2026-11-17 Cleaner Plus 应用开机自启迁移
 
 Windows Startup 页新增注册当前 Rust 应用的登录计划任务入口，沿用旧 Cleaner Plus 任务名，登录时启动当前可执行文件并使用最高权限；固定界面文案支持简中、繁中和英语，创建前显示影响说明并要求用户确认。注册前完整扫描 Windows 启动项并查询精确任务名，扫描不完整或存在警告时拒绝创建；同名任务不覆盖。创建命令不使用强制覆盖参数，完成后按任务路径和目标命令验证。Windows 专属 provider/API 路径尚未在 Windows 目标编译或实机运行，后续需 Windows 构建与 UI 验收。

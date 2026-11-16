@@ -26,6 +26,7 @@ pub(super) struct CcleanerRuleManagerPanel {
     new_kind: CleanupRuleKind,
     editing_rule: Option<CcleanerRule>,
     pending_delete: Option<CcleanerRule>,
+    pending_reset: bool,
     error: Option<String>,
     load_failed: bool,
     notice: Option<String>,
@@ -60,6 +61,7 @@ impl CcleanerRuleManagerPanel {
             new_kind: CleanupRuleKind::Directory,
             editing_rule: None,
             pending_delete: None,
+            pending_reset: false,
             error: load_error,
             load_failed,
             notice: None,
@@ -213,6 +215,8 @@ impl CcleanerRuleManagerPanel {
         let mut save_requested = false;
         let mut import_requested = false;
         let mut export_requested = false;
+        let mut reset_requested = false;
+        let mut reset_completed = false;
         let deleted_builtin_rule_identities = self
             .preferences
             .deleted_builtin_rule_identities
@@ -348,6 +352,12 @@ impl CcleanerRuleManagerPanel {
                 }
                 if ui.button(text(language, "rule_manager_export")).clicked() {
                     export_requested = true;
+                }
+                if ui
+                    .button(text(language, "rule_manager_restore_defaults"))
+                    .clicked()
+                {
+                    reset_requested = true;
                 }
             });
 
@@ -572,6 +582,13 @@ impl CcleanerRuleManagerPanel {
         if self.show_delete_confirmation(ui.ctx(), language) {
             changed = true;
         }
+        if reset_requested {
+            self.pending_reset = true;
+        }
+        if self.show_reset_confirmation(ui.ctx(), language) {
+            changed = true;
+            reset_completed = true;
+        }
         if import_requested && self.import_rules(language) {
             changed = true;
         }
@@ -582,6 +599,9 @@ impl CcleanerRuleManagerPanel {
             self.reconcile_rule_type_order();
             self.dirty = true;
             self.persist();
+            if reset_completed && !self.dirty {
+                self.notice = Some("rule_manager_defaults_restored".to_owned());
+            }
         } else if save_requested {
             self.persist();
         }
@@ -728,6 +748,59 @@ impl CcleanerRuleManagerPanel {
         false
     }
 
+    fn show_reset_confirmation(&mut self, context: &egui::Context, language: Language) -> bool {
+        if !self.pending_reset {
+            return false;
+        }
+        let mut confirmed = false;
+        let mut cancelled = false;
+        egui::Window::new(text(language, "rule_manager_restore_defaults_title"))
+            .id(egui::Id::new("ccleaner_rule_manager_restore_defaults"))
+            .collapsible(false)
+            .resizable(false)
+            .show(context, |ui| {
+                ui.label(text(language, "rule_manager_restore_defaults_confirm"));
+                ui.horizontal(|ui| {
+                    if ui.button(text(language, "rule_manager_confirm")).clicked() {
+                        confirmed = true;
+                    }
+                    if ui.button(text(language, "rule_manager_cancel")).clicked() {
+                        cancelled = true;
+                    }
+                });
+            });
+        if cancelled {
+            self.pending_reset = false;
+            return false;
+        }
+        if !confirmed {
+            return false;
+        }
+        self.pending_reset = false;
+        match self.provider.load_default_builtin_rules() {
+            Ok(rules) => {
+                self.builtin_rules = rules;
+                self.custom_rules.clear();
+                self.preferences = CcleanerRuleManagerPreferences::default();
+                self.preferences.rule_type_order =
+                    build_ccleaner_rule_type_order(&self.builtin_rules);
+                self.clear_edit_form();
+                self.pending_delete = None;
+                self.import_result = None;
+                self.error = None;
+                true
+            }
+            Err(error) => {
+                self.error = Some(format!(
+                    "{} {error}",
+                    text(language, "rule_manager_restore_defaults_failed")
+                ));
+                self.notice = None;
+                false
+            }
+        }
+    }
+
     fn persist(&mut self) {
         match self.provider.save_rule_set(
             &self.builtin_rules,
@@ -768,6 +841,7 @@ impl CcleanerRuleManagerPanel {
         self.preferences = preferences;
         self.editing_rule = None;
         self.pending_delete = None;
+        self.pending_reset = false;
         self.load_failed = load_error.is_some();
         self.error = load_error;
         self.notice = None;

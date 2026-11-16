@@ -7805,6 +7805,31 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
             "復原已隱藏的內建規則",
             "Restore hidden built-in rules",
         ],
+        "rule_manager_restore_defaults" => [
+            "恢复默认规则",
+            "恢復預設規則",
+            "Restore default rules",
+        ],
+        "rule_manager_restore_defaults_title" => [
+            "恢复默认清理规则",
+            "恢復預設清理規則",
+            "Restore default cleanup rules",
+        ],
+        "rule_manager_restore_defaults_confirm" => [
+            "将恢复内置规则及其初始状态，并清除所有自定义规则、隐藏状态和当前排序。此操作无法撤销。",
+            "將恢復內建規則及其初始狀態，並清除所有自訂規則、隱藏狀態與目前排序。此操作無法復原。",
+            "This restores built-in rules and their initial states, and clears all custom rules, hidden-rule state, and current ordering. This cannot be undone.",
+        ],
+        "rule_manager_defaults_restored" => [
+            "默认清理规则已恢复。",
+            "預設清理規則已恢復。",
+            "Default cleanup rules restored.",
+        ],
+        "rule_manager_restore_defaults_failed" => [
+            "无法加载默认规则：",
+            "無法載入預設規則：",
+            "Could not load default rules:",
+        ],
         "rule_manager_builtin_protected" => [
             "内置规则保护已开启，无法删除。",
             "內建規則保護已開啟，無法刪除。",

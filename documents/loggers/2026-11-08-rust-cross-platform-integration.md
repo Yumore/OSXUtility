@@ -482,3 +482,5 @@ Activity 诊断导出新增 Cleaner Plus 规则清理、计划清理、下载整
 2026-11-17 Cleaner Plus 应用登录自启迁移：统一 Windows Startup 页新增“注册当前应用”入口，复用旧任务身份 `C盘强力清理工具 开机自启`，创建前显示影响说明并要求用户确认；计划任务以当前可执行文件作为目标、ONLOGON 触发和最高运行级别运行。创建前完整扫描 Task Scheduler 并精确查询任务名；扫描被截断或含警告时拒绝注册，已发现同名计划任务时拒绝覆盖。创建时不传 `/F`，stdin 关闭以避免同名异常时等待交互；创建后按任务路径和目标命令复核。自动化历史以本地化操作和通用“当前应用”作为目标，不把可执行文件路径作为目标字段写入。
 
 定向模块 rustfmt、9 个三语键和值占位符审计、`git diff --check`、锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过。`main.rs` 全文件 rustfmt 检查仍报告大量未修改区域的既有格式差异，未做无关重排。额外尝试 `cargo check -p app-platform-windows` 的 macOS host 编译失败：未修改的 Windows 专属文件直接引用 `std::os::windows`，并且 `kudu_recovery.rs` 有重复 `unprotect_legacy_body` 定义；该 host 检查不能代替 Windows target 验证。实际 provider 受 `cfg(windows)` 保护，本机 `rustup` 命令不可用，未执行 Windows 目标构建、测试、GUI 或实际注册。
+
+2026-11-17 Cleaner Plus 恢复默认规则迁移：规则管理页增加确认操作，重新读取冻结的 36 条内置规则及其初始状态，清空自定义规则、隐藏标记和混合排序，并恢复默认内置规则保护。复用既有自动保存与保存失败重试行为，配置目录使用当前选择项；其他应用设置不受影响。新增三语按钮、确认、结果文案。保存先发布偏好和内置状态，最后发布自定义规则，避免前两步失败时提前清空用户规则；三份配置仍不是一个原子事务，异常中断可能留下部分更新状态，界面会保留脏状态并允许重试。
