@@ -40,6 +40,7 @@ NATIVE_BACKGROUND_ITEMS=0
 NATIVE_PERSISTENCE_MISC=0
 NATIVE_CONFIGURATION_PROFILES=0
 NATIVE_KERNEL_EXTENSIONS=0
+NATIVE_RUNNING_PROCESSES=0
 for arg in "$@"; do
   case "$arg" in
     --json)        WANT_JSON=1 ;;
@@ -54,6 +55,7 @@ for arg in "$@"; do
     --native-persistence-misc) NATIVE_PERSISTENCE_MISC=1 ;;
     --native-configuration-profiles) NATIVE_CONFIGURATION_PROFILES=1 ;;
     --native-kernel-extensions) NATIVE_KERNEL_EXTENSIONS=1 ;;
+    --native-running-processes) NATIVE_RUNNING_PROCESSES=1 ;;
     -v|--version)
       printf 'machunt v%s\n' "$MACHUNT_VERSION"; exit 0 ;;
     -h|--help)
@@ -88,6 +90,8 @@ Options:
                   With --app-integration, leave configuration-profile checks to the Rust host
   --native-kernel-extensions
                   With --app-integration, leave kext/system-extension checks to the Rust host
+  --native-running-processes
+                  With --app-integration, leave process signature checks to the Rust host
   -h, --help      Show this help
 
 The full text report is saved in the directory you run the tool from,
@@ -404,6 +408,7 @@ fi
 fi
 
 # =====================================================================
+if [ "$APP_INTEGRATION" -eq 0 ] || [ "$NATIVE_RUNNING_PROCESSES" -eq 0 ]; then
 section "7. RUNNING PROCESSES — unsigned & suspicious origins"
 # Walk live processes; verify the on-disk binary's signature. Anything
 # unsigned/adhoc running from a user-writable or temp dir is worth a look.
@@ -427,6 +432,7 @@ ps -axo pid=,user=,comm= 2>/dev/null | while read -r pid user comm; do
       alert "pid $pid ($user) runs from temp/shared: $comm" ;;
   esac
 done
+fi
 
 # =====================================================================
 section "8. NETWORK — listening ports & active connections"

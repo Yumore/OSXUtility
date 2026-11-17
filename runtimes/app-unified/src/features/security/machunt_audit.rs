@@ -29,6 +29,9 @@ mod persistence_misc;
 #[path = "machunt_audit/process.rs"]
 mod process;
 #[cfg(target_os = "macos")]
+#[path = "machunt_audit/running_processes.rs"]
+mod running_processes;
+#[cfg(target_os = "macos")]
 #[path = "machunt_audit/system_posture.rs"]
 mod system_posture;
 
@@ -89,6 +92,7 @@ fn scan_macos() -> Result<Report, String> {
             "--native-persistence-misc",
             "--native-configuration-profiles",
             "--native-kernel-extensions",
+            "--native-running-processes",
         ])
         .current_dir(work_path)
         .env("TMPDIR", work_path)
@@ -131,6 +135,7 @@ fn scan_macos() -> Result<Report, String> {
     merge_native_report(&mut report, persistence_misc::scan());
     merge_native_report(&mut report, configuration_profiles::scan());
     merge_native_report(&mut report, kernel_extensions::scan());
+    merge_native_report(&mut report, running_processes::scan());
     Ok(report)
 }
 

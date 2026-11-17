@@ -1255,3 +1255,11 @@ cron/at 目录枚举最多 1,000 项、20 秒；`defaults read` 单次最多 4 �
 两条命令分别限时 8 秒、每个输出流最多 2 MiB；异常、超时和输出超限会显示通用不完整提示，工具缺失按无结果处理。MIT 脚本新增 `--native-kernel-extensions`，仅配合 `--app-integration` 跳过旧第 6 节，独立运行保持原样。应用内第 1–6 节已迁入 Rust，第 7–23 节及可选第 24 节仍依赖 Bash。
 
 验证：定向 Rust 格式、脚本 `bash -n`、`git diff --check` 和锁定离线 macOS app-unified Cargo check 通过。未运行测试、Machunt、真实 kext/system extension 查询、GUI 或 Windows/Linux 构建。
+
+## 2026-11-18 Machunt Running Processes 检查迁入 Rust
+
+应用内 Machunt 第 7 节现由 Rust 获取 `ps -axo pid=,user=,comm=` 列表，跳过非绝对路径、失效文件及 `/System`、`/usr/lib`、`/usr/libexec`、`/usr/sbin`、`/usr/bin` 路径，并对其余二进制调用 `codesign -dvv`。Apple/Developer ID 签名不告警；adhoc、unsigned、invalid 每项按 high 扣 12 分；命中 `/tmp`、`/private/tmp`、`/var/tmp`、`/Users/Shared` 或 `.Trash` 的路径独立按 high 扣 12 分，同一进程可有两项发现。
+
+进程表最多读取 4 MiB、查询限时 8 秒；最多处理 1,000 个目标进程，总签名扫描最多 45 秒，单次 codesign 最多 3 秒、每个输出流 128 KiB。查询异常或缺少系统命令时提示状态不完整。结果只记录有限长进程字段，不保留 codesign 原始输出。MIT 脚本新增 `--native-running-processes`，仅配合 `--app-integration` 跳过旧第 7 节；独立脚本行为不变。应用内第 1–7 节已迁入 Rust，第 8–23 节及可选第 24 节仍依赖 Bash。
+
+验证：定向 Rust 格式、脚本 `bash -n`、`git diff --check` 和锁定离线 macOS app-unified Cargo check 通过。未运行测试、Machunt、进程/签名查询、GUI 或 Windows/Linux 构建。
