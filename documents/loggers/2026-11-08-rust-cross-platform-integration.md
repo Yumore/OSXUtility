@@ -581,3 +581,5 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 2026-11-18 Machunt Cron/LoginHook/emond 告警检查迁入 Rust：存在的 `/etc/crontab`、`/usr/lib/cron/tabs/*` 和 `/var/at/tabs/*` 每项 medium/-4；根用户 LoginHook 与 root 环境下全局 LoginHook 分别 critical/-30；emond rules 目录含不带 `SampleRules` 子串的条目时 medium/-4。原 app JSON 仅将这些模块算进 other finding 数，Rust 现显示 Persistence 类别和受限详情。cron/at 目录最多 1,000 项/20 秒，defaults 单次4秒、每流256 KiB，emond最多1,000项。
 
 用户 crontab 内容、cron 文件正文和 `/etc/periodic` 路径列表仅进入上游文本报告，app 从未展示；仍不进入 Material JSON 报告。`--native-persistence-misc` 与 app-integration 同时使用时跳过 shell section 4，普通独立运行保持原行为；section 5–23 与可选24尚未迁移。定向 rustfmt、shell syntax、diff check、macOS app Cargo check 通过。未运行测试或真实系统读取。
+
+2026-11-18 Machunt Configuration Profiles 第 5 节迁入 Rust：分别执行 `profiles list -all` 与 `profiles show`，对 stdout 以 ASCII case-insensitive 匹配 `attribute`、`profileIdentifier`、`_computerlevel`。命中后输出一条 warning、-12 分；不持久化原始 profile 内容。每条命令最多8秒、每个输出流2 MiB；查询失败、超时或输出超限提示结果不完整。`--native-configuration-profiles` 仅配合 app-integration 跳过旧 shell 区段，独立脚本不变；section 6–23和可选24未迁移。定向格式、shell syntax、diff check 和 macOS app Cargo check 通过；未运行 profiles 命令/测试或实际 profile 查询。

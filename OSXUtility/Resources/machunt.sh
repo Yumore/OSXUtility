@@ -38,6 +38,7 @@ NATIVE_SYSTEM_POSTURE=0
 NATIVE_LAUNCH_PERSISTENCE=0
 NATIVE_BACKGROUND_ITEMS=0
 NATIVE_PERSISTENCE_MISC=0
+NATIVE_CONFIGURATION_PROFILES=0
 for arg in "$@"; do
   case "$arg" in
     --json)        WANT_JSON=1 ;;
@@ -50,6 +51,7 @@ for arg in "$@"; do
     --native-launch-persistence) NATIVE_LAUNCH_PERSISTENCE=1 ;;
     --native-background-items) NATIVE_BACKGROUND_ITEMS=1 ;;
     --native-persistence-misc) NATIVE_PERSISTENCE_MISC=1 ;;
+    --native-configuration-profiles) NATIVE_CONFIGURATION_PROFILES=1 ;;
     -v|--version)
       printf 'machunt v%s\n' "$MACHUNT_VERSION"; exit 0 ;;
     -h|--help)
@@ -80,6 +82,8 @@ Options:
                   With --app-integration, leave background-item checks to the Rust host
   --native-persistence-misc
                   With --app-integration, leave cron/hook/emond checks to the Rust host
+  --native-configuration-profiles
+                  With --app-integration, leave configuration-profile checks to the Rust host
   -h, --help      Show this help
 
 The full text report is saved in the directory you run the tool from,
@@ -354,6 +358,7 @@ find /etc/periodic -type f 2>/dev/null | sed 's/^/    /' | tee -a "$REPORT"
 fi
 
 # =====================================================================
+if [ "$APP_INTEGRATION" -eq 0 ] || [ "$NATIVE_CONFIGURATION_PROFILES" -eq 0 ]; then
 section "5. CONFIGURATION PROFILES (MDM / forced settings)"
 # Malware & stalkerware install profiles to force proxies, trust certs,
 # or lock settings. On a personal Mac you usually expect ZERO.
@@ -363,6 +368,7 @@ if echo "$prof" | grep -qiE 'attribute|profileIdentifier|_computerlevel'; then
   echo "$prof" | sed 's/^/    /' | tee -a "$REPORT"
 else
   ok "No configuration profiles installed"
+fi
 fi
 
 # =====================================================================

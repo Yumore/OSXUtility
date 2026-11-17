@@ -1239,3 +1239,11 @@ plist 枚举最多 500 个文件、16 MiB、30 秒（已开始的单 plist 转�
 cron/at 目录枚举最多 1,000 项、20 秒；`defaults read` 单次最多 4 秒、每个输出流 256 KiB；emond 同样限 1,000 项。超限显示通用截断提示并保留已发现结果。用户 crontab 内容、cron 文件内容和 `/etc/periodic` 文件列表只写入上游完整文本报告，不进入 app-integration JSON；应用原本不显示这些文本，本次仍保持界面范围不变。MIT 脚本新增 `--native-persistence-misc`，仅与 `--app-integration` 同时使用时跳过旧第 4 节；独立脚本不变。第 1–4 节的 app 可见检查现由 Rust 接手，剩余第 5–23 节和可选第 24 节仍依赖 Bash。
 
 验证：定向 `rustfmt --check`、脚本 `bash -n`、`git diff --check` 和锁定离线 macOS app-unified Cargo check 通过。未运行测试、Machunt、`defaults`/cron/emond 查询、GUI 或 Windows/Linux 构建；未检查真实系统计划任务。
+
+## 2026-11-18 Machunt Configuration Profiles 检查迁入 Rust
+
+应用内 Machunt 第 5 节现由 Rust 分别调用 `profiles list -all` 和 `profiles show`，按上游大小写不敏感的 `attribute`、`profileIdentifier`、`_computerlevel` 子串判断是否存在需复核的配置描述文件。命中任一标记时只显示一条 warning 发现并扣 12 分；Rust 不保存或展示原始配置内容。独立运行的上游脚本仍按原行为将完整输出写入文本报告。
+
+每条命令最多运行 8 秒、每个输出流最多 2 MiB；查询失败、超时或输出超限均提示检查结果不完整，不将未知状态当作干净状态。MIT 脚本新增 `--native-configuration-profiles`，只与 `--app-integration` 同时使用时跳过旧第 5 节，独立运行行为不变。应用内第 1–5 节已迁入 Rust，仍有第 6–23 节及可选第 24 节依赖 Bash。
+
+验证：定向 `rustfmt --check`、`bash -n`、`git diff --check` 和锁定离线 macOS app-unified Cargo check 通过。未运行测试、Machunt、`profiles` 命令、GUI 或 Windows/Linux 构建；未读取实际配置描述文件。
