@@ -39,6 +39,7 @@ NATIVE_LAUNCH_PERSISTENCE=0
 NATIVE_BACKGROUND_ITEMS=0
 NATIVE_PERSISTENCE_MISC=0
 NATIVE_CONFIGURATION_PROFILES=0
+NATIVE_KERNEL_EXTENSIONS=0
 for arg in "$@"; do
   case "$arg" in
     --json)        WANT_JSON=1 ;;
@@ -52,6 +53,7 @@ for arg in "$@"; do
     --native-background-items) NATIVE_BACKGROUND_ITEMS=1 ;;
     --native-persistence-misc) NATIVE_PERSISTENCE_MISC=1 ;;
     --native-configuration-profiles) NATIVE_CONFIGURATION_PROFILES=1 ;;
+    --native-kernel-extensions) NATIVE_KERNEL_EXTENSIONS=1 ;;
     -v|--version)
       printf 'machunt v%s\n' "$MACHUNT_VERSION"; exit 0 ;;
     -h|--help)
@@ -84,6 +86,8 @@ Options:
                   With --app-integration, leave cron/hook/emond checks to the Rust host
   --native-configuration-profiles
                   With --app-integration, leave configuration-profile checks to the Rust host
+  --native-kernel-extensions
+                  With --app-integration, leave kext/system-extension checks to the Rust host
   -h, --help      Show this help
 
 The full text report is saved in the directory you run the tool from,
@@ -372,6 +376,7 @@ fi
 fi
 
 # =====================================================================
+if [ "$APP_INTEGRATION" -eq 0 ] || [ "$NATIVE_KERNEL_EXTENSIONS" -eq 0 ]; then
 section "6. KERNEL & SYSTEM EXTENSIONS"
 info "Third-party kernel extensions (non-Apple kexts):"
 kexts="$(kextstat 2>/dev/null | grep -vi 'com.apple' | sed '1d')"
@@ -395,6 +400,7 @@ if command -v systemextensionsctl >/dev/null 2>&1; then
   else
     ok "    none listed"
   fi
+fi
 fi
 
 # =====================================================================

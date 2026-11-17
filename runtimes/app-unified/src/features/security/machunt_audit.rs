@@ -17,6 +17,9 @@ mod background_items;
 #[path = "machunt_audit/configuration_profiles.rs"]
 mod configuration_profiles;
 #[cfg(target_os = "macos")]
+#[path = "machunt_audit/kernel_extensions.rs"]
+mod kernel_extensions;
+#[cfg(target_os = "macos")]
 #[path = "machunt_audit/persistence.rs"]
 mod persistence;
 #[cfg(target_os = "macos")]
@@ -85,6 +88,7 @@ fn scan_macos() -> Result<Report, String> {
             "--native-background-items",
             "--native-persistence-misc",
             "--native-configuration-profiles",
+            "--native-kernel-extensions",
         ])
         .current_dir(work_path)
         .env("TMPDIR", work_path)
@@ -126,6 +130,7 @@ fn scan_macos() -> Result<Report, String> {
     merge_native_report(&mut report, background_items::scan());
     merge_native_report(&mut report, persistence_misc::scan());
     merge_native_report(&mut report, configuration_profiles::scan());
+    merge_native_report(&mut report, kernel_extensions::scan());
     Ok(report)
 }
 

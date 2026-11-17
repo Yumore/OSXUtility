@@ -1247,3 +1247,11 @@ cron/at 目录枚举最多 1,000 项、20 秒；`defaults read` 单次最多 4 �
 每条命令最多运行 8 秒、每个输出流最多 2 MiB；查询失败、超时或输出超限均提示检查结果不完整，不将未知状态当作干净状态。MIT 脚本新增 `--native-configuration-profiles`，只与 `--app-integration` 同时使用时跳过旧第 5 节，独立运行行为不变。应用内第 1–5 节已迁入 Rust，仍有第 6–23 节及可选第 24 节依赖 Bash。
 
 验证：定向 `rustfmt --check`、`bash -n`、`git diff --check` 和锁定离线 macOS app-unified Cargo check 通过。未运行测试、Machunt、`profiles` 命令、GUI 或 Windows/Linux 构建；未读取实际配置描述文件。
+
+## 2026-11-18 Machunt Kernel/System Extensions 检查迁入 Rust
+
+应用内 Machunt 第 6 节现由 Rust 检查 `kextstat` 与 `systemextensionsctl list`。内核扩展结果按上游顺序排除含 `com.apple` 的行并丢弃表头；系统扩展仅保留含 `enabled` 或 `activated`、且不含 `com.apple`/`teamID` 的行。每个匹配行以 Driver 类别显示 warning，扣 4 分；原始描述仅限长并清理控制字符。
+
+两条命令分别限时 8 秒、每个输出流最多 2 MiB；异常、超时和输出超限会显示通用不完整提示，工具缺失按无结果处理。MIT 脚本新增 `--native-kernel-extensions`，仅配合 `--app-integration` 跳过旧第 6 节，独立运行保持原样。应用内第 1–6 节已迁入 Rust，第 7–23 节及可选第 24 节仍依赖 Bash。
+
+验证：定向 Rust 格式、脚本 `bash -n`、`git diff --check` 和锁定离线 macOS app-unified Cargo check 通过。未运行测试、Machunt、真实 kext/system extension 查询、GUI 或 Windows/Linux 构建。

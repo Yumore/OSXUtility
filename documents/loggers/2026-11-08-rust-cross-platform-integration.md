@@ -583,3 +583,5 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 用户 crontab 内容、cron 文件正文和 `/etc/periodic` 路径列表仅进入上游文本报告，app 从未展示；仍不进入 Material JSON 报告。`--native-persistence-misc` 与 app-integration 同时使用时跳过 shell section 4，普通独立运行保持原行为；section 5–23 与可选24尚未迁移。定向 rustfmt、shell syntax、diff check、macOS app Cargo check 通过。未运行测试或真实系统读取。
 
 2026-11-18 Machunt Configuration Profiles 第 5 节迁入 Rust：分别执行 `profiles list -all` 与 `profiles show`，对 stdout 以 ASCII case-insensitive 匹配 `attribute`、`profileIdentifier`、`_computerlevel`。命中后输出一条 warning、-12 分；不持久化原始 profile 内容。每条命令最多8秒、每个输出流2 MiB；查询失败、超时或输出超限提示结果不完整。`--native-configuration-profiles` 仅配合 app-integration 跳过旧 shell 区段，独立脚本不变；section 6–23和可选24未迁移。定向格式、shell syntax、diff check 和 macOS app Cargo check 通过；未运行 profiles 命令/测试或实际 profile 查询。
+
+2026-11-18 Machunt Kernel/System Extensions 第 6 节迁入 Rust：`kextstat` 排除 Apple 行并丢弃首行表头；`systemextensionsctl list` 保留 `enabled`/`activated` 且不含 Apple/teamID 的行；每行 warning、扣 4 分。命令单次限时8秒、每个输出流2 MiB，异常状态设置结果不完整。`--native-kernel-extensions` 仅配合 app-integration 跳过旧 shell 区段；section 7–23和可选24未迁移。定向格式、shell syntax、diff check 和 macOS app Cargo check 通过；未运行测试、Machunt 或真实扩展查询。
