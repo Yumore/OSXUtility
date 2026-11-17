@@ -7,8 +7,8 @@ use std::process::Command;
 use std::process::{ExitStatus, Stdio};
 #[cfg(windows)]
 use std::sync::{
-    Arc,
     atomic::{AtomicBool, Ordering},
+    Arc,
 };
 #[cfg(windows)]
 use std::time::{Duration, Instant};
@@ -18,8 +18,9 @@ use app_core::error::AppError;
 use app_core::scheduled_cleanup_preset::ScheduledCleanupUninstallConfiguration;
 pub use app_core::scheduled_cleanup_task::ScheduledCleanupTask;
 use app_core::scheduled_cleanup_task::{
-    SCHEDULED_CLEANUP_TASK_PREFIX, ScheduledCleanupDeletionMode, ScheduledCleanupLogInfo,
-    ScheduledCleanupTaskInfo, ScheduledCleanupTaskProvider, normalize_scheduled_cleanup_task_name,
+    normalize_scheduled_cleanup_task_name, ScheduledCleanupDeletionMode, ScheduledCleanupLogInfo,
+    ScheduledCleanupLogSource, ScheduledCleanupTaskInfo, ScheduledCleanupTaskProvider,
+    SCHEDULED_CLEANUP_TASK_PREFIX,
 };
 
 const RUN_CONFIRMATION: &str = "SCHEDULED-CLEANUP";
@@ -49,39 +50,56 @@ impl WindowsScheduledCleanupTaskManager {
         let directory = scheduled_logs_directory()?;
         std::fs::create_dir_all(&directory)
             .map_err(|error| AppError::new(format!("创建计划清理日志目录失败：{error}")))?;
-        ensure_scheduled_logs_path_safe(&directory)?;
-        let entries = std::fs::read_dir(&directory)
-            .map_err(|error| AppError::new(format!("读取计划清理日志目录失败：{error}")))?;
         let mut logs = Vec::new();
-        for entry in entries {
-            let entry = entry
-                .map_err(|error| AppError::new(format!("读取计划清理日志条目失败：{error}")))?;
-            let filename = entry.file_name().to_string_lossy().into_owned();
-            if !is_scheduled_cleanup_log_filename(&filename) {
+        append_scheduled_cleanup_logs(
+            &directory,
+            ScheduledCleanupLogSource::Current,
+            true,
+            &mut logs,
+        )?;
+        let legacy_directories = crate::legacy_ccleaner_config::legacy_config_directories()?;
+        for legacy_directory in legacy_directories {
+            let legacy_log_directory = legacy_directory.join("scheduled_logs");
+            if legacy_log_directory == directory {
                 continue;
             }
-            let metadata = std::fs::symlink_metadata(entry.path())
-                .map_err(|error| AppError::new(format!("读取计划清理日志信息失败：{error}")))?;
-            if !metadata.file_type().is_file() {
-                continue;
-            }
-            logs.push(ScheduledCleanupLogInfo {
-                filename,
-                size_bytes: metadata.len(),
-            });
+            append_scheduled_cleanup_logs(
+                &legacy_log_directory,
+                ScheduledCleanupLogSource::LegacyConfig {
+                    directory: legacy_directory,
+                },
+                false,
+                &mut logs,
+            )?;
         }
-        logs.sort_by(|left, right| right.filename.cmp(&left.filename));
+        logs.sort_by(|(left_time, left), (right_time, right)| {
+            right_time
+                .cmp(left_time)
+                .then_with(|| right.filename.cmp(&left.filename))
+                .then_with(|| right.source.cmp(&left.source))
+        });
         logs.truncate(MAX_SCHEDULED_LOG_COUNT);
-        Ok(logs)
+        Ok(logs.into_iter().map(|(_, log)| log).collect())
     }
 
-    pub fn read_log(&self, filename: &str) -> Result<String, AppError> {
-        if !is_scheduled_cleanup_log_filename(filename) {
+    pub fn read_log(&self, log: &ScheduledCleanupLogInfo) -> Result<String, AppError> {
+        if !is_scheduled_cleanup_log_filename(&log.filename) {
             return Err(AppError::new("计划清理日志文件名无效。"));
         }
-        let directory = scheduled_logs_directory()?;
+        let directory = match &log.source {
+            ScheduledCleanupLogSource::Current => scheduled_logs_directory()?,
+            ScheduledCleanupLogSource::LegacyConfig { directory } => {
+                if !crate::legacy_ccleaner_config::legacy_config_directories()?.contains(directory)
+                {
+                    return Err(AppError::new(
+                        "计划清理日志来源已不再是受支持的旧配置目录。",
+                    ));
+                }
+                directory.join("scheduled_logs")
+            }
+        };
         ensure_scheduled_logs_path_safe(&directory)?;
-        let path = directory.join(filename);
+        let path = directory.join(&log.filename);
         let metadata = std::fs::symlink_metadata(&path)
             .map_err(|error| AppError::new(format!("读取计划清理日志信息失败：{error}")))?;
         if !metadata.file_type().is_file() {
@@ -617,6 +635,67 @@ fn is_scheduled_cleanup_log_filename(filename: &str) -> bool {
             .file_name()
             .is_some_and(|name| name == filename)
         && !filename.chars().any(char::is_control)
+}
+
+fn append_scheduled_cleanup_logs(
+    directory: &Path,
+    source: ScheduledCleanupLogSource,
+    required: bool,
+    logs: &mut Vec<(std::time::SystemTime, ScheduledCleanupLogInfo)>,
+) -> Result<(), AppError> {
+    match std::fs::symlink_metadata(directory) {
+        Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {}
+        Ok(_) if !required => return Ok(()),
+        Ok(_) => return Err(AppError::new("计划清理日志目录不是普通目录。")),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound && !required => return Ok(()),
+        Err(error) => {
+            return Err(AppError::new(format!("读取计划清理日志目录失败：{error}")));
+        }
+    }
+    if let Err(error) = ensure_scheduled_logs_path_safe(directory) {
+        if required {
+            return Err(error);
+        }
+        return Ok(());
+    }
+    let entries = match std::fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound && !required => return Ok(()),
+        Err(_) if !required => return Ok(()),
+        Err(error) => {
+            return Err(AppError::new(format!("读取计划清理日志目录失败：{error}")));
+        }
+    };
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) if required => {
+                return Err(AppError::new(format!("读取计划清理日志条目失败：{error}")));
+            }
+            Err(_) => continue,
+        };
+        let filename = entry.file_name().to_string_lossy().into_owned();
+        if !is_scheduled_cleanup_log_filename(&filename) {
+            continue;
+        }
+        let metadata = match std::fs::symlink_metadata(entry.path()) {
+            Ok(metadata) if metadata.file_type().is_file() => metadata,
+            Ok(_) => continue,
+            Err(error) if required => {
+                return Err(AppError::new(format!("读取计划清理日志信息失败：{error}")));
+            }
+            Err(_) => continue,
+        };
+        logs.push((
+            metadata.modified().unwrap_or(std::time::UNIX_EPOCH),
+            ScheduledCleanupLogInfo {
+                filename,
+                size_bytes: metadata.len(),
+                source: source.clone(),
+            },
+        ));
+    }
+    Ok(())
 }
 
 fn ensure_scheduled_logs_path_safe(path: &std::path::Path) -> Result<(), AppError> {

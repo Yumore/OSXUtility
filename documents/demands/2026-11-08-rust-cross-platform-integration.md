@@ -1184,6 +1184,12 @@ Toolbox 线程句柄由 Activity 统一持有；等待通过线程完成状态�
 
 旧版异步 `auto_start` 布尔开关改为显式确认注册当前应用登录任务，并通过已扫描的统一启动项列表管理现有任务，因此“过期查询覆盖开关值”的旧状态模型已移除。该组回归契约由按需加载和新交互边界承接；此轮只做源码对照，未运行 Python 测试、Rust 测试或 UI 验证。
 
+## 2026-11-18 Cleaner Plus 旧版计划清理日志只读接入
+
+统一 Windows 计划清理日志列表现在同时发现 Rust 当前日志目录和旧版 Cleaner Plus 配置目录下的 `scheduled_logs`。历史文件只读列出和预览，不复制、移动或删除；来源标签显示 Rust 或旧版配置目录路径，避免同名日志混淆。列表按文件修改时间倒序并最多保留 200 项，预览仍要求文件名匹配、普通文件、路径不含重解析点且内容不超过 2 MiB。打开日志文件夹仍指向 Rust 当前写入目录。
+
+定向 rustfmt、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；主机编译未验证 Windows 专属路径、真实旧配置目录或 UI，未运行测试。
+
 ## 2026-11-18 Cleaner Plus 计划任务枚举回退迁入 Rust
 
 Windows 计划清理任务仍先通过 Rust Task Scheduler COM provider 枚举。COM 连接或读取失败时，Rust 现在调用系统 `schtasks.exe /Query /FO CSV /V` 作为只读回退，解析任务状态、下次/上次运行、结果码、计划摘要和原始命令；仅收录根目录下名称带 Cleaner Plus 前缀的任务，并关联 Rust 卸载预设。运行任务仍经过既有精确 Rust CLI 命令校验；回退成功时，统一 UI 会在有界 Activity 会话诊断中记录一条不含路径的告警。

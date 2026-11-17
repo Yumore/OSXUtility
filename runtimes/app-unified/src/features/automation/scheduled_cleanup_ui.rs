@@ -7,8 +7,8 @@ use app_core::scheduled_cleanup_preset::{
 };
 use app_core::scheduled_cleanup_task::{
     normalize_scheduled_cleanup_task_name, ScheduledCleanupDeletionMode, ScheduledCleanupLogInfo,
-    ScheduledCleanupSchedule, ScheduledCleanupTask, ScheduledCleanupTaskInfo,
-    ScheduledCleanupWeekday, SCHEDULED_CLEANUP_CONVERT_CONFIRMATION,
+    ScheduledCleanupLogSource, ScheduledCleanupSchedule, ScheduledCleanupTask,
+    ScheduledCleanupTaskInfo, ScheduledCleanupWeekday, SCHEDULED_CLEANUP_CONVERT_CONFIRMATION,
     SCHEDULED_CLEANUP_TASK_CONFIRMATION,
 };
 use app_core::status::OperationStatus;
@@ -117,7 +117,7 @@ pub(super) struct ScheduledCleanupPanel {
     error: Option<String>,
     notice: Option<String>,
     logs: Vec<ScheduledCleanupLogInfo>,
-    selected_log: Option<String>,
+    selected_log: Option<ScheduledCleanupLogInfo>,
     log_contents: Option<String>,
     log_error: Option<String>,
     history_events: Vec<(String, String, String)>,
@@ -830,27 +830,39 @@ impl ScheduledCleanupPanel {
                     ui.small(crate::language::text(language, "scheduled_cleanup_no_logs"));
                 }
                 for log in &self.logs {
+                    let source = match &log.source {
+                        ScheduledCleanupLogSource::Current => {
+                            crate::language::text(language, "scheduled_cleanup_log_source_current")
+                                .to_owned()
+                        }
+                        ScheduledCleanupLogSource::LegacyConfig { directory } => interpolate(
+                            language,
+                            "scheduled_cleanup_log_source_legacy",
+                            &[("directory", directory.to_string_lossy().into_owned())],
+                        ),
+                    };
                     if ui
                         .selectable_label(
-                            self.selected_log.as_ref() == Some(&log.filename),
+                            self.selected_log.as_ref() == Some(log),
                             interpolate(
                                 language,
                                 "scheduled_cleanup_log_size",
                                 &[
                                     ("filename", log.filename.clone()),
                                     ("bytes", log.size_bytes.to_string()),
+                                    ("source", source.to_owned()),
                                 ],
                             ),
                         )
                         .clicked()
                     {
-                        selected_log = Some(log.filename.clone());
+                        selected_log = Some(log.clone());
                     }
                 }
             });
-        if let Some(filename) = selected_log {
-            self.selected_log = Some(filename.clone());
-            match app_platform_windows::WindowsScheduledCleanupTaskManager.read_log(&filename) {
+        if let Some(log) = selected_log {
+            self.selected_log = Some(log.clone());
+            match app_platform_windows::WindowsScheduledCleanupTaskManager.read_log(&log) {
                 Ok(contents) => {
                     self.log_contents = Some(contents);
                     self.log_error = None;

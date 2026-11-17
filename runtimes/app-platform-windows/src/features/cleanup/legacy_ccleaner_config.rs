@@ -84,7 +84,7 @@ pub fn read_legacy_ccleaner_config_file(
     Ok(None)
 }
 
-fn legacy_config_directories() -> Result<Vec<PathBuf>, AppError> {
+pub(crate) fn legacy_config_directories() -> Result<Vec<PathBuf>, AppError> {
     let executable_directory = std::env::current_exe()
         .ok()
         .and_then(|path| path.parent().map(Path::to_path_buf));

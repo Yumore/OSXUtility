@@ -1,5 +1,6 @@
 # 2026-11-18 Rust 跨平台整合记录
 
+- 旧 Cleaner Plus 定时清理日志现由统一 Rust 面板从已知旧配置目录只读发现并预览；不迁动、不删除源日志，按修改时间排序并最多显示 200 条，单条预览仍限制为 2 MiB 普通文件。标签显示 Rust 或旧配置目录路径，区分同名文件。`rustfmt --check`、`git diff --check`、锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；当前主机没有 Windows Rust 标准库，Windows provider、真实历史目录和 UI 未验证；未运行测试。
 - Windows Rust Release GUI 构建入口已由 `app-ui` 切换到 `app-unified`，部署文件仍命名为 `AntiDefender.exe`；统一版窗口标题按目标平台显示 `AntiDefender` 或 `OSXUtility`，Windows 构建通过 MinGW `windres` 嵌入 AntiDefender 图标。旧 `app-ui` 暂留作迁移对照，不再参与正式 Release GUI 构建。macOS 锁定离线 `cargo check -p app-unified` 与 Release 构建（含 Finder 扩展）通过，生成的主程序为 15 MiB；`app-cli` host 检查被已有 `app-platform-windows` Windows-only 条件代码错误阻断。macOS 本机不具备 Windows Rust target，Windows Release 构建和运行未验证。
 - 统一源码归并：Kudu 引擎偏好模型移入 `app-core`；Kudu 计划任务运行器的唯一源码移入 `app-unified`，旧 `app-ui` 仅按路径复用该文件。`app-unified` 不再通过源码路径依赖 `app-ui`。定向格式检查、`git diff --check` 和离线 macOS `cargo check -p app-unified` 通过；Windows 计划任务提供器及旧 UI crate 未作 Windows 目标编译。
 

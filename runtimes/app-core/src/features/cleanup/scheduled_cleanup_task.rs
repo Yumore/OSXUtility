@@ -1,5 +1,6 @@
 use crate::error::AppError;
 use crate::scheduled_cleanup_preset::ScheduledCleanupTaskPreset;
+use std::path::PathBuf;
 
 pub trait ScheduledCleanupTaskProvider: Send + Sync {
     fn create(&self, task: &ScheduledCleanupTask) -> Result<(), AppError>;
@@ -25,6 +26,13 @@ pub struct ScheduledCleanupTaskInfo {
 pub struct ScheduledCleanupLogInfo {
     pub filename: String,
     pub size_bytes: u64,
+    pub source: ScheduledCleanupLogSource,
+}
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum ScheduledCleanupLogSource {
+    Current,
+    LegacyConfig { directory: PathBuf },
 }
 
 impl ScheduledCleanupTaskInfo {
