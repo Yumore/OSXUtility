@@ -46,6 +46,8 @@ NATIVE_SUID_FILES=0
 NATIVE_SHELL_STARTUP=0
 NATIVE_KNOWN_IOCS=0
 NATIVE_TCC_ACCESS=0
+NATIVE_ACCOUNTS=0
+NATIVE_SSH_KEYS=0
 for arg in "$@"; do
   case "$arg" in
     --json)        WANT_JSON=1 ;;
@@ -66,6 +68,8 @@ for arg in "$@"; do
     --native-shell-startup) NATIVE_SHELL_STARTUP=1 ;;
     --native-known-iocs) NATIVE_KNOWN_IOCS=1 ;;
     --native-tcc-access) NATIVE_TCC_ACCESS=1 ;;
+    --native-accounts) NATIVE_ACCOUNTS=1 ;;
+    --native-ssh-keys) NATIVE_SSH_KEYS=1 ;;
     -v|--version)
       printf 'machunt v%s\n' "$MACHUNT_VERSION"; exit 0 ;;
     -h|--help)
@@ -112,6 +116,10 @@ Options:
                   With --app-integration, leave IOC checks to the Rust host
   --native-tcc-access
                   With --app-integration, leave TCC database access checks to the Rust host
+  --native-accounts
+                  With --app-integration, leave account and sudoers checks to the Rust host
+  --native-ssh-keys
+                  With --app-integration, leave authorized-key checks to the Rust host
   -h, --help      Show this help
 
 The full text report is saved in the directory you run the tool from,
@@ -678,6 +686,7 @@ else
 fi
 
 # =====================================================================
+if [ "$APP_INTEGRATION" -eq 0 ] || [ "$NATIVE_ACCOUNTS" -eq 0 ]; then
 section "18. LOCAL ACCOUNTS & SUDO PRIVILEGES"
 # Attackers add hidden/admin users or grant themselves passwordless sudo.
 info "Admin-group members (can sudo):"
@@ -710,8 +719,10 @@ if [ $IS_ROOT -eq 1 ]; then
 else
   warn "Run with sudo to inspect /etc/sudoers.d for passwordless-sudo backdoors"
 fi
+fi
 
 # =====================================================================
+if [ "$APP_INTEGRATION" -eq 0 ] || [ "$NATIVE_SSH_KEYS" -eq 0 ]; then
 section "19. SSH TRUST — authorized keys & remote access"
 # A planted public key in authorized_keys is silent, persistent remote access.
 for akf in /var/root/.ssh/authorized_keys "$HOME/.ssh/authorized_keys"; do
@@ -723,6 +734,7 @@ for akf in /var/root/.ssh/authorized_keys "$HOME/.ssh/authorized_keys"; do
   fi
 done
 [ -r "$HOME/.ssh/authorized_keys" ] || [ -r /var/root/.ssh/authorized_keys ] || ok "No authorized_keys files present (no key-based SSH access configured)"
+fi
 
 # =====================================================================
 section "20. NETWORK NEIGHBORHOOD — gateway, ARP & Wi-Fi (MITM check)"

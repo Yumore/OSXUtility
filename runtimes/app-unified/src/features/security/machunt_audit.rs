@@ -11,6 +11,9 @@ use std::time::{Duration, Instant};
 mod finding;
 pub use finding::Finding;
 #[cfg(target_os = "macos")]
+#[path = "machunt_audit/accounts.rs"]
+mod accounts;
+#[cfg(target_os = "macos")]
 #[path = "machunt_audit/background_items.rs"]
 mod background_items;
 #[cfg(target_os = "macos")]
@@ -40,6 +43,9 @@ mod running_processes;
 #[cfg(target_os = "macos")]
 #[path = "machunt_audit/shell_startup.rs"]
 mod shell_startup;
+#[cfg(target_os = "macos")]
+#[path = "machunt_audit/ssh_keys.rs"]
+mod ssh_keys;
 #[cfg(target_os = "macos")]
 #[path = "machunt_audit/suid_files.rs"]
 mod suid_files;
@@ -113,6 +119,8 @@ fn scan_macos() -> Result<Report, String> {
             "--native-shell-startup",
             "--native-known-iocs",
             "--native-tcc-access",
+            "--native-accounts",
+            "--native-ssh-keys",
         ])
         .current_dir(work_path)
         .env("TMPDIR", work_path)
@@ -161,6 +169,8 @@ fn scan_macos() -> Result<Report, String> {
     merge_native_report(&mut report, shell_startup::scan());
     merge_native_report(&mut report, known_iocs::scan());
     merge_native_report(&mut report, tcc_access::scan());
+    merge_native_report(&mut report, accounts::scan());
+    merge_native_report(&mut report, ssh_keys::scan());
     Ok(report)
 }
 

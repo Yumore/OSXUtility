@@ -1287,3 +1287,11 @@ hosts 内容最多读取 1 MiB，超过或读取中断显示通用不完整提�
 文件枚举最多 1,000 项，Apple 命名候选最多 500 项、总计 45 秒；PlistBuddy 单命令最多 4 秒/128 KiB，签名复用 4 秒/256 KiB 限额。第 15 节 Rust 检查 PATH 中是否有 sqlite3，以及用户 TCC 数据库、root 下系统 TCC 数据库能否打开；sqlite3 缺失时 medium/-4 一次，数据库不可读时每个范围 medium/-4。成功读取时原脚本只输出未进入 JSON 的信息，本迁移不展示数据库内容。两个新开关仅在 `--app-integration` 配合时跳过旧区段；独立 Machunt 保持原样。应用集成第 1–15 节已迁入或裁剪无 UI 信息段；剩余第 18–23 节待迁移，第 17 节原本已禁用，可选第 24 节待审计。
 
 验证：定向 Rust 格式、`bash -n`、`git diff --check` 和锁定离线 macOS app-unified Cargo check。未运行测试、IOC/TCC 真实读取、Machunt、GUI 或 Windows/Linux 构建。
+
+## 2026-11-18 Machunt Local Accounts 与 SSH Keys 检查迁入 Rust
+
+第 18 节 Rust 读取本机用户清单及 `IsHidden`、`UserShell`、`UniqueID` 属性；隐藏、UID≥500 且 shell 不是 `/usr/bin/false` 或 `/sbin/nologin` 的用户沿用 critical/-30。有效 UID 非 root 时 sudoers 检查只产生原 medium/-4 提示；root 时跳过 `README` 和隐藏项，检查 `/etc/sudoers.d/*` 中的 `NOPASSWD|ALL *= *\(ALL` 规则，每个命中文件沿用 critical/-30。管理员组及普通用户列表只是 info，不进入 app JSON，因此 Rust 不额外查询或展示。
+
+第 19 节分别检查 `/var/root/.ssh/authorized_keys` 和 `$HOME/.ssh/authorized_keys` 的可读文件；每个含至少一条非空、非注释行的文件沿用 medium/-4。authorized_keys 正文只用于计数，不保存密钥内容；当两个路径相同仍按上游循环分别计数。key 文件以非阻塞方式打开并确认是普通文件，避免异常路径（如命名管道）挂住扫描。DSCL 查询单次 2 秒、每流 256 KiB，用户最多 1,000 个、账户段总计 45 秒；sudoers 最多 1,000 项、每文件 1 MiB；key 文件最多读取 1 MiB。
+
+新增 `--native-accounts` 与 `--native-ssh-keys` 只在 app-integration 一起使用时跳过旧 shell 区段；独立 Machunt 保持原行为。应用 JSON 原本把这两节告警计入 other findings，Rust 保持该计数和评分、不新增详情。验证：定向 Rust 格式、`bash -n`、`git diff --check` 和锁定离线 macOS app Cargo check；未运行测试、DSCL/文件扫描、Machunt、GUI 或 Windows/Linux 构建。
