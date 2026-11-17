@@ -1,0 +1,9 @@
+[package]
+name = "app-macos-iso-packager"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "package-macos-iso"
+path = "src/main.rs"

@@ -1195,3 +1195,9 @@ Toolbox 线程句柄由 Activity 统一持有；等待通过线程完成状态�
 Windows 计划清理任务仍先通过 Rust Task Scheduler COM provider 枚举。COM 连接或读取失败时，Rust 现在调用系统 `schtasks.exe /Query /FO CSV /V` 作为只读回退，解析任务状态、下次/上次运行、结果码、计划摘要和原始命令；仅收录根目录下名称带 Cleaner Plus 前缀的任务，并关联 Rust 卸载预设。运行任务仍经过既有精确 Rust CLI 命令校验；回退成功时，统一 UI 会在有界 Activity 会话诊断中记录一条不含路径的告警。
 
 回退进程最多运行 20 秒，标准输出上限 32 MiB、错误输出上限 256 KiB；命令失败时每路错误上下文最多显示 2 KiB。输出超限、CSV 格式无效或匹配任务字段不完整时返回可见错误，并保留 COM 与回退错误上下文。整个回退仅查询，不创建、修改、运行或删除任务；实现不再依赖旧 PowerShell 查询路径。锁定离线 macOS unified-app Cargo 检查和 `git diff --check` 通过；macOS 检查不包含 Windows 平台 provider，本机也没有 Windows Rust target。未验证 Windows 编译、实机任务清单或 UI，也未运行测试。
+
+## 2026-11-18 Ubuntu macOS ISO 打包流程迁入 Rust
+
+新增 `app-macos-iso-packager` workspace CLI，将 Ubuntu 26.04 上把预构建 macOS `.app` 制作为 hybrid ISO 的校验、暂存、输出保护和 `xorriso` 编排迁入 Rust。复制阶段继续调用系统 `cp -a` 保留 bundle 的归档属性；`Applications` 链接、卷标规则、输出目录约束、已存在文件拒绝覆盖和临时目录清理均保留。`scripts/package_ubuntu.sh` 现在仅作兼容入口并转调 Cargo CLI。
+
+这不是 Linux 原生应用包，也不覆盖 macOS `.app` 构建本身；`scripts/package_unified_macos.sh` 等其它平台打包入口仍待审计迁移。锁定离线 crate Cargo 检查、定向格式、脚本 `bash -n` 和 `git diff --check` 通过。当前主机为 macOS，未执行 Ubuntu/xorriso ISO 实际打包或 Linux 运行验证。
