@@ -65,6 +65,7 @@ pub(crate) struct AgentSettingsPanel {
     request_timeout_seconds: String,
     request_timeout_form_error: Option<String>,
     request_timeout_notice: Option<Result<(), String>>,
+    session_errors: Vec<(&'static str, String)>,
     pi_no_skills: bool,
     pi_no_prompt_templates: bool,
     pi_no_context_files: bool,
@@ -363,6 +364,16 @@ fn package_action_summary(action: &PendingExtensionPackageAction, language: Lang
 }
 
 impl AgentSettingsPanel {
+    pub(crate) fn take_session_errors(&mut self) -> Vec<(&'static str, String)> {
+        std::mem::take(&mut self.session_errors)
+    }
+
+    fn record_save_error(&mut self, context: &'static str, result: &Result<(), String>) {
+        if let Err(error) = result {
+            self.session_errors.push((context, error.clone()));
+        }
+    }
+
     pub(crate) fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -640,7 +651,9 @@ impl AgentSettingsPanel {
                 preferences.pi_no_prompt_templates = self.pi_no_prompt_templates;
                 preferences.pi_no_context_files = self.pi_no_context_files;
                 preferences.pi_no_themes = self.pi_no_themes;
-                self.resource_discovery_notice = Some(match preferences.save() {
+                let save_result = preferences.save();
+                self.record_save_error("Save Agent resource discovery preferences", &save_result);
+                self.resource_discovery_notice = Some(match save_result {
                     Ok(()) => {
                         self.settings_changed |= changed;
                         Ok(())
@@ -725,7 +738,9 @@ impl AgentSettingsPanel {
                     let previous = preferences.clone();
                     let prompt_changed = previous.pi_system_prompt_override != prompt;
                     preferences.pi_system_prompt_override = prompt;
-                    self.system_prompt_override_notice = Some(match preferences.save() {
+                    let save_result = preferences.save();
+                    self.record_save_error("Save Agent system prompt preferences", &save_result);
+                    self.system_prompt_override_notice = Some(match save_result {
                         Ok(()) => {
                             self.settings_changed |= prompt_changed;
                             Ok(())
@@ -817,7 +832,9 @@ impl AgentSettingsPanel {
                     let previous = preferences.clone();
                     let prompt_changed = previous.pi_system_prompt != prompt;
                     preferences.pi_system_prompt = prompt;
-                    self.appended_system_prompt_notice = Some(match preferences.save() {
+                    let save_result = preferences.save();
+                    self.record_save_error("Save Agent appended prompt preferences", &save_result);
+                    self.appended_system_prompt_notice = Some(match save_result {
                         Ok(()) => {
                             self.settings_changed |= prompt_changed;
                             Ok(())
@@ -1219,7 +1236,9 @@ impl AgentSettingsPanel {
                     let previous = preferences.clone();
                     let request_timeout_changed = previous.pi_request_timeout_seconds != timeout;
                     preferences.pi_request_timeout_seconds = timeout;
-                    self.request_timeout_notice = Some(match preferences.save() {
+                    let save_result = preferences.save();
+                    self.record_save_error("Save Agent request timeout preferences", &save_result);
+                    self.request_timeout_notice = Some(match save_result {
                         Ok(()) => {
                             self.settings_changed |= request_timeout_changed;
                             Ok(())

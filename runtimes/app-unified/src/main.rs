@@ -8826,12 +8826,17 @@ impl eframe::App for UnifiedApp {
                 Page::Overview => self.show_overview(ui),
                 Page::About => about_panel::show(ui, self.theme, self.preferences.language),
                 Page::Activity => self.show_activity(ui),
-                Page::Agent => self.agent_catalog_panel.show(
-                    ui,
-                    self.theme,
-                    agent_language,
-                    &mut self.preferences,
-                ),
+                Page::Agent => {
+                    self.agent_catalog_panel.show(
+                        ui,
+                        self.theme,
+                        agent_language,
+                        &mut self.preferences,
+                    );
+                    for (context, error) in self.agent_catalog_panel.take_session_errors() {
+                        self.record_session_error(context, &error, 3);
+                    }
+                }
                 Page::AndroidHelp => self.show_android_help(ui),
                 Page::AndroidDevices => self.android_device_panel.show(
                     ui,

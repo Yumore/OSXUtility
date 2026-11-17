@@ -410,6 +410,7 @@ pub(crate) struct AgentChatPanel {
     extension_theme_dirty: bool,
     extension_theme_error: Option<String>,
     extension_theme_save_error: bool,
+    session_errors: Vec<(&'static str, String)>,
     resources: app_agent::ChatResources,
     resources_reloading: bool,
     resource_reload_rejected: bool,
@@ -475,6 +476,10 @@ pub(crate) struct AgentChatPanel {
 }
 
 impl AgentChatPanel {
+    pub(crate) fn take_session_errors(&mut self) -> Vec<(&'static str, String)> {
+        std::mem::take(&mut self.session_errors)
+    }
+
     pub(crate) fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -3229,7 +3234,14 @@ impl AgentChatPanel {
         if selected != self.selected_extension_theme {
             self.selected_extension_theme = selected.clone();
             preferences.pi_markdown_theme = selected;
-            self.extension_theme_save_error = preferences.save().is_err();
+            match preferences.save() {
+                Ok(()) => self.extension_theme_save_error = false,
+                Err(error) => {
+                    self.extension_theme_save_error = true;
+                    self.session_errors
+                        .push(("Save Agent extension theme preference", error));
+                }
+            }
             self.extension_theme_dirty = true;
             self.extension_theme_error = None;
         }

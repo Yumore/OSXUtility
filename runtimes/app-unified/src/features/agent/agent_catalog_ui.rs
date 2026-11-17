@@ -27,6 +27,12 @@ pub(crate) struct AgentCatalogPanel {
 }
 
 impl AgentCatalogPanel {
+    pub(crate) fn take_session_errors(&mut self) -> Vec<(&'static str, String)> {
+        let mut errors = self.settings.take_session_errors();
+        errors.extend(self.chat.take_session_errors());
+        errors
+    }
+
     pub(crate) fn clear_secret(&mut self, context: &egui::Context) {
         self.settings.clear_secret(context);
         if self.view == AgentView::Remote {
