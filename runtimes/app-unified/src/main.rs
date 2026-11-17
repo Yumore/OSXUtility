@@ -1163,6 +1163,15 @@ struct UnifiedApp {
 }
 
 impl UnifiedApp {
+    pub(crate) fn record_session_error(&self, context: &str, error: &str, max_samples: usize) {
+        self.activity_task_handle
+            .record_sampled_session_error(context, error, max_samples);
+    }
+
+    pub(crate) fn record_preferences_save_error(&self, error: &str) {
+        self.record_session_error("Save UI preferences", error, 3);
+    }
+
     #[cfg(windows)]
     fn change_ccleaner_data_directory(&mut self, directory: Option<&std::path::Path>) {
         self.ccleaner_config_directory_error = None;
@@ -1378,6 +1387,9 @@ impl UnifiedApp {
                     self.preferences.application_tray_enabled = false;
                     self.preferences.application_tray_start_hidden = false;
                     self.preferences_error = self.preferences.save().err();
+                    if let Some(error) = self.preferences_error.as_deref() {
+                        self.record_preferences_save_error(error);
+                    }
                     self.application_tray_error = Some(error);
                 }
             }
@@ -8428,7 +8440,15 @@ impl eframe::App for UnifiedApp {
                 } else {
                     None
                 };
-            self.preferences_error = self.preferences.save().err();
+            let preferences_save_error = self.preferences.save().err();
+            if let Some(error) = preferences_save_error.as_deref() {
+                self.record_preferences_save_error(error);
+            }
+            self.preferences_error = preferences_save_error;
+            #[cfg(windows)]
+            if let Some(error) = rule_save_error.as_deref() {
+                self.record_session_error("Save Cleaner Plus auto-save rule", error, 3);
+            }
             #[cfg(windows)]
             if self.preferences_error.is_none() {
                 self.preferences_error = rule_save_error;
@@ -9099,6 +9119,9 @@ impl eframe::App for UnifiedApp {
         ) {
             self.preferences.desktop_overlay_enabled = false;
             self.preferences_error = self.preferences.save().err();
+            if let Some(error) = self.preferences_error.as_deref() {
+                self.record_preferences_save_error(error);
+            }
         }
         #[cfg(target_os = "macos")]
         if !self.preferences.desktop_overlay_enabled {

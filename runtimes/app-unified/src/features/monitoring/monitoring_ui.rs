@@ -37,6 +37,9 @@ impl UnifiedApp {
         ));
         if overlay_changed.changed() {
             self.preferences_error = self.preferences.save().err();
+            if let Some(error) = self.preferences_error.as_deref() {
+                self.record_preferences_save_error(error);
+            }
             if self.preferences.desktop_overlay_enabled && self.monitor_snapshot.is_none() {
                 self.refresh_monitoring();
             }

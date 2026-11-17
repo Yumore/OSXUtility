@@ -350,6 +350,9 @@ impl UnifiedApp {
             self.app_store_searched = false;
             self.app_store_error = None;
             self.preferences_error = self.preferences.save().err();
+            if let Some(error) = self.preferences_error.as_deref() {
+                self.record_preferences_save_error(error);
+            }
         }
         let mas_available = platform::mas_executable().is_some();
         if !mas_available {
