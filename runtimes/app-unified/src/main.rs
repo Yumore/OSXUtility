@@ -8209,41 +8209,6 @@ impl eframe::App for UnifiedApp {
                                     language::Language::English,
                                     "English",
                                 );
-                                ui.selectable_value(
-                                    &mut self.preferences.language,
-                                    language::Language::Italian,
-                                    language::Language::Italian.native_label(),
-                                );
-                                ui.selectable_value(
-                                    &mut self.preferences.language,
-                                    language::Language::Spanish,
-                                    language::Language::Spanish.native_label(),
-                                );
-                                ui.selectable_value(
-                                    &mut self.preferences.language,
-                                    language::Language::French,
-                                    language::Language::French.native_label(),
-                                );
-                                ui.selectable_value(
-                                    &mut self.preferences.language,
-                                    language::Language::German,
-                                    language::Language::German.native_label(),
-                                );
-                                ui.selectable_value(
-                                    &mut self.preferences.language,
-                                    language::Language::Portuguese,
-                                    language::Language::Portuguese.native_label(),
-                                );
-                                ui.selectable_value(
-                                    &mut self.preferences.language,
-                                    language::Language::Japanese,
-                                    language::Language::Japanese.native_label(),
-                                );
-                                ui.selectable_value(
-                                    &mut self.preferences.language,
-                                    language::Language::Korean,
-                                    language::Language::Korean.native_label(),
-                                );
                             });
                         ui.label(language::text(self.preferences.language, "language"));
                         ui.checkbox(

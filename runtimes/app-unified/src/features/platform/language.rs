@@ -29,7 +29,7 @@ pub(crate) enum Language {
 impl Language {
     pub(crate) fn detect() -> Self {
         static DETECTED: OnceLock<Language> = OnceLock::new();
-        *DETECTED.get_or_init(Self::detect_from_environment)
+        *DETECTED.get_or_init(|| Self::detect_from_environment().user_selectable())
     }
 
     fn detect_from_environment() -> Self {
@@ -88,7 +88,22 @@ impl Language {
         if self == Self::System {
             Self::detect()
         } else {
-            self
+            self.user_selectable()
+        }
+    }
+
+    pub(crate) fn user_selectable(self) -> Self {
+        match self {
+            Self::System | Self::SimplifiedChinese | Self::TraditionalChinese | Self::English => {
+                self
+            }
+            Self::Italian
+            | Self::Spanish
+            | Self::French
+            | Self::German
+            | Self::Portuguese
+            | Self::Japanese
+            | Self::Korean => Self::English,
         }
     }
 
@@ -152,7 +167,7 @@ impl Language {
     }
 
     pub(crate) fn native_label(self) -> &'static str {
-        match self {
+        match self.user_selectable() {
             Self::System => "Follow System",
             Self::SimplifiedChinese => "简体中文",
             Self::TraditionalChinese => "繁體中文",

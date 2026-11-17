@@ -542,3 +542,7 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 2026-11-18 pi-rust 集成缺口复核：核实当前 Rust UI 已桥接 `SetStatus`、`UiComponent` 扩展面板与 `SetEditorText`。可选 SQLite session journal 仍未接入：上游 writer 是显式 append capability，不会自动双写 JSONL mutations；扩展 loader diagnostics 仍使用 CLI 内部的 `NullDiagnostics`，未找到公开注入点。不要只附加 SQLite writer，也不要另加载第二套扩展。已更新需求和迁移计划；本次为只读代码/API 复核，未运行构建或测试。离线 Cargo metadata 因缺少 `android-activity v0.5.2` 未能完成，使用本地缓存的 pinned pi-rust 源码继续检查。
 
 2026-11-18 Cleaner Plus 页面操作日志迁移复核：旧版清理规则、大文件、卸载、计划任务和 More Clean 页面日志由 Rust Activity 任务历史承接；页面仍显示候选与详细错误，Activity 与诊断导出保留限量的阶段、计数和终态。诊断导出最多包含 100 个任务快照及 1,200 条会话事件，每任务限 200 行/50 KB，会话限 200 KB，并按既有策略脱敏用户目录。无需恢复旧页面自由文本框。非操作 Python 会话诊断、更新/语言包行为与剩余产品工作流仍待审核，因此 Python 主程序及两份回归测试继续保留。本次只读源码/文档复核，未运行测试或构建。
+
+2026-11-18 Cleaner Plus 设置与计划任务审计：Python Settings 的自动保存、内置规则保护、开机自启、托盘/启动后隐藏、主题、语言、缓存刷新、旧配置迁移、恢复规则默认值、配置目录、日志导出和更新通道均已在 Rust UI 对应位置覆盖；侧边栏方向设置由固定左侧导航需求取代。Rust 计划任务已覆盖每日、每周、每小时、分钟间隔、用户登录触发及计划卸载参数。动态语言包在线覆盖仍未实现；Rust 已内置简中、繁中、英语。旧 Python 更新器针对 Python 产品，Rust 当前仅有 macOS Sparkle 自更新，Windows/Linux 统一应用尚缺 feed 和安装替换契约。保留 Python 源码，继续审计非操作会话诊断和剩余页面行为。此轮仅源码对照，未改功能代码、未运行测试或构建。
+
+2026-11-18 语言选项收敛：Settings 语言选择器移除意大利语、西班牙语、法语、德语、葡萄牙语、日语和韩语，只保留跟随系统、简体中文、繁体中文与英语。系统自动检测到上述七种旧语种时使用英语；未识别 locale 继续沿用原有平台默认回退。既有偏好仍可反序列化，旧设置规范为英语并尽力持久化，保存失败不阻断启动。`rustfmt --check`、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；未运行测试、GUI、Windows/Linux 构建或运行。

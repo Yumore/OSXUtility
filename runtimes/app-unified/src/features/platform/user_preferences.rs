@@ -267,6 +267,12 @@ impl UserPreferences {
             missing_legacy_settings.3,
             missing_legacy_settings.4,
         )?;
+        let mut preferences = preferences;
+        let supported_language = preferences.language.user_selectable();
+        if supported_language != preferences.language {
+            preferences.language = supported_language;
+            let _ = preferences.save();
+        }
         Ok(preferences)
     }
 
@@ -358,6 +364,11 @@ fn import_legacy_preferences(
             preferences.language = language;
             imported = true;
         }
+    }
+    let supported_language = preferences.language.user_selectable();
+    if supported_language != preferences.language {
+        preferences.language = supported_language;
+        imported = true;
     }
     if imported {
         let _ = preferences.save();
