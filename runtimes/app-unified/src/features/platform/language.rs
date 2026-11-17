@@ -1501,6 +1501,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "send_termination_signal" => ["向进程发送终止信号", "向程序傳送終止訊號", "Send a termination signal to"],
         "process_termination_warning" => ["此进程中的未保存工作可能会丢失。应用会再次核对进程身份和所有者。", "此程序中的未儲存工作可能會遺失。應用程式會再次核對程序識別資訊和擁有者。", "Unsaved work in this process may be lost. The process identity and owner will be checked again."],
         "cancel" => ["取消", "取消", "Cancel"],
+        "save" => ["保存", "儲存", "Save"],
         "automation_title" => ["自动化", "自動化", "Automation"],
         "automation_intro" => ["内存压力规则、近期进程记录、告警与用户操作。", "記憶體壓力規則、近期處理程序記錄、警示與使用者操作。", "Memory pressure rules, recent process history, alerts, and user actions."],
         "automation_purge_completed" => ["内存清理已完成。", "記憶體清理已完成。", "Memory purge completed."],

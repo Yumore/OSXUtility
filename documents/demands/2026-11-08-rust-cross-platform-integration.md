@@ -1133,3 +1133,9 @@ Rust 已将 Agent 资源发现、系统提示词、请求超时和扩展主题�
 此项只补齐历史读取异常的会话诊断，未覆盖 Python 中所有迁移历史写入、断点记录、计划任务与工具箱后台异常。旧 Python 主程序及回归测试继续保留。
 
 锁定离线 macOS unified-app Cargo 检查和 `git diff --check` 通过。软链接面板的整文件 rustfmt 检查仍报告该文件原有的导入排序和长元组格式差异；本次新增分支未出现在 rustfmt 差异中。未运行测试、GUI或 Windows/Linux 构建。
+
+## 2026-11-18 Rust 计划任务保存按钮三语补齐
+
+统一 Kudu 计划任务编辑器使用的 `save` 翻译键原先没有字典项，语言切换时会显示内部键名。现补齐简体中文、繁体中文和英语标签“保存 / 儲存 / Save”。此项修复只针对 Rust 界面文案，不代表遗留 Python、PowerShell 或 Swift 组件已完成整体功能审计；未清理非 Rust 源码。
+
+锁定离线 macOS unified-app Cargo 检查、`git diff --check` 和翻译键静态对照通过。未运行测试、GUI或 Windows/Linux 构建。
