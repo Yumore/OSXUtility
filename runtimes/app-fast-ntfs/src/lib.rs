@@ -25,13 +25,22 @@ pub fn scan_roots(
     request: &ScanRequest,
     is_cancelled: &dyn Fn() -> bool,
 ) -> Result<ScanOutcome, String> {
+    scan_roots_with_progress(request, is_cancelled, &|_| {})
+}
+
+pub fn scan_roots_with_progress(
+    request: &ScanRequest,
+    is_cancelled: &dyn Fn() -> bool,
+    on_entries_scanned: &dyn Fn(u64),
+) -> Result<ScanOutcome, String> {
     #[cfg(windows)]
     {
-        windows::scan_roots(request, is_cancelled).map_err(|error| error.to_string())
+        windows::scan_roots(request, is_cancelled, on_entries_scanned)
+            .map_err(|error| error.to_string())
     }
     #[cfg(not(windows))]
     {
-        let _ = (request, is_cancelled);
+        let _ = (request, is_cancelled, on_entries_scanned);
         Err("MFT scanning only supports Windows NTFS volumes".to_owned())
     }
 }
@@ -111,6 +120,7 @@ mod windows {
     pub(super) fn scan_roots(
         request: &ScanRequest,
         is_cancelled: &dyn Fn() -> bool,
+        on_entries_scanned: &dyn Fn(u64),
     ) -> Result<ScanOutcome> {
         if request.roots.is_empty() || request.roots.len() > MAX_ROOTS {
             return Err(invalid_input("scan requires between 1 and 26 drive roots").into());
@@ -132,10 +142,13 @@ mod windows {
         };
         let mut rows = Vec::new();
         let mut output_budget = MAX_OUTPUT_BYTES;
+        let mut entries_scanned = 0u64;
         for root in &request.roots {
             if is_cancelled() {
                 return Ok(ScanOutcome::Cancelled);
             }
+            let root_entries_scanned = std::cell::Cell::new(0u64);
+            let entries_before_root = entries_scanned;
             let Some(mut root_rows) = scan_root(
                 root,
                 request.minimum_size_bytes,
@@ -144,10 +157,15 @@ mod windows {
                 &request.excludes,
                 &mut output_budget,
                 is_cancelled,
+                &|count| {
+                    root_entries_scanned.set(count);
+                    on_entries_scanned(entries_before_root.saturating_add(count));
+                },
             )?
             else {
                 return Ok(ScanOutcome::Cancelled);
             };
+            entries_scanned = entries_before_root.saturating_add(root_entries_scanned.get());
             rows.append(&mut root_rows);
             rows.sort_by(|left, right| {
                 right
@@ -297,6 +315,7 @@ mod windows {
         exclude_prefixes: &[PathBuf],
         output_budget: &mut usize,
         is_cancelled: &dyn Fn() -> bool,
+        on_entries_scanned: &dyn Fn(u64),
     ) -> Result<Option<Vec<FastLargeFile>>> {
         if is_cancelled() {
             return Ok(None);
@@ -337,6 +356,7 @@ mod windows {
             mft_size,
             &mut records,
             is_cancelled,
+            on_entries_scanned,
         ) {
             if is_cancelled() {
                 return Ok(None);
@@ -454,10 +474,12 @@ mod windows {
         mft_size: u64,
         records: &mut [FastRecord],
         is_cancelled: &dyn Fn() -> bool,
+        on_entries_scanned: &dyn Fn(u64),
     ) -> Result<()> {
         let buffer_size = (READ_CHUNK_SIZE as usize).max(layout.record_size);
         let mut buffer = vec![0u8; buffer_size];
         let mut logical_offset = 0u64;
+        let mut entries_scanned = 0u64;
 
         for run in runs {
             if is_cancelled() {
@@ -503,6 +525,7 @@ mod windows {
                 let base_record =
                     usize::try_from(logical_record_offset / layout.record_size as u64)
                         .map_err(|_| invalid_data("NTFS record index is not supported"))?;
+                let entries_before_chunk = entries_scanned;
                 for (record_offset, record_bytes) in buffer[..read_len]
                     .chunks_exact(layout.record_size)
                     .enumerate()
@@ -512,12 +535,16 @@ mod windows {
                         break;
                     }
 
+                    entries_scanned = entries_scanned.saturating_add(1);
                     let mut temp = record_bytes.to_vec();
                     if let Some(record) =
                         parse_file_record(record_num as u64, &mut temp, layout.bytes_per_sector)
                     {
                         records[record_num] = record;
                     }
+                }
+                if entries_scanned / 4_096 > entries_before_chunk / 4_096 {
+                    on_entries_scanned(entries_scanned);
                 }
 
                 run_offset = run_offset
@@ -532,6 +559,9 @@ mod windows {
 
         if logical_offset < mft_size {
             return Err(invalid_data("NTFS data runs do not cover the declared $MFT size").into());
+        }
+        if entries_scanned > 0 {
+            on_entries_scanned(entries_scanned);
         }
         Ok(())
     }

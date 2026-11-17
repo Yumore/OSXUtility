@@ -348,7 +348,26 @@ impl FullDiskLargeFilesPanel {
         );
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let audit = scanner.scan(&roots, &request, &worker_cancellation);
+            let activity = std::sync::Mutex::new(activity);
+            let audit =
+                scanner.scan_with_progress(&roots, &request, &worker_cancellation, &|progress| {
+                    let mut activity = activity
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    activity.progress(
+                        crate::language::text(language, "full_disk_activity_progress_stage"),
+                        Some(progress.entries_scanned),
+                        None,
+                        crate::language::text_with_values(
+                            language,
+                            "full_disk_activity_progress_message",
+                            &[("count", progress.entries_scanned.to_string())],
+                        ),
+                    );
+                });
+            let mut activity = activity
+                .into_inner()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let issue_count = audit.scan_errors.len();
             let candidate_count = audit.candidates.len();
             let (status, summary) = if audit.cancelled {

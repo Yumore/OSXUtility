@@ -2,7 +2,7 @@ use app_core::cancellation::CancellationToken;
 use app_core::cleanup_audit::CleanupCandidate;
 use app_core::large_file_scan::{
     should_skip_large_file, validate_large_file_scan_request, LargeFileScanAudit,
-    LargeFileScanRequest, LargeFileScanner,
+    LargeFileScanProgress, LargeFileScanRequest, LargeFileScanner,
 };
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -27,6 +27,16 @@ impl LargeFileScanner for WindowsLargeFileScanner {
         request: &LargeFileScanRequest,
         cancellation: &CancellationToken,
     ) -> LargeFileScanAudit {
+        self.scan_with_progress(drive_roots, request, cancellation, &|_| {})
+    }
+
+    fn scan_with_progress(
+        &self,
+        drive_roots: &[String],
+        request: &LargeFileScanRequest,
+        cancellation: &CancellationToken,
+        on_progress: &dyn Fn(LargeFileScanProgress),
+    ) -> LargeFileScanAudit {
         #[cfg(windows)]
         {
             if drive_roots.is_empty() {
@@ -43,8 +53,17 @@ impl LargeFileScanner for WindowsLargeFileScanner {
                 cancelled: false,
                 configuration_error: None,
             };
+            let mut entries_scanned = 0u64;
             for root in drive_roots {
-                let audit = scan_windows_large_files(root, request, cancellation);
+                let entries_before_root = entries_scanned;
+                let root_entries_scanned = std::cell::Cell::new(0u64);
+                let audit = scan_windows_large_files(root, request, cancellation, &|count| {
+                    root_entries_scanned.set(count);
+                    on_progress(LargeFileScanProgress {
+                        entries_scanned: entries_before_root.saturating_add(count),
+                    });
+                });
+                entries_scanned = entries_before_root.saturating_add(root_entries_scanned.get());
                 if audit.cancelled {
                     combined.cancelled = true;
                     combined.candidates.clear();
@@ -71,7 +90,7 @@ impl LargeFileScanner for WindowsLargeFileScanner {
         }
         #[cfg(not(windows))]
         {
-            let _ = (drive_roots, request, cancellation);
+            let _ = (drive_roots, request, cancellation, on_progress);
             LargeFileScanAudit {
                 candidates: Vec::new(),
                 scan_errors: Vec::new(),
@@ -87,6 +106,7 @@ fn scan_windows_large_files(
     system_drive_root: &str,
     request: &LargeFileScanRequest,
     cancellation: &CancellationToken,
+    on_entries_scanned: &dyn Fn(u64),
 ) -> LargeFileScanAudit {
     if let Err(error) = validate_large_file_scan_request(request) {
         return LargeFileScanAudit {
@@ -130,7 +150,11 @@ fn scan_windows_large_files(
         skip_optional_images: request.skip_optional_images,
     };
     let is_cancelled = || cancellation.is_cancelled();
-    match app_fast_ntfs::scan_roots(&fast_request, &is_cancelled) {
+    let fast_entries_scanned = std::cell::Cell::new(0u64);
+    match app_fast_ntfs::scan_roots_with_progress(&fast_request, &is_cancelled, &|count| {
+        fast_entries_scanned.set(count);
+        on_entries_scanned(count);
+    }) {
         Ok(app_fast_ntfs::ScanOutcome::Complete(candidates)) => {
             return audit_from_fast_ntfs_candidates(&root, candidates, &exclusions, cancellation);
         }
@@ -151,7 +175,15 @@ fn scan_windows_large_files(
                     configuration_error: None,
                 };
             }
-            let mut audit = scan_large_file_tree(&root, request, cancellation, &exclusions);
+            let entries_before_fallback = fast_entries_scanned.get();
+            let mut audit = scan_large_file_tree_with_progress(
+                &root,
+                request,
+                cancellation,
+                &exclusions,
+                entries_before_fallback,
+                on_entries_scanned,
+            );
             if !audit.cancelled && audit.configuration_error.is_none() {
                 record_scan_error(
                     &mut audit.scan_errors,
@@ -247,11 +279,24 @@ fn scan_large_file_tree(
     cancellation: &CancellationToken,
     exclusions: &[std::path::PathBuf],
 ) -> LargeFileScanAudit {
+    scan_large_file_tree_with_progress(root, request, cancellation, exclusions, 0, &|_| {})
+}
+
+#[cfg(windows)]
+fn scan_large_file_tree_with_progress(
+    root: &std::path::Path,
+    request: &LargeFileScanRequest,
+    cancellation: &CancellationToken,
+    exclusions: &[std::path::PathBuf],
+    entries_before_scan: u64,
+    on_entries_scanned: &dyn Fn(u64),
+) -> LargeFileScanAudit {
     let mut pending = vec![root.to_path_buf()];
     let mut scan_errors = Vec::new();
     let mut ranked = BinaryHeap::<Reverse<(u64, String, String, u64)>>::new();
     let mut cancelled = false;
     let mut directory_limit_exceeded = false;
+    let mut entries_scanned = 0u64;
     while let Some(directory) = pending.pop() {
         if cancellation.is_cancelled() {
             cancelled = true;
@@ -282,6 +327,10 @@ fn scan_large_file_tree(
                     continue;
                 }
             };
+            entries_scanned = entries_scanned.saturating_add(1);
+            if entries_scanned % 256 == 0 {
+                on_entries_scanned(entries_before_scan.saturating_add(entries_scanned));
+            }
             let path = entry.path();
             if is_excluded_path(&path, exclusions) {
                 continue;
@@ -346,6 +395,9 @@ fn scan_large_file_tree(
         if cancelled || directory_limit_exceeded {
             break;
         }
+    }
+    if entries_scanned > 0 {
+        on_entries_scanned(entries_before_scan.saturating_add(entries_scanned));
     }
     let candidates = if cancelled || directory_limit_exceeded {
         Vec::new()

@@ -19,6 +19,11 @@ pub struct LargeFileScanAudit {
     pub configuration_error: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct LargeFileScanProgress {
+    pub entries_scanned: u64,
+}
+
 pub trait LargeFileScanner: Send + Sync {
     fn scan(
         &self,
@@ -26,6 +31,17 @@ pub trait LargeFileScanner: Send + Sync {
         request: &LargeFileScanRequest,
         cancellation: &CancellationToken,
     ) -> LargeFileScanAudit;
+
+    fn scan_with_progress(
+        &self,
+        drive_roots: &[String],
+        request: &LargeFileScanRequest,
+        cancellation: &CancellationToken,
+        on_progress: &dyn Fn(LargeFileScanProgress),
+    ) -> LargeFileScanAudit {
+        let _ = on_progress;
+        self.scan(drive_roots, request, cancellation)
+    }
 }
 
 pub fn validate_large_file_scan_request(request: &LargeFileScanRequest) -> Result<(), String> {

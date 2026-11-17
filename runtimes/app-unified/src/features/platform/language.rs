@@ -4675,6 +4675,8 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "full_disk_activity_category" => ["清理", "清理", "Cleanup"],
         "full_disk_activity_stage" => ["扫描所选磁盘", "掃描所選磁碟", "Scanning selected disks"],
         "full_disk_activity_started" => ["正在扫描 {count} 个所选磁盘。", "正在掃描 {count} 個所選磁碟。", "Scanning {count} selected disks."],
+        "full_disk_activity_progress_stage" => ["正在检查文件条目", "正在檢查檔案項目", "Scanning file entries"],
+        "full_disk_activity_progress_message" => ["已检查 {count} 个条目。", "已檢查 {count} 個項目。", "Scanned {count} entries."],
         "full_disk_activity_finished_stage" => ["任务结束", "工作結束", "Task ended"],
         "full_disk_activity_cancelled" => ["扫描已取消，部分结果已丢弃。", "掃描已取消，部分結果已捨棄。", "Scan cancelled; partial results were discarded."],
         "full_disk_activity_failed" => ["扫描未能完整完成，未保留候选结果。", "掃描未能完整完成，未保留候選結果。", "The scan did not complete; candidate results were discarded."],

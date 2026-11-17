@@ -908,7 +908,7 @@ Windows Startup 页新增注册当前 Rust 应用的登录计划任务入口，�
 
 2026-11-17 MFT helper 的 NTFS parser 已迁入 Rust `app-fast-ntfs` 库。统一 Windows 大文件 provider 现直接调用库；不可用、非 NTFS 或权限不足时回退 Rust 目录遍历。旧 Python UI 保留 JSON-lines helper wrapper 和原有扫描回退。Windows 目标编译和实机扫描仍待验证。
 
-全盘大文件扫描接入共享 Activity：启动后显示本地化任务阶段、运行耗时，并允许从 Activity 发出相同的扫描取消信号；结束时记录候选/问题计数和终态，不记录磁盘路径或原始错误。当前 provider 不暴露扫描中间进度，Activity 仅显示不定进度阶段，完成时更新为终态。Windows 目标编译和实盘扫描仍待验证。
+全盘大文件扫描接入共享 Activity：启动后显示本地化任务阶段、运行耗时，并允许从 Activity 发出相同的扫描取消信号；NTFS MFT 读取每累计检查 4096 条记录、目录遍历每检查 256 个条目时发送计数进度，结束时记录候选/问题计数和终态。Activity 不记录磁盘路径或原始错误，进度百分比未知时显示已检查条目数。Windows 目标编译和实盘扫描仍待验证。
 
 确认后的回收站/永久删除操作也会建立 Activity 任务，按所选、处理数量和结果区分成功、部分完成或失败；操作不可取消，因为现有 provider 不提供取消接口。活动记录不含候选路径或 provider 原始错误。
 
