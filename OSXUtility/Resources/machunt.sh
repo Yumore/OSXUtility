@@ -49,6 +49,7 @@ NATIVE_TCC_ACCESS=0
 NATIVE_ACCOUNTS=0
 NATIVE_SSH_KEYS=0
 NATIVE_NETWORK_NEIGHBORHOOD=0
+NATIVE_SECURITY_UPDATES=0
 for arg in "$@"; do
   case "$arg" in
     --json)        WANT_JSON=1 ;;
@@ -72,6 +73,7 @@ for arg in "$@"; do
     --native-accounts) NATIVE_ACCOUNTS=1 ;;
     --native-ssh-keys) NATIVE_SSH_KEYS=1 ;;
     --native-network-neighborhood) NATIVE_NETWORK_NEIGHBORHOOD=1 ;;
+    --native-security-updates) NATIVE_SECURITY_UPDATES=1 ;;
     -v|--version)
       printf 'machunt v%s\n' "$MACHUNT_VERSION"; exit 0 ;;
     -h|--help)
@@ -124,6 +126,8 @@ Options:
                   With --app-integration, leave authorized-key checks to the Rust host
   --native-network-neighborhood
                   With --app-integration, leave duplicate-ARP checks to the Rust host
+  --native-security-updates
+                  With --app-integration, leave automatic update checks to the Rust host
   -h, --help      Show this help
 
 The full text report is saved in the directory you run the tool from,
@@ -759,6 +763,7 @@ dupmac="$(arp -an 2>/dev/null | grep -oE '([0-9a-f]{1,2}:){5}[0-9a-f]{1,2}' | so
 fi
 
 # =====================================================================
+if [ "$APP_INTEGRATION" -eq 0 ] || [ "$NATIVE_SECURITY_UPDATES" -eq 0 ]; then
 section "21. XPROTECT & SECURITY-UPDATE FRESHNESS"
 # XProtect is Apple's built-in malware-signature engine. Malware sometimes
 # tries to freeze it by disabling automatic security-data updates so new
@@ -778,6 +783,7 @@ if [ "$auto_cfg" = "0" ] || [ "$auto_crit" = "0" ]; then
   alert "Automatic security-data / critical updates are DISABLED (ConfigDataInstall=${auto_cfg:-?} CriticalUpdateInstall=${auto_crit:-?}) — malware often turns these off so XProtect can't catch it"
 else
   ok "Automatic security-data updates appear enabled"
+fi
 fi
 
 # =====================================================================

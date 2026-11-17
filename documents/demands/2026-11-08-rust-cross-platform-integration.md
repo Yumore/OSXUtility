@@ -1299,3 +1299,7 @@ hosts 内容最多读取 1 MiB，超过或读取中断显示通用不完整提�
 ## 2026-11-18 Machunt 重复 ARP 地址检查迁入 Rust
 
 第 20 节中网关、Wi-Fi 名称和 ARP 邻居原始列表只是信息文本，没有进入 app JSON；Rust 只查询 `arp -an` 并保留重复 MAC 检查。匹配上游小写 MAC 表达式，任意地址重复即沿用一条 medium/-4 finding，不保存邻居明细。ARP 查询最多 8 秒、每个输出流最多 1 MiB；命令缺失维持无告警，超时或输出超限标记结果不完整。`--native-network-neighborhood` 仅在 app-integration 下跳过旧第 20 节，独立脚本保持原行为。验证：定向 Rust 格式、`bash -n`、`git diff --check` 和锁定离线 macOS app Cargo check；未运行测试或真实 ARP 查询。
+
+## 2026-11-18 Machunt 安全更新状态检查迁入 Rust
+
+第 21 节的 XProtect/XProtect Remediator 版本仅输出为 info 文本，应用 JSON 不消费；Rust 只检查 `com.apple.SoftwareUpdate` 的 `ConfigDataInstall` 和 `CriticalUpdateInstall`。任一值严格等于 `0` 时，沿用一条 high/-12 告警，不记录原始偏好值。每条 `defaults read` 命令最多 3 秒、输出每流 64 KiB；缺少命令、超时或输出超限生成通用“不完整”备注，不推断安全更新已关闭。`--native-security-updates` 仅在 app-integration 下跳过脚本段；独立 Machunt 保持原样。验证：定向 Rust 格式、`bash -n`、`git diff --check` 和锁定离线 macOS app Cargo check；未运行测试或读取本机安全更新偏好。

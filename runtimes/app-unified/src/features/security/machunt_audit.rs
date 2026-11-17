@@ -44,6 +44,9 @@ mod process;
 #[path = "machunt_audit/running_processes.rs"]
 mod running_processes;
 #[cfg(target_os = "macos")]
+#[path = "machunt_audit/security_updates.rs"]
+mod security_updates;
+#[cfg(target_os = "macos")]
 #[path = "machunt_audit/shell_startup.rs"]
 mod shell_startup;
 #[cfg(target_os = "macos")]
@@ -125,6 +128,7 @@ fn scan_macos() -> Result<Report, String> {
             "--native-accounts",
             "--native-ssh-keys",
             "--native-network-neighborhood",
+            "--native-security-updates",
         ])
         .current_dir(work_path)
         .env("TMPDIR", work_path)
@@ -176,6 +180,7 @@ fn scan_macos() -> Result<Report, String> {
     merge_native_report(&mut report, accounts::scan());
     merge_native_report(&mut report, ssh_keys::scan());
     merge_native_report(&mut report, network_neighborhood::scan());
+    merge_native_report(&mut report, security_updates::scan());
     Ok(report)
 }
 
