@@ -628,7 +628,7 @@ impl CCleanerSpaceUsagePanel {
             *slot = None;
         }
         let (sender, receiver) = mpsc::channel();
-        thread::spawn(move || {
+        let worker = thread::spawn(move || {
             let targets_are_still_local = !automatic_entry
                 || roots.iter().all(|path| {
                     local_drive_roots
@@ -646,6 +646,7 @@ impl CCleanerSpaceUsagePanel {
             };
             let _ = sender.send(WorkerMessage::Scan(result));
         });
+        self.activity_tasks.track_shutdown_worker(worker);
         self.receiver = Some(receiver);
         self.result = None;
         self.selected.clear();
@@ -697,7 +698,7 @@ impl CCleanerSpaceUsagePanel {
             *slot = None;
         }
         let (sender, receiver) = mpsc::channel();
-        thread::spawn(move || {
+        let worker = thread::spawn(move || {
             let result = provider.delete_selected(
                 &scan_id,
                 &ids,
@@ -712,6 +713,7 @@ impl CCleanerSpaceUsagePanel {
             );
             let _ = sender.send(WorkerMessage::Delete(result));
         });
+        self.activity_tasks.track_shutdown_worker(worker);
         self.receiver = Some(receiver);
         self.pending_confirmation = false;
         self.error = None;
@@ -725,9 +727,10 @@ impl CCleanerSpaceUsagePanel {
         let _cancellation = self.begin_activity(ActiveOperation::Reveal, language);
         let provider = Arc::clone(&self.provider);
         let (sender, receiver) = mpsc::channel();
-        thread::spawn(move || {
+        let worker = thread::spawn(move || {
             let _ = sender.send(WorkerMessage::Reveal(provider.reveal(&scan_id, &id)));
         });
+        self.activity_tasks.track_shutdown_worker(worker);
         self.receiver = Some(receiver);
         self.active_operation = Some(ActiveOperation::Reveal);
         self.error = None;

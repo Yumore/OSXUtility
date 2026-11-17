@@ -1131,7 +1131,7 @@ impl CcleanerSoftlinkPanel {
         let progress = Arc::clone(&self.progress);
         let (sender, receiver) = mpsc::channel();
         self.receiver = Some(receiver);
-        thread::spawn(move || {
+        let worker = thread::spawn(move || {
             let report = |value| set_progress(&progress, ProgressSnapshot::Operation(value));
             let targets_are_still_local = !automatic_entry
                 || (drive_roots
@@ -1147,6 +1147,7 @@ impl CcleanerSoftlinkPanel {
             };
             let _ = sender.send(WorkerMessage::Analysis(result));
         });
+        self.activity_tasks.track_shutdown_worker(worker);
     }
 
     fn start_recommendation_scan(&mut self, language: Language) {
@@ -1163,11 +1164,12 @@ impl CcleanerSoftlinkPanel {
         let progress = Arc::clone(&self.progress);
         let (sender, receiver) = mpsc::channel();
         self.receiver = Some(receiver);
-        thread::spawn(move || {
+        let worker = thread::spawn(move || {
             let report = |value| set_progress(&progress, ProgressSnapshot::Recommendation(value));
             let result = provider.recommend(&roots, &cancellation, &report);
             let _ = sender.send(WorkerMessage::Recommendation(result));
         });
+        self.activity_tasks.track_shutdown_worker(worker);
     }
 
     fn start_migration(&mut self, language: Language) {
@@ -1190,12 +1192,13 @@ impl CcleanerSoftlinkPanel {
         let progress = Arc::clone(&self.progress);
         let (sender, receiver) = mpsc::channel();
         self.receiver = Some(receiver);
-        thread::spawn(move || {
+        let worker = thread::spawn(move || {
             let report = |value| set_progress(&progress, ProgressSnapshot::Operation(value));
             let result =
                 provider.migrate(&analysis, confirmed, &confirmation, &cancellation, &report);
             let _ = sender.send(WorkerMessage::Migration(result));
         });
+        self.activity_tasks.track_shutdown_worker(worker);
     }
 
     fn start_history_refresh(&mut self, language: Language) {
@@ -1206,9 +1209,10 @@ impl CcleanerSoftlinkPanel {
         let provider = Arc::clone(&self.provider);
         let (sender, receiver) = mpsc::channel();
         self.receiver = Some(receiver);
-        thread::spawn(move || {
+        let worker = thread::spawn(move || {
             let _ = sender.send(WorkerMessage::History(provider.history()));
         });
+        self.activity_tasks.track_shutdown_worker(worker);
     }
 
     fn try_start_entry_analysis(&mut self, host_busy: bool, language: Language) {
@@ -1258,11 +1262,12 @@ impl CcleanerSoftlinkPanel {
         let progress = Arc::clone(&self.progress);
         let (sender, receiver) = mpsc::channel();
         self.receiver = Some(receiver);
-        thread::spawn(move || {
+        let worker = thread::spawn(move || {
             let report = |value| set_progress(&progress, ProgressSnapshot::Operation(value));
             let result = provider.undo(&record, confirmed, &confirmation, &cancellation, &report);
             let _ = sender.send(WorkerMessage::Undo(result));
         });
+        self.activity_tasks.track_shutdown_worker(worker);
     }
 
     fn begin_operation(&mut self, operation: Operation, language: Language) {

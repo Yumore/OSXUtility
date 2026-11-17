@@ -1169,3 +1169,9 @@ Rust 已将 Agent 资源发现、系统提示词、请求超时和扩展主题�
 大文件扫描的磁盘类型缓存读取或写入失败，现除在 Cleanup 页面显示外，也会写入限频 Activity 会话诊断，供当前会话诊断导出查看。统一 Rust 版本使用有界、原子替换的跨平台缓存；缓存故障不会阻断扫描，也不把所选扫描目录作为诊断字段。
 
 本项承接旧 `get_scan_threads_cached` 对缓存读写异常写入后台日志的可观察性，不迁入 Cleaner Plus 专用的 Python/PySide UI。锁定离线 macOS unified-app Cargo 检查和 `git diff --check` 通过；未运行测试、GUI或 Windows/Linux 构建。
+
+## 2026-11-18 退出时取消后台任务
+
+Rust 统一应用退出时，现向 Activity 中仍登记的所有可取消任务发送取消信号，再等待 Cleaner Plus Toolbox 的扫描、迁移/处置和定位后台线程最多 8 秒，之后保存自动化偏好和 Cleaner Plus 规则。已完成并注销令牌的任务不受影响。其它页面的可取消任务会收到停止信号，但不纳入此 Toolbox 等待窗口。
+
+Toolbox 线程句柄由 Activity 统一持有；等待通过线程完成状态检查，不依赖已经停止的 UI 事件循环。等待超时或 worker panic 时只输出通用 stderr 提示，避免记录路径；操作结果和断点仍由各 provider 现有流程处理。锁定离线 macOS unified-app Cargo 检查通过；未运行测试、GUI或 Windows/Linux 构建。

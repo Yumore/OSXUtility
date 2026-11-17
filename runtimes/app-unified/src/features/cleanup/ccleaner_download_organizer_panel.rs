@@ -738,7 +738,7 @@ impl CCleanerDownloadOrganizerPanel {
             *slot = None;
         }
         let (sender, receiver) = mpsc::channel();
-        thread::spawn(move || {
+        let worker = thread::spawn(move || {
             let target_is_still_local = !automatic_entry
                 || (roots.len() == 1
                     && local_drive_roots.iter().any(|local_root| {
@@ -755,6 +755,7 @@ impl CCleanerDownloadOrganizerPanel {
             };
             let _ = sender.send(WorkerMessage::Scan(result));
         });
+        self.activity_tasks.track_shutdown_worker(worker);
         self.receiver = Some(receiver);
         self.active_operation = Some(ActiveOperation::Scan);
         self.shown = PAGE_SIZE;
@@ -807,7 +808,7 @@ impl CCleanerDownloadOrganizerPanel {
             *slot = None;
         }
         let (sender, receiver) = mpsc::channel();
-        thread::spawn(move || {
+        let worker = thread::spawn(move || {
             let result = provider.delete_selected(
                 &scan_id,
                 &ids,
@@ -822,6 +823,7 @@ impl CCleanerDownloadOrganizerPanel {
             );
             let _ = sender.send(WorkerMessage::Delete(result));
         });
+        self.activity_tasks.track_shutdown_worker(worker);
         self.receiver = Some(receiver);
         self.active_operation = Some(ActiveOperation::Delete);
         self.pending_confirmation = false;
@@ -836,9 +838,10 @@ impl CCleanerDownloadOrganizerPanel {
         let provider = Arc::clone(&self.provider);
         self.begin_activity(ActiveOperation::Reveal, language, None);
         let (sender, receiver) = mpsc::channel();
-        thread::spawn(move || {
+        let worker = thread::spawn(move || {
             let _ = sender.send(WorkerMessage::Reveal(provider.reveal(&scan_id, &id)));
         });
+        self.activity_tasks.track_shutdown_worker(worker);
         self.receiver = Some(receiver);
         self.active_operation = Some(ActiveOperation::Reveal);
         self.error = None;

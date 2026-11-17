@@ -5,7 +5,8 @@ use app_core::event::TaskEvent;
 use app_core::operation_id::OperationId;
 use std::collections::HashMap;
 use std::sync::{mpsc::Sender, Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub(crate) enum ActivityCenterEvent {
     Task(OperationId, TaskEvent),
@@ -29,6 +30,7 @@ pub(crate) struct ActivityTaskHandle {
     sender: Sender<ActivityCenterEvent>,
     cancellations: Arc<Mutex<HashMap<OperationId, CancellationToken>>>,
     sampled_diagnostic_counts: Arc<Mutex<HashMap<String, usize>>>,
+    shutdown_workers: Arc<Mutex<Vec<JoinHandle<()>>>>,
 }
 
 impl ActivityTaskHandle {
@@ -40,6 +42,7 @@ impl ActivityTaskHandle {
             sender,
             cancellations,
             sampled_diagnostic_counts: Arc::new(Mutex::new(HashMap::new())),
+            shutdown_workers: Arc::new(Mutex::new(Vec::new())),
         }
     }
 
@@ -185,6 +188,61 @@ impl ActivityTaskHandle {
             true
         } else {
             false
+        }
+    }
+
+    pub(crate) fn cancel_all_active(&self) {
+        let cancellations = self
+            .cancellations
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .values()
+            .cloned()
+            .collect::<Vec<_>>();
+        for cancellation in cancellations {
+            cancellation.cancel();
+        }
+    }
+
+    pub(crate) fn track_shutdown_worker(&self, worker: JoinHandle<()>) {
+        let mut workers = self
+            .shutdown_workers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        workers.retain(|worker| !worker.is_finished());
+        workers.push(worker);
+    }
+
+    pub(crate) fn wait_for_shutdown_workers(&self, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        let mut workers_joined_cleanly = true;
+        loop {
+            let (finished_workers, all_finished) = {
+                let mut workers = self
+                    .shutdown_workers
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let mut finished = Vec::new();
+                let mut index = 0;
+                while index < workers.len() {
+                    if workers[index].is_finished() {
+                        finished.push(workers.swap_remove(index));
+                    } else {
+                        index += 1;
+                    }
+                }
+                (finished, workers.is_empty())
+            };
+            for worker in finished_workers {
+                workers_joined_cleanly &= worker.join().is_ok();
+            }
+            if all_finished {
+                return workers_joined_cleanly;
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
         }
     }
 

@@ -652,7 +652,7 @@ impl CcleanerCacheMigrationPanel {
         let progress = Arc::clone(&self.progress);
         let (sender, receiver) = mpsc::channel();
         self.receiver = Some(receiver);
-        thread::spawn(move || {
+        let worker = thread::spawn(move || {
             let report = |value: CcleanerCacheScanProgress| {
                 let message = if value.message.is_empty() {
                     value.current_path
@@ -672,6 +672,7 @@ impl CcleanerCacheMigrationPanel {
             let result = provider.scan(category.as_deref(), min_size, &cancellation, &report);
             let _ = sender.send(WorkerMessage::Scan(result));
         });
+        self.activity_tasks.track_shutdown_worker(worker);
     }
 
     fn start_migration(&mut self, language: Language) {
@@ -713,7 +714,7 @@ impl CcleanerCacheMigrationPanel {
         let progress = Arc::clone(&self.progress);
         let (sender, receiver) = mpsc::channel();
         self.receiver = Some(receiver);
-        thread::spawn(move || {
+        let worker = thread::spawn(move || {
             let report = |value: CcleanerCacheMigrationProgress| {
                 let message = if value.message.is_empty() {
                     value.current_path
@@ -733,6 +734,7 @@ impl CcleanerCacheMigrationPanel {
             let result = provider.migrate_batch(&request, &cancellation, &report);
             let _ = sender.send(WorkerMessage::Migration(result));
         });
+        self.activity_tasks.track_shutdown_worker(worker);
     }
 
     pub(super) fn poll(&mut self, context: &egui::Context, language: Language) {

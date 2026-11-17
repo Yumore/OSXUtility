@@ -9438,6 +9438,13 @@ impl eframe::App for UnifiedApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.activity_task_handle.cancel_all_active();
+        if !self
+            .activity_task_handle
+            .wait_for_shutdown_workers(std::time::Duration::from_secs(8))
+        {
+            eprintln!("A Cleaner Plus Toolbox worker did not finish cleanly during shutdown; partial progress may require review.");
+        }
         self.persist_automation();
         #[cfg(windows)]
         {
