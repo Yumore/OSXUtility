@@ -65,6 +65,8 @@ mod cleanup;
 mod disk_scan_profile;
 #[path = "features/cleanup/cleanup_ui.rs"]
 mod cleanup_ui;
+#[path = "features/cleanup/file_context_actions.rs"]
+mod file_context_actions;
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/cleanup/stale_uninstall_panel.rs"]
 mod stale_uninstall_panel;
@@ -787,6 +789,7 @@ struct UnifiedApp {
     scan_path: String,
     cleanup_path: String,
     cleanup_tab: cleanup_ui::CleanupTab,
+    cleanup_path_action_notice: Option<Result<(), String>>,
     #[cfg(windows)]
     stale_uninstall_panel: stale_uninstall_panel::StaleUninstallPanel,
     #[cfg(windows)]
@@ -2243,6 +2246,7 @@ impl UnifiedApp {
             scan_path: String::new(),
             cleanup_path: cleanup::default_scan_path(),
             cleanup_tab: cleanup_ui::CleanupTab::LargeFiles,
+            cleanup_path_action_notice: None,
             #[cfg(windows)]
             stale_uninstall_panel,
             #[cfg(windows)]

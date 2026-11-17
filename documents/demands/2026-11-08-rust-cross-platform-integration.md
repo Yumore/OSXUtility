@@ -1039,3 +1039,9 @@ Windows 右键菜单扫描和禁用/启用/删除操作现在进入共享 Activi
 删除仅处理用户选择的键。执行前重新扫描；若重扫有错误则整批停止，若选中条目已变化或消失则跳过。删除前要求输入精确确认短语，界面明确提示注册表键及子项将被永久删除且应用不创建备份。Windows provider 限制路径为三个卸载根目录下的单个直接子键；Activity 只保留数量摘要，不写注册表路径。
 
 定向格式检查、`git diff --check`、三语词条/占位符静态核对及锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。Windows 条件编译 provider、Windows 构建、GUI 与真实注册表操作未验证；未运行测试。
+
+## 2026-11-18 Cleanup 结果路径菜单
+
+统一 Cleanup 的大文件、重复文件（包含保留副本）、空文件夹及 macOS 残留候选路径支持右键操作：复制路径、打开文件、在系统文件管理器中定位文件或文件夹。命令使用独立参数启动，不经过 shell；“打开文件”遇到已消失路径会显示错误，“定位”遇到已消失路径会尝试打开其现存父目录。复制成功提示和操作失败提示留在页面，不写入 Activity 或 Automation。
+
+右键菜单文案支持简中、繁中和英语。新路径操作模块格式检查、`git diff --check`、五个文案键三语/占位符核对及锁定离线 macOS unified-app Cargo 检查通过。macOS 主机未验证 Windows/Linux 文件管理器进程行为，也未运行 GUI、测试或实际打开文件。

@@ -73,6 +73,29 @@ impl UnifiedApp {
             self.preferences.language,
             "nav_cleanup",
         ));
+        if let Some(notice) = &self.cleanup_path_action_notice {
+            match notice {
+                Ok(()) => {
+                    ui.colored_label(
+                        app_material::success(),
+                        crate::language::text(
+                            self.preferences.language,
+                            "cleanup_context_copy_succeeded",
+                        ),
+                    );
+                }
+                Err(error) => {
+                    ui.colored_label(
+                        app_material::error(),
+                        crate::language::text(
+                            self.preferences.language,
+                            "cleanup_context_action_failed",
+                        )
+                        .replace("{error}", error),
+                    );
+                }
+            }
+        }
         #[cfg(windows)]
         if self.cleanup_tab == CleanupTab::KuduLeftovers {
             if !self.kudu_leftovers_tab_active {
@@ -1093,6 +1116,7 @@ impl UnifiedApp {
             );
         }
         let mut selected = None;
+        let mut path_action = None;
         let busy = self.cleanup_busy();
         egui::ScrollArea::vertical().show(ui, |ui| {
             for candidate in candidates {
@@ -1106,7 +1130,12 @@ impl UnifiedApp {
                         ));
                     });
                     ui.small(&candidate.bundle_identifier);
-                    ui.small(candidate.path.display().to_string());
+                    show_cleanup_path_context_menu(
+                        ui,
+                        &candidate.path,
+                        self.preferences.language,
+                        &mut path_action,
+                    );
                     if ui
                         .add_enabled(
                             !busy,
@@ -1126,6 +1155,9 @@ impl UnifiedApp {
                 ui.add_space(8.0);
             }
         });
+        if let Some((action, path)) = path_action {
+            self.apply_cleanup_path_action(ui.ctx(), action, path);
+        }
         if let Some(candidate) = selected {
             self.confirm_orphan_trash = Some(candidate);
         }
@@ -1254,12 +1286,18 @@ impl UnifiedApp {
             );
         }
         let mut selected = None;
+        let mut path_action = None;
         let busy = self.cleanup_busy();
         egui::ScrollArea::vertical().show(ui, |ui| {
             for folder in &report.folders {
                 material_card(ui, self.theme, |ui| {
                     ui.strong(folder.file_name().unwrap_or_default().to_string_lossy());
-                    ui.small(folder.display().to_string());
+                    show_cleanup_path_context_menu(
+                        ui,
+                        folder,
+                        self.preferences.language,
+                        &mut path_action,
+                    );
                     if ui
                         .add_enabled(
                             !busy,
@@ -1279,6 +1317,9 @@ impl UnifiedApp {
                 ui.add_space(8.0);
             }
         });
+        if let Some((action, path)) = path_action {
+            self.apply_cleanup_path_action(ui.ctx(), action, path);
+        }
         if let Some(folder) = selected {
             self.confirm_empty_folder_trash = Some(folder);
         }
@@ -1448,16 +1489,19 @@ impl UnifiedApp {
             );
         }
         let mut selected = None;
+        let mut path_action = None;
         let busy = self.cleanup_busy();
         egui::ScrollArea::vertical().show(ui, |ui| {
             for file in &report.files {
                 material_card(ui, self.theme, |ui| {
                     ui.strong(file.path.file_name().unwrap_or_default().to_string_lossy());
-                    ui.small(format!(
-                        "{:.1} MiB · {}",
-                        file.size as f64 / 1_048_576.0,
-                        file.path.display()
-                    ));
+                    ui.small(format!("{:.1} MiB", file.size as f64 / 1_048_576.0));
+                    show_cleanup_path_context_menu(
+                        ui,
+                        &file.path,
+                        self.preferences.language,
+                        &mut path_action,
+                    );
                     if ui
                         .add_enabled(
                             !busy && file.modified.is_some(),
@@ -1483,6 +1527,9 @@ impl UnifiedApp {
                 ui.add_space(8.0);
             }
         });
+        if let Some((action, path)) = path_action {
+            self.apply_cleanup_path_action(ui.ctx(), action, path);
+        }
         if let Some(file) = selected {
             self.confirm_large_file_trash = Some(file);
         }
@@ -1631,6 +1678,7 @@ impl UnifiedApp {
             );
         }
         let mut selected = None;
+        let mut path_action = None;
         let busy = self.cleanup_busy();
         egui::ScrollArea::vertical().show(ui, |ui| {
             for group in &report.groups {
@@ -1647,16 +1695,26 @@ impl UnifiedApp {
                         ),
                     );
                     if let Some(keeper) = group.files.first() {
-                        ui.small(format!(
-                            "{}: {}",
-                            crate::language::text(self.preferences.language, "cleanup_label_keep"),
-                            keeper.path.display()
+                        ui.small(crate::language::text(
+                            self.preferences.language,
+                            "cleanup_label_keep",
                         ));
+                        show_cleanup_path_context_menu(
+                            ui,
+                            &keeper.path,
+                            self.preferences.language,
+                            &mut path_action,
+                        );
                         for file in group.files.iter().skip(1) {
                             let system_drive_guard =
                                 crate::cleanup::duplicate_candidate_system_drive_guard(&file.path);
                             ui.horizontal(|ui| {
-                                ui.small(file.path.display().to_string());
+                                show_cleanup_path_context_menu(
+                                    ui,
+                                    &file.path,
+                                    self.preferences.language,
+                                    &mut path_action,
+                                );
                                 if ui
                                     .add_enabled(
                                         !busy
@@ -1701,6 +1759,9 @@ impl UnifiedApp {
                 ui.add_space(8.0);
             }
         });
+        if let Some((action, path)) = path_action {
+            self.apply_cleanup_path_action(ui.ctx(), action, path);
+        }
         if let Some(selection) = selected {
             self.confirm_duplicate_trash = Some(selection);
         }
@@ -1767,6 +1828,82 @@ impl UnifiedApp {
             self.start_duplicate_trash(keeper, candidate, size, hash, self.preferences.language);
         }
     }
+
+    fn apply_cleanup_path_action(
+        &mut self,
+        context: &egui::Context,
+        action: crate::file_context_actions::FileContextAction,
+        path: std::path::PathBuf,
+    ) {
+        match action {
+            crate::file_context_actions::FileContextAction::Copy => {
+                context.copy_text(path.display().to_string());
+                self.cleanup_path_action_notice = Some(Ok(()));
+            }
+            action => {
+                self.cleanup_path_action_notice = match
+                    crate::file_context_actions::execute(action, &path)
+                {
+                    Ok(()) => None,
+                    Err(error) => Some(Err(error)),
+                };
+            }
+        }
+    }
+}
+
+fn show_cleanup_path_context_menu(
+    ui: &mut egui::Ui,
+    path: &std::path::Path,
+    language: crate::language::Language,
+    action: &mut Option<(crate::file_context_actions::FileContextAction, std::path::PathBuf)>,
+) {
+    let response = ui.small(path.display().to_string());
+    response.context_menu(|ui| {
+        if ui
+            .button(crate::language::text(language, "cleanup_context_copy_path"))
+            .clicked()
+        {
+            *action = Some((
+                crate::file_context_actions::FileContextAction::Copy,
+                path.to_path_buf(),
+            ));
+            ui.close();
+        }
+        ui.separator();
+        if ui
+            .add_enabled(
+                path.is_file(),
+                egui::Button::new(crate::language::text(
+                    language,
+                    "cleanup_context_open_file",
+                )),
+            )
+            .clicked()
+        {
+            *action = Some((
+                crate::file_context_actions::FileContextAction::Open,
+                path.to_path_buf(),
+            ));
+            ui.close();
+        }
+        if ui
+            .add_enabled(
+                path.exists(),
+                egui::Button::new(crate::language::text(
+                    language,
+                    "cleanup_context_reveal_path",
+                )),
+            )
+            .clicked()
+        {
+            *action = Some((
+                crate::file_context_actions::FileContextAction::Reveal,
+                path.to_path_buf(),
+            ));
+            ui.close();
+        }
+    });
 }
 
 fn orphaned_category_label(

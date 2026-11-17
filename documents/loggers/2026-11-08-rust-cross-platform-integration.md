@@ -536,3 +536,5 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 2026-11-17 Cleaner Plus 重复文件扫描取消：扫描任务现使用 Activity 共享令牌，可在目录遍历及文件分块哈希期间停止；停止后清除部分结果并记为 Cancelled，避免把取消误记为失败。扫描完成与取消同时到达时也按取消丢弃结果。三种语言新增固定状态文案。定向 rustfmt、`git diff --check` 和锁定离线 macOS app-unified Cargo 检查通过；未运行测试、GUI、真实扫描或文件处置。此主机未验证 Windows 构建与运行。
 
 2026-11-18 Windows 卸载注册表残留迁移：统一 Cleanup 新增 Windows 专属扫描和用户选择删除页，覆盖 HKLM 64 位/WOW6432Node 与 HKCU 下 InstallLocation 非空且目录缺失的卸载项。扫描支持取消并丢弃部分结果；删除前重扫并比较完整候选，重扫有错误时不执行删除，变化或消失的项目跳过。删除限于三个受支持根下的直接子键，需要输入精确确认短语；UI 明示永久删除且不创建备份。Activity 只记录计数，不含注册表路径。定向新文件 rustfmt、`git diff --check`、三语词条/占位符静态核对和锁定离线 macOS app-unified 检查通过；Windows cfg provider/路由、Windows 构建、GUI及注册表操作未验证，未运行测试。
+
+2026-11-18 Cleanup 结果路径菜单迁移：大文件、重复文件及其保留副本、空文件夹、macOS 残留候选增加复制路径、打开文件和文件管理器定位操作。按平台以参数启动 Explorer、Finder `open` 或 Linux `xdg-open`，不经过 shell；“定位”在目标消失时回退到现存父目录。复制成功和操作失败提示显示在页面，不记入 Activity/Automation。五个文案键三语/占位符核对、路径操作新文件 rustfmt、`git diff --check` 和锁定离线 macOS unified-app Cargo 检查通过；Windows/Linux 命令运行和 GUI 未验证，未运行测试。
