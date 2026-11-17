@@ -182,6 +182,46 @@ impl CcleanerRuleManagerPanel {
         self.preferences.rule_type_order = build_ccleaner_rule_type_order(&rules);
     }
 
+    fn move_ordered_rule_to(&mut self, identity: &str, destination_child: usize) -> bool {
+        let mut rules = merge_ccleaner_rule_sets(
+            &self.builtin_rules,
+            &self.custom_rules,
+            &self.preferences.rule_type_order,
+        );
+        let Some(from) = rules
+            .iter()
+            .position(|rule| ccleaner_rule_identity(rule) == identity)
+        else {
+            return false;
+        };
+        if destination_child > rules.len()
+            || destination_child == from
+            || destination_child == from + 1
+        {
+            return false;
+        }
+
+        let rule = rules.remove(from);
+        let destination = if destination_child > from {
+            destination_child - 1
+        } else {
+            destination_child
+        };
+        rules.insert(destination, rule);
+        self.builtin_rules = rules
+            .iter()
+            .filter(|rule| !rule.is_custom)
+            .cloned()
+            .collect();
+        self.custom_rules = rules
+            .iter()
+            .filter(|rule| rule.is_custom)
+            .cloned()
+            .collect();
+        self.preferences.rule_type_order = build_ccleaner_rule_type_order(&rules);
+        true
+    }
+
     fn remove_custom_rule_order_entry(&mut self, custom_index: usize) {
         let mut seen = 0;
         if let Some(order_index) = self
@@ -426,6 +466,7 @@ impl CcleanerRuleManagerPanel {
                 })
                 .body(|mut body| {
                     let mut move_request = None;
+                    let mut drag_request = None;
                     let mut delete_request = None;
                     let mut edit_request = None;
                     let mut range_request = None;
@@ -458,6 +499,14 @@ impl CcleanerRuleManagerPanel {
                     for (visible_index, (order_index, is_custom, index)) in
                         visible_rule_indices.iter().copied().enumerate()
                     {
+                        let row_identity = {
+                            let rule = if is_custom {
+                                &self.custom_rules[index]
+                            } else {
+                                &self.builtin_rules[index]
+                            };
+                            ccleaner_rule_identity(rule)
+                        };
                         body.row(30.0, |mut row| {
                             row.col(|ui| {
                                 let rule = if is_custom {
@@ -465,11 +514,18 @@ impl CcleanerRuleManagerPanel {
                                 } else {
                                     &mut self.builtin_rules[index]
                                 };
+                                let drag_active =
+                                    egui::DragAndDrop::has_payload_of_type::<String>(ui.ctx());
+                                let enabled_before_click = rule.enabled;
                                 let enabled = ui.checkbox(&mut rule.enabled, "");
                                 if enabled.changed() {
-                                    changed = true;
+                                    if drag_active {
+                                        rule.enabled = enabled_before_click;
+                                    } else {
+                                        changed = true;
+                                    }
                                 }
-                                if enabled.clicked() {
+                                if enabled.clicked() && !drag_active {
                                     let identity = ccleaner_rule_identity(rule);
                                     if shift_pressed {
                                         if let (Some(anchor_index), Some(anchor_enabled)) =
@@ -484,6 +540,7 @@ impl CcleanerRuleManagerPanel {
                                         range_anchor = Some(identity);
                                     }
                                 }
+                                record_rule_drop(ui, order_index, &mut drag_request);
                             });
                             row.col(|ui| {
                                 let rule = if is_custom {
@@ -491,7 +548,17 @@ impl CcleanerRuleManagerPanel {
                                 } else {
                                     &self.builtin_rules[index]
                                 };
-                                ui.label(&rule.name);
+                                ui.dnd_drag_source(
+                                    ui.id().with("ccleaner_rule_drag_source"),
+                                    row_identity.clone(),
+                                    |ui| {
+                                        ui.add_sized(
+                                            ui.available_size(),
+                                            egui::Label::new(&rule.name).truncate(),
+                                        );
+                                    },
+                                );
+                                record_rule_drop(ui, order_index, &mut drag_request);
                             });
                             row.col(|ui| {
                                 let rule = if is_custom {
@@ -499,7 +566,20 @@ impl CcleanerRuleManagerPanel {
                                 } else {
                                     &self.builtin_rules[index]
                                 };
-                                ui.label(&rule.path).on_hover_text(&rule.path);
+                                ui.dnd_drag_source(
+                                    ui.id().with("ccleaner_rule_drag_source"),
+                                    row_identity.clone(),
+                                    |ui| {
+                                        ui.add_sized(
+                                            ui.available_size(),
+                                            egui::Label::new(&rule.path)
+                                                .truncate()
+                                                .selectable(false),
+                                        )
+                                        .on_hover_text(&rule.path);
+                                    },
+                                );
+                                record_rule_drop(ui, order_index, &mut drag_request);
                             });
                             row.col(|ui| {
                                 let rule = if is_custom {
@@ -507,7 +587,18 @@ impl CcleanerRuleManagerPanel {
                                 } else {
                                     &self.builtin_rules[index]
                                 };
-                                ui.label(kind_label(language, rule.kind));
+                                let label = kind_label(language, rule.kind);
+                                ui.dnd_drag_source(
+                                    ui.id().with("ccleaner_rule_drag_source"),
+                                    row_identity.clone(),
+                                    |ui| {
+                                        ui.add_sized(
+                                            ui.available_size(),
+                                            egui::Label::new(label).truncate(),
+                                        );
+                                    },
+                                );
+                                record_rule_drop(ui, order_index, &mut drag_request);
                             });
                             row.col(|ui| {
                                 let rule = if is_custom {
@@ -515,7 +606,20 @@ impl CcleanerRuleManagerPanel {
                                 } else {
                                     &self.builtin_rules[index]
                                 };
-                                ui.label(&rule.note).on_hover_text(&rule.note);
+                                ui.dnd_drag_source(
+                                    ui.id().with("ccleaner_rule_drag_source"),
+                                    row_identity.clone(),
+                                    |ui| {
+                                        ui.add_sized(
+                                            ui.available_size(),
+                                            egui::Label::new(&rule.note)
+                                                .truncate()
+                                                .selectable(false),
+                                        )
+                                        .on_hover_text(&rule.note);
+                                    },
+                                );
+                                record_rule_drop(ui, order_index, &mut drag_request);
                             });
                             row.col(|ui| {
                                 let rule = if is_custom {
@@ -523,14 +627,20 @@ impl CcleanerRuleManagerPanel {
                                 } else {
                                     &self.builtin_rules[index]
                                 };
+                                let drag_active =
+                                    egui::DragAndDrop::has_payload_of_type::<String>(ui.ctx());
                                 ui.horizontal(|ui| {
-                                    if ui.small_button("↑").clicked() && visible_index > 0 {
+                                    if ui.small_button("↑").clicked()
+                                        && !drag_active
+                                        && visible_index > 0
+                                    {
                                         move_request = Some((
                                             order_index,
                                             visible_rule_indices[visible_index - 1].0,
                                         ));
                                     }
                                     if ui.small_button("↓").clicked()
+                                        && !drag_active
                                         && visible_index + 1 < visible_rule_indices.len()
                                     {
                                         move_request = Some((
@@ -542,19 +652,21 @@ impl CcleanerRuleManagerPanel {
                                         if ui
                                             .small_button(text(language, "rule_manager_edit"))
                                             .clicked()
+                                            && !drag_active
                                         {
                                             edit_request = Some(rule.clone());
                                         }
                                         if ui
                                             .small_button(text(language, "rule_manager_delete"))
                                             .clicked()
+                                            && !drag_active
                                         {
                                             delete_request = Some(rule.clone());
                                         }
                                     } else {
                                         if ui
                                             .add_enabled(
-                                                !protect_builtin_rules,
+                                                !protect_builtin_rules && !drag_active,
                                                 egui::Button::new(text(
                                                     language,
                                                     "rule_manager_delete",
@@ -567,6 +679,7 @@ impl CcleanerRuleManagerPanel {
                                         ui.weak(text(language, "rule_manager_builtin"));
                                     }
                                 });
+                                record_rule_drop(ui, order_index, &mut drag_request);
                             });
                         });
                     }
@@ -587,7 +700,9 @@ impl CcleanerRuleManagerPanel {
                             rule.enabled = enabled;
                         }
                     }
-                    if let Some((from, to)) = move_request {
+                    if let Some((identity, destination_child)) = drag_request {
+                        changed |= self.move_ordered_rule_to(&identity, destination_child);
+                    } else if let Some((from, to)) = move_request {
                         self.swap_ordered_rules(from, to);
                         changed = true;
                     }
@@ -1125,6 +1240,22 @@ impl CcleanerRuleManagerPanel {
         }
         let _ = language;
     }
+}
+
+fn record_rule_drop(ui: &mut egui::Ui, order_index: usize, request: &mut Option<(String, usize)>) {
+    let response = ui.interact(
+        ui.max_rect(),
+        ui.id().with("ccleaner_rule_drop_target"),
+        egui::Sense::hover(),
+    );
+    let Some(identity) = response.dnd_release_payload::<String>() else {
+        return;
+    };
+    let pointer_y = response
+        .interact_pointer_pos()
+        .map_or(response.rect.center().y, |position| position.y);
+    let after = pointer_y > response.rect.center().y;
+    *request = Some((identity.as_ref().clone(), order_index + usize::from(after)));
 }
 
 fn matches_query(rule: &CcleanerRule, query: &str) -> bool {
