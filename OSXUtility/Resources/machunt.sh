@@ -48,6 +48,7 @@ NATIVE_KNOWN_IOCS=0
 NATIVE_TCC_ACCESS=0
 NATIVE_ACCOUNTS=0
 NATIVE_SSH_KEYS=0
+NATIVE_NETWORK_NEIGHBORHOOD=0
 for arg in "$@"; do
   case "$arg" in
     --json)        WANT_JSON=1 ;;
@@ -70,6 +71,7 @@ for arg in "$@"; do
     --native-tcc-access) NATIVE_TCC_ACCESS=1 ;;
     --native-accounts) NATIVE_ACCOUNTS=1 ;;
     --native-ssh-keys) NATIVE_SSH_KEYS=1 ;;
+    --native-network-neighborhood) NATIVE_NETWORK_NEIGHBORHOOD=1 ;;
     -v|--version)
       printf 'machunt v%s\n' "$MACHUNT_VERSION"; exit 0 ;;
     -h|--help)
@@ -120,6 +122,8 @@ Options:
                   With --app-integration, leave account and sudoers checks to the Rust host
   --native-ssh-keys
                   With --app-integration, leave authorized-key checks to the Rust host
+  --native-network-neighborhood
+                  With --app-integration, leave duplicate-ARP checks to the Rust host
   -h, --help      Show this help
 
 The full text report is saved in the directory you run the tool from,
@@ -737,6 +741,7 @@ done
 fi
 
 # =====================================================================
+if [ "$APP_INTEGRATION" -eq 0 ] || [ "$NATIVE_NETWORK_NEIGHBORHOOD" -eq 0 ]; then
 section "20. NETWORK NEIGHBORHOOD — gateway, ARP & Wi-Fi (MITM check)"
 # A rogue default gateway or spoofed ARP entry = someone intercepting traffic.
 gw="$(route -n get default 2>/dev/null | awk '/gateway:/{print $2}')"
@@ -751,6 +756,7 @@ arp -an 2>/dev/null | sed 's/^/    /' | tee -a "$REPORT"
 # Duplicate MACs across different IPs can indicate ARP-spoofing
 dupmac="$(arp -an 2>/dev/null | grep -oE '([0-9a-f]{1,2}:){5}[0-9a-f]{1,2}' | sort | uniq -d)"
 [ -n "$dupmac" ] && warn "Same MAC appears for multiple IPs (possible ARP spoofing): $dupmac"
+fi
 
 # =====================================================================
 section "21. XPROTECT & SECURITY-UPDATE FRESHNESS"

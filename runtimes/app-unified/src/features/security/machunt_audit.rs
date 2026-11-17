@@ -29,6 +29,9 @@ mod kernel_extensions;
 #[path = "machunt_audit/known_iocs.rs"]
 mod known_iocs;
 #[cfg(target_os = "macos")]
+#[path = "machunt_audit/network_neighborhood.rs"]
+mod network_neighborhood;
+#[cfg(target_os = "macos")]
 #[path = "machunt_audit/persistence.rs"]
 mod persistence;
 #[cfg(target_os = "macos")]
@@ -121,6 +124,7 @@ fn scan_macos() -> Result<Report, String> {
             "--native-tcc-access",
             "--native-accounts",
             "--native-ssh-keys",
+            "--native-network-neighborhood",
         ])
         .current_dir(work_path)
         .env("TMPDIR", work_path)
@@ -171,6 +175,7 @@ fn scan_macos() -> Result<Report, String> {
     merge_native_report(&mut report, tcc_access::scan());
     merge_native_report(&mut report, accounts::scan());
     merge_native_report(&mut report, ssh_keys::scan());
+    merge_native_report(&mut report, network_neighborhood::scan());
     Ok(report)
 }
 

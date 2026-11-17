@@ -1295,3 +1295,7 @@ hosts 内容最多读取 1 MiB，超过或读取中断显示通用不完整提�
 第 19 节分别检查 `/var/root/.ssh/authorized_keys` 和 `$HOME/.ssh/authorized_keys` 的可读文件；每个含至少一条非空、非注释行的文件沿用 medium/-4。authorized_keys 正文只用于计数，不保存密钥内容；当两个路径相同仍按上游循环分别计数。key 文件以非阻塞方式打开并确认是普通文件，避免异常路径（如命名管道）挂住扫描。DSCL 查询单次 2 秒、每流 256 KiB，用户最多 1,000 个、账户段总计 45 秒；sudoers 最多 1,000 项、每文件 1 MiB；key 文件最多读取 1 MiB。
 
 新增 `--native-accounts` 与 `--native-ssh-keys` 只在 app-integration 一起使用时跳过旧 shell 区段；独立 Machunt 保持原行为。应用 JSON 原本把这两节告警计入 other findings，Rust 保持该计数和评分、不新增详情。验证：定向 Rust 格式、`bash -n`、`git diff --check` 和锁定离线 macOS app Cargo check；未运行测试、DSCL/文件扫描、Machunt、GUI 或 Windows/Linux 构建。
+
+## 2026-11-18 Machunt 重复 ARP 地址检查迁入 Rust
+
+第 20 节中网关、Wi-Fi 名称和 ARP 邻居原始列表只是信息文本，没有进入 app JSON；Rust 只查询 `arp -an` 并保留重复 MAC 检查。匹配上游小写 MAC 表达式，任意地址重复即沿用一条 medium/-4 finding，不保存邻居明细。ARP 查询最多 8 秒、每个输出流最多 1 MiB；命令缺失维持无告警，超时或输出超限标记结果不完整。`--native-network-neighborhood` 仅在 app-integration 下跳过旧第 20 节，独立脚本保持原行为。验证：定向 Rust 格式、`bash -n`、`git diff --check` 和锁定离线 macOS app Cargo check；未运行测试或真实 ARP 查询。
