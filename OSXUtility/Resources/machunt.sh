@@ -37,6 +37,7 @@ APP_INTEGRATION=0
 NATIVE_SYSTEM_POSTURE=0
 NATIVE_LAUNCH_PERSISTENCE=0
 NATIVE_BACKGROUND_ITEMS=0
+NATIVE_PERSISTENCE_MISC=0
 for arg in "$@"; do
   case "$arg" in
     --json)        WANT_JSON=1 ;;
@@ -48,6 +49,7 @@ for arg in "$@"; do
     --native-system-posture) NATIVE_SYSTEM_POSTURE=1 ;;
     --native-launch-persistence) NATIVE_LAUNCH_PERSISTENCE=1 ;;
     --native-background-items) NATIVE_BACKGROUND_ITEMS=1 ;;
+    --native-persistence-misc) NATIVE_PERSISTENCE_MISC=1 ;;
     -v|--version)
       printf 'machunt v%s\n' "$MACHUNT_VERSION"; exit 0 ;;
     -h|--help)
@@ -76,6 +78,8 @@ Options:
                   With --app-integration, leave LaunchAgent checks to the Rust host
   --native-background-items
                   With --app-integration, leave background-item checks to the Rust host
+  --native-persistence-misc
+                  With --app-integration, leave cron/hook/emond checks to the Rust host
   -h, --help      Show this help
 
 The full text report is saved in the directory you run the tool from,
@@ -318,6 +322,7 @@ fi
 fi
 
 # =====================================================================
+if [ "$APP_INTEGRATION" -eq 0 ] || [ "$NATIVE_PERSISTENCE_MISC" -eq 0 ]; then
 section "4. PERSISTENCE — Cron, periodic, at, login hooks, emond"
 
 info "User crontab:"
@@ -346,6 +351,7 @@ fi
 # periodic scripts that aren't Apple's
 info "Custom /etc/periodic scripts (Apple ships a known set):"
 find /etc/periodic -type f 2>/dev/null | sed 's/^/    /' | tee -a "$REPORT"
+fi
 
 # =====================================================================
 section "5. CONFIGURATION PROFILES (MDM / forced settings)"

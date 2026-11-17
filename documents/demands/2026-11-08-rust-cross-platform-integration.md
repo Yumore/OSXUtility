@@ -1231,3 +1231,11 @@ plist 枚举最多 500 个文件、16 MiB、30 秒（已开始的单 plist 转�
 命令最多运行 8 秒、每个输出流最多 2 MiB；结果显示仍受 Machunt 300 条上限约束，额外名称计入隐藏数量并继续计分。工具缺失时不产生项目，超时/输出超限提供通用诊断和截断状态。随包 MIT 脚本新增 `--native-background-items`，只与 `--app-integration` 同时使用时跳过旧第 3 节；普通独立运行行为不变。第 1–3 节已由 Rust 接手，剩余第 4–23 节和可选第 24 节仍依赖 Bash，因此仍保留脚本和许可证。
 
 验证：定向 `rustfmt --check`、`bash -n OSXUtility/Resources/machunt.sh`、`git diff --check` 与锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、`sfltool`、Machunt、GUI 或 Windows/Linux 构建；没有核对真实系统后台项目数据。
+
+## 2026-11-18 Machunt Cron/LoginHook/emond 检查迁入 Rust
+
+应用内 Machunt 的第 4 节告警现由 Rust 生成可见发现：`/etc/crontab`、`/usr/lib/cron/tabs/*`、`/var/at/tabs/*` 每个存在项按 medium 扣 4 分；用户根目录偏好中的 `LoginHook` 和仅 root 检查的全局 `LoginHook` 各按 critical 扣 30 分；`/etc/emond.d/rules` 中发现不含 `SampleRules` 子串的项目时按 medium 扣 4 分一次。此前这些模块的 JSON 发现仅以 “other findings” 计数；Rust 现在以 Persistence 类别显示标题、路径和有限长度的详情。
+
+cron/at 目录枚举最多 1,000 项、20 秒；`defaults read` 单次最多 4 秒、每个输出流 256 KiB；emond 同样限 1,000 项。超限显示通用截断提示并保留已发现结果。用户 crontab 内容、cron 文件内容和 `/etc/periodic` 文件列表只写入上游完整文本报告，不进入 app-integration JSON；应用原本不显示这些文本，本次仍保持界面范围不变。MIT 脚本新增 `--native-persistence-misc`，仅与 `--app-integration` 同时使用时跳过旧第 4 节；独立脚本不变。第 1–4 节的 app 可见检查现由 Rust 接手，剩余第 5–23 节和可选第 24 节仍依赖 Bash。
+
+验证：定向 `rustfmt --check`、脚本 `bash -n`、`git diff --check` 和锁定离线 macOS app-unified Cargo check 通过。未运行测试、Machunt、`defaults`/cron/emond 查询、GUI 或 Windows/Linux 构建；未检查真实系统计划任务。

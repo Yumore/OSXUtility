@@ -17,6 +17,9 @@ mod background_items;
 #[path = "machunt_audit/persistence.rs"]
 mod persistence;
 #[cfg(target_os = "macos")]
+#[path = "machunt_audit/persistence_misc.rs"]
+mod persistence_misc;
+#[cfg(target_os = "macos")]
 #[path = "machunt_audit/process.rs"]
 mod process;
 #[cfg(target_os = "macos")]
@@ -77,6 +80,7 @@ fn scan_macos() -> Result<Report, String> {
             "--native-system-posture",
             "--native-launch-persistence",
             "--native-background-items",
+            "--native-persistence-misc",
         ])
         .current_dir(work_path)
         .env("TMPDIR", work_path)
@@ -116,6 +120,7 @@ fn scan_macos() -> Result<Report, String> {
     merge_native_report(&mut report, system_posture::scan());
     merge_native_report(&mut report, persistence::scan());
     merge_native_report(&mut report, background_items::scan());
+    merge_native_report(&mut report, persistence_misc::scan());
     Ok(report)
 }
 

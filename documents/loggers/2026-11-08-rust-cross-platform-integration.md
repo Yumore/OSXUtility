@@ -577,3 +577,7 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 2026-11-18 Machunt 注册后台项目检查迁入 Rust：app-integration 下跳过原 shell 第 3 节，由 Rust 直接调用 `/usr/bin/sfltool dumpbtm`，提取大小写敏感且行首可有空白的 `Name:` 字段；非空名称生成 info 发现并按原 low 项每条扣 1 分，详情与原 app 报告一致。原 Apple Events 登录项查询在 app-integration 下原已关闭，保持关闭。命令 8 秒超时、每个输出流 2 MiB、显示最多 300 条，超额计入隐藏数并仍计分；工具缺失无发现，超时/输出上限生成通用诊断。MIT 脚本增加只与 `--app-integration` 配合时生效的 `--native-background-items`，独立模式不变；第 4–23 节与可选第 24 节仍未迁移。
 
 定向 rustfmt、`bash -n`、`git diff --check`、锁定离线 macOS app-unified Cargo check 通过。未运行测试、`sfltool`/Machunt、GUI 或 Windows/Linux 构建。
+
+2026-11-18 Machunt Cron/LoginHook/emond 告警检查迁入 Rust：存在的 `/etc/crontab`、`/usr/lib/cron/tabs/*` 和 `/var/at/tabs/*` 每项 medium/-4；根用户 LoginHook 与 root 环境下全局 LoginHook 分别 critical/-30；emond rules 目录含不带 `SampleRules` 子串的条目时 medium/-4。原 app JSON 仅将这些模块算进 other finding 数，Rust 现显示 Persistence 类别和受限详情。cron/at 目录最多 1,000 项/20 秒，defaults 单次4秒、每流256 KiB，emond最多1,000项。
+
+用户 crontab 内容、cron 文件正文和 `/etc/periodic` 路径列表仅进入上游文本报告，app 从未展示；仍不进入 Material JSON 报告。`--native-persistence-misc` 与 app-integration 同时使用时跳过 shell section 4，普通独立运行保持原行为；section 5–23 与可选24尚未迁移。定向 rustfmt、shell syntax、diff check、macOS app Cargo check 通过。未运行测试或真实系统读取。
