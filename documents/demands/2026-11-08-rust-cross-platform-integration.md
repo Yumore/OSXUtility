@@ -1125,3 +1125,11 @@ Rust 已将 Agent 资源发现、系统提示词、请求超时和扩展主题�
 这只补齐规则配置读取诊断；Python 主程序仍有计划任务、工具箱、配置持久化等后台错误记录与剩余工作流待审计。Python 主程序及两份回归测试继续保留，不据此判定可以清理。
 
 锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过，`git diff --check` 通过；新增代码片段未出现在 rustfmt 格式差异中。整文件 rustfmt 检查仍报告仓库已有的大量无关格式差异，未运行测试、GUI或 Windows/Linux 编译。
+
+## 2026-11-18 Cleaner Plus 软链接历史读取诊断迁移
+
+软链接历史后台读取失败现同时保留页面错误和 Activity 失败状态，并写入限频会话诊断，供当前会话的诊断导出查阅。诊断文本沿用共享长度限制和导出脱敏；不会加入历史记录中的源/目标路径。
+
+此项只补齐历史读取异常的会话诊断，未覆盖 Python 中所有迁移历史写入、断点记录、计划任务与工具箱后台异常。旧 Python 主程序及回归测试继续保留。
+
+锁定离线 macOS unified-app Cargo 检查和 `git diff --check` 通过。软链接面板的整文件 rustfmt 检查仍报告该文件原有的导入排序和长元组格式差异；本次新增分支未出现在 rustfmt 差异中。未运行测试、GUI或 Windows/Linux 构建。

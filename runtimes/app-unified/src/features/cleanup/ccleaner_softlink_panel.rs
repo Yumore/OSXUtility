@@ -418,6 +418,11 @@ impl CcleanerSoftlinkPanel {
                                     );
                                 }
                                 Err(error) => {
+                                    self.activity_tasks.record_sampled_session_error(
+                                        "Read Cleaner Plus soft-link history",
+                                        error.clone(),
+                                        2,
+                                    );
                                     self.error = Some(error);
                                     self.push_history("Load Softlink History", "result=failed");
                                     self.finish_activity(
