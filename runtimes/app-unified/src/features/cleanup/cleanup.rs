@@ -16,6 +16,7 @@ const MAX_RESULTS: usize = 500;
 const MAX_DURATION: Duration = Duration::from_secs(30);
 const DUPLICATE_SCAN_PROGRESS_INTERVAL: u64 = 128;
 const EMPTY_FOLDER_SCAN_PROGRESS_INTERVAL: usize = 500;
+const LARGE_FILE_SCAN_PROGRESS_INTERVAL: usize = 500;
 pub const DUPLICATE_SYSTEM_DRIVE_BLOCKED: &str = "__duplicate_system_drive_blocked__";
 pub const DUPLICATE_SYSTEM_DRIVE_UNKNOWN: &str = "__duplicate_system_drive_unknown__";
 
@@ -33,6 +34,17 @@ pub struct LargeFileReport {
     pub matching_count: usize,
     pub matching_bytes: u64,
     pub skipped_directories: usize,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LargeFileScanProgress {
+    pub completed: u64,
+}
+
+#[derive(Debug)]
+pub enum LargeFileScanError {
+    Cancelled,
+    Failed(String),
 }
 
 #[derive(Clone)]
@@ -112,11 +124,28 @@ pub fn default_scan_path() -> String {
         .unwrap_or_default()
 }
 
-pub fn scan(path: &str, minimum_mb: &str) -> Result<LargeFileReport, String> {
-    let minimum_bytes = parse_minimum(minimum_mb)?;
-    let root = prepare_root(path)?;
-    let disk_profile = crate::disk_scan_profile::profile_for_path(path, false)?;
-    scan_folder_parallel(&root, minimum_bytes, disk_profile)
+pub fn scan_with_progress(
+    path: &str,
+    minimum_mb: &str,
+    skip_optional_files: bool,
+    cancellation: &CancellationToken,
+    on_progress: &(dyn Fn(LargeFileScanProgress) + Sync),
+) -> Result<LargeFileReport, LargeFileScanError> {
+    if cancellation.is_cancelled() {
+        return Err(LargeFileScanError::Cancelled);
+    }
+    let minimum_bytes = parse_minimum(minimum_mb).map_err(LargeFileScanError::Failed)?;
+    let root = prepare_root(path).map_err(LargeFileScanError::Failed)?;
+    let disk_profile = crate::disk_scan_profile::profile_for_path(path, false)
+        .map_err(LargeFileScanError::Failed)?;
+    scan_folder_parallel(
+        &root,
+        minimum_bytes,
+        disk_profile,
+        skip_optional_files,
+        cancellation,
+        on_progress,
+    )
 }
 
 pub fn scan_duplicates_with_progress(
@@ -533,7 +562,10 @@ fn scan_folder_parallel(
     root: &Path,
     minimum_bytes: u64,
     disk_profile: DiskScanProfile,
-) -> Result<LargeFileReport, String> {
+    skip_optional_files: bool,
+    cancellation: &CancellationToken,
+    on_progress: &(dyn Fn(LargeFileScanProgress) + Sync),
+) -> Result<LargeFileReport, LargeFileScanError> {
     let started = Instant::now();
     let workers = disk_profile.workers.max(1);
     let mut directories = vec![root.to_path_buf()];
@@ -543,10 +575,17 @@ fn scan_folder_parallel(
     let mut skipped_directories = 0;
     let visited = AtomicUsize::new(0);
     let entry_limit_reached = AtomicBool::new(false);
+    let progress_reported = AtomicUsize::new(0);
+    let progress_lock = Mutex::new(());
 
     while !directories.is_empty() {
+        if cancellation.is_cancelled() {
+            return Err(LargeFileScanError::Cancelled);
+        }
         if started.elapsed() > MAX_DURATION {
-            return Err("Scan exceeded 30 seconds. Choose a smaller folder.".to_owned());
+            return Err(LargeFileScanError::Failed(
+                "Scan exceeded 30 seconds. Choose a smaller folder.".to_owned(),
+            ));
         }
         let next_directory = AtomicUsize::new(0);
         let next_directories = Mutex::new(Vec::new());
@@ -557,7 +596,8 @@ fn scan_folder_parallel(
                 scope.spawn(|| {
                     let mut batch = ParallelScanBatch::default();
                     loop {
-                        if started.elapsed() > MAX_DURATION
+                        if cancellation.is_cancelled()
+                            || started.elapsed() > MAX_DURATION
                             || entry_limit_reached.load(Ordering::Relaxed)
                         {
                             break;
@@ -574,7 +614,8 @@ fn scan_folder_parallel(
                             }
                         };
                         for entry in entries {
-                            if started.elapsed() > MAX_DURATION
+                            if cancellation.is_cancelled()
+                                || started.elapsed() > MAX_DURATION
                                 || entry_limit_reached.load(Ordering::Relaxed)
                             {
                                 break;
@@ -587,6 +628,24 @@ fn scan_folder_parallel(
                             {
                                 entry_limit_reached.store(true, Ordering::Relaxed);
                                 break;
+                            }
+                            let scanned = visited.load(Ordering::Relaxed);
+                            if scanned.saturating_sub(progress_reported.load(Ordering::Relaxed))
+                                >= LARGE_FILE_SCAN_PROGRESS_INTERVAL
+                            {
+                                let _progress_guard = progress_lock
+                                    .lock()
+                                    .unwrap_or_else(|error| error.into_inner());
+                                let scanned = visited.load(Ordering::Relaxed);
+                                let reported = progress_reported.load(Ordering::Relaxed);
+                                if scanned.saturating_sub(reported)
+                                    >= LARGE_FILE_SCAN_PROGRESS_INTERVAL
+                                {
+                                    progress_reported.store(scanned, Ordering::Relaxed);
+                                    on_progress(LargeFileScanProgress {
+                                        completed: scanned as u64,
+                                    });
+                                }
                             }
                             let Ok(entry) = entry else { continue };
                             let name = entry.file_name();
@@ -607,7 +666,13 @@ fn scan_folder_parallel(
                                     continue;
                                 }
                                 batch.next_directories.push(path);
-                            } else if metadata.is_file() && metadata.len() >= minimum_bytes {
+                            } else if metadata.is_file()
+                                && metadata.len() >= minimum_bytes
+                                && !app_core::large_file_scan::should_skip_large_file(
+                                    &path.to_string_lossy(),
+                                    skip_optional_files,
+                                )
+                            {
                                 let size = metadata.len();
                                 batch.matching_count += 1;
                                 batch.matching_bytes = batch.matching_bytes.saturating_add(size);
@@ -630,11 +695,18 @@ fn scan_folder_parallel(
             }
         });
 
+        if cancellation.is_cancelled() {
+            return Err(LargeFileScanError::Cancelled);
+        }
         if started.elapsed() > MAX_DURATION {
-            return Err("Scan exceeded 30 seconds. Choose a smaller folder.".to_owned());
+            return Err(LargeFileScanError::Failed(
+                "Scan exceeded 30 seconds. Choose a smaller folder.".to_owned(),
+            ));
         }
         if entry_limit_reached.load(Ordering::Relaxed) {
-            return Err("Scan exceeded 200,000 entries. Choose a smaller folder.".to_owned());
+            return Err(LargeFileScanError::Failed(
+                "Scan exceeded 200,000 entries. Choose a smaller folder.".to_owned(),
+            ));
         }
         for mut batch in batches
             .into_inner()
@@ -651,6 +723,17 @@ fn scan_folder_parallel(
         directories = next_directories
             .into_inner()
             .unwrap_or_else(|error| error.into_inner());
+    }
+
+    if cancellation.is_cancelled() {
+        return Err(LargeFileScanError::Cancelled);
+    }
+
+    let scanned = visited.load(Ordering::Relaxed);
+    if scanned > progress_reported.load(Ordering::Relaxed) {
+        on_progress(LargeFileScanProgress {
+            completed: scanned as u64,
+        });
     }
 
     Ok(LargeFileReport {

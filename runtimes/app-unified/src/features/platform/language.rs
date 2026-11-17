@@ -4754,6 +4754,41 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "full_disk_scan_stopped" => ["全盘扫描后台任务意外退出。", "全碟掃描背景工作意外結束。", "The full disk scan worker stopped unexpectedly."],
         "full_disk_action_stopped" => ["文件处置后台任务意外退出。", "檔案處置背景工作意外結束。", "The file action worker stopped unexpectedly."],
         "cleanup_scan_large_files" => ["扫描大文件", "掃描大型檔案", "Scan large files"],
+        "cleanup_skip_optional_large_files" => [
+            "跳过系统/虚拟机大文件",
+            "略過系統/虛擬機大型檔案",
+            "Skip system/virtual-machine large files",
+        ],
+        "cleanup_skip_optional_large_files_description" => [
+            "始终跳过 .sys 文件；开启后也跳过分页、休眠、内存转储文件和常见虚拟机磁盘镜像。",
+            "一律略過 .sys 檔案；開啟後也略過分頁、休眠、記憶體轉儲檔案和常見虛擬機磁碟映像。",
+            "Always skips .sys files. When enabled, also skips paging, hibernation, memory-dump files, and common virtual-machine disk images.",
+        ],
+        "cleanup_activity_large_file_scan_stage" => [
+            "扫描目录项目",
+            "掃描目錄項目",
+            "Scanning directory entries",
+        ],
+        "cleanup_activity_large_file_scan_progress" => [
+            "已检查 {count} 个目录项目。",
+            "已檢查 {count} 個目錄項目。",
+            "Examined {count} directory entries.",
+        ],
+        "cleanup_activity_large_file_scan_summary" => [
+            "发现 {count} 个符合条件的大文件；跳过无法读取的目录 {skipped} 个。",
+            "找到 {count} 個符合條件的大型檔案；略過無法讀取的目錄 {skipped} 個。",
+            "Found {count} matching large files; skipped {skipped} unreadable directories.",
+        ],
+        "cleanup_activity_large_file_scan_cancelled" => [
+            "大文件扫描已取消，部分结果已丢弃。",
+            "大型檔案掃描已取消，部分結果已捨棄。",
+            "Large-file scan cancelled; partial results were discarded.",
+        ],
+        "cleanup_activity_large_file_scan_failed" => [
+            "大文件扫描未完成；请在清理页面查看详细信息。",
+            "大型檔案掃描未完成；請在清理頁面檢視詳細資訊。",
+            "The large-file scan did not finish; see Cleanup for details.",
+        ],
         "cleanup_refresh_disk_profile" => ["刷新磁盘类型缓存", "重新整理磁碟類型快取", "Refresh disk type cache"],
         "cleanup_disk_profile_refreshing" => ["正在重新检测磁盘类型…", "正在重新偵測磁碟類型…", "Refreshing disk type detection…"],
         "cleanup_disk_profile_summary" => ["磁盘类型：{type} · 建议扫描线程：{workers}", "磁碟類型：{type} · 建議掃描執行緒：{workers}", "Disk type: {type} · recommended scan workers: {workers}"],

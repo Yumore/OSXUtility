@@ -885,10 +885,15 @@ struct UnifiedApp {
     kudu_game_mode_panel: kudu_game_mode_panel::KuduGameModePanel,
     #[cfg(target_os = "macos")]
     macos_cache_panel: macos_cache::MacOsCachePanel,
+    skip_optional_large_files: bool,
     cleanup_minimum_mb: String,
     cleanup_report: Option<cleanup::LargeFileReport>,
     cleanup_error: Option<String>,
-    pending_cleanup_scan: Option<Receiver<Result<cleanup::LargeFileReport, String>>>,
+    pending_cleanup_scan:
+        Option<Receiver<Result<cleanup::LargeFileReport, cleanup::LargeFileScanError>>>,
+    large_file_scan_progress: Option<Receiver<cleanup::LargeFileScanProgress>>,
+    large_file_scan_cancel: Option<archives::CancellationToken>,
+    large_file_activity: Option<activity_task_reporter::ActivityTaskReporter>,
     large_file_disk_profile: Option<disk_scan_profile::DiskScanProfile>,
     pending_large_file_profile_refresh: Option<(
         String,
@@ -2406,10 +2411,14 @@ impl UnifiedApp {
             kudu_game_mode_panel,
             #[cfg(target_os = "macos")]
             macos_cache_panel: macos_cache::MacOsCachePanel::default(),
+            skip_optional_large_files: true,
             cleanup_minimum_mb: "100".to_owned(),
             cleanup_report: None,
             cleanup_error: None,
             pending_cleanup_scan: None,
+            large_file_scan_progress: None,
+            large_file_scan_cancel: None,
+            large_file_activity: None,
             large_file_disk_profile: None,
             pending_large_file_profile_refresh: None,
             large_file_profile_error: None,
@@ -3099,11 +3108,29 @@ impl UnifiedApp {
         if self.cleanup_busy() || self.pending_large_file_profile_refresh.is_some() {
             return;
         }
+        let cancellation = archives::CancellationToken::default();
+        self.large_file_activity = Some(self.activity_task_handle.begin_cancellable(
+            language::text(self.preferences.language, "cleanup_scan_large_files"),
+            language::text(self.preferences.language, "nav_cleanup"),
+            cancellation.clone(),
+        ));
         let path = self.cleanup_path.clone();
         let minimum_mb = self.cleanup_minimum_mb.clone();
+        let skip_optional_files = self.skip_optional_large_files;
+        let worker_cancellation = cancellation.clone();
         let (sender, receiver) = mpsc::channel();
+        let (progress_sender, progress_receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(cleanup::scan(&path, &minimum_mb));
+            let result = cleanup::scan_with_progress(
+                &path,
+                &minimum_mb,
+                skip_optional_files,
+                &worker_cancellation,
+                &|progress| {
+                    let _ = progress_sender.send(progress);
+                },
+            );
+            let _ = sender.send(result);
         });
         self.cleanup_report = None;
         self.cleanup_error = None;
@@ -3111,6 +3138,35 @@ impl UnifiedApp {
         self.large_file_profile_error = None;
         self.confirm_large_file_trash = None;
         self.pending_cleanup_scan = Some(receiver);
+        self.large_file_scan_progress = Some(progress_receiver);
+        self.large_file_scan_cancel = Some(cancellation);
+    }
+
+    fn report_large_file_scan_progress(&mut self, progress: cleanup::LargeFileScanProgress) {
+        let language = self.preferences.language;
+        let Some(activity) = self.large_file_activity.as_mut() else {
+            return;
+        };
+        activity.progress(
+            language::text(language, "cleanup_activity_large_file_scan_stage"),
+            Some(progress.completed),
+            None,
+            language::text_with_values(
+                language,
+                "cleanup_activity_large_file_scan_progress",
+                &[("count", progress.completed.to_string())],
+            ),
+        );
+    }
+
+    fn finish_large_file_activity(
+        &mut self,
+        status: app_core::status::OperationStatus,
+        summary: String,
+    ) {
+        if let Some(mut activity) = self.large_file_activity.take() {
+            activity.finish(status, summary);
+        }
     }
 
     fn start_large_file_trash(&mut self, file: cleanup::LargeFile) {
@@ -6387,23 +6443,122 @@ impl UnifiedApp {
                 }
             }
         }
+        let large_file_progress_updates = self
+            .large_file_scan_progress
+            .as_ref()
+            .map(|receiver| receiver.try_iter().collect::<Vec<_>>())
+            .unwrap_or_default();
+        for progress in large_file_progress_updates {
+            self.report_large_file_scan_progress(progress);
+        }
         if let Some(receiver) = &self.pending_cleanup_scan {
             match receiver.try_recv() {
                 Ok(Ok(report)) => {
-                    if report.disk_profile.requested_path == self.cleanup_path.trim() {
-                        self.large_file_profile_error = report.disk_profile.cache_warning.clone();
+                    let cancelled = self
+                        .large_file_scan_cancel
+                        .as_ref()
+                        .is_some_and(archives::CancellationToken::is_cancelled);
+                    if cancelled {
+                        let summary = language::text(
+                            self.preferences.language,
+                            "cleanup_activity_large_file_scan_cancelled",
+                        )
+                        .to_owned();
+                        self.finish_large_file_activity(
+                            app_core::status::OperationStatus::Cancelled,
+                            summary.clone(),
+                        );
+                        self.cleanup_error = Some(summary);
+                    } else {
+                        let status = if report.skipped_directories > 0 {
+                            app_core::status::OperationStatus::Partial
+                        } else {
+                            app_core::status::OperationStatus::Success
+                        };
+                        let summary = language::text(
+                            self.preferences.language,
+                            "cleanup_activity_large_file_scan_summary",
+                        )
+                        .replace("{count}", &report.matching_count.to_string())
+                        .replace("{skipped}", &report.skipped_directories.to_string());
+                        self.finish_large_file_activity(status, summary);
+                        if report.disk_profile.requested_path == self.cleanup_path.trim() {
+                            self.large_file_profile_error = report.disk_profile.cache_warning.clone();
+                        }
+                        self.large_file_disk_profile = Some(report.disk_profile.clone());
+                        self.cleanup_report = Some(report);
                     }
-                    self.large_file_disk_profile = Some(report.disk_profile.clone());
-                    self.cleanup_report = Some(report);
                     self.pending_cleanup_scan = None;
+                    self.large_file_scan_progress = None;
+                    self.large_file_scan_cancel = None;
                 }
-                Ok(Err(error)) => {
-                    self.cleanup_error = Some(error);
+                Ok(Err(cleanup::LargeFileScanError::Cancelled)) => {
+                    let cancelled = language::text(
+                        self.preferences.language,
+                        "cleanup_activity_large_file_scan_cancelled",
+                    )
+                    .to_owned();
+                    self.finish_large_file_activity(
+                        app_core::status::OperationStatus::Cancelled,
+                        cancelled.clone(),
+                    );
+                    self.cleanup_error = Some(cancelled);
                     self.pending_cleanup_scan = None;
+                    self.large_file_scan_progress = None;
+                    self.large_file_scan_cancel = None;
+                }
+                Ok(Err(cleanup::LargeFileScanError::Failed(error))) => {
+                    let cancelled = self
+                        .large_file_scan_cancel
+                        .as_ref()
+                        .is_some_and(archives::CancellationToken::is_cancelled);
+                    if cancelled {
+                        let summary = language::text(
+                            self.preferences.language,
+                            "cleanup_activity_large_file_scan_cancelled",
+                        )
+                        .to_owned();
+                        self.finish_large_file_activity(
+                            app_core::status::OperationStatus::Cancelled,
+                            summary.clone(),
+                        );
+                        self.cleanup_error = Some(summary);
+                    } else {
+                        self.finish_large_file_activity(
+                            app_core::status::OperationStatus::Failure,
+                            language::text(
+                                self.preferences.language,
+                                "cleanup_activity_large_file_scan_failed",
+                            )
+                            .to_owned(),
+                        );
+                        self.cleanup_error = Some(error);
+                    }
+                    self.pending_cleanup_scan = None;
+                    self.large_file_scan_progress = None;
+                    self.large_file_scan_cancel = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    self.cleanup_error = Some("Large-file scan stopped unexpectedly.".to_owned());
+                    let cancelled = self
+                        .large_file_scan_cancel
+                        .as_ref()
+                        .is_some_and(archives::CancellationToken::is_cancelled);
+                    let status = if cancelled {
+                        app_core::status::OperationStatus::Cancelled
+                    } else {
+                        app_core::status::OperationStatus::Failure
+                    };
+                    let message_key = if cancelled {
+                        "cleanup_activity_large_file_scan_cancelled"
+                    } else {
+                        "cleanup_activity_large_file_scan_failed"
+                    };
+                    let message = language::text(self.preferences.language, message_key).to_owned();
+                    self.finish_large_file_activity(status, message.clone());
+                    self.cleanup_error = Some(message);
                     self.pending_cleanup_scan = None;
+                    self.large_file_scan_progress = None;
+                    self.large_file_scan_cancel = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))

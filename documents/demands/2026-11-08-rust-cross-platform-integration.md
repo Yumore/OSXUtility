@@ -1151,3 +1151,9 @@ Rust 已将 Agent 资源发现、系统提示词、请求超时和扩展主题�
 统一 Kudu 计划任务编辑器使用的 `save` 翻译键原先没有字典项，语言切换时会显示内部键名。现补齐简体中文、繁体中文和英语标签“保存 / 儲存 / Save”。此项修复只针对 Rust 界面文案，不代表遗留 Python、PowerShell 或 Swift 组件已完成整体功能审计；未清理非 Rust 源码。
 
 锁定离线 macOS unified-app Cargo 检查、`git diff --check` 和翻译键静态对照通过。未运行测试、GUI或 Windows/Linux 构建。
+
+## 2026-11-18 Cleaner Plus 大文件扫描取消迁入 Rust
+
+统一 Cleanup 的并行大文件扫描现接受 Activity 任务中心的取消令牌。目录队列和每项遍历均检查令牌；用户取消后丢弃工作线程的部分批次，不展示部分候选结果。扫描每检查约 500 个目录项目报告一次计数进度，结束时 Activity 记录符合条件数量和跳过目录数；旧有 200,000 项、30 秒和最多 500 个候选上限保留。
+
+此切片还迁入旧版默认开启的系统/虚拟机大文件过滤选项，并复用 `app-core` 已有的 Rust 过滤规则；扫描进行时禁用该选项，避免当前扫描参数与界面状态不一致。Cleaner Plus Python 的 Windows Fast MFT 加速仍未接入，统一 Cleanup 继续使用通用目录遍历，因此不能据此清理 Python 主程序。锁定离线 macOS unified-app Cargo 检查、三语键静态对照和 `git diff --check` 通过；未运行测试、GUI、大目录取消实测或 Windows/Linux 构建。

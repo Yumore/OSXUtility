@@ -697,6 +697,24 @@ impl UnifiedApp {
             #[cfg(target_os = "macos")]
             CleanupTab::MacOsCaches => {}
         });
+        if self.cleanup_tab == CleanupTab::LargeFiles {
+            ui.horizontal(|ui| {
+                let response = ui.add_enabled(
+                    !cleanup_busy,
+                    egui::Checkbox::new(
+                        &mut self.skip_optional_large_files,
+                        crate::language::text(
+                            self.preferences.language,
+                            "cleanup_skip_optional_large_files",
+                        ),
+                    ),
+                );
+                response.on_hover_text(crate::language::text(
+                    self.preferences.language,
+                    "cleanup_skip_optional_large_files_description",
+                ));
+            });
+        }
         match self.cleanup_tab {
             CleanupTab::LargeFiles => self.show_large_files(ui),
             CleanupTab::Duplicates => self.show_duplicates(ui),
