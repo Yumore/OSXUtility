@@ -1105,3 +1105,9 @@ Rust 已将 Agent 资源发现、系统提示词、请求超时和扩展主题�
 统一 Cleanup 的 Cleaner Plus 规则管理页现支持 Shift 点击规则启用框，将锚点与目标之间当前可见的规则统一设为锚点状态。锚点按规则稳定身份记录，规则重新排序后仍指向原规则；搜索过滤或已删除项不参与范围操作，锚点被过滤、删除或因规则集导入/重载/恢复默认失效时，Shift 点击只切换当前项并建立新锚点。普通点击仅更新锚点；现有“全部启用/停用”、规则排序、过滤和持久化流程保持不变。
 
 该行为对照 Cleaner Plus 上游 `test_clean_table_interaction.py` 中隐藏行跳过、排序/移动后保持锚点和重载后锚点失效的约定实现。定向 `rustfmt --check`、`git diff --check` 及锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。按当前工作约束未运行测试或 GUI；Windows/Linux 目标构建与桌面输入验证未执行。该切片不代表剩余 Python 会话诊断、更新边界和全工程源文件审计已经完成。
+
+## 2026-11-18 Cleaner Plus 规则表列宽调整迁入 Rust
+
+统一 Cleanup 的 Cleaner Plus 规则管理页改用 `egui_extras::TableBuilder`，六列（启用、名称、路径、类型、备注、操作）均可拖动调整宽度。初始宽度合计约 739 点，列间距另计；长路径和备注保留悬停全文。每列设置最小宽度，操作列至少 180 点。表格仍保留 420 点垂直滚动、交替行、筛选、排序、操作按钮及 Shift 范围勾选。当前依赖为 crates.io `egui_extras` 0.33.3，来源仓库 `https://github.com/emilk/egui`，许可证 `MIT OR Apache-2.0`；无 vendored 上游源码修改。Cargo 锁文件固定依赖解析结果，发行许可证采集沿用既有 Rust Cargo 工作区流程。
+
+定向格式检查、差异检查及锁定离线 macOS unified-app Cargo 检查通过；未运行测试或 GUI。当前 egui_extras 表格未启用水平滚动，因此极窄窗口低于各列最小宽度总和时仍可能裁切；窄窗口实机布局和列宽拖动尚未做 GUI 验证。Python 上游用例覆盖列宽拖动，但本次没有执行该用例。其他 Python 工作流和全工程旧语言审计仍未完成，不据此清理遗留源码。

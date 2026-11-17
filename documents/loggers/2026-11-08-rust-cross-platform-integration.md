@@ -554,3 +554,5 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 2026-11-18 Cleaner Plus Windows 工作集整理迁入 Rust：Cleanup 与 Applications 类 Activity 结束后异步调用 Win32 `EmptyWorkingSet(GetCurrentProcess())`，防止多项整理任务同时运行；API 失败进入限次会话诊断。该行为承接 Python `trim_process_memory(force=True)` 中的 Windows 工作集部分；Rust 没有 Python GC，未模拟 `gc.collect()`。macOS/Linux 为无操作。macOS 离线 Cargo check/定向 rustfmt 通过，Windows 条件分支、真实工作集变化、测试和 GUI 均未验证。
 
 2026-11-18 Cleaner Plus 规则 Shift 范围启用：规则管理页现在按可见顺序对锚点到目标之间的项目统一启用/停用，过滤隐藏的规则不受影响；锚点以稳定规则身份保存，排序移动后保持，导入、重载和恢复默认时重置。与上游交互回归用例对照实现。定向 rustfmt、`git diff --check`、锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；未运行测试或 GUI，Windows/Linux 和桌面输入未验证。
+
+2026-11-18 Cleaner Plus 规则表列宽迁入 Rust：将固定 `egui::Grid` 换为六列 `egui_extras::TableBuilder`，所有列支持鼠标拖动调整，并降低默认总宽度以尽量保留窄窗口中的操作列；路径和备注仍可悬停查看完整值。依赖 crates.io `egui_extras` 0.33.3，仓库 `https://github.com/emilk/egui`，许可证 `MIT OR Apache-2.0`，cargo-about 发行许可证收集继续从 Cargo 元数据生成。检查通过：定向 rustfmt、`git diff --check`、锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified`。没有运行测试或 GUI；表格不提供水平滚动，极窄窗口、实际鼠标拖列以及 Windows/Linux 布局未验证。其余旧语言文件审计与清理继续保留为未完成工作。

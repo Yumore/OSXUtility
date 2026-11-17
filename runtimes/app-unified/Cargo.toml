@@ -12,6 +12,7 @@ app-agent.workspace = true
 tokio.workspace = true
 reqwest.workspace = true
 eframe.workspace = true
+egui_extras.workspace = true
 image.workspace = true
 ab_glyph.workspace = true
 serde.workspace = true

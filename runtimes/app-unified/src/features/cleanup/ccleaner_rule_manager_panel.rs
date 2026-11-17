@@ -392,55 +392,74 @@ impl CcleanerRuleManagerPanel {
                 .collect::<Vec<_>>();
 
             ui.separator();
-            egui::ScrollArea::vertical()
+            let shift_pressed = ui.input(|input| input.modifiers.shift);
+            egui_extras::TableBuilder::new(ui)
                 .id_salt("ccleaner_rule_manager_rows")
-                .max_height(420.0)
-                .show(ui, |ui| {
-                    egui::Grid::new("ccleaner_rule_manager_grid")
-                        .striped(true)
-                        .show(ui, |ui| {
-                            ui.strong(text(language, "rule_manager_enabled"));
-                            ui.strong(text(language, "rule_manager_name"));
-                            ui.strong(text(language, "rule_manager_path"));
-                            ui.strong(text(language, "rule_manager_type"));
-                            ui.strong(text(language, "rule_manager_note"));
-                            ui.strong(text(language, "rule_manager_actions"));
-                            ui.end_row();
-
-                            let mut move_request = None;
-                            let mut delete_request = None;
-                            let mut edit_request = None;
-                            let mut range_request = None;
-                            let protect_builtin_rules = self.preferences.protect_builtin_rules;
-                            let shift_pressed = ui.input(|input| input.modifiers.shift);
-                            let anchor_visible_index = if shift_pressed {
-                                range_anchor.as_ref().and_then(|anchor| {
-                                    visible_rule_indices
-                                        .iter()
-                                        .position(|(_, is_custom, index)| {
-                                            let rule = if *is_custom {
-                                                &self.custom_rules[*index]
-                                            } else {
-                                                &self.builtin_rules[*index]
-                                            };
-                                            ccleaner_rule_identity(rule) == *anchor
-                                        })
+                .striped(true)
+                .resizable(true)
+                .max_scroll_height(420.0)
+                .column(egui_extras::Column::initial(64.0).at_least(52.0))
+                .column(egui_extras::Column::initial(110.0).at_least(90.0))
+                .column(egui_extras::Column::initial(170.0).at_least(120.0))
+                .column(egui_extras::Column::initial(65.0).at_least(55.0))
+                .column(egui_extras::Column::initial(130.0).at_least(90.0))
+                .column(egui_extras::Column::initial(200.0).at_least(180.0))
+                .header(28.0, |mut header| {
+                    header.col(|ui| {
+                        ui.strong(text(language, "rule_manager_enabled"));
+                    });
+                    header.col(|ui| {
+                        ui.strong(text(language, "rule_manager_name"));
+                    });
+                    header.col(|ui| {
+                        ui.strong(text(language, "rule_manager_path"));
+                    });
+                    header.col(|ui| {
+                        ui.strong(text(language, "rule_manager_type"));
+                    });
+                    header.col(|ui| {
+                        ui.strong(text(language, "rule_manager_note"));
+                    });
+                    header.col(|ui| {
+                        ui.strong(text(language, "rule_manager_actions"));
+                    });
+                })
+                .body(|mut body| {
+                    let mut move_request = None;
+                    let mut delete_request = None;
+                    let mut edit_request = None;
+                    let mut range_request = None;
+                    let protect_builtin_rules = self.preferences.protect_builtin_rules;
+                    let anchor_visible_index = if shift_pressed {
+                        range_anchor.as_ref().and_then(|anchor| {
+                            visible_rule_indices
+                                .iter()
+                                .position(|(_, is_custom, index)| {
+                                    let rule = if *is_custom {
+                                        &self.custom_rules[*index]
+                                    } else {
+                                        &self.builtin_rules[*index]
+                                    };
+                                    ccleaner_rule_identity(rule) == *anchor
                                 })
-                            } else {
-                                None
-                            };
-                            let anchor_enabled = anchor_visible_index.and_then(|anchor_index| {
-                                let (_, is_custom, index) = visible_rule_indices[anchor_index];
-                                let rule = if is_custom {
-                                    &self.custom_rules[index]
-                                } else {
-                                    &self.builtin_rules[index]
-                                };
-                                Some(rule.enabled)
-                            });
-                            for (visible_index, (order_index, is_custom, index)) in
-                                visible_rule_indices.iter().copied().enumerate()
-                            {
+                        })
+                    } else {
+                        None
+                    };
+                    let anchor_enabled = anchor_visible_index.and_then(|anchor_index| {
+                        let (_, is_custom, index) = visible_rule_indices[anchor_index];
+                        let rule = if is_custom {
+                            &self.custom_rules[index]
+                        } else {
+                            &self.builtin_rules[index]
+                        };
+                        Some(rule.enabled)
+                    });
+                    for (visible_index, (order_index, is_custom, index)) in
+                        visible_rule_indices.iter().copied().enumerate()
+                    {
+                        body.row(30.0, |mut row| {
+                            row.col(|ui| {
                                 let rule = if is_custom {
                                     &mut self.custom_rules[index]
                                 } else {
@@ -465,10 +484,45 @@ impl CcleanerRuleManagerPanel {
                                         range_anchor = Some(identity);
                                     }
                                 }
+                            });
+                            row.col(|ui| {
+                                let rule = if is_custom {
+                                    &self.custom_rules[index]
+                                } else {
+                                    &self.builtin_rules[index]
+                                };
                                 ui.label(&rule.name);
+                            });
+                            row.col(|ui| {
+                                let rule = if is_custom {
+                                    &self.custom_rules[index]
+                                } else {
+                                    &self.builtin_rules[index]
+                                };
                                 ui.label(&rule.path).on_hover_text(&rule.path);
+                            });
+                            row.col(|ui| {
+                                let rule = if is_custom {
+                                    &self.custom_rules[index]
+                                } else {
+                                    &self.builtin_rules[index]
+                                };
                                 ui.label(kind_label(language, rule.kind));
+                            });
+                            row.col(|ui| {
+                                let rule = if is_custom {
+                                    &self.custom_rules[index]
+                                } else {
+                                    &self.builtin_rules[index]
+                                };
                                 ui.label(&rule.note).on_hover_text(&rule.note);
+                            });
+                            row.col(|ui| {
+                                let rule = if is_custom {
+                                    &self.custom_rules[index]
+                                } else {
+                                    &self.builtin_rules[index]
+                                };
                                 ui.horizontal(|ui| {
                                     if ui.small_button("↑").clicked() && visible_index > 0 {
                                         move_request = Some((
@@ -513,36 +567,36 @@ impl CcleanerRuleManagerPanel {
                                         ui.weak(text(language, "rule_manager_builtin"));
                                     }
                                 });
-                                ui.end_row();
-                            }
-                            if let Some((start, end, enabled)) = range_request {
-                                let first = start.min(end);
-                                let last = start.max(end);
-                                for (_, is_custom, index) in visible_rule_indices
-                                    .iter()
-                                    .copied()
-                                    .skip(first)
-                                    .take(last - first + 1)
-                                {
-                                    let rule = if is_custom {
-                                        &mut self.custom_rules[index]
-                                    } else {
-                                        &mut self.builtin_rules[index]
-                                    };
-                                    rule.enabled = enabled;
-                                }
-                            }
-                            if let Some((from, to)) = move_request {
-                                self.swap_ordered_rules(from, to);
-                                changed = true;
-                            }
-                            if let Some(rule) = delete_request {
-                                self.pending_delete = Some(rule);
-                            }
-                            if let Some(rule) = edit_request {
-                                self.begin_edit(rule);
-                            }
+                            });
                         });
+                    }
+                    if let Some((start, end, enabled)) = range_request {
+                        let first = start.min(end);
+                        let last = start.max(end);
+                        for (_, is_custom, index) in visible_rule_indices
+                            .iter()
+                            .copied()
+                            .skip(first)
+                            .take(last - first + 1)
+                        {
+                            let rule = if is_custom {
+                                &mut self.custom_rules[index]
+                            } else {
+                                &mut self.builtin_rules[index]
+                            };
+                            rule.enabled = enabled;
+                        }
+                    }
+                    if let Some((from, to)) = move_request {
+                        self.swap_ordered_rules(from, to);
+                        changed = true;
+                    }
+                    if let Some(rule) = delete_request {
+                        self.pending_delete = Some(rule);
+                    }
+                    if let Some(rule) = edit_request {
+                        self.begin_edit(rule);
+                    }
                 });
 
             ui.separator();
