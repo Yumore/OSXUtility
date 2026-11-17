@@ -11,6 +11,9 @@ use std::time::{Duration, Instant};
 mod finding;
 pub use finding::Finding;
 #[cfg(target_os = "macos")]
+#[path = "machunt_audit/background_items.rs"]
+mod background_items;
+#[cfg(target_os = "macos")]
 #[path = "machunt_audit/persistence.rs"]
 mod persistence;
 #[cfg(target_os = "macos")]
@@ -73,6 +76,7 @@ fn scan_macos() -> Result<Report, String> {
             "--app-integration",
             "--native-system-posture",
             "--native-launch-persistence",
+            "--native-background-items",
         ])
         .current_dir(work_path)
         .env("TMPDIR", work_path)
@@ -111,6 +115,7 @@ fn scan_macos() -> Result<Report, String> {
     let mut report = parse_summary(&bytes)?;
     merge_native_report(&mut report, system_posture::scan());
     merge_native_report(&mut report, persistence::scan());
+    merge_native_report(&mut report, background_items::scan());
     Ok(report)
 }
 

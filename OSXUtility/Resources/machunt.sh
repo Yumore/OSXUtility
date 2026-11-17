@@ -36,6 +36,7 @@ NO_DESKTOP=0
 APP_INTEGRATION=0
 NATIVE_SYSTEM_POSTURE=0
 NATIVE_LAUNCH_PERSISTENCE=0
+NATIVE_BACKGROUND_ITEMS=0
 for arg in "$@"; do
   case "$arg" in
     --json)        WANT_JSON=1 ;;
@@ -46,6 +47,7 @@ for arg in "$@"; do
     --app-integration) APP_INTEGRATION=1; NO_DESKTOP=1 ;;
     --native-system-posture) NATIVE_SYSTEM_POSTURE=1 ;;
     --native-launch-persistence) NATIVE_LAUNCH_PERSISTENCE=1 ;;
+    --native-background-items) NATIVE_BACKGROUND_ITEMS=1 ;;
     -v|--version)
       printf 'machunt v%s\n' "$MACHUNT_VERSION"; exit 0 ;;
     -h|--help)
@@ -72,6 +74,8 @@ Options:
                   With --app-integration, leave posture checks to the Rust host
   --native-launch-persistence
                   With --app-integration, leave LaunchAgent checks to the Rust host
+  --native-background-items
+                  With --app-integration, leave background-item checks to the Rust host
   -h, --help      Show this help
 
 The full text report is saved in the directory you run the tool from,
@@ -286,6 +290,7 @@ done
 fi
 
 # =====================================================================
+if [ "$APP_INTEGRATION" -eq 0 ] || [ "$NATIVE_BACKGROUND_ITEMS" -eq 0 ]; then
 section "3. PERSISTENCE — Login Items & Background Tasks"
 
 info "User login items (System Settings → General → Login Items):"
@@ -309,6 +314,7 @@ if command -v sfltool >/dev/null 2>&1; then
   else
     ok "    no registered background items returned"
   fi
+fi
 fi
 
 # =====================================================================

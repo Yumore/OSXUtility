@@ -1223,3 +1223,11 @@ Windows 计划清理任务仍先通过 Rust Task Scheduler COM provider 枚举�
 plist 枚举最多 500 个文件、16 MiB、30 秒（已开始的单 plist 转换最多再运行 3 秒）、单文件 1 MiB。签名与公证命令各最多 4 秒、每个输出流最多 256 KiB；新项目检查至少预留 8 秒命令预算，使签名阶段总计不超过 90 秒。随包 MIT 脚本新增 `--native-launch-persistence`，仅与 `--app-integration` 同时使用时跳过旧第 2 节；普通独立脚本行为不变。应用内第 1、2 节已由 Rust 接手，仍有第 3–23 节及可选第 24 节依赖 Bash，不能清理 Machunt 脚本或许可证。
 
 验证：定向 `rustfmt --check`、`bash -n OSXUtility/Resources/machunt.sh`、`git diff --check` 与锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、Machunt/签名扫描、GUI 或 Windows/Linux 构建；macOS Cargo 检查覆盖本机条件分支，但没有验证真实 LaunchAgent 数据或系统目录权限。
+
+## 2026-11-18 Machunt 注册后台项目检查迁入 Rust
+
+应用内 Machunt 的第 3 节现代后台项目部分现由 Rust 调用 `/usr/bin/sfltool dumpbtm`。逐行提取与上游一致的 `Name:` 字段，将每个非空名称作为低级别信息发现，标题最多 256 字符、每项扣 1 分；固定说明仍引导用户到系统设置查看发布者和状态。用户登录项的 Apple Events 查询在原 app-integration 模式本来就被跳过，本次继续保持跳过。
+
+命令最多运行 8 秒、每个输出流最多 2 MiB；结果显示仍受 Machunt 300 条上限约束，额外名称计入隐藏数量并继续计分。工具缺失时不产生项目，超时/输出超限提供通用诊断和截断状态。随包 MIT 脚本新增 `--native-background-items`，只与 `--app-integration` 同时使用时跳过旧第 3 节；普通独立运行行为不变。第 1–3 节已由 Rust 接手，剩余第 4–23 节和可选第 24 节仍依赖 Bash，因此仍保留脚本和许可证。
+
+验证：定向 `rustfmt --check`、`bash -n OSXUtility/Resources/machunt.sh`、`git diff --check` 与锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、`sfltool`、Machunt、GUI 或 Windows/Linux 构建；没有核对真实系统后台项目数据。

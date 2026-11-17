@@ -573,3 +573,7 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 2026-11-18 Machunt LaunchAgent/LaunchDaemon 第 2 节迁入 Rust：应用内复用受限 plist 扫描，覆盖上游用户和系统目录范围，并保留隐藏文件过滤、plist 符号链接只读解析、`Program` 优先级、Apple/Developer ID/adhoc/unsigned/invalid 分类、公证拒绝检查与临时/共享/隐藏路径启发式。High/medium 风险分别按 12/4 分计分；签名与路径风险可独立产生发现。plist 阶段限制 500 项、16 MiB、30 秒（已开始的单 plist 转换最多再运行 3 秒）和单文件 1 MiB；每次 codesign/spctl 最多 4 秒、每个输出流 256 KiB，签名阶段总计最多 90 秒。MIT Bash 资源增加仅供 app-integration 配合使用的 `--native-launch-persistence`，独立运行不变；Machunt 其余第 3–23 节和可选第 24 节仍未迁移，尚不清理脚本/许可证。
 
 验证：定向 rustfmt、`bash -n`、`git diff --check` 和锁定离线 macOS app-unified Cargo check 通过。未运行测试、Machunt、签名扫描、GUI、Windows/Linux 构建；本机编译未验证真实 plist、签名状态或目录权限。
+
+2026-11-18 Machunt 注册后台项目检查迁入 Rust：app-integration 下跳过原 shell 第 3 节，由 Rust 直接调用 `/usr/bin/sfltool dumpbtm`，提取大小写敏感且行首可有空白的 `Name:` 字段；非空名称生成 info 发现并按原 low 项每条扣 1 分，详情与原 app 报告一致。原 Apple Events 登录项查询在 app-integration 下原已关闭，保持关闭。命令 8 秒超时、每个输出流 2 MiB、显示最多 300 条，超额计入隐藏数并仍计分；工具缺失无发现，超时/输出上限生成通用诊断。MIT 脚本增加只与 `--app-integration` 配合时生效的 `--native-background-items`，独立模式不变；第 4–23 节与可选第 24 节仍未迁移。
+
+定向 rustfmt、`bash -n`、`git diff --check`、锁定离线 macOS app-unified Cargo check 通过。未运行测试、`sfltool`/Machunt、GUI 或 Windows/Linux 构建。
