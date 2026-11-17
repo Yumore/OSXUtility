@@ -563,3 +563,9 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 2026-11-18 Ubuntu macOS ISO 打包流程迁入独立 Rust workspace CLI `app-macos-iso-packager`；`scripts/package_ubuntu.sh` 保留为兼容调用入口。CLI 保留 Ubuntu 26.04 检查、`.app` 结构验证、输出目录在源 bundle 外、拒绝覆盖、`cp -a` 归档复制、Applications 符号链接、hybrid ISO 参数和失败后暂存清理。这是预构建 macOS 应用的 ISO 封装，不是 Linux 原生包。Rust crate 锁定离线 Cargo 检查通过，脚本语法与差异空白检查通过；未在 Ubuntu/xorriso 环境运行。
 
 2026-11-18 macOS 统一应用打包编排迁入 `app-macos-packager` Rust CLI；Shell 入口仅调用 Cargo。保留二进制可执行检查、Finder 扩展 Mach-O/架构匹配、版本与 Sparkle 公钥校验、主/助手/扩展 bundle 结构、图标和许可证收集、plist 校验、嵌套 ad-hoc codesign 与最终发布。主 Info.plist 数据模板与旧 heredoc 内容逐字对照一致。锁定离线 macOS Cargo 检查、定向 rustfmt、`bash -n`、plist/entitlement `plutil -lint` 与 CLI 帮助运行通过。之后使用本机已有 release 主程序和 Finder 扩展完成临时 `.app` 端到端打包，三个 plist 校验、嵌套签名和最终 `codesign --verify --strict` 均成功；许可证收集提示有 52 个 crate 缺少本地许可证文件，产物仅供本地预览，验证后已移除。没有启动 GUI 或进行设备验收。打包保留的第三方 MIT Machunt Bash 扫描器仍是未迁移组件，暂不清理。
+
+2026-11-18 Machunt 系统安全态势首段迁入 Rust：应用内扫描由 Rust 直接调用固定路径的 `csrutil`、`fdesetup`、`socketfilterfw`、`spctl`、`systemsetup` 和 `launchctl`，分别检查 SIP、FileVault、防火墙、Gatekeeper、SSH 远程登录及远程管理服务。单命令 4 秒超时、输出上限 256 KiB；权限不足、命令失败、超时或状态格式未知时提供通用诊断提示，不泄露原始命令输出或本地路径。确认关闭的 SIP/Gatekeeper 作为 critical，每项扣 30 分；其余已确认风险按旧 medium 项每项扣 4 分；结果并入既有 Machunt 报告、排序和 300 条显示上限。
+
+本地 MIT 上游脚本增加 `--native-system-posture`。应用仅在同时传入 `--app-integration` 时跳过原第 1 节，普通独立运行保持旧行为。上游来源/版本仍是 `https://github.com/mobinert/machunt` v2.0.0，许可证保留；剩余第 2–23 节与可选第 24 节仍依赖 Bash，故目前没有删除任何非 Rust 来源。
+
+验证：定向 `rustfmt`、脚本 `bash -n`、`git diff --check` 和 `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。编译含既有 Android recovery/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行 Machunt 或原生命令、测试、GUI、Windows/Linux 构建；没有系统状态及扫描行为实测。

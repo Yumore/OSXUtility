@@ -10,6 +10,9 @@ use std::time::{Duration, Instant};
 #[path = "machunt_audit/finding.rs"]
 mod finding;
 pub use finding::Finding;
+#[cfg(target_os = "macos")]
+#[path = "machunt_audit/system_posture.rs"]
+mod system_posture;
 
 #[cfg(target_os = "macos")]
 const MAX_SCAN_TIME: Duration = Duration::from_secs(180);
@@ -56,7 +59,13 @@ fn scan_macos() -> Result<Report, String> {
     let mut command = Command::new("/bin/bash");
     command
         .arg(&script)
-        .args(["--json", "--redact", "--no-desktop", "--app-integration"])
+        .args([
+            "--json",
+            "--redact",
+            "--no-desktop",
+            "--app-integration",
+            "--native-system-posture",
+        ])
         .current_dir(work_path)
         .env("TMPDIR", work_path)
         .stdin(Stdio::null())
@@ -91,7 +100,48 @@ fn scan_macos() -> Result<Report, String> {
     }
     let bytes = std::fs::read(&summary)
         .map_err(|error| format!("Could not read the Machunt summary: {error}"))?;
-    parse_summary(&bytes)
+    let mut report = parse_summary(&bytes)?;
+    merge_system_posture(&mut report, system_posture::scan());
+    Ok(report)
+}
+
+#[cfg(target_os = "macos")]
+fn merge_system_posture(report: &mut Report, posture: Report) {
+    let mut penalty = 0u16;
+    for finding in posture.findings {
+        penalty = penalty.saturating_add(match finding.severity {
+            "critical" => 30,
+            "warning" => 4,
+            _ => 0,
+        });
+        if report.findings.len() < MAX_FINDINGS {
+            report.findings.push(finding);
+        } else {
+            report.other_findings = report.other_findings.saturating_add(1);
+            report.truncated = true;
+        }
+    }
+    report.notes.extend(posture.notes);
+    if let Some(score) = report.score {
+        let updated = score.saturating_sub(penalty.min(u8::MAX as u16) as u8);
+        report.score = Some(updated);
+        report.grade = Some(
+            match updated {
+                90..=100 => "A",
+                80..=89 => "B",
+                70..=79 => "C",
+                60..=69 => "D",
+                _ => "F",
+            }
+            .to_owned(),
+        );
+    }
+    report.findings.sort_by(|left, right| {
+        severity_rank(right.severity)
+            .cmp(&severity_rank(left.severity))
+            .then_with(|| left.category.cmp(&right.category))
+            .then_with(|| left.title.cmp(&right.title))
+    });
 }
 
 #[cfg(target_os = "macos")]

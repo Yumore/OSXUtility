@@ -34,6 +34,7 @@ WANT_DEEP=0
 WANT_REDACT=0
 NO_DESKTOP=0
 APP_INTEGRATION=0
+NATIVE_SYSTEM_POSTURE=0
 for arg in "$@"; do
   case "$arg" in
     --json)        WANT_JSON=1 ;;
@@ -42,6 +43,7 @@ for arg in "$@"; do
     --redact)      WANT_REDACT=1 ;;
     --no-desktop)  NO_DESKTOP=1 ;;
     --app-integration) APP_INTEGRATION=1; NO_DESKTOP=1 ;;
+    --native-system-posture) NATIVE_SYSTEM_POSTURE=1 ;;
     -v|--version)
       printf 'machunt v%s\n' "$MACHUNT_VERSION"; exit 0 ;;
     -h|--help)
@@ -64,6 +66,8 @@ Options:
   --app-integration
                   Disable Apple Events and persistent baseline writes for
                   embedding in another app
+  --native-system-posture
+                  With --app-integration, leave posture checks to the Rust host
   -h, --help      Show this help
 
 The full text report is saved in the directory you run the tool from,
@@ -194,27 +198,29 @@ log "   Privilege: $( [ $IS_ROOT -eq 1 ] && echo 'ROOT (deep scan)' || echo 'use
 log "   Report file: $REPORT"
 
 # =====================================================================
-section "1. SYSTEM SECURITY POSTURE"
-# These are the baseline defenses. If any are OFF, that's the first thing to fix.
+if [ "$APP_INTEGRATION" -eq 0 ] || [ "$NATIVE_SYSTEM_POSTURE" -eq 0 ]; then
+  section "1. SYSTEM SECURITY POSTURE"
+  # These are the baseline defenses. If any are OFF, that's the first thing to fix.
 
-sip="$(csrutil status 2>/dev/null)"
-echo "$sip" | grep -qi "enabled" && ok "System Integrity Protection (SIP): enabled" || crit "SIP is DISABLED — a major red flag if you didn't do it: $sip"
+  sip="$(csrutil status 2>/dev/null)"
+  echo "$sip" | grep -qi "enabled" && ok "System Integrity Protection (SIP): enabled" || crit "SIP is DISABLED — a major red flag if you didn't do it: $sip"
 
-fv="$(fdesetup status 2>/dev/null)"
-echo "$fv" | grep -qi "On" && ok "FileVault disk encryption: On" || warn "FileVault is Off — disk not encrypted: $fv"
+  fv="$(fdesetup status 2>/dev/null)"
+  echo "$fv" | grep -qi "On" && ok "FileVault disk encryption: On" || warn "FileVault is Off — disk not encrypted: $fv"
 
-fw="$(/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate 2>/dev/null)"
-echo "$fw" | grep -qi "enabled" && ok "Application Firewall: enabled" || warn "Application Firewall is OFF: $fw"
+  fw="$(/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate 2>/dev/null)"
+  echo "$fw" | grep -qi "enabled" && ok "Application Firewall: enabled" || warn "Application Firewall is OFF: $fw"
 
-gk="$(spctl --status 2>/dev/null)"
-echo "$gk" | grep -qi "enabled" && ok "Gatekeeper: enabled" || crit "Gatekeeper is DISABLED — unsigned apps run freely: $gk"
+  gk="$(spctl --status 2>/dev/null)"
+  echo "$gk" | grep -qi "enabled" && ok "Gatekeeper: enabled" || crit "Gatekeeper is DISABLED — unsigned apps run freely: $gk"
 
-# Stealth mode / remote login / screen sharing
-ssh_on="$(systemsetup -getremotelogin 2>/dev/null)"
-echo "$ssh_on" | grep -qi "On" && warn "Remote Login (SSH) is ON — confirm this is you: $ssh_on" || ok "Remote Login (SSH): off"
+  # Stealth mode / remote login / screen sharing
+  ssh_on="$(systemsetup -getremotelogin 2>/dev/null)"
+  echo "$ssh_on" | grep -qi "On" && warn "Remote Login (SSH) is ON — confirm this is you: $ssh_on" || ok "Remote Login (SSH): off"
 
-ard="$(launchctl list 2>/dev/null | grep -i 'ARDAgent\|screensharing' )"
-[ -n "$ard" ] && warn "Screen Sharing / Remote Management agent is loaded — confirm you enabled it" || ok "No remote management agent loaded"
+  ard="$(launchctl list 2>/dev/null | grep -i 'ARDAgent\|screensharing' )"
+  [ -n "$ard" ] && warn "Screen Sharing / Remote Management agent is loaded — confirm you enabled it" || ok "No remote management agent loaded"
+fi
 
 # =====================================================================
 section "2. PERSISTENCE — LaunchAgents & LaunchDaemons"

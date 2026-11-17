@@ -1207,3 +1207,11 @@ Windows 计划清理任务仍先通过 Rust Task Scheduler COM provider 枚举�
 新增 `app-macos-packager` Rust CLI，承接 macOS release 二进制、Finder Sync 扩展和输出 `.app` 路径校验；比对主程序与扩展架构；生成助手和主程序 Info.plist；组装二进制、Machunt 资源、图标及许可证；运行 Cargo 许可证收集、plist 校验和嵌套 ad-hoc 签名，再发布到目标路径。原主程序 Info.plist 的文档类型、UTI、URL scheme、Sparkle 与权限声明保存在资源模板中，逐字对照旧脚本数据一致。`scripts/package_unified_macos.sh` 现为 Rust CLI 的兼容入口。
 
 此切片迁移的是打包编排；应用运行时仍打包 MIT 许可的第三方 Machunt Bash 扫描器，必须在其 Rust 替代功能完成并复核后再清理该资源。其它 PowerShell/Python 源码及 Linux 原生应用发布路径仍未完成整体审计。锁定离线 Cargo 检查、Rust 格式、入口脚本语法、模板及 Finder plist/entitlements 的 `plutil -lint`、CLI 帮助运行通过；随后用本机现有 release 主程序和 Finder 扩展在临时目录生成 `.app`，三个 plist 校验及嵌套 ad-hoc 签名验证通过。未启动 GUI 或做设备运行验收；许可证收集发现 52 个 crate 缺少本地许可证文件，产物仅供本地预览并已移除。
+
+## 2026-11-18 Machunt 系统安全态势首段迁入 Rust
+
+应用内 Machunt 扫描现由 Rust 直接运行固定路径的 macOS 系统命令，检查 SIP、FileVault、防火墙、Gatekeeper、SSH 远程登录和远程管理服务。每个命令最多运行 4 秒、标准输出最多读取 256 KiB；失败、超时或输出无法识别时标为诊断提示，不把未知结果误判为关闭。禁用 SIP 和 Gatekeeper 仍按 critical 扣 30 分，其他已确认的关闭/开启风险按旧脚本的 medium 规则扣 4 分。Rust 结果与剩余 Machunt 报告合并，发现数量上限仍为 300。
+
+随包 MIT 脚本新增 `--native-system-posture`；只有与 `--app-integration` 同时使用时，应用才跳过旧脚本第 1 节，独立脚本运行方式保持原行为。来源仍为上游 `mobinert/machunt` v2.0.0，MIT 许可证文本继续随包。其余第 2–23 节及可选第 24 节仍由 Bash 执行；Machunt 脚本和许可证不得在完整替代、差异审查和发行复核之前清理。
+
+验证：定向 Rust 格式化、`bash -n OSXUtility/Resources/machunt.sh`、`git diff --check` 及锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过，编译保留既有 dead-code 与 block future-compatibility 警告。未运行 Machunt、macOS 系统状态探测、测试、GUI 或 Windows/Linux 构建；该主机检查只覆盖 macOS 条件分支。
