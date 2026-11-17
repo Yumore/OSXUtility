@@ -876,11 +876,13 @@ macOS archive file-open 路由现已接入 Rust delegate wrapper：`Info.plist` 
 
 2026-11-17 复核：Windows Rust `UserPreferences` 在对应字段缺失时通过有界旧配置 resolver 导入 Cleaner Plus 的主题、语言、更新通道、托盘启用和启动后隐藏设置；配置定位文件中的自定义目录也参与查找。Cleaner Plus 主 Python 程序和两份回归测试仍有其它未迁移 UI/设置行为，继续保留；产品 Swift/C# 跟踪文件已为零。Windows/Linux 编译、托盘运行和 GUI 行为仍待目标平台验证。
 
-## 2026-11-17 Cleaner Plus 旧配置定位与偏好导入
+## 2026-11-18 Cleaner Plus 旧配置定位与偏好导入
 
 Windows 端共用旧配置 resolver 读取 `cdisk_cleaner_bootstrap.json`、全局设置、内置规则状态与自定义规则文件。定位支持 `%ENV_VAR%` 展开及旧安装器默认目录；文件读取有大小和链接/重解析点约束。Rust 仅在对应新字段/文件缺失时导入主题、语言、更新渠道、托盘设置、规则启停/排序、保护偏好/删除 tombstone 和自定义规则；Rust 已有设置始终优先，旧文件只读保留。
 
-自定义规则的旧 JSON 已映射到 Rust 规则类型；首次从旧文件导入时也会恢复旧状态文件中的自定义项启用状态和自定义项相互顺序。Rust 现以持久化的类别序列保留内置与自定义规则的交错顺序，并用于规则管理表、导入/导出、估算和执行；旧版混排顺序会在 Rust 规则存储尚未接管时导入。Cleaner Plus 手动更换配置目录已迁入；诊断导出按规则清理、计划清理、下载整理、软链接和缓存迁移分组包含现有操作历史摘要，并已加入 Rust Activity 当前会话事件流。旧页面文本框逐行日志和未经过 Activity/操作历史记录的会话消息仍未完整迁入。其它全局设置和页面工作流仍待复核。产品 Swift/C# 跟踪源码为零；Python 主程序及两个回归测试因仍有未迁移行为继续保留。macOS app-unified 检查和隔离模块检查只覆盖 macOS host 可编译代码，Windows target/runtime 验证仍待 Windows 环境。
+自定义规则的旧 JSON 已映射到 Rust 规则类型；首次从旧文件导入时也会恢复旧状态文件中的自定义项启用状态和自定义项相互顺序。Rust 现以持久化的类别序列保留内置与自定义规则的交错顺序，并用于规则管理表、导入/导出、估算和执行；旧版混排顺序会在 Rust 规则存储尚未接管时导入。Cleaner Plus 手动更换配置目录已迁入；诊断导出按规则清理、计划清理、下载整理、软链接和缓存迁移分组包含现有操作历史摘要，并已加入 Rust Activity 当前会话事件流。迁移配置时若删除旧文件失败，Rust 结果现保留逐文件名和原因（最多 8 条、每条最多 1,024 字符），可在迁移窗口展开查看；Activity 仍只记录计数摘要。旧页面文本框逐行日志和未经过 Activity/操作历史记录的会话消息仍未完整迁入。其它全局设置和页面工作流仍待复核。产品 Swift/C# 跟踪源码为零；Python 主程序及两个回归测试因仍有未迁移行为继续保留。macOS app-unified 检查和隔离模块检查只覆盖 macOS host 可编译代码，Windows target/runtime 验证仍待 Windows 环境。
+
+本轮定向 `rustfmt --check`（统一迁移界面和三语词条）、`git diff --check` 及锁定离线 macOS app-unified `cargo check` 通过。provider 与导出文件的格式检查报告已有导入顺序/旧 Windows 代码差异，本次没有批量重排；macOS host 构建不编译这些 Windows 条件分支。未运行测试、Windows 构建或实际迁移。
 
 ## 2026-11-17 Cleaner Plus 配置目录选择与旧源码复核
 

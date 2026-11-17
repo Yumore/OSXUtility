@@ -30,6 +30,7 @@ pub(crate) struct LegacyCcleanerConfigMigrationPanel {
     activity: Option<ActivityTaskReporter>,
     error: Option<String>,
     notice: Option<String>,
+    source_removal_failures: Vec<app_platform_windows::LegacyCcleanerConfigMigrationFailure>,
     auto_open_on_legacy_files: bool,
     acknowledgement_requested: bool,
 }
@@ -46,6 +47,7 @@ impl LegacyCcleanerConfigMigrationPanel {
             activity: None,
             error: None,
             notice: None,
+            source_removal_failures: Vec::new(),
             auto_open_on_legacy_files: false,
             acknowledgement_requested: false,
         }
@@ -77,6 +79,7 @@ impl LegacyCcleanerConfigMigrationPanel {
         let audit = self.audit.clone();
         let error = self.error.clone();
         let notice = self.notice.clone();
+        let source_removal_failures = self.source_removal_failures.clone();
         let has_notice = notice.is_some();
         let busy = self.busy();
         let mut requested_action = None;
@@ -112,6 +115,20 @@ impl LegacyCcleanerConfigMigrationPanel {
                     language,
                     "legacy_config_migration_restart_note",
                 ));
+                if !source_removal_failures.is_empty() {
+                    egui::CollapsingHeader::new(crate::language::text(
+                        language,
+                        "legacy_config_migration_cleanup_details",
+                    ))
+                    .show(ui, |ui| {
+                        for failure in &source_removal_failures {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.strong(&failure.file_name);
+                                ui.label(&failure.reason);
+                            });
+                        }
+                    });
+                }
             }
             if let Some(audit) = &audit {
                 ui.separator();
@@ -303,6 +320,7 @@ impl LegacyCcleanerConfigMigrationPanel {
         self.audit = None;
         self.error = None;
         self.notice = None;
+        self.source_removal_failures.clear();
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let result = app_platform_windows::inspect_legacy_ccleaner_configuration()
@@ -332,6 +350,7 @@ impl LegacyCcleanerConfigMigrationPanel {
         self.audit = None;
         self.error = None;
         self.notice = None;
+        self.source_removal_failures.clear();
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let result =
@@ -378,6 +397,7 @@ impl LegacyCcleanerConfigMigrationPanel {
             }
             Some(Ok(WorkerMessage::Migration(Ok(report)))) => {
                 self.acknowledgement_requested = report.copied > 0;
+                self.source_removal_failures = report.source_removal_failures.clone();
                 self.auto_open_on_legacy_files = false;
                 let status = if report.source_removal_failed > 0 {
                     OperationStatus::Partial
@@ -408,6 +428,7 @@ impl LegacyCcleanerConfigMigrationPanel {
             }
             Some(Ok(WorkerMessage::Migration(Err(error)))) => {
                 self.error = Some(error);
+                self.source_removal_failures.clear();
                 self.auto_open_on_legacy_files = false;
                 self.audit = None;
                 self.receiver = None;

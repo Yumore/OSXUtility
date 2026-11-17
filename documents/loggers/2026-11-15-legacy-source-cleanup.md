@@ -217,11 +217,13 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 旧 Python 托盘标志迁移尚未覆盖 `cdisk_cleaner_bootstrap.json` 指向的自定义配置目录读取；Cleaner Plus 的其它页面、旧设置迁移与测试仍未全部对等。因此保留 3 个受跟踪 Python 文件，本次没有删除源文件。Swift/C# 产品源码当前均为 0。
 - 复核：定向 Rust 格式化、`git diff --check` 及锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。当前 Rust sysroot 仅含 `x86_64-apple-darwin`；未做 Windows/Linux target 编译或 GUI、托盘、通知实机验证，也未运行测试。
 
-## 2026-11-17 Cleaner Plus 旧配置定位与偏好导入
+## 2026-11-18 Cleaner Plus 旧配置定位与偏好导入
 
 - Windows `app-platform-windows` 的共享 resolver 检查当前可执行文件旁的 `cdisk_cleaner_bootstrap.json`，支持安装器 `%ENV_VAR%` 展开，并回退检查 `<app>/configs`、`%LOCALAPPDATA%/C Cleaner Plus/configs` 和 `%LOCALAPPDATA%`。全局设置、规则状态和自定义规则分别有 64 KiB/64 KiB/4 MiB 上限；拒绝链接及重解析祖先。
 - Rust 偏好只填补旧全局设置中对应的缺失主题、语言、更新渠道、托盘启用和启动后隐藏值。Rust 规则存储缺失时，读取旧规则排序/启停状态、导入旧自定义规则，并映射内置保护/删除 tombstone。Rust 已有存储优先，旧 JSON 只读且不删除；旧规则状态对自定义项跨类型排序仍未迁完。
 - Python 主程序和两个回归测试仍需保留；手动更换配置目录的设置 UI、旧合并顺序中的自定义项排序、其它 Python 页面/日志及部分全局设置尚未迁完。定向格式检查、`git diff --check`、离线隔离 Cargo 模块检查和 app-unified macOS `cargo check` 通过。Windows target 不在本机 sysroot；Windows 平台 crate 无法用 macOS host 直接检查，未做 Windows runtime 验证，也未运行测试。
+- 旧配置迁移窗口现在可展开查看删除失败的文件名和原因，最多显示 8 条、每条限制 1,024 字符；汇总 Activity 仍只记录数量，不加入配置路径或逐文件错误。
+- 定向 Rust UI/语言格式检查、差异空白检查和锁定离线 macOS app-unified Cargo 检查通过。平台 crate 的格式检查仅报告既有导入排序与旧 Windows 代码差异；host 编译不覆盖 Windows provider/UI。本机没有 Windows target，未运行测试、GUI 或真实配置迁移。
 
 ## 2026-11-17 Cleaner Plus 自定义规则状态导入
 

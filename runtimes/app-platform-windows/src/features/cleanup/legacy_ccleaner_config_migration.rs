@@ -19,12 +19,19 @@ pub struct LegacyCcleanerConfigMigrationAudit {
     pub entries: Vec<LegacyCcleanerConfigMigrationEntry>,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LegacyCcleanerConfigMigrationFailure {
+    pub file_name: String,
+    pub reason: String,
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct LegacyCcleanerConfigMigrationReport {
     pub copied: usize,
     pub source_cleanup_requested: bool,
     pub removed_from_source: usize,
     pub source_removal_failed: usize,
+    pub source_removal_failures: Vec<LegacyCcleanerConfigMigrationFailure>,
 }
 
 const MIGRATABLE_FILES: [LegacyCcleanerConfigFile; 3] = [
@@ -32,6 +39,7 @@ const MIGRATABLE_FILES: [LegacyCcleanerConfigFile; 3] = [
     LegacyCcleanerConfigFile::RuleState,
     LegacyCcleanerConfigFile::CustomRules,
 ];
+const MAX_REMOVAL_FAILURE_DETAILS: usize = 8;
 
 pub fn inspect_legacy_ccleaner_configuration()
 -> Result<LegacyCcleanerConfigMigrationAudit, AppError> {
@@ -164,24 +172,60 @@ pub fn migrate_legacy_ccleaner_configuration(
                     .file_name()
                     .is_some_and(|name| name == file.file_name())
             }) else {
-                report.source_removal_failed += 1;
+                record_source_removal_failure(
+                    &mut report,
+                    source,
+                    "文件不在受支持的旧配置列表中。".to_owned(),
+                );
                 continue;
             };
             let current_bytes = match read_migration_file(source, file.size_limit()) {
                 Ok(bytes) => bytes,
-                Err(_) => {
-                    report.source_removal_failed += 1;
+                Err(error) => {
+                    record_source_removal_failure(&mut report, source, error.to_string());
                     continue;
                 }
             };
-            if current_bytes != *expected_bytes || std::fs::remove_file(source).is_err() {
-                report.source_removal_failed += 1;
-            } else {
-                report.removed_from_source += 1;
+            if current_bytes != *expected_bytes {
+                record_source_removal_failure(
+                    &mut report,
+                    source,
+                    "复制后文件内容发生变化，未删除旧文件。".to_owned(),
+                );
+                continue;
+            }
+            match std::fs::remove_file(source) {
+                Ok(()) => report.removed_from_source += 1,
+                Err(error) => record_source_removal_failure(
+                    &mut report,
+                    source,
+                    format!("删除旧文件失败：{error}"),
+                ),
             }
         }
     }
     Ok(report)
+}
+
+fn record_source_removal_failure(
+    report: &mut LegacyCcleanerConfigMigrationReport,
+    source: &Path,
+    reason: String,
+) {
+    report.source_removal_failed += 1;
+    if report.source_removal_failures.len() >= MAX_REMOVAL_FAILURE_DETAILS {
+        return;
+    }
+    let file_name = source
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "<unknown>".to_owned());
+    report
+        .source_removal_failures
+        .push(LegacyCcleanerConfigMigrationFailure {
+            file_name,
+            reason: reason.chars().take(1024).collect(),
+        });
 }
 
 fn legacy_local_app_data_directory() -> Result<PathBuf, AppError> {

@@ -294,7 +294,8 @@ pub use legacy_ccleaner_config::{read_legacy_ccleaner_config_file, LegacyCcleane
 pub use legacy_ccleaner_config_migration::{
     inspect_legacy_ccleaner_configuration, migrate_legacy_ccleaner_configuration,
     read_legacy_ccleaner_migration_acknowledged, LegacyCcleanerConfigMigrationAudit,
-    LegacyCcleanerConfigMigrationEntry, LegacyCcleanerConfigMigrationReport,
+    LegacyCcleanerConfigMigrationEntry, LegacyCcleanerConfigMigrationFailure,
+    LegacyCcleanerConfigMigrationReport,
 };
 pub use ccleaner_cache_migration::WindowsCcleanerCacheMigration;
 pub use ccleaner_default_associations::{

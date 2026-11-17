@@ -3623,6 +3623,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "legacy_config_activity_copied" => ["已复制 {copied} 个旧版配置文件，旧文件已保留。", "已複製 {copied} 個舊版設定檔，舊檔案已保留。", "Copied {copied} legacy configuration files; old files were kept."],
         "legacy_config_activity_migrated" => ["已复制 {copied} 个文件；从旧位置清除 {removed} 个。", "已複製 {copied} 個檔案；從舊位置清除 {removed} 個。", "Copied {copied} files; removed {removed} from the old location."],
         "legacy_config_activity_partial" => ["已复制 {copied} 个文件；清除旧文件 {removed} 个，失败 {failed} 个。", "已複製 {copied} 個檔案；清除舊檔案 {removed} 個，失敗 {failed} 個。", "Copied {copied} files; removed {removed} old files and failed to remove {failed}."],
+        "legacy_config_migration_cleanup_details" => ["旧文件删除详情", "舊檔案刪除詳細資料", "Old-file removal details"],
         "legacy_config_activity_failed" => ["旧版配置检查失败。", "舊版設定檢查失敗。", "Legacy configuration inspection failed."],
         "legacy_config_activity_unknown" => ["迁移结果待确认，请重新检查配置目录。", "遷移結果待確認，請重新檢查設定資料夾。", "Migration outcome needs review. Inspect the folders again."],
         "legacy_config_activity_worker_stopped" => ["迁移工作线程已停止。", "遷移工作執行緒已停止。", "The migration worker stopped unexpectedly."],
