@@ -1201,3 +1201,9 @@ Windows 计划清理任务仍先通过 Rust Task Scheduler COM provider 枚举�
 新增 `app-macos-iso-packager` workspace CLI，将 Ubuntu 26.04 上把预构建 macOS `.app` 制作为 hybrid ISO 的校验、暂存、输出保护和 `xorriso` 编排迁入 Rust。复制阶段继续调用系统 `cp -a` 保留 bundle 的归档属性；`Applications` 链接、卷标规则、输出目录约束、已存在文件拒绝覆盖和临时目录清理均保留。`scripts/package_ubuntu.sh` 现在仅作兼容入口并转调 Cargo CLI。
 
 这不是 Linux 原生应用包，也不覆盖 macOS `.app` 构建本身；`scripts/package_unified_macos.sh` 等其它平台打包入口仍待审计迁移。锁定离线 crate Cargo 检查、定向格式、脚本 `bash -n` 和 `git diff --check` 通过。当前主机为 macOS，未执行 Ubuntu/xorriso ISO 实际打包或 Linux 运行验证。
+
+## 2026-11-18 macOS 统一应用打包编排迁入 Rust
+
+新增 `app-macos-packager` Rust CLI，承接 macOS release 二进制、Finder Sync 扩展和输出 `.app` 路径校验；比对主程序与扩展架构；生成助手和主程序 Info.plist；组装二进制、Machunt 资源、图标及许可证；运行 Cargo 许可证收集、plist 校验和嵌套 ad-hoc 签名，再发布到目标路径。原主程序 Info.plist 的文档类型、UTI、URL scheme、Sparkle 与权限声明保存在资源模板中，逐字对照旧脚本数据一致。`scripts/package_unified_macos.sh` 现为 Rust CLI 的兼容入口。
+
+此切片迁移的是打包编排；应用运行时仍打包 MIT 许可的第三方 Machunt Bash 扫描器，必须在其 Rust 替代功能完成并复核后再清理该资源。其它 PowerShell/Python 源码、macOS/Linux 发布路径也尚未完成整体审计。锁定离线 Cargo 检查、Rust 格式、入口脚本语法、模板及 Finder plist/entitlements 的 `plutil -lint`、CLI 帮助运行均通过；未生成 `.app`、签名产物或进行设备运行验收。

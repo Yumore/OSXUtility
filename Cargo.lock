@@ -326,6 +326,13 @@ name = "app-macos-iso-packager"
 version = "0.1.0"
 
 [[package]]
+name = "app-macos-packager"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+]
+
+[[package]]
 name = "app-material"
 version = "0.1.0"
 dependencies = [

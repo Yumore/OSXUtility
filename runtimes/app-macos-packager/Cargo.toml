@@ -1,0 +1,12 @@
+[package]
+name = "app-macos-packager"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "package-unified-macos"
+path = "src/main.rs"
+
+[dependencies]
+base64.workspace = true

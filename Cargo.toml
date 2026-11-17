@@ -12,6 +12,7 @@ members = [
     "runtimes/app-agent",
     "runtimes/app-material",
     "runtimes/app-license-collector",
+    "runtimes/app-macos-packager",
     "runtimes/app-macos-iso-packager",
     "runtimes/finder-uninstall-extension",
 ]

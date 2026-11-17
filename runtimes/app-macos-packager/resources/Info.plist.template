@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleDisplayName</key><string>OSXUtility Unified Preview</string>
+    <key>CFBundleExecutable</key><string>osxutility-unified</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundleIdentifier</key><string>com.yumore.osxutility.unified</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleName</key><string>OSXUtility Unified Preview</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>{{SHORT_VERSION}}</string>
+    <key>CFBundleVersion</key><string>{{BUILD_VERSION}}</string>
+    <key>SUFeedURL</key><string>{{SPARKLE_FEED_URL}}</string>
+    <key>SUPublicEDKey</key><string>{{SPARKLE_PUBLIC_KEY}}</string>
+    <key>SUEnableAutomaticChecks</key><true/>
+    <key>LSMinimumSystemVersion</key><string>12.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSAppleEventsUsageDescription</key><string>OSXUtility requests administrator authorization for selected system changes.</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key><string>com.yumore.OSXUtility.uninstall</string>
+            <key>CFBundleURLSchemes</key>
+            <array><string>osxutility</string></array>
+        </dict>
+    </array>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key><string>Archive</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Owner</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.zip-archive</string>
+                <string>com.yumore.osxutility.archive.zipx</string>
+                <string>com.sun.java-archive</string>
+                <string>org.7-zip.7-zip-archive</string>
+                <string>com.rarlab.rar-archive</string>
+                <string>com.yumore.osxutility.archive.wim</string>
+                <string>com.apple.archive</string>
+                <string>public.tar-archive</string>
+                <string>org.gnu.gnu-zip-archive</string>
+                <string>org.gnu.gnu-zip-tar-archive</string>
+                <string>public.bzip2-archive</string>
+                <string>public.tar-bzip2-archive</string>
+                <string>org.tukaani.xz-archive</string>
+                <string>org.tukaani.tar-xz-archive</string>
+                <string>com.yumore.osxutility.archive.zstd</string>
+                <string>com.yumore.osxutility.archive.tar-zstd</string>
+                <string>com.yumore.osxutility.archive.lzip</string>
+                <string>com.yumore.osxutility.archive.lz4</string>
+                <string>com.yumore.osxutility.archive.brotli</string>
+                <string>com.yumore.osxutility.archive.tar-brotli</string>
+                <string>com.yumore.osxutility.archive.snappy</string>
+                <string>com.yumore.osxutility.archive.tar-snappy</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>ISO Disk Image</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key><array><string>public.iso-image</string></array>
+        </dict>
+    </array>
+    <key>UTImportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.yumore.osxutility.archive.zipx</string>
+            <key>UTTypeDescription</key><string>ZIPX Archive</string>
+            <key>UTTypeConformsTo</key><array><string>public.zip-archive</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>zipx</string></array></dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.yumore.osxutility.archive.wim</string>
+            <key>UTTypeDescription</key><string>Windows Imaging Archive</string>
+            <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>wim</string><string>esd</string></array></dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>org.tukaani.xz-archive</string>
+            <key>UTTypeDescription</key><string>XZ Archive</string>
+            <key>UTTypeConformsTo</key><array><string>public.archive</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>xz</string></array></dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>public.tar-bzip2-archive</string>
+            <key>UTTypeDescription</key><string>TAR Bzip2 Archive</string>
+            <key>UTTypeConformsTo</key><array><string>public.archive</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>tbz</string><string>tbz2</string><string>tar.bz2</string></array></dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>org.tukaani.tar-xz-archive</string>
+            <key>UTTypeDescription</key><string>TAR XZ Archive</string>
+            <key>UTTypeConformsTo</key><array><string>public.archive</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>txz</string><string>tar.xz</string></array></dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.yumore.osxutility.archive.zstd</string>
+            <key>UTTypeDescription</key><string>Zstandard Archive</string>
+            <key>UTTypeConformsTo</key><array><string>public.archive</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>zst</string><string>zstd</string></array></dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.yumore.osxutility.archive.tar-zstd</string>
+            <key>UTTypeDescription</key><string>TAR Zstandard Archive</string>
+            <key>UTTypeConformsTo</key><array><string>public.archive</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>tzst</string><string>tar.zst</string><string>tar.zstd</string></array></dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.yumore.osxutility.archive.lzip</string>
+            <key>UTTypeDescription</key><string>Lzip Archive</string>
+            <key>UTTypeConformsTo</key><array><string>public.archive</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>lz</string><string>lzip</string></array></dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.yumore.osxutility.archive.lz4</string>
+            <key>UTTypeDescription</key><string>LZ4 Archive</string>
+            <key>UTTypeConformsTo</key><array><string>public.archive</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>lz4</string></array></dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.yumore.osxutility.archive.brotli</string>
+            <key>UTTypeDescription</key><string>Brotli Archive</string>
+            <key>UTTypeConformsTo</key><array><string>public.archive</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>br</string><string>brotli</string></array></dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.yumore.osxutility.archive.tar-brotli</string>
+            <key>UTTypeDescription</key><string>TAR Brotli Archive</string>
+            <key>UTTypeConformsTo</key><array><string>public.archive</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>tar.br</string><string>tar.brotli</string></array></dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.yumore.osxutility.archive.snappy</string>
+            <key>UTTypeDescription</key><string>Snappy Archive</string>
+            <key>UTTypeConformsTo</key><array><string>public.archive</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>sz</string><string>snappy</string></array></dict>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key><string>com.yumore.osxutility.archive.tar-snappy</string>
+            <key>UTTypeDescription</key><string>TAR Snappy Archive</string>
+            <key>UTTypeConformsTo</key><array><string>public.archive</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict><key>public.filename-extension</key><array><string>tar.sz</string><string>tar.snappy</string></array></dict>
+        </dict>
+    </array>
+</dict>
+</plist>
