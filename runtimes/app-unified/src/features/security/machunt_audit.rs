@@ -20,6 +20,9 @@ mod background_items;
 #[path = "machunt_audit/configuration_profiles.rs"]
 mod configuration_profiles;
 #[cfg(target_os = "macos")]
+#[path = "machunt_audit/environment_persistence.rs"]
+mod environment_persistence;
+#[cfg(target_os = "macos")]
 #[path = "machunt_audit/hosts_mappings.rs"]
 mod hosts_mappings;
 #[cfg(target_os = "macos")]
@@ -129,6 +132,7 @@ fn scan_macos() -> Result<Report, String> {
             "--native-ssh-keys",
             "--native-network-neighborhood",
             "--native-security-updates",
+            "--native-environment-persistence",
         ])
         .current_dir(work_path)
         .env("TMPDIR", work_path)
@@ -181,6 +185,7 @@ fn scan_macos() -> Result<Report, String> {
     merge_native_report(&mut report, ssh_keys::scan());
     merge_native_report(&mut report, network_neighborhood::scan());
     merge_native_report(&mut report, security_updates::scan());
+    merge_native_report(&mut report, environment_persistence::scan());
     Ok(report)
 }
 

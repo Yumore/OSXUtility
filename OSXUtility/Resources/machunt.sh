@@ -50,6 +50,7 @@ NATIVE_ACCOUNTS=0
 NATIVE_SSH_KEYS=0
 NATIVE_NETWORK_NEIGHBORHOOD=0
 NATIVE_SECURITY_UPDATES=0
+NATIVE_ENVIRONMENT_PERSISTENCE=0
 for arg in "$@"; do
   case "$arg" in
     --json)        WANT_JSON=1 ;;
@@ -74,6 +75,7 @@ for arg in "$@"; do
     --native-ssh-keys) NATIVE_SSH_KEYS=1 ;;
     --native-network-neighborhood) NATIVE_NETWORK_NEIGHBORHOOD=1 ;;
     --native-security-updates) NATIVE_SECURITY_UPDATES=1 ;;
+    --native-environment-persistence) NATIVE_ENVIRONMENT_PERSISTENCE=1 ;;
     -v|--version)
       printf 'machunt v%s\n' "$MACHUNT_VERSION"; exit 0 ;;
     -h|--help)
@@ -128,6 +130,8 @@ Options:
                   With --app-integration, leave duplicate-ARP checks to the Rust host
   --native-security-updates
                   With --app-integration, leave automatic update checks to the Rust host
+  --native-environment-persistence
+                  With --app-integration, leave legacy environment checks to the Rust host
   -h, --help      Show this help
 
 The full text report is saved in the directory you run the tool from,
@@ -787,6 +791,7 @@ fi
 fi
 
 # =====================================================================
+if [ "$APP_INTEGRATION" -eq 0 ] || [ "$NATIVE_ENVIRONMENT_PERSISTENCE" -eq 0 ]; then
 section "22. DYLD INJECTION & ENVIRONMENT PERSISTENCE"
 # Two stealthy tricks: forcing a library into other processes via
 # DYLD_INSERT_LIBRARIES, and the legacy ~/.MacOSX/environment.plist which
@@ -812,6 +817,7 @@ for dir in "${LAUNCH_DIRS[@]}"; do
   done
 done
 [ $dyld_hit -eq 0 ] && ok "No launchd items inject DYLD_* variables"
+fi
 
 # =====================================================================
 section "23. TRUSTED ROOT CERTIFICATES (TLS interception / MITM)"

@@ -1303,3 +1303,7 @@ hosts 内容最多读取 1 MiB，超过或读取中断显示通用不完整提�
 ## 2026-11-18 Machunt 安全更新状态检查迁入 Rust
 
 第 21 节的 XProtect/XProtect Remediator 版本仅输出为 info 文本，应用 JSON 不消费；Rust 只检查 `com.apple.SoftwareUpdate` 的 `ConfigDataInstall` 和 `CriticalUpdateInstall`。任一值严格等于 `0` 时，沿用一条 high/-12 告警，不记录原始偏好值。每条 `defaults read` 命令最多 3 秒、输出每流 64 KiB；缺少命令、超时或输出超限生成通用“不完整”备注，不推断安全更新已关闭。`--native-security-updates` 仅在 app-integration 下跳过脚本段；独立 Machunt 保持原样。验证：定向 Rust 格式、`bash -n`、`git diff --check` 和锁定离线 macOS app Cargo check；未运行测试或读取本机安全更新偏好。
+
+## 2026-11-18 Machunt 环境 plist 注入检查迁入 Rust
+
+第 22 节应用集成实际只消费 `$HOME/.MacOSX/environment.plist` 存在时的 alert（high/-12）；其 PlistBuddy 展开的内容只是文本。上游对 LaunchAgent/Daemon 中 `DYLD_*` 的遍历依赖 `LAUNCH_DIRS`，而该数组只在 app-integration 跳过的第 2 节中初始化，因此应用模式原先不会产生这类 finding。Rust 精确保留实际 app 行为：只检查该路径是否为普通文件，不读取 plist 内容；`--native-environment-persistence` 只在 app-integration 下跳过旧段，独立脚本中的 DYLD 遍历不变。验证：定向 Rust 格式、`bash -n`、`git diff --check` 和锁定离线 macOS app Cargo check；未运行测试或读取本机环境 plist。
