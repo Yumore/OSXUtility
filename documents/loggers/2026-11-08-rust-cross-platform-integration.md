@@ -552,6 +552,8 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 
 2026-11-18 Cleaner Plus 非操作会话诊断：Activity 使用的单一有序事件通道现在同时接收限长的应用级诊断事件；对启动偏好/操作队列读取、托盘/主题/商店偏好保存、Windows Cleaner Plus 自动保存规则、Agent 资源发现/提示词/请求超时/扩展主题偏好保存、应用更新、英语语言包来源及上游刷新状态产生会话记录。重复错误按上下文采样，事件导出复用现有用户目录脱敏与 1,200 行/200 KB 缓冲。此切片不覆盖 Python 主程序仍存在的大量后台异常日志调用、所有工具箱日志或历史页自由文本快照，因此 Python 主程序和两份回归测试不能删除。锁定离线 macOS Cargo check 与 `git diff --check` 通过；未运行测试、GUI、Windows/Linux 编译或实际导出。
 
+2026-11-18 Cleaner Plus 规则自动保存诊断补齐：统一规则管理器的每次规则持久化失败都会向 Activity 有序事件通道写入限频错误；页面仍显示 provider 原始错误并保留待保存状态。会话诊断只记录固定上下文和通用失败说明，不复制规则路径或底层错误内容。配置目录切换和自动保存偏好变更复用此事件，避免同一写入失败重复记录。锁定离线 macOS Cargo check 与 `git diff --check` 通过；Windows-only 面板未由 macOS 目标编译验证，未运行测试、GUI或实际配置写入。
+
 2026-11-18 Cleaner Plus Windows 工作集整理迁入 Rust：Cleanup 与 Applications 类 Activity 结束后异步调用 Win32 `EmptyWorkingSet(GetCurrentProcess())`，防止多项整理任务同时运行；API 失败进入限次会话诊断。该行为承接 Python `trim_process_memory(force=True)` 中的 Windows 工作集部分；Rust 没有 Python GC，未模拟 `gc.collect()`。macOS/Linux 为无操作。macOS 离线 Cargo check/定向 rustfmt 通过，Windows 条件分支、真实工作集变化、测试和 GUI 均未验证。
 
 2026-11-18 Cleaner Plus 规则 Shift 范围启用：规则管理页现在按可见顺序对锚点到目标之间的项目统一启用/停用，过滤隐藏的规则不受影响；锚点以稳定规则身份保存，排序移动后保持，导入、重载和恢复默认时重置。与上游交互回归用例对照实现。定向 rustfmt、`git diff --check`、锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；未运行测试或 GUI，Windows/Linux 和桌面输入未验证。

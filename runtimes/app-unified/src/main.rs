@@ -1196,11 +1196,6 @@ impl UnifiedApp {
         }
         if self.ccleaner_rule_manager_panel.has_unsaved_changes() {
             if let Err(error) = self.ccleaner_rule_manager_panel.save_pending_changes() {
-                self.record_session_error(
-                    "Save Cleaner Plus rules before data-directory change",
-                    &error,
-                    3,
-                );
                 self.ccleaner_config_directory_error = Some(error);
                 return;
             }
@@ -1892,6 +1887,7 @@ impl UnifiedApp {
         let ccleaner_rule_manager_panel =
             ccleaner_rule_manager_panel::CcleanerRuleManagerPanel::new(
                 std::sync::Arc::new(app_platform_windows::WindowsCcleanerRuleManager),
+                activity_task_handle.clone(),
                 ccleaner_manager_builtin_rules,
                 ccleaner_custom_rules,
                 ccleaner_rule_manager_preferences,
@@ -8746,10 +8742,6 @@ impl eframe::App for UnifiedApp {
                 self.record_preferences_save_error(error);
             }
             self.preferences_error = preferences_save_error;
-            #[cfg(windows)]
-            if let Some(error) = rule_save_error.as_deref() {
-                self.record_session_error("Save Cleaner Plus auto-save rule", error, 3);
-            }
             #[cfg(windows)]
             if self.preferences_error.is_none() {
                 self.preferences_error = rule_save_error;

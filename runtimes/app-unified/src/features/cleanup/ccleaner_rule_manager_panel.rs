@@ -1,3 +1,4 @@
+use crate::activity_task_handle::ActivityTaskHandle;
 use crate::language::{text, Language};
 use crate::material_card;
 use app_core::ccleaner_rule_manager::CcleanerRuleManagementProvider;
@@ -15,6 +16,7 @@ use tempfile::Builder;
 
 pub(super) struct CcleanerRuleManagerPanel {
     provider: Arc<dyn CcleanerRuleManagementProvider>,
+    activity_tasks: ActivityTaskHandle,
     builtin_rules: Vec<CcleanerRule>,
     custom_rules: Vec<CcleanerRule>,
     preferences: CcleanerRuleManagerPreferences,
@@ -38,6 +40,7 @@ pub(super) struct CcleanerRuleManagerPanel {
 impl CcleanerRuleManagerPanel {
     pub(super) fn new(
         provider: Arc<dyn CcleanerRuleManagementProvider>,
+        activity_tasks: ActivityTaskHandle,
         builtin_rules: Vec<CcleanerRule>,
         custom_rules: Vec<CcleanerRule>,
         mut preferences: CcleanerRuleManagerPreferences,
@@ -51,6 +54,7 @@ impl CcleanerRuleManagerPanel {
         );
         Self {
             provider,
+            activity_tasks,
             builtin_rules,
             custom_rules,
             preferences,
@@ -1057,6 +1061,11 @@ impl CcleanerRuleManagerPanel {
                 Ok(())
             }
             Err(error) => {
+                self.activity_tasks.record_sampled_session_error(
+                    "Save Cleaner Plus rules",
+                    "Rule configuration could not be persisted.",
+                    3,
+                );
                 self.error = Some(error.clone());
                 self.notice = None;
                 self.dirty = true;
