@@ -4802,6 +4802,16 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "cleanup_activity_duplicate_trash_succeeded" => ["已将所选重复文件移至{trash}。", "已將所選重複檔案移至{trash}。", "The selected duplicate file was moved to {trash}."],
         "cleanup_activity_duplicate_failed" => ["重复文件操作未完成；请在清理页面查看详细信息。", "重複檔案操作未完成；請在清理頁面檢視詳細資訊。", "The duplicate-file operation failed; see Cleanup for details."],
         "cleanup_activity_empty_folder_scan_title" => ["扫描空文件夹", "掃描空資料夾", "Scan empty folders"],
+        "cleanup_activity_empty_folder_scan_cancelled" => [
+            "空文件夹扫描已取消，部分结果已丢弃。",
+            "空資料夾掃描已取消，部分結果已捨棄。",
+            "Empty-folder scan cancelled; partial results were discarded.",
+        ],
+        "cleanup_activity_empty_folder_scan_progress" => [
+            "已检查 {count} 个目录项目。",
+            "已檢查 {count} 個目錄項目。",
+            "Examined {count} directory entries.",
+        ],
         "cleanup_activity_empty_folder_scan_summary" => ["发现 {count} 个空文件夹；跳过无法读取的目录 {skipped} 个。", "找到 {count} 個空資料夾；略過無法讀取的目錄 {skipped} 個。", "Found {count} empty folders; skipped {skipped} unreadable directories."],
         "cleanup_activity_empty_folder_scan_failed" => ["空文件夹扫描未完成；请在清理页面查看详细信息。", "空資料夾掃描未完成；請在清理頁面檢視詳細資訊。", "The empty-folder scan did not finish; see Cleanup for details."],
         "cleanup_activity_empty_folder_trash_title" => ["将空文件夹移至{trash}", "將空資料夾移至{trash}", "Move empty folder to {trash}"],

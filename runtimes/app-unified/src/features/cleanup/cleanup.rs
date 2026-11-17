@@ -15,6 +15,7 @@ const MAX_VISITED: usize = 200_000;
 const MAX_RESULTS: usize = 500;
 const MAX_DURATION: Duration = Duration::from_secs(30);
 const DUPLICATE_SCAN_PROGRESS_INTERVAL: u64 = 128;
+const EMPTY_FOLDER_SCAN_PROGRESS_INTERVAL: usize = 500;
 pub const DUPLICATE_SYSTEM_DRIVE_BLOCKED: &str = "__duplicate_system_drive_blocked__";
 pub const DUPLICATE_SYSTEM_DRIVE_UNKNOWN: &str = "__duplicate_system_drive_unknown__";
 
@@ -94,6 +95,17 @@ pub struct EmptyFolderReport {
     pub skipped_directories: usize,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct EmptyFolderScanProgress {
+    pub completed: u64,
+}
+
+#[derive(Debug)]
+pub enum EmptyFolderScanError {
+    Cancelled,
+    Failed(String),
+}
+
 pub fn default_scan_path() -> String {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .map(|value| PathBuf::from(value).to_string_lossy().into_owned())
@@ -118,12 +130,33 @@ pub fn scan_duplicates_with_progress(
     scan_duplicates_folder_with_progress(&root, minimum_bytes, cancellation, on_progress)
 }
 
-pub fn scan_empty_folders(path: &str) -> Result<EmptyFolderReport, String> {
-    let root = prepare_root(path)?;
-    scan_empty_folder_tree(&root)
+pub fn scan_empty_folders_with_progress(
+    path: &str,
+    cancellation: &CancellationToken,
+    on_progress: &dyn Fn(EmptyFolderScanProgress),
+) -> Result<EmptyFolderReport, EmptyFolderScanError> {
+    if cancellation.is_cancelled() {
+        return Err(EmptyFolderScanError::Cancelled);
+    }
+    let root = prepare_root(path).map_err(EmptyFolderScanError::Failed)?;
+    scan_empty_folder_tree_with_progress(&root, cancellation, on_progress)
 }
 
+#[cfg(test)]
 fn scan_empty_folder_tree(root: &Path) -> Result<EmptyFolderReport, String> {
+    scan_empty_folder_tree_with_progress(root, &CancellationToken::default(), &|_| {}).map_err(
+        |error| match error {
+            EmptyFolderScanError::Cancelled => "Empty-folder scan cancelled.".to_owned(),
+            EmptyFolderScanError::Failed(message) => message,
+        },
+    )
+}
+
+fn scan_empty_folder_tree_with_progress(
+    root: &Path,
+    cancellation: &CancellationToken,
+    on_progress: &dyn Fn(EmptyFolderScanProgress),
+) -> Result<EmptyFolderReport, EmptyFolderScanError> {
     let started = Instant::now();
     let mut stack = vec![root.to_path_buf()];
     let mut visited = 0;
@@ -131,8 +164,13 @@ fn scan_empty_folder_tree(root: &Path) -> Result<EmptyFolderReport, String> {
     let mut folders = Vec::new();
     let mut total_count = 0;
     while let Some(directory) = stack.pop() {
+        if cancellation.is_cancelled() {
+            return Err(EmptyFolderScanError::Cancelled);
+        }
         if started.elapsed() > MAX_DURATION {
-            return Err("Scan exceeded 30 seconds. Choose a smaller folder.".to_owned());
+            return Err(EmptyFolderScanError::Failed(
+                "Scan exceeded 30 seconds. Choose a smaller folder.".to_owned(),
+            ));
         }
         let entries = match fs::read_dir(&directory) {
             Ok(entries) => entries,
@@ -143,10 +181,25 @@ fn scan_empty_folder_tree(root: &Path) -> Result<EmptyFolderReport, String> {
         };
         let mut has_entries = false;
         for entry in entries {
+            if cancellation.is_cancelled() {
+                return Err(EmptyFolderScanError::Cancelled);
+            }
             has_entries = true;
             visited += 1;
+            if visited % EMPTY_FOLDER_SCAN_PROGRESS_INTERVAL == 0 {
+                if started.elapsed() > MAX_DURATION {
+                    return Err(EmptyFolderScanError::Failed(
+                        "Scan exceeded 30 seconds. Choose a smaller folder.".to_owned(),
+                    ));
+                }
+                on_progress(EmptyFolderScanProgress {
+                    completed: visited as u64,
+                });
+            }
             if visited > MAX_VISITED {
-                return Err("Scan exceeded 200,000 entries. Choose a smaller folder.".to_owned());
+                return Err(EmptyFolderScanError::Failed(
+                    "Scan exceeded 200,000 entries. Choose a smaller folder.".to_owned(),
+                ));
             }
             let Ok(entry) = entry else {
                 skipped_directories += 1;
@@ -172,12 +225,23 @@ fn scan_empty_folder_tree(root: &Path) -> Result<EmptyFolderReport, String> {
                 stack.push(path);
             }
         }
+        if cancellation.is_cancelled() {
+            return Err(EmptyFolderScanError::Cancelled);
+        }
         if !has_entries && directory != root {
             total_count += 1;
             if folders.len() < MAX_RESULTS {
                 folders.push(directory);
             }
         }
+    }
+    if cancellation.is_cancelled() {
+        return Err(EmptyFolderScanError::Cancelled);
+    }
+    if visited > 0 && visited % EMPTY_FOLDER_SCAN_PROGRESS_INTERVAL != 0 {
+        on_progress(EmptyFolderScanProgress {
+            completed: visited as u64,
+        });
     }
     folders.sort();
     Ok(EmptyFolderReport {

@@ -912,7 +912,10 @@ struct UnifiedApp {
     duplicate_trash_notice: Option<Result<String, String>>,
     empty_folder_report: Option<cleanup::EmptyFolderReport>,
     empty_folder_error: Option<String>,
-    pending_empty_folder_scan: Option<Receiver<Result<cleanup::EmptyFolderReport, String>>>,
+    pending_empty_folder_scan:
+        Option<Receiver<Result<cleanup::EmptyFolderReport, cleanup::EmptyFolderScanError>>>,
+    empty_folder_scan_progress: Option<Receiver<cleanup::EmptyFolderScanProgress>>,
+    empty_folder_scan_cancel: Option<archives::CancellationToken>,
     confirm_empty_folder_trash: Option<std::path::PathBuf>,
     pending_empty_folder_trash: Option<Receiver<Result<String, String>>>,
     empty_folder_activity: Option<activity_task_reporter::ActivityTaskReporter>,
@@ -2427,6 +2430,8 @@ impl UnifiedApp {
             empty_folder_report: None,
             empty_folder_error: None,
             pending_empty_folder_scan: None,
+            empty_folder_scan_progress: None,
+            empty_folder_scan_cancel: None,
             confirm_empty_folder_trash: None,
             pending_empty_folder_trash: None,
             empty_folder_activity: None,
@@ -3991,26 +3996,56 @@ impl UnifiedApp {
         }
     }
 
+    fn report_empty_folder_scan_progress(&mut self, progress: cleanup::EmptyFolderScanProgress) {
+        let language = self.preferences.language;
+        let Some(activity) = self.empty_folder_activity.as_mut() else {
+            return;
+        };
+        activity.progress(
+            language::text(language, "cleanup_activity_empty_folder_scan_title"),
+            Some(progress.completed),
+            None,
+            language::text_with_values(
+                language,
+                "cleanup_activity_empty_folder_scan_progress",
+                &[("count", progress.completed.to_string())],
+            ),
+        );
+    }
+
     fn start_empty_folder_scan(&mut self) {
         if self.cleanup_busy() {
             return;
         }
-        self.empty_folder_activity = Some(self.activity_task_handle.begin(
+        let cancellation = archives::CancellationToken::default();
+        self.empty_folder_activity = Some(self.activity_task_handle.begin_cancellable(
             language::text(
                 self.preferences.language,
                 "cleanup_activity_empty_folder_scan_title",
             ),
             language::text(self.preferences.language, "nav_cleanup"),
+            cancellation.clone(),
         ));
         let path = self.cleanup_path.clone();
+        let worker_cancellation = cancellation.clone();
         let (sender, receiver) = mpsc::channel();
+        let (progress_sender, progress_receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(cleanup::scan_empty_folders(&path));
+            let result = cleanup::scan_empty_folders_with_progress(
+                &path,
+                &worker_cancellation,
+                &|progress| {
+                    let _ = progress_sender.send(progress);
+                },
+            );
+            let _ = sender.send(result);
         });
         self.empty_folder_report = None;
         self.empty_folder_error = None;
         self.confirm_empty_folder_trash = None;
         self.pending_empty_folder_scan = Some(receiver);
+        self.empty_folder_scan_progress = Some(progress_receiver);
+        self.empty_folder_scan_cancel = Some(cancellation);
     }
 
     fn start_empty_folder_trash(&mut self, folder: std::path::PathBuf) {
@@ -6136,25 +6171,67 @@ impl UnifiedApp {
             }
             None => {}
         }
+        let empty_folder_progress_updates = self
+            .empty_folder_scan_progress
+            .as_ref()
+            .map(|receiver| receiver.try_iter().collect::<Vec<_>>())
+            .unwrap_or_default();
+        for progress in empty_folder_progress_updates {
+            self.report_empty_folder_scan_progress(progress);
+        }
         if let Some(receiver) = &self.pending_empty_folder_scan {
             match receiver.try_recv() {
                 Ok(Ok(report)) => {
-                    let status = if report.skipped_directories > 0 {
-                        app_core::status::OperationStatus::Partial
+                    let cancelled = self
+                        .empty_folder_scan_cancel
+                        .as_ref()
+                        .is_some_and(archives::CancellationToken::is_cancelled);
+                    if cancelled {
+                        let summary = language::text(
+                            self.preferences.language,
+                            "cleanup_activity_empty_folder_scan_cancelled",
+                        )
+                        .to_owned();
+                        self.finish_empty_folder_activity(
+                            app_core::status::OperationStatus::Cancelled,
+                            summary.clone(),
+                        );
+                        self.empty_folder_error = Some(summary);
                     } else {
-                        app_core::status::OperationStatus::Success
-                    };
-                    let summary = language::text(
-                        self.preferences.language,
-                        "cleanup_activity_empty_folder_scan_summary",
-                    )
-                    .replace("{count}", &report.total_count.to_string())
-                    .replace("{skipped}", &report.skipped_directories.to_string());
-                    self.finish_empty_folder_activity(status, summary);
-                    self.empty_folder_report = Some(report);
+                        let status = if report.skipped_directories > 0 {
+                            app_core::status::OperationStatus::Partial
+                        } else {
+                            app_core::status::OperationStatus::Success
+                        };
+                        let summary = language::text(
+                            self.preferences.language,
+                            "cleanup_activity_empty_folder_scan_summary",
+                        )
+                        .replace("{count}", &report.total_count.to_string())
+                        .replace("{skipped}", &report.skipped_directories.to_string());
+                        self.finish_empty_folder_activity(status, summary);
+                        self.empty_folder_report = Some(report);
+                    }
                     self.pending_empty_folder_scan = None;
+                    self.empty_folder_scan_progress = None;
+                    self.empty_folder_scan_cancel = None;
                 }
-                Ok(Err(error)) => {
+                Ok(Err(cleanup::EmptyFolderScanError::Cancelled)) => {
+                    let cancelled = language::text(
+                        self.preferences.language,
+                        "cleanup_activity_empty_folder_scan_cancelled",
+                    )
+                    .to_owned();
+                    self.finish_empty_folder_activity(
+                        app_core::status::OperationStatus::Cancelled,
+                        cancelled.clone(),
+                    );
+                    self.empty_folder_error = Some(cancelled);
+                    self.pending_empty_folder_scan = None;
+                    self.empty_folder_scan_progress = None;
+                    self.empty_folder_scan_cancel = None;
+                }
+                Ok(Err(cleanup::EmptyFolderScanError::Failed(error))) => {
                     self.finish_empty_folder_activity(
                         app_core::status::OperationStatus::Failure,
                         language::text(
@@ -6165,19 +6242,33 @@ impl UnifiedApp {
                     );
                     self.empty_folder_error = Some(error);
                     self.pending_empty_folder_scan = None;
+                    self.empty_folder_scan_progress = None;
+                    self.empty_folder_scan_cancel = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
+                    let cancelled = self
+                        .empty_folder_scan_cancel
+                        .as_ref()
+                        .is_some_and(archives::CancellationToken::is_cancelled);
+                    let status = if cancelled {
+                        app_core::status::OperationStatus::Cancelled
+                    } else {
+                        app_core::status::OperationStatus::Failure
+                    };
+                    let message_key = if cancelled {
+                        "cleanup_activity_empty_folder_scan_cancelled"
+                    } else {
+                        "cleanup_activity_empty_folder_scan_failed"
+                    };
+                    let message = language::text(self.preferences.language, message_key).to_owned();
                     self.finish_empty_folder_activity(
-                        app_core::status::OperationStatus::Failure,
-                        language::text(
-                            self.preferences.language,
-                            "cleanup_activity_empty_folder_scan_failed",
-                        )
-                        .to_owned(),
+                        status,
+                        message.clone(),
                     );
-                    self.empty_folder_error =
-                        Some("Empty folder scan stopped unexpectedly.".to_owned());
+                    self.empty_folder_error = Some(message);
                     self.pending_empty_folder_scan = None;
+                    self.empty_folder_scan_progress = None;
+                    self.empty_folder_scan_cancel = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     context.request_repaint_after(std::time::Duration::from_millis(100))
