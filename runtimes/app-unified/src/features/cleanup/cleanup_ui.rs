@@ -1859,9 +1859,19 @@ impl UnifiedApp {
                 self.cleanup_path_action_notice = Some(Ok(()));
             }
             action => {
-                self.cleanup_path_action_notice = match
-                    crate::file_context_actions::execute(action, &path)
+                let result = crate::file_context_actions::execute(action, &path);
+                if result
+                    .as_ref()
+                    .err()
+                    .is_some_and(|error| error.starts_with("Could not start "))
                 {
+                    self.record_session_error(
+                        "Open cleanup item in file manager",
+                        "The system file manager could not be started.",
+                        3,
+                    );
+                }
+                self.cleanup_path_action_notice = match result {
                     Ok(()) => None,
                     Err(error) => Some(Err(error)),
                 };
