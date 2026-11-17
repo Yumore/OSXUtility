@@ -1196,12 +1196,19 @@ impl UnifiedApp {
         }
         if self.ccleaner_rule_manager_panel.has_unsaved_changes() {
             if let Err(error) = self.ccleaner_rule_manager_panel.save_pending_changes() {
+                self.record_session_error(
+                    "Save Cleaner Plus rules before data-directory change",
+                    &error,
+                    3,
+                );
                 self.ccleaner_config_directory_error = Some(error);
                 return;
             }
         }
         if let Err(error) = app_platform_windows::set_ccleaner_data_directory(directory) {
-            self.ccleaner_config_directory_error = Some(error.to_string());
+            let error = error.to_string();
+            self.record_session_error("Change Cleaner Plus data directory", &error, 3);
+            self.ccleaner_config_directory_error = Some(error);
             return;
         }
         self.reload_ccleaner_rule_configuration();
