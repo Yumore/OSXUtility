@@ -42,6 +42,8 @@ NATIVE_CONFIGURATION_PROFILES=0
 NATIVE_KERNEL_EXTENSIONS=0
 NATIVE_RUNNING_PROCESSES=0
 NATIVE_HOSTS_MAPPINGS=0
+NATIVE_SUID_FILES=0
+NATIVE_SHELL_STARTUP=0
 for arg in "$@"; do
   case "$arg" in
     --json)        WANT_JSON=1 ;;
@@ -58,6 +60,8 @@ for arg in "$@"; do
     --native-kernel-extensions) NATIVE_KERNEL_EXTENSIONS=1 ;;
     --native-running-processes) NATIVE_RUNNING_PROCESSES=1 ;;
     --native-hosts-mappings) NATIVE_HOSTS_MAPPINGS=1 ;;
+    --native-suid-files) NATIVE_SUID_FILES=1 ;;
+    --native-shell-startup) NATIVE_SHELL_STARTUP=1 ;;
     -v|--version)
       printf 'machunt v%s\n' "$MACHUNT_VERSION"; exit 0 ;;
     -h|--help)
@@ -96,6 +100,10 @@ Options:
                   With --app-integration, leave process signature checks to the Rust host
   --native-hosts-mappings
                   With --app-integration, leave Hosts-file mapping checks to the Rust host
+  --native-suid-files
+                  With --app-integration, leave SUID/SGID checks to the Rust host
+  --native-shell-startup
+                  With --app-integration, leave shell startup checks to the Rust host
   -h, --help      Show this help
 
 The full text report is saved in the directory you run the tool from,
@@ -499,6 +507,7 @@ scutil --proxy 2>/dev/null | grep -iE 'Enable|Proxy|HTTPS|HTTP ' | sed 's/^/    
 fi
 
 # =====================================================================
+if [ "$APP_INTEGRATION" -eq 0 ]; then
 section "10. BROWSER EXTENSIONS"
 # Adware/hijackers love browser extensions.
 info "Safari extensions:"
@@ -512,8 +521,10 @@ for chromedir in "$HOME/Library/Application Support/Google/Chrome" "$HOME/Librar
     done
   fi
 done
+fi
 
 # =====================================================================
+if [ "$APP_INTEGRATION" -eq 0 ] || [ "$NATIVE_SUID_FILES" -eq 0 ]; then
 section "11. SUID/SGID BINARIES outside system paths"
 # A SUID binary in a user-writable location is a classic privilege backdoor.
 info "Searching common writable areas (this can take a moment)..."
@@ -522,8 +533,10 @@ find /Applications /Users /tmp /private/tmp /var/tmp /Library \
   | grep -v '/System/' | while read -r s; do
       alert "SUID/SGID binary: $s  ($(ls -l "$s" 2>/dev/null | awk '{print $1,$3,$4}'))"
     done
+fi
 
 # =====================================================================
+if [ "$APP_INTEGRATION" -eq 0 ]; then
 section "12. RECENTLY MODIFIED FILES in sensitive locations"
 # Files changed in the last 7 days where persistence/config lives.
 info "Changed in last 7 days under persistence / config dirs:"
@@ -531,8 +544,10 @@ find /Library/LaunchAgents /Library/LaunchDaemons "$HOME/Library/LaunchAgents" \
      /etc /Library/PrivilegedHelperTools "$HOME/Library/Preferences" \
      -maxdepth 2 -type f -mtime -7 2>/dev/null \
   | grep -vE '\.plist\.lockfile$|/com\.apple\.' | sed 's/^/    /' | tee -a "$REPORT"
+fi
 
 # =====================================================================
+if [ "$APP_INTEGRATION" -eq 0 ] || [ "$NATIVE_SHELL_STARTUP" -eq 0 ]; then
 section "13. SHELL & ENVIRONMENT TAMPERING"
 # Backdoors often add a line to your shell startup to re-launch on login.
 for rc in "$HOME/.zshrc" "$HOME/.zprofile" "$HOME/.bash_profile" "$HOME/.bashrc" "$HOME/.profile" /etc/zshrc /etc/profile; do
@@ -546,6 +561,7 @@ for rc in "$HOME/.zshrc" "$HOME/.zprofile" "$HOME/.bash_profile" "$HOME/.bashrc"
     echo "$hits" | sed 's/^/      /' | tee -a "$REPORT"
   fi
 done
+fi
 
 # =====================================================================
 section "14. KNOWN MALWARE / IOC PATH CHECK"
@@ -599,6 +615,7 @@ else
 fi
 
 # =====================================================================
+if [ "$APP_INTEGRATION" -eq 0 ]; then
 section "16. RECENTLY DOWNLOADED EXECUTABLES (quarantine xattr)"
 # Files from the internet carry a com.apple.quarantine attribute recording
 # where they came from. A freshly-downloaded script or binary is exactly how
@@ -611,6 +628,7 @@ find "$HOME/Downloads" "$HOME/Desktop" -maxdepth 2 -type f -mtime -14 \
   q="$(xattr -p com.apple.quarantine "$f" 2>/dev/null | head -1)"
   if [ -n "$q" ]; then log "    $f"; log "        ↳ source: ${q##*;}"; fi
 done
+fi
 
 # =====================================================================
 section "17. BASELINE DIFF — change detection across runs"

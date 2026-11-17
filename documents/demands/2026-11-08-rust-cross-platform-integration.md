@@ -1271,3 +1271,11 @@ cron/at 目录枚举最多 1,000 项、20 秒；`defaults read` 单次最多 4 �
 hosts 内容最多读取 1 MiB，超过或读取中断显示通用不完整提示；发现受现有 300 条上限限制。MIT 脚本新增 `--native-hosts-mappings`，仅配合 `--app-integration` 跳过旧第 9 节；第 8 节只在独立脚本模式执行，独立脚本输出保持原样。应用内第 1–9 节已由 Rust 或无界面段落裁剪接管，第 10–23 节及可选第 24 节仍依赖 Bash。
 
 验证：定向 Rust 格式、脚本 `bash -n`、`git diff --check` 和锁定离线 macOS app-unified Cargo check 通过。未运行测试、真实 hosts 读取、Machunt、lsof/scutil、GUI 或 Windows/Linux 构建。
+
+## 2026-11-18 Machunt SUID/SGID 与 Shell Startup 检查迁入 Rust
+
+第 10、12、16 节只将浏览器扩展、最近修改文件和下载项写入上游文本报告，不记录 JSON 发现；应用集成不展示该报告，现仅独立脚本扫描。第 11 节由 Rust 在 `/Applications`、`/Users`、`/tmp`、`/private/tmp`、`/var/tmp`、`/Library` 查找普通文件的 SUID/SGID 位，按 `-xdev`、排除包含 `/System/` 的输出行处理；每个匹配项沿用 high/-12 评分和原 JSON 的 other-findings 计数，不新增 UI 详情。目录遍历最多 100,000 项或 30 秒，并汇报不完整状态。
+
+第 13 节 Rust 扫描用户五个 shell rc 文件及 `/etc/zshrc`、`/etc/profile`，复用上游命令检测表达式并排除 `path_helper` 行；每个命中文件记 medium/-4、仍计入 other findings。单文件读取上限 1 MiB。MIT 脚本新增 `--native-suid-files`、`--native-shell-startup`，仅与 `--app-integration` 配合时跳过旧区段，独立运行行为保持原样。应用集成第 1–13 节已迁入或明确省略无 UI 的信息段；第 14、15、18–23 节仍由 Bash 执行，第 17 节原本已在 app-integration 禁用，可选第 24 节待审计。
+
+验证：定向 Rust 格式、脚本 `bash -n`、`git diff --check` 和离线 macOS app-unified Cargo check。未运行测试、SUID 文件扫描、shell rc 扫描、Machunt、GUI 或 Windows/Linux 构建。

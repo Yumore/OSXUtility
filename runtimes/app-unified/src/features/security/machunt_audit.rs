@@ -35,6 +35,12 @@ mod process;
 #[path = "machunt_audit/running_processes.rs"]
 mod running_processes;
 #[cfg(target_os = "macos")]
+#[path = "machunt_audit/shell_startup.rs"]
+mod shell_startup;
+#[cfg(target_os = "macos")]
+#[path = "machunt_audit/suid_files.rs"]
+mod suid_files;
+#[cfg(target_os = "macos")]
 #[path = "machunt_audit/system_posture.rs"]
 mod system_posture;
 
@@ -97,6 +103,8 @@ fn scan_macos() -> Result<Report, String> {
             "--native-kernel-extensions",
             "--native-running-processes",
             "--native-hosts-mappings",
+            "--native-suid-files",
+            "--native-shell-startup",
         ])
         .current_dir(work_path)
         .env("TMPDIR", work_path)
@@ -141,6 +149,8 @@ fn scan_macos() -> Result<Report, String> {
     merge_native_report(&mut report, kernel_extensions::scan());
     merge_native_report(&mut report, running_processes::scan());
     merge_native_report(&mut report, hosts_mappings::scan());
+    merge_native_report(&mut report, suid_files::scan());
+    merge_native_report(&mut report, shell_startup::scan());
     Ok(report)
 }
 
