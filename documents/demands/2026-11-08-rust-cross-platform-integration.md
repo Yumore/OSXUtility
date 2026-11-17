@@ -1099,3 +1099,9 @@ Rust 已将 Agent 资源发现、系统提示词、请求超时和扩展主题�
 旧 Python 在常规清理、大文件、应用卸载等页面完成后调用 `gc.collect()` 和 Win32 `EmptyWorkingSet`。Rust 现于 Cleanup/Applications 类 Activity 完成时异步调用当前进程的 Win32 `EmptyWorkingSet`；同一时刻最多运行一个整理任务，失败通过会话诊断采样记录。macOS/Linux 编译为无操作。Rust 没有 Python 循环垃圾回收器，因此不模拟 `gc.collect()`；此处只迁移可移植到 Rust 进程的 Windows 工作集整理行为。
 
 本机锁定离线 macOS unified-app Cargo 检查和定向格式检查通过。Windows API 名称与 workspace 已启用的 `Win32_System_ProcessStatus` / `Win32_System_Threading` 绑定做了源码核对，但 macOS 检查不编译该 Windows 分支；Windows 构建、真实工作集变化、UI 和测试未验证。此项为小型运行时整理行为迁移，不代表 Cleaner Plus 其余功能已迁完。
+
+## 2026-11-18 Cleaner Plus 规则范围勾选迁入 Rust
+
+统一 Cleanup 的 Cleaner Plus 规则管理页现支持 Shift 点击规则启用框，将锚点与目标之间当前可见的规则统一设为锚点状态。锚点按规则稳定身份记录，规则重新排序后仍指向原规则；搜索过滤或已删除项不参与范围操作，锚点被过滤、删除或因规则集导入/重载/恢复默认失效时，Shift 点击只切换当前项并建立新锚点。普通点击仅更新锚点；现有“全部启用/停用”、规则排序、过滤和持久化流程保持不变。
+
+该行为对照 Cleaner Plus 上游 `test_clean_table_interaction.py` 中隐藏行跳过、排序/移动后保持锚点和重载后锚点失效的约定实现。定向 `rustfmt --check`、`git diff --check` 及锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。按当前工作约束未运行测试或 GUI；Windows/Linux 目标构建与桌面输入验证未执行。该切片不代表剩余 Python 会话诊断、更新边界和全工程源文件审计已经完成。

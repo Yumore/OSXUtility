@@ -19,6 +19,7 @@ pub(super) struct CcleanerRuleManagerPanel {
     custom_rules: Vec<CcleanerRule>,
     preferences: CcleanerRuleManagerPreferences,
     query: String,
+    enabled_range_anchor: Option<String>,
     new_name: String,
     new_path: String,
     new_note: String,
@@ -54,6 +55,7 @@ impl CcleanerRuleManagerPanel {
             custom_rules,
             preferences,
             query: String::new(),
+            enabled_range_anchor: None,
             new_name: String::new(),
             new_path: String::new(),
             new_note: String::new(),
@@ -93,6 +95,7 @@ impl CcleanerRuleManagerPanel {
                 .extend(std::iter::repeat(true).take(self.custom_rules.len() - previous_count));
         }
         self.reconcile_rule_type_order();
+        self.enabled_range_anchor = None;
         self.editing_rule = None;
         self.error = None;
         self.notice = None;
@@ -218,6 +221,7 @@ impl CcleanerRuleManagerPanel {
         let mut export_requested = false;
         let mut reset_requested = false;
         let mut reset_completed = false;
+        let mut range_anchor = self.enabled_range_anchor.clone();
         let deleted_builtin_rule_identities = self
             .preferences
             .deleted_builtin_rule_identities
@@ -406,7 +410,34 @@ impl CcleanerRuleManagerPanel {
                             let mut move_request = None;
                             let mut delete_request = None;
                             let mut edit_request = None;
+                            let mut range_request = None;
                             let protect_builtin_rules = self.preferences.protect_builtin_rules;
+                            let shift_pressed = ui.input(|input| input.modifiers.shift);
+                            let anchor_visible_index = if shift_pressed {
+                                range_anchor.as_ref().and_then(|anchor| {
+                                    visible_rule_indices
+                                        .iter()
+                                        .position(|(_, is_custom, index)| {
+                                            let rule = if *is_custom {
+                                                &self.custom_rules[*index]
+                                            } else {
+                                                &self.builtin_rules[*index]
+                                            };
+                                            ccleaner_rule_identity(rule) == *anchor
+                                        })
+                                })
+                            } else {
+                                None
+                            };
+                            let anchor_enabled = anchor_visible_index.and_then(|anchor_index| {
+                                let (_, is_custom, index) = visible_rule_indices[anchor_index];
+                                let rule = if is_custom {
+                                    &self.custom_rules[index]
+                                } else {
+                                    &self.builtin_rules[index]
+                                };
+                                Some(rule.enabled)
+                            });
                             for (visible_index, (order_index, is_custom, index)) in
                                 visible_rule_indices.iter().copied().enumerate()
                             {
@@ -415,8 +446,24 @@ impl CcleanerRuleManagerPanel {
                                 } else {
                                     &mut self.builtin_rules[index]
                                 };
-                                if ui.checkbox(&mut rule.enabled, "").changed() {
+                                let enabled = ui.checkbox(&mut rule.enabled, "");
+                                if enabled.changed() {
                                     changed = true;
+                                }
+                                if enabled.clicked() {
+                                    let identity = ccleaner_rule_identity(rule);
+                                    if shift_pressed {
+                                        if let (Some(anchor_index), Some(anchor_enabled)) =
+                                            (anchor_visible_index, anchor_enabled)
+                                        {
+                                            range_request =
+                                                Some((anchor_index, visible_index, anchor_enabled));
+                                        } else {
+                                            range_anchor = Some(identity);
+                                        }
+                                    } else {
+                                        range_anchor = Some(identity);
+                                    }
                                 }
                                 ui.label(&rule.name);
                                 ui.label(&rule.path).on_hover_text(&rule.path);
@@ -467,6 +514,23 @@ impl CcleanerRuleManagerPanel {
                                     }
                                 });
                                 ui.end_row();
+                            }
+                            if let Some((start, end, enabled)) = range_request {
+                                let first = start.min(end);
+                                let last = start.max(end);
+                                for (_, is_custom, index) in visible_rule_indices
+                                    .iter()
+                                    .copied()
+                                    .skip(first)
+                                    .take(last - first + 1)
+                                {
+                                    let rule = if is_custom {
+                                        &mut self.custom_rules[index]
+                                    } else {
+                                        &mut self.builtin_rules[index]
+                                    };
+                                    rule.enabled = enabled;
+                                }
                             }
                             if let Some((from, to)) = move_request {
                                 self.swap_ordered_rules(from, to);
@@ -585,6 +649,7 @@ impl CcleanerRuleManagerPanel {
                 }
             });
         });
+        self.enabled_range_anchor = range_anchor;
 
         if self.show_delete_confirmation(ui.ctx(), language) {
             changed = true;
@@ -792,6 +857,7 @@ impl CcleanerRuleManagerPanel {
             Ok(rules) => {
                 self.builtin_rules = rules;
                 self.custom_rules.clear();
+                self.enabled_range_anchor = None;
                 self.preferences = CcleanerRuleManagerPreferences::default();
                 self.preferences.rule_type_order =
                     build_ccleaner_rule_type_order(&self.builtin_rules);
@@ -868,6 +934,7 @@ impl CcleanerRuleManagerPanel {
         self.builtin_rules = builtin_rules;
         self.custom_rules = custom_rules;
         self.preferences = preferences;
+        self.enabled_range_anchor = None;
         self.editing_rule = None;
         self.pending_delete = None;
         self.pending_reset = false;
