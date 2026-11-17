@@ -160,6 +160,10 @@ fn signature(program: &str) -> Result<Signature, &'static str> {
     }
 }
 
+pub(super) fn is_apple_signed(program: &str) -> Result<bool, &'static str> {
+    signature(program).map(|signature| matches!(signature, Signature::Apple))
+}
+
 fn notarized(program: &str) -> Result<Option<bool>, &'static str> {
     let output = run_bounded_output(
         "/usr/sbin/spctl",

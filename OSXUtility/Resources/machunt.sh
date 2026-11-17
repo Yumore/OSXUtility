@@ -44,6 +44,8 @@ NATIVE_RUNNING_PROCESSES=0
 NATIVE_HOSTS_MAPPINGS=0
 NATIVE_SUID_FILES=0
 NATIVE_SHELL_STARTUP=0
+NATIVE_KNOWN_IOCS=0
+NATIVE_TCC_ACCESS=0
 for arg in "$@"; do
   case "$arg" in
     --json)        WANT_JSON=1 ;;
@@ -62,6 +64,8 @@ for arg in "$@"; do
     --native-hosts-mappings) NATIVE_HOSTS_MAPPINGS=1 ;;
     --native-suid-files) NATIVE_SUID_FILES=1 ;;
     --native-shell-startup) NATIVE_SHELL_STARTUP=1 ;;
+    --native-known-iocs) NATIVE_KNOWN_IOCS=1 ;;
+    --native-tcc-access) NATIVE_TCC_ACCESS=1 ;;
     -v|--version)
       printf 'machunt v%s\n' "$MACHUNT_VERSION"; exit 0 ;;
     -h|--help)
@@ -104,6 +108,10 @@ Options:
                   With --app-integration, leave SUID/SGID checks to the Rust host
   --native-shell-startup
                   With --app-integration, leave shell startup checks to the Rust host
+  --native-known-iocs
+                  With --app-integration, leave IOC checks to the Rust host
+  --native-tcc-access
+                  With --app-integration, leave TCC database access checks to the Rust host
   -h, --help      Show this help
 
 The full text report is saved in the directory you run the tool from,
@@ -564,6 +572,7 @@ done
 fi
 
 # =====================================================================
+if [ "$APP_INTEGRATION" -eq 0 ] || [ "$NATIVE_KNOWN_IOCS" -eq 0 ]; then
 section "14. KNOWN MALWARE / IOC PATH CHECK"
 # Spot-check paths used by well-documented macOS malware families
 # (Silver Sparrow, Shlayer, XCSSET, OSX/CrescentCore, Bundlore,
@@ -590,8 +599,10 @@ find "$HOME/Library/LaunchAgents" /Library/LaunchAgents /Library/LaunchDaemons -
     alert "plist masquerades as Apple but target isn't Apple-signed: $f → $prog"
 done
 [ $hit -eq 0 ] && ok "No known-bad IOC paths matched"
+fi
 
 # =====================================================================
+if [ "$APP_INTEGRATION" -eq 0 ] || [ "$NATIVE_TCC_ACCESS" -eq 0 ]; then
 section "15. PRIVACY PERMISSIONS (TCC) — camera, mic, screen, full-disk"
 # Spyware/stalkerware must hold these grants to watch/listen. Reading the
 # TCC database requires your terminal to have Full Disk Access; the system
@@ -612,6 +623,7 @@ if command -v sqlite3 >/dev/null 2>&1; then
   [ $IS_ROOT -eq 1 ] && dump_tcc "/Library/Application Support/com.apple.TCC/TCC.db" "System"
 else
   warn "sqlite3 not found — cannot read TCC privacy database"
+fi
 fi
 
 # =====================================================================

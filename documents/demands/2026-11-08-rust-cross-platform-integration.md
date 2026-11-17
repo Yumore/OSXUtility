@@ -1279,3 +1279,11 @@ hosts 内容最多读取 1 MiB，超过或读取中断显示通用不完整提�
 第 13 节 Rust 扫描用户五个 shell rc 文件及 `/etc/zshrc`、`/etc/profile`，复用上游命令检测表达式并排除 `path_helper` 行；每个命中文件记 medium/-4、仍计入 other findings。单文件读取上限 1 MiB。MIT 脚本新增 `--native-suid-files`、`--native-shell-startup`，仅与 `--app-integration` 配合时跳过旧区段，独立运行行为保持原样。应用集成第 1–13 节已迁入或明确省略无 UI 的信息段；第 14、15、18–23 节仍由 Bash 执行，第 17 节原本已在 app-integration 禁用，可选第 24 节待审计。
 
 验证：定向 Rust 格式、脚本 `bash -n`、`git diff --check` 和离线 macOS app-unified Cargo check。未运行测试、SUID 文件扫描、shell rc 扫描、Machunt、GUI 或 Windows/Linux 构建。
+
+## 2026-11-18 Machunt IOC 与 TCC 访问检查迁入 Rust
+
+第 14 节由 Rust 检查 8 个固定 IOC 路径，每个存在项沿用 critical/-30；随后递归检查三个 LaunchAgent/LaunchDaemon 根目录中 basename 含小写 `apple` 的项目，按 `Program`、回退 `ProgramArguments[0]` 读取目标，并复用 Machunt 签名判断。非 Apple 签名的每个目标沿用 high/-12。原 app JSON 不识别此模块明细，Rust 继续仅计入 other findings 与评分。
+
+文件枚举最多 1,000 项，Apple 命名候选最多 500 项、总计 45 秒；PlistBuddy 单命令最多 4 秒/128 KiB，签名复用 4 秒/256 KiB 限额。第 15 节 Rust 检查 PATH 中是否有 sqlite3，以及用户 TCC 数据库、root 下系统 TCC 数据库能否打开；sqlite3 缺失时 medium/-4 一次，数据库不可读时每个范围 medium/-4。成功读取时原脚本只输出未进入 JSON 的信息，本迁移不展示数据库内容。两个新开关仅在 `--app-integration` 配合时跳过旧区段；独立 Machunt 保持原样。应用集成第 1–15 节已迁入或裁剪无 UI 信息段；剩余第 18–23 节待迁移，第 17 节原本已禁用，可选第 24 节待审计。
+
+验证：定向 Rust 格式、`bash -n`、`git diff --check` 和锁定离线 macOS app-unified Cargo check。未运行测试、IOC/TCC 真实读取、Machunt、GUI 或 Windows/Linux 构建。

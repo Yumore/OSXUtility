@@ -23,6 +23,9 @@ mod hosts_mappings;
 #[path = "machunt_audit/kernel_extensions.rs"]
 mod kernel_extensions;
 #[cfg(target_os = "macos")]
+#[path = "machunt_audit/known_iocs.rs"]
+mod known_iocs;
+#[cfg(target_os = "macos")]
 #[path = "machunt_audit/persistence.rs"]
 mod persistence;
 #[cfg(target_os = "macos")]
@@ -43,6 +46,9 @@ mod suid_files;
 #[cfg(target_os = "macos")]
 #[path = "machunt_audit/system_posture.rs"]
 mod system_posture;
+#[cfg(target_os = "macos")]
+#[path = "machunt_audit/tcc_access.rs"]
+mod tcc_access;
 
 #[cfg(target_os = "macos")]
 const MAX_SCAN_TIME: Duration = Duration::from_secs(180);
@@ -105,6 +111,8 @@ fn scan_macos() -> Result<Report, String> {
             "--native-hosts-mappings",
             "--native-suid-files",
             "--native-shell-startup",
+            "--native-known-iocs",
+            "--native-tcc-access",
         ])
         .current_dir(work_path)
         .env("TMPDIR", work_path)
@@ -151,6 +159,8 @@ fn scan_macos() -> Result<Report, String> {
     merge_native_report(&mut report, hosts_mappings::scan());
     merge_native_report(&mut report, suid_files::scan());
     merge_native_report(&mut report, shell_startup::scan());
+    merge_native_report(&mut report, known_iocs::scan());
+    merge_native_report(&mut report, tcc_access::scan());
     Ok(report)
 }
 
