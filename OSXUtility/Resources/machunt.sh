@@ -41,6 +41,7 @@ NATIVE_PERSISTENCE_MISC=0
 NATIVE_CONFIGURATION_PROFILES=0
 NATIVE_KERNEL_EXTENSIONS=0
 NATIVE_RUNNING_PROCESSES=0
+NATIVE_HOSTS_MAPPINGS=0
 for arg in "$@"; do
   case "$arg" in
     --json)        WANT_JSON=1 ;;
@@ -56,6 +57,7 @@ for arg in "$@"; do
     --native-configuration-profiles) NATIVE_CONFIGURATION_PROFILES=1 ;;
     --native-kernel-extensions) NATIVE_KERNEL_EXTENSIONS=1 ;;
     --native-running-processes) NATIVE_RUNNING_PROCESSES=1 ;;
+    --native-hosts-mappings) NATIVE_HOSTS_MAPPINGS=1 ;;
     -v|--version)
       printf 'machunt v%s\n' "$MACHUNT_VERSION"; exit 0 ;;
     -h|--help)
@@ -92,6 +94,8 @@ Options:
                   With --app-integration, leave kext/system-extension checks to the Rust host
   --native-running-processes
                   With --app-integration, leave process signature checks to the Rust host
+  --native-hosts-mappings
+                  With --app-integration, leave Hosts-file mapping checks to the Rust host
   -h, --help      Show this help
 
 The full text report is saved in the directory you run the tool from,
@@ -435,6 +439,7 @@ done
 fi
 
 # =====================================================================
+if [ "$APP_INTEGRATION" -eq 0 ]; then
 section "8. NETWORK — listening ports & active connections"
 info "Processes LISTENING for inbound connections:"
 if [ $IS_ROOT -eq 1 ]; then
@@ -447,8 +452,10 @@ fi
 log ""
 info "Established OUTBOUND connections (where is your Mac talking to?):"
 lsof -nP -iTCP -sTCP:ESTABLISHED 2>/dev/null | awk 'NR==1{print;next} {print}' | sed 's/^/    /' | tee -a "$REPORT"
+fi
 
 # =====================================================================
+if [ "$APP_INTEGRATION" -eq 0 ] || [ "$NATIVE_HOSTS_MAPPINGS" -eq 0 ]; then
 section "9. DNS & HOSTS FILE TAMPERING"
 info "/etc/hosts non-default entries (redirects can hijack traffic):"
 hosts_custom="$(awk '
@@ -489,6 +496,7 @@ scutil --dns 2>/dev/null | grep 'nameserver\[' | sort -u | sed 's/^/    /' | tee
 
 info "Network proxies (malware sets proxies to intercept traffic):"
 scutil --proxy 2>/dev/null | grep -iE 'Enable|Proxy|HTTPS|HTTP ' | sed 's/^/    /' | tee -a "$REPORT"
+fi
 
 # =====================================================================
 section "10. BROWSER EXTENSIONS"

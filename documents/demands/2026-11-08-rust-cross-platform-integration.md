@@ -1263,3 +1263,11 @@ cron/at 目录枚举最多 1,000 项、20 秒；`defaults read` 单次最多 4 �
 进程表最多读取 4 MiB、查询限时 8 秒；最多处理 1,000 个目标进程，总签名扫描最多 45 秒，单次 codesign 最多 3 秒、每个输出流 128 KiB。查询异常或缺少系统命令时提示状态不完整。结果只记录有限长进程字段，不保留 codesign 原始输出。MIT 脚本新增 `--native-running-processes`，仅配合 `--app-integration` 跳过旧第 7 节；独立脚本行为不变。应用内第 1–7 节已迁入 Rust，第 8–23 节及可选第 24 节仍依赖 Bash。
 
 验证：定向 Rust 格式、脚本 `bash -n`、`git diff --check` 和锁定离线 macOS app-unified Cargo check 通过。未运行测试、Machunt、进程/签名查询、GUI 或 Windows/Linux 构建。
+
+## 2026-11-18 Machunt Network/Hosts 检查迁入 Rust
+
+第 8 节只向上游完整文本报告输出 lsof 监听/已建立连接信息，没有 `record` 告警；应用只消费 JSON，随后删除临时报告，因此 app-integration 直接跳过此段，界面和评分保持不变。第 9 节的 hosts 映射由 Rust 读取 `/etc/hosts`：按原规则跳过 `fetch-github-hosts` 托管区块、去掉注释、忽略默认 localhost/broadcasthost 项；其余每行以 Hosts 类别显示 warning、路径 `/etc/hosts`，每项扣 4 分。DNS/proxy 行同样只写上游信息报告，不进入应用 JSON，所以集成模式不执行这些无界面输出探测。
+
+hosts 内容最多读取 1 MiB，超过或读取中断显示通用不完整提示；发现受现有 300 条上限限制。MIT 脚本新增 `--native-hosts-mappings`，仅配合 `--app-integration` 跳过旧第 9 节；第 8 节只在独立脚本模式执行，独立脚本输出保持原样。应用内第 1–9 节已由 Rust 或无界面段落裁剪接管，第 10–23 节及可选第 24 节仍依赖 Bash。
+
+验证：定向 Rust 格式、脚本 `bash -n`、`git diff --check` 和锁定离线 macOS app-unified Cargo check 通过。未运行测试、真实 hosts 读取、Machunt、lsof/scutil、GUI 或 Windows/Linux 构建。
