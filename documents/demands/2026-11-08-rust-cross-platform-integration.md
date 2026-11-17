@@ -1108,7 +1108,7 @@ Rust 已将 Agent 资源发现、系统提示词、请求超时和扩展主题�
 
 ## 2026-11-18 Cleaner Plus 规则表列宽调整迁入 Rust
 
-统一 Cleanup 的 Cleaner Plus 规则管理页改用 `egui_extras::TableBuilder`，六列（启用、名称、路径、类型、备注、操作）均可拖动调整宽度。初始宽度合计约 739 点，列间距另计；长路径和备注保留悬停全文。每列设置最小宽度，操作列至少 180 点。表格仍保留 420 点垂直滚动、交替行、筛选、排序、操作按钮及 Shift 范围勾选。当前依赖为 crates.io `egui_extras` 0.33.3，来源仓库 `https://github.com/emilk/egui`，许可证 `MIT OR Apache-2.0`；无 vendored 上游源码修改。Cargo 锁文件固定依赖解析结果，发行许可证采集沿用既有 Rust Cargo 工作区流程。
+统一 Cleanup 的 Cleaner Plus 规则管理页改用 `egui_extras::TableBuilder`，六列（启用、名称、路径、类型、备注、操作）均可拖动调整宽度。初始宽度合计约 739 点，列间距另计；名称、路径和备注列均可悬停查看全文。每列设置最小宽度，操作列至少 180 点。表格仍保留 420 点垂直滚动、交替行、筛选、排序、操作按钮及 Shift 范围勾选。当前依赖为 crates.io `egui_extras` 0.33.3，来源仓库 `https://github.com/emilk/egui`，许可证 `MIT OR Apache-2.0`；无 vendored 上游源码修改。Cargo 锁文件固定依赖解析结果，发行许可证采集沿用既有 Rust Cargo 工作区流程。
 
 定向格式检查、差异检查及锁定离线 macOS unified-app Cargo 检查通过；未运行测试或 GUI。当前 egui_extras 表格未启用水平滚动，因此极窄窗口低于各列最小宽度总和时仍可能裁切；窄窗口实机布局和列宽拖动尚未做 GUI 验证。Python 上游用例覆盖列宽拖动，但本次没有执行该用例。其他 Python 工作流和全工程旧语言审计仍未完成，不据此清理遗留源码。
 

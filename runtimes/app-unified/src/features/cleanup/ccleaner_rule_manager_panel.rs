@@ -555,7 +555,8 @@ impl CcleanerRuleManagerPanel {
                                         ui.add_sized(
                                             ui.available_size(),
                                             egui::Label::new(&rule.name).truncate(),
-                                        );
+                                        )
+                                        .on_hover_text(&rule.name);
                                     },
                                 );
                                 record_rule_drop(ui, order_index, &mut drag_request);
@@ -572,9 +573,7 @@ impl CcleanerRuleManagerPanel {
                                     |ui| {
                                         ui.add_sized(
                                             ui.available_size(),
-                                            egui::Label::new(&rule.path)
-                                                .truncate()
-                                                .selectable(false),
+                                            egui::Label::new(&rule.path).truncate(),
                                         )
                                         .on_hover_text(&rule.path);
                                     },
@@ -612,9 +611,7 @@ impl CcleanerRuleManagerPanel {
                                     |ui| {
                                         ui.add_sized(
                                             ui.available_size(),
-                                            egui::Label::new(&rule.note)
-                                                .truncate()
-                                                .selectable(false),
+                                            egui::Label::new(&rule.note).truncate(),
                                         )
                                         .on_hover_text(&rule.note);
                                     },
