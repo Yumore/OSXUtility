@@ -248,3 +248,9 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 回退命令有 20 秒运行上限、32 MiB 标准输出和 256 KiB 错误输出上限；命令错误上下文每路最多显示 2 KiB。超限或不完整结果会失败返回，错误信息包含 COM 与回退两端上下文。任务“运行”仍经过既有精确 Rust CLI 命令校验，回退不执行任何任务变更。
 - 独立复核覆盖回退路径过滤、原命令保留、CSV 字段边界、进程超时/输出限制、preset 关联和 Activity 告警流程。`git diff --check` 通过；rustfmt 仍报告该文件原有的导入顺序、旧测试表达式和其它 Windows 代码格式差异，本次未应用全文件重排。
 - 锁定离线 macOS unified-app Cargo 检查通过，但不包含 Windows provider 分支。macOS 上直接 `cargo check -p app-platform-windows` 不能作为 Windows 编译验证：该 crate 的其它 Windows 专属源码未按 host cfg 隔离，并暴露既有跨模块编译错误；输出也发现并已修复本次新增的 preset 参数类型不匹配。环境缺少 `rustup`/Windows target，无法验证该 Windows 分支。未运行测试、GUI 或 Windows runtime。
+
+## 2026-11-18 Cleaner Plus 软链接历史与断点持久化诊断
+
+- Rust 软链接迁移/撤销现在会将历史保存、断点解析和原子写入失败写入限频 Activity 会话诊断；迁移成功后附带的历史保存/断点清理告警也会记录。正常取消和断点数量安全上限不会误记为持久化故障。
+- 会话诊断沿用已有消息长度限制和导出路径脱敏；页面操作结果与 provider 记录不变。Python 中计划任务和其它 Toolbox 后台错误仍有缺口，保留上游 Python 主程序及两份回归测试。
+- 锁定离线 macOS unified-app Cargo 检查不覆盖 Windows 条件编译面板和 provider；本机没有 Windows target。未运行测试、GUI 或 Windows/Linux 构建。

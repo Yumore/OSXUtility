@@ -340,6 +340,7 @@ impl CcleanerSoftlinkPanel {
                             self.analysis = None;
                             match result {
                                 Ok(result) => {
+                                    self.record_softlink_persistence_error(&result.message);
                                     self.push_history(
                                         "Migrate C Cleaner Cache",
                                         &format!(
@@ -375,6 +376,7 @@ impl CcleanerSoftlinkPanel {
                                     self.result = Some(result);
                                 }
                                 Err(error) => {
+                                    self.record_softlink_persistence_error(&error);
                                     self.error = Some(error);
                                     self.push_history(
                                         "Migrate C Cleaner Cache",
@@ -439,6 +441,7 @@ impl CcleanerSoftlinkPanel {
                             self.undo_confirmation.clear();
                             match result {
                                 Ok(result) => {
+                                    self.record_softlink_persistence_error(&result.message);
                                     self.push_history(
                                         "Restore C Cleaner Softlink",
                                         &format!(
@@ -474,6 +477,7 @@ impl CcleanerSoftlinkPanel {
                                     self.result = Some(result);
                                 }
                                 Err(error) => {
+                                    self.record_softlink_persistence_error(&error);
                                     self.error = Some(error);
                                     self.push_history(
                                         "Restore C Cleaner Softlink",
@@ -554,6 +558,35 @@ impl CcleanerSoftlinkPanel {
             "C Cleaner Plus Softlink".to_owned(),
             detail.to_owned(),
         ));
+    }
+
+    fn record_softlink_persistence_error(&self, message: &str) {
+        let is_history_error = message.contains("保存历史失败") || message.contains("软链接历史");
+        let is_checkpoint_error = [
+            "解析迁移断点失败",
+            "迁移断点版本不受支持",
+            "读取配置文件失败",
+            "配置文件缺少父目录",
+            "配置文件超过",
+            "配置临时文件",
+            "创建配置目录失败",
+            "原子发布配置文件",
+            "序列化配置失败",
+            "配置目录定位",
+            "运行时配置目录",
+            "无法定位 AntiDefender 程序目录",
+        ]
+        .iter()
+        .any(|needle| message.contains(needle));
+        if is_history_error || is_checkpoint_error {
+            let context = if is_history_error {
+                "Persist Cleaner Plus soft-link history"
+            } else {
+                "Persist Cleaner Plus soft-link migration state"
+            };
+            self.activity_tasks
+                .record_sampled_session_error(context, message, 2);
+        }
     }
 
     pub(super) fn show(

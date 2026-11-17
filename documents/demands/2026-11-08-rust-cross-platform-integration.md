@@ -1138,13 +1138,13 @@ Rust 已将 Agent 资源发现、系统提示词、请求超时和扩展主题�
 
 锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过，`git diff --check` 通过；新增代码片段未出现在 rustfmt 格式差异中。整文件 rustfmt 检查仍报告仓库已有的大量无关格式差异，未运行测试、GUI或 Windows/Linux 编译。
 
-## 2026-11-18 Cleaner Plus 软链接历史读取诊断迁移
+## 2026-11-18 Cleaner Plus 软链接历史与断点持久化诊断
 
-软链接历史后台读取失败现同时保留页面错误和 Activity 失败状态，并写入限频会话诊断，供当前会话的诊断导出查阅。诊断文本沿用共享长度限制和导出脱敏；不会加入历史记录中的源/目标路径。
+软链接历史后台读取失败现同时保留页面错误和 Activity 失败状态，并写入限频会话诊断，供当前会话的诊断导出查阅。迁移/撤销过程中的历史保存、断点解析及原子写入失败也会记录到同一诊断通道；成功完成数据迁移但历史保存或断点清理失败时，保留原有结果提示并记录对应持久化错误。诊断文本沿用共享长度限制和导出脱敏；不会加入历史记录中的源/目标路径。
 
-此项只补齐历史读取异常的会话诊断，未覆盖 Python 中所有迁移历史写入、断点记录、计划任务与工具箱后台异常。旧 Python 主程序及回归测试继续保留。
+此项补齐软链接历史/断点持久化异常诊断，但未覆盖 Python 中计划任务与其它工具箱后台异常。旧 Python 主程序及回归测试继续保留。
 
-锁定离线 macOS unified-app Cargo 检查和 `git diff --check` 通过。软链接面板的整文件 rustfmt 检查仍报告该文件原有的导入排序和长元组格式差异；本次新增分支未出现在 rustfmt 差异中。未运行测试、GUI或 Windows/Linux 构建。
+锁定离线 macOS unified-app Cargo 检查和 `git diff --check` 通过；该检查不编译 Windows provider，本机没有 Windows Rust target。未运行测试、GUI或 Windows/Linux 构建。
 
 ## 2026-11-18 Rust 计划任务保存按钮三语补齐
 
