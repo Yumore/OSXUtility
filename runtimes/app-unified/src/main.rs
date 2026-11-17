@@ -65,6 +65,9 @@ mod cleanup;
 mod disk_scan_profile;
 #[path = "features/cleanup/cleanup_ui.rs"]
 mod cleanup_ui;
+#[cfg_attr(not(windows), allow(dead_code))]
+#[path = "features/cleanup/stale_uninstall_panel.rs"]
+mod stale_uninstall_panel;
 #[cfg(windows)]
 #[path = "features/cleanup/windows_clear_panel.rs"]
 mod windows_clear_panel;
@@ -785,6 +788,8 @@ struct UnifiedApp {
     cleanup_path: String,
     cleanup_tab: cleanup_ui::CleanupTab,
     #[cfg(windows)]
+    stale_uninstall_panel: stale_uninstall_panel::StaleUninstallPanel,
+    #[cfg(windows)]
     full_disk_large_files_panel: cleanup_ui::FullDiskLargeFilesPanel,
     #[cfg(windows)]
     app_space: app_space::AppSpacePanel,
@@ -1463,6 +1468,12 @@ impl UnifiedApp {
         let theme = theme_mode(context.theme());
         let (activity_task_center, activity_task_handle) =
             activity_task_center::ActivityTaskCenter::new();
+        #[cfg(windows)]
+        let stale_uninstall_panel = stale_uninstall_panel::StaleUninstallPanel::new(
+            activity_task_handle.clone(),
+            std::sync::Arc::new(app_platform_windows::WindowsStaleUninstallScanner),
+            std::sync::Arc::new(app_platform_windows::WindowsStaleUninstallMaintenance),
+        );
         #[cfg(windows)]
         let mut legacy_ccleaner_config_migration_panel =
             legacy_ccleaner_config_migration_ui::LegacyCcleanerConfigMigrationPanel::new(
@@ -2232,6 +2243,8 @@ impl UnifiedApp {
             scan_path: String::new(),
             cleanup_path: cleanup::default_scan_path(),
             cleanup_tab: cleanup_ui::CleanupTab::LargeFiles,
+            #[cfg(windows)]
+            stale_uninstall_panel,
             #[cfg(windows)]
             full_disk_large_files_panel: cleanup_ui::FullDiskLargeFilesPanel::default(),
             #[cfg(windows)]
@@ -4234,6 +4247,7 @@ impl UnifiedApp {
                         || self.compute_sharing_panel.is_busy()
                         || self.user_data_migration_panel.is_busy()
                         || self.software_move_panel.is_busy();
+                    busy |= self.stale_uninstall_panel.is_busy();
                 }
                 #[cfg(target_os = "macos")]
                 {
@@ -8025,6 +8039,8 @@ impl eframe::App for UnifiedApp {
             for (action, target, detail) in cloud_history_events {
                 self.record_automation_action(&action, &target, &detail);
             }
+            self.stale_uninstall_panel
+                .poll(context, self.preferences.language);
             self.windows_uninstaller_panel.poll(self.preferences.language);
             if let Some((action, target, detail)) =
                 self.windows_uninstaller_panel.take_completion_history()

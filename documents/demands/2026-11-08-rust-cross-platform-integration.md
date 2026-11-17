@@ -1,4 +1,4 @@
-# 2026-11-17 Rust 跨平台整合 OSXUtility 与 AntiDefender
+# 2026-11-18 Rust 跨平台整合 OSXUtility 与 AntiDefender
 
 ## 目标
 
@@ -1031,3 +1031,11 @@ Windows 右键菜单扫描和禁用/启用/删除操作现在进入共享 Activi
 ## 2026-11-17 Cleaner Plus 重复文件扫描取消
 
 重复文件扫描现在通过共享 Activity 取消令牌中断目录遍历和分块哈希。取消会丢弃已收集的部分结果，并以简中、繁中或英语显示取消状态；既有扫描上限和正常结果处理保持不变。
+
+## 2026-11-18 Windows 卸载注册表残留页
+
+统一 Cleanup 增加 Windows 专属“残留卸载项”页，扫描 HKLM 64 位/WOW6432Node 与 HKCU 卸载记录，仅列出 `InstallLocation` 非空且对应目录缺失的条目。扫描可取消并丢弃部分结果；简中、繁中、英语均提供页面和 Activity 文案。
+
+删除仅处理用户选择的键。执行前重新扫描；若重扫有错误则整批停止，若选中条目已变化或消失则跳过。删除前要求输入精确确认短语，界面明确提示注册表键及子项将被永久删除且应用不创建备份。Windows provider 限制路径为三个卸载根目录下的单个直接子键；Activity 只保留数量摘要，不写注册表路径。
+
+定向格式检查、`git diff --check`、三语词条/占位符静态核对及锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。Windows 条件编译 provider、Windows 构建、GUI 与真实注册表操作未验证；未运行测试。

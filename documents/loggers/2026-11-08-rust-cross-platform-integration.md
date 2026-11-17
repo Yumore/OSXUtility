@@ -1,4 +1,4 @@
-# 2026-11-17 Rust 跨平台整合记录
+# 2026-11-18 Rust 跨平台整合记录
 
 - Windows Rust Release GUI 构建入口已由 `app-ui` 切换到 `app-unified`，部署文件仍命名为 `AntiDefender.exe`；统一版窗口标题按目标平台显示 `AntiDefender` 或 `OSXUtility`，Windows 构建通过 MinGW `windres` 嵌入 AntiDefender 图标。旧 `app-ui` 暂留作迁移对照，不再参与正式 Release GUI 构建。macOS 锁定离线 `cargo check -p app-unified` 与 Release 构建（含 Finder 扩展）通过，生成的主程序为 15 MiB；`app-cli` host 检查被已有 `app-platform-windows` Windows-only 条件代码错误阻断。macOS 本机不具备 Windows Rust target，Windows Release 构建和运行未验证。
 - 统一源码归并：Kudu 引擎偏好模型移入 `app-core`；Kudu 计划任务运行器的唯一源码移入 `app-unified`，旧 `app-ui` 仅按路径复用该文件。`app-unified` 不再通过源码路径依赖 `app-ui`。定向格式检查、`git diff --check` 和离线 macOS `cargo check -p app-unified` 通过；Windows 计划任务提供器及旧 UI crate 未作 Windows 目标编译。
@@ -534,3 +534,5 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 2026-11-17 Cleaner Plus 重复文件扫描 Activity 进度：Rust 扫描现在按目录条目遍历、候选文件快速指纹和完整哈希核验三个阶段向 Activity 发送计数；目录遍历每 256 项、哈希每 128 个文件汇报一次并在阶段结束发最终值，限制进度事件量。三语文案不包含路径或哈希内容，扫描原有 200,000 项和 30 秒上限、结果和 500 组显示限制未变。任务仍不可取消，旧 Python 停止行为尚未迁移。定向 `rustfmt --check`、六个 Activity 词条三语值/占位符静态审计、`git diff --check` 及锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；保留既有 Android/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI 或实际文件扫描/操作。
 
 2026-11-17 Cleaner Plus 重复文件扫描取消：扫描任务现使用 Activity 共享令牌，可在目录遍历及文件分块哈希期间停止；停止后清除部分结果并记为 Cancelled，避免把取消误记为失败。扫描完成与取消同时到达时也按取消丢弃结果。三种语言新增固定状态文案。定向 rustfmt、`git diff --check` 和锁定离线 macOS app-unified Cargo 检查通过；未运行测试、GUI、真实扫描或文件处置。此主机未验证 Windows 构建与运行。
+
+2026-11-18 Windows 卸载注册表残留迁移：统一 Cleanup 新增 Windows 专属扫描和用户选择删除页，覆盖 HKLM 64 位/WOW6432Node 与 HKCU 下 InstallLocation 非空且目录缺失的卸载项。扫描支持取消并丢弃部分结果；删除前重扫并比较完整候选，重扫有错误时不执行删除，变化或消失的项目跳过。删除限于三个受支持根下的直接子键，需要输入精确确认短语；UI 明示永久删除且不创建备份。Activity 只记录计数，不含注册表路径。定向新文件 rustfmt、`git diff --check`、三语词条/占位符静态核对和锁定离线 macOS app-unified 检查通过；Windows cfg provider/路由、Windows 构建、GUI及注册表操作未验证，未运行测试。

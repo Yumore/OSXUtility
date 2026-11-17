@@ -412,7 +412,9 @@ pub use software_move::{validate_software_move_target, WindowsSoftwareDirectoryS
 pub use software_uninstall_inventory::{
     scan_kudu_uninstaller_inventory, scan_software_uninstall_inventory,
 };
-pub use stale_uninstall_registry::WindowsStaleUninstallScanner;
+pub use stale_uninstall_registry::{
+    WindowsStaleUninstallMaintenance, WindowsStaleUninstallScanner,
+};
 pub use system_metrics::WindowsSystemMetrics;
 pub use system_process_log::{
     append_system_process_log, run_hidden_output, SystemProcessLogCapture,

@@ -50,6 +50,8 @@ pub(super) enum CleanupTab {
     #[cfg(windows)]
     RegistryCleaner,
     #[cfg(windows)]
+    StaleUninstall,
+    #[cfg(windows)]
     DiskAnalyzer,
     #[cfg(windows)]
     DiskMaintenance,
@@ -249,6 +251,10 @@ impl UnifiedApp {
                 self.preferences.language,
                 "registry_cleaner_overview",
             )),
+            CleanupTab::StaleUninstall => ui.label(crate::language::text(
+                self.preferences.language,
+                "stale_uninstall_description",
+            )),
             CleanupTab::DiskAnalyzer => ui.label(crate::language::text(
                 self.preferences.language,
                 "disk_analyzer_overview",
@@ -441,6 +447,12 @@ impl UnifiedApp {
             #[cfg(windows)]
             ui.selectable_value(
                 &mut self.cleanup_tab,
+                CleanupTab::StaleUninstall,
+                crate::language::text(self.preferences.language, "stale_uninstall_tab"),
+            );
+            #[cfg(windows)]
+            ui.selectable_value(
+                &mut self.cleanup_tab,
                 CleanupTab::DiskAnalyzer,
                 crate::language::text(self.preferences.language, "disk_analyzer_tab"),
             );
@@ -495,6 +507,7 @@ impl UnifiedApp {
             && self.cleanup_tab != CleanupTab::InvalidShortcuts
             && self.cleanup_tab != CleanupTab::NetworkCleanup
             && self.cleanup_tab != CleanupTab::RegistryCleaner
+            && self.cleanup_tab != CleanupTab::StaleUninstall
             && self.cleanup_tab != CleanupTab::DiskAnalyzer
             && self.cleanup_tab != CleanupTab::DiskMaintenance
             && self.cleanup_tab != CleanupTab::DiskRepair
@@ -644,6 +657,8 @@ impl UnifiedApp {
             CleanupTab::NetworkCleanup => {}
             #[cfg(windows)]
             CleanupTab::RegistryCleaner => {}
+            #[cfg(windows)]
+            CleanupTab::StaleUninstall => {}
             #[cfg(windows)]
             CleanupTab::DiskAnalyzer => {}
             #[cfg(windows)]
@@ -917,6 +932,11 @@ impl UnifiedApp {
                 {
                     self.record_automation_action(&action, &target, &detail);
                 }
+            }
+            #[cfg(windows)]
+            CleanupTab::StaleUninstall => {
+                self.stale_uninstall_panel
+                    .show(ui, self.theme, self.preferences.language)
             }
             #[cfg(windows)]
             CleanupTab::DiskAnalyzer => {
