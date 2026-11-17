@@ -1045,3 +1045,11 @@ Windows 右键菜单扫描和禁用/启用/删除操作现在进入共享 Activi
 统一 Cleanup 的大文件、重复文件（包含保留副本）、空文件夹及 macOS 残留候选路径支持右键操作：复制路径、打开文件、在系统文件管理器中定位文件或文件夹。命令使用独立参数启动，不经过 shell；“打开文件”遇到已消失路径会显示错误，“定位”遇到已消失路径会尝试打开其现存父目录。复制成功提示和操作失败提示留在页面，不写入 Activity 或 Automation。
 
 右键菜单文案支持简中、繁中和英语。新路径操作模块格式检查、`git diff --check`、五个文案键三语/占位符核对及锁定离线 macOS unified-app Cargo 检查通过。macOS 主机未验证 Windows/Linux 文件管理器进程行为，也未运行 GUI、测试或实际打开文件。
+
+## 2026-11-18 pi-rust 集成缺口复核
+
+当前 Rust Material chat 已接入 pi-rust 的 `SetStatus`、`UiComponent` 扩展面板和 `SetEditorText`，更新经过长度/控制字符限制，并沿用 UI 唤醒与草稿发送策略。
+
+仍未接入的是可选 SQLite 会话 journal 与扩展加载诊断。Pinned `rpi-harness` 的 SQLite writer 与 JSONL transcript store 分开；安装 writer 不会自动同步常规 session mutations。接入前须定义完整双写、恢复和保留策略。Pinned `rpi-cli::session::prepare_extensions` 将 loader diagnostics 固定为 `NullDiagnostics` 且不公开注入点；绕过 CLI 另行加载扩展会造成生命周期和 action bridge 不一致，暂不能声称诊断已迁移。上游 `rpi-server` 是单独扩展，本工程不应另造一份协议服务端。
+
+这些接口限制已记录为未完成项；不影响已集成的扩展状态、面板和编辑器文本行为。当前没有新增运行验证。

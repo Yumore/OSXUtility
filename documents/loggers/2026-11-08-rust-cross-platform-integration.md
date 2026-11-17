@@ -538,3 +538,5 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 2026-11-18 Windows 卸载注册表残留迁移：统一 Cleanup 新增 Windows 专属扫描和用户选择删除页，覆盖 HKLM 64 位/WOW6432Node 与 HKCU 下 InstallLocation 非空且目录缺失的卸载项。扫描支持取消并丢弃部分结果；删除前重扫并比较完整候选，重扫有错误时不执行删除，变化或消失的项目跳过。删除限于三个受支持根下的直接子键，需要输入精确确认短语；UI 明示永久删除且不创建备份。Activity 只记录计数，不含注册表路径。定向新文件 rustfmt、`git diff --check`、三语词条/占位符静态核对和锁定离线 macOS app-unified 检查通过；Windows cfg provider/路由、Windows 构建、GUI及注册表操作未验证，未运行测试。
 
 2026-11-18 Cleanup 结果路径菜单迁移：大文件、重复文件及其保留副本、空文件夹、macOS 残留候选增加复制路径、打开文件和文件管理器定位操作。按平台以参数启动 Explorer、Finder `open` 或 Linux `xdg-open`，不经过 shell；“定位”在目标消失时回退到现存父目录。复制成功和操作失败提示显示在页面，不记入 Activity/Automation。五个文案键三语/占位符核对、路径操作新文件 rustfmt、`git diff --check` 和锁定离线 macOS unified-app Cargo 检查通过；Windows/Linux 命令运行和 GUI 未验证，未运行测试。
+
+2026-11-18 pi-rust 集成缺口复核：核实当前 Rust UI 已桥接 `SetStatus`、`UiComponent` 扩展面板与 `SetEditorText`。可选 SQLite session journal 仍未接入：上游 writer 是显式 append capability，不会自动双写 JSONL mutations；扩展 loader diagnostics 仍使用 CLI 内部的 `NullDiagnostics`，未找到公开注入点。不要只附加 SQLite writer，也不要另加载第二套扩展。已更新需求和迁移计划；本次为只读代码/API 复核，未运行构建或测试。离线 Cargo metadata 因缺少 `android-activity v0.5.2` 未能完成，使用本地缓存的 pinned pi-rust 源码继续检查。
