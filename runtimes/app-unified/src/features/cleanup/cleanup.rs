@@ -13,6 +13,7 @@ use std::time::{Duration, Instant, SystemTime};
 const MAX_VISITED: usize = 200_000;
 const MAX_RESULTS: usize = 500;
 const MAX_DURATION: Duration = Duration::from_secs(30);
+const DUPLICATE_SCAN_PROGRESS_INTERVAL: u64 = 128;
 pub const DUPLICATE_SYSTEM_DRIVE_BLOCKED: &str = "__duplicate_system_drive_blocked__";
 pub const DUPLICATE_SYSTEM_DRIVE_UNKNOWN: &str = "__duplicate_system_drive_unknown__";
 
@@ -48,6 +49,21 @@ pub struct DuplicateReport {
     pub skipped_directories: usize,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DuplicateScanPhase {
+    DirectoryWalk,
+    PrefixHashing,
+    FullHashing,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DuplicateScanProgress {
+    pub phase: DuplicateScanPhase,
+    pub completed: u64,
+    pub total: Option<u64>,
+    pub candidate_groups: Option<u64>,
+}
+
 pub struct DuplicateGroup {
     pub files: Vec<LargeFile>,
     pub reclaimable_bytes: u64,
@@ -74,10 +90,14 @@ pub fn scan(path: &str, minimum_mb: &str) -> Result<LargeFileReport, String> {
     scan_folder_parallel(&root, minimum_bytes, disk_profile)
 }
 
-pub fn scan_duplicates(path: &str, minimum_mb: &str) -> Result<DuplicateReport, String> {
+pub fn scan_duplicates_with_progress(
+    path: &str,
+    minimum_mb: &str,
+    on_progress: &dyn Fn(DuplicateScanProgress),
+) -> Result<DuplicateReport, String> {
     let minimum_bytes = parse_minimum(minimum_mb)?;
     let root = prepare_root(path)?;
-    scan_duplicates_folder(&root, minimum_bytes)
+    scan_duplicates_folder_with_progress(&root, minimum_bytes, on_progress)
 }
 
 pub fn scan_empty_folders(path: &str) -> Result<EmptyFolderReport, String> {
@@ -569,10 +589,20 @@ fn scan_folder_parallel(
     })
 }
 
+#[cfg(test)]
 fn walk_files(
     root: &Path,
     minimum_bytes: u64,
+    visit: impl FnMut(PathBuf, u64, Option<SystemTime>),
+) -> Result<usize, String> {
+    walk_files_with_progress(root, minimum_bytes, visit, &|_| {})
+}
+
+fn walk_files_with_progress(
+    root: &Path,
+    minimum_bytes: u64,
     mut visit: impl FnMut(PathBuf, u64, Option<SystemTime>),
+    on_entries_scanned: &dyn Fn(u64),
 ) -> Result<usize, String> {
     let started = Instant::now();
     let mut stack = vec![root.to_path_buf()];
@@ -591,6 +621,9 @@ fn walk_files(
         };
         for entry in entries {
             visited += 1;
+            if visited % 256 == 0 {
+                on_entries_scanned(visited as u64);
+            }
             if visited > MAX_VISITED {
                 return Err("Scan exceeded 200,000 entries. Choose a smaller folder.".to_owned());
             }
@@ -617,28 +650,95 @@ fn walk_files(
             }
         }
     }
+    if visited > 0 {
+        on_entries_scanned(visited as u64);
+    }
     Ok(skipped_directories)
 }
 
+#[cfg(test)]
 fn scan_duplicates_folder(root: &Path, minimum_bytes: u64) -> Result<DuplicateReport, String> {
+    scan_duplicates_folder_with_progress(root, minimum_bytes, &|_| {})
+}
+
+fn scan_duplicates_folder_with_progress(
+    root: &Path,
+    minimum_bytes: u64,
+    on_progress: &dyn Fn(DuplicateScanProgress),
+) -> Result<DuplicateReport, String> {
     let started = Instant::now();
     let mut by_size = BTreeMap::<u64, Vec<PathBuf>>::new();
     let mut scanned_files = 0;
-    let skipped_directories = walk_files(root, minimum_bytes, |path, size, _| {
-        scanned_files += 1;
-        by_size.entry(size).or_default().push(path);
-    })?;
+    let skipped_directories = walk_files_with_progress(
+        root,
+        minimum_bytes,
+        |path, size, _| {
+            scanned_files += 1;
+            by_size.entry(size).or_default().push(path);
+        },
+        &|entries_scanned| {
+            on_progress(DuplicateScanProgress {
+                phase: DuplicateScanPhase::DirectoryWalk,
+                completed: entries_scanned,
+                total: None,
+                candidate_groups: None,
+            });
+        },
+    )?;
     let mut hash_failures = 0;
     let mut by_prefix = BTreeMap::<(u64, [u8; 32]), Vec<PathBuf>>::new();
-    for (size, paths) in by_size.into_iter().filter(|(_, paths)| paths.len() > 1) {
+    let suspects = by_size
+        .into_iter()
+        .filter(|(_, paths)| paths.len() > 1)
+        .collect::<Vec<_>>();
+    let candidate_groups = suspects.len() as u64;
+    let prefix_hash_total = suspects
+        .iter()
+        .map(|(_, paths)| paths.len() as u64)
+        .fold(0u64, u64::saturating_add);
+    if prefix_hash_total > 0 {
+        on_progress(DuplicateScanProgress {
+            phase: DuplicateScanPhase::PrefixHashing,
+            completed: 0,
+            total: Some(prefix_hash_total),
+            candidate_groups: Some(candidate_groups),
+        });
+    }
+    let mut prefix_hash_completed = 0u64;
+    for (size, paths) in suspects {
         for path in paths {
             match hash_file(&path, Some(4096), started) {
                 Ok(hash) => by_prefix.entry((size, hash)).or_default().push(path),
                 Err(error) if error == "Scan exceeded 30 seconds." => return Err(error),
                 Err(_) => hash_failures += 1,
             }
+            prefix_hash_completed = prefix_hash_completed.saturating_add(1);
+            if prefix_hash_completed % DUPLICATE_SCAN_PROGRESS_INTERVAL == 0
+                || prefix_hash_completed == prefix_hash_total
+            {
+                on_progress(DuplicateScanProgress {
+                    phase: DuplicateScanPhase::PrefixHashing,
+                    completed: prefix_hash_completed,
+                    total: Some(prefix_hash_total),
+                    candidate_groups: Some(candidate_groups),
+                });
+            }
         }
     }
+    let full_hash_total = by_prefix
+        .values()
+        .filter(|paths| paths.len() > 1)
+        .map(|paths| paths.len() as u64)
+        .fold(0u64, u64::saturating_add);
+    if full_hash_total > 0 {
+        on_progress(DuplicateScanProgress {
+            phase: DuplicateScanPhase::FullHashing,
+            completed: 0,
+            total: Some(full_hash_total),
+            candidate_groups: None,
+        });
+    }
+    let mut full_hash_completed = 0u64;
     let mut groups = Vec::new();
     for ((size, _), paths) in by_prefix.into_iter().filter(|(_, paths)| paths.len() > 1) {
         let mut by_hash = BTreeMap::<[u8; 32], Vec<PathBuf>>::new();
@@ -647,6 +747,17 @@ fn scan_duplicates_folder(root: &Path, minimum_bytes: u64) -> Result<DuplicateRe
                 Ok(hash) => by_hash.entry(hash).or_default().push(path),
                 Err(error) if error == "Scan exceeded 30 seconds." => return Err(error),
                 Err(_) => hash_failures += 1,
+            }
+            full_hash_completed = full_hash_completed.saturating_add(1);
+            if full_hash_completed % DUPLICATE_SCAN_PROGRESS_INTERVAL == 0
+                || full_hash_completed == full_hash_total
+            {
+                on_progress(DuplicateScanProgress {
+                    phase: DuplicateScanPhase::FullHashing,
+                    completed: full_hash_completed,
+                    total: Some(full_hash_total),
+                    candidate_groups: None,
+                });
             }
         }
         for (sha256, mut paths) in by_hash.into_iter().filter(|(_, paths)| paths.len() > 1) {

@@ -889,6 +889,7 @@ struct UnifiedApp {
     duplicate_report: Option<cleanup::DuplicateReport>,
     duplicate_error: Option<String>,
     pending_duplicate_scan: Option<Receiver<Result<cleanup::DuplicateReport, String>>>,
+    duplicate_scan_progress: Option<Receiver<cleanup::DuplicateScanProgress>>,
     duplicate_activity: Option<activity_task_reporter::ActivityTaskReporter>,
     confirm_duplicate_trash: Option<(std::path::PathBuf, std::path::PathBuf, u64, [u8; 32])>,
     pending_duplicate_trash: Option<Receiver<Result<String, String>>>,
@@ -2330,6 +2331,7 @@ impl UnifiedApp {
             duplicate_report: None,
             duplicate_error: None,
             pending_duplicate_scan: None,
+            duplicate_scan_progress: None,
             duplicate_activity: None,
             confirm_duplicate_trash: None,
             pending_duplicate_trash: None,
@@ -3782,13 +3784,22 @@ impl UnifiedApp {
         let path = self.cleanup_path.clone();
         let minimum_mb = self.duplicate_minimum_mb.clone();
         let (sender, receiver) = mpsc::channel();
+        let (progress_sender, progress_receiver) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(cleanup::scan_duplicates(&path, &minimum_mb));
+            let result = cleanup::scan_duplicates_with_progress(
+                &path,
+                &minimum_mb,
+                &|progress| {
+                    let _ = progress_sender.send(progress);
+                },
+            );
+            let _ = sender.send(result);
         });
         self.duplicate_report = None;
         self.duplicate_error = None;
         self.confirm_duplicate_trash = None;
         self.pending_duplicate_scan = Some(receiver);
+        self.duplicate_scan_progress = Some(progress_receiver);
     }
 
     fn start_duplicate_trash(
@@ -3835,6 +3846,55 @@ impl UnifiedApp {
     ) {
         if let Some(mut activity) = self.duplicate_activity.take() {
             activity.finish(status, summary);
+        }
+    }
+
+    fn report_duplicate_scan_progress(&mut self, progress: cleanup::DuplicateScanProgress) {
+        let language = self.preferences.language;
+        let Some(activity) = self.duplicate_activity.as_mut() else {
+            return;
+        };
+        match progress.phase {
+            cleanup::DuplicateScanPhase::DirectoryWalk => activity.progress(
+                language::text(language, "cleanup_activity_duplicate_walk_stage"),
+                Some(progress.completed),
+                None,
+                language::text_with_values(
+                    language,
+                    "cleanup_activity_duplicate_walk_progress",
+                    &[("count", progress.completed.to_string())],
+                ),
+            ),
+            cleanup::DuplicateScanPhase::PrefixHashing => activity.progress(
+                language::text(language, "cleanup_activity_duplicate_prefix_stage"),
+                Some(progress.completed),
+                progress.total,
+                language::text_with_values(
+                    language,
+                    "cleanup_activity_duplicate_prefix_progress",
+                    &[
+                        ("completed", progress.completed.to_string()),
+                        ("total", progress.total.unwrap_or_default().to_string()),
+                        (
+                            "groups",
+                            progress.candidate_groups.unwrap_or_default().to_string(),
+                        ),
+                    ],
+                ),
+            ),
+            cleanup::DuplicateScanPhase::FullHashing => activity.progress(
+                language::text(language, "cleanup_activity_duplicate_full_hash_stage"),
+                Some(progress.completed),
+                progress.total,
+                language::text_with_values(
+                    language,
+                    "cleanup_activity_duplicate_full_hash_progress",
+                    &[
+                        ("completed", progress.completed.to_string()),
+                        ("total", progress.total.unwrap_or_default().to_string()),
+                    ],
+                ),
+            ),
         }
     }
 
@@ -5781,6 +5841,14 @@ impl UnifiedApp {
                 }
             }
         }
+        let duplicate_progress_updates = self
+            .duplicate_scan_progress
+            .as_ref()
+            .map(|receiver| receiver.try_iter().collect::<Vec<_>>())
+            .unwrap_or_default();
+        for progress in duplicate_progress_updates {
+            self.report_duplicate_scan_progress(progress);
+        }
         let duplicate_scan_result = self
             .pending_duplicate_scan
             .as_ref()
@@ -5803,6 +5871,7 @@ impl UnifiedApp {
                 self.finish_duplicate_activity(status, summary);
                 self.duplicate_report = Some(report);
                 self.pending_duplicate_scan = None;
+                self.duplicate_scan_progress = None;
             }
             Some(Ok(Err(error))) => {
                 self.finish_duplicate_activity(
@@ -5815,6 +5884,7 @@ impl UnifiedApp {
                 );
                 self.duplicate_error = Some(error);
                 self.pending_duplicate_scan = None;
+                self.duplicate_scan_progress = None;
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
                 self.finish_duplicate_activity(
@@ -5827,6 +5897,7 @@ impl UnifiedApp {
                 );
                 self.duplicate_error = Some("Duplicate scan stopped unexpectedly.".to_owned());
                 self.pending_duplicate_scan = None;
+                self.duplicate_scan_progress = None;
             }
             Some(Err(mpsc::TryRecvError::Empty)) => {
                 context.request_repaint_after(std::time::Duration::from_millis(100));
