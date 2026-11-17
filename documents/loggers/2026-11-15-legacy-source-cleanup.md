@@ -1,6 +1,6 @@
-# 已迁移旧语言源码清理记录（更新至 2026-11-17）
+# 已迁移旧语言源码清理记录（更新至 2026-11-18）
 
-日期：2026-11-17（更新）
+日期：2026-11-18（更新）
 
 ## 本次清理
 
@@ -241,3 +241,10 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 当前受跟踪产品源码为 Swift 0、C# 0、Cleaner Plus Python 3。已完成 Rust 替代的 Swift/C# 源及许可证收集 Python 构建脚本已不在跟踪清单中；未发现新的可整文件删除项。
 - Cleaner Plus Python 主程序和两份回归测试仍保留：主程序的其它设置、页面日志与工作流尚未全部迁入 Rust，旧测试仍覆盖这部分实现。Cargo 工具链与 vendored 目录中的 Python/Swift 示例不属于产品代码，不清理。
 - 本次完成配置目录选择器并统一 Rust Cleaner Plus 存储路径，但不把单一配置目录切片误报为整个 Python 文件已迁完。macOS host 检查通过；Windows target 标准库未安装，Windows 专属分支未编译或运行。
+
+## 2026-11-18 Cleaner Plus 计划任务枚举回退迁入 Rust
+
+- 保留 Windows Task Scheduler COM 作为主枚举路径；COM 失败时改由 Rust 调用系统 `schtasks.exe /Query /FO CSV /V` 只读回退，复用 CSV 字段解析器，关联计划任务预设，并只显示根目录下 Cleaner Plus 前缀任务。回退成功会写入一条不含路径的限频 Activity 会话告警。
+- 回退命令有 20 秒运行上限、32 MiB 标准输出和 256 KiB 错误输出上限；命令错误上下文每路最多显示 2 KiB。超限或不完整结果会失败返回，错误信息包含 COM 与回退两端上下文。任务“运行”仍经过既有精确 Rust CLI 命令校验，回退不执行任何任务变更。
+- 独立复核覆盖回退路径过滤、原命令保留、CSV 字段边界、进程超时/输出限制、preset 关联和 Activity 告警流程。`git diff --check` 通过；rustfmt 仍报告该文件原有的导入顺序、旧测试表达式和其它 Windows 代码格式差异，本次未应用全文件重排。
+- 锁定离线 macOS unified-app Cargo 检查通过，但不包含 Windows provider 分支。macOS 上直接 `cargo check -p app-platform-windows` 不能作为 Windows 编译验证：该 crate 的其它 Windows 专属源码未按 host cfg 隔离，并暴露既有跨模块编译错误；输出也发现并已修复本次新增的 preset 参数类型不匹配。环境缺少 `rustup`/Windows target，无法验证该 Windows 分支。未运行测试、GUI 或 Windows runtime。

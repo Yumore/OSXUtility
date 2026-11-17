@@ -1,19 +1,38 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+#[cfg(windows)]
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+#[cfg(windows)]
+use std::process::{ExitStatus, Stdio};
+#[cfg(windows)]
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+#[cfg(windows)]
+use std::time::{Duration, Instant};
 
 use crate::scheduled_cleanup_preset::WindowsScheduledCleanupPresetStore;
 use app_core::error::AppError;
 use app_core::scheduled_cleanup_preset::ScheduledCleanupUninstallConfiguration;
 pub use app_core::scheduled_cleanup_task::ScheduledCleanupTask;
 use app_core::scheduled_cleanup_task::{
-    normalize_scheduled_cleanup_task_name, ScheduledCleanupDeletionMode, ScheduledCleanupLogInfo,
-    ScheduledCleanupTaskInfo, ScheduledCleanupTaskProvider, SCHEDULED_CLEANUP_TASK_PREFIX,
+    SCHEDULED_CLEANUP_TASK_PREFIX, ScheduledCleanupDeletionMode, ScheduledCleanupLogInfo,
+    ScheduledCleanupTaskInfo, ScheduledCleanupTaskProvider, normalize_scheduled_cleanup_task_name,
 };
 
 const RUN_CONFIRMATION: &str = "SCHEDULED-CLEANUP";
 const MAX_SCHEDULED_LOG_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_SCHEDULED_LOG_COUNT: usize = 200;
+#[cfg(windows)]
+const MAX_SCHEDULED_TASK_QUERY_OUTPUT_BYTES: usize = 32 * 1024 * 1024;
+#[cfg(windows)]
+const MAX_SCHEDULED_TASK_QUERY_ERROR_BYTES: usize = 256 * 1024;
+#[cfg(windows)]
+const MAX_SCHEDULED_TASK_ERROR_CONTEXT_BYTES: usize = 2048;
+#[cfg(windows)]
+const SCHEDULED_TASK_QUERY_TIMEOUT: Duration = Duration::from_secs(20);
 const SCHEDULED_CLEANUP_FEATURE_ARGUMENTS: [(&str, &str); 5] = [
     ("clean", "-FeatureClean"),
     ("empty_dirs", "-FeatureEmptyDirs"),
@@ -302,47 +321,246 @@ impl WindowsScheduledCleanupTaskManager {
     }
 
     pub fn list(&self) -> Result<Vec<ScheduledCleanupTaskInfo>, AppError> {
-        let entries = super::kudu_task_scheduler::enumerate_root_scheduled_tasks(
-            SCHEDULED_CLEANUP_TASK_PREFIX,
-        )
-        .map_err(|error| AppError::new(format!("读取计划清理任务列表失败：{error}")))?;
+        self.list_with_fallback_marker().map(|(tasks, _)| tasks)
+    }
+
+    pub fn list_with_fallback_marker(
+        &self,
+    ) -> Result<(Vec<ScheduledCleanupTaskInfo>, bool), AppError> {
         let presets = WindowsScheduledCleanupPresetStore.load_all()?;
-        let mut tasks = entries
-            .into_iter()
-            .map(|entry| {
-                let name = entry
-                    .path
-                    .strip_prefix('\\')
-                    .ok_or_else(|| AppError::new("计划清理任务路径缺少根目录前缀。"))?
-                    .to_owned();
-                let command = entry.single_exec_action.map_or_else(String::new, |action| {
-                    let mut command = quote_windows_argument(&action.executable_path);
-                    if !action.arguments.is_empty() {
-                        command.push(' ');
-                        command.push_str(&action.arguments);
-                    }
-                    command
-                });
-                let preset = presets
-                    .iter()
-                    .find(|(preset_name, _)| preset_name.eq_ignore_ascii_case(&name))
-                    .map(|(_, preset)| preset.clone());
-                Ok(ScheduledCleanupTaskInfo {
-                    name,
-                    state: entry.state,
-                    next_run: entry.next_run,
-                    last_run: entry.last_run,
-                    last_result: entry.last_result,
-                    schedule: entry.schedule,
-                    // Empty command deliberately makes run()'s exact Rust-command check fail
-                    // for zero, multiple, or non-Exec actions.
-                    command,
-                    preset,
-                })
-            })
-            .collect::<Result<Vec<_>, AppError>>()?;
+        let enumerated = super::kudu_task_scheduler::enumerate_root_scheduled_tasks(
+            SCHEDULED_CLEANUP_TASK_PREFIX,
+        );
+        let (mut tasks, used_fallback) = match enumerated {
+            Ok(entries) => (
+                entries
+                    .into_iter()
+                    .map(|entry| {
+                        let name = entry
+                            .path
+                            .strip_prefix('\\')
+                            .ok_or_else(|| AppError::new("计划清理任务路径缺少根目录前缀。"))?
+                            .to_owned();
+                        let command = entry.single_exec_action.map_or_else(String::new, |action| {
+                            let mut command = quote_windows_argument(&action.executable_path);
+                            if !action.arguments.is_empty() {
+                                command.push(' ');
+                                command.push_str(&action.arguments);
+                            }
+                            command
+                        });
+                        let preset = scheduled_cleanup_preset(&presets, &name);
+                        Ok(ScheduledCleanupTaskInfo {
+                            name,
+                            state: entry.state,
+                            next_run: entry.next_run,
+                            last_run: entry.last_run,
+                            last_result: entry.last_result,
+                            schedule: entry.schedule,
+                            // Empty command deliberately makes run()'s exact Rust-command check fail
+                            // for zero, multiple, or non-Exec actions.
+                            command,
+                            preset,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, AppError>>()?,
+                false,
+            ),
+            Err(com_error) => {
+                #[cfg(windows)]
+                {
+                    (
+                        list_root_scheduled_tasks_with_schtasks()
+                            .map_err(|fallback_error| {
+                                AppError::new(format!(
+                                    "读取计划清理任务列表失败：{com_error}；schtasks 回退也失败：{fallback_error}"
+                                ))
+                            })?
+                            .into_iter()
+                            .map(|mut task| {
+                                task.preset = scheduled_cleanup_preset(&presets, &task.name);
+                                task
+                            })
+                            .collect(),
+                        true,
+                    )
+                }
+                #[cfg(not(windows))]
+                {
+                    return Err(AppError::new(format!(
+                        "读取计划清理任务列表失败：{com_error}"
+                    )));
+                }
+            }
+        };
         tasks.sort_by_key(|task| task.name.to_lowercase());
-        Ok(tasks)
+        Ok((tasks, used_fallback))
+    }
+}
+
+fn scheduled_cleanup_preset(
+    presets: &BTreeMap<String, app_core::scheduled_cleanup_preset::ScheduledCleanupTaskPreset>,
+    task_name: &str,
+) -> Option<app_core::scheduled_cleanup_preset::ScheduledCleanupTaskPreset> {
+    presets
+        .iter()
+        .find(|(preset_name, _)| preset_name.eq_ignore_ascii_case(task_name))
+        .map(|(_, preset)| preset.clone())
+}
+
+#[cfg(windows)]
+fn list_root_scheduled_tasks_with_schtasks() -> Result<Vec<ScheduledCleanupTaskInfo>, String> {
+    let executable = schtasks_path().map_err(|error| error.to_string())?;
+    let (status, stdout, stderr) = run_bounded_schtasks_query(&executable)?;
+    if !status.success() {
+        return Err(format!(
+            "退出码 {:?}：{} {}",
+            status.code(),
+            bounded_schtasks_error_context(&stdout),
+            bounded_schtasks_error_context(&stderr)
+        ));
+    }
+
+    let output = decode_scheduler_output(&stdout);
+    let records = parse_csv_records(&output);
+    if records.is_empty() || records[0].len() < 18 {
+        return Err("schtasks 没有返回可识别的详细 CSV 任务列表。".to_owned());
+    }
+
+    let prefix = SCHEDULED_CLEANUP_TASK_PREFIX;
+    let mut tasks = Vec::new();
+    for fields in records.iter().skip(1) {
+        let Some(full_name) = fields.get(1).map(|name| name.trim()) else {
+            continue;
+        };
+        let Some(task_name) = full_name.strip_prefix('\\') else {
+            continue;
+        };
+        // The cleanup task manager only operates on root-level task paths.
+        if task_name.contains('\\')
+            || !task_name
+                .get(..prefix.len())
+                .is_some_and(|value| value.eq_ignore_ascii_case(prefix))
+        {
+            continue;
+        }
+        let mut task = scheduled_task_info_from_csv(fields)
+            .ok_or_else(|| "schtasks 返回了字段不完整的计划清理任务记录。".to_owned())?;
+        task.name = task_name.to_owned();
+        tasks.push(task);
+    }
+    Ok(tasks)
+}
+
+#[cfg(windows)]
+fn bounded_schtasks_error_context(bytes: &[u8]) -> String {
+    let output = decode_scheduler_output(bytes);
+    let output = output.trim();
+    let mut end = output.len().min(MAX_SCHEDULED_TASK_ERROR_CONTEXT_BYTES);
+    while !output.is_char_boundary(end) {
+        end -= 1;
+    }
+    if end < output.len() {
+        format!("{}…", &output[..end])
+    } else {
+        output.to_owned()
+    }
+}
+
+#[cfg(windows)]
+fn run_bounded_schtasks_query(executable: &Path) -> Result<(ExitStatus, Vec<u8>, Vec<u8>), String> {
+    use std::os::windows::process::CommandExt;
+
+    let mut command = Command::new(executable);
+    command
+        .args(["/Query", "/FO", "CSV", "/V"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .creation_flags(0x08000000);
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("无法启动 schtasks：{error}"))?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "schtasks 标准输出管道不可用。".to_owned())?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| "schtasks 错误输出管道不可用。".to_owned())?;
+    let overflow = Arc::new(AtomicBool::new(false));
+    let stdout_overflow = Arc::clone(&overflow);
+    let stdout_reader = std::thread::spawn(move || {
+        read_bounded_process_pipe(
+            stdout,
+            MAX_SCHEDULED_TASK_QUERY_OUTPUT_BYTES,
+            stdout_overflow,
+        )
+    });
+    let stderr_overflow = Arc::clone(&overflow);
+    let stderr_reader = std::thread::spawn(move || {
+        read_bounded_process_pipe(
+            stderr,
+            MAX_SCHEDULED_TASK_QUERY_ERROR_BYTES,
+            stderr_overflow,
+        )
+    });
+
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Ok(status),
+            Ok(None) if overflow.load(Ordering::Relaxed) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break Err("schtasks 输出超过读取上限。".to_owned());
+            }
+            Ok(None) if started.elapsed() >= SCHEDULED_TASK_QUERY_TIMEOUT => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break Err("schtasks 任务枚举超过 20 秒上限。".to_owned());
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break Err(format!("等待 schtasks 完成失败：{error}"));
+            }
+        }
+    };
+    let stdout = stdout_reader
+        .join()
+        .map_err(|_| "读取 schtasks 标准输出时发生线程错误。".to_owned())?
+        .map_err(|error| format!("读取 schtasks 标准输出失败：{error}"))?;
+    let stderr = stderr_reader
+        .join()
+        .map_err(|_| "读取 schtasks 错误输出时发生线程错误。".to_owned())?
+        .map_err(|error| format!("读取 schtasks 错误输出失败：{error}"))?;
+    if overflow.load(Ordering::Relaxed) {
+        return Err("schtasks 输出超过读取上限。".to_owned());
+    }
+    Ok((status?, stdout, stderr))
+}
+
+#[cfg(windows)]
+fn read_bounded_process_pipe<R: Read>(
+    mut reader: R,
+    limit: usize,
+    overflow: Arc<AtomicBool>,
+) -> io::Result<Vec<u8>> {
+    let mut contents = Vec::new();
+    let mut buffer = [0u8; 8192];
+    loop {
+        let count = reader.read(&mut buffer)?;
+        if count == 0 {
+            return Ok(contents);
+        }
+        let available = limit.saturating_sub(contents.len());
+        contents.extend_from_slice(&buffer[..count.min(available)]);
+        if count > available {
+            overflow.store(true, Ordering::Relaxed);
+        }
     }
 }
 
@@ -719,7 +937,7 @@ pub(super) fn quote_windows_argument(argument: &str) -> String {
     quoted
 }
 
-#[cfg(test)]
+#[cfg(any(windows, test))]
 fn parse_csv_records(input: &str) -> Vec<Vec<String>> {
     let mut records = Vec::new();
     let mut fields = Vec::new();
@@ -766,8 +984,8 @@ fn parse_csv_records(input: &str) -> Vec<Vec<String>> {
                     closed_quote = false;
                 }
                 '"' if field.is_empty() && !closed_quote => in_quotes = true,
-                '"' => return records,
-                _ if closed_quote => return records,
+                '"' => return Vec::new(),
+                _ if closed_quote => return Vec::new(),
                 _ => field.push(character),
             }
         }
@@ -777,13 +995,15 @@ fn parse_csv_records(input: &str) -> Vec<Vec<String>> {
         if fields.iter().any(|value| !value.is_empty()) {
             records.push(fields);
         }
+    } else {
+        return Vec::new();
     }
     records
 }
 
-#[cfg(test)]
+#[cfg(any(windows, test))]
 fn scheduled_task_info_from_csv(fields: &[String]) -> Option<ScheduledCleanupTaskInfo> {
-    if fields.len() < 7 {
+    if fields.len() < 18 {
         return None;
     }
     let name = fields.get(1)?.trim();

@@ -1175,3 +1175,15 @@ Rust 已将 Agent 资源发现、系统提示词、请求超时和扩展主题�
 Rust 统一应用退出时，现向 Activity 中仍登记的所有可取消任务发送取消信号，再等待 Cleaner Plus Toolbox 的扫描、迁移/处置和定位后台线程最多 8 秒，之后保存自动化偏好和 Cleaner Plus 规则。已完成并注销令牌的任务不受影响。其它页面的可取消任务会收到停止信号，但不纳入此 Toolbox 等待窗口。
 
 Toolbox 线程句柄由 Activity 统一持有；等待通过线程完成状态检查，不依赖已经停止的 UI 事件循环。等待超时或 worker panic 时只输出通用 stderr 提示，避免记录路径；操作结果和断点仍由各 provider 现有流程处理。锁定离线 macOS unified-app Cargo 检查通过；未运行测试、GUI或 Windows/Linux 构建。
+
+## 2026-11-18 Cleaner Plus 延迟初始化回归审计
+
+旧版回归用例要求启动计划任务/设置页时不预先创建页面或查询系统状态。统一 Rust 应用在首次显示 Windows Startup 页时才扫描启动项和启动轨迹；计划清理面板也在首次显示时才读取任务列表，卸载库存则在首次需要时单独加载。界面设置已并入统一偏好/Activity，不再创建 Cleaner Plus 专用 SettingsPage。
+
+旧版异步 `auto_start` 布尔开关改为显式确认注册当前应用登录任务，并通过已扫描的统一启动项列表管理现有任务，因此“过期查询覆盖开关值”的旧状态模型已移除。该组回归契约由按需加载和新交互边界承接；此轮只做源码对照，未运行 Python 测试、Rust 测试或 UI 验证。
+
+## 2026-11-18 Cleaner Plus 计划任务枚举回退迁入 Rust
+
+Windows 计划清理任务仍先通过 Rust Task Scheduler COM provider 枚举。COM 连接或读取失败时，Rust 现在调用系统 `schtasks.exe /Query /FO CSV /V` 作为只读回退，解析任务状态、下次/上次运行、结果码、计划摘要和原始命令；仅收录根目录下名称带 Cleaner Plus 前缀的任务，并关联 Rust 卸载预设。运行任务仍经过既有精确 Rust CLI 命令校验；回退成功时，统一 UI 会在有界 Activity 会话诊断中记录一条不含路径的告警。
+
+回退进程最多运行 20 秒，标准输出上限 32 MiB、错误输出上限 256 KiB；命令失败时每路错误上下文最多显示 2 KiB。输出超限、CSV 格式无效或匹配任务字段不完整时返回可见错误，并保留 COM 与回退错误上下文。整个回退仅查询，不创建、修改、运行或删除任务；实现不再依赖旧 PowerShell 查询路径。锁定离线 macOS unified-app Cargo 检查和 `git diff --check` 通过；macOS 检查不包含 Windows 平台 provider，本机也没有 Windows Rust target。未验证 Windows 编译、实机任务清单或 UI，也未运行测试。

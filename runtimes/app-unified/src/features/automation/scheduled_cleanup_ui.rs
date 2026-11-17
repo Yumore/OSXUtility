@@ -80,6 +80,7 @@ enum TaskCommandResult {
     Tasks {
         items: Vec<ScheduledCleanupTaskInfo>,
         message: Option<String>,
+        fallback_used: bool,
     },
     Applications(SoftwareUninstallAudit),
     Message(String),
@@ -1111,10 +1112,11 @@ impl ScheduledCleanupPanel {
             let manager = app_platform_windows::WindowsScheduledCleanupTaskManager;
             let result = match command {
                 TaskCommand::Refresh => manager
-                    .list()
-                    .map(|items| TaskCommandResult::Tasks {
+                    .list_with_fallback_marker()
+                    .map(|(items, fallback_used)| TaskCommandResult::Tasks {
                         items,
                         message: None,
+                        fallback_used,
                     })
                     .map_err(|error| error.to_string()),
                 TaskCommand::LoadApplications => {
@@ -1178,8 +1180,19 @@ impl ScheduledCleanupPanel {
     pub(super) fn poll(&mut self, context: &egui::Context, language: crate::language::Language) {
         let result = self.receiver.as_ref().map(Receiver::try_recv);
         match result {
-            Some(Ok(Ok(TaskCommandResult::Tasks { items, message }))) => {
+            Some(Ok(Ok(TaskCommandResult::Tasks {
+                items,
+                message,
+                fallback_used,
+            }))) => {
                 let count = items.len();
+                if fallback_used {
+                    self.activity_tasks.record_sampled_session_warning(
+                        "Scheduled Cleanup COM fallback",
+                        "Task Scheduler COM enumeration failed; the read-only schtasks CSV fallback was used.",
+                        1,
+                    );
+                }
                 if let Some(message) = &message {
                     self.history_events.push((
                         crate::language::text(language, "scheduled_cleanup_history_action")
@@ -1319,10 +1332,11 @@ fn task_update_result(
     name: &str,
     action: &str,
 ) -> Result<TaskCommandResult, app_core::error::AppError> {
-    match manager.list() {
-        Ok(items) => Ok(TaskCommandResult::Tasks {
+    match manager.list_with_fallback_marker() {
+        Ok((items, fallback_used)) => Ok(TaskCommandResult::Tasks {
             items,
             message: Some(format!("{action}: {name}.")),
+            fallback_used,
         }),
         Err(error) => Ok(TaskCommandResult::Message(format!(
             "Task operation completed, but refreshing the list failed: {error}"
