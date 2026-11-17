@@ -1307,3 +1307,7 @@ hosts 内容最多读取 1 MiB，超过或读取中断显示通用不完整提�
 ## 2026-11-18 Machunt 环境 plist 注入检查迁入 Rust
 
 第 22 节应用集成实际只消费 `$HOME/.MacOSX/environment.plist` 存在时的 alert（high/-12）；其 PlistBuddy 展开的内容只是文本。上游对 LaunchAgent/Daemon 中 `DYLD_*` 的遍历依赖 `LAUNCH_DIRS`，而该数组只在 app-integration 跳过的第 2 节中初始化，因此应用模式原先不会产生这类 finding。Rust 精确保留实际 app 行为：只检查该路径是否为普通文件，不读取 plist 内容；`--native-environment-persistence` 只在 app-integration 下跳过旧段，独立脚本中的 DYLD 遍历不变。验证：定向 Rust 格式、`bash -n`、`git diff --check` 和锁定离线 macOS app Cargo check；未运行测试或读取本机环境 plist。
+
+## 2026-11-18 Machunt 受信任证书检查迁入 Rust
+
+第 23 节由 Rust 在当前用户范围调用 `security dump-trust-settings`；有效 UID 为 root 时再检查管理员范围的 `-d` 输出。复用大小写不敏感的 `Cert [0-9]+:` 行检测，任一范围出现记录即沿用一条 high/-12 finding；不保存或展示证书信任输出。每条命令最多 10 秒、每流 2 MiB；命令不可用、超时或超限时用通用备注标记检查不完整。`--native-trusted-certificates` 只在 app-integration 下跳过旧第 23 节，独立脚本保持原样。此后 app 集成的第 1–23 节均已迁入 Rust 或按既有 JSON/UI 行为省略；可选第 24 节仅由独立脚本 `--deep` 启用，app 从不传入该参数。验证：定向 Rust 格式、`bash -n`、`git diff --check` 和锁定离线 macOS app Cargo check；未运行测试或读取本机信任设置。

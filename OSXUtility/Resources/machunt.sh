@@ -51,6 +51,7 @@ NATIVE_SSH_KEYS=0
 NATIVE_NETWORK_NEIGHBORHOOD=0
 NATIVE_SECURITY_UPDATES=0
 NATIVE_ENVIRONMENT_PERSISTENCE=0
+NATIVE_TRUSTED_CERTIFICATES=0
 for arg in "$@"; do
   case "$arg" in
     --json)        WANT_JSON=1 ;;
@@ -76,6 +77,7 @@ for arg in "$@"; do
     --native-network-neighborhood) NATIVE_NETWORK_NEIGHBORHOOD=1 ;;
     --native-security-updates) NATIVE_SECURITY_UPDATES=1 ;;
     --native-environment-persistence) NATIVE_ENVIRONMENT_PERSISTENCE=1 ;;
+    --native-trusted-certificates) NATIVE_TRUSTED_CERTIFICATES=1 ;;
     -v|--version)
       printf 'machunt v%s\n' "$MACHUNT_VERSION"; exit 0 ;;
     -h|--help)
@@ -132,6 +134,8 @@ Options:
                   With --app-integration, leave automatic update checks to the Rust host
   --native-environment-persistence
                   With --app-integration, leave legacy environment checks to the Rust host
+  --native-trusted-certificates
+                  With --app-integration, leave trusted-certificate checks to the Rust host
   -h, --help      Show this help
 
 The full text report is saved in the directory you run the tool from,
@@ -820,6 +824,7 @@ done
 fi
 
 # =====================================================================
+if [ "$APP_INTEGRATION" -eq 0 ] || [ "$NATIVE_TRUSTED_CERTIFICATES" -eq 0 ]; then
 section "23. TRUSTED ROOT CERTIFICATES (TLS interception / MITM)"
 # A root CA added to your keychain lets whoever holds its key silently
 # decrypt your HTTPS traffic. A managed Mac may have one legitimately; on a
@@ -831,6 +836,7 @@ if [ "${tcount:-0}" -gt 0 ] 2>/dev/null; then
   echo "$trust" | grep -iE 'Cert [0-9]+:|SecTrustSettingsResult|Number of' | sed 's/^/    /' | tee -a "$REPORT"
 else
   ok "No user/admin-added certificate trust settings (only Apple's default roots)"
+fi
 fi
 
 # =====================================================================

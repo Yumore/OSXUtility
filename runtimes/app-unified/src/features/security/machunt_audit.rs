@@ -64,6 +64,9 @@ mod system_posture;
 #[cfg(target_os = "macos")]
 #[path = "machunt_audit/tcc_access.rs"]
 mod tcc_access;
+#[cfg(target_os = "macos")]
+#[path = "machunt_audit/trusted_certificates.rs"]
+mod trusted_certificates;
 
 #[cfg(target_os = "macos")]
 const MAX_SCAN_TIME: Duration = Duration::from_secs(180);
@@ -133,6 +136,7 @@ fn scan_macos() -> Result<Report, String> {
             "--native-network-neighborhood",
             "--native-security-updates",
             "--native-environment-persistence",
+            "--native-trusted-certificates",
         ])
         .current_dir(work_path)
         .env("TMPDIR", work_path)
@@ -186,6 +190,7 @@ fn scan_macos() -> Result<Report, String> {
     merge_native_report(&mut report, network_neighborhood::scan());
     merge_native_report(&mut report, security_updates::scan());
     merge_native_report(&mut report, environment_persistence::scan());
+    merge_native_report(&mut report, trusted_certificates::scan());
     Ok(report)
 }
 
