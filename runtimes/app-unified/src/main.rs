@@ -1207,6 +1207,11 @@ impl UnifiedApp {
             match app_platform_windows::load_default_ccleaner_rules_for_manager() {
                 Ok((rules, preferences)) => (rules, preferences),
                 Err(error) => {
+                    self.activity_task_handle.record_sampled_session_error(
+                        "Reload Cleaner Plus built-in rules",
+                        error.to_string(),
+                        2,
+                    );
                     errors.push(error.to_string());
                     (
                         Vec::new(),
@@ -1217,6 +1222,11 @@ impl UnifiedApp {
         let custom_rules = match app_platform_windows::load_custom_ccleaner_rules() {
             Ok(rules) => rules,
             Err(error) => {
+                self.activity_task_handle.record_sampled_session_error(
+                    "Reload Cleaner Plus custom rules",
+                    error.to_string(),
+                    2,
+                );
                 errors.push(error.to_string());
                 Vec::new()
             }
@@ -1228,7 +1238,14 @@ impl UnifiedApp {
             ) {
                 Ok(Some(order)) => preferences.rule_type_order = order,
                 Ok(None) => {}
-                Err(error) => errors.push(error.to_string()),
+                Err(error) => {
+                    self.activity_task_handle.record_sampled_session_error(
+                        "Reload Cleaner Plus legacy rule order",
+                        error.to_string(),
+                        2,
+                    );
+                    errors.push(error.to_string());
+                }
             }
         }
         let load_error = (!errors.is_empty()).then(|| errors.join(" "));
@@ -1782,6 +1799,11 @@ impl UnifiedApp {
             match app_platform_windows::load_default_ccleaner_rules_for_manager() {
                 Ok((rules, preferences)) => (rules, preferences),
                 Err(error) => {
+                    activity_task_handle.record_sampled_session_error(
+                        "Load Cleaner Plus built-in rules",
+                        error.to_string(),
+                        1,
+                    );
                     ccleaner_rule_load_errors.push(error.to_string());
                     (
                         Vec::new(),
@@ -1798,6 +1820,11 @@ impl UnifiedApp {
         let ccleaner_custom_rules = match app_platform_windows::load_custom_ccleaner_rules() {
             Ok(rules) => rules,
             Err(error) => {
+                activity_task_handle.record_sampled_session_error(
+                    "Load Cleaner Plus custom rules",
+                    error.to_string(),
+                    1,
+                );
                 ccleaner_rule_load_errors.push(error.to_string());
                 Vec::new()
             }
@@ -1812,7 +1839,14 @@ impl UnifiedApp {
                     ccleaner_rule_manager_preferences.rule_type_order = order;
                 }
                 Ok(None) => {}
-                Err(error) => ccleaner_rule_load_errors.push(error.to_string()),
+                Err(error) => {
+                    activity_task_handle.record_sampled_session_error(
+                        "Load Cleaner Plus legacy rule order",
+                        error.to_string(),
+                        1,
+                    );
+                    ccleaner_rule_load_errors.push(error.to_string());
+                }
             }
         }
         #[cfg(windows)]
