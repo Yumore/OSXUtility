@@ -357,6 +357,8 @@ mod permission_audit;
 mod platform;
 #[path = "features/platform/language.rs"]
 mod language;
+#[path = "features/platform/cleaner_language_pack.rs"]
+mod cleaner_language_pack;
 #[path = "features/platform/theme_choice.rs"]
 mod theme_choice;
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -521,6 +523,8 @@ struct UnifiedApp {
     platform: Platform,
     theme: ThemeMode,
     preferences: user_preferences::UserPreferences,
+    pending_cleaner_language_pack: Option<Receiver<cleaner_language_pack::TranslationPack>>,
+    cleaner_language_pack_started: bool,
     preferences_error: Option<String>,
     page: Page,
     agent_catalog_panel: agent_catalog_ui::AgentCatalogPanel,
@@ -1982,6 +1986,8 @@ impl UnifiedApp {
             platform: Platform::detect(),
             theme,
             preferences,
+            pending_cleaner_language_pack: None,
+            cleaner_language_pack_started: false,
             preferences_error,
             page: Page::Overview,
             agent_catalog_panel: agent_catalog_ui::AgentCatalogPanel::default(),
@@ -7730,6 +7736,39 @@ impl UnifiedApp {
 impl eframe::App for UnifiedApp {
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         self.theme = theme_mode(context.theme());
+        if self.preferences.language.effective() == language::Language::English
+            && !self.cleaner_language_pack_started
+        {
+            let cache_directory = user_preferences::preferences_path()
+                .ok()
+                .and_then(|path| path.parent().map(|parent| parent.join("i18n")));
+            self.pending_cleaner_language_pack =
+                Some(cleaner_language_pack::load_in_background(cache_directory));
+            self.cleaner_language_pack_started = true;
+        }
+        if let Some(receiver) = self.pending_cleaner_language_pack.as_ref() {
+            let mut received_pack = false;
+            let mut disconnected = false;
+            loop {
+                match receiver.try_recv() {
+                    Ok(pack) => {
+                        language::install_english_overrides(pack.translations);
+                        received_pack = true;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        disconnected = true;
+                        break;
+                    }
+                }
+            }
+            if received_pack {
+                context.request_repaint();
+            }
+            if disconnected {
+                self.pending_cleaner_language_pack = None;
+            }
+        }
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         self.update_application_tray(context);
         if let Some(error) = self

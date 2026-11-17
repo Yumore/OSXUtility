@@ -1,6 +1,35 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
+
+static ENGLISH_OVERRIDES: OnceLock<RwLock<HashMap<String, &'static str>>> = OnceLock::new();
+
+pub(crate) fn install_english_overrides(translations: HashMap<String, String>) {
+    let overrides = ENGLISH_OVERRIDES.get_or_init(|| RwLock::new(HashMap::new()));
+    if let Ok(mut current) = overrides.write() {
+        if current.len() == translations.len()
+            && translations.iter().all(|(key, value)| {
+                current
+                    .get(key)
+                    .is_some_and(|existing| *existing == value.as_str())
+            })
+        {
+            return;
+        }
+        current.retain(|key, _| translations.contains_key(key));
+        for (key, value) in translations {
+            if current
+                .get(&key)
+                .is_none_or(|existing| *existing != value.as_str())
+            {
+                // Existing UI and background-task APIs intentionally return static labels. The
+                // remote payload is capped at 512 KiB and this loader installs at most a local
+                // pack plus one refreshed pack per process, bounding the lifetime allocation.
+                current.insert(key, Box::leak(value.into_boxed_str()));
+            }
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -8491,6 +8520,15 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         }
         if let Some(translated) = additional_translation(language, key) {
             return translated;
+        }
+    }
+    if language == Language::English {
+        if let Some(translation) = ENGLISH_OVERRIDES
+            .get()
+            .and_then(|overrides| overrides.read().ok())
+            .and_then(|overrides| overrides.get(values[0]).copied())
+        {
+            return translation;
         }
     }
     values[index]

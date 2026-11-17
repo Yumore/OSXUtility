@@ -10,6 +10,7 @@ app-integration.workspace = true
 app-material.workspace = true
 app-agent.workspace = true
 tokio.workspace = true
+reqwest.workspace = true
 eframe.workspace = true
 image.workspace = true
 ab_glyph.workspace = true

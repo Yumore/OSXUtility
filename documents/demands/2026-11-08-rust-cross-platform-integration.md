@@ -1068,12 +1068,20 @@ Windows 右键菜单扫描和禁用/启用/删除操作现在进入共享 Activi
 
 进一步复核发现语言选择器还暴露意大利语、西班牙语、法语、德语、葡萄牙语、日语和韩语，与三语要求不符。现已将选择器限制为跟随系统、简体中文、繁体中文和英语；系统检测到上述额外旧语种时回退英语，旧设置仍可反序列化并会迁移为英语。未识别的系统 locale 继续使用原有平台默认回退。
 
-仍有两项 Python 专属更新差异：动态语言包从远程 manifest 下载并覆盖旧 UI 字串；统一 Rust UI 已内置简中、繁中和英语词典，但没有等价的在线覆盖层。旧稳定版/测试版更新器指向 Python 产品；Rust 自更新目前使用 macOS Sparkle，仓库尚未定义 Windows/Linux 统一应用的更新 feed、安装包格式和替换流程，不能复用旧 Python 更新地址。
+该次设置审计还发现两项 Python 专属更新差异：动态语言包的在线覆盖，以及针对 Python 产品的旧稳定版/测试版更新器。动态英语覆盖现已按下文迁入 Rust；旧更新器仍不适用于 Rust 产品。Rust 自更新目前使用 macOS Sparkle，仓库尚未定义 Windows/Linux 统一应用的更新 feed、安装包格式和替换流程，不能复用旧 Python 更新地址。
 
-这些设置与计划触发项无需重复开发。Python 主程序的非操作会话日志、动态语言包和剩余页面行为仍需逐项审计；在完成剩余行为取舍前，保留 Python 主程序及两份上游回归测试。此轮为源码/API 对照，没有修改功能代码，也未运行测试、构建或 GUI。
+这些设置与计划触发项无需重复开发。Python 主程序的非操作会话日志和剩余页面行为仍需逐项审计；在完成剩余行为取舍前，保留 Python 主程序及两份上游回归测试。此轮为源码/API 对照，没有修改功能代码，也未运行测试、构建或 GUI。
 
 ## 2026-11-18 三语选择器修正
 
 统一 UI 原先还允许选择意大利语、西班牙语、法语、德语、葡萄牙语、日语和韩语。现将菜单收敛为跟随系统、简体中文、繁体中文和英语；系统自动检测到上述额外旧语种时使用英语。已有设置文件仍可反序列化，加载时将这些值规范化为英语并尽力保存；若保存失败仍以规范化后的内存值继续启动。
 
 此修正落实用户指定的三种 UI 语言，不移除旧 serde 标识或翻译表，以便兼容历史设置。`rustfmt --check`、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；未运行测试、GUI、Windows/Linux 编译或运行。
+
+## 2026-11-18 Cleaner Plus 英语语言包迁入 Rust
+
+统一 Rust UI 现从现有三语词典加载 Cleaner Plus 上游英语覆盖包。英文偏好首次使用时，后台先读取版本最高的内置/缓存包并刷新 UI，再异步查询远程 manifest 和英语 JSON；上游失败时沿用本地版本。缓存位于应用偏好目录的 `i18n/` 子目录，采用同目录临时文件原子替换。请求限定 HTTPS `raw.githubusercontent.com`、固定上游路径、无重定向，manifest 最多 64 KiB、语言包最多 512 KiB，并校验语言代码、版本、字段数量和文本长度。覆盖仅影响与 Rust 简体中文词条相匹配的英文界面项，简中/繁中仍使用内置词典。
+
+数据来源为 [Kiowx/c_cleaner_plus](https://github.com/Kiowx/c_cleaner_plus) 的 `i18n/manifest.json` 与 `i18n/en_us.json`；仓库内版本 9（2026-08-02）作为离线包，在线地址由 manifest 给出。上游 Apache-2.0 声明继续保留于 `scripts/cCleanerPlus/upstream/LICENSE` 和 `licenses/third-party/C-Cleaner-Plus-Apache-2.0.txt`。Rust 改动仅重写加载、校验、缓存和词条映射，不修改上游 JSON。静态词条扫描发现 1,207 个上游键中至少 199 个与 Rust 文件中的字符串字面值精确重合；这不是全词条覆盖验证，未匹配旧文案仍不算完成迁移。
+
+定向 rustfmt、`git diff --check` 与锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI、网络端到端、Windows/Linux 构建或设备验证。该项迁入不替代旧 Python 更新器；统一 Windows/Linux 应用更新 feed 与安装替换契约仍未定义。Python 主程序和两份测试继续保留。

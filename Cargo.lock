@@ -409,6 +409,7 @@ dependencies = [
  "objc2-uniform-type-identifiers 0.3.2",
  "quick-xml",
  "rars",
+ "reqwest",
  "rfd",
  "ruzstd",
  "serde",
