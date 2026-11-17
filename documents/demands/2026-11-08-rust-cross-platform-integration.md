@@ -1206,4 +1206,4 @@ Windows 计划清理任务仍先通过 Rust Task Scheduler COM provider 枚举�
 
 新增 `app-macos-packager` Rust CLI，承接 macOS release 二进制、Finder Sync 扩展和输出 `.app` 路径校验；比对主程序与扩展架构；生成助手和主程序 Info.plist；组装二进制、Machunt 资源、图标及许可证；运行 Cargo 许可证收集、plist 校验和嵌套 ad-hoc 签名，再发布到目标路径。原主程序 Info.plist 的文档类型、UTI、URL scheme、Sparkle 与权限声明保存在资源模板中，逐字对照旧脚本数据一致。`scripts/package_unified_macos.sh` 现为 Rust CLI 的兼容入口。
 
-此切片迁移的是打包编排；应用运行时仍打包 MIT 许可的第三方 Machunt Bash 扫描器，必须在其 Rust 替代功能完成并复核后再清理该资源。其它 PowerShell/Python 源码、macOS/Linux 发布路径也尚未完成整体审计。锁定离线 Cargo 检查、Rust 格式、入口脚本语法、模板及 Finder plist/entitlements 的 `plutil -lint`、CLI 帮助运行均通过；未生成 `.app`、签名产物或进行设备运行验收。
+此切片迁移的是打包编排；应用运行时仍打包 MIT 许可的第三方 Machunt Bash 扫描器，必须在其 Rust 替代功能完成并复核后再清理该资源。其它 PowerShell/Python 源码及 Linux 原生应用发布路径仍未完成整体审计。锁定离线 Cargo 检查、Rust 格式、入口脚本语法、模板及 Finder plist/entitlements 的 `plutil -lint`、CLI 帮助运行通过；随后用本机现有 release 主程序和 Finder 扩展在临时目录生成 `.app`，三个 plist 校验及嵌套 ad-hoc 签名验证通过。未启动 GUI 或做设备运行验收；许可证收集发现 52 个 crate 缺少本地许可证文件，产物仅供本地预览并已移除。
