@@ -6491,6 +6491,13 @@ impl UnifiedApp {
                         self.finish_large_file_activity(status, summary);
                         if report.disk_profile.requested_path == self.cleanup_path.trim() {
                             self.large_file_profile_error = report.disk_profile.cache_warning.clone();
+                            if let Some(warning) = &report.disk_profile.cache_warning {
+                                self.activity_task_handle.record_sampled_session_error(
+                                    "Cleaner Plus disk scan cache",
+                                    warning,
+                                    3,
+                                );
+                            }
                         }
                         self.large_file_disk_profile = Some(report.disk_profile.clone());
                         self.cleanup_report = Some(report);
@@ -6578,6 +6585,13 @@ impl UnifiedApp {
                 Ok(Ok(profile)) => {
                     if request_is_current {
                         self.large_file_profile_error = profile.cache_warning.clone();
+                        if let Some(warning) = &profile.cache_warning {
+                            self.activity_task_handle.record_sampled_session_error(
+                                "Cleaner Plus disk scan cache",
+                                warning,
+                                3,
+                            );
+                        }
                         self.large_file_disk_profile = Some(profile);
                     }
                     self.pending_large_file_profile_refresh = None;

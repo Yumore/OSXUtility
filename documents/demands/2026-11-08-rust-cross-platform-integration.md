@@ -1163,3 +1163,9 @@ Rust 已将 Agent 资源发现、系统提示词、请求超时和扩展主题�
 配置目录切换前保存未提交规则失败、或 Rust 配置目录 provider 拒绝切换时，除设置页原有错误提示外，也写入有界 Activity 会话诊断，供当前会话诊断导出查看。忙碌状态仍仅显示页面提示；配置目录成功后的规则重载错误沿用已有诊断路径。
 
 锁定离线 macOS unified-app Cargo 检查和 `git diff --check` 通过；新增逻辑位于 Windows 专属分支，本机无 Windows target，故未编译该分支。未运行测试或 GUI。
+
+## 2026-11-18 Cleaner Plus 磁盘类型缓存诊断
+
+大文件扫描的磁盘类型缓存读取或写入失败，现除在 Cleanup 页面显示外，也会写入限频 Activity 会话诊断，供当前会话诊断导出查看。统一 Rust 版本使用有界、原子替换的跨平台缓存；缓存故障不会阻断扫描，也不把所选扫描目录作为诊断字段。
+
+本项承接旧 `get_scan_threads_cached` 对缓存读写异常写入后台日志的可观察性，不迁入 Cleaner Plus 专用的 Python/PySide UI。锁定离线 macOS unified-app Cargo 检查和 `git diff --check` 通过；未运行测试、GUI或 Windows/Linux 构建。
