@@ -8069,6 +8069,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "rule_execution_activity_execute_summary" => ["成功 {succeeded} 项 · 失败 {failed} 项 · 释放 {bytes}", "成功 {succeeded} 項 · 失敗 {failed} 項 · 釋出 {bytes}", "{succeeded} succeeded · {failed} failed · {bytes} freed"],
         "rule_execution_activity_execute_failed" => ["规则清理失败；请在清理页面查看详细结果。", "規則清理失敗；請在清理頁面查看詳細結果。", "Rule cleanup failed. See the Cleanup page for details."],
         "rule_execution_activity_restore_point_failed" => ["无法创建系统还原点；请在清理页面查看详情。", "無法建立系統還原點；請在清理頁面查看詳情。", "Could not create a restore point. See the Cleanup page for details."],
+        "rule_execution_activity_restore_point_created" => ["已创建系统还原点。", "已建立系統還原點。", "System restore point created."],
         "rule_execution_rules_not_saved" => [
             "规则加载失败或尚有未保存变更；请先修复并保存规则。",
             "規則載入失敗或仍有未儲存變更；請先修復並儲存規則。",
@@ -8264,6 +8265,11 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
             "未能创建系统还原点，清理仍按已确认选择继续：{error}",
             "未能建立系統還原點，清理仍依已確認選取繼續：{error}",
             "Could not create a restore point; cleanup continues with the confirmed selection: {error}",
+        ],
+        "rule_execution_restore_point_created" => [
+            "已创建系统还原点。",
+            "已建立系統還原點。",
+            "System restore point created.",
         ],
         "rule_execution_scan_worker_stopped" => [
             "扫描任务意外停止。",

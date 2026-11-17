@@ -1019,3 +1019,11 @@ Windows 右键菜单扫描和禁用/启用/删除操作现在进入共享 Activi
 软链接 Toolbox 的推荐扫描、迁移方案分析、内容迁移、历史读取和撤销现在接入共享 Activity，记录本地化的开始阶段、计数进度和终态；Activity 取消与页面操作共用同一取消令牌。摘要只包含候选数、问题数、历史记录数或固定结果，不包含源/目标路径、候选名称或 provider 原始错误。迁移和撤销未完成时提示复核保留内容与断点；工作线程断开时记为结果未知并提示刷新历史。页面内的详细结果、迁移历史和既有 Automation 操作记录仍可查看；旧 Python 主程序的其余页面文本日志和全局会话消息尚未逐项迁完，不能据此删除 Python 主程序与回归测试。
 
 定向 rustfmt、词条三语值/占位符核对、差异检查和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；为补充类型检查，曾临时在 macOS 构建中纳入平台无关的软链接面板代码。该检查仍未编译 Windows 路由/provider；未运行 Windows 构建、测试、GUI 或真实迁移/撤销。
+
+## 2026-11-17 Cleaner Plus 下载整理 Activity
+
+下载整理扫描、候选定位和回收站/永久删除进入共享 Activity，摘要仅包含数量、固定结果和进度，不包含下载路径、文件名或 provider 原始错误。页面取消与 Activity 共用同一令牌；删除后复扫作为单独任务，worker 中断按结果未知处理并要求重新扫描。此项补充 Rust 操作记录，不表示 Python 页面日志已全部迁移。
+
+## 2026-11-17 Cleaner Plus 规则清理还原点结果
+
+规则清理请求创建 Windows 系统还原点后，Rust 结果页及 Activity 现在区分成功和失败；失败仍显示本地详细错误并按旧行为继续已确认的清理。三种语言均有固定文案，Activity 不记录系统诊断或路径。

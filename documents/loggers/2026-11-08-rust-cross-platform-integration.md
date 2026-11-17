@@ -524,3 +524,7 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 2026-11-17 Cleaner Plus 重复文件系统盘保护：重复文件候选若位于当前 Windows 系统盘，UI 不允许选中移入废纸篓；处置函数执行前再次核对。系统盘来自运行时 `SystemDrive`/`SystemRoot`，两者冲突、系统盘未知或卷 GUID 路径无法确认时按保护拒绝；非 Windows 平台保持原行为。拒绝结果本地化显示，Activity 终态为 Skipped，不将 sentinel 或系统环境数据写入 Activity。定向 Rust 格式审查、三语键/占位符审计、`git diff --check` 和锁定离线 macOS Cargo 检查通过；Windows 目标、UI 与真实文件操作未验证，未运行测试。
 
 2026-11-17 Cleaner Plus 软链接 Activity：软链接推荐扫描、迁移方案分析、内容迁移、历史刷新和撤销现在在共享 Activity 记录开始阶段、阶段/项目计数及终态，取消复用面板任务令牌。固定三语摘要不写源/目标路径、推荐项名称或 provider 错误；历史和页面原有 Automation 记录保持不变。迁移/撤销未完成时提示检查保留内容和断点，工作线程断开时显示结果未知并启动历史刷新；自动进入页面的分析和历史读取也会留下独立 Activity 任务。定向 rustfmt、三语词条/占位符审计、`git diff --check` 与锁定离线 macOS Cargo check 通过；为类型检查临时在主机编译中纳入平台无关的面板文件。Windows 主程序接线/provider、GUI、真实操作和测试未验证。
+
+2026-11-17 Cleaner Plus 下载整理 Activity：扫描、定位、回收站与永久删除现在记录到共享 Activity；仅写入本地化阶段、计数和通用终态，不写下载路径、名称或 provider 原始错误。页面取消与 Activity 共用令牌，删除后刷新为独立扫描任务；worker 断开标为 Unknown 并要求重新扫描。定向 rustfmt、15 个 Activity 词条的三语/占位符审计、`git diff --check` 和锁定离线 macOS Cargo 检查通过；共享面板代码曾临时纳入 host 类型检查且随后恢复 Windows cfg。Windows provider/路由、Windows 构建、GUI、文件操作及测试未验证。
+
+2026-11-17 Cleaner Plus 规则清理还原点结果：规则执行报告增加创建成功状态；结果页显示成功提示，Activity 在清理进度前记录还原点成功或失败。失败仍在页面显示诊断并继续已确认的候选清理；Activity 仅包含固定文案，不写错误文本。该项补齐旧 `clean_log` 的还原点结果记录，不等于旧页面所有逐行日志已迁移。三语固定文案已加入；定向 rustfmt、语言键/占位符静态审计、`git diff --check` 与锁定离线 macOS Cargo 检查通过。该 host check 未编译 Windows provider 或执行 Windows 行为，未运行测试或 GUI。

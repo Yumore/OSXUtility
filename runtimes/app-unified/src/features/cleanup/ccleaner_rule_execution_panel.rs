@@ -544,6 +544,11 @@ impl CcleanerRuleExecutionPanel {
                 app_material::warning(),
                 text(language, "rule_execution_restore_point_failed").replace("{error}", error),
             );
+        } else if report.restore_point_created {
+            ui.colored_label(
+                app_material::success(),
+                text(language, "rule_execution_restore_point_created"),
+            );
         }
         egui::ScrollArea::vertical()
             .id_salt("ccleaner_rule_execution_results")
@@ -869,11 +874,21 @@ impl CcleanerRuleExecutionPanel {
         let (sender, receiver) = mpsc::channel();
         self.receiver = Some(receiver);
         thread::spawn(move || {
-            let restore_point_error = if create_restore_point {
-                provider.create_restore_point().err()
-            } else {
-                None
-            };
+            let restore_point_result =
+                create_restore_point.then(|| provider.create_restore_point());
+            let restore_point_created = restore_point_result.as_ref().is_some_and(Result::is_ok);
+            let restore_point_error = restore_point_result.and_then(Result::err);
+            if create_restore_point {
+                let message_key = if restore_point_created {
+                    "rule_execution_activity_restore_point_created"
+                } else {
+                    "rule_execution_activity_restore_point_failed"
+                };
+                worker_activity
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .log(text(language, message_key));
+            }
             let result = if cancellation.is_cancelled() {
                 Ok(CcleanerRuleExecutionReport {
                     mode: Some(mode),
@@ -902,6 +917,7 @@ impl CcleanerRuleExecutionPanel {
                 })
             };
             let result = result.map(|mut report| {
+                report.restore_point_created = restore_point_created;
                 report.restore_point_error = restore_point_error;
                 report
             });
@@ -915,15 +931,6 @@ impl CcleanerRuleExecutionPanel {
                 Some(1),
                 summary.clone(),
             );
-            if result
-                .as_ref()
-                .is_ok_and(|report| report.restore_point_error.is_some())
-            {
-                activity.log(text(
-                    language,
-                    "rule_execution_activity_restore_point_failed",
-                ));
-            }
             activity.finish(status, summary);
             let _ = sender.send(WorkerMessage::Execute(generation, result));
         });

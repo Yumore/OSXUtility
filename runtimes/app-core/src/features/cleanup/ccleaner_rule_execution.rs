@@ -82,6 +82,7 @@ pub struct CcleanerRuleExecutionItemResult {
 pub struct CcleanerRuleExecutionReport {
     pub mode: Option<CcleanerRuleDeleteMode>,
     pub items: Vec<CcleanerRuleExecutionItemResult>,
+    pub restore_point_created: bool,
     pub restore_point_error: Option<String>,
     pub cancelled: bool,
 }
