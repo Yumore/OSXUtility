@@ -888,8 +888,10 @@ struct UnifiedApp {
     duplicate_minimum_mb: String,
     duplicate_report: Option<cleanup::DuplicateReport>,
     duplicate_error: Option<String>,
-    pending_duplicate_scan: Option<Receiver<Result<cleanup::DuplicateReport, String>>>,
+    pending_duplicate_scan:
+        Option<Receiver<Result<cleanup::DuplicateReport, cleanup::DuplicateScanError>>>,
     duplicate_scan_progress: Option<Receiver<cleanup::DuplicateScanProgress>>,
+    duplicate_scan_cancel: Option<archives::CancellationToken>,
     duplicate_activity: Option<activity_task_reporter::ActivityTaskReporter>,
     confirm_duplicate_trash: Option<(std::path::PathBuf, std::path::PathBuf, u64, [u8; 32])>,
     pending_duplicate_trash: Option<Receiver<Result<String, String>>>,
@@ -2332,6 +2334,7 @@ impl UnifiedApp {
             duplicate_error: None,
             pending_duplicate_scan: None,
             duplicate_scan_progress: None,
+            duplicate_scan_cancel: None,
             duplicate_activity: None,
             confirm_duplicate_trash: None,
             pending_duplicate_trash: None,
@@ -3777,18 +3780,22 @@ impl UnifiedApp {
         if self.cleanup_busy() {
             return;
         }
-        self.duplicate_activity = Some(self.activity_task_handle.begin(
+        let cancellation = archives::CancellationToken::default();
+        self.duplicate_activity = Some(self.activity_task_handle.begin_cancellable(
             language::text(language, "cleanup_activity_duplicate_scan_title"),
             language::text(language, "nav_cleanup"),
+            cancellation.clone(),
         ));
         let path = self.cleanup_path.clone();
         let minimum_mb = self.duplicate_minimum_mb.clone();
+        let worker_cancellation = cancellation.clone();
         let (sender, receiver) = mpsc::channel();
         let (progress_sender, progress_receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let result = cleanup::scan_duplicates_with_progress(
                 &path,
                 &minimum_mb,
+                &worker_cancellation,
                 &|progress| {
                     let _ = progress_sender.send(progress);
                 },
@@ -3800,6 +3807,7 @@ impl UnifiedApp {
         self.confirm_duplicate_trash = None;
         self.pending_duplicate_scan = Some(receiver);
         self.duplicate_scan_progress = Some(progress_receiver);
+        self.duplicate_scan_cancel = Some(cancellation);
     }
 
     fn start_duplicate_trash(
@@ -5855,25 +5863,58 @@ impl UnifiedApp {
             .map(|receiver| receiver.try_recv());
         match duplicate_scan_result {
             Some(Ok(Ok(report))) => {
-                let status = if report.hash_failures > 0 || report.skipped_directories > 0 {
-                    app_core::status::OperationStatus::Partial
+                let cancelled = self
+                    .duplicate_scan_cancel
+                    .as_ref()
+                    .is_some_and(archives::CancellationToken::is_cancelled);
+                if cancelled {
+                    let summary = language::text(
+                        self.preferences.language,
+                        "cleanup_activity_duplicate_scan_cancelled",
+                    )
+                    .to_owned();
+                    self.finish_duplicate_activity(
+                        app_core::status::OperationStatus::Cancelled,
+                        summary.clone(),
+                    );
+                    self.duplicate_error = Some(summary);
                 } else {
-                    app_core::status::OperationStatus::Success
-                };
-                let summary = language::text(
-                    self.preferences.language,
-                    "cleanup_activity_duplicate_scan_summary",
-                )
-                .replace("{groups}", &report.total_groups.to_string())
-                .replace("{files}", &report.scanned_files.to_string())
-                .replace("{skipped}", &report.skipped_directories.to_string())
-                .replace("{errors}", &report.hash_failures.to_string());
-                self.finish_duplicate_activity(status, summary);
-                self.duplicate_report = Some(report);
+                    let status = if report.hash_failures > 0 || report.skipped_directories > 0 {
+                        app_core::status::OperationStatus::Partial
+                    } else {
+                        app_core::status::OperationStatus::Success
+                    };
+                    let summary = language::text(
+                        self.preferences.language,
+                        "cleanup_activity_duplicate_scan_summary",
+                    )
+                    .replace("{groups}", &report.total_groups.to_string())
+                    .replace("{files}", &report.scanned_files.to_string())
+                    .replace("{skipped}", &report.skipped_directories.to_string())
+                    .replace("{errors}", &report.hash_failures.to_string());
+                    self.finish_duplicate_activity(status, summary);
+                    self.duplicate_report = Some(report);
+                }
                 self.pending_duplicate_scan = None;
                 self.duplicate_scan_progress = None;
+                self.duplicate_scan_cancel = None;
             }
-            Some(Ok(Err(error))) => {
+            Some(Ok(Err(cleanup::DuplicateScanError::Cancelled))) => {
+                let cancelled = language::text(
+                    self.preferences.language,
+                    "cleanup_activity_duplicate_scan_cancelled",
+                )
+                .to_owned();
+                self.finish_duplicate_activity(
+                    app_core::status::OperationStatus::Cancelled,
+                    cancelled.clone(),
+                );
+                self.duplicate_error = Some(cancelled);
+                self.pending_duplicate_scan = None;
+                self.duplicate_scan_progress = None;
+                self.duplicate_scan_cancel = None;
+            }
+            Some(Ok(Err(cleanup::DuplicateScanError::Failed(error)))) => {
                 self.finish_duplicate_activity(
                     app_core::status::OperationStatus::Failure,
                     language::text(
@@ -5885,19 +5926,29 @@ impl UnifiedApp {
                 self.duplicate_error = Some(error);
                 self.pending_duplicate_scan = None;
                 self.duplicate_scan_progress = None;
+                self.duplicate_scan_cancel = None;
             }
             Some(Err(mpsc::TryRecvError::Disconnected)) => {
-                self.finish_duplicate_activity(
-                    app_core::status::OperationStatus::Failure,
-                    language::text(
-                        self.preferences.language,
-                        "cleanup_activity_duplicate_failed",
-                    )
-                    .to_owned(),
-                );
-                self.duplicate_error = Some("Duplicate scan stopped unexpectedly.".to_owned());
+                let cancelled = self
+                    .duplicate_scan_cancel
+                    .as_ref()
+                    .is_some_and(archives::CancellationToken::is_cancelled);
+                let status = if cancelled {
+                    app_core::status::OperationStatus::Cancelled
+                } else {
+                    app_core::status::OperationStatus::Failure
+                };
+                let message_key = if cancelled {
+                    "cleanup_activity_duplicate_scan_cancelled"
+                } else {
+                    "cleanup_activity_duplicate_failed"
+                };
+                let message = language::text(self.preferences.language, message_key).to_owned();
+                self.finish_duplicate_activity(status, message.clone());
+                self.duplicate_error = Some(message);
                 self.pending_duplicate_scan = None;
                 self.duplicate_scan_progress = None;
+                self.duplicate_scan_cancel = None;
             }
             Some(Err(mpsc::TryRecvError::Empty)) => {
                 context.request_repaint_after(std::time::Duration::from_millis(100));

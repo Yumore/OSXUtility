@@ -4740,6 +4740,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "cleanup_action_review_move_to_trash" => ["复核并移入{trash}…", "複核並移至{trash}…", "Review and move to {trash}…"],
         "cleanup_loading_hash_duplicate_candidates" => ["正在计算候选文件的哈希值…", "正在計算候選檔案的雜湊值…", "Hashing duplicate candidates…"],
         "cleanup_activity_duplicate_scan_title" => ["扫描重复文件", "掃描重複檔案", "Scan duplicate files"],
+        "cleanup_activity_duplicate_scan_cancelled" => ["重复文件扫描已取消，部分结果已丢弃。", "重複檔案掃描已取消，部分結果已捨棄。", "Duplicate-file scan cancelled; partial results were discarded."],
         "cleanup_activity_duplicate_walk_stage" => ["扫描目录项目", "掃描目錄項目", "Scanning directory entries"],
         "cleanup_activity_duplicate_walk_progress" => ["已检查 {count} 个目录项目。", "已檢查 {count} 個目錄項目。", "Examined {count} directory entries."],
         "cleanup_activity_duplicate_prefix_stage" => ["快速校验候选文件", "快速校驗候選檔案", "Fingerprinting candidate files"],

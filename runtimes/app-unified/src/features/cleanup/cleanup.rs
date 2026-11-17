@@ -1,6 +1,7 @@
 #[cfg(test)]
 use crate::disk_scan_profile::DiskMediaKind;
 use crate::disk_scan_profile::DiskScanProfile;
+use app_core::cancellation::CancellationToken;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
@@ -64,6 +65,22 @@ pub struct DuplicateScanProgress {
     pub candidate_groups: Option<u64>,
 }
 
+#[derive(Debug)]
+pub enum DuplicateScanError {
+    Cancelled,
+    Failed(String),
+}
+
+impl DuplicateScanError {
+    #[cfg(test)]
+    fn into_message(self) -> String {
+        match self {
+            Self::Cancelled => "Duplicate scan cancelled.".to_owned(),
+            Self::Failed(message) => message,
+        }
+    }
+}
+
 pub struct DuplicateGroup {
     pub files: Vec<LargeFile>,
     pub reclaimable_bytes: u64,
@@ -93,11 +110,12 @@ pub fn scan(path: &str, minimum_mb: &str) -> Result<LargeFileReport, String> {
 pub fn scan_duplicates_with_progress(
     path: &str,
     minimum_mb: &str,
+    cancellation: &CancellationToken,
     on_progress: &dyn Fn(DuplicateScanProgress),
-) -> Result<DuplicateReport, String> {
-    let minimum_bytes = parse_minimum(minimum_mb)?;
-    let root = prepare_root(path)?;
-    scan_duplicates_folder_with_progress(&root, minimum_bytes, on_progress)
+) -> Result<DuplicateReport, DuplicateScanError> {
+    let minimum_bytes = parse_minimum(minimum_mb).map_err(DuplicateScanError::Failed)?;
+    let root = prepare_root(path).map_err(DuplicateScanError::Failed)?;
+    scan_duplicates_folder_with_progress(&root, minimum_bytes, cancellation, on_progress)
 }
 
 pub fn scan_empty_folders(path: &str) -> Result<EmptyFolderReport, String> {
@@ -598,19 +616,36 @@ fn walk_files(
     walk_files_with_progress(root, minimum_bytes, visit, &|_| {})
 }
 
+#[cfg(test)]
 fn walk_files_with_progress(
+    root: &Path,
+    minimum_bytes: u64,
+    visit: impl FnMut(PathBuf, u64, Option<SystemTime>),
+    on_entries_scanned: &dyn Fn(u64),
+) -> Result<usize, String> {
+    walk_files_with_progress_and_cancel(root, minimum_bytes, visit, on_entries_scanned, None)
+        .map_err(DuplicateScanError::into_message)
+}
+
+fn walk_files_with_progress_and_cancel(
     root: &Path,
     minimum_bytes: u64,
     mut visit: impl FnMut(PathBuf, u64, Option<SystemTime>),
     on_entries_scanned: &dyn Fn(u64),
-) -> Result<usize, String> {
+    cancellation: Option<&CancellationToken>,
+) -> Result<usize, DuplicateScanError> {
     let started = Instant::now();
     let mut stack = vec![root.to_path_buf()];
     let mut visited = 0;
     let mut skipped_directories = 0;
     while let Some(directory) = stack.pop() {
+        if cancellation.is_some_and(CancellationToken::is_cancelled) {
+            return Err(DuplicateScanError::Cancelled);
+        }
         if started.elapsed() > MAX_DURATION {
-            return Err("Scan exceeded 30 seconds. Choose a smaller folder.".to_owned());
+            return Err(DuplicateScanError::Failed(
+                "Scan exceeded 30 seconds. Choose a smaller folder.".to_owned(),
+            ));
         }
         let entries = match fs::read_dir(&directory) {
             Ok(entries) => entries,
@@ -620,12 +655,17 @@ fn walk_files_with_progress(
             }
         };
         for entry in entries {
+            if cancellation.is_some_and(CancellationToken::is_cancelled) {
+                return Err(DuplicateScanError::Cancelled);
+            }
             visited += 1;
             if visited % 256 == 0 {
                 on_entries_scanned(visited as u64);
             }
             if visited > MAX_VISITED {
-                return Err("Scan exceeded 200,000 entries. Choose a smaller folder.".to_owned());
+                return Err(DuplicateScanError::Failed(
+                    "Scan exceeded 200,000 entries. Choose a smaller folder.".to_owned(),
+                ));
             }
             let Ok(entry) = entry else { continue };
             let name = entry.file_name();
@@ -658,18 +698,25 @@ fn walk_files_with_progress(
 
 #[cfg(test)]
 fn scan_duplicates_folder(root: &Path, minimum_bytes: u64) -> Result<DuplicateReport, String> {
-    scan_duplicates_folder_with_progress(root, minimum_bytes, &|_| {})
+    scan_duplicates_folder_with_progress(
+        root,
+        minimum_bytes,
+        &CancellationToken::default(),
+        &|_| {},
+    )
+    .map_err(DuplicateScanError::into_message)
 }
 
 fn scan_duplicates_folder_with_progress(
     root: &Path,
     minimum_bytes: u64,
+    cancellation: &CancellationToken,
     on_progress: &dyn Fn(DuplicateScanProgress),
-) -> Result<DuplicateReport, String> {
+) -> Result<DuplicateReport, DuplicateScanError> {
     let started = Instant::now();
     let mut by_size = BTreeMap::<u64, Vec<PathBuf>>::new();
     let mut scanned_files = 0;
-    let skipped_directories = walk_files_with_progress(
+    let skipped_directories = walk_files_with_progress_and_cancel(
         root,
         minimum_bytes,
         |path, size, _| {
@@ -684,6 +731,7 @@ fn scan_duplicates_folder_with_progress(
                 candidate_groups: None,
             });
         },
+        Some(cancellation),
     )?;
     let mut hash_failures = 0;
     let mut by_prefix = BTreeMap::<(u64, [u8; 32]), Vec<PathBuf>>::new();
@@ -707,9 +755,15 @@ fn scan_duplicates_folder_with_progress(
     let mut prefix_hash_completed = 0u64;
     for (size, paths) in suspects {
         for path in paths {
-            match hash_file(&path, Some(4096), started) {
+            if cancellation.is_cancelled() {
+                return Err(DuplicateScanError::Cancelled);
+            }
+            match hash_file_cancellable(&path, Some(4096), started, cancellation) {
                 Ok(hash) => by_prefix.entry((size, hash)).or_default().push(path),
-                Err(error) if error == "Scan exceeded 30 seconds." => return Err(error),
+                Err(error @ DuplicateScanError::Cancelled) => return Err(error),
+                Err(DuplicateScanError::Failed(error)) if error == "Scan exceeded 30 seconds." => {
+                    return Err(DuplicateScanError::Failed(error));
+                }
                 Err(_) => hash_failures += 1,
             }
             prefix_hash_completed = prefix_hash_completed.saturating_add(1);
@@ -741,11 +795,20 @@ fn scan_duplicates_folder_with_progress(
     let mut full_hash_completed = 0u64;
     let mut groups = Vec::new();
     for ((size, _), paths) in by_prefix.into_iter().filter(|(_, paths)| paths.len() > 1) {
+        if cancellation.is_cancelled() {
+            return Err(DuplicateScanError::Cancelled);
+        }
         let mut by_hash = BTreeMap::<[u8; 32], Vec<PathBuf>>::new();
         for path in paths {
-            match hash_file(&path, None, started) {
+            if cancellation.is_cancelled() {
+                return Err(DuplicateScanError::Cancelled);
+            }
+            match hash_file_cancellable(&path, None, started, cancellation) {
                 Ok(hash) => by_hash.entry(hash).or_default().push(path),
-                Err(error) if error == "Scan exceeded 30 seconds." => return Err(error),
+                Err(error @ DuplicateScanError::Cancelled) => return Err(error),
+                Err(DuplicateScanError::Failed(error)) if error == "Scan exceeded 30 seconds." => {
+                    return Err(DuplicateScanError::Failed(error));
+                }
                 Err(_) => hash_failures += 1,
             }
             full_hash_completed = full_hash_completed.saturating_add(1);
@@ -777,6 +840,9 @@ fn scan_duplicates_folder_with_progress(
             });
         }
     }
+    if cancellation.is_cancelled() {
+        return Err(DuplicateScanError::Cancelled);
+    }
     groups.sort_by(|left, right| right.reclaimable_bytes.cmp(&left.reclaimable_bytes));
     let total_groups = groups.len();
     groups.truncate(MAX_RESULTS);
@@ -802,6 +868,36 @@ fn hash_file(path: &Path, limit: Option<u64>, started: Instant) -> Result<[u8; 3
         let count = reader
             .read(&mut buffer)
             .map_err(|error| error.to_string())?;
+        if count == 0 {
+            break;
+        }
+        hasher.update(&buffer[..count]);
+    }
+    Ok(hasher.finalize().into())
+}
+
+fn hash_file_cancellable(
+    path: &Path,
+    limit: Option<u64>,
+    started: Instant,
+    cancellation: &CancellationToken,
+) -> Result<[u8; 32], DuplicateScanError> {
+    let file = File::open(path).map_err(|error| DuplicateScanError::Failed(error.to_string()))?;
+    let mut reader = file.take(limit.unwrap_or(u64::MAX));
+    let mut hasher = Sha256::new();
+    let mut buffer = [0_u8; 65_536];
+    loop {
+        if cancellation.is_cancelled() {
+            return Err(DuplicateScanError::Cancelled);
+        }
+        if started.elapsed() > MAX_DURATION {
+            return Err(DuplicateScanError::Failed(
+                "Scan exceeded 30 seconds.".to_owned(),
+            ));
+        }
+        let count = reader
+            .read(&mut buffer)
+            .map_err(|error| DuplicateScanError::Failed(error.to_string()))?;
         if count == 0 {
             break;
         }
