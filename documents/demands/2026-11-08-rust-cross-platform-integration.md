@@ -1311,3 +1311,7 @@ hosts 内容最多读取 1 MiB，超过或读取中断显示通用不完整提�
 ## 2026-11-18 Machunt 受信任证书检查迁入 Rust
 
 第 23 节由 Rust 在当前用户范围调用 `security dump-trust-settings`；有效 UID 为 root 时再检查管理员范围的 `-d` 输出。复用大小写不敏感的 `Cert [0-9]+:` 行检测，任一范围出现记录即沿用一条 high/-12 finding；不保存或展示证书信任输出。每条命令最多 10 秒、每流 2 MiB；命令不可用、超时或超限时用通用备注标记检查不完整。`--native-trusted-certificates` 只在 app-integration 下跳过旧第 23 节，独立脚本保持原样。此后 app 集成的第 1–23 节均已迁入 Rust 或按既有 JSON/UI 行为省略；可选第 24 节仅由独立脚本 `--deep` 启用，app 从不传入该参数。验证：定向 Rust 格式、`bash -n`、`git diff --check` 和锁定离线 macOS app Cargo check；未运行测试或读取本机信任设置。
+
+## 2026-11-18 Machunt 应用审计解除 Bash 运行依赖
+
+应用审计现在直接以 Rust 初始化 100 分/A 级报告及有效 UID 权限备注，再合并各 Rust collector；已移除 app 运行时的 Bash 启动、summary JSON 临时文件和上游摘要解析。macOS `.app` 不再复制 `machunt.sh`，仍保留 MIT license notices。仓库中的上游脚本暂时保留供独立 `--deep`/报告流程使用，直到其余 CLI 行为审计完成。验证：定向 Rust 格式、锁定离线 macOS app Cargo check、packager 锁定离线 Cargo check 和 diff check；未生成新 app 包、运行安全扫描、测试或 GUI。

@@ -315,11 +315,6 @@ fn assemble_bundle(
     }
 
     copy_file_with_mode(source_binary, &main_executable, 0o755)?;
-    copy_file_with_mode(
-        &root.join("OSXUtility/Resources/machunt.sh"),
-        &main_resources.join("machunt.sh"),
-        0o644,
-    )?;
     copy_file_with_mode(source_binary, &helper_executable, 0o755)?;
     copy_file_with_mode(finder_extension_binary, &extension_executable, 0o755)?;
     copy_file_with_mode(
