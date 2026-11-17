@@ -32,6 +32,18 @@ pub(crate) struct TranslationPack {
     pub(crate) translations: HashMap<String, String>,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum TranslationPackSource {
+    Bundled,
+    Cache,
+    Upstream,
+}
+
+pub(crate) enum TranslationPackEvent {
+    Loaded(TranslationPack, TranslationPackSource),
+    RefreshUnavailable,
+}
+
 #[derive(Deserialize)]
 struct Manifest {
     version: u64,
@@ -51,7 +63,9 @@ struct PackFile {
     translations: HashMap<String, String>,
 }
 
-pub(crate) fn load_in_background(cache_directory: Option<PathBuf>) -> Receiver<TranslationPack> {
+pub(crate) fn load_in_background(
+    cache_directory: Option<PathBuf>,
+) -> Receiver<TranslationPackEvent> {
     let (sender, receiver) = mpsc::channel();
     std::thread::spawn(move || {
         let bundled = parse_pack(BUNDLED_PACK.as_bytes());
@@ -59,21 +73,24 @@ pub(crate) fn load_in_background(cache_directory: Option<PathBuf>) -> Receiver<T
             .as_deref()
             .and_then(|directory| read_cache(directory, "en_us.json", MAX_PACK_BYTES))
             .and_then(|bytes| parse_pack(&bytes));
-        let mut active = match (cached, bundled) {
-            (Some(cached), Some(bundled)) if cached.version > bundled.version => Some(cached),
-            (Some(_), Some(bundled)) => Some(bundled),
-            (Some(cached), None) => Some(cached),
-            (None, Some(bundled)) => Some(bundled),
-            (None, None) => None,
+        let (mut active, active_source) = match (cached, bundled) {
+            (Some(cached), Some(bundled)) if cached.version > bundled.version => {
+                (Some(cached), TranslationPackSource::Cache)
+            }
+            (Some(_), Some(bundled)) => (Some(bundled), TranslationPackSource::Bundled),
+            (Some(cached), None) => (Some(cached), TranslationPackSource::Cache),
+            (None, Some(bundled)) => (Some(bundled), TranslationPackSource::Bundled),
+            (None, None) => (None, TranslationPackSource::Bundled),
         };
         if let Some(pack) = active.as_ref() {
-            let _ = sender.send(pack.clone());
+            let _ = sender.send(TranslationPackEvent::Loaded(pack.clone(), active_source));
         }
 
         let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
         else {
+            let _ = sender.send(TranslationPackEvent::RefreshUnavailable);
             return;
         };
         let refreshed = runtime.block_on(refresh_pack(
@@ -82,9 +99,14 @@ pub(crate) fn load_in_background(cache_directory: Option<PathBuf>) -> Receiver<T
         ));
         if let Some(pack) = refreshed {
             if active.as_ref() != Some(&pack) {
-                let _ = sender.send(pack.clone());
+                let _ = sender.send(TranslationPackEvent::Loaded(
+                    pack.clone(),
+                    TranslationPackSource::Upstream,
+                ));
             }
             active = Some(pack);
+        } else {
+            let _ = sender.send(TranslationPackEvent::RefreshUnavailable);
         }
         drop(active);
     });

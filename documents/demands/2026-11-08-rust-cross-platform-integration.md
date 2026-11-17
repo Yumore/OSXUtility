@@ -1085,3 +1085,11 @@ Windows 右键菜单扫描和禁用/启用/删除操作现在进入共享 Activi
 数据来源为 [Kiowx/c_cleaner_plus](https://github.com/Kiowx/c_cleaner_plus) 的 `i18n/manifest.json` 与 `i18n/en_us.json`；仓库内版本 9（2026-08-02）作为离线包，在线地址由 manifest 给出。上游 Apache-2.0 声明继续保留于 `scripts/cCleanerPlus/upstream/LICENSE` 和 `licenses/third-party/C-Cleaner-Plus-Apache-2.0.txt`。Rust 改动仅重写加载、校验、缓存和词条映射，不修改上游 JSON。静态词条扫描发现 1,207 个上游键中至少 199 个与 Rust 文件中的字符串字面值精确重合；这不是全词条覆盖验证，未匹配旧文案仍不算完成迁移。
 
 定向 rustfmt、`git diff --check` 与锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI、网络端到端、Windows/Linux 构建或设备验证。该项迁入不替代旧 Python 更新器；统一 Windows/Linux 应用更新 feed 与安装替换契约仍未定义。Python 主程序和两份测试继续保留。
+
+## 2026-11-18 Cleaner Plus 非操作诊断事件迁入 Rust（进行中）
+
+Activity 事件通道现在也接收应用级会话诊断，与任务事件按单一队列顺序写入现有会话缓冲，并由现有诊断导出读取。已接入 UI 偏好与软件包操作队列启动读取错误、统一应用更新错误、英语语言包加载来源和远程刷新不可用状态。采样错误按上下文限频；单条上下文/消息长度受限，导出继续过滤控制字符、裁剪总量并对常见用户目录做脱敏。
+
+这只迁入旧 Python 全局日志的一组跨页面诊断入口。Python 仍有大量 Cleaner/计划任务/工具箱后台异常记录点，Rust 尚未逐个映射，也未复刻 Python/PySide 版本信息和各页面原始自由文本日志；页面操作记录已由先前 Activity 切片承接。此项未完成全量会话诊断对等，故保留 Python 主程序和两份回归测试。
+
+锁定离线 macOS unified-app Cargo 检查和差异检查通过；未运行测试、GUI、Windows/Linux 编译或实际导出。

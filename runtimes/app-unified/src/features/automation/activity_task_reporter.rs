@@ -1,3 +1,4 @@
+use crate::activity_task_handle::ActivityCenterEvent;
 use app_core::cancellation::CancellationToken;
 use app_core::error::AppError;
 use app_core::event::{ProgressUpdate, TaskEvent};
@@ -5,14 +6,14 @@ use app_core::operation_id::OperationId;
 use app_core::result::OperationResult;
 use app_core::status::{OperationStatus, Severity};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, mpsc::Sender};
+use std::sync::{mpsc::Sender, Arc, Mutex};
 use std::time::Instant;
 
 use app_core::background_task::TaskMetadata;
 
 pub(crate) struct ActivityTaskReporter {
     metadata: TaskMetadata,
-    sender: Sender<(OperationId, TaskEvent)>,
+    sender: Sender<ActivityCenterEvent>,
     cancellations: Arc<Mutex<HashMap<OperationId, CancellationToken>>>,
     terminal_sent: bool,
     last_progress_key: Option<(String, Option<u64>)>,
@@ -22,7 +23,7 @@ pub(crate) struct ActivityTaskReporter {
 impl ActivityTaskReporter {
     pub(super) fn new(
         metadata: TaskMetadata,
-        sender: Sender<(OperationId, TaskEvent)>,
+        sender: Sender<ActivityCenterEvent>,
         cancellations: Arc<Mutex<HashMap<OperationId, CancellationToken>>>,
     ) -> Self {
         Self {
@@ -56,7 +57,7 @@ impl ActivityTaskReporter {
         }
         self.last_progress_key = Some(key);
         self.last_progress_at = now;
-        let _ = self.sender.send((
+        let _ = self.sender.send(ActivityCenterEvent::Task(
             self.metadata.id.clone(),
             TaskEvent::Progress(ProgressUpdate {
                 operation_id: self.metadata.id.clone(),
@@ -70,7 +71,7 @@ impl ActivityTaskReporter {
 
     pub(crate) fn log(&self, message: impl Into<String>) {
         let message = message.into();
-        let _ = self.sender.send((
+        let _ = self.sender.send(ActivityCenterEvent::Task(
             self.metadata.id.clone(),
             TaskEvent::Log {
                 operation_id: self.metadata.id.clone(),
@@ -89,7 +90,7 @@ impl ActivityTaskReporter {
             return;
         }
         self.terminal_sent = true;
-        let _ = self.sender.send((
+        let _ = self.sender.send(ActivityCenterEvent::Task(
             self.metadata.id.clone(),
             TaskEvent::Completed(OperationResult {
                 operation_id: self.metadata.id.clone(),
@@ -119,9 +120,10 @@ impl Drop for ActivityTaskReporter {
                 native_code: None,
                 process_exit_code: None,
             };
-            let _ = self
-                .sender
-                .send((self.metadata.id.clone(), TaskEvent::Failed(error)));
+            let _ = self.sender.send(ActivityCenterEvent::Task(
+                self.metadata.id.clone(),
+                TaskEvent::Failed(error),
+            ));
             self.terminal_sent = true;
         }
         self.clear_cancellation();

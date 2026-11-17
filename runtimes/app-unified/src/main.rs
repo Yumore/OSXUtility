@@ -523,7 +523,7 @@ struct UnifiedApp {
     platform: Platform,
     theme: ThemeMode,
     preferences: user_preferences::UserPreferences,
-    pending_cleaner_language_pack: Option<Receiver<cleaner_language_pack::TranslationPack>>,
+    pending_cleaner_language_pack: Option<Receiver<cleaner_language_pack::TranslationPackEvent>>,
     cleaner_language_pack_started: bool,
     preferences_error: Option<String>,
     page: Page,
@@ -1475,6 +1475,20 @@ impl UnifiedApp {
         let theme = theme_mode(context.theme());
         let (activity_task_center, activity_task_handle) =
             activity_task_center::ActivityTaskCenter::new();
+        if let Some(error) = preferences_error.as_deref() {
+            activity_task_handle.record_sampled_session_error(
+                "Load UI preferences",
+                error,
+                3,
+            );
+        }
+        if let Some(error) = install_queue_error.as_deref() {
+            activity_task_handle.record_sampled_session_error(
+                "Load package operation queue",
+                error,
+                3,
+            );
+        }
         #[cfg(windows)]
         let stale_uninstall_panel = stale_uninstall_panel::StaleUninstallPanel::new(
             activity_task_handle.clone(),
@@ -7751,9 +7765,21 @@ impl eframe::App for UnifiedApp {
             let mut disconnected = false;
             loop {
                 match receiver.try_recv() {
-                    Ok(pack) => {
+                    Ok(cleaner_language_pack::TranslationPackEvent::Loaded(pack, source)) => {
+                        self.activity_task_handle.record_session_diagnostic(
+                            activity_task_handle::SessionDiagnosticLevel::Info,
+                            "English language pack",
+                            format!("Loaded version {} from {source:?}", pack.version),
+                        );
                         language::install_english_overrides(pack.translations);
                         received_pack = true;
+                    }
+                    Ok(cleaner_language_pack::TranslationPackEvent::RefreshUnavailable) => {
+                        self.activity_task_handle.record_sampled_session_warning(
+                            "Refresh English language pack",
+                            "The upstream language pack could not be refreshed; the built-in English dictionary remains active.",
+                            1,
+                        );
                     }
                     Err(std::sync::mpsc::TryRecvError::Empty) => break,
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => {
@@ -7775,6 +7801,11 @@ impl eframe::App for UnifiedApp {
             .osxutility_update_panel
             .poll(context, &mut self.preferences)
         {
+            self.activity_task_handle.record_sampled_session_error(
+                "Application update",
+                error.as_str(),
+                3,
+            );
             self.preferences_error = Some(error);
         }
         if self.page != Page::Agent {

@@ -1,4 +1,4 @@
-use crate::activity_task_handle::ActivityTaskHandle;
+use crate::activity_task_handle::{ActivityCenterEvent, ActivityTaskHandle};
 use crate::activity_task_snapshot::ActivityTaskSnapshot;
 use app_core::event::TaskEvent;
 use app_core::operation_id::OperationId;
@@ -16,7 +16,7 @@ const MAX_SESSION_LOG_BYTES: usize = 200_000;
 const MAX_SESSION_LOG_LINE_CHARS: usize = 4_096;
 
 pub(crate) struct ActivityTaskCenter {
-    receiver: Receiver<(OperationId, TaskEvent)>,
+    receiver: Receiver<ActivityCenterEvent>,
     tasks: HashMap<OperationId, ActivityTaskSnapshot>,
     order: VecDeque<OperationId>,
     session_log: VecDeque<String>,
@@ -40,7 +40,21 @@ impl ActivityTaskCenter {
     }
 
     pub(crate) fn poll(&mut self) {
-        while let Ok((operation_id, event)) = self.receiver.try_recv() {
+        while let Ok(event) = self.receiver.try_recv() {
+            let (operation_id, event) = match event {
+                ActivityCenterEvent::SessionDiagnostic {
+                    captured_at_unix_millis,
+                    level,
+                    context,
+                    message,
+                } => {
+                    self.append_session_log_line(format!(
+                        "[{captured_at_unix_millis}] [{level:?}] {context}: {message}"
+                    ));
+                    continue;
+                }
+                ActivityCenterEvent::Task(operation_id, event) => (operation_id, event),
+            };
             match event {
                 TaskEvent::Started {
                     metadata,
