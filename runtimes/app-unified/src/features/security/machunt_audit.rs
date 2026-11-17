@@ -11,6 +11,12 @@ use std::time::{Duration, Instant};
 mod finding;
 pub use finding::Finding;
 #[cfg(target_os = "macos")]
+#[path = "machunt_audit/persistence.rs"]
+mod persistence;
+#[cfg(target_os = "macos")]
+#[path = "machunt_audit/process.rs"]
+mod process;
+#[cfg(target_os = "macos")]
 #[path = "machunt_audit/system_posture.rs"]
 mod system_posture;
 
@@ -34,6 +40,7 @@ pub struct Report {
     pub score: Option<u8>,
     pub grade: Option<String>,
     pub truncated: bool,
+    pub(crate) score_penalty: u16,
 }
 
 pub fn scan() -> Result<Report, String> {
@@ -65,6 +72,7 @@ fn scan_macos() -> Result<Report, String> {
             "--no-desktop",
             "--app-integration",
             "--native-system-posture",
+            "--native-launch-persistence",
         ])
         .current_dir(work_path)
         .env("TMPDIR", work_path)
@@ -101,19 +109,14 @@ fn scan_macos() -> Result<Report, String> {
     let bytes = std::fs::read(&summary)
         .map_err(|error| format!("Could not read the Machunt summary: {error}"))?;
     let mut report = parse_summary(&bytes)?;
-    merge_system_posture(&mut report, system_posture::scan());
+    merge_native_report(&mut report, system_posture::scan());
+    merge_native_report(&mut report, persistence::scan());
     Ok(report)
 }
 
 #[cfg(target_os = "macos")]
-fn merge_system_posture(report: &mut Report, posture: Report) {
-    let mut penalty = 0u16;
-    for finding in posture.findings {
-        penalty = penalty.saturating_add(match finding.severity {
-            "critical" => 30,
-            "warning" => 4,
-            _ => 0,
-        });
+fn merge_native_report(report: &mut Report, mut native: Report) {
+    for finding in native.findings.drain(..) {
         if report.findings.len() < MAX_FINDINGS {
             report.findings.push(finding);
         } else {
@@ -121,20 +124,13 @@ fn merge_system_posture(report: &mut Report, posture: Report) {
             report.truncated = true;
         }
     }
-    report.notes.extend(posture.notes);
+    report.other_findings = report.other_findings.saturating_add(native.other_findings);
+    report.truncated |= native.truncated;
+    report.notes.extend(native.notes);
     if let Some(score) = report.score {
-        let updated = score.saturating_sub(penalty.min(u8::MAX as u16) as u8);
+        let updated = score.saturating_sub(native.score_penalty.min(u8::MAX as u16) as u8);
         report.score = Some(updated);
-        report.grade = Some(
-            match updated {
-                90..=100 => "A",
-                80..=89 => "B",
-                70..=79 => "C",
-                60..=69 => "D",
-                _ => "F",
-            }
-            .to_owned(),
-        );
+        report.grade = Some(grade_for_score(updated).to_owned());
     }
     report.findings.sort_by(|left, right| {
         severity_rank(right.severity)
@@ -233,7 +229,19 @@ fn parse_summary(bytes: &[u8]) -> Result<Report, String> {
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned),
         truncated,
+        score_penalty: 0,
     })
+}
+
+#[cfg(target_os = "macos")]
+fn grade_for_score(score: u8) -> &'static str {
+    match score {
+        90..=100 => "A",
+        80..=89 => "B",
+        70..=79 => "C",
+        60..=69 => "D",
+        _ => "F",
+    }
 }
 
 #[cfg(target_os = "macos")]

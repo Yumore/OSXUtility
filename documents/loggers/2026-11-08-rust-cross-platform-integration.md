@@ -569,3 +569,7 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 本地 MIT 上游脚本增加 `--native-system-posture`。应用仅在同时传入 `--app-integration` 时跳过原第 1 节，普通独立运行保持旧行为。上游来源/版本仍是 `https://github.com/mobinert/machunt` v2.0.0，许可证保留；剩余第 2–23 节与可选第 24 节仍依赖 Bash，故目前没有删除任何非 Rust 来源。
 
 验证：定向 `rustfmt`、脚本 `bash -n`、`git diff --check` 和 `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。编译含既有 Android recovery/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行 Machunt 或原生命令、测试、GUI、Windows/Linux 构建；没有系统状态及扫描行为实测。
+
+2026-11-18 Machunt LaunchAgent/LaunchDaemon 第 2 节迁入 Rust：应用内复用受限 plist 扫描，覆盖上游用户和系统目录范围，并保留隐藏文件过滤、plist 符号链接只读解析、`Program` 优先级、Apple/Developer ID/adhoc/unsigned/invalid 分类、公证拒绝检查与临时/共享/隐藏路径启发式。High/medium 风险分别按 12/4 分计分；签名与路径风险可独立产生发现。plist 阶段限制 500 项、16 MiB、30 秒（已开始的单 plist 转换最多再运行 3 秒）和单文件 1 MiB；每次 codesign/spctl 最多 4 秒、每个输出流 256 KiB，签名阶段总计最多 90 秒。MIT Bash 资源增加仅供 app-integration 配合使用的 `--native-launch-persistence`，独立运行不变；Machunt 其余第 3–23 节和可选第 24 节仍未迁移，尚不清理脚本/许可证。
+
+验证：定向 rustfmt、`bash -n`、`git diff --check` 和锁定离线 macOS app-unified Cargo check 通过。未运行测试、Machunt、签名扫描、GUI、Windows/Linux 构建；本机编译未验证真实 plist、签名状态或目录权限。

@@ -1215,3 +1215,11 @@ Windows 计划清理任务仍先通过 Rust Task Scheduler COM provider 枚举�
 随包 MIT 脚本新增 `--native-system-posture`；只有与 `--app-integration` 同时使用时，应用才跳过旧脚本第 1 节，独立脚本运行方式保持原行为。来源仍为上游 `mobinert/machunt` v2.0.0，MIT 许可证文本继续随包。其余第 2–23 节及可选第 24 节仍由 Bash 执行；Machunt 脚本和许可证不得在完整替代、差异审查和发行复核之前清理。
 
 验证：定向 Rust 格式化、`bash -n OSXUtility/Resources/machunt.sh`、`git diff --check` 及锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过，编译保留既有 dead-code 与 block future-compatibility 警告。未运行 Machunt、macOS 系统状态探测、测试、GUI 或 Windows/Linux 构建；该主机检查只覆盖 macOS 条件分支。
+
+## 2026-11-18 Machunt LaunchAgent 检查迁入 Rust
+
+应用内 Machunt 的第 2 节现由 Rust 复用 macOS 启动项 plist 读取能力，扫描 `/Library/LaunchAgents`、`/Library/LaunchDaemons`、当前用户 `~/Library/LaunchAgents`；以管理员运行时再扫描 `/System/Library/LaunchAgents` 和 `/System/Library/LaunchDaemons`。只检查启用的非隐藏 `.plist`，只读跟随 plist 符号链接，依照上游优先读取 `Program`、回退 `ProgramArguments[0]`。Apple 签名不告警；Developer ID 项仅在 `spctl` 明确拒绝/报告未公证时记 medium；adhoc、unsigned、invalid 和命中临时/共享/隐藏路径规则的项目按 high 记录，可为同一项目分别记录签名与路径发现。分数继续按上游分别扣 4/12 分并并入 300 条报告上限。
+
+plist 枚举最多 500 个文件、16 MiB、30 秒（已开始的单 plist 转换最多再运行 3 秒）、单文件 1 MiB。签名与公证命令各最多 4 秒、每个输出流最多 256 KiB；新项目检查至少预留 8 秒命令预算，使签名阶段总计不超过 90 秒。随包 MIT 脚本新增 `--native-launch-persistence`，仅与 `--app-integration` 同时使用时跳过旧第 2 节；普通独立脚本行为不变。应用内第 1、2 节已由 Rust 接手，仍有第 3–23 节及可选第 24 节依赖 Bash，不能清理 Machunt 脚本或许可证。
+
+验证：定向 `rustfmt --check`、`bash -n OSXUtility/Resources/machunt.sh`、`git diff --check` 与锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、Machunt/签名扫描、GUI 或 Windows/Linux 构建；macOS Cargo 检查覆盖本机条件分支，但没有验证真实 LaunchAgent 数据或系统目录权限。

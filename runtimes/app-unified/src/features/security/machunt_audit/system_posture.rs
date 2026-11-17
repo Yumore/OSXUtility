@@ -1,8 +1,4 @@
 use super::{Finding, Report};
-use std::io::Read;
-use std::os::unix::process::CommandExt;
-use std::process::{Command, Stdio};
-use std::thread;
 use std::time::Duration;
 
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(4);
@@ -93,6 +89,9 @@ fn inspect_status(
             detail: finding_detail.to_owned(),
             path: None,
         });
+        report.score_penalty = report
+            .score_penalty
+            .saturating_add(if severity == "critical" { 30 } else { 4 });
         return;
     }
     report.notes.push(format!(
@@ -113,6 +112,7 @@ fn inspect_remote_management(report: &mut Report) {
                     detail: "A Screen Sharing or Remote Management agent is loaded; confirm that you enabled it.".to_owned(),
                     path: None,
                 });
+                report.score_penalty = report.score_penalty.saturating_add(4);
             }
         }
         Err(reason) => report.notes.push(format!(
@@ -122,43 +122,16 @@ fn inspect_remote_management(report: &mut Report) {
 }
 
 fn run_bounded(executable: &str, arguments: &[&str]) -> Result<String, &'static str> {
-    let mut command = Command::new(executable);
-    command
-        .args(arguments)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .process_group(0);
-    let mut child = command
-        .spawn()
-        .map_err(|_| "the system command is unavailable")?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or("the system command output could not be captured")?;
-    let reader = thread::spawn(move || {
-        let mut bytes = Vec::new();
-        stdout
-            .take(MAX_COMMAND_OUTPUT_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .map(|_| bytes)
-            .map_err(|_| "the system command output could not be read")
-    });
-    let (status, timed_out) = super::wait_bounded(&mut child, COMMAND_TIMEOUT)
-        .map_err(|_| "the system command could not be stopped safely")?;
-    let bytes = reader
-        .join()
-        .map_err(|_| "the system command output reader stopped unexpectedly")??;
-    if timed_out {
-        return Err("the system command exceeded its time limit");
-    }
-    if !status.success() {
+    let output = super::process::run_bounded_output(
+        executable,
+        arguments,
+        COMMAND_TIMEOUT,
+        MAX_COMMAND_OUTPUT_BYTES,
+    )?;
+    if !output.success {
         return Err("the system command returned an error");
     }
-    if bytes.len() as u64 > MAX_COMMAND_OUTPUT_BYTES {
-        return Err("the system command output exceeded its size limit");
-    }
-    String::from_utf8(bytes).map_err(|_| "the system command output was not UTF-8")
+    String::from_utf8(output.stdout).map_err(|_| "the system command output was not UTF-8")
 }
 
 fn command_label(executable: &str) -> &'static str {

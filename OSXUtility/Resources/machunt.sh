@@ -35,6 +35,7 @@ WANT_REDACT=0
 NO_DESKTOP=0
 APP_INTEGRATION=0
 NATIVE_SYSTEM_POSTURE=0
+NATIVE_LAUNCH_PERSISTENCE=0
 for arg in "$@"; do
   case "$arg" in
     --json)        WANT_JSON=1 ;;
@@ -44,6 +45,7 @@ for arg in "$@"; do
     --no-desktop)  NO_DESKTOP=1 ;;
     --app-integration) APP_INTEGRATION=1; NO_DESKTOP=1 ;;
     --native-system-posture) NATIVE_SYSTEM_POSTURE=1 ;;
+    --native-launch-persistence) NATIVE_LAUNCH_PERSISTENCE=1 ;;
     -v|--version)
       printf 'machunt v%s\n' "$MACHUNT_VERSION"; exit 0 ;;
     -h|--help)
@@ -68,6 +70,8 @@ Options:
                   embedding in another app
   --native-system-posture
                   With --app-integration, leave posture checks to the Rust host
+  --native-launch-persistence
+                  With --app-integration, leave LaunchAgent checks to the Rust host
   -h, --help      Show this help
 
 The full text report is saved in the directory you run the tool from,
@@ -223,6 +227,7 @@ if [ "$APP_INTEGRATION" -eq 0 ] || [ "$NATIVE_SYSTEM_POSTURE" -eq 0 ]; then
 fi
 
 # =====================================================================
+if [ "$APP_INTEGRATION" -eq 0 ] || [ "$NATIVE_LAUNCH_PERSISTENCE" -eq 0 ]; then
 section "2. PERSISTENCE — LaunchAgents & LaunchDaemons"
 # THE #1 place macOS malware lives. Each plist points to a program that
 # runs automatically. We verify the signature of every target binary.
@@ -278,6 +283,7 @@ for dir in "${LAUNCH_DIRS[@]}"; do
   done
   [ $found -eq 0 ] && ok "(empty)"
 done
+fi
 
 # =====================================================================
 section "3. PERSISTENCE — Login Items & Background Tasks"

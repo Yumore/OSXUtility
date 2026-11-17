@@ -21,6 +21,19 @@ const PLIST_COMMAND_TIMEOUT: Duration = Duration::from_secs(3);
 #[cfg(target_os = "macos")]
 const MAX_PLIST_JSON_BYTES: usize = 8_000_000;
 
+#[cfg(target_os = "macos")]
+struct ScanOptions {
+    max_items: usize,
+    max_bytes: u64,
+    time_limit: Option<Duration>,
+    include_app_login: bool,
+    include_system_directories: bool,
+    include_disabled_items: bool,
+    exclude_managed_login: bool,
+    include_hidden_items: bool,
+    follow_plist_symlinks: bool,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MacStartupKind {
     UserAgent,
@@ -49,6 +62,7 @@ pub struct MacStartupItem {
     pub label: String,
     pub command: String,
     pub executable: Option<String>,
+    pub audit_program: Option<String>,
     pub parse_failed: bool,
     pub location: String,
     pub kind: MacStartupKind,
@@ -71,47 +85,101 @@ pub struct MacStartupReport {
 
 #[cfg(target_os = "macos")]
 pub fn scan() -> Result<MacStartupReport, String> {
-    scan_with_limits(MAX_ITEMS, MAX_SCAN_BYTES, None, true)
+    scan_with_options(ScanOptions {
+        max_items: MAX_ITEMS,
+        max_bytes: MAX_SCAN_BYTES,
+        time_limit: None,
+        include_app_login: true,
+        include_system_directories: false,
+        include_disabled_items: true,
+        exclude_managed_login: true,
+        include_hidden_items: true,
+        follow_plist_symlinks: false,
+    })
 }
 
 #[cfg(target_os = "macos")]
 pub fn scan_for_security_audit() -> Result<MacStartupReport, String> {
-    scan_with_limits(
-        MAX_AUDIT_ITEMS,
-        MAX_AUDIT_BYTES,
-        Some(MAX_AUDIT_SCAN_TIME),
-        false,
-    )
+    scan_with_options(ScanOptions {
+        max_items: MAX_AUDIT_ITEMS,
+        max_bytes: MAX_AUDIT_BYTES,
+        time_limit: Some(MAX_AUDIT_SCAN_TIME),
+        include_app_login: false,
+        include_system_directories: false,
+        include_disabled_items: true,
+        exclude_managed_login: true,
+        include_hidden_items: true,
+        follow_plist_symlinks: false,
+    })
 }
 
 #[cfg(target_os = "macos")]
-fn scan_with_limits(
-    max_items: usize,
-    max_bytes: u64,
-    time_limit: Option<Duration>,
-    include_app_login: bool,
-) -> Result<MacStartupReport, String> {
+pub fn scan_for_machunt() -> Result<MacStartupReport, String> {
+    scan_with_options(ScanOptions {
+        max_items: MAX_AUDIT_ITEMS,
+        max_bytes: MAX_AUDIT_BYTES,
+        time_limit: Some(MAX_AUDIT_SCAN_TIME),
+        include_app_login: false,
+        include_system_directories: true,
+        include_disabled_items: false,
+        exclude_managed_login: false,
+        include_hidden_items: false,
+        follow_plist_symlinks: true,
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn scan_with_options(options: ScanOptions) -> Result<MacStartupReport, String> {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .ok_or("The current user's home directory is not available.")?;
-    let directories = [
-        (home.join("Library/LaunchAgents"), MacStartupKind::UserAgent),
-        (
-            PathBuf::from("/Library/LaunchAgents"),
-            MacStartupKind::SystemAgent,
-        ),
-        (
-            PathBuf::from("/Library/LaunchDaemons"),
-            MacStartupKind::SystemDaemon,
-        ),
-    ];
+    let mut directories = if options.include_system_directories {
+        vec![
+            (
+                PathBuf::from("/Library/LaunchAgents"),
+                MacStartupKind::SystemAgent,
+            ),
+            (
+                PathBuf::from("/Library/LaunchDaemons"),
+                MacStartupKind::SystemDaemon,
+            ),
+            (home.join("Library/LaunchAgents"), MacStartupKind::UserAgent),
+        ]
+    } else {
+        vec![
+            (home.join("Library/LaunchAgents"), MacStartupKind::UserAgent),
+            (
+                PathBuf::from("/Library/LaunchAgents"),
+                MacStartupKind::SystemAgent,
+            ),
+            (
+                PathBuf::from("/Library/LaunchDaemons"),
+                MacStartupKind::SystemDaemon,
+            ),
+        ]
+    };
+    if options.include_system_directories && unsafe { libc::geteuid() } == 0 {
+        directories.extend([
+            (
+                PathBuf::from("/System/Library/LaunchAgents"),
+                MacStartupKind::SystemAgent,
+            ),
+            (
+                PathBuf::from("/System/Library/LaunchDaemons"),
+                MacStartupKind::SystemDaemon,
+            ),
+        ]);
+    }
     let mut report = MacStartupReport::default();
     let mut total_bytes = 0_u64;
     let mut candidate_files = 0_usize;
     let started = Instant::now();
 
     'directories: for (directory, kind) in directories {
-        if time_limit.is_some_and(|limit| started.elapsed() >= limit) {
+        if options
+            .time_limit
+            .is_some_and(|limit| started.elapsed() >= limit)
+        {
             report.truncated = true;
             report
                 .warnings
@@ -130,7 +198,10 @@ fn scan_with_limits(
             }
         };
         for entry in entries {
-            if time_limit.is_some_and(|limit| started.elapsed() >= limit) {
+            if options
+                .time_limit
+                .is_some_and(|limit| started.elapsed() >= limit)
+            {
                 report.truncated = true;
                 report
                     .warnings
@@ -157,22 +228,33 @@ fn scan_with_limits(
             if path_string.chars().any(char::is_control) {
                 continue;
             }
-            if filename == LOGIN_PLIST || filename.strip_suffix(".disabled") == Some(LOGIN_PLIST) {
+            if !options.include_hidden_items && filename.starts_with('.') {
+                continue;
+            }
+            if options.exclude_managed_login
+                && (filename == LOGIN_PLIST
+                    || filename.strip_suffix(".disabled") == Some(LOGIN_PLIST))
+            {
                 continue;
             }
             let disabled = filename.ends_with(".plist.disabled");
+            if disabled && !options.include_disabled_items {
+                continue;
+            }
             if !disabled && !filename.ends_with(".plist") {
                 continue;
             }
-            if candidate_files >= max_items {
+            if candidate_files >= options.max_items {
                 report.truncated = true;
                 break 'directories;
             }
             candidate_files += 1;
-            if filename.chars().any(char::is_control) || !is_regular_file(&path) {
+            if filename.chars().any(char::is_control)
+                || !is_regular_file_for_scan(&path, options.follow_plist_symlinks)
+            {
                 continue;
             }
-            let bytes = match read_startup_file(&path) {
+            let bytes = match read_startup_file_for_scan(&path, options.follow_plist_symlinks) {
                 Ok(bytes) => bytes,
                 Err(error) => {
                     report.truncated = true;
@@ -181,7 +263,7 @@ fn scan_with_limits(
                 }
             };
             total_bytes = total_bytes.saturating_add(bytes.len() as u64);
-            if total_bytes > max_bytes {
+            if total_bytes > options.max_bytes {
                 report.truncated = true;
                 report
                     .warnings
@@ -197,6 +279,7 @@ fn scan_with_limits(
             }
             let parse_failed = parsed_info.is_none();
             let info = parsed_info.unwrap_or_default();
+            let audit_program = plist_audit_program(&info);
             let (active_path, disabled_path) = if disabled {
                 let active_name = filename.trim_end_matches(".disabled");
                 (path.with_file_name(active_name), path.clone())
@@ -237,6 +320,7 @@ fn scan_with_limits(
                 label,
                 command,
                 executable,
+                audit_program,
                 parse_failed,
                 location: path.display().to_string(),
                 kind,
@@ -252,7 +336,7 @@ fn scan_with_limits(
         }
     }
 
-    if include_app_login {
+    if options.include_app_login {
         append_app_login_item(&home, &mut report);
     }
     report
@@ -331,6 +415,7 @@ fn append_app_login_item(home: &Path, report: &mut MacStartupReport) {
         label: "OSXUtility Unified".to_owned(),
         command,
         executable,
+        audit_program: configured_executable,
         parse_failed: false,
         location: if enabled {
             active_path.display().to_string()
@@ -613,8 +698,25 @@ fn read_if_regular(path: &Path) -> Option<Vec<u8>> {
 
 #[cfg(target_os = "macos")]
 fn read_startup_file(path: &Path) -> Result<Vec<u8>, String> {
-    let metadata = std::fs::symlink_metadata(path)
-        .map_err(|error| format!("Could not inspect {}: {error}", path.display()))?;
+    read_startup_file_with_link_policy(path, false)
+}
+
+#[cfg(target_os = "macos")]
+fn read_startup_file_for_scan(path: &Path, follow_symlinks: bool) -> Result<Vec<u8>, String> {
+    read_startup_file_with_link_policy(path, follow_symlinks)
+}
+
+#[cfg(target_os = "macos")]
+fn read_startup_file_with_link_policy(
+    path: &Path,
+    follow_symlinks: bool,
+) -> Result<Vec<u8>, String> {
+    let metadata = if follow_symlinks {
+        std::fs::metadata(path)
+    } else {
+        std::fs::symlink_metadata(path)
+    }
+    .map_err(|error| format!("Could not inspect {}: {error}", path.display()))?;
     if !metadata.file_type().is_file() || metadata.len() > MAX_PLIST_BYTES {
         return Err(format!("Unsupported launch item file: {}", path.display()));
     }
@@ -631,6 +733,16 @@ fn read_startup_file(path: &Path) -> Result<Vec<u8>, String> {
         ));
     }
     Ok(bytes)
+}
+
+#[cfg(target_os = "macos")]
+fn is_regular_file_for_scan(path: &Path, follow_symlinks: bool) -> bool {
+    let metadata = if follow_symlinks {
+        std::fs::metadata(path)
+    } else {
+        std::fs::symlink_metadata(path)
+    };
+    metadata.is_ok_and(|metadata| metadata.file_type().is_file())
 }
 
 #[cfg(target_os = "macos")]
@@ -715,6 +827,21 @@ fn plist_command(info: &serde_json::Map<String, serde_json::Value>) -> Vec<Strin
         .and_then(serde_json::Value::as_str)
         .map(|program| vec![program.to_owned()])
         .unwrap_or_default()
+}
+
+#[cfg(target_os = "macos")]
+fn plist_audit_program(info: &serde_json::Map<String, serde_json::Value>) -> Option<String> {
+    info.get("Program")
+        .and_then(serde_json::Value::as_str)
+        .filter(|program| !program.is_empty())
+        .or_else(|| {
+            info.get("ProgramArguments")
+                .and_then(serde_json::Value::as_array)
+                .and_then(|arguments| arguments.first())
+                .and_then(serde_json::Value::as_str)
+                .filter(|program| !program.is_empty())
+        })
+        .map(str::to_owned)
 }
 
 #[cfg(target_os = "macos")]
