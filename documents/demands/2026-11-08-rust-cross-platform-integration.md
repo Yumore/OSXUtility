@@ -1093,3 +1093,9 @@ Activity 事件通道现在也接收应用级会话诊断，与任务事件按�
 这只迁入旧 Python 全局日志的一组跨页面诊断入口。Python 仍有大量 Cleaner/计划任务/工具箱后台异常记录点，Rust 尚未逐个映射，也未复刻 Python/PySide 版本信息和各页面原始自由文本日志；页面操作记录已由先前 Activity 切片承接。此项未完成全量会话诊断对等，故保留 Python 主程序和两份回归测试。
 
 锁定离线 macOS unified-app Cargo 检查和差异检查通过；未运行测试、GUI、Windows/Linux 编译或实际导出。
+
+## 2026-11-18 Cleaner Plus Windows 工作集整理迁入 Rust
+
+旧 Python 在常规清理、大文件、应用卸载等页面完成后调用 `gc.collect()` 和 Win32 `EmptyWorkingSet`。Rust 现于 Cleanup/Applications 类 Activity 完成时异步调用当前进程的 Win32 `EmptyWorkingSet`；同一时刻最多运行一个整理任务，失败通过会话诊断采样记录。macOS/Linux 编译为无操作。Rust 没有 Python 循环垃圾回收器，因此不模拟 `gc.collect()`；此处只迁移可移植到 Rust 进程的 Windows 工作集整理行为。
+
+本机锁定离线 macOS unified-app Cargo 检查和定向格式检查通过。Windows API 名称与 workspace 已启用的 `Win32_System_ProcessStatus` / `Win32_System_Threading` 绑定做了源码核对，但 macOS 检查不编译该 Windows 分支；Windows 构建、真实工作集变化、UI 和测试未验证。此项为小型运行时整理行为迁移，不代表 Cleaner Plus 其余功能已迁完。

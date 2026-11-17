@@ -355,6 +355,8 @@ mod repo_store;
 mod permission_audit;
 #[path = "features/platform/platform.rs"]
 mod platform;
+#[path = "features/platform/process_memory_trim.rs"]
+mod process_memory_trim;
 #[path = "features/platform/language.rs"]
 mod language;
 #[path = "features/platform/cleaner_language_pack.rs"]

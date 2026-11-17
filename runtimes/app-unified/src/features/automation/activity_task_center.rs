@@ -17,6 +17,7 @@ const MAX_SESSION_LOG_LINE_CHARS: usize = 4_096;
 
 pub(crate) struct ActivityTaskCenter {
     receiver: Receiver<ActivityCenterEvent>,
+    activity_task_handle: ActivityTaskHandle,
     tasks: HashMap<OperationId, ActivityTaskSnapshot>,
     order: VecDeque<OperationId>,
     session_log: VecDeque<String>,
@@ -27,15 +28,17 @@ impl ActivityTaskCenter {
     pub(crate) fn new() -> (Self, ActivityTaskHandle) {
         let (sender, receiver) = mpsc::channel();
         let cancellations = Arc::new(Mutex::new(HashMap::new()));
+        let activity_task_handle = ActivityTaskHandle::new(sender, cancellations);
         (
             Self {
                 receiver,
+                activity_task_handle: activity_task_handle.clone(),
                 tasks: HashMap::new(),
                 order: VecDeque::new(),
                 session_log: VecDeque::new(),
                 session_log_bytes: 0,
             },
-            ActivityTaskHandle::new(sender, cancellations),
+            activity_task_handle,
         )
     }
 
@@ -123,6 +126,11 @@ impl ActivityTaskCenter {
                     }
                 }
                 TaskEvent::Completed(result) => {
+                    let category = self
+                        .tasks
+                        .get(&result.operation_id)
+                        .map(|task| task.metadata.category.clone())
+                        .unwrap_or_default();
                     let context = self.task_context(&result.operation_id);
                     self.append_session_log_line(format!(
                         "[{}] {}: finished ({:?}) {}",
@@ -132,7 +140,11 @@ impl ActivityTaskCenter {
                         result.summary
                     ));
                     self.append_task_log_line(&result.operation_id, result.summary.clone());
-                    self.finish(&result.operation_id, result.status, result.summary)
+                    self.finish(&result.operation_id, result.status, result.summary);
+                    crate::process_memory_trim::after_task_completion(
+                        &category,
+                        self.activity_task_handle.clone(),
+                    );
                 }
                 TaskEvent::Failed(error) => {
                     if let Some(operation_id) = error.operation_id.as_ref() {
