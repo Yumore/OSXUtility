@@ -1053,3 +1053,11 @@ Windows 右键菜单扫描和禁用/启用/删除操作现在进入共享 Activi
 仍未接入的是可选 SQLite 会话 journal 与扩展加载诊断。Pinned `rpi-harness` 的 SQLite writer 与 JSONL transcript store 分开；安装 writer 不会自动同步常规 session mutations。接入前须定义完整双写、恢复和保留策略。Pinned `rpi-cli::session::prepare_extensions` 将 loader diagnostics 固定为 `NullDiagnostics` 且不公开注入点；绕过 CLI 另行加载扩展会造成生命周期和 action bridge 不一致，暂不能声称诊断已迁移。上游 `rpi-server` 是单独扩展，本工程不应另造一份协议服务端。
 
 这些接口限制已记录为未完成项；不影响已集成的扩展状态、面板和编辑器文本行为。当前没有新增运行验证。
+
+## 2026-11-18 Cleaner Plus 操作日志迁移复核
+
+旧 Python UI 的五个页面日志区对应清理规则、大文件、卸载、计划任务和 More Clean 操作。统一 Rust Material UI 将这些操作移到 Activity：页面显示各自候选与详细结果，Activity 按任务保留阶段、计数、状态和结果，诊断导出纳入最多 100 个近期任务并按类别分组。任务中心另保留最多 1,200 条会话事件；每任务最多 200 行/50 KB，会话最多 200 KB。
+
+该结构替代页面内自由文本日志控件，保留可审阅的操作过程和结果，不复制旧版可能含路径或原始异常的整段文本。候选路径与详细错误仍留在对应页面。此复核关闭“页面操作日志”迁移项；Python 主程序中的非操作会话诊断、更新/语言包行为及其余用户工作流仍未全部迁完，所以本次不删除 Python 主程序或两份上游回归测试。
+
+本次为源码及需求记录复核，未修改功能代码，未运行测试、构建或 GUI。
