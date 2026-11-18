@@ -893,6 +893,13 @@ impl CCleanerSpaceUsagePanel {
                 self.notice = Some("Opened the selected location.".to_owned())
             }
             WorkerMessage::Reveal(Err(error)) => {
+                if error.starts_with("打开资源管理器失败：") {
+                    self.activity_tasks.record_sampled_session_error(
+                        "C Cleaner Plus disk-space location reveal",
+                        "Could not start the file manager for the selected disk-space item.",
+                        3,
+                    );
+                }
                 self.finish_activity(
                     app_core::status::OperationStatus::Failure,
                     crate::language::text(language, "space_usage_activity_failed").to_owned(),

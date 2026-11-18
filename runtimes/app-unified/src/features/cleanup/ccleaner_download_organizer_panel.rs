@@ -1089,6 +1089,13 @@ impl CCleanerDownloadOrganizerPanel {
                 );
             }
             WorkerMessage::Reveal(Err(error)) => {
+                if error.starts_with("无法打开下载项目位置（ShellExecuteW ") {
+                    self.activity_tasks.record_sampled_session_error(
+                        "C Cleaner Plus download location reveal",
+                        "Could not open the selected download location in the file manager.",
+                        3,
+                    );
+                }
                 self.finish_activity(
                     OperationStatus::Failure,
                     text("download_organizer_history_reveal_failed").to_owned(),

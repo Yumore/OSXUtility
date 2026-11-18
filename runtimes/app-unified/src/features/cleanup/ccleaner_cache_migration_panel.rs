@@ -374,6 +374,13 @@ impl CcleanerCacheMigrationPanel {
                 {
                     if let Some(candidate) = focused {
                         if let Err(error) = reveal_in_explorer(&candidate.path) {
+                            if error.starts_with("打开资源管理器失败：") {
+                                self.activity_tasks.record_sampled_session_error(
+                                    "C Cleaner Plus cache location reveal",
+                                    "Could not start the file manager for the selected cache location.",
+                                    3,
+                                );
+                            }
                             self.error = Some(error);
                         }
                     }
