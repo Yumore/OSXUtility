@@ -95,6 +95,32 @@ impl PromptEditor {
             self.last_yank_range = None;
         }
 
+        let remapped_undo = ui.input_mut(|input| {
+            remap_exact_key(
+                input,
+                egui::Key::Minus,
+                egui::Modifiers::CTRL,
+                egui::Key::Z,
+                egui::Modifiers::COMMAND,
+            )
+        });
+        if remapped_undo {
+            self.jump_mode = None;
+            return true;
+        }
+        let remapped_redo = ui.input_mut(|input| {
+            remap_exact_key(
+                input,
+                egui::Key::R,
+                egui::Modifiers::CTRL,
+                egui::Key::Y,
+                egui::Modifiers::COMMAND,
+            )
+        });
+        if remapped_redo {
+            self.jump_mode = None;
+            return true;
+        }
         let remapped_delete = ui.input_mut(|input| {
             remap_exact_key(
                 input,
