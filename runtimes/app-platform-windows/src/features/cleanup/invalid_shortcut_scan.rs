@@ -259,6 +259,42 @@ fn scan_windows_shortcuts_one_root(
 }
 
 #[cfg(windows)]
+fn windows_shortcut_target_root(target: &std::path::Path) -> Option<std::path::PathBuf> {
+    use std::path::{Component, PathBuf, Prefix};
+
+    let mut components = target.components();
+    let Some(Component::Prefix(prefix)) = components.next() else {
+        return None;
+    };
+    if !matches!(prefix.kind(), Prefix::Disk(_) | Prefix::UNC(_, _))
+        || !matches!(components.next(), Some(Component::RootDir))
+    {
+        return None;
+    }
+    Some(PathBuf::from(format!(
+        "{}\\",
+        prefix.as_os_str().to_string_lossy()
+    )))
+}
+
+#[cfg(windows)]
+fn shortcut_target_is_definitely_missing(target: &str) -> bool {
+    let target_path = std::path::Path::new(target);
+    let Some(root) = windows_shortcut_target_root(target_path) else {
+        return false;
+    };
+    // An unavailable drive/share or any non-NotFound error is inconclusive;
+    // don't report a shortcut as broken just because the target can't be probed.
+    if std::fs::metadata(root).is_err() {
+        return false;
+    }
+    matches!(
+        std::fs::metadata(target_path),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound
+    )
+}
+
+#[cfg(windows)]
 fn inspect_shortcut(path: &std::path::Path) -> Result<Option<(String, String)>, String> {
     let mut file = std::fs::File::open(path).map_err(|error| error.to_string())?;
     let mut header = [0_u8; 20];
@@ -287,7 +323,7 @@ fn inspect_shortcut(path: &std::path::Path) -> Result<Option<(String, String)>, 
         return Ok(None);
     }
     let target = expand_environment(&target);
-    if !std::path::Path::new(&target).exists() {
+    if shortcut_target_is_definitely_missing(&target) {
         return Ok(Some(("指向缺失的文件或目录".into(), target)));
     }
     Ok(None)
