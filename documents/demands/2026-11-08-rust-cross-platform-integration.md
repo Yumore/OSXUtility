@@ -1587,3 +1587,12 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Pi Markdown 链接本批审查未改代码：固定版本 `Markdown::render_document()` 只返回 ANSI 文本行，不提供链接目的地和渲染范围；标题也使用下划线样式，且链接标签等于 URL 时不呈现 URL 后缀，无法安全生成对应点击区域。需由上游暴露语义链接 span/目标并保持原渲染后再接入，仅放行 HTTP(S) 用户点击。
 - 当前源文件数仍为 Swift 0、C# 0、Python 3、PowerShell-family 220、JS/TS-family 553、Rust 724、shell 4、cmd/batch 1；计数不代表功能完成率。本批不删除旧语言或上游源码。
 - 验证：`linux_search.rs` 定向 `rustfmt --check` 与 `git diff --check` 通过；`cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 在 macOS host 通过，并保留既存 Android integration/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。其他已修改的大文件整文件 `rustfmt --check` 仍报告未改区域的既有格式差异；已检查本批触及 hunk，未扩展改写无关区域。未运行测试、Linux/Windows target 构建、GUI、软件包搜索实机调用、SQLite 写入或文件处置。全工程 Rust 迁移和 legacy 清理门仍未完成。
+
+## 2026-11-19 第十五批 Rust 迁移
+
+- Cleaner Plus Toolbox 软链接与空间占用两页完成对照：当前 Rust 已覆盖对应用户操作与安全边界，没有新增源文件改动；软链接历史排序存在展示差异，但两端均选中最新记录。
+- 缓存预设页补上首次进入时的一次只读扫描；等待主任务空闲后启动，手动重扫和迁移确认流程不变。
+- 下载整理页的手动扫描在目录框为空时改用全部现存默认 Downloads/OneDrive 根，与 Python 版一致；手动指定根仍只扫描该根，自动进入扫描仍限定单个本机目录。无默认目录时复用现有简中/繁中/英语提示，说明文案同步说明清空目录框会扩大到所有默认根。
+- 本批复核的范围仅为 `ToolboxPage` 的软链接、缓存预设、下载整理和空间占用四个功能与对应 Rust Material 面板，不代表整个 Cleaner Plus 多页 `main.py` 已完成迁移。Python 上游及测试保留；本批未删除旧语言或上游源码。
+- 当前 tracked 源码计数仍为 Swift 0、C# 0、Python 3、PowerShell-family 220、JS/TS-family 553、Rust 724、shell 4、cmd/batch 1；文件计数不是功能迁移率。
+- 验证：`git diff --check` 通过；本批修改的 Rust 代码 hunk 经格式复核，整文件 `rustfmt --check` 仍报告未改区域的既有格式差异。修复本地化后的 `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 在 macOS host 通过，并有既存 Android integration/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、Windows/Linux target 构建、GUI、下载实际扫描或缓存迁移运行验收。全工程 Rust 迁移与 legacy 清理门仍未完成。

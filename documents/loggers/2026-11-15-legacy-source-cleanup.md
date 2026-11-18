@@ -339,3 +339,10 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - POSIX macOS quarantine SQLite 与 Pi Markdown 点击链接均完成安全/API 缺口审查但未产生代码改动：前者需身份锚定、可取消的 SQLite/WAL 操作契约；后者需上游提供链接目标及文本 span。它们仍是公开待迁功能，不能标记为已迁移。
 - Python、PowerShell、JS/TS 仍包含未迁功能、上游源或兼容责任。完整 Rust 对等与引用审计未完成，本批没有清理这些源码。
 - 本批不运行测试。`linux_search.rs` 定向 `rustfmt --check` 与 `git diff --check` 通过；macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过，带有既存 Android integration/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。其他已修改大文件的整文件 rustfmt 检查指出未改区域格式差异；本批代码 hunk 已核对且未重排无关代码。Windows/Linux target、GUI、Zypper 实机搜索与文件清理行为未验证。
+
+## 2026-11-19 第十五批 Rust 迁移
+
+- 对照 Cleaner Plus Python `ToolboxPage` 与 Rust Material 软链接、缓存预设、下载整理、空间占用四页。软链接和空间占用未发现功能缺口；缓存预设补入首次进入自动只读扫描；下载整理补入空目录框时手动扫描所有现存默认下载根。
+- 下载目录空根提示改用现有三语语言键。自动进入扫描保留单个本机目录限制；非空手动根继续限定范围。未删除 Python/upstream 源码；整页 `main.py` 与其他 Cleaner Plus 页面尚未完成 parity/引用审查。
+- 当前 tracked 源码计数为 Swift 0、C# 0、Python 3、PowerShell-family 220、JS/TS-family 553、Rust 724、shell 4、cmd/batch 1。计数不代表功能完成度，本批没有清理旧语言源码。
+- 验证：`git diff --check` 与修复后的锁定离线 macOS `app-unified` Cargo check 通过；整文件 rustfmt 仍有未改区域格式差异，触及代码 hunk 已核对。未运行测试、Windows/Linux target、GUI 或实际扫描/迁移操作。
