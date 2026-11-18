@@ -235,6 +235,7 @@ impl PosixKuduYara {
         &self,
         roots: &[PosixKuduScanRoot],
         exclusions: &[String],
+        trusted_roots: &[app_core::malware_scan_core::TrustedRoot],
         cancellation: &CancellationToken,
         mut report_progress: impl FnMut(&str, usize, usize),
     ) -> Result<KuduYaraScanOutcome, String> {
@@ -269,9 +270,13 @@ impl PosixKuduYara {
             let double_extension = path
                 .file_name()
                 .is_some_and(|name| has_double_extension(&name.to_string_lossy()));
+            let trusted_install_path = app_core::malware_scan_core::publisher_trust(
+                &path.to_string_lossy(),
+                trusted_roots,
+            ) == app_core::malware_scan_core::PublisherTrust::Full;
             outcome.files_scanned = outcome.files_scanned.saturating_add(1);
             report_progress(&path.display().to_string(), index + 1, files.paths.len());
-            if scanner.is_none() && !double_extension {
+            if (scanner.is_none() || trusted_install_path) && !double_extension {
                 continue;
             }
             let bytes = match read_scan_file(path) {
@@ -291,7 +296,7 @@ impl PosixKuduYara {
             };
             total_bytes = total_bytes.saturating_add(bytes.len() as u64);
             let mut signature_matched = false;
-            if let Some(scanner) = scanner.as_mut() {
+            if let Some(scanner) = scanner.as_mut().filter(|_| !trusted_install_path) {
                 match scanner.scan(&bytes) {
                     Ok(results) => {
                         for rule in results.matching_rules() {
