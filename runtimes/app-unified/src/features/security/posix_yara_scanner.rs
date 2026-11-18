@@ -488,23 +488,83 @@ fn active_rules_from_root(database_root: &Path) -> Result<(Rules, String), AppEr
 fn find_database_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
     if let Ok(database_root) = posix_yara_maintenance::user_database_root() {
-        roots.push(database_root);
+        push_database_root(&mut roots, database_root);
     }
     let executable = std::env::current_exe().ok();
-    if let Some(executable) = executable {
+    if let Some(executable) = executable.as_deref() {
         for ancestor in executable.ancestors() {
             for candidate in [
                 ancestor.join("databases/yaraX"),
                 ancestor.join("Resources/databases/yaraX"),
                 ancestor.join("Contents/Resources/databases/yaraX"),
             ] {
-                if !roots.contains(&candidate) {
-                    roots.push(candidate);
-                }
+                push_database_root(&mut roots, candidate);
             }
         }
     }
+    #[cfg(target_os = "linux")]
+    append_linux_data_roots(&mut roots, executable.as_deref());
     roots
+}
+
+fn push_database_root(roots: &mut Vec<PathBuf>, candidate: PathBuf) {
+    if !roots.contains(&candidate) {
+        roots.push(candidate);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn append_linux_data_roots(roots: &mut Vec<PathBuf>, executable: Option<&Path>) {
+    let mut data_directories = Vec::new();
+
+    if let Some(app_directory) = std::env::var_os("APPDIR")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+    {
+        data_directories.push(app_directory.join("usr/share"));
+    }
+
+    let data_home = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute())
+                .map(|home| home.join(".local/share"))
+        });
+    if let Some(data_home) = data_home {
+        data_directories.push(data_home);
+    }
+
+    if let Some(data_dirs) = std::env::var_os("XDG_DATA_DIRS").filter(|value| !value.is_empty()) {
+        data_directories
+            .extend(std::env::split_paths(&data_dirs).filter(|path| path.is_absolute()));
+    } else {
+        data_directories.extend([
+            PathBuf::from("/usr/local/share"),
+            PathBuf::from("/usr/share"),
+        ]);
+    }
+
+    // A package may install shared resources beside the executable prefix (for example,
+    // /usr/bin/osxutility-unified with data in /usr/share/osxutility).
+    if let Some(executable) = executable {
+        for ancestor in executable.ancestors() {
+            data_directories.push(ancestor.join("share"));
+        }
+    }
+
+    for data_directory in data_directories {
+        for application_directory in ["osxutility", "OSXUtility"] {
+            push_database_root(
+                roots,
+                data_directory
+                    .join(application_directory)
+                    .join("databases/yaraX"),
+            );
+        }
+    }
 }
 
 fn validate_directory(path: &Path) -> Result<(), AppError> {

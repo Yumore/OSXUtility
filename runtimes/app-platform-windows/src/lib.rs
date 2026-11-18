@@ -290,6 +290,7 @@ pub use ccleaner_builtin_rules::{
 };
 pub use ccleaner_config_directory::{
     current_ccleaner_data_directory, set_ccleaner_data_directory,
+    CCLEANER_DIRECTORY_LOCATOR_UPDATE_STAGE,
 };
 pub use legacy_ccleaner_config::{read_legacy_ccleaner_config_file, LegacyCcleanerConfigFile};
 pub use legacy_ccleaner_config_migration::{

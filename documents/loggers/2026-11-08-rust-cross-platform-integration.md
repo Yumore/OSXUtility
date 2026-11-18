@@ -637,3 +637,12 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 2026-11-18 并行完成四个 Rust 迁移切片：POSIX 独立 ReversingLabs YARA-X 手动更新接入原安全页并以限为 3 个有效版本的目录和原子活动指针安装；POSIX Kudu 增加复用 Windows 共享规则的有界脚本内容检测、三语指标详情和摘要授权；Cleaner Plus 设置页目录读取异常写入去重的会话 Activity；Defender 联合扫描策略解析接受大小写变体。ReversingLabs 来源、动态 develop 提交 SHA 与 MIT 许可证记录在需求文档及规则版本 manifest 中，下载源码保留原 LICENSE，无本地规则修改。规划文件已迁入 documents/planning/<task-id>/ 并纳入 Git。
 
 定向 Rust 2021 rustfmt、git diff --check 通过。统一 Cargo.lock 刷新后，离线 macOS target 的 app-unified locked check 通过（app-core 作为依赖同时编译）。未运行测试、真实 YARA 更新/扫描、Windows/Linux 目标构建、实际 UI 或包组装；Windows app-cli check 仍受仓库既有 Windows-only 重复定义编译错误阻断。Kudu 全覆盖标记保持 false，Python 保存失败诊断和 Linux YARA 资源部署仍有缺口，未清理旧源码。
+
+2026-11-18 第二轮并行 Rust 迁移完成四个切片：
+
+- Cleaner Plus 切换/重置目录时，定位文件原子写入或删除失败将生成去重且不含路径、底层错误的会话 Activity 事件；页面仍展示原始操作错误，成功后重置去重状态。
+- Linux 独立 YARA-X 扫描器增加 APPDIR、XDG 数据目录和可执行文件安装前缀的资源发现；空 `XDG_DATA_DIRS` 使用标准共享目录回退。资源继续通过原 manifest、许可证、引擎和摘要校验；本工程尚无 Linux packager 复制流程。
+- Defender maintenance app-cli 模式解析接受 ASCII 大小写变体，并静态核对 PowerShell ValidateSet 中的 19 个模式仍有 Rust 分支。
+- Linux POSIX Kudu 新增一次临时 file-list ClamAV 扫描，覆盖上游支持扩展名中、位于原三个递归根目录外的有界发现候选。20,000 路径、8 MiB 清单、50 MiB 单文件、4 GiB 累计文件量，结果纳入摘要授权账本与 500 项总上限；跳过或不完整情况标记 partial。官方接口说明见 [ClamAV scanning documentation](https://docs.clamav.net/manual/Usage/Scanning.html)。
+
+定向 Rust 2021 `rustfmt --check` 与 `git diff --check` 通过。锁定离线 `cargo check --jobs 6 -p app-unified --bin osxutility-unified --target x86_64-apple-darwin` 通过，含既有 dead-code 和依赖 future-incompatibility 警告。曾尝试合并检查 `app-unified` 与 `app-cli`；app-cli 拉入 Windows-only 平台 API 后无法在 macOS target 检查，并遇到已记录的 Kudu recovery 重复定义，因此该组合不代表受支持验证。未运行测试、Linux/Windows target、ClamAV/YARA 运行、Linux 安装包、GUI 或设备验证。Kudu 全覆盖仍 false，未清理非 Rust 旧源码。

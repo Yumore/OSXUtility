@@ -844,6 +844,8 @@ struct UnifiedApp {
     #[cfg(windows)]
     ccleaner_config_directory_changed: bool,
     #[cfg(windows)]
+    ccleaner_config_directory_locator_update_failed: bool,
+    #[cfg(windows)]
     ccleaner_config_directory_read_failed: bool,
     #[cfg(windows)]
     legacy_ccleaner_config_migration_panel:
@@ -1225,11 +1227,30 @@ impl UnifiedApp {
                 return;
             }
         }
-        if let Err(error) = app_platform_windows::set_ccleaner_data_directory(directory) {
-            let error = error.to_string();
-            self.record_session_error("Change Cleaner Plus data directory", &error, 3);
-            self.ccleaner_config_directory_error = Some(error);
-            return;
+        match app_platform_windows::set_ccleaner_data_directory(directory) {
+            Ok(_) => self.ccleaner_config_directory_locator_update_failed = false,
+            Err(error) => {
+                if error.stage.as_deref()
+                    == Some(app_platform_windows::CCLEANER_DIRECTORY_LOCATOR_UPDATE_STAGE)
+                {
+                    if !self.ccleaner_config_directory_locator_update_failed {
+                        self.record_session_error(
+                            "Update Cleaner Plus data-directory locator",
+                            "The selected Cleaner Plus data-directory locator could not be updated.",
+                            3,
+                        );
+                        self.ccleaner_config_directory_locator_update_failed = true;
+                    }
+                } else {
+                    self.record_session_error(
+                        "Change Cleaner Plus data directory",
+                        &error.to_string(),
+                        3,
+                    );
+                }
+                self.ccleaner_config_directory_error = Some(error.to_string());
+                return;
+            }
         }
         self.reload_ccleaner_rule_configuration();
         self.ccleaner_config_directory_changed = true;
@@ -2399,6 +2420,8 @@ impl UnifiedApp {
             ccleaner_config_directory_error: None,
             #[cfg(windows)]
             ccleaner_config_directory_changed: false,
+            #[cfg(windows)]
+            ccleaner_config_directory_locator_update_failed: false,
             #[cfg(windows)]
             ccleaner_config_directory_read_failed: false,
             #[cfg(windows)]

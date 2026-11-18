@@ -3,8 +3,14 @@ use app_core::cancellation::CancellationToken;
 use app_core::clamav_scan::ClamAvScanSummary;
 use app_core::malware_actions::{MalwareDetectionSource, MalwareSeverity, MalwareThreat};
 use sha2::{Digest, Sha256};
+#[cfg(target_os = "linux")]
+use std::collections::HashSet;
+#[cfg(target_os = "linux")]
+use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::Read;
+#[cfg(target_os = "linux")]
+use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -16,6 +22,16 @@ const MAX_QUARANTINE_FILE_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_QUARANTINE_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_FINGERPRINT_TIME: Duration = Duration::from_secs(10 * 60);
 const MAX_CAPTURE_FINGERPRINT_TIME: Duration = Duration::from_secs(2 * 60);
+#[cfg(target_os = "linux")]
+const MAX_FILE_LIST_PATHS: usize = 20_000;
+#[cfg(target_os = "linux")]
+const MAX_FILE_LIST_PATH_BYTES: usize = 16 * 1024;
+#[cfg(target_os = "linux")]
+const MAX_FILE_LIST_BYTES: usize = 8 * 1024 * 1024;
+#[cfg(target_os = "linux")]
+const MAX_FILE_LIST_FILE_BYTES: u64 = 50 * 1024 * 1024;
+#[cfg(target_os = "linux")]
+const MAX_FILE_LIST_TOTAL_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct QuarantineCandidate {
@@ -246,6 +262,245 @@ pub fn scan_targets_read_only_cancellable(
         truncated: stdout_truncated || stderr_truncated,
         signatures_outdated,
     })
+}
+
+#[cfg(target_os = "linux")]
+pub fn scan_discovered_files_read_only_cancellable(
+    paths: &[std::path::PathBuf],
+    allowed_roots: &[std::path::PathBuf],
+    cancellation: &CancellationToken,
+) -> Result<(ReadOnlyBatchReport, usize), String> {
+    let started = Instant::now();
+    if cancellation.is_cancelled() {
+        return Err("Scan cancelled.".to_owned());
+    }
+    let mut roots = allowed_roots
+        .iter()
+        .filter_map(|root| {
+            let metadata = fs::symlink_metadata(root).ok()?;
+            if !metadata.is_dir() || metadata.file_type().is_symlink() {
+                return None;
+            }
+            root.canonicalize().ok()
+        })
+        .collect::<Vec<_>>();
+    roots.sort();
+    roots.dedup();
+    if roots.is_empty() {
+        return Err("No safe ClamAV scan roots are available for discovered files.".to_owned());
+    }
+
+    let mut targets = Vec::new();
+    let mut seen = HashSet::new();
+    let mut list_bytes = 0usize;
+    let mut total_bytes = 0u64;
+    let mut skipped_paths = paths.len().saturating_sub(MAX_FILE_LIST_PATHS);
+    for (index, path) in paths.iter().take(MAX_FILE_LIST_PATHS).enumerate() {
+        if cancellation.is_cancelled() {
+            return Err("Scan cancelled.".to_owned());
+        }
+        if started.elapsed() >= MAX_SCAN_TIME {
+            skipped_paths = skipped_paths
+                .saturating_add(paths.len().min(MAX_FILE_LIST_PATHS).saturating_sub(index));
+            break;
+        }
+        let Ok(before) = fs::symlink_metadata(path) else {
+            skipped_paths = skipped_paths.saturating_add(1);
+            continue;
+        };
+        if before.file_type().is_symlink()
+            || !before.is_file()
+            || before.len() > MAX_FILE_LIST_FILE_BYTES
+        {
+            skipped_paths = skipped_paths.saturating_add(1);
+            continue;
+        }
+        let Ok(canonical) = path.canonicalize() else {
+            skipped_paths = skipped_paths.saturating_add(1);
+            continue;
+        };
+        if !roots.iter().any(|root| canonical.starts_with(root)) || !seen.insert(canonical.clone())
+        {
+            if !roots.iter().any(|root| canonical.starts_with(root)) {
+                skipped_paths = skipped_paths.saturating_add(1);
+            }
+            continue;
+        }
+        let Ok(metadata) = fs::symlink_metadata(&canonical) else {
+            skipped_paths = skipped_paths.saturating_add(1);
+            continue;
+        };
+        if metadata.file_type().is_symlink()
+            || !metadata.is_file()
+            || metadata.len() > MAX_FILE_LIST_FILE_BYTES
+            || total_bytes.saturating_add(metadata.len()) > MAX_FILE_LIST_TOTAL_BYTES
+        {
+            skipped_paths = skipped_paths.saturating_add(1);
+            continue;
+        }
+        let Some(text) = canonical.to_str() else {
+            skipped_paths = skipped_paths.saturating_add(1);
+            continue;
+        };
+        let line_bytes = text.len().saturating_add(1);
+        if text.len() > MAX_FILE_LIST_PATH_BYTES
+            || text.contains('\n')
+            || text.contains('\r')
+            || list_bytes.saturating_add(line_bytes) > MAX_FILE_LIST_BYTES
+        {
+            skipped_paths = skipped_paths.saturating_add(1);
+            continue;
+        }
+        list_bytes = list_bytes.saturating_add(line_bytes);
+        total_bytes = total_bytes.saturating_add(metadata.len());
+        targets.push(canonical);
+    }
+
+    if targets.is_empty() {
+        return Ok((
+            ReadOnlyBatchReport {
+                targets: Vec::new(),
+                exit_code: Some(0),
+                summary: ClamAvScanSummary::default(),
+                output: String::new(),
+                timed_out: false,
+                truncated: false,
+                signatures_outdated: false,
+            },
+            skipped_paths,
+        ));
+    }
+    if cancellation.is_cancelled() {
+        return Err("Scan cancelled.".to_owned());
+    }
+    if started.elapsed() >= MAX_SCAN_TIME {
+        return Err("Discovered-file ClamAV scan exceeded its time limit.".to_owned());
+    }
+
+    let mut file_list = tempfile::Builder::new()
+        .prefix("osxutility-clamav-file-list-")
+        .tempfile()
+        .map_err(|error| format!("Could not create a private ClamAV file list: {error}"))?;
+    for target in &targets {
+        let text = target
+            .to_str()
+            .ok_or_else(|| "A discovered ClamAV path is not valid UTF-8.".to_owned())?;
+        writeln!(file_list.as_file_mut(), "{text}")
+            .map_err(|error| format!("Could not write the private ClamAV file list: {error}"))?;
+    }
+    file_list
+        .as_file_mut()
+        .sync_all()
+        .map_err(|error| format!("Could not flush the private ClamAV file list: {error}"))?;
+    if cancellation.is_cancelled() {
+        return Err("Scan cancelled.".to_owned());
+    }
+    if started.elapsed() >= MAX_SCAN_TIME {
+        return Ok((
+            ReadOnlyBatchReport {
+                targets: targets
+                    .into_iter()
+                    .map(|target| target.display().to_string())
+                    .collect(),
+                exit_code: None,
+                summary: ClamAvScanSummary::default(),
+                output: String::new(),
+                timed_out: true,
+                truncated: false,
+                signatures_outdated: false,
+            },
+            skipped_paths,
+        ));
+    }
+
+    let executable = platform::clamav_executable().ok_or("ClamAV clamscan is unavailable.")?;
+    let mut file_list_argument = OsString::from("--file-list=");
+    file_list_argument.push(file_list.path().as_os_str());
+    let mut command = Command::new(executable);
+    command
+        .arg("--infected")
+        .arg("--follow-dir-symlinks=0")
+        .arg("--follow-file-symlinks=0")
+        .arg(format!("--max-filesize={MAX_FILE_LIST_FILE_BYTES}"))
+        .arg(format!("--max-scansize={MAX_FILE_LIST_FILE_BYTES}"))
+        .arg(file_list_argument);
+    for database in scan_database_directories() {
+        command.arg("--database").arg(database);
+    }
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("Could not start discovered-file ClamAV scan: {error}"))?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or("ClamAV stdout was unavailable.")?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or("ClamAV stderr was unavailable.")?;
+    let stdout_reader = std::thread::spawn(move || read_capped(stdout));
+    let stderr_reader = std::thread::spawn(move || read_capped(stderr));
+    let (status, timed_out) = loop {
+        if cancellation.is_cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = stdout_reader.join();
+            let _ = stderr_reader.join();
+            return Err("Scan cancelled.".to_owned());
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break (status, false),
+            Ok(None) if started.elapsed() < MAX_SCAN_TIME => {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            Ok(None) => {
+                let _ = child.kill();
+                break (child.wait().map_err(|error| error.to_string())?, true);
+            }
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = stdout_reader.join();
+                let _ = stderr_reader.join();
+                return Err(format!(
+                    "Could not wait for discovered-file ClamAV: {error}"
+                ));
+            }
+        }
+    };
+    let (stdout, stdout_truncated) = stdout_reader
+        .join()
+        .map_err(|_| "ClamAV output reader stopped unexpectedly.".to_owned())?
+        .map_err(|error| format!("Could not read ClamAV output: {error}"))?;
+    let (stderr, stderr_truncated) = stderr_reader
+        .join()
+        .map_err(|_| "ClamAV error reader stopped unexpectedly.".to_owned())?
+        .map_err(|error| format!("Could not read ClamAV errors: {error}"))?;
+    let output = format!(
+        "{}{}{}",
+        String::from_utf8_lossy(&stdout),
+        if stderr.is_empty() { "" } else { "\n" },
+        String::from_utf8_lossy(&stderr)
+    );
+    let summary = ClamAvScanSummary::parse(&output);
+    let signatures_outdated = output.contains("The virus database is older than");
+    Ok((
+        ReadOnlyBatchReport {
+            targets: targets
+                .into_iter()
+                .map(|target| target.display().to_string())
+                .collect(),
+            exit_code: status.code(),
+            summary,
+            output,
+            timed_out,
+            truncated: stdout_truncated || stderr_truncated,
+            signatures_outdated,
+        },
+        skipped_paths,
+    ))
 }
 
 pub fn quarantine_to_trash(candidate: &QuarantineCandidate) -> Result<String, String> {

@@ -1158,7 +1158,7 @@ fn platform_name() -> &'static str {
     }
 }
 
-fn scannable_extensions() -> std::collections::HashSet<String> {
+pub(crate) fn scannable_extensions() -> std::collections::HashSet<String> {
     let values: &[&str] = if cfg!(target_os = "macos") {
         &[
             ".app",

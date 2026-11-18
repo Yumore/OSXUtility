@@ -1455,7 +1455,7 @@ POSIX Kudu 扫描现在只读检查 `/etc/hosts` 中受保护域名是否映射�
 
 独立 YARA-X 扫描页在 macOS/Linux 增加手动规则更新。来源为 [ReversingLabs YARA Rules](https://github.com/reversinglabs/reversinglabs-yara-rules)，跟踪 develop 分支并在每次更新时先取得完整提交 SHA，再按该不可变 SHA 下载 ZIP；提交 SHA、归档摘要、规则来源、引擎版本、规则数量及许可证路径记录在每个规则版本的 manifest 中。上游当前 README 标明 MIT，并说明传统 YARA 使用要求至少 3.2.0 与 PE/ELF modules；Rust 更新器使用工作区锁定的 YARA-X 1.22.1 编译规则，在私有用户目录中验证后安装版本目录（最多保留 3 个有效的 updater 版本），并原子切换活动版本。规则源码不作本地修改；保留下载版本中的 LICENSE。此规则集仍与 Kudu 云端 YARA bundle 分开。
 
-下载/API、ZIP 条目、解压内容、规则数量/大小、include 路径和编译结果均有上限及路径检查；网络、解压和规则读取支持取消，版本激活失败时原活动版本不被覆盖。YARA-X 的同步规则编译无法中断，取消在编译前后生效。macOS/Linux 扫描器优先读取有效的用户更新版本，再回退到随包规则。锁定离线 macOS Cargo check、定向 Rust 2021 rustfmt 和 diff check 通过；未做真实下载、规则编译运行、扫描、Linux 构建或 GUI 验收。Linux 安装包对随包规则资源的部署尚未验证。
+下载/API、ZIP 条目、解压内容、规则数量/大小、include 路径和编译结果均有上限及路径检查；网络、解压和规则读取支持取消，版本激活失败时原活动版本不被覆盖。YARA-X 的同步规则编译无法中断，取消在编译前后生效。macOS/Linux 扫描器优先读取有效的用户更新版本，再回退到随包规则。锁定离线 macOS Cargo check、定向 Rust 2021 rustfmt 和 diff check 通过；未做真实下载、规则编译运行、扫描、Linux 构建或 GUI 验收。后续补入 Linux `APPDIR`、XDG 数据目录和可执行文件前缀下的资源发现；仓库尚无独立 Linux packager，安装包复制与运行仍未验证。
 
 ### POSIX Kudu 脚本内容分析
 
@@ -1465,8 +1465,26 @@ Windows Kudu 扫描原有的脚本扩展名识别、正则指标和命中阈值�
 
 ### Cleaner Plus 设置目录读取诊断
 
-Rust Cleaner Plus 设置区域读取当前数据目录失败时，以路径无关的消息写入会话 Activity 诊断；相同失败状态只记录一次，读取恢复后允许后续的新失败再次记录。原页面错误仍负责用户操作反馈。本次未覆盖 Python 的定位文件保存失败路径；Windows 专属 UI 路径未在 Windows 目标编译或运行。
+Rust Cleaner Plus 设置区域读取当前数据目录失败时，以路径无关的消息写入会话 Activity 诊断；相同失败状态只记录一次，读取恢复后允许后续的新失败再次记录。后续切片也为定位文件写入/删除失败增加路径无关的去重 Activity 诊断。原页面错误仍负责用户操作反馈；Windows 专属 UI 路径未在 Windows 目标编译或运行。
 
 ### Defender 联合扫描更新策略输入兼容
 
 Rust `CombinedScanUpdatePolicy` 现在对 ASCII 大小写不敏感地解析 UpdateThenScan 与 LocalScan，与 PowerShell `ValidateSet` 的 token 语义保持一致，同时将其他值拒绝为无效输入。app-core 格式检查及离线编译通过；app-cli 在当前 macOS 构建因既有 Windows 专属源码重复定义失败，Windows 目标和包装脚本实际运行未验证。
+
+## 2026-11-18 第二轮 Rust 迁移切片
+
+### Cleaner Plus 定位文件写入诊断
+
+设置页切换或重置 Cleaner Plus 数据目录时，如果原子写入/删除目录定位文件失败，Rust 以固定且不含路径或原始系统错误的消息写入会话 Activity；同一失败状态只记录一次，后续操作成功后重新启用诊断。原设置页仍显示底层操作错误。内部错误阶段标识由 Windows provider 导出为单一常量，避免调用层和 provider 的字符串漂移。未运行 Windows 目标构建或设置 UI。
+
+### Linux YARA-X 资源目录发现
+
+Linux 独立 YARA-X scanner 现在从 `APPDIR/usr/share`、`XDG_DATA_HOME`、`XDG_DATA_DIRS` 与可执行文件安装前缀的 `share` 目录发现 `osxutility`/`OSXUtility/databases/yaraX`。资源仍经过现有活动版本、manifest、许可证、引擎版本和摘要校验。该切片只补运行时发现；仓库没有独立 Linux packager，未新增打包/复制流程，也未做 Linux target 编译或安装运行验证。
+
+### Defender 维护 CLI 模式大小写兼容
+
+Rust `app-cli` 的维护模式解析现在对 ASCII 大小写不敏感，与 `InvokeDefenderMaintenance.ps1` 的 `ValidateSet` 行为一致；现有模式集合和派发保持不变。脚本中列出的 19 个旧模式均有 Rust 解析/派发分支。仅做静态复核与 diff 检查，未运行测试、构建、PowerShell 或 Windows 目标行为。
+
+### Linux Kudu 原生 ClamAV 补扫
+
+Linux 保留对 Downloads、Desktop、Documents 的递归 ClamAV 扫描，并新增一次有界的 `--file-list` 调用，对 Kudu 文件发现阶段在这些根目录以外找到、且扩展名符合上游 Linux 原生扫描名单的文件补扫。文件清单最多 20,000 项、单路径 16 KiB、总清单 8 MiB；文件最多 50 MiB、总扫描文件体积 4 GiB，复用 10 分钟扫描期限和既有输出上限。清单使用私有临时文件，路径要求 UTF-8、无换行、为允许扫描根内的非符号链接常规文件；重复项去除。补扫发现沿用已有摘要指纹、allowlist 与动作授权账本，结果仍受 500 项总上限约束；跳过文件、超时、输出截断、过期签名库或结果不完整时标记 partial。未运行真实 ClamAV 扫描或 Linux 目标构建。该补扫只扩大 Linux 原生 AV 的候选覆盖，不代表 Kudu 全阶段迁移完成。

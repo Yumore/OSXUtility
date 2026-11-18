@@ -8,6 +8,7 @@ use std::{collections::BTreeMap, time::SystemTime};
 use crate::ccleaner_builtin_rules::ensure_no_reparse_ancestors;
 
 const DIRECTORY_FILE_NAME: &str = "ccleaner-config-directory.json";
+pub const CCLEANER_DIRECTORY_LOCATOR_UPDATE_STAGE: &str = "更新 Cleaner Plus 配置目录记录";
 const DIRECTORY_FILE_VERSION: u64 = 1;
 const MAX_DIRECTORY_FILE_BYTES: u64 = 64 * 1024;
 const MAX_RULE_STATE_BYTES: u64 = 64 * 1024;
@@ -126,8 +127,10 @@ pub fn set_ccleaner_data_directory(directory: Option<&Path>) -> Result<PathBuf, 
     }
 
     match directory {
-        Some(_) => write_directory_pointer(&target)?,
-        None => remove_directory_pointer()?,
+        Some(_) => write_directory_pointer(&target)
+            .map_err(|error| error.at_stage(CCLEANER_DIRECTORY_LOCATOR_UPDATE_STAGE))?,
+        None => remove_directory_pointer()
+            .map_err(|error| error.at_stage(CCLEANER_DIRECTORY_LOCATOR_UPDATE_STAGE))?,
     }
     Ok(target)
 }
