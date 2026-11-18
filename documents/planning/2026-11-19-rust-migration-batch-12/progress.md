@@ -37,4 +37,5 @@
 - `a65c48ed feat(agent): support pi pet work layout`
 - `62f51cb0 feat(cleanup): add POSIX privacy traces and activity logs`
 - Batch notes and demand/logger updates are committed in a separate documentation commit.
-- Push is pending remote verification and delivery.
+- `origin/main` and local `HEAD` both resolve to `3949a3f6d62362d363a0c3e771be51870f6f0469`; the worktree is clean.
+- Batch 12 delivery is complete. The project-level Rust migration remains active, with the documented parity gaps carried forward.

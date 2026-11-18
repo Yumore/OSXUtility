@@ -4,7 +4,7 @@
 Continue the project-wide migration through four concrete feature-parity lanes while retaining legacy sources until parity and reachability reviews pass.
 
 ## Next Step
-Commit each reviewed feature slice separately, push under the standing authorization, and verify remote equality.
+Continue the project-level Rust migration under a new plan; batch 12 delivery is complete.
 
 ## Current Phase
 Phase 5
@@ -36,8 +36,8 @@ Phase 5
 ### Phase 5: Delivery
 - [x] Update the pi-rust demand/logger and add the Cleaner/POSIX batch logger under `documents/`
 - [x] Commit each completed feature separately, then commit batch delivery notes
-- [ ] Push under standing authorization and verify remote equality
-- **Status:** in_progress
+- [x] Push under standing authorization and verify remote equality
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |
