@@ -953,10 +953,7 @@ impl AgentChatPanel {
                 }
             }
             ui.small(language::text(language, "agent_chat_send_shortcut_hint"));
-            ui.small(language::text(
-                language,
-                "agent_chat_kill_ring_shortcut_hint",
-            ));
+            ui.small(language::text(language, "agent_chat_editor_shortcut_hint"));
             if self.pending_queue_submission.is_some() {
                 ui.horizontal(|ui| {
                     ui.spinner();

@@ -12,6 +12,12 @@ enum KillDirection {
     Forward,
 }
 
+#[derive(Clone, Copy)]
+enum JumpDirection {
+    Backward,
+    Forward,
+}
+
 #[derive(Default)]
 pub(crate) struct PromptEditor {
     kill_ring: VecDeque<String>,
@@ -19,6 +25,8 @@ pub(crate) struct PromptEditor {
     last_action_was_kill: bool,
     last_action_was_yank: bool,
     last_yank_range: Option<Range<usize>>,
+    jump_mode: Option<JumpDirection>,
+    pending_jump_target: Option<(JumpDirection, char)>,
 }
 
 impl PromptEditor {
@@ -29,10 +37,20 @@ impl PromptEditor {
         text: &mut String,
     ) -> bool {
         if !ui.memory(|memory| memory.has_focus(editor_id)) {
+            if let Some((direction, target)) = self.pending_jump_target.take() {
+                self.move_to_jump_target(ui, editor_id, text, direction, target);
+            }
             self.last_action_was_kill = false;
             self.last_action_was_yank = false;
             self.last_yank_range = None;
+            self.jump_mode = None;
             return false;
+        }
+
+        let mut handled_pending_jump = false;
+        if let Some((direction, target)) = self.pending_jump_target.take() {
+            self.move_to_jump_target(ui, editor_id, text, direction, target);
+            handled_pending_jump = true;
         }
 
         let events = ui.input(|input| input.events.clone());
@@ -77,6 +95,7 @@ impl PromptEditor {
             self.last_yank_range = None;
         }
 
+        let mut jump_target = None;
         let shortcut = ui.input_mut(|input| {
             if consume_exact_key(input, egui::Key::K, egui::Modifiers::CTRL) {
                 Some((Some(KillDirection::Forward), LineMode::ToEnd))
@@ -90,6 +109,14 @@ impl PromptEditor {
                 || consume_exact_key(input, egui::Key::Delete, egui::Modifiers::ALT)
             {
                 Some((Some(KillDirection::Forward), LineMode::NextWord))
+            } else if let Some(target) =
+                consume_jump_binding(input, egui::Modifiers::CTRL | egui::Modifiers::ALT)
+            {
+                jump_target = target;
+                Some((None, LineMode::JumpBackward))
+            } else if let Some(target) = consume_jump_binding(input, egui::Modifiers::CTRL) {
+                jump_target = target;
+                Some((None, LineMode::JumpForward))
             } else if !self.kill_ring.is_empty()
                 && consume_exact_key(input, egui::Key::Y, egui::Modifiers::CTRL)
             {
@@ -101,8 +128,22 @@ impl PromptEditor {
             }
         });
         let Some((direction, mode)) = shortcut else {
-            return false;
+            return self.handle_jump_target(ui) || handled_pending_jump;
         };
+        if matches!(mode, LineMode::JumpForward | LineMode::JumpBackward) {
+            let direction = match mode {
+                LineMode::JumpBackward => JumpDirection::Backward,
+                LineMode::JumpForward => JumpDirection::Forward,
+                _ => unreachable!(),
+            };
+            self.jump_mode = Some(direction);
+            if let Some(target) = jump_target {
+                self.jump_mode = None;
+                self.pending_jump_target = Some((direction, target));
+                ui.ctx().request_repaint();
+            }
+            return true;
+        }
 
         let mut state = TextEditState::load(ui.ctx(), editor_id).unwrap_or_default();
         let char_count = text.chars().count();
@@ -129,7 +170,10 @@ impl PromptEditor {
                 LineMode::ToStart => line_start(text, cursor)..cursor,
                 LineMode::PreviousWord => previous_word_start(text, cursor)..cursor,
                 LineMode::NextWord => cursor..next_word_end(text, cursor),
-                LineMode::Yank | LineMode::YankPop => unreachable!(),
+                LineMode::JumpBackward
+                | LineMode::JumpForward
+                | LineMode::Yank
+                | LineMode::YankPop => unreachable!(),
             }
         };
         if range.is_empty() {
@@ -223,6 +267,52 @@ impl PromptEditor {
         true
     }
 
+    fn handle_jump_target(&mut self, ui: &egui::Ui) -> bool {
+        let Some(direction) = self.jump_mode else {
+            return false;
+        };
+        let target = ui.input_mut(consume_next_text_character);
+        let Some(target) = target else {
+            return false;
+        };
+        self.jump_mode = None;
+        self.pending_jump_target = Some((direction, target));
+        ui.ctx().request_repaint();
+        true
+    }
+
+    fn move_to_jump_target(
+        &self,
+        ui: &egui::Ui,
+        editor_id: egui::Id,
+        text: &str,
+        direction: JumpDirection,
+        target: char,
+    ) {
+        let char_count = text.chars().count();
+        let mut state = TextEditState::load(ui.ctx(), editor_id).unwrap_or_default();
+        let cursor = state
+            .cursor
+            .char_range()
+            .map(|range| range.primary.index.min(char_count))
+            .unwrap_or(char_count);
+        let chars = text.chars().collect::<Vec<_>>();
+        let destination = match direction {
+            JumpDirection::Forward => {
+                (cursor.saturating_add(1)..char_count).find(|index| chars[*index] == target)
+            }
+            JumpDirection::Backward => (0..cursor.saturating_sub(1))
+                .rev()
+                .find(|index| chars[*index] == target),
+        };
+        if let Some(destination) = destination {
+            state
+                .cursor
+                .set_char_range(Some(CCursorRange::one(CCursor::new(destination))));
+            state.clone().store(ui.ctx(), editor_id);
+        }
+    }
+
     fn push_kill(&mut self, value: &str, direction: KillDirection) -> bool {
         if value.is_empty() || value.len() > MAX_KILL_ENTRY_BYTES {
             self.last_action_was_kill = false;
@@ -273,6 +363,8 @@ enum LineMode {
     ToEnd,
     PreviousWord,
     NextWord,
+    JumpBackward,
+    JumpForward,
     Yank,
     YankPop,
 }
@@ -315,6 +407,71 @@ fn consume_exact_key(
         !is_match
     });
     matched
+}
+
+fn consume_jump_binding(
+    input: &mut egui::InputState,
+    expected_modifiers: egui::Modifiers,
+) -> Option<Option<char>> {
+    let key_index = input.events.iter().position(|event| {
+        matches!(
+            event,
+            egui::Event::Key {
+                key: egui::Key::CloseBracket,
+                modifiers,
+                pressed: true,
+                ..
+            } if modifiers.matches_exact(expected_modifiers)
+        )
+    })?;
+    let target_event = input
+        .events
+        .iter()
+        .enumerate()
+        .skip(key_index + 1)
+        .find_map(|(index, event)| {
+            let egui::Event::Text(value) = event else {
+                return None;
+            };
+            let character = value.chars().next()?;
+            Some((index, character, value[character.len_utf8()..].to_owned()))
+        });
+
+    input.events.remove(key_index);
+    let Some((target_index, character, rest)) = target_event else {
+        return Some(None);
+    };
+    let target_index = target_index - 1;
+    if rest.is_empty() {
+        input.events.remove(target_index);
+    } else if let egui::Event::Text(value) = &mut input.events[target_index] {
+        *value = rest;
+    }
+    Some(Some(character))
+}
+
+fn consume_next_text_character(input: &mut egui::InputState) -> Option<char> {
+    let mut target = None;
+    let mut remove_index = None;
+    for (index, event) in input.events.iter_mut().enumerate() {
+        if let egui::Event::Text(value) = event {
+            let Some(character) = value.chars().next() else {
+                continue;
+            };
+            let rest = value[character.len_utf8()..].to_owned();
+            if rest.is_empty() {
+                remove_index = Some(index);
+            } else {
+                *value = rest;
+            }
+            target = Some(character);
+            break;
+        }
+    }
+    if let Some(index) = remove_index {
+        input.events.remove(index);
+    }
+    target
 }
 
 fn line_start(text: &str, cursor: usize) -> usize {

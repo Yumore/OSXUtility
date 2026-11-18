@@ -2262,7 +2262,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "agent_chat_input_hint" => ["输入消息…", "輸入訊息…", "Enter a message…"],
         "agent_chat_send" => ["发送", "傳送", "Send"],
         "agent_chat_send_shortcut_hint" => ["Cmd/Ctrl+Enter 发送，Enter 换行；空输入时用上/下键浏览历史。", "Cmd/Ctrl+Enter 傳送，Enter 換行；空白輸入時用上/下鍵瀏覽歷史。", "Cmd/Ctrl+Enter sends; Enter adds a line. Use Up/Down from an empty editor to browse prompts."],
-        "agent_chat_kill_ring_shortcut_hint" => ["Ctrl+K 删除到行尾，Ctrl+U 删除到行首，Ctrl+W/Alt+Backspace 删除前一个单词，Alt+D/Alt+Delete 删除后一个单词；Ctrl+Y 恢复，Alt+Y 轮换恢复记录（单条最多暂存 256 KiB，超过上限不执行删除）。", "Ctrl+K 刪除至行尾，Ctrl+U 刪除至行首，Ctrl+W/Alt+Backspace 刪除前一個單字，Alt+D/Alt+Delete 刪除後一個單字；Ctrl+Y 還原，Alt+Y 輪換還原記錄（單條最多暫存 256 KiB，超過上限不執行刪除）。", "Ctrl+K kills to line end, Ctrl+U to line start, Ctrl+W/Alt+Backspace kills the previous word, and Alt+D/Alt+Delete kills the next word; Ctrl+Y restores and Alt+Y cycles through kills (up to 256 KiB per entry)."],
+        "agent_chat_editor_shortcut_hint" => ["Ctrl+K/U 删除到行尾/首；Ctrl+W/Alt+Backspace 删除前一词，Alt+D/Alt+Delete 删除后一词。Ctrl+Y 恢复，Alt+Y 轮换。Ctrl+] 后输入字符跳到下一处，Ctrl+Alt+] 跳到上一处。单条暂存上限 256 KiB。", "Ctrl+K/U 刪除至行尾/首；Ctrl+W/Alt+Backspace 刪除前一詞，Alt+D/Alt+Delete 刪除後一詞。Ctrl+Y 還原，Alt+Y 輪換。Ctrl+] 後輸入字元跳至下一處，Ctrl+Alt+] 跳至上一處。單條暫存上限 256 KiB。", "Ctrl+K/U kills to line end/start; Ctrl+W/Alt+Backspace kills the previous word, Alt+D/Alt+Delete the next. Ctrl+Y restores; Alt+Y cycles. Press Ctrl+] then a character to jump forward, Ctrl+Alt+] for the previous match. Kill entries are capped at 256 KiB."],
         "agent_chat_cancel" => ["停止生成", "停止產生", "Stop generating"],
         "agent_chat_sending" => ["正在生成回复…", "正在產生回覆…", "Generating a response…"],
         "agent_chat_user" => ["你", "你", "You"],
