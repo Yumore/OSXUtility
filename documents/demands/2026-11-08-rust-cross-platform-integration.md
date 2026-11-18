@@ -1430,3 +1430,9 @@ POSIX Kudu 恶意软件扫描现在读取独立的 `https://cloud.usekudu.com/ap
 POSIX Kudu 文件扫描现在将上游 `Suspicious.DoubleExtension` 检查作为独立启发式运行，不再依赖云端 YARA-X 规则缓存。对有界发现列表中的普通文件，Rust 在拒绝符号链接的打开流程中读取扫描快照并计算 SHA-256；命中显示为高危、默认选中、来源“启发式”，仍须通过同一摘要授权账本才能执行隔离等动作。若同一文件已有有效 YARA 签名命中，保留签名结果而不重复增加双扩展发现。缓存不可用时仍显示文件名启发式结果，同时明确报告签名阶段不可用及部分扫描。
 
 本次只补齐这一启发式的缓存独立性；POSIX Kudu 扫描仍局限于当前配置的现存 Downloads、Desktop、Documents，不能据此宣告其余平台/系统扫描阶段迁移完成。`KUDU_SCAN_FULL_COVERAGE_MIGRATED` 保持 false，旧语言源码继续保留。锁定离线 macOS `cargo check`、定向 Rust 2021 rustfmt 与 `git diff --check` 通过。未运行测试、无规则缓存/有效缓存下的实际扫描、文件操作、GUI 或 Linux/Windows 构建。
+
+## 2026-11-18 macOS Kudu 代码签名完整性扫描
+
+macOS Kudu 文件扫描现在对 `.app`、`.dylib`、`.so`、`.bundle` 目标运行 `/usr/bin/codesign --verify --deep --strict`，签名有效或文件未签名均不报威胁；只有输出明确指向无效/被修改签名或封存资源损坏时才报告高危 `OSX.TamperedBinary`。Rust 命令使用无 shell 参数调用、10 秒单目标超时、64 KiB 诊断上限、扫描取消和总扫描时限；命中目标在验证前后以拒绝符号链接的安全读取取得摘要，只有验证期间内容保持不变的发现才进入处置授权。错误、超时、不可读内容、变化内容或遍历上限会标记结果不完整。Linux 继续按平台检测使用 ClamAV；macOS 代码签名作为 native 阶段，若系统另有 ClamAV，Rust 也保留该额外扫描。
+
+仍只扫描 POSIX Kudu provider 配置的现存 Downloads、Desktop、Documents，未达到全盘或所有上游阶段覆盖；`KUDU_SCAN_FULL_COVERAGE_MIGRATED` 仍为 false，不清理旧语言源码。锁定离线 macOS `cargo check`、定向 Rust 2021 rustfmt 和 `git diff --check` 通过。未运行测试、实际 codesign 检查、签名篡改样本验证、隔离动作、GUI、Linux/Windows 构建或打包。

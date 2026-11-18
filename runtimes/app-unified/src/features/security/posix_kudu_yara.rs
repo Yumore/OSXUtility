@@ -20,12 +20,12 @@ const RULES_URL: &str = "https://cloud.usekudu.com/api/yara-rules";
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 const MAX_COMPILED_RULE_BYTES: u64 = 512 * 1024 * 1024;
-const MAX_SCAN_FILE_BYTES: u64 = 50 * 1024 * 1024;
-const MAX_SCAN_TOTAL_BYTES: u64 = 4 * 1024 * 1024 * 1024;
-const MAX_SCAN_FILES: usize = 20_000;
-const MAX_SCAN_DIRECTORIES: usize = 100_000;
-const MAX_FINDINGS: usize = 500;
-const MAX_SCAN_DURATION: Duration = Duration::from_secs(30 * 60);
+pub(super) const MAX_SCAN_FILE_BYTES: u64 = 50 * 1024 * 1024;
+pub(super) const MAX_SCAN_TOTAL_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+pub(super) const MAX_SCAN_FILES: usize = 20_000;
+pub(super) const MAX_SCAN_DIRECTORIES: usize = 100_000;
+pub(super) const MAX_FINDINGS: usize = 500;
+pub(super) const MAX_SCAN_DURATION: Duration = Duration::from_secs(30 * 60);
 const PER_FILE_TIMEOUT: Duration = Duration::from_secs(5);
 const SKIP_DIRS: &[&str] = &[
     "node_modules",
@@ -489,9 +489,9 @@ struct RuleFields {
     filename_only: bool,
 }
 
-struct Discovery {
-    paths: Vec<PathBuf>,
-    incomplete: bool,
+pub(super) struct Discovery {
+    pub(super) paths: Vec<PathBuf>,
+    pub(super) incomplete: bool,
 }
 
 struct CacheStage {
@@ -781,7 +781,7 @@ fn remove_cache_artifact(path: &Path) -> Result<(), String> {
     .map_err(|error| format!("清理 Kudu YARA 缓存失败：{error}"))
 }
 
-fn discover_files(
+pub(super) fn discover_files(
     roots: &[PathBuf],
     user_data_directory: &Path,
     cancellation: &CancellationToken,
@@ -897,7 +897,7 @@ fn discover_files(
     Ok(output)
 }
 
-fn read_scan_file(path: &Path) -> Result<Vec<u8>, String> {
+pub(super) fn read_scan_file(path: &Path) -> Result<Vec<u8>, String> {
     let before = fs::symlink_metadata(path).map_err(|error| error.to_string())?;
     if before.file_type().is_symlink() || !before.is_file() || before.len() > MAX_SCAN_FILE_BYTES {
         return Err("Kudu YARA target is not a bounded regular file.".to_owned());
