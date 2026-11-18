@@ -688,3 +688,11 @@ macOS/Linux 统一 Automation 页接入 POSIX schedule store、使用本地时�
 复核中修正一处扫描器 `Result` 类型错误、面板对 Windows 本地时间 API 的平台依赖、schedule runtime trait-object coercion 与一处 UI borrow。第二轮复核后，completion API 会报告状态是否真正提交；已完成扫描即使计划被修改仍保留数量历史并标记 partial，取消中的扫描不记历史；繁忙分支只在延期提交成功后报告延期。worker 在发出完成消息前释放 run guard，主线程只 join 已结束 worker，退出最多等待 8 秒；runner 的 POSIX 提示和授权原因均使用三语字典。扫描依赖路径级元数据检查，没有使用 descriptor-relative 遍历，因此并发文件系统变化仍可能与检查竞态；当前计划 runner 只读取候选并记录数量、不删除文件，任何 POSIX apply 功能都需要先重新设计该边界。验证：定向 Rust 2021 `rustfmt --check`、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过，仍有既有 `app-integration`/Homebrew dead-code 与依赖 future-incompatibility 警告。未运行测试、Linux target 构建、DST 实际运行、系统扫描、GUI 或 app packaging；不能据此证明运行时或跨平台调度行为，整体 Kudu 覆盖标志继续为 false，也未删除 Swift/Python/C# 等旧源码。
 
 2026-11-19 Cleaner Plus 磁盘空间 worker 断连诊断：Rust Windows Cleanup 页遇到扫描、删除或定位 worker 通道断连时，写入最多三次固定文本 Activity 会话错误；不记录异常详情、文件名或路径。现有页面错误和删除不确定性处理不变。Rust 2021 `rustfmt --check` 与 scoped `git diff --check` 通过；未运行测试、构建、Windows target 编译或运行。Python 源码保留。
+
+## 2026-11-19 四路 Rust 迁移复核结果
+
+- pi-rust double-Esc 偏好和 Material composer 逻辑现已实现；独立审查通过，保留 egui 无逐事件时间戳造成的低概率时序差异说明。
+- Kudu 行为对照源为 [AdventDevInc/kudu](https://github.com/AdventDevInc/kudu) v3.8.0、commit `f7fbe86ff8b604349ff91cb0c47ebdafb67f01a9`、MIT；本轮未复制或修改上游源。当前只迁入 Windows Recent 与 Office Recent 目录的直接 `.lnk` 子集。候选默认未选中，批量全选跳过这两类，Material 页面提供三语分页审核和现有回收站处置。Windows 注册表 MRU、Jump Lists、macOS/Linux traces 和 shell history 仍未迁移。清理收据 `path_logging=false` 时，现有 provider 会在持久化前去掉明细路径。
+- POSIX 上游审计确认 exclusions 编辑入口已经存在，本轮没有其它适合独立迁入的安全扫描差异；Cleaner Plus 断连诊断已单独提交为 `e5ed5d76`。
+- 定向 Rust 2021 `rustfmt --check`、`git diff --check`、Windows 规则 JSON 解析和 planning validator 通过。锁定离线 `cargo check --jobs 6 -p app-unified --bin osxutility-unified --target x86_64-apple-darwin` 通过，存在既有 dead-code 与 `block` future-incompatibility 警告。当前主机只有 macOS Rust target；Kudu Windows provider 分支没有 target 编译覆盖。未运行测试、release build、Windows/Linux build、GUI 或平台运行验证。
+- 当前 tracked source 数量：Swift 0、C# 0、Python 3、PowerShell source (`.ps1`/`.psm1`/`.psd1`) 220、JS/TS 553（含 1 个 `.mjs`）、Rust 720 `.rs`、shell 4、cmd/batch 1。Rust 总量含 vendored/upstream；Python 和 JS/TS 仍含上游源码。没有删除 legacy 源码，Kudu 完整覆盖和项目整体迁移继续未完成。

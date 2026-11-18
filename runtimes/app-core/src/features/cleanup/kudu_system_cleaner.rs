@@ -139,6 +139,7 @@ pub struct KuduSystemCleanItem {
     pub size_bytes: u64,
     pub modified_unix_ms: u64,
     pub recency_cutoff_unix_ms: u64,
+    pub bypass_recency_cutoff: bool,
     pub selected: bool,
 }
 
@@ -304,6 +305,7 @@ mod tests {
                     size_bytes: 12,
                     modified_unix_ms: 1,
                     recency_cutoff_unix_ms: 1,
+                    bypass_recency_cutoff: false,
                     selected: true,
                 }],
                 total_size_bytes: 12,

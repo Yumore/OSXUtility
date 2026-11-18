@@ -178,6 +178,7 @@ mod tests {
             size_bytes: 128,
             modified_unix_ms: 1,
             recency_cutoff_unix_ms: 0,
+            bypass_recency_cutoff: false,
             selected: true,
         }
     }

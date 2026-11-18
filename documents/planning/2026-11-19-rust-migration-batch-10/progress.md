@@ -21,26 +21,43 @@
   - Same plan files above.
 
 ### Phase 3: Implementation
-- **Status:** in_progress
+- **Status:** complete
 - Actions taken:
   - Launched four subtask agents for Cleaner Plus parity, POSIX Kudu review, Kudu upstream parity, and independent pi-rust review; the root is implementing/reviewing the pi-rust lane.
 - Cleaner Plus disk-space worker-disconnect diagnostics are implemented and committed as the Cleaner Plus worker-disconnect slice; independent root review confirms the new sampled message is path-free and leaves task/error/deletion state behavior unchanged.
 - POSIX settings audit corrected an initial false gap: exclusion editing already exists; source comparison found no safe standalone missing POSIX Kudu scan stage, so that lane is closed without a code change.
-- Independent pi-rust review found strict-modifier and same-frame double-press issues; root now matches only unmodified non-repeat Esc events and counts multiple presses collected in one egui frame.
-- Targeted Rust 2021 `rustfmt --check` on the three pi-rust files, repository `git diff --check`, and planning format validation pass. No Cargo check or tests have run in this batch yet.
+- Independent pi-rust review found strict-modifier and same-frame double-press issues; root now matches only unmodified Esc key-down events, includes OS key repeats like pinned pi-rust, and counts multiple presses collected in one egui frame.
+- Independent follow-up review found no blocking pi-rust parity issue. Egui does not timestamp individual key events, so a UI stall over 500 ms could make old events collected into one frame look simultaneous.
+- Targeted Rust 2021 `rustfmt --check` on all changed Rust files, `git diff --check`, Windows resource JSON parsing, and planning format validation pass. The first locked offline macOS app Cargo check exposed one loaded-settings type mismatch; after fixing it, the same check passed with existing dead-code and `block` future-compatibility warnings. No tests were run.
+- Kudu worker implemented a Windows-only Privacy Traces subset: direct `.lnk` entries under Windows Recent and Office Recent; candidates stay unchecked and bulk selection skips them. It reuses the existing confirmation/recycle path and documents that macOS/Linux traces, registry MRU, Jump Lists, and pinned items remain unmigrated. Localized per-target pagination makes all candidates individually reachable, while ordinary targets retain their original first-300 display behavior. Root review verified receipt persistence removes paths while `path_logging` is disabled.
+- Current Rust sysroot contains only `x86_64-apple-darwin`; the Windows-only Kudu provider code was not target-compiled.
 - Files created/modified:
   - Cleaner Plus implementation: `runtimes/app-unified/src/features/cleanup/ccleaner_space_usage_panel.rs`.
+  - Kudu Windows scan/presentation files listed by `git status`; implementation and source review are complete.
   - Four-way batch records under this directory.
+
+### Phase 4: Testing & Verification
+- **Status:** complete
+- Checks completed: targeted Rust 2021 `rustfmt --check`, `git diff --check`, Windows resource JSON parse, planning validator, and `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified --target x86_64-apple-darwin`.
+- The host check compiles the app for macOS and does not compile Windows-only `cfg` branches. No tests, release package, Windows/Linux target build, or GUI/runtime validation were run.
+
+### Phase 5: Delivery
+- **Status:** in_progress
+- Demand/logger and umbrella migration records are updated. Separate pi-rust and Kudu commits and the authorized push remain.
 
 ## Test Results
 
 | Check | Input | Expected | Actual | Status |
 |-------|-------|----------|--------|--------|
+| Rust formatting | All changed Rust files, edition 2021 | No formatting diffs | Passed | pass |
+| Diff and metadata | Working diff, Windows rules JSON, batch plan | Whitespace clean; JSON valid; plan structure valid | Passed | pass |
+| Cargo compile check | `app-unified`, macOS x86_64 target, locked/offline | Compile app target | Passed after one settings-type fix; existing warnings only | pass |
 
 ## Error Log
 
 | Timestamp | Error | Attempt | Resolution |
 |-----------|-------|---------|------------|
+| 2026-11-19 | Initial Cargo check found `String` treated as `Option<String>` in settings panel load | 1 | Use normalized `String` directly and rerun check successfully. |
 
 ## Errors Encountered
 

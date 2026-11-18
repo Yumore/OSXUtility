@@ -6,11 +6,11 @@ Advance four independent Rust migration slices while retaining the unified egui 
 
 ## Next Step
 
-Complete four bounded implementation/review lanes, then independently review, validate, document, commit, and push the finished migration batch.
+Commit the reviewed pi-rust and Kudu changes separately, push the completed batch under the user's standing authorization, then continue auditing remaining Rust feature gaps. Full migration is still active.
 
 ## Current Phase
 
-Phase 3: Implementation
+Phase 5: Delivery
 
 ## Phases
 
@@ -28,23 +28,23 @@ Phase 3: Implementation
 - **Status:** complete
 
 ### Phase 3: Implementation
-- [ ] Complete pi-rust double-Esc preference and action handling
+- [x] Complete pi-rust double-Esc preference and action handling
 - [x] Implement one confirmed Cleaner Plus behavior gap in Rust
 - [x] Complete the POSIX Kudu gap audit; record that the exclusion UI already exists and no other safe standalone scan gap was confirmed
-- [ ] Implement one confirmed Kudu user-facing gap in Rust
-- **Status:** in_progress
+- [x] Implement one confirmed Kudu user-facing gap in Rust
+- **Status:** complete
 
 ### Phase 4: Testing & Verification
-- [ ] Run allowed formatting and diff checks; do not run tests unless requested
-- [ ] Run one locked offline Cargo check after ensuring no build is active
-- [ ] Independently review all changed code and preserve validation limits
-- **Status:** pending
+- [x] Run allowed formatting and diff checks; do not run tests unless requested
+- [x] Run one locked offline Cargo check after ensuring no build is active
+- [x] Independently review all changed code and preserve validation limits
+- **Status:** complete
 
 ### Phase 5: Delivery
-- [ ] Update demand, logger, and migration planning records
+- [x] Update demand, logger, and migration planning records
 - [ ] Keep one scoped local commit per completed migration issue
 - [ ] Push under the user's standing authorization and verify remote head
-- **Status:** pending
+- **Status:** in_progress
 
 ## Key Questions
 
@@ -63,7 +63,7 @@ Phase 3: Implementation
 
 | Error | Attempt | Resolution |
 |-------|---------|------------|
-|          |         |            |
+| Cargo check reported that the loaded double-Esc action was already a `String` | 1 | Used the normalized loaded value directly; reran the locked offline macOS app check successfully. |
 
 ## Notes
 

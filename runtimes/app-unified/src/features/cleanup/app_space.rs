@@ -20,6 +20,8 @@ use std::time::SystemTime;
 mod sort_order;
 use sort_order::SortOrder;
 
+const PRIVACY_TARGET_PAGE_SIZE: usize = 300;
+
 pub(super) struct AppSpacePanel {
     activity_tasks: ActivityTaskHandle,
     provider: Arc<app_platform_windows::WindowsKuduSystemCleaner>,
@@ -49,6 +51,7 @@ pub(super) struct AppSpacePanel {
     managed_running: Option<KuduSystemManagedCleanupAction>,
     managed_confirmed: HashSet<String>,
     managed_confirmation: HashMap<String, String>,
+    target_review_pages: HashMap<String, usize>,
     managed_outcome: Option<KuduSystemManagedCleanupOutcome>,
     managed_error: Option<String>,
     search: String,
@@ -84,6 +87,7 @@ impl AppSpacePanel {
             managed_running: None,
             managed_confirmed: HashSet::new(),
             managed_confirmation: HashMap::new(),
+            target_review_pages: HashMap::new(),
             managed_outcome: None,
             managed_error: None,
             search: String::new(),
@@ -301,7 +305,9 @@ impl AppSpacePanel {
                         .flat_map(|scan| scan.targets.iter_mut())
                         .flat_map(|target| &mut target.items)
                     {
-                        item.selected = true;
+                        if !item.bypass_recency_cutoff {
+                            item.selected = true;
+                        }
                     }
                     self.confirmed = false;
                 }
@@ -764,6 +770,7 @@ impl AppSpacePanel {
     fn show_target_review(&mut self, ui: &mut egui::Ui, language: crate::language::Language) {
         let busy = self.busy();
         let confirmed = &mut self.confirmed;
+        let target_review_pages = &mut self.target_review_pages;
         let Some(scan) = &mut self.scan else {
             return;
         };
@@ -771,6 +778,8 @@ impl AppSpacePanel {
             .max_height(260.0)
             .show(ui, |ui| {
                 for target in &mut scan.targets {
+                    let target_label =
+                        localized_privacy_target_label(language, &target.subcategory);
                     let optional = if target.optional_cache_reset {
                         crate::language::text(language, "app_space_optional_cache_suffix")
                     } else {
@@ -780,20 +789,74 @@ impl AppSpacePanel {
                         language,
                         "app_space_target_summary",
                         &[
-                            ("target", target.subcategory.clone()),
+                            ("target", target_label),
                             ("optional", optional.to_owned()),
                             ("items", target.items.len().to_string()),
                             ("bytes", format_bytes(target.total_size_bytes)),
                         ],
                     ))
                     .show(ui, |ui| {
+                        if let Some(note) = privacy_target_note(language, &target.subcategory) {
+                            ui.label(note);
+                        }
                         if target.optional_cache_reset {
                             ui.label(crate::language::text(
                                 language,
                                 "app_space_optional_cache_warning",
                             ));
                         }
-                        for item in target.items.iter_mut().take(300) {
+                        let privacy_target =
+                            target.items.iter().any(|item| item.bypass_recency_cutoff);
+                        let page_count = target.items.len().div_ceil(PRIVACY_TARGET_PAGE_SIZE);
+                        let page = if privacy_target {
+                            let page = target_review_pages
+                                .entry(target.subcategory.clone())
+                                .or_default();
+                            *page = (*page).min(page_count.saturating_sub(1));
+                            if page_count > 1 {
+                                ui.horizontal(|ui| {
+                                    if ui
+                                        .add_enabled(
+                                            !busy && *page > 0,
+                                            egui::Button::new(privacy_page_previous_label(
+                                                language,
+                                            )),
+                                        )
+                                        .clicked()
+                                    {
+                                        *page = (*page).saturating_sub(1);
+                                    }
+                                    ui.label(privacy_page_count_label(
+                                        language,
+                                        *page + 1,
+                                        page_count,
+                                    ));
+                                    if ui
+                                        .add_enabled(
+                                            !busy && *page + 1 < page_count,
+                                            egui::Button::new(privacy_page_next_label(language)),
+                                        )
+                                        .clicked()
+                                    {
+                                        *page = (*page).saturating_add(1);
+                                    }
+                                });
+                            }
+                            *page
+                        } else {
+                            0
+                        };
+                        let start = if privacy_target {
+                            page.saturating_mul(PRIVACY_TARGET_PAGE_SIZE)
+                        } else {
+                            0
+                        };
+                        for item in target
+                            .items
+                            .iter_mut()
+                            .skip(start)
+                            .take(PRIVACY_TARGET_PAGE_SIZE)
+                        {
                             ui.horizontal(|ui| {
                                 if ui
                                     .add_enabled(!busy, egui::Checkbox::new(&mut item.selected, ""))
@@ -808,11 +871,14 @@ impl AppSpacePanel {
                                 ));
                             });
                         }
-                        if target.items.len() > 300 {
+                        if !privacy_target && target.items.len() > PRIVACY_TARGET_PAGE_SIZE {
                             ui.label(crate::language::text_with_values(
                                 language,
                                 "app_space_more_items",
-                                &[("count", (target.items.len() - 300).to_string())],
+                                &[(
+                                    "count",
+                                    (target.items.len() - PRIVACY_TARGET_PAGE_SIZE).to_string(),
+                                )],
                             ));
                         }
                     });
@@ -825,6 +891,7 @@ impl AppSpacePanel {
             return;
         }
         self.scan = None;
+        self.target_review_pages.clear();
         self.error = None;
         self.result = None;
         self.progress = None;
@@ -1351,6 +1418,87 @@ fn managed_target_key(target: &KuduSystemManagedCleanupTarget) -> String {
         "{:?}\u{1f}{}\u{1f}{:?}",
         target.action, target.subcategory, target.identity
     )
+}
+
+fn localized_privacy_target_label(
+    language: crate::language::Language,
+    subcategory: &str,
+) -> String {
+    let label = match (language.effective(), subcategory) {
+        (crate::language::Language::SimplifiedChinese, "Recent Items Shortcuts") => {
+            "最近项目快捷方式"
+        }
+        (crate::language::Language::TraditionalChinese, "Recent Items Shortcuts") => "最近項目捷徑",
+        (_, "Recent Items Shortcuts") => "Recent Item Shortcuts",
+        (crate::language::Language::SimplifiedChinese, "Office Recent File Shortcuts") => {
+            "Office 最近文件快捷方式"
+        }
+        (crate::language::Language::TraditionalChinese, "Office Recent File Shortcuts") => {
+            "Office 最近檔案捷徑"
+        }
+        (_, "Office Recent File Shortcuts") => "Office Recent File Shortcuts",
+        _ => return subcategory.to_owned(),
+    };
+    label.to_owned()
+}
+
+fn privacy_target_note(
+    language: crate::language::Language,
+    subcategory: &str,
+) -> Option<&'static str> {
+    match (language.effective(), subcategory) {
+        (crate::language::Language::SimplifiedChinese, "Recent Items Shortcuts") => Some(
+            "仅限 Windows：扫描 Windows Recent 目录中的直接 .lnk 文件。请逐项勾选后移除；跳转列表、已固定项目和注册表中的最近文档列表不会更改，应用之后可能重新创建快捷方式。",
+        ),
+        (crate::language::Language::TraditionalChinese, "Recent Items Shortcuts") => Some(
+            "僅限 Windows：掃描 Windows Recent 目錄中的直接 .lnk 檔案。請逐項勾選後移除；跳轉清單、已釘選項目和登錄中的最近文件清單不會變更，應用程式之後可能重新建立捷徑。",
+        ),
+        (_, "Recent Items Shortcuts") => Some(
+            "Windows only: Scans direct .lnk files in Windows Recent. Select each one to remove it; Jump Lists, pinned items, and registry recent-document lists are unchanged. Apps may recreate shortcuts later.",
+        ),
+        (crate::language::Language::SimplifiedChinese, "Office Recent File Shortcuts") => Some(
+            "仅限 Windows：扫描 Office Recent 目录中的直接 .lnk 文件。请逐项勾选后移除；Office 应用内的最近记录和注册表 MRU 列表不受影响。",
+        ),
+        (crate::language::Language::TraditionalChinese, "Office Recent File Shortcuts") => Some(
+            "僅限 Windows：掃描 Office Recent 目錄中的直接 .lnk 檔案。請逐項勾選後移除；Office 應用程式內的最近記錄和登錄 MRU 清單不受影響。",
+        ),
+        (_, "Office Recent File Shortcuts") => Some(
+            "Windows only: Scans direct .lnk files in Office Recent. Select each one to remove it; Office's in-app recent list and registry MRU lists are unchanged.",
+        ),
+        _ => None,
+    }
+}
+
+fn privacy_page_previous_label(language: crate::language::Language) -> &'static str {
+    match language.effective() {
+        crate::language::Language::SimplifiedChinese => "上一页",
+        crate::language::Language::TraditionalChinese => "上一頁",
+        _ => "Previous",
+    }
+}
+
+fn privacy_page_next_label(language: crate::language::Language) -> &'static str {
+    match language.effective() {
+        crate::language::Language::SimplifiedChinese => "下一页",
+        crate::language::Language::TraditionalChinese => "下一頁",
+        _ => "Next",
+    }
+}
+
+fn privacy_page_count_label(
+    language: crate::language::Language,
+    current_page: usize,
+    page_count: usize,
+) -> String {
+    match language.effective() {
+        crate::language::Language::SimplifiedChinese => {
+            format!("第 {current_page} 页，共 {page_count} 页")
+        }
+        crate::language::Language::TraditionalChinese => {
+            format!("第 {current_page} 頁，共 {page_count} 頁")
+        }
+        _ => format!("Page {current_page} of {page_count}"),
+    }
 }
 
 fn managed_action_name(

@@ -713,6 +713,7 @@ fn item_from_metadata(
             .map(|duration| duration.as_millis().min(u128::from(u64::MAX)) as u64)
             .unwrap_or_default(),
         recency_cutoff_unix_ms: system_time_unix_ms(&cutoff),
+        bypass_recency_cutoff: false,
         selected: false,
     })
 }

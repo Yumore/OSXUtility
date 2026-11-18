@@ -209,6 +209,7 @@ fn clean_selected_leftovers(
             size_bytes: item.size,
             modified_unix_ms: item.last_modified,
             recency_cutoff_unix_ms: item.recency_cutoff,
+            bypass_recency_cutoff: false,
             selected: true,
         };
         let expected_size = item.size;

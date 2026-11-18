@@ -2,6 +2,8 @@
   "$schema": "../schema/rules.schema.json",
   "type": "system",
   "cleanTargets": [
+    { "path": "${APPDATA}/Microsoft/Windows/Recent", "subcategory": "Recent Items Shortcuts", "directFileExtension": "lnk", "bypassRecencyCutoff": true },
+    { "path": "${APPDATA}/Microsoft/Office/Recent", "subcategory": "Office Recent File Shortcuts", "directFileExtension": "lnk", "bypassRecencyCutoff": true },
     { "path": "${LOCALAPPDATA}/Temp", "subcategory": "User Temp Files", "deepRecencyCheck": true, "description": "Temporary files created by applications and the current user session; recent descendants are protected through cleanup" },
     { "path": "${WINDIR}/SystemTemp", "subcategory": "SYSTEM Account Temp Files", "needsAdmin": true, "deepRecencyCheck": true, "description": "Temporary files from processes running as SYSTEM on current Windows 11 builds; recent descendants are protected through cleanup" },
     { "path": "${WINDIR}/Temp", "subcategory": "System Temp Files", "description": "Temporary files created by Windows services and system processes" },

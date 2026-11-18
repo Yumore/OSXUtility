@@ -1562,3 +1562,9 @@ Windows Kudu 计划执行已保存的 `cve-scan` 任务时，使用现存只读�
 ## 2026-11-19 Cleaner Plus 磁盘空间 worker 断连诊断
 
 Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连时，现记录最多三次、固定且不含路径或异常文本的 Activity 会话诊断。已有页面错误、任务状态以及删除结果不确定时清空旧扫描结果的行为保持不变。诊断不能证明任务实际完成或清理结果；Python 源码继续保留。定向 Rust 2021 `rustfmt --check` 与文件级 `git diff --check` 通过；未运行测试、构建或 Windows 运行验证。
+
+## 2026-11-19 pi-rust 与 Kudu 功能补齐
+
+- Agent Settings 增加 pi-rust `doubleEscapeAction` 的 `tree`、`fork`、`none` 三种选择，默认沿用上游 `tree`；统一聊天仅在输入框聚焦且空、会话空闲、无附件及待处理交互时响应两次无修饰键 Esc。复用现有会话树和分叉动作，保留上游 500 ms 窗口。egui 输入事件没有逐事件时间戳，UI 停顿期间延迟处理的一帧可能无法精确匹配上游按键间隔；该边界已记录，实际桌面验证待完成。
+- Windows Kudu Privacy Traces 本轮只补充两个上游目标：Windows Recent 与 Office Recent 目录的直接 `.lnk` 子项。行为对照源为 [AdventDevInc/kudu](https://github.com/AdventDevInc/kudu)，v3.8.0，commit `f7fbe86ff8b604349ff91cb0c47ebdafb67f01a9`，MIT；本轮没有复制或修改上游源文件。候选默认不选中，批量全选跳过，逐项确认后进入现有回收站流程；Material UI 对这两个目标提供三语说明和每页 300 项的审核分页。清理收据沿用现有 `path_logging=false` 脱敏，不持久化详情路径。注册表 MRU、Jump Lists、固定项目、macOS/Linux 痕迹和 shell history 未迁移；对应非 Rust 源码保留。
+- Cleaner Plus worker 断连诊断、POSIX Kudu exclusion UI 与无新增安全扫描缺口的源码审计，以及本节 pi-rust/Kudu 子集均不是全量迁移完成证明。后续仍需验证编译和目标平台运行；Kudu 全覆盖及非 Rust 组件清理门继续关闭。

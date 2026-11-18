@@ -128,6 +128,7 @@ mod tests {
                     size_bytes: bytes,
                     modified_unix_ms: 0,
                     recency_cutoff_unix_ms: 0,
+                    bypass_recency_cutoff: false,
                     selected: false,
                 };
                 count

@@ -190,6 +190,10 @@ struct SystemTarget {
     cleanup_action: Option<String>,
     #[serde(default)]
     cache_reset: bool,
+    #[serde(default)]
+    direct_file_extension: Option<String>,
+    #[serde(default)]
+    bypass_recency_cutoff: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -444,8 +448,24 @@ impl KuduSystemCleanerProvider for WindowsKuduSystemCleaner {
                 optional_cache_reset: target.cache_reset,
                 ..KuduSystemCleanTargetResult::default()
             };
+            let bypass_recency_cutoff =
+                target.direct_file_extension.is_some() && target.bypass_recency_cutoff;
             for root in paths {
-                let candidates = collect_root(&root, &misc.protected_event_logs, &mut context)?;
+                let candidates = if let Some(extension) = target.direct_file_extension.as_deref() {
+                    if target.child_subdir.is_some() || !valid_direct_file_extension(extension) {
+                        result.unsupported_targets.push(target.subcategory.clone());
+                        Vec::new()
+                    } else {
+                        collect_direct_extension_files(
+                            &root,
+                            extension,
+                            bypass_recency_cutoff,
+                            &mut context,
+                        )?
+                    }
+                } else {
+                    collect_root(&root, &misc.protected_event_logs, &mut context)?
+                };
                 for candidate in candidates {
                     if context.total_found >= KUDU_SYSTEM_CLEANER_MAX_ITEMS {
                         return Err("Kudu 系统清理扫描结果超过 100,000 项安全上限。".to_owned());
@@ -461,8 +481,13 @@ impl KuduSystemCleanerProvider for WindowsKuduSystemCleaner {
                         path: candidate.path.to_string_lossy().into_owned(),
                         size_bytes: candidate.size_bytes,
                         modified_unix_ms: candidate.modified_unix_ms,
-                        recency_cutoff_unix_ms: system_time_unix_ms(&context.cutoff),
-                        selected: !target.cache_reset,
+                        recency_cutoff_unix_ms: if bypass_recency_cutoff {
+                            u64::MAX
+                        } else {
+                            system_time_unix_ms(&context.cutoff)
+                        },
+                        bypass_recency_cutoff,
+                        selected: !target.cache_reset && !bypass_recency_cutoff,
                     });
                 }
             }
@@ -510,6 +535,7 @@ impl KuduSystemCleanerProvider for WindowsKuduSystemCleaner {
                         size_bytes: candidate.size_bytes,
                         modified_unix_ms: candidate.modified_unix_ms,
                         recency_cutoff_unix_ms: system_time_unix_ms(&context.cutoff),
+                        bypass_recency_cutoff: false,
                         selected: false,
                     });
                 }
@@ -566,6 +592,7 @@ impl KuduSystemCleanerProvider for WindowsKuduSystemCleaner {
                         size_bytes: candidate.size_bytes,
                         modified_unix_ms: candidate.modified_unix_ms,
                         recency_cutoff_unix_ms: system_time_unix_ms(&context.cutoff),
+                        bypass_recency_cutoff: false,
                         selected: !target.cache_reset,
                     });
                 }
@@ -732,6 +759,7 @@ impl KuduSystemCleanerProvider for WindowsKuduSystemCleaner {
                     size_bytes: candidate.size_bytes,
                     modified_unix_ms: candidate.modified_unix_ms,
                     recency_cutoff_unix_ms: system_time_unix_ms(&context.cutoff),
+                    bypass_recency_cutoff: false,
                     selected: true,
                 });
             }
@@ -811,6 +839,7 @@ impl KuduSystemCleanerProvider for WindowsKuduSystemCleaner {
                             size_bytes: candidate.size_bytes,
                             modified_unix_ms: candidate.modified_unix_ms,
                             recency_cutoff_unix_ms: system_time_unix_ms(&context.cutoff),
+                            bypass_recency_cutoff: false,
                             selected: true,
                         });
                     }
@@ -859,6 +888,7 @@ impl KuduSystemCleanerProvider for WindowsKuduSystemCleaner {
                             size_bytes: candidate.size_bytes,
                             modified_unix_ms: candidate.modified_unix_ms,
                             recency_cutoff_unix_ms: system_time_unix_ms(&context.cutoff),
+                            bypass_recency_cutoff: false,
                             selected: !app.cache_reset,
                         });
                     }
@@ -895,6 +925,7 @@ impl KuduSystemCleanerProvider for WindowsKuduSystemCleaner {
                                 size_bytes,
                                 modified_unix_ms,
                                 recency_cutoff_unix_ms: system_time_unix_ms(&cutoff),
+                                bypass_recency_cutoff: false,
                                 selected: true,
                             };
                             context.total_found = context.total_found.saturating_add(1);
@@ -995,8 +1026,11 @@ impl KuduSystemCleanerProvider for WindowsKuduSystemCleaner {
         }
         for (item, identity) in results {
             let path = PathBuf::from(&item.path);
-            let candidate_cutoff =
-                system_time_from_unix_ms(item.recency_cutoff_unix_ms).min(cutoff);
+            let candidate_cutoff = if item.bypass_recency_cutoff {
+                SystemTime::now()
+            } else {
+                system_time_from_unix_ms(item.recency_cutoff_unix_ms).min(cutoff)
+            };
             let checked = validate_recycle_candidate(
                 &path,
                 item.size_bytes,
@@ -1595,6 +1629,87 @@ fn collect_root(
             size_bytes: total_size,
             modified_unix_ms,
         }]);
+    }
+    Ok(candidates)
+}
+
+fn valid_direct_file_extension(extension: &str) -> bool {
+    !extension.is_empty()
+        && extension.len() <= 16
+        && extension.bytes().all(|byte| byte.is_ascii_alphanumeric())
+}
+
+fn collect_direct_extension_files(
+    root: &Path,
+    extension: &str,
+    bypass_recency_cutoff: bool,
+    context: &mut ScanContext<'_>,
+) -> Result<Vec<Candidate>, String> {
+    if !valid_direct_file_extension(extension)
+        || super::downloads_review::is_excluded_path(root, context.exclusions)
+    {
+        return Ok(Vec::new());
+    }
+    if !context.checkpoint(root) {
+        if context.cancelled {
+            return Err("Kudu 系统清理扫描已取消。".to_owned());
+        }
+        return Err("Kudu 系统清理扫描达到 250,000 个目录项或 120 秒安全上限。".to_owned());
+    }
+    match std::fs::symlink_metadata(root) {
+        Ok(metadata)
+            if metadata.is_dir() && !super::downloads_review::is_reparse_point(&metadata) => {}
+        _ => return Ok(Vec::new()),
+    }
+    let entries = match std::fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(_) => return Ok(Vec::new()),
+    };
+    let mut candidates = Vec::new();
+    for entry in entries {
+        if context
+            .cancellation
+            .is_some_and(CancellationToken::is_cancelled)
+        {
+            context.cancelled = true;
+            return Err("Kudu 系统清理扫描已取消。".to_owned());
+        }
+        let Ok(entry) = entry else {
+            continue;
+        };
+        let path = entry.path();
+        if !context.checkpoint(&path) {
+            if context.cancelled {
+                return Err("Kudu 系统清理扫描已取消。".to_owned());
+            }
+            return Err("Kudu 系统清理扫描达到 250,000 个目录项或 120 秒安全上限。".to_owned());
+        }
+        if path
+            .extension()
+            .is_none_or(|candidate| !candidate.to_string_lossy().eq_ignore_ascii_case(extension))
+            || super::downloads_review::is_excluded_path(&path, context.exclusions)
+        {
+            continue;
+        }
+        let metadata = match std::fs::symlink_metadata(&path) {
+            Ok(metadata)
+                if metadata.is_file() && !super::downloads_review::is_reparse_point(&metadata) =>
+            {
+                metadata
+            }
+            _ => continue,
+        };
+        let Ok(modified) = metadata.modified() else {
+            continue;
+        };
+        if !bypass_recency_cutoff && modified > context.cutoff {
+            continue;
+        }
+        candidates.push(Candidate {
+            path,
+            size_bytes: metadata.len(),
+            modified_unix_ms: modified_unix_ms(&metadata),
+        });
     }
     Ok(candidates)
 }
@@ -2518,6 +2633,7 @@ fn target_from_candidates(
             size_bytes: candidate.size_bytes,
             modified_unix_ms: candidate.modified_unix_ms,
             recency_cutoff_unix_ms: system_time_unix_ms(&context.cutoff),
+            bypass_recency_cutoff: false,
             selected: !optional_cache_reset,
         });
     }
@@ -2640,6 +2756,7 @@ mod tests {
             size_bytes: 10,
             modified_unix_ms: 1,
             recency_cutoff_unix_ms: 0,
+            bypass_recency_cutoff: false,
             selected: true,
         };
         let scan_id = "scan-current".to_owned();
@@ -2736,6 +2853,7 @@ mod tests {
             size_bytes: 6,
             modified_unix_ms: system_time_unix_ms(&metadata.modified().unwrap()),
             recency_cutoff_unix_ms: u64::MAX,
+            bypass_recency_cutoff: false,
             selected: true,
         };
         let cutoff = SystemTime::now() + Duration::from_secs(60);
