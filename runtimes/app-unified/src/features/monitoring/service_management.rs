@@ -22,6 +22,35 @@ pub(super) fn set_main_app_login_item_enabled(enabled: bool) -> Result<SMAppServ
     Ok(unsafe { service.status() })
 }
 
+pub(crate) fn with_main_app_login_item_unregistered<T>(
+    operation: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    if AnyClass::get(c"SMAppService").is_none() {
+        return operation();
+    }
+
+    let service = unsafe { SMAppService::mainAppService() };
+    let status = unsafe { service.status() };
+    let was_registered =
+        status != SMAppServiceStatus::NotRegistered && status != SMAppServiceStatus::NotFound;
+    if !was_registered {
+        return operation();
+    }
+
+    unsafe { service.unregisterAndReturnError() }
+        .map_err(|error| format!("ServiceManagement rejected login-item migration: {error:?}"))?;
+
+    match operation() {
+        Ok(value) => Ok(value),
+        Err(operation_error) => match unsafe { service.registerAndReturnError() } {
+            Ok(()) => Err(operation_error),
+            Err(restore_error) => Err(format!(
+                "{operation_error}; could not restore the previous ServiceManagement login item: {restore_error:?}"
+            )),
+        },
+    }
+}
+
 pub(super) fn open_login_items_settings() -> Result<(), String> {
     ensure_app_service_available()?;
     unsafe { SMAppService::openSystemSettingsLoginItems() };

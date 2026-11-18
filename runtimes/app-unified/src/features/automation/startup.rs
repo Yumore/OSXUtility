@@ -180,13 +180,15 @@ pub fn set_application_autostart(enabled: bool) -> Result<(), String> {
     }
     #[cfg(target_os = "macos")]
     {
-        let report = crate::startup_macos::scan()?;
-        let item = report
-            .items
-            .iter()
-            .find(|item| item.kind == crate::startup_macos::MacStartupKind::AppLogin)
-            .ok_or("The OSXUtility login item was not present in the startup scan.")?;
-        crate::startup_macos::set_enabled(item, enabled)
+        crate::service_management::with_main_app_login_item_unregistered(|| {
+            let report = crate::startup_macos::scan()?;
+            let item = report
+                .items
+                .iter()
+                .find(|item| item.kind == crate::startup_macos::MacStartupKind::AppLogin)
+                .ok_or("The OSXUtility login item was not present in the startup scan.")?;
+            crate::startup_macos::set_enabled(item, enabled)
+        })
     }
     #[cfg(target_os = "linux")]
     {

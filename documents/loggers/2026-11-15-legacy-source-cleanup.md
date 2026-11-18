@@ -260,5 +260,5 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 ## 2026-11-18 Kudu 首次运行向导迁移后的源码清理复核
 
 - 将四步首次运行向导迁入统一 Rust Material UI，保留简中/繁中/英语选择、登录启动、托盘和 Windows 每周清理扫描选项；Windows 计划仅扫描，`autoApply=false`。首次完成标记和语言/托盘状态写入 Rust 偏好，并与旧 Kudu 配置互通。
-- 登录启动接入 Windows OSXUtility 计划任务、macOS 用户 LaunchAgent 和 Linux XDG 自动启动文件；新建的三平台登录项带 `--startup` 以启动后进托盘，Windows 已有匹配任务保持其原始参数，macOS 会更新缺少该参数或路径过期的自有登录 plist 并重新加载。Windows 任务只在目标为当前可执行文件时复用，Linux 更新/删除前验证应用写入的所有权标记。Monitoring 中原 `SMAppService.mainApp` 控件仍独立管理，用户同时启用两种 macOS 登录项时可能重复启动；未能确认归属的文件保持原样。
+- 登录启动接入 Windows OSXUtility 计划任务、macOS 用户 LaunchAgent 和 Linux XDG 自动启动文件；新建的三平台登录项带 `--startup` 以启动后进托盘，Windows 已有匹配任务保持其原始参数，macOS 会更新缺少该参数或路径过期的自有登录 plist 并重新加载。macOS 迁移会注销旧 `SMAppService.mainApp` 项，LaunchAgent 设置失败时尝试恢复；Monitoring 中旧控件仍可单独重新注册。Windows 任务只在目标为当前可执行文件时复用，Linux 更新/删除前验证应用写入的所有权标记。未能确认归属的文件保持原样。
 - `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI、Windows/Linux target 或真实登录启动操作。Cleaner Plus Python 主程序/测试、Kudu Electron 其余运行时代码与 PowerShell 功能仍有未迁项；本次没有删除非 Rust 源码。

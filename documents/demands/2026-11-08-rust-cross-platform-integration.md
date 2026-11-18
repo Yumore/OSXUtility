@@ -1332,6 +1332,6 @@ hosts 内容最多读取 1 MiB，超过或读取中断显示通用不完整提�
 
 统一应用新增 egui Material 四步首次运行向导：语言选择仅提供简体中文、繁体中文和英语；推荐设置保留登录启动、系统托盘，以及 Windows 每周一 9:00 清理扫描。关闭向导前需明确完成；选择的语言、托盘状态和完成标记写入 Rust 偏好。旧 Windows Kudu 配置存在时，首次读取会导入 `onboardingComplete`、语言与托盘偏好，并在完成时回写 Kudu 兼容设置，避免旧数据重复触发向导。
 
-登录启动按平台执行：Windows 新建的 OSXUtility 计划任务经过完整启动项扫描和目标可执行文件核验，并带 `--startup` 参数；目标确为当前程序的旧任务会被复用。macOS 使用用户 LaunchAgent，参数包含 `--startup`，并在目标路径或启动参数过期时安全更新且重新加载；Monitoring 中原 `SMAppService.mainApp` 控件仍独立管理，用户同时启用两者时可能重复启动。Linux 以有界原子写入维护带所有权标记的 XDG 自动启动项，禁用时只删除可验证的本应用文件。新建的三平台登录项在托盘可用时启动后进托盘；Windows 已存在的匹配任务会保留原始参数。Windows 周期任务复用 Rust Kudu 计划存储，仅在没有其它已启用计划时创建；每周扫描的 `autoApply` 为 false，不会自动删除文件。自启失败写入限频 Activity 会话诊断。
+登录启动按平台执行：Windows 新建的 OSXUtility 计划任务经过完整启动项扫描和目标可执行文件核验，并带 `--startup` 参数；目标确为当前程序的旧任务会被复用。macOS 使用用户 LaunchAgent，参数包含 `--startup`，并在目标路径或启动参数过期时安全更新且重新加载；迁移会先注销旧 `SMAppService.mainApp` 项，新 LaunchAgent 设置失败时尝试恢复旧项。Monitoring 中原 `SMAppService.mainApp` 控件仍可单独重新注册登录项。Linux 以有界原子写入维护带所有权标记的 XDG 自动启动项，禁用时只删除可验证的本应用文件。新建的三平台登录项在托盘可用时启动后进托盘；Windows 已存在的匹配任务会保留原始参数。Windows 周期任务复用 Rust Kudu 计划存储，仅在没有其它已启用计划时创建；每周扫描的 `autoApply` 为 false，不会自动删除文件。自启失败写入限频 Activity 会话诊断。
 
 定向 Rust 格式化与锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI、实际登录启动操作或 Windows/Linux 构建；主机只有 macOS Rust target，Windows 任务计划和 Linux XDG 文件操作尚未运行验证。Cleaner Plus Python 页面/旧更新源、Kudu Electron 其它未迁功能及 PowerShell 源码仍未完成审计，因此本次不清理非 Rust 组件。
