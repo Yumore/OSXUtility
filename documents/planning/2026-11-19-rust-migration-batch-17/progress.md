@@ -3,7 +3,7 @@
 ## Session: 2026-11-19
 
 ### Current Status
-- **Phase:** 5 - Delivery (commits and push pending)
+- **Phase:** Complete for Batch 17; the whole-project Rust migration goal remains active.
 - **Started:** 2026-11-19
 
 ### Actions Taken
@@ -16,6 +16,8 @@
 - Independently reviewed all four source diffs and their Rust runtime entry points. No legacy or upstream source was deleted because surrounding feature parity is incomplete.
 - Updated the pi-rust, Cleaner/Kudu, Android source-map, cross-platform integration, and legacy-source cleanup records.
 - Ran targeted Rust 2021 formatting and `git diff --check`; ran one macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` successfully.
+- Committed each feature separately: `5bc8607e` Android CLI, `8ee72496` Cleaner Plus, `7110fc35` POSIX Kudu, and `090e57eb` Pi `EditorChange`; docs were committed separately as `4fa7be3b`.
+- Pushed `main` and verified `HEAD == origin/main == 4fa7be3bff01ec777d41aec2886ffaab9719da40` with a clean worktree.
 
 ### Test Results
 | Test | Expected | Actual | Status |

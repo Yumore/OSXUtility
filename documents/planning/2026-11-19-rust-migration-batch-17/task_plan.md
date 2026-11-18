@@ -38,8 +38,8 @@ Phase 5: Delivery
 
 ### Phase 5: Delivery
 - [x] Update existing demand/logger documents and record current tracked-source counts as counts only.
-- [ ] Commit completed features separately and docs separately; push under standing authorization, then verify remote head and clean worktree.
-- **Status:** pending
+- [x] Commit completed features separately and docs separately; push under standing authorization, then verify remote head and clean worktree.
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |
