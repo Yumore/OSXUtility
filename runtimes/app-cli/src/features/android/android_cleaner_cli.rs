@@ -148,9 +148,6 @@ fn run(args: &[String]) -> Result<(), (u8, String)> {
     };
     let command = command.to_ascii_lowercase();
     if command == "-h" || command == "--help" {
-        if args.len() != 1 {
-            return Err((2, usage()));
-        }
         println!("{}", usage());
         return Ok(());
     }
