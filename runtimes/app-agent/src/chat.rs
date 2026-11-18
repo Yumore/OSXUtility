@@ -163,6 +163,7 @@ pub struct ChatExtensionPetStatus {
     pub name: String,
     pub animal: ChatExtensionPetAnimal,
     pub mood: ChatExtensionPetMood,
+    pub work_layout: bool,
     pub caption: String,
     pub speaker_is_user: bool,
     pub hint: String,
@@ -1222,6 +1223,9 @@ fn extension_pet_status(
             return None;
         }
     }
+    let work_layout = object
+        .get("layout")
+        .is_some_and(|layout| layout.as_str() == Some("work"));
     let meter = match object.get("meter") {
         Some(value) => value.as_str()?,
         None => "",
@@ -1231,6 +1235,7 @@ fn extension_pet_status(
         name: bounded_pet_text(object.get("name")?.as_str()?, 48),
         animal,
         mood,
+        work_layout,
         caption: bounded_pet_text(object.get("caption")?.as_str()?, 512),
         speaker_is_user,
         hint: bounded_pet_text(object.get("hint")?.as_str()?, 256),

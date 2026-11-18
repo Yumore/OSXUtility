@@ -540,6 +540,11 @@ impl AgentChatPanel {
         }
 
         crate::agent_extension_panels_ui::show_sidebar_panels(ui, &self.extension_panels);
+        let pet_work_layout = self
+            .extension_pet_status
+            .as_ref()
+            .is_some_and(|status| status.work_layout)
+            && ui.available_width() >= 760.0;
         let chat_content_rect = ui.available_rect_before_wrap();
         ui.heading(language::text(language, "agent_chat_title"));
         ui.label(language::text(language, "agent_chat_description"));
@@ -552,8 +557,10 @@ impl AgentChatPanel {
                 ui.label(&self.extension_status);
             });
         }
-        if let Some(pet) = &self.extension_pet_status {
-            crate::agent_pet_status_ui::show(ui, theme, language, pet);
+        if !pet_work_layout {
+            if let Some(pet) = &self.extension_pet_status {
+                crate::agent_pet_status_ui::show(ui, theme, language, pet);
+            }
         }
         if self.needs_settings_reconnect {
             ui.colored_label(
@@ -769,54 +776,83 @@ impl AgentChatPanel {
             }
             self.show_resources(ui, theme, language, can_manage_turn);
             let transcript_height = (ui.available_height() - 164.0).max(160.0);
-            egui::ScrollArea::vertical()
-                .id_salt("agent_chat_transcript")
-                .max_height(transcript_height)
-                .stick_to_bottom(true)
-                .show(ui, |ui| {
-                    if self.messages.is_empty() {
-                        ui.weak(language::text(language, "agent_chat_empty"));
-                    }
-                    for (message, rendered) in
-                        self.messages.iter().zip(self.rendered_messages.iter())
-                    {
-                        super::material_card(ui, theme, |ui| {
-                            let role_key = match message.role {
-                                ChatRole::User => "agent_chat_user",
-                                ChatRole::Assistant => "agent_chat_assistant",
-                                ChatRole::Extension => "agent_chat_extension",
-                            };
-                            ui.label(RichText::new(language::text(language, role_key)).strong());
-                            ui.add_space(4.0);
-                            let extension_result =
-                                message.extension_render.as_ref().and_then(|request| {
-                                    let key = extension_render_key(
-                                        self.current_session_id.as_deref(),
-                                        &request.key,
-                                    );
-                                    self.extension_render_results.get(&key)
-                                });
-                            if message.role == ChatRole::Extension {
-                                if let Some(result) =
-                                    extension_result.filter(|result| !result.markdown)
-                                {
-                                    ui.label(&result.text);
+            let show_transcript = |ui: &mut egui::Ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("agent_chat_transcript")
+                    .max_height(transcript_height)
+                    .stick_to_bottom(true)
+                    .show(ui, |ui| {
+                        if self.messages.is_empty() {
+                            ui.weak(language::text(language, "agent_chat_empty"));
+                        }
+                        for (message, rendered) in
+                            self.messages.iter().zip(self.rendered_messages.iter())
+                        {
+                            super::material_card(ui, theme, |ui| {
+                                let role_key = match message.role {
+                                    ChatRole::User => "agent_chat_user",
+                                    ChatRole::Assistant => "agent_chat_assistant",
+                                    ChatRole::Extension => "agent_chat_extension",
+                                };
+                                ui.label(
+                                    RichText::new(language::text(language, role_key)).strong(),
+                                );
+                                ui.add_space(4.0);
+                                let extension_result =
+                                    message.extension_render.as_ref().and_then(|request| {
+                                        let key = extension_render_key(
+                                            self.current_session_id.as_deref(),
+                                            &request.key,
+                                        );
+                                        self.extension_render_results.get(&key)
+                                    });
+                                if message.role == ChatRole::Extension {
+                                    if let Some(result) =
+                                        extension_result.filter(|result| !result.markdown)
+                                    {
+                                        ui.label(&result.text);
+                                    } else {
+                                        rendered.show(ui);
+                                    }
                                 } else {
                                     rendered.show(ui);
                                 }
-                            } else {
-                                rendered.show(ui);
-                            }
-                            if !message.images.is_empty() {
-                                ui.weak(
-                                    language::text(language, "agent_chat_image_count")
-                                        .replace("{count}", &message.images.len().to_string()),
-                                );
-                            }
-                        });
-                        ui.add_space(8.0);
-                    }
-                });
+                                if !message.images.is_empty() {
+                                    ui.weak(
+                                        language::text(language, "agent_chat_image_count")
+                                            .replace("{count}", &message.images.len().to_string()),
+                                    );
+                                }
+                            });
+                            ui.add_space(8.0);
+                        }
+                    });
+            };
+            if pet_work_layout {
+                if let Some(pet) = &self.extension_pet_status {
+                    let available_width = ui.available_width();
+                    let gap = 12.0;
+                    let pet_width = 260.0_f32.min(available_width * 0.34);
+                    let transcript_width = (available_width - pet_width - gap).max(0.0);
+                    ui.horizontal_top(|ui| {
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(transcript_width, transcript_height),
+                            egui::Layout::top_down(egui::Align::Min),
+                            show_transcript,
+                        );
+                        ui.add_space(gap);
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(pet_width, transcript_height),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| crate::agent_pet_status_ui::show(ui, theme, language, pet),
+                        );
+                    });
+                } else {
+                    show_transcript(ui);
+                }
+            } else {
+                show_transcript(ui);
+            }
 
             self.show_queue_panel(ui, theme, language);
             let composer_enabled =
