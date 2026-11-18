@@ -4,7 +4,7 @@
 Continue migrating reachable first-party functionality into the unified Rust app. Keep the egui + Material UI, platform-specific capability detection, and zh-CN/zh-TW/en behavior. Preserve legacy sources until parity and reachability reviews pass.
 
 ## Next Step
-Complete four isolated parity slices, review and validate their diffs, update the existing migration documents, then commit and push completed work under the user's standing authorization.
+Batch 13 is complete. Continue the project migration in a subsequent batch using the remaining documented legacy-source and platform parity gaps.
 
 ## Current Phase
 Phase 5
@@ -39,9 +39,9 @@ Phase 5
 
 ### Phase 5: Delivery
 - [x] Update the existing Rust migration demand, Pi demand, Cleaner/POSIX logger, and the ongoing legacy-source audit/logger.
-- [ ] Commit each completed feature slice separately and commit the batch notes after review.
-- [ ] Push under standing authorization and verify `HEAD` equals `origin/main` with a clean worktree.
-- **Status:** in_progress
+- [x] Commit each completed feature slice separately and commit the batch notes after review.
+- [x] Push under standing authorization and verify `HEAD` equals `origin/main` with a clean worktree.
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |
@@ -63,3 +63,4 @@ Phase 5
 |-------|------------|
 | A prior agent task name could not be reused | Started the Cleaner Plus lane with a unique task name. |
 | Agent concurrency limit initially delayed the fourth child | Started the pi-rust editor lane when the POSIX lane completed. |
+| Four feature/document commits were created and pushed: `ac03216c`, `5c0d92ed`, `83b17d00`, `b54a74a2` | `origin/main` advanced to `b54a74a2278f0811157a4224b66105966bd18018`; clean worktree confirmed. |

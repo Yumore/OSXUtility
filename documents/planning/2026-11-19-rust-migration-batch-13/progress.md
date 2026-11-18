@@ -3,7 +3,7 @@
 ## Session: 2026-11-19
 
 ### Current Status
-- **Phase:** 5 - Delivery
+- **Phase:** complete
 - **Started:** 2026-11-19
 
 ### Actions Taken
@@ -20,13 +20,16 @@
 - Agent chat `@` completion is integrated for trusted workspaces with bounded recursive search, hidden/sensitive path filtering, keyboard selection, path insertion and selected-row auto-scroll.
 - Corrected the Pi demand's stale yank-pop/character-jump gaps and Windows Privacy Traces pending statement; updated the Cleaner/legacy audit records with current source counts.
 - Independent source review and final integration validation are complete. Targeted leaf `rustfmt --check`, `git diff --check`, and `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` passed; no tests were run. The Cargo check was macOS host-only. Existing Android/Homebrew dead-code and `block 0.1.6` future-incompatibility warnings remain.
-- Pending: feature-scoped local commits, documentation/plan commit, push to the authorized remote, and clean-tree/remote-head verification.
+- Created four scoped commits: `ac03216c` (POSIX HISTFILE), `5c0d92ed` (Cleaner multi-root duplicate scanning), `83b17d00` (Agent `@file` completion), and `b54a74a2` (migration documentation).
+- Pushed `main` to `origin`; fetched and verified both refs at `b54a74a2278f0811157a4224b66105966bd18018`. `git status --short` was empty.
+- Batch 13 delivery is complete; the project-wide Rust migration remains active.
 
 ### Verification
 | Check | Expected | Actual | Status |
 |-------|----------|--------|--------|
 | Baseline | Clean at pushed batch 12 head | `HEAD` and `origin/main` both `2c5fea6f`; `git status --short` emitted no entries | passed |
-| Agent lanes | Four bounded, non-overlapping subtasks | All four started; POSIX lane returned one completed file change | in_progress |
+| Agent lanes | Four bounded, non-overlapping subtasks | POSIX implemented; Windows verified no-op; Cleaner and Pi implemented | passed |
 | Tests | No tests without user request | Not run | not_run |
 | Final formatting and diff | Targeted `rustfmt --check`; `git diff --check` | Passed | passed |
 | Final build check | Locked/offline `app-unified` binary on macOS host | Passed; existing warnings only | passed |
+| Remote delivery | Push and verify `main` at `origin/main` | Both refs `b54a74a2278f0811157a4224b66105966bd18018`; worktree clean | passed |
