@@ -216,6 +216,7 @@ impl FullDiskLargeFilesPanel {
                         &mut self.skip_optional_images,
                         crate::language::text(language, "full_disk_skip_optional"),
                     )
+                    .on_hover_text(full_disk_skip_optional_hint(language))
                     .changed();
                 egui::ComboBox::from_id_salt("full_disk_large_file_sort")
                     .selected_text(crate::language::text(
@@ -896,6 +897,20 @@ impl FullDiskLargeFilesPanel {
         self.action_result = None;
         self.action_error = None;
         self.selected_paths.clear();
+    }
+}
+
+fn full_disk_skip_optional_hint(language: crate::language::Language) -> &'static str {
+    match language.effective() {
+        crate::language::Language::SimplifiedChinese => {
+            "pagefile.sys 和所有 .sys 文件始终跳过；勾选此项还会跳过 hiberfil.sys、swapfile.sys、MEMORY.DMP 及常见虚拟机磁盘镜像（VHD/VHDX、VMDK、VDI、QCOW、OVA 等）。"
+        }
+        crate::language::Language::TraditionalChinese => {
+            "pagefile.sys 和所有 .sys 檔案一律略過；勾選此項還會略過 hiberfil.sys、swapfile.sys、MEMORY.DMP 及常見虛擬機磁碟映像（VHD/VHDX、VMDK、VDI、QCOW、OVA 等）。"
+        }
+        _ => {
+            "pagefile.sys and all .sys files are always skipped. When enabled, this option also skips hiberfil.sys, swapfile.sys, MEMORY.DMP, and common virtual-machine disk images (VHD/VHDX, VMDK, VDI, QCOW, OVA, etc.)."
+        }
     }
 }
 
