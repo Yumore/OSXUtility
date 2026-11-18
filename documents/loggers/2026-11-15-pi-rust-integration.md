@@ -550,3 +550,10 @@
 - Agent Settings 按上游设置 API 保存 `doubleEscapeAction`：`tree`、`fork`、`none`，缺省 `tree`；保存提示要求重连聊天生效。简中、繁中、英语均有文案。
 - Material composer 仅在会话空闲可操作、输入框聚焦且无文本/附件、无审批或扩展/OAuth 对话时处理无修饰键 Esc；沿用现有会话树/分叉动作和上游 500 ms 窗口。按上游行为计入重复按下事件，并按顺序处理同一帧内多次 Esc。egui 没有逐事件时间戳，因此 UI 停顿超过窗口后合并输入帧时可能与上游逐事件计时不同。
 - 独立源码复核发现并修正逻辑修饰键匹配会把 Shift/Alt 误当成 Esc，以及同帧按键只用布尔值丢失第二次的问题。一次 `app-unified` locked/offline macOS-target Cargo check 初次暴露面板加载模型 `String` 被当成 `Option<String>` 的类型错误；修正后重跑通过。定向 Rust 2021 `rustfmt --check` 和 `git diff --check` 通过。未运行测试、Windows/Linux target 编译或桌面按键验证。
+
+## 2026-11-19 pi-rust `rpi.pet` Material 状态卡
+
+- Material 聊天识别当前已批准扩展通过 `SetStatus` 发布的 `rpi.pet` v1 JSON。原始值限制为 16 KiB；严格核对版本、字段和字段类型，并限制名称、caption、hint、meter 字符数。无效、未知版本或未知字段继续显示既有通用状态文本，合法 pet 数据则由状态卡呈现，其他 key（包括 `voice`）仍保留在通用状态行。
+- 卡片使用应用 Material surface，显示动物、名称、用户/宠物发言者、caption、hint、连续语音/暂停状态及情绪；聆听/回答表情以 320 ms 节拍更新，思考 meter 动画。状态只在当前会话内存中保留，并在 Ready、fork 和停止客户端时清除；没有写入会话历史或导出。
+- 新增简中、繁中、英语文案。上游 `layout=work` 的 transcript 与宠物并排布局仍未映射；当前卡片作为聊天内容中的独立状态区显示。
+- 本轮定向 rustfmt、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI、插件、真实语音、Windows/Linux 构建或运行。

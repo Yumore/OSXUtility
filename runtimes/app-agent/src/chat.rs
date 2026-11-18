@@ -33,6 +33,7 @@ const MAX_DURABLE_RUNS_APPROVAL_BYTES: usize = 64 * 1024;
 const MAX_SESSION_NAME_CHARS: usize = 128;
 const MAX_ENTRY_LABEL_CHARS: usize = 128;
 const MAX_EXTENSION_STATUS_CHARS: usize = 1024;
+const MAX_EXTENSION_PET_STATUS_BYTES: usize = 16 * 1024;
 const MAX_EXTENSION_EDITOR_TEXT_CHARS: usize = 65_536;
 const MAX_EXTENSION_EDITOR_EDITS_PER_POLL: usize = 16;
 const MAX_EXTENSION_PANELS: usize = 128;
@@ -140,6 +141,33 @@ pub struct ChatSessionInfo {
 pub struct ChatExtensionCommand {
     pub name: String,
     pub description: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChatExtensionPetAnimal {
+    Cat,
+    Bunny,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChatExtensionPetMood {
+    Listen,
+    Think,
+    Speak,
+    Happy,
+    Error,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatExtensionPetStatus {
+    pub name: String,
+    pub animal: ChatExtensionPetAnimal,
+    pub mood: ChatExtensionPetMood,
+    pub caption: String,
+    pub speaker_is_user: bool,
+    pub hint: String,
+    pub auto: bool,
+    pub meter: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -387,7 +415,10 @@ pub enum ChatEvent {
     },
     ToolApprovalRequired(crate::ToolApprovalRequest),
     ExtensionToolActivity(ExtensionToolActivity),
-    ExtensionStatus(String),
+    ExtensionStatus {
+        text: String,
+        pet: Option<ChatExtensionPetStatus>,
+    },
     ExtensionPanels {
         panels: Vec<(String, crate::extensions::ExtensionPanel)>,
         omitted: usize,
@@ -1077,7 +1108,7 @@ fn bounded_extension_text(value: &str, max_chars: usize) -> String {
 fn poll_extension_status(
     reload_context: &cli::session::ReloadContext,
     previous_revision: &mut Option<u64>,
-    previous_text: &mut Option<String>,
+    previous_snapshot: &mut Option<(String, Option<ChatExtensionPetStatus>)>,
     events: &mpsc::Sender<ChatEvent>,
     wake_ui: &dyn Fn(),
 ) {
@@ -1087,8 +1118,16 @@ fn poll_extension_status(
     }
     *previous_revision = Some(revision);
 
+    let pet = extension_pet_status(reload_context);
+    let current = if pet.is_some() {
+        // Pi's companion JSON is presented by the Material card. Keep other
+        // extension statuses, including `voice`, in the generic status row.
+        reload_context.ext_status.text_except(&["rpi.pet"])
+    } else {
+        // Invalid or unknown companion payloads remain visible as legacy text.
+        reload_context.ext_status.text()
+    };
     let mut text = String::new();
-    let current = reload_context.ext_status.text();
     let mut chars = current.chars().map(|character| {
         if character.is_control() {
             ' '
@@ -1100,11 +1139,18 @@ fn poll_extension_status(
     if chars.next().is_some() {
         text.push('…');
     }
-    if previous_text.as_ref() == Some(&text) {
+    let snapshot = (text, pet);
+    if previous_snapshot.as_ref() == Some(&snapshot) {
         return;
     }
-    *previous_text = Some(text.clone());
-    if events.send(ChatEvent::ExtensionStatus(text)).is_ok() {
+    *previous_snapshot = Some(snapshot.clone());
+    if events
+        .send(ChatEvent::ExtensionStatus {
+            text: snapshot.0,
+            pet: snapshot.1,
+        })
+        .is_ok()
+    {
         wake_ui();
     }
 }
@@ -1114,6 +1160,83 @@ fn sanitize_extension_panel_text(text: &str, max_chars: usize) -> String {
         .filter(|character| !character.is_control())
         .take(max_chars)
         .collect()
+}
+
+fn bounded_pet_text(text: &str, max_chars: usize) -> String {
+    let mut chars = text.chars().filter(|character| !character.is_control());
+    let mut bounded: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        bounded.push('…');
+    }
+    bounded
+}
+
+fn extension_pet_status(
+    reload_context: &cli::session::ReloadContext,
+) -> Option<ChatExtensionPetStatus> {
+    let raw = reload_context.ext_status.get("rpi.pet")?;
+    if raw.len() > MAX_EXTENSION_PET_STATUS_BYTES {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let object = value.as_object()?;
+    if object.keys().any(|key| {
+        !matches!(
+            key.as_str(),
+            "version"
+                | "name"
+                | "animal"
+                | "mood"
+                | "caption"
+                | "speaker"
+                | "hint"
+                | "auto"
+                | "layout"
+                | "meter"
+        )
+    }) || object.get("version")?.as_u64()? != 1
+    {
+        return None;
+    }
+
+    let animal = match object.get("animal")?.as_str()? {
+        "cat" => ChatExtensionPetAnimal::Cat,
+        "bunny" => ChatExtensionPetAnimal::Bunny,
+        _ => return None,
+    };
+    let mood = match object.get("mood")?.as_str()? {
+        "listen" => ChatExtensionPetMood::Listen,
+        "think" => ChatExtensionPetMood::Think,
+        "speak" => ChatExtensionPetMood::Speak,
+        "happy" => ChatExtensionPetMood::Happy,
+        "error" => ChatExtensionPetMood::Error,
+        _ => return None,
+    };
+    let speaker_is_user = match object.get("speaker")?.as_str()? {
+        "user" => true,
+        "pet" => false,
+        _ => return None,
+    };
+    if let Some(layout) = object.get("layout") {
+        if !matches!(layout.as_str()?, "" | "work") {
+            return None;
+        }
+    }
+    let meter = match object.get("meter") {
+        Some(value) => value.as_str()?,
+        None => "",
+    };
+
+    Some(ChatExtensionPetStatus {
+        name: bounded_pet_text(object.get("name")?.as_str()?, 48),
+        animal,
+        mood,
+        caption: bounded_pet_text(object.get("caption")?.as_str()?, 512),
+        speaker_is_user,
+        hint: bounded_pet_text(object.get("hint")?.as_str()?, 256),
+        auto: object.get("auto")?.as_bool()?,
+        meter: bounded_pet_text(meter, 32),
+    })
 }
 
 fn poll_extension_panels(
@@ -1855,7 +1978,7 @@ async fn run_chat(
     let mut extension_dialog_poll = tokio::time::interval(std::time::Duration::from_millis(100));
     extension_dialog_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut extension_status_revision = None;
-    let mut extension_status_text = None;
+    let mut extension_status_snapshot = None;
     let mut extension_panels_revision = None;
     let mut extension_panels_snapshot = None;
     loop {
@@ -1871,7 +1994,7 @@ async fn run_chat(
                     poll_extension_status(
                         &reload_context,
                         &mut extension_status_revision,
-                        &mut extension_status_text,
+                        &mut extension_status_snapshot,
                         &events,
                         wake_ui.as_ref(),
                     );
@@ -1973,7 +2096,7 @@ async fn run_chat(
                     poll_extension_status(
                         &reload_context,
                         &mut extension_status_revision,
-                        &mut extension_status_text,
+                        &mut extension_status_snapshot,
                         &events,
                         wake_ui.as_ref(),
                     );
@@ -2116,7 +2239,7 @@ async fn run_chat(
                     poll_extension_status(
                         &reload_context,
                         &mut extension_status_revision,
-                        &mut extension_status_text,
+                        &mut extension_status_snapshot,
                         &events,
                         wake_ui.as_ref(),
                     );
@@ -2198,7 +2321,7 @@ async fn run_chat(
                     poll_extension_status(
                         &reload_context,
                         &mut extension_status_revision,
-                        &mut extension_status_text,
+                        &mut extension_status_snapshot,
                         &events,
                         wake_ui.as_ref(),
                     );
@@ -2828,7 +2951,7 @@ async fn run_chat(
                                     std::mem::replace(&mut reload_context, fork_reload_context);
                                 drop(previous_context);
                                 extension_status_revision = None;
-                                extension_status_text = None;
+                                extension_status_snapshot = None;
                                 extension_dialog_host = next_dialog_host;
                                 let _ = events.send(ChatEvent::ExtensionDialogClosed);
                                 let _ = events.send(ChatEvent::SessionForked {

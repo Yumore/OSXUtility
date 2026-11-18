@@ -442,6 +442,7 @@ pub(crate) struct AgentChatPanel {
     extension_command_output: Option<String>,
     extension_command_markdown: Option<MarkdownMessage>,
     extension_status: String,
+    extension_pet_status: Option<app_agent::ChatExtensionPetStatus>,
     extension_panels: Vec<(String, app_agent::extensions::ExtensionPanel)>,
     extension_panels_omitted: usize,
     extension_auto_send: Option<PendingExtensionAutoSend>,
@@ -550,6 +551,9 @@ impl AgentChatPanel {
                 ));
                 ui.label(&self.extension_status);
             });
+        }
+        if let Some(pet) = &self.extension_pet_status {
+            crate::agent_pet_status_ui::show(ui, theme, language, pet);
         }
         if self.needs_settings_reconnect {
             ui.colored_label(
@@ -3831,6 +3835,7 @@ impl AgentChatPanel {
                     self.extension_capabilities = extension_capabilities;
                     self.extension_tool_activity.clear();
                     self.extension_status.clear();
+                    self.extension_pet_status = None;
                     self.extension_panels.clear();
                     self.extension_panels_omitted = 0;
                     self.replace_extension_themes(themes, theme_diagnostics);
@@ -4032,8 +4037,9 @@ impl AgentChatPanel {
                         }
                     }
                 }
-                Ok(ChatEvent::ExtensionStatus(status)) => {
-                    self.extension_status = status;
+                Ok(ChatEvent::ExtensionStatus { text, pet }) => {
+                    self.extension_status = text;
+                    self.extension_pet_status = pet;
                 }
                 Ok(ChatEvent::ExtensionPanels { panels, omitted }) => {
                     self.extension_panels = panels;
@@ -4235,6 +4241,7 @@ impl AgentChatPanel {
                     self.extension_capabilities = extension_capabilities;
                     self.extension_tool_activity.clear();
                     self.extension_status.clear();
+                    self.extension_pet_status = None;
                     self.extension_auto_send = None;
                     self.extension_editor_notice = None;
                     self.replace_extension_themes(themes, theme_diagnostics);
@@ -4901,6 +4908,7 @@ impl AgentChatPanel {
     fn stop_client(&mut self) {
         self.extension_dialog = None;
         self.extension_status.clear();
+        self.extension_pet_status = None;
         self.extension_auto_send = None;
         self.extension_editor_notice = None;
         self.extension_editor_focus_requested = false;
