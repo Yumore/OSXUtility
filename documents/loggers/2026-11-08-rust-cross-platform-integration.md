@@ -696,3 +696,4 @@ macOS/Linux 统一 Automation 页接入 POSIX schedule store、使用本地时�
 - POSIX 上游审计确认 exclusions 编辑入口已经存在，本轮没有其它适合独立迁入的安全扫描差异；Cleaner Plus 断连诊断已单独提交为 `e5ed5d76`。
 - 定向 Rust 2021 `rustfmt --check`、`git diff --check`、Windows 规则 JSON 解析和 planning validator 通过。锁定离线 `cargo check --jobs 6 -p app-unified --bin osxutility-unified --target x86_64-apple-darwin` 通过，存在既有 dead-code 与 `block` future-incompatibility 警告。当前主机只有 macOS Rust target；Kudu Windows provider 分支没有 target 编译覆盖。未运行测试、release build、Windows/Linux build、GUI 或平台运行验证。
 - 当前 tracked source 数量：Swift 0、C# 0、Python 3、PowerShell source (`.ps1`/`.psm1`/`.psd1`) 220、JS/TS 553（含 1 个 `.mjs`）、Rust 720 `.rs`、shell 4、cmd/batch 1。Rust 总量含 vendored/upstream；Python 和 JS/TS 仍含上游源码。没有删除 legacy 源码，Kudu 完整覆盖和项目整体迁移继续未完成。
+- Cleaner Plus、pi-rust 与 Kudu 三个问题提交 `e5ed5d76`, `1ef8cebe`, `b619f0c8` 已推送；推送后 `origin/main` 与本地代码提交 `b619f0c83c140300942e92ab4afa4c396e2f585b` 一致。

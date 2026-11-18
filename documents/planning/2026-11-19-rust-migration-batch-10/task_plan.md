@@ -6,7 +6,7 @@ Advance four independent Rust migration slices while retaining the unified egui 
 
 ## Next Step
 
-Commit the reviewed pi-rust and Kudu changes separately, push the completed batch under the user's standing authorization, then continue auditing remaining Rust feature gaps. Full migration is still active.
+Batch 10 is committed and pushed; continue auditing remaining Rust feature gaps and keep the overall migration active until parity and reachability reviews are complete.
 
 ## Current Phase
 
@@ -42,9 +42,9 @@ Phase 5: Delivery
 
 ### Phase 5: Delivery
 - [x] Update demand, logger, and migration planning records
-- [ ] Keep one scoped local commit per completed migration issue
-- [ ] Push under the user's standing authorization and verify remote head
-- **Status:** in_progress
+- [x] Keep one scoped local commit per completed migration issue
+- [x] Push under the user's standing authorization and verify remote head
+- **Status:** complete
 
 ## Key Questions
 

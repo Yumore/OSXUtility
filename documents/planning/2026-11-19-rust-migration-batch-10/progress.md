@@ -42,8 +42,8 @@
 - The host check compiles the app for macOS and does not compile Windows-only `cfg` branches. No tests, release package, Windows/Linux target build, or GUI/runtime validation were run.
 
 ### Phase 5: Delivery
-- **Status:** in_progress
-- Demand/logger and umbrella migration records are updated. Separate pi-rust and Kudu commits and the authorized push remain.
+- **Status:** complete
+- Demand/logger and umbrella migration records are updated. Pi-rust commit `1ef8cebe`, Kudu commit `b619f0c8`, and Cleaner Plus commit `e5ed5d76` are on `origin/main`; remote `main` matched `b619f0c83c140300942e92ab4afa4c396e2f585b` after the push.
 
 ## Test Results
 
