@@ -1605,3 +1605,11 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Material 已渲染扩展 `UiComponent` 并显示注册能力摘要；固定上游 loader 使用 `NullDiagnostics`，当前 app 调用点没有 diagnostics 注入接口，启动 warning 尚不可见。本批完成接口审计，未修改 Rust 源码。
 - 当前受跟踪源文件数量为 Rust 724、JS/TS 553、PowerShell-family 220、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。该统计仅为文件计数，不是迁移百分比；全量 feature parity、非 Rust 源码引用审计和旧语言清理仍未完成。
 - 验证仅覆盖文档差异、Git whitespace 和 planning-file validator；没有运行测试或 Cargo 构建，也未进行 UI、Windows/Linux/macOS 行为验证。本批是审计记录，不关闭上述迁移项。
+
+## 2026-11-19 Batch 17 Rust 迁移状态
+
+本批完成四项局部对等补齐：Cleaner Plus 规则路径上下文菜单；POSIX Kudu 对系统安装目录 Full-trust vendor 文件仅跳过 YARA-X；Android CLI `android --help extra` 跟随固定上游首参数帮助分发；Pi Material composer 将 `EditorChange` 通过 app-agent 命令队列转到已批准扩展。新增界面复用既有三语文案，平台扫描行为仍由编译目标和运行时能力决定。
+
+本批不表示全工程迁移完成：Kudu 扫描全覆盖标志仍为 false，Android 配方仍不可执行，Pi durable 会话和 loader diagnostics 仍有审计缺口，Cleaner Plus Python 主程序也仍含未迁页面。旧语言与上游源码继续保留，必须按功能完成 parity 和可达性复核后再清理。
+
+验证：macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified`、定向 Rust 2021 rustfmt 与 `git diff --check` 通过；未运行测试、GUI、真实扩展回调/扫描、Windows/Linux 构建或运行验收。

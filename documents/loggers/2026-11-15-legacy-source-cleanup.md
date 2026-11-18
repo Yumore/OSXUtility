@@ -346,3 +346,9 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 下载目录空根提示改用现有三语语言键。自动进入扫描保留单个本机目录限制；非空手动根继续限定范围。未删除 Python/upstream 源码；整页 `main.py` 与其他 Cleaner Plus 页面尚未完成 parity/引用审查。
 - 当前 tracked 源码计数为 Swift 0、C# 0、Python 3、PowerShell-family 220、JS/TS-family 553、Rust 724、shell 4、cmd/batch 1。计数不代表功能完成度，本批没有清理旧语言源码。
 - 验证：`git diff --check` 与修复后的锁定离线 macOS `app-unified` Cargo check 通过；整文件 rustfmt 仍有未改区域格式差异，触及代码 hunk 已核对。未运行测试、Windows/Linux target、GUI 或实际扫描/迁移操作。
+
+## 2026-11-19 Batch 17 旧源码清理门复核
+
+- 本批仅补齐局部 Rust parity：Cleaner Plus 规则路径菜单、POSIX Kudu Full-trust YARA 过滤、Android CLI help 首参数兼容及 pi-rust `EditorChange`。`scripts/cCleanerPlus/upstream/main.py` 和两项 Python 来源测试仍有未迁工作流；Android 固定 Python 源副本及其它 JS/TS、PowerShell 源也未完成全量 reachability/parity 审查，因此本批不删除旧语言或上游源码。
+- 当前 Git 跟踪源文件按扩展名分组：Rust `.rs` 724、JS/TS `.js/.mjs/.cjs/.jsx/.ts/.tsx/.mts/.cts` 553、PowerShell `.ps1/.psm1/.psd1/.ps1xml/.pssc` 229、Python `.py` 3、shell `.sh/.bash` 4、cmd/batch 1、Swift 0、C# 0。此分类与旧记录可能采用的后缀集合不同；文件数不是功能完成率。
+- 验证覆盖定向 rustfmt、`git diff --check` 和 macOS host locked/offline app-unified Cargo check；未运行测试、GUI 或 Windows/Linux 构建与运行。Swift/C# 已无受跟踪源文件可删；Python/PowerShell/JS/TS 清理仍等整体功能对等和引用审查。

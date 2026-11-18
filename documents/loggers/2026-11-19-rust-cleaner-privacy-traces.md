@@ -36,3 +36,10 @@
 - 受影响叶文件的定向 `rustfmt --check` 与 `git diff --check` 通过；修改了 main/UI 文件的行格式，避免整理无关的既存文件格式差异。
 - 最终集成后的 `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 在 macOS host 通过。仍有既存 Android integration/Homebrew dead-code 警告及 `block 0.1.6` future-incompatibility 提示。
 - 未运行测试、macOS GUI/文件操作或 Windows/Linux target 构建与运行；当前 sysroot 仅安装 `x86_64-apple-darwin`。
+
+## Batch 17 Cleaner Plus 与 POSIX Kudu parity
+
+- Cleaner Plus 规则管理器现为可见规则路径提供复制、打开现存文件和定位现存目标的右键菜单。对照 `scripts/cCleanerPlus/upstream/main.py` 的规则行上下文菜单，复用现有跨平台文件动作 helper 与简中/繁中/英语字符串；上游 Python 主程序仍有其它未迁流程，不能删除。
+- POSIX Kudu YARA 扫描现从固定上游 Darwin/Linux trusted install roots 与用户安装 roots 构建路径信任；只对 `PublisherTrust::Full` 的 vendor 安装路径跳过 YARA-X，复用 app-core 信任目录策略。可信根必须是现存、规范化且末级不是符号链接的目录；根缺失或验证失败时不授予信任。双扩展名、脚本、ClamAV、macOS code-sign、Hosts 和 persistence 检查保持运行。
+- Kudu 行为来源为 v3.8.0 MIT，commit `f7fbe86ff8b604349ff91cb0c47ebdafb67f01a9`（`https://github.com/AdventDevInc/kudu`）；本次没有修改或复制上游 TypeScript。Kudu 其它上游扫描阶段仍未全迁，`KUDU_SCAN_FULL_COVERAGE_MIGRATED` 保持 false。
+- 验证：受影响 Rust 文件 rustfmt 与 `git diff --check` 通过；macOS host app-unified Cargo check 通过。未运行测试、真实扫描、隔离动作、GUI 或 Windows/Linux 构建与运行。

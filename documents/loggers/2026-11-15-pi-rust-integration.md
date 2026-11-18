@@ -563,3 +563,9 @@
 - 当前 Material 已显示加载扩展名称/能力数量，并渲染固定版本 `ExtensionStatusMailbox` 的 `UiComponent`。这些能力没有替代 loader 诊断：ABI 不匹配、跳过插件及未接入注册槽位的 warning 无法从当前 app API 取回。
 - 固定 `rpi-cli` checkout `668d7d7b570954715f7781bf22e005ad83d51b2e` 的 `session::prepare_extensions` / extension loader 使用 `NullDiagnostics`；OSXUtility 调用 upstream `prepare_extensions`，没有注入 diagnostics sink 的参数。修改 loader 或替换其加载责任之前，需要明确审批、resource lease 和 session 生命周期的兼容边界。
 - 本轮只审计，没有改代码或运行测试。loader diagnostics 仍为未迁移项；需上游增加可注入/可取回的有界诊断接口，或设计并审查应用自有 loader 接缝。
+
+## 2026-11-19 pi-rust `EditorChange` Material 桥接
+
+- 固定上游 `bigfish1913/pi-rust` commit `668d7d7b570954715f7781bf22e005ad83d51b2e`（MIT）的 TUI 按编辑器变化分发 `EditorChange`，payload 为 Unicode 字符数、是否为空和来源 `user`/`extension`；无订阅者时跳过 dispatch。本次将同一事件接入 egui + Material composer，且只向已注册监听器发送，不传草稿内容。
+- UI 对用户输入发送 `source: user`；扩展设置草稿和主机发送后/队列接受后的清空发送 `source: extension`。编辑器基线在 session Ready 与目标切换时复位，避免旧会话内容被新 session 收到。UI 只向 app-agent 命令队列投递事件，回调在 session worker 上分发。
+- 验证：定向 Rust 2021 rustfmt、`git diff --check` 与 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；未运行测试、扩展回调、GUI 或 Windows/Linux target 构建与运行。
