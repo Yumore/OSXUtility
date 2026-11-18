@@ -1,6 +1,6 @@
-# 已迁移旧语言源码清理记录（更新至 2026-11-18）
+# 已迁移旧语言源码清理记录（更新至 2026-11-19）
 
-日期：2026-11-18（更新）
+日期：2026-11-19（更新）
 
 ## 本次清理
 
@@ -303,3 +303,15 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 
 - 工作区信任配置读取失败会生成无路径的 Activity 诊断并保持 fail-closed；聊天启动复用 UI 刚读取的判定，避免再次读取导致 UI 与会话策略不一致。显式信任写入失败会生成通用 Activity 错误且不修改当前会话状态。
 - 定向格式检查、diff 检查及锁定离线 macOS `app-agent`/`app-unified` Cargo 检查通过；未运行测试、GUI 或 Windows/Linux 构建。
+
+## 2026-11-19 Rust parity 与旧源码保留复核
+
+本轮启动四个独立迁移审查：
+
+- Store 注册预检补齐当前用户查询失败后的设备级包检查。`SoftwareUpdateStore.psm1` 仍有策略行为差异且有 `Sha256Sums.txt` 记录，因此保留。
+- Hosts 更新核心行为已有 Rust 实现；`HostsUpdate.psm1` 无产品调用且发布包不带 scripts，但自定义来源功能的历史用户范围无法确认，未删除。
+- POSIX YARA-X rules 更新现在复用经 ActiveVersion manifest 与实际 SHA-256 证明的稳定 ReversingLabs ZIP 缓存；损坏普通文件会重取，链接/非普通路径失败关闭。ZIP 解压使用同一安全文件句柄再校验；缓存持久化失败记录诊断但不阻止更新激活。
+- `PowerShellRuntime.psm1` 无活动调用点，相关旧脚本位于归档目录，Release 排除脚本和 `runtimes/powershell`，因此未新增 Rust 下载器，也未做删除。
+- Rootkit 五项检查均有 Rust 对应；兼容入口将模式转发给 Rust CLI，旧模块仍由维护测试导入，保留。
+
+`cargo check` 首轮发现 YARA maintenance result 参数数量不匹配，修正后重新检查通过。最终定向 rustfmt、`git diff --check` 和锁定离线 macOS app-unified check 通过。没有 Windows target 标准库，本轮 AppX Rust 改动未做 Windows 类型检查；未运行测试、实际 Store 操作、YARA 更新或 UI。旧语言清理仍须等待完整 parity 与引用审查。

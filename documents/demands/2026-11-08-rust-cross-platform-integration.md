@@ -1,4 +1,4 @@
-# 2026-11-18 Rust 跨平台整合 OSXUtility 与 AntiDefender
+# 2026-11-19 Rust 跨平台整合 OSXUtility 与 AntiDefender
 
 ## 目标
 
@@ -1498,3 +1498,12 @@ Linux 保留对 Downloads、Desktop、Documents 的递归 ClamAV 扫描，并新
 - Cleaner Plus 残留卸载项的注册表路径增加右键复制和三语成功反馈；注册表路径不提供文件系统打开/定位操作。
 
 锁定离线 macOS host `cargo check -p app-linux-packager --target x86_64-apple-darwin` 和 `cargo check -p app-unified --bin osxutility-unified --target x86_64-apple-darwin` 已通过；编译有既有 dead-code 与依赖 future-incompatibility 警告。未构建 Linux/Windows 目标、未组装实际 Linux 归档、未运行测试或 UI。Kudu 完整覆盖仍未完成，未清理非 Rust 源码。
+
+## 2026-11-19 四项 Rust 迁移审查与修复
+
+- Windows Microsoft Store 注册预检现在会在当前用户包查询失败后继续检查设备级包，并将首次查询错误保留为诊断。Rust 仍遵守禁用策略，不尝试重新注册；PowerShell 旧模块在策略下可能继续尝试，因此完整行为对等尚未完成。该旧模块仍有 SHA 清单项，本批次未删除。
+- POSIX YARA-X 独立规则更新现在以提交 SHA 使用稳定 ZIP 缓存名。只复用活动 manifest 中提交/URL/版本/许可证字段匹配且 ZIP SHA-256 与其记录一致的普通文件；损坏普通缓存会删除重下，链接和非普通项失败关闭。实际解压的安全文件句柄会重新校验 SHA-256；ZIP 条目、路径、许可证、规则编译和活动指针校验沿用原限制。缓存发布为 best-effort，失败只显示诊断，不阻止已验证规则激活。
+- Hosts 更新检查确认现有 Rust UI/provider 和 Windows CLI 已覆盖主功能。旧模块未见代码调用，发行清单排除 scripts；自定义 HTTPS 来源没有产品调用方，无法确认其为活跃用户功能，本次未新增入口也未删除兼容源。
+- PowerShellRuntime 模块未发现活动调用点；关联旧调用只在归档脚本，Release 明确排除 `scripts/` 和 `runtimes/powershell/`。未新增 Rust PowerShell 下载器。Rootkit 五项检测在 Rust core 与 Windows provider 中均有对应；PowerShell 兼容入口将 RootkitDetect 模式转发给 Rust CLI，旧模块仍由维护测试导入。
+
+定向 Rust 2021 `rustfmt --check`（保留现有导入顺序）、`git diff --check` 通过。锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified --target x86_64-apple-darwin` 通过，存在既有 dead-code 与 `block v0.1.6` future-incompatibility 警告。首轮检查发现 POSIX 维护结果参数数量错误并已修正后重跑通过。未运行测试、Windows target 编译/运行、真实规则更新、GUI 或 Linux 构建。整体迁移仍未完成，未清理旧语言源码。

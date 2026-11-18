@@ -5,7 +5,7 @@ use reqwest::header::ACCEPT;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -168,23 +168,44 @@ fn update_rules_inner(
         }
     }
     check_update_deadline(started, cancellation)?;
-    let archive_path = downloads.join(format!(
-        "ReversingLabsYaraRules-{}-{}.zip",
-        release.commit,
-        unique_suffix()
-    ));
-    let archive_file = TemporaryFile::new(archive_path.clone());
-    let archive_hash = download_archive(
-        &client,
-        &runtime,
-        &release.archive_uri,
-        &archive_file.path,
+    let archive_cache_path =
+        downloads.join(format!("ReversingLabsYaraRules-{}.zip", release.commit));
+    let cached_archive_hash = verified_cached_archive_hash(
+        &database_root,
+        &archive_cache_path,
+        &release,
         cancellation,
         started,
     )?;
+    let (archive_path, archive_hash, pending_archive) =
+        if let Some(archive_hash) = cached_archive_hash {
+            (archive_cache_path.clone(), archive_hash, None)
+        } else {
+            let temporary_path = downloads.join(format!(
+                "ReversingLabsYaraRules-{}-{}.part",
+                release.commit,
+                unique_suffix()
+            ));
+            let temporary = TemporaryFile::new(temporary_path);
+            let archive_hash = download_archive(
+                &client,
+                &runtime,
+                &release.archive_uri,
+                &temporary.path,
+                cancellation,
+                started,
+            )?;
+            (temporary.path.clone(), archive_hash, Some(temporary))
+        };
     check_update_deadline(started, cancellation)?;
     let mut stage = TemporaryDirectory::create(&downloads, "YaraRulesStage")?;
-    extract_zip_with_single_root_stripped(&archive_file.path, &stage.path, cancellation, started)?;
+    extract_zip_with_single_root_stripped(
+        &archive_path,
+        &archive_hash,
+        &stage.path,
+        cancellation,
+        started,
+    )?;
     let rules_directory = stage.path.join("yara");
     let source_count = compile_rule_tree(&rules_directory, &stage.path, cancellation, started)?;
     validate_license(&stage.path.join("LICENSE"), cancellation)?;
@@ -242,6 +263,25 @@ fn update_rules_inner(
             return Err(AppError::new(format!("检查 YARA-X 目标版本失败：{error}")));
         }
     }
+    let archive_cache_warning = if let Some(temporary) = pending_archive.as_ref() {
+        match persist_verified_archive_cache(
+            &temporary.path,
+            &archive_cache_path,
+            &archive_hash,
+            cancellation,
+            started,
+        ) {
+            Ok(()) => None,
+            Err(error) => {
+                // Cache persistence is optional, but cancellation and the update deadline still
+                // apply to the rule installation itself.
+                check_update_deadline(started, cancellation)?;
+                Some(error.to_string())
+            }
+        }
+    } else {
+        None
+    };
     prune_old_versions(
         &versions,
         current_version.as_deref(),
@@ -250,6 +290,14 @@ fn update_rules_inner(
     )?;
     check_cancelled(cancellation)?;
     write_active_version(&database_root, &destination_version)?;
+    let cache_detail = archive_cache_warning.map(|error| {
+        format!("规则库已更新，但未能保留 ZIP 下载缓存；后续更新需要时会重新下载。原因：{error}")
+    });
+    let mut output = format!("Compiled {rule_count} YARA-X rules from {source_count} files.");
+    if let Some(detail) = &cache_detail {
+        output.push('\n');
+        output.push_str(detail);
+    }
     Ok(maintenance_result(
         "YaraXRulesUpdate",
         YaraMaintenanceStatus::Success,
@@ -257,7 +305,7 @@ fn update_rules_inner(
         Some(destination_version),
         Some(release.archive_uri),
         format!("ReversingLabs YARA 规则库已校验并更新，共 {source_count} 个规则文件。"),
-        format!("Compiled {rule_count} YARA-X rules from {source_count} files."),
+        output,
         started,
     ))
 }
@@ -449,6 +497,259 @@ async fn download_archive_async(
     Ok(format!("{:x}", hash.finalize()))
 }
 
+fn verified_cached_archive_hash(
+    database_root: &Path,
+    archive_path: &Path,
+    release: &RulesRelease,
+    cancellation: &CancellationToken,
+    started: Instant,
+) -> Result<Option<String>, AppError> {
+    let metadata = match fs::symlink_metadata(archive_path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => {
+            return Err(AppError::new(format!(
+                "检查 ReversingLabs 下载缓存失败：{error}"
+            )));
+        }
+    };
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err(AppError::new(
+            "ReversingLabs 下载缓存必须是普通文件，拒绝跟随链接。",
+        ));
+    }
+    if metadata.len() == 0 || metadata.len() > MAX_ARCHIVE_BYTES {
+        remove_archive_cache(archive_path)?;
+        return Ok(None);
+    }
+
+    let Some(expected_hash) = active_archive_hash(database_root, release, cancellation)? else {
+        // A ZIP without a matching installed manifest has no trusted digest.
+        remove_archive_cache(archive_path)?;
+        return Ok(None);
+    };
+    let (actual_hash, actual_size) = hash_archive_file(archive_path, cancellation, started)?;
+    if actual_size != metadata.len() || !actual_hash.eq_ignore_ascii_case(&expected_hash) {
+        remove_archive_cache(archive_path)?;
+        return Ok(None);
+    }
+    Ok(Some(actual_hash))
+}
+
+fn active_archive_hash(
+    database_root: &Path,
+    release: &RulesRelease,
+    cancellation: &CancellationToken,
+) -> Result<Option<String>, AppError> {
+    let active_path = database_root.join("ActiveVersion.txt");
+    let active_bytes = match read_bounded_file(&active_path, 256, cancellation) {
+        Ok(bytes) => bytes,
+        Err(error) if cancellation.is_cancelled() => return Err(error),
+        Err(_) => return Ok(None),
+    };
+    let Ok(version) = std::str::from_utf8(&active_bytes) else {
+        return Ok(None);
+    };
+    let version = version.trim();
+    let Some((commit, engine_version)) = version.split_once('-') else {
+        return Ok(None);
+    };
+    if commit.len() != 40
+        || !commit.eq_ignore_ascii_case(&release.commit)
+        || !commit.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || !is_engine_version(engine_version)
+    {
+        return Ok(None);
+    }
+
+    let versions = database_root.join("versions");
+    if validate_directory(&versions).is_err() {
+        return Ok(None);
+    }
+    let directory = versions.join(version);
+    if validate_directory(&directory).is_err() {
+        return Ok(None);
+    }
+    let manifest_bytes = match read_bounded_file(
+        &directory.join("RuleDatabaseManifest.json"),
+        MAX_MANIFEST_BYTES,
+        cancellation,
+    ) {
+        Ok(bytes) => bytes,
+        Err(error) if cancellation.is_cancelled() => return Err(error),
+        Err(_) => return Ok(None),
+    };
+    let Ok(manifest) = serde_json::from_slice::<serde_json::Value>(&manifest_bytes) else {
+        return Ok(None);
+    };
+    let field = |name: &str| manifest.get(name).and_then(serde_json::Value::as_str);
+    let archive_hash = field("ArchiveSha256").unwrap_or_default();
+    let compiled_hash = field("CompiledRulesSha256").unwrap_or_default();
+    let rule_count = manifest
+        .get("RuleCount")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or_default();
+    if field("Commit").is_none_or(|value| !value.eq_ignore_ascii_case(&release.commit))
+        || field("YaraXVersion") != Some(engine_version)
+        || field("ArchiveUri") != Some(release.archive_uri.as_str())
+        || field("Engine") != Some("YARA-X")
+        || field("RuleSource") != Some("ReversingLabs/reversinglabs-yara-rules")
+        || field("License") != Some("MIT")
+        || field("LicensePath") != Some("LICENSE")
+        || rule_count == 0
+        || !valid_sha256(archive_hash)
+        || !valid_sha256(compiled_hash)
+    {
+        return Ok(None);
+    }
+    if validate_license(&directory.join("LICENSE"), cancellation).is_err() {
+        if cancellation.is_cancelled() {
+            return Err(AppError::new("YARA-X 更新已取消。"));
+        }
+        return Ok(None);
+    }
+    Ok(Some(archive_hash.to_ascii_lowercase()))
+}
+
+fn is_engine_version(value: &str) -> bool {
+    let parts = value.split('.').collect::<Vec<_>>();
+    parts.len() == 3
+        && parts
+            .iter()
+            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+fn hash_archive_file(
+    path: &Path,
+    cancellation: &CancellationToken,
+    started: Instant,
+) -> Result<(String, u64), AppError> {
+    let (mut file, opened) = open_bounded_archive_file(path)?;
+    hash_open_archive_file(&mut file, &opened, cancellation, started)
+}
+
+fn hash_open_archive_file(
+    file: &mut File,
+    opened: &fs::Metadata,
+    cancellation: &CancellationToken,
+    started: Instant,
+) -> Result<(String, u64), AppError> {
+    file.seek(SeekFrom::Start(0))
+        .map_err(|error| AppError::new(format!("定位 YARA-X ZIP 文件失败：{error}")))?;
+    let mut hash = Sha256::new();
+    let mut total = 0u64;
+    let mut buffer = [0u8; 128 * 1024];
+    loop {
+        check_update_deadline(started, cancellation)?;
+        let count = file.read(&mut buffer).map_err(|error| {
+            AppError::new(format!("读取 YARA-X ZIP 计算 SHA-256 失败：{error}"))
+        })?;
+        if count == 0 {
+            break;
+        }
+        total = total.saturating_add(count as u64);
+        if total > MAX_ARCHIVE_BYTES {
+            return Err(AppError::new("YARA-X ZIP 超过 1 GiB 上限。"));
+        }
+        hash.update(&buffer[..count]);
+    }
+    if total == 0 || total != opened.len() || file_metadata_changed(file, opened) {
+        return Err(AppError::new("YARA-X ZIP 在校验期间发生变化。"));
+    }
+    file.seek(SeekFrom::Start(0))
+        .map_err(|error| AppError::new(format!("重置 YARA-X ZIP 文件位置失败：{error}")))?;
+    Ok((format!("{:x}", hash.finalize()), total))
+}
+
+fn file_metadata_changed(file: &File, opened: &fs::Metadata) -> bool {
+    file.metadata()
+        .ok()
+        .is_none_or(|after| file_identity(&after) != file_identity(opened))
+}
+
+fn open_bounded_archive_file(path: &Path) -> Result<(File, fs::Metadata), AppError> {
+    let before = fs::symlink_metadata(path)
+        .map_err(|error| AppError::new(format!("检查 YARA-X ZIP 文件失败：{error}")))?;
+    if before.file_type().is_symlink()
+        || !before.is_file()
+        || before.len() == 0
+        || before.len() > MAX_ARCHIVE_BYTES
+    {
+        return Err(AppError::new(
+            "YARA-X ZIP 必须是非空、受大小限制的普通文件。",
+        ));
+    }
+    let mut options = OpenOptions::new();
+    options
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK | libc::O_NOCTTY);
+    let file = options
+        .open(path)
+        .map_err(|error| AppError::new(format!("安全打开 YARA-X ZIP 文件失败：{error}")))?;
+    let opened = file
+        .metadata()
+        .map_err(|error| AppError::new(format!("检查 YARA-X ZIP 文件句柄失败：{error}")))?;
+    if !opened.is_file() || file_identity(&opened) != file_identity(&before) {
+        return Err(AppError::new("YARA-X ZIP 文件在打开期间发生变化。"));
+    }
+    Ok((file, opened))
+}
+
+fn remove_archive_cache(path: &Path) -> Result<(), AppError> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
+            return Err(AppError::new(
+                "拒绝移除非普通文件形式的 ReversingLabs 下载缓存。",
+            ));
+        }
+        Ok(_) => fs::remove_file(path)
+            .map_err(|error| AppError::new(format!("移除无效 YARA-X 下载缓存失败：{error}")))?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => {
+            return Err(AppError::new(format!(
+                "检查无效 YARA-X 下载缓存失败：{error}"
+            )));
+        }
+    }
+    if let Some(parent) = path.parent() {
+        sync_directory(parent)?;
+    }
+    Ok(())
+}
+
+fn persist_verified_archive_cache(
+    source: &Path,
+    destination: &Path,
+    expected_hash: &str,
+    cancellation: &CancellationToken,
+    started: Instant,
+) -> Result<(), AppError> {
+    let (source_hash, _) = hash_archive_file(source, cancellation, started)?;
+    if !source_hash.eq_ignore_ascii_case(expected_hash) {
+        return Err(AppError::new(
+            "已下载的 ReversingLabs ZIP 与下载时计算的 SHA-256 不一致。",
+        ));
+    }
+    match fs::hard_link(source, destination) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            let (existing_hash, _) = hash_archive_file(destination, cancellation, started)?;
+            if !existing_hash.eq_ignore_ascii_case(expected_hash) {
+                return Err(AppError::new("ReversingLabs 下载缓存目标已存在不同内容。"));
+            }
+        }
+        Err(error) => {
+            return Err(AppError::new(format!(
+                "保留 ReversingLabs 下载缓存失败：{error}"
+            )));
+        }
+    }
+    if let Some(parent) = destination.parent() {
+        sync_directory(parent)?;
+    }
+    Ok(())
+}
+
 fn verify_response(response: &reqwest::Response, maximum: u64) -> Result<(), AppError> {
     if !response.status().is_success() {
         return Err(AppError::new(format!(
@@ -482,12 +783,20 @@ fn verify_response(response: &reqwest::Response, maximum: u64) -> Result<(), App
 
 fn extract_zip_with_single_root_stripped(
     archive_path: &Path,
+    expected_archive_hash: &str,
     destination: &Path,
     cancellation: &CancellationToken,
     started: Instant,
 ) -> Result<(), AppError> {
-    let file = File::open(archive_path)
-        .map_err(|error| AppError::new(format!("打开 YARA-X ZIP 文件失败：{error}")))?;
+    let (mut file, opened_metadata) = open_bounded_archive_file(archive_path)?;
+    let (actual_archive_hash, _) =
+        hash_open_archive_file(&mut file, &opened_metadata, cancellation, started)?;
+    if !actual_archive_hash.eq_ignore_ascii_case(expected_archive_hash) {
+        return Err(AppError::new(
+            "YARA-X ZIP 在校验与解压之间发生变化，SHA-256 不匹配。",
+        ));
+    }
+    let opened_identity = file_identity(&opened_metadata);
     let mut archive = ZipArchive::new(file)
         .map_err(|error| AppError::new(format!("读取 YARA-X ZIP 文件失败：{error}")))?;
     if archive.is_empty() || archive.len() > MAX_ARCHIVE_ENTRIES {
@@ -575,6 +884,14 @@ fn extract_zip_with_single_root_stripped(
         output
             .sync_all()
             .map_err(|error| AppError::new(format!("刷新解压 YARA-X 文件失败：{error}")))?;
+    }
+    let after = fs::symlink_metadata(archive_path)
+        .map_err(|error| AppError::new(format!("复查 YARA-X ZIP 文件失败：{error}")))?;
+    if after.file_type().is_symlink()
+        || !after.is_file()
+        || file_identity(&after) != opened_identity
+    {
+        return Err(AppError::new("YARA-X ZIP 文件在解压期间发生变化。"));
     }
     Ok(())
 }

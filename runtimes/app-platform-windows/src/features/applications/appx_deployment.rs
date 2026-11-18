@@ -332,12 +332,6 @@ fn ensure_current_user_store_registration(
     if cancellation.is_cancelled() {
         return Err("Microsoft Store 注册预检已取消。".to_owned());
     }
-    if store_disabled_by_policy()? {
-        return Err(
-            "检测到 Windows Store 禁用策略；不会重新注册以绕过该策略，仍继续所选软件更新。"
-                .to_owned(),
-        );
-    }
 
     unsafe { RoInitialize(RO_INIT_MULTITHREADED) }
         .map_err(|error| format!("初始化 Windows Runtime 失败：{error}"))?;
@@ -345,29 +339,49 @@ fn ensure_current_user_store_registration(
     let manager =
         PackageManager::new().map_err(|error| format!("创建 AppX 包管理器失败：{error}"))?;
     let family = HSTRING::from(STORE_FAMILY);
-    if let Some(version) = current_user_package_version(&manager, &family)? {
-        return Ok(format!(
-            "当前用户 Microsoft Store 已注册：version={version}"
+    let current_user_query_warning = match current_user_package_version(&manager, &family) {
+        Ok(Some(version)) => {
+            return Ok(format!(
+                "当前用户 Microsoft Store 已注册：version={version}"
+            ));
+        }
+        Ok(None) => None,
+        Err(error) => Some(error),
+    };
+    let with_current_user_query_warning = |message: String| {
+        current_user_query_warning
+            .as_ref()
+            .map(|warning| format!("{warning}；{message}"))
+            .unwrap_or(message)
+    };
+    if cancellation.is_cancelled() {
+        return Err(with_current_user_query_warning(
+            "Microsoft Store 注册预检已取消。".to_owned(),
         ));
     }
-    if cancellation.is_cancelled() {
-        return Err("Microsoft Store 注册预检已取消。".to_owned());
+    if store_disabled_by_policy().map_err(|error| with_current_user_query_warning(error))? {
+        return Err(with_current_user_query_warning(
+            "检测到 Windows Store 禁用策略；不会重新注册以绕过该策略，仍继续所选软件更新。"
+                .to_owned(),
+        ));
     }
 
     let installed_packages = manager
         .FindPackagesByPackageFamilyName(&family)
-        .map_err(|error| format!("查询设备上的 Microsoft Store 包失败：{error}"))?;
+        .map_err(|error| {
+            with_current_user_query_warning(format!("查询设备上的 Microsoft Store 包失败：{error}"))
+        })?;
     let mut package_candidates = Vec::new();
     for package in installed_packages {
-        let package_id = package
-            .Id()
-            .map_err(|error| format!("读取 Microsoft Store 包身份失败：{error}"))?;
-        let version = package_id
-            .Version()
-            .map_err(|error| format!("读取 Microsoft Store 包版本失败：{error}"))?;
-        let full_name = package_id
-            .FullName()
-            .map_err(|error| format!("读取 Microsoft Store 包全名失败：{error}"))?;
+        let package_id = package.Id().map_err(|error| {
+            with_current_user_query_warning(format!("读取 Microsoft Store 包身份失败：{error}"))
+        })?;
+        let version = package_id.Version().map_err(|error| {
+            with_current_user_query_warning(format!("读取 Microsoft Store 包版本失败：{error}"))
+        })?;
+        let full_name = package_id.FullName().map_err(|error| {
+            with_current_user_query_warning(format!("读取 Microsoft Store 包全名失败：{error}"))
+        })?;
         package_candidates.push((
             (
                 version.Major,
@@ -382,11 +396,15 @@ fn ensure_current_user_store_registration(
         .into_iter()
         .max_by_key(|(version, _)| *version)
     else {
-        return Err("设备上未发现 Microsoft Store 包；不尝试静默安装，仍继续所选更新。".to_owned());
+        return Err(with_current_user_query_warning(
+            "设备上未发现 Microsoft Store 包；不尝试静默安装，仍继续所选更新。".to_owned(),
+        ));
     };
 
     if cancellation.is_cancelled() {
-        return Err("Microsoft Store 重新注册前已取消。".to_owned());
+        return Err(with_current_user_query_warning(
+            "Microsoft Store 重新注册前已取消。".to_owned(),
+        ));
     }
     let operation = manager
         .RegisterPackageByFullNameAsync(
@@ -394,14 +412,24 @@ fn ensure_current_user_store_registration(
             None::<&windows::Foundation::Collections::IIterable<HSTRING>>,
             DeploymentOptions::None,
         )
-        .map_err(|error| format!("启动 Microsoft Store 当前用户重新注册失败：{error}"))?;
-    wait_for_deployment(operation, cancellation)
-        .map_err(|error| format!("Microsoft Store 当前用户重新注册失败：{error}"))?;
-    let version = current_user_package_version(&manager, &family)?
-        .ok_or_else(|| "重新注册完成后仍未查询到当前用户 Microsoft Store 包。".to_owned())?;
-    Ok(format!(
+        .map_err(|error| {
+            with_current_user_query_warning(format!(
+                "启动 Microsoft Store 当前用户重新注册失败：{error}"
+            ))
+        })?;
+    wait_for_deployment(operation, cancellation).map_err(|error| {
+        with_current_user_query_warning(format!("Microsoft Store 当前用户重新注册失败：{error}"))
+    })?;
+    let version = current_user_package_version(&manager, &family)
+        .map_err(|error| with_current_user_query_warning(error))?
+        .ok_or_else(|| {
+            with_current_user_query_warning(
+                "重新注册完成后仍未查询到当前用户 Microsoft Store 包。".to_owned(),
+            )
+        })?;
+    Ok(with_current_user_query_warning(format!(
         "Microsoft Store 已为当前用户重新注册：version={version}"
-    ))
+    )))
 }
 
 #[cfg(windows)]
