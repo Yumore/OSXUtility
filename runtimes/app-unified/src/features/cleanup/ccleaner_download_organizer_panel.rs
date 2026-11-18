@@ -712,17 +712,19 @@ impl CCleanerDownloadOrganizerPanel {
             return;
         }
         self.entry_scan_pending = false;
-        if self.root.trim().is_empty() {
-            self.error = Some("请先选择有效的下载目录；不会扩大到其他路径。".to_owned());
-            return;
-        }
-        let provider = Arc::clone(&self.provider);
         let root = self.root.trim().to_owned();
         let roots = if root.is_empty() {
-            Vec::new()
+            self.provider.default_roots()
         } else {
             vec![root.clone()]
         };
+        if roots.is_empty() {
+            self.error = Some(
+                crate::language::text(language, "download_organizer_no_download_roots").to_owned(),
+            );
+            return;
+        }
+        let provider = Arc::clone(&self.provider);
         let local_drive_roots = self.entry_local_drive_roots.clone();
         let options = DownloadScanOptions {
             min_size_bytes: u64::from(self.min_size_mib).saturating_mul(MIB),

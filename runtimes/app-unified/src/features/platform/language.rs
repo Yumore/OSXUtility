@@ -4169,7 +4169,11 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "network_cleanup_clean_worker_exited" => ["网络清理工作任务意外退出。", "網路清理工作意外結束。", "The network cleanup worker exited unexpectedly."],
         "network_cleanup_dns_worker_exited" => ["DNS 连接检查任务意外退出。", "DNS 連線檢查工作意外結束。", "The DNS connectivity check exited unexpectedly."],
         "download_organizer_intro" => ["扫描所选下载目录的顶层项目，并按类别、大小和修改时间查看候选项。", "掃描所選下載資料夾的頂層項目，並依類別、大小和修改時間檢視候選項目。", "Scan top-level items in the selected download directory and review candidates by category, size, and age."],
-        "download_organizer_scan_note" => ["扫描只读。默认使用首个可用的下载或 OneDrive 目录；最小体积为 20 MiB，包含文件夹，最多显示 500 项。", "掃描為唯讀。預設使用第一個可用的下載或 OneDrive 資料夾；最小體積為 20 MiB，包含資料夾，最多顯示 500 項。", "Scanning is read-only. The default root is the first available Downloads or OneDrive directory; the minimum size is 20 MiB, folders are included, and results are capped at 500 items."],
+        "download_organizer_scan_note" => [
+            "扫描为只读。默认预填首个可用的下载或 OneDrive 目录；清空目录框后手动扫描会覆盖所有可用默认目录。最小体积为 20 MiB，包含文件夹，最多显示 500 项。",
+            "掃描為唯讀。預設填入第一個可用的下載或 OneDrive 資料夾；清空資料夾欄位後手動掃描會涵蓋所有可用預設資料夾。最小體積為 20 MiB，包含資料夾，最多顯示 500 項。",
+            "Scanning is read-only. The field is prefilled with the first available Downloads or OneDrive directory; clear it before a manual scan to use all available default roots. The minimum size is 20 MiB, folders are included, and results are capped at 500 items.",
+        ],
         "download_organizer_root" => ["下载目录", "下載資料夾", "Download directory"],
         "download_organizer_root_hint" => ["输入目录并按 Enter 扫描", "輸入資料夾並按 Enter 掃描", "Enter a directory and press Enter to scan"],
         "download_organizer_choose" => ["选择…", "選擇…", "Choose…"],
