@@ -1407,7 +1407,7 @@ Linux/macOS 共享 `PosixKuduMalwareScanner` 现在除持久化配置外，还�
 
 Linux/macOS 的 `PosixMalwareActionProvider` 现实现共享恶意软件处置接口：隔离仅接受本进程扫描授权且文件摘要未变化的普通文件；使用当前用户私有数据目录、进程间非阻塞文件锁、原子预写清单及 macOS/Linux 原子防覆盖同文件系统移动；恢复前重新校验隔离文件摘要、原始路径、扫描根范围和目标占用；允许名单按 SHA-256 持久化，扫描会抑制匹配内容并撤销旧授权。允许名单读取失败时检测仍显示，但不授予处置授权。Linux 只采用当前用户主目录下的 `XDG_DATA_HOME`，并拒绝符号链接、非当前用户所有或组/其他用户可写的已有父目录。元数据、条目数、目录枚举与内容校验总量均有上限。
 
-POSIX ClamAV 与 cron/systemd/launchctl 扫描现复用统一 Kudu Material 安全页的扫描结果、取消、隔离/恢复、允许名单和 Activity 历史；YARA 更新控件只对仍实现该功能的平台显示。旧的只读 POSIX 面板封装已由共享面板取代。`KUDU_SCAN_FULL_COVERAGE_MIGRATED` 仍为 false：当前 POSIX 文件范围仅包括现存 Downloads、Desktop、Documents，YARA 和其他上游扫描阶段尚待迁移；本次没有清理 Swift/Python/C#/PowerShell/JS/TS/shell 源码。
+POSIX ClamAV 与 cron/systemd/launchctl 扫描现复用统一 Kudu Material 安全页的扫描结果、取消、隔离/恢复、允许名单和 Activity 历史；Kudu 云端 YARA 更新控件现在也在 POSIX 显示，并仅由用户手动触发。旧的只读 POSIX 面板封装已由共享面板取代。`KUDU_SCAN_FULL_COVERAGE_MIGRATED` 仍为 false：当前 POSIX 文件范围仅包括现存 Downloads、Desktop、Documents，Kudu 其他上游扫描阶段尚待迁移；本次没有清理 Swift/Python/C#/PowerShell/JS/TS/shell 源码。
 
 定向 Rust 格式检查、`git diff --check` 与锁定离线 macOS `cargo check --jobs 6 -p app-platform-posix -p app-unified --bin osxutility-unified` 通过。未运行测试、真实 ClamAV 扫描、隔离/恢复/允许名单文件操作、GUI 或 Linux/Windows 目标验证。检查只证明安装的 macOS target 编译通过。
 
@@ -1415,4 +1415,12 @@ POSIX ClamAV 与 cron/systemd/launchctl 扫描现复用统一 Kudu Material 安�
 
 Security 的独立 YARA-X 页面现在在 macOS/Linux 使用统一 app 内的 Rust provider，默认扫描当前用户目录，也支持自定义普通文件或目录。provider 校验活动提交、YARA-X crate 版本、ReversingLabs 来源、MIT 许可证、活动规则数及编译数据库 SHA-256；扫描安全打开普通文件、跳过符号链接，对单文件 128 MiB、总读取量 4 GiB、250,000 文件、100,000 目录、每文件 30 秒、总扫描 24 小时、100,000 匹配和 16 MiB 输出设限，跳过/超限会报告 partial。匹配仅展示复核，不进入隔离动作。
 
-macOS 应用打包器在找到有效活动数据库时只复制活动版本及 `ActiveVersion.txt`、manifest、MIT LICENSE 和 `.yarc` 到 `Contents/Resources/databases/yaraX/`。Windows 规则维护入口继续保留；POSIX 在线更新与 Linux 安装包资源放置仍未迁移。YARA 独立扫描的 macOS Cargo check 通过不代表实际扫描或 app 组装完成；本次未运行测试、扫描、GUI、实际打包或 Linux/Windows 目标构建。
+macOS 应用打包器在找到有效活动数据库时只复制活动版本及 `ActiveVersion.txt`、manifest、MIT LICENSE 和 `.yarc` 到 `Contents/Resources/databases/yaraX/`。这套 ReversingLabs 独立扫描规则仍与 Kudu 云端 YARA bundle 分开；独立扫描的 POSIX 在线更新与 Linux 安装包资源放置仍未迁移。YARA 独立扫描的 macOS Cargo check 通过不代表实际扫描或 app 组装完成；本次未运行测试、扫描、GUI、实际打包或 Linux/Windows 目标构建。
+
+## 2026-11-18 POSIX Kudu 云端 YARA-X 扫描与手动更新
+
+POSIX Kudu 恶意软件扫描现在读取独立的 `https://cloud.usekudu.com/api/yara-rules` bundle，按 Darwin/Linux 文件名标记筛选规则。用户可从共享 Material 安全页手动更新；请求不跟随重定向，使用 60 秒超时和 50 MiB 上限，沿用共享 bundle 文件名/数量/单文件限制及按排序规则内容验证 SHA-256。SHA-256 只检查内容完整性，不验证发布者身份。只有当前平台规则通过 YARA-X 编译后才会暂存并激活；缓存放在 POSIX 私有应用数据目录，保留先前有效版本作回退。扫描最多 20,000 个文件、100,000 个目录、单文件 50 MiB、累计读取 4 GiB、每文件 5 秒、总计 30 分钟和 500 个命中；符号链接、不可读项及上限均按不完整结果处理。
+
+命中会按上游语义忽略 `susp_xored_url_in_exe` 和 `filenameOnly` 规则，严重度元数据忽略大小写，`SUSP.*`/`SUSP_*`/`vulndriver` 命中默认不勾选。可安全取得的文件摘要经过 POSIX 处置授权流程；允许名单命中会抑制检测，授权失败时仅显示且不可处置。扫描范围仍限于当前 Rust POSIX Kudu provider 配置的现存 Downloads、Desktop、Documents；它不代表上游全量扫描阶段，`KUDU_SCAN_FULL_COVERAGE_MIGRATED` 继续为 false。该 cloud bundle 与 ReversingLabs 独立 YARA-X 规则不是同一规则集。
+
+锁定离线 macOS `cargo check`、定向 rustfmt 和 `git diff --check` 通过。未运行测试、真实云端更新、规则扫描、文件处置、GUI、Linux/Windows 目标构建或 app 打包；Windows updater 本次未改动，实际 POSIX 运行行为未验收。

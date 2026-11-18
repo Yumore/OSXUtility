@@ -170,7 +170,9 @@ Defender 引擎检查直接运行 `antidefender-cli.exe defender engine-check`�
 
 Windows 联合查杀会在 Windows Defender 和 ClamAV 后运行 YARA-X。YARA-X 引擎由应用内嵌的 `yara-x` Rust crate 提供，扫描和规则编译通过 Rust worker 执行；发行包不再包含独立 `yr.exe`。规则来自 ReversingLabs 官方 YARA 规则库（MIT License），更新以 Git 提交 SHA 固定版本，下载后先用当前 crate 编译，成功后才切换活动规则库；更新失败时沿用上一份有效版本。
 
-Security 中的独立 YARA-X 页面支持 Windows、macOS 和 Linux：Windows 默认扫描 `C:\Users`，POSIX 默认扫描当前用户目录，也可选择自定义路径。规则更新目前仍由 Windows 维护流程提供；macOS 打包会在源工程存在有效活动规则库时，只复制活动版本、清单和 MIT 许可证到 `Contents/Resources/databases/yaraX/`。Linux 运行时须能从可执行文件的父目录找到 `databases/yaraX/`。POSIX 扫描会核对引擎版本、规则清单、许可证及编译文件 SHA-256，并限制单文件大小、扫描文件/目录数量、匹配数量、单文件扫描时间和总时长；符号链接会跳过并使结果标记为不完整。规则命中只供复核，不自动删除或隔离文件。POSIX 规则在线更新与 Linux 安装包资源集成仍未迁移。
+Security 中的独立 ReversingLabs YARA-X 页面支持 Windows、macOS 和 Linux：Windows 默认扫描 `C:\Users`，POSIX 默认扫描当前用户目录，也可选择自定义路径。macOS 打包会在源工程存在有效活动规则库时，只复制活动版本、清单和 MIT 许可证到 `Contents/Resources/databases/yaraX/`。Linux 运行时须能从可执行文件的父目录找到 `databases/yaraX/`。POSIX 扫描会核对引擎版本、规则清单、许可证及编译文件 SHA-256，并限制单文件大小、扫描文件/目录数量、匹配数量、单文件扫描时间和总时长；符号链接会跳过并使结果标记为不完整。规则命中只供复核，不自动删除或隔离文件。ReversingLabs 规则的 POSIX 在线更新与 Linux 安装包资源集成仍未迁移。
+
+Kudu 恶意软件扫描使用另一套云端 YARA bundle，不与 ReversingLabs 数据库混用。POSIX 现在提供手动规则更新和 YARA-X 签名扫描，按 Darwin/Linux 文件名标记过滤 bundle；SHA-256 和编译成功后安全切换活动缓存，并保留上一有效缓存。SHA-256 检查内容完整性，不代表发布者签名。扫描命中复用 POSIX 文件摘要授权、隔离和允许名单流程。该扫描仍只覆盖目前 Kudu POSIX provider 配置的 Downloads、Desktop、Documents，Kudu 其余上游扫描阶段仍未全部迁移。
 
 ## Rootkit 检测（`-Mode RootkitDetect`）
 
