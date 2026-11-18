@@ -15,7 +15,16 @@
 ## Windows Privacy Traces 复核
 
 - Windows Recent 与 Office Recent 目录中的直接 `.lnk` 子项已由既有 Kudu system-cleaner provider 接入 Material 审核流程：默认不选择，用户逐项确认，处置前复核缓存文件身份，再移入回收站。本批只核实源码到用户入口的可达性，没有新增实现。
-- 注册表 MRU、Jump Lists 与固定项目仍未迁移。
+- 上游 Kudu v3.8.0 还支持 8 类注册表 MRU：RecentDocs、RunMRU、TypedPaths、WordWheelQuery、OpenSavePidlMRU、LastVisitedPidlMRU、Map Network Drive MRU 与 RDP Default（限 MRU0–MRU9）。迁移需先快照精确值类型/数据、显示候选并要求确认、成功备份后再变更，并在处置前拒绝扫描后发生的值漂移。
+- 当前 Privacy Traces provider 只表示文件路径及扫描身份并走回收站；独立注册表清理 provider 虽有备份，但没有同等确认参数或扫描值快照复核，不能直接复用。没有新增 MRU 或 UI 源码。
+- Kudu 明确排除 `Recent\\AutomaticDestinations` 和 `CustomDestinations`，因为 Jump Lists 混有固定项目；本工程不应将整文件作为待清理候选。Registry MRU、Jump Lists 与固定项目仍未迁移。
+
+## 2026-11-19 SQLite/扩展诊断审计
+
+- macOS `LSQuarantineEvent` 未接入。POSIX provider 只锚定父目录 fd 和文件身份，没有把数据库 fd 交给 SQLite；安全实现还需为主库、WAL、SHM 和 journal 提供目录描述符锚定的 no-follow VFS、禁止删除主库、有界可取消执行，并显式返回“行已清理但 WAL checkpoint 忙”的部分状态。未采用路径子进程实现。
+- Pi durable SQLite 保持未接入：固定 upstream backend 仅存储 journal frames，未定义会话身份/父子 lineage、JSONL 兼容、replay/recovery、fork/rebind 和删除/保留策略。附加 sidecar 会形成与 canonical JSONL 分离的历史。
+- Pi Material 已有扩展能力摘要及 `UiComponent` 面板；loader 启动警告仍被固定版本 `rpi-cli` 的 `NullDiagnostics` 丢弃，应用没有可传入 diagnostics sink 的公开 `prepare_extensions` 参数。本批未新增代码，后续需要上游接口或本地 loader 接缝。
+- 本批四项均为接口审计，没有清理用户数据、没有修改 Rust 源码，也没有运行测试或 Cargo 构建；这些条目仍是未迁移功能，不作为完成证明。
 
 ## Batch 13 增量
 

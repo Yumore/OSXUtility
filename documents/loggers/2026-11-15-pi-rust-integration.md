@@ -557,3 +557,9 @@
 - 卡片使用应用 Material surface，显示动物、名称、用户/宠物发言者、caption、hint、连续语音/暂停状态及情绪；聆听/回答表情以 320 ms 节拍更新，思考 meter 动画。状态只在当前会话内存中保留，并在 Ready、fork 和停止客户端时清除；没有写入会话历史或导出。
 - 新增简中、繁中、英语文案。`layout=work` 在宽度不低于 760 egui 点时将转录与宠物卡并排显示；窄窗口继续堆叠显示。卡片仍作为聊天内容中的独立状态区呈现。
 - 含布局改动的定向 `rustfmt --check`、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI、插件、真实语音、Windows/Linux 构建或运行。
+
+## 2026-11-19 扩展 loader 诊断接入审计
+
+- 当前 Material 已显示加载扩展名称/能力数量，并渲染固定版本 `ExtensionStatusMailbox` 的 `UiComponent`。这些能力没有替代 loader 诊断：ABI 不匹配、跳过插件及未接入注册槽位的 warning 无法从当前 app API 取回。
+- 固定 `rpi-cli` checkout `668d7d7b570954715f7781bf22e005ad83d51b2e` 的 `session::prepare_extensions` / extension loader 使用 `NullDiagnostics`；OSXUtility 调用 upstream `prepare_extensions`，没有注入 diagnostics sink 的参数。修改 loader 或替换其加载责任之前，需要明确审批、resource lease 和 session 生命周期的兼容边界。
+- 本轮只审计，没有改代码或运行测试。loader diagnostics 仍为未迁移项；需上游增加可注入/可取回的有界诊断接口，或设计并审查应用自有 loader 接缝。

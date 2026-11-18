@@ -1596,3 +1596,12 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - 本批复核的范围仅为 `ToolboxPage` 的软链接、缓存预设、下载整理和空间占用四个功能与对应 Rust Material 面板，不代表整个 Cleaner Plus 多页 `main.py` 已完成迁移。Python 上游及测试保留；本批未删除旧语言或上游源码。
 - 当前 tracked 源码计数仍为 Swift 0、C# 0、Python 3、PowerShell-family 220、JS/TS-family 553、Rust 724、shell 4、cmd/batch 1；文件计数不是功能迁移率。
 - 验证：`git diff --check` 通过；本批修改的 Rust 代码 hunk 经格式复核，整文件 `rustfmt --check` 仍报告未改区域的既有格式差异。修复本地化后的 `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 在 macOS host 通过，并有既存 Android integration/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、Windows/Linux target 构建、GUI、下载实际扫描或缓存迁移运行验收。全工程 Rust 迁移与 legacy 清理门仍未完成。
+
+## 2026-11-19 第十六批 Rust 迁移审计
+
+- Windows Kudu Privacy Traces 上游还包含 8 类注册表 MRU。现有 Privacy Traces flow 只支持带扫描身份的文件回收；注册表 cleaner 没有扫描值复核与相同显式确认契约，不能安全复用。Kudu 明确不清理 Jump Lists 文件，以免丢失混合存储的固定项目。本批未新增 Windows 源码。
+- macOS quarantine SQLite 仍未迁移。需要对主 DB 与 WAL/SHM/journal 建立保留目录 fd、no-follow 的 VFS 操作，并具备有界可取消执行及 checkpoint 部分结果；调用路径子进程会破坏扫描时文件身份保证。
+- 固定 pi-rust SQLite backend 只存储 durable journal frames；JSONL 仍是应用 canonical session repo，缺少 SQLite 会话归属、迁移/导出、fork/rebind、恢复与保留/删除契约。本批未启用 sidecar。
+- Material 已渲染扩展 `UiComponent` 并显示注册能力摘要；固定上游 loader 使用 `NullDiagnostics`，当前 app 调用点没有 diagnostics 注入接口，启动 warning 尚不可见。本批完成接口审计，未修改 Rust 源码。
+- 当前受跟踪源文件数量为 Rust 724、JS/TS 553、PowerShell-family 220、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。该统计仅为文件计数，不是迁移百分比；全量 feature parity、非 Rust 源码引用审计和旧语言清理仍未完成。
+- 验证仅覆盖文档差异、Git whitespace 和 planning-file validator；没有运行测试或 Cargo 构建，也未进行 UI、Windows/Linux/macOS 行为验证。本批是审计记录，不关闭上述迁移项。
