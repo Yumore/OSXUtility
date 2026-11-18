@@ -166,6 +166,10 @@ impl PromptEditor {
                 Some((None, LineMode::LineStart))
             } else if consume_exact_key(input, egui::Key::E, egui::Modifiers::CTRL) {
                 Some((None, LineMode::LineEnd))
+            } else if consume_exact_key(input, egui::Key::PageUp, egui::Modifiers::CTRL) {
+                Some((None, LineMode::PageUp))
+            } else if consume_exact_key(input, egui::Key::PageDown, egui::Modifiers::CTRL) {
+                Some((None, LineMode::PageDown))
             } else if consume_exact_key(input, egui::Key::ArrowLeft, egui::Modifiers::ALT) {
                 Some((None, LineMode::WordLeft))
             } else if consume_exact_key(input, egui::Key::ArrowRight, egui::Modifiers::ALT) {
@@ -243,6 +247,16 @@ impl PromptEditor {
             return true;
         }
 
+        if matches!(mode, LineMode::PageUp | LineMode::PageDown) {
+            let cursor = current_range.primary.index.min(char_count);
+            let destination = page_cursor(text, cursor, matches!(mode, LineMode::PageDown));
+            state
+                .cursor
+                .set_char_range(Some(CCursorRange::one(CCursor::new(destination))));
+            state.clone().store(ui.ctx(), editor_id);
+            return true;
+        }
+
         if matches!(mode, LineMode::Yank) {
             return self.yank(text, selection, &mut state, ui, editor_id);
         }
@@ -261,6 +275,7 @@ impl PromptEditor {
                 LineMode::NextWord => cursor..next_word_end(text, cursor),
                 LineMode::LineStart | LineMode::LineEnd => unreachable!(),
                 LineMode::WordLeft | LineMode::WordRight => unreachable!(),
+                LineMode::PageUp | LineMode::PageDown => unreachable!(),
                 LineMode::JumpBackward
                 | LineMode::JumpForward
                 | LineMode::Yank
@@ -458,6 +473,8 @@ enum LineMode {
     LineEnd,
     WordLeft,
     WordRight,
+    PageUp,
+    PageDown,
     JumpBackward,
     JumpForward,
     Yank,
@@ -618,6 +635,44 @@ fn line_end(text: &str, cursor: usize) -> usize {
     (cursor..chars.len())
         .find(|index| chars[*index] == '\n')
         .unwrap_or(chars.len())
+}
+
+fn page_cursor(text: &str, cursor: usize, down: bool) -> usize {
+    const PAGE_LINES: usize = 10;
+
+    let chars = text.chars().collect::<Vec<_>>();
+    let cursor = cursor.min(chars.len());
+    let current_line = chars[..cursor]
+        .iter()
+        .filter(|character| **character == '\n')
+        .count();
+    let line_count = chars.iter().filter(|character| **character == '\n').count() + 1;
+    let target_line = if down {
+        current_line.saturating_add(PAGE_LINES).min(line_count - 1)
+    } else {
+        current_line.saturating_sub(PAGE_LINES)
+    };
+    let current_start = chars[..cursor]
+        .iter()
+        .rposition(|character| *character == '\n')
+        .map(|index| index + 1)
+        .unwrap_or(0);
+    let column = cursor - current_start;
+    let target_start = if target_line == 0 {
+        0
+    } else {
+        chars
+            .iter()
+            .enumerate()
+            .filter(|(_, character)| **character == '\n')
+            .nth(target_line - 1)
+            .map(|(index, _)| index + 1)
+            .unwrap_or(chars.len())
+    };
+    let target_end = (target_start..chars.len())
+        .find(|index| chars[*index] == '\n')
+        .unwrap_or(chars.len());
+    target_start + column.min(target_end - target_start)
 }
 
 fn previous_word_start(text: &str, cursor: usize) -> usize {
