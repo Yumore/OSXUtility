@@ -109,6 +109,10 @@ impl PromptEditor {
                 || consume_exact_key(input, egui::Key::Delete, egui::Modifiers::ALT)
             {
                 Some((Some(KillDirection::Forward), LineMode::NextWord))
+            } else if consume_exact_key(input, egui::Key::A, egui::Modifiers::CTRL) {
+                Some((None, LineMode::LineStart))
+            } else if consume_exact_key(input, egui::Key::E, egui::Modifiers::CTRL) {
+                Some((None, LineMode::LineEnd))
             } else if let Some(target) =
                 consume_jump_binding(input, egui::Modifiers::CTRL | egui::Modifiers::ALT)
             {
@@ -154,6 +158,20 @@ impl PromptEditor {
         let [start_cursor, end_cursor] = current_range.sorted_cursors();
         let selection = start_cursor.index.min(char_count)..end_cursor.index.min(char_count);
 
+        if matches!(mode, LineMode::LineStart | LineMode::LineEnd) {
+            let cursor = current_range.primary.index.min(char_count);
+            let destination = match mode {
+                LineMode::LineStart => line_start(text, cursor),
+                LineMode::LineEnd => line_end(text, cursor),
+                _ => unreachable!(),
+            };
+            state
+                .cursor
+                .set_char_range(Some(CCursorRange::one(CCursor::new(destination))));
+            state.clone().store(ui.ctx(), editor_id);
+            return true;
+        }
+
         if matches!(mode, LineMode::Yank) {
             return self.yank(text, selection, &mut state, ui, editor_id);
         }
@@ -170,6 +188,7 @@ impl PromptEditor {
                 LineMode::ToStart => line_start(text, cursor)..cursor,
                 LineMode::PreviousWord => previous_word_start(text, cursor)..cursor,
                 LineMode::NextWord => cursor..next_word_end(text, cursor),
+                LineMode::LineStart | LineMode::LineEnd => unreachable!(),
                 LineMode::JumpBackward
                 | LineMode::JumpForward
                 | LineMode::Yank
@@ -363,6 +382,8 @@ enum LineMode {
     ToEnd,
     PreviousWord,
     NextWord,
+    LineStart,
+    LineEnd,
     JumpBackward,
     JumpForward,
     Yank,
