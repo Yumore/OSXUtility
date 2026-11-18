@@ -39,6 +39,17 @@ impl ComputeSharingProvider for WindowsComputeSharing {
         request: &ComputeSharingRequest,
         cancellation: &CancellationToken,
     ) -> Result<ComputeSharingOutcome, AppError> {
+        self.install_with_log_path_override(request, cancellation, None)
+    }
+}
+
+impl WindowsComputeSharing {
+    pub fn install_with_log_path_override(
+        &self,
+        request: &ComputeSharingRequest,
+        cancellation: &CancellationToken,
+        log_path_override: Option<&Path>,
+    ) -> Result<ComputeSharingOutcome, AppError> {
         if !cfg!(windows) {
             return Err(AppError::new("HTCondor Windows 安装流程仅支持 Windows。"));
         }
@@ -61,7 +72,19 @@ impl ComputeSharingProvider for WindowsComputeSharing {
         fs::create_dir_all(&log_directory)
             .map_err(|error| AppError::new(format!("创建 HTCondor 日志目录失败：{error}")))?;
         let stamp = timestamp();
-        let log_path = log_directory.join(format!("HTCondorInstall-{stamp}.log"));
+        let log_path = if let Some(path) = log_path_override {
+            if let Some(parent) = path
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+            {
+                fs::create_dir_all(parent).map_err(|error| {
+                    AppError::new(format!("创建 HTCondor 日志目录失败：{error}"))
+                })?;
+            }
+            path.to_path_buf()
+        } else {
+            log_directory.join(format!("HTCondorInstall-{stamp}.log"))
+        };
         let msi_log_path = log_directory.join(format!("HTCondor-MSI-{stamp}.log"));
         append_log(
             &log_path,

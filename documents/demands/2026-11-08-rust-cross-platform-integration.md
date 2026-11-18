@@ -1373,6 +1373,6 @@ BeagleX Rust 启动项审计复用已有受限 plist 解析，新增 Kudu 上游
 
 Linux 仍按原发行版白名单下载并运行 HTCondor 官方 `get.htcondor.org` 脚本，以配置上游签名软件源和依赖；该第三方安装器不是项目自有源码迁移范围。上游项目为 [htcondor/htcondor](https://github.com/htcondor/htcondor)，其源代码采用 Apache-2.0；本工程不捆绑或修改上游安装器/软件包。选择 `current` 时跟随官方当前通道，`stable` 映射到 25.0。若之后改为随本工程分发上游文件，须同时纳入对应 LICENSE 与 NOTICE。
 
-`scripts/compute/InstallHTCondor.ps1` 的独立入口/日志行为仍须与 Rust UI 和 CLI 对照复核，当前不删除。
+Windows PowerShell 的 `CentralManager` / `Execute` 角色流程也已接入 Rust standalone CLI，并复用统一 Rust `WindowsComputeSharing` provider。新参数 `--role`、`--central-manager`、`--plan-only`、`--log-path` 对应原角色选择、执行节点地址、只读计划预览和操作日志路径；安装计划沿用相同 MSI 属性、SHA-256 校验、静默安装和接受的退出码。Rust 对节点名/地址执行现有安全校验。旧 `.ps1` 源文件继续保留到全工程非 Rust 清理阶段；这里只证明其 HTCondor 工作流已迁入，不代表其它 PowerShell 组件已完成。
 
-验证：定向 `cargo fmt --check`、锁定离线 `cargo check`、CLI `--help` 与 macOS `--dry-run`、`sh -n`、`git diff --check`。只在 x86_64 macOS 主机编译/运行安全路径；没有运行安装、下载、MSI、launchd、Linux vendor 脚本、测试或其他平台目标构建。
+验证：定向 `cargo fmt --check`、锁定离线 `cargo check`、CLI `--help` 与 macOS `--dry-run`、`sh -n`、`git diff --check`。只在 x86_64 macOS 主机编译/运行安全路径；没有运行安装、下载、MSI、launchd、Linux vendor 脚本、测试或 Windows/Linux 目标构建。Windows 角色安装仍需有 Windows Rust target 的主机编译验证。

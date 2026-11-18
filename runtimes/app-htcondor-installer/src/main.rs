@@ -1,3 +1,6 @@
+#[cfg(windows)]
+use app_core::cancellation::CancellationToken;
+use app_core::compute_sharing::{ComputeNodeRole, ComputeSharingRequest};
 use sha2::{Digest, Sha256};
 use std::env;
 use std::ffi::OsString;
@@ -28,6 +31,10 @@ struct Arguments {
     dry_run: bool,
     download_only: bool,
     keep_download: bool,
+    role: Option<ComputeNodeRole>,
+    central_manager: Option<String>,
+    log_path: Option<PathBuf>,
+    plan_only: bool,
     internal_macos_tarball: Option<PathBuf>,
 }
 
@@ -39,6 +46,10 @@ impl Default for Arguments {
             dry_run: false,
             download_only: false,
             keep_download: false,
+            role: None,
+            central_manager: None,
+            log_path: None,
+            plan_only: false,
             internal_macos_tarball: None,
         }
     }
@@ -57,7 +68,23 @@ fn run(arguments: impl IntoIterator<Item = OsString>) -> Result<(), String> {
         return Ok(());
     };
     if let Some(tarball) = &arguments.internal_macos_tarball {
+        if arguments.role.is_some()
+            || arguments.central_manager.is_some()
+            || arguments.log_path.is_some()
+            || arguments.plan_only
+        {
+            return Err(
+                "The internal macOS installer cannot be combined with Windows role options."
+                    .to_owned(),
+            );
+        }
         return install_macos_root(tarball);
+    }
+    if arguments.role.is_some() {
+        return run_windows_role_installer(&arguments);
+    }
+    if arguments.central_manager.is_some() || arguments.log_path.is_some() || arguments.plan_only {
+        return Err("--central-manager, --log-path, and --plan-only require --role.".to_owned());
     }
 
     let platform = detect_platform()?;
@@ -123,6 +150,34 @@ fn parse_arguments(
             Some("--download-only") => parsed.download_only = true,
             Some("--dry-run") => parsed.dry_run = true,
             Some("--keep-download") => parsed.keep_download = true,
+            Some("--role") => {
+                let value = next_text(&mut arguments, "--role needs central-manager or execute")?;
+                parsed.role = Some(
+                    if value.eq_ignore_ascii_case("centralmanager")
+                        || value.eq_ignore_ascii_case("central-manager")
+                    {
+                        ComputeNodeRole::CentralManager
+                    } else if value.eq_ignore_ascii_case("execute") {
+                        ComputeNodeRole::Execute
+                    } else {
+                        return Err("Unsupported role; use central-manager or execute.".to_owned());
+                    },
+                );
+            }
+            Some("--central-manager") => {
+                parsed.central_manager = Some(next_text(
+                    &mut arguments,
+                    "--central-manager needs a host name or IP address",
+                )?);
+            }
+            Some("--log-path") => {
+                let value = arguments
+                    .next()
+                    .filter(|value| !value.is_empty())
+                    .ok_or_else(|| "--log-path needs a path.".to_owned())?;
+                parsed.log_path = Some(PathBuf::from(value));
+            }
+            Some("--plan-only") => parsed.plan_only = true,
             Some("--no-distro-fallback") => {}
             Some("--internal-macos-install") => {
                 let value = arguments
@@ -166,12 +221,100 @@ Options:\n\
   --download-only             Download the matching package without installing\n\
   --dry-run                   Print the detected platform and planned actions\n\
   --keep-download             Keep downloaded installer files\n\
+  --role central-manager|execute  Install the Windows node role\n\
+  --central-manager HOST      Required for --role execute\n\
+  --plan-only                 Print the Windows MSI plan without changes\n\
+  --log-path PATH             Override the Windows operation log path\n\
   --no-distro-fallback         Deprecated compatibility flag; default-source fallback is disabled\n\
   -h, --help                  Show this help\n\n\
 On supported Linux releases, the official vendor installer adds its signed\n\
 APT/DNF/Zypper repository and required vendor dependencies. macOS uses the\n\
-official verified x86_64 tarball and launchd. Pool role setup is separate."
+official verified x86_64 tarball and launchd. Windows role setup is available
+with --role central-manager|execute."
     );
+}
+
+fn run_windows_role_installer(arguments: &Arguments) -> Result<(), String> {
+    let platform = detect_platform()?;
+    if platform.name != "windows" {
+        return Err("HTCondor node-role installation only supports Windows.".to_owned());
+    }
+    if platform.architecture != "x86_64" {
+        return Err(format!(
+            "HTCondor's official Windows installer is x64; this Windows architecture is '{}'.",
+            platform.architecture
+        ));
+    }
+    if arguments.channel != "current" {
+        return Err(
+            "HTCondor node-role installation only supports the current channel.".to_owned(),
+        );
+    }
+    if arguments.download_only || arguments.keep_download || arguments.download_dir.is_some() {
+        return Err("Node-role installation manages its own download lifecycle.".to_owned());
+    }
+
+    let Some(role) = arguments.role else {
+        return Err("A Windows node role is required.".to_owned());
+    };
+    let request = ComputeSharingRequest {
+        role,
+        central_manager: arguments.central_manager.clone(),
+    };
+    let computer_name = env::var("COMPUTERNAME").unwrap_or_default();
+    let plan = request
+        .install_plan("x64", &computer_name)
+        .map_err(|error| error.to_string())?;
+    if arguments.plan_only || arguments.dry_run {
+        let payload = serde_json::json!({
+            "Status": "PlanOnly",
+            "Runtime": format!("Rust {}", env!("CARGO_PKG_VERSION")),
+            "Architecture": "X64",
+            "Role": role_name(role),
+            "CentralManager": plan.central_manager,
+            "Installer": plan.installer_url,
+            "MsiProperties": plan.msi_properties,
+        });
+        let output = serde_json::to_string_pretty(&payload)
+            .map_err(|error| format!("Could not serialize the installation plan: {error}"))?;
+        println!("{output}");
+        return Ok(());
+    }
+
+    #[cfg(windows)]
+    {
+        let provider = app_platform_windows::WindowsComputeSharing;
+        let cancellation = CancellationToken::default();
+        let outcome = provider
+            .install_with_log_path_override(&request, &cancellation, arguments.log_path.as_deref())
+            .map_err(|error| error.to_string())?;
+        let payload = serde_json::json!({
+            "Status": "Success",
+            "Role": role_name(outcome.role),
+            "CentralManager": outcome.central_manager,
+            "ExitCode": outcome.exit_code,
+            "InstallerSha256": outcome.installer_sha256,
+            "LogPath": outcome.log_path,
+            "MsiLogPath": outcome.msi_log_path,
+            "Message": outcome.message,
+        });
+        let output = serde_json::to_string_pretty(&payload)
+            .map_err(|error| format!("Could not serialize the installation result: {error}"))?;
+        println!("{output}");
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (request, arguments.log_path.as_deref());
+        Err("HTCondor node-role installation requires a Windows build.".to_owned())
+    }
+}
+
+fn role_name(role: ComputeNodeRole) -> &'static str {
+    match role {
+        ComputeNodeRole::CentralManager => "CentralManager",
+        ComputeNodeRole::Execute => "Execute",
+    }
 }
 
 fn detect_platform() -> Result<Platform, String> {

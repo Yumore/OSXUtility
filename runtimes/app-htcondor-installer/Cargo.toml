@@ -9,5 +9,10 @@ name = "htcondor-installer"
 path = "src/main.rs"
 
 [dependencies]
+app-core.workspace = true
 libc.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+app-platform-windows.workspace = true

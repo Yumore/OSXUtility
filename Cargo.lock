@@ -300,7 +300,10 @@ version = "0.1.0"
 name = "app-htcondor-installer"
 version = "0.1.0"
 dependencies = [
+ "app-core",
+ "app-platform-windows",
  "libc",
+ "serde_json",
  "sha2 0.10.9",
 ]
 
