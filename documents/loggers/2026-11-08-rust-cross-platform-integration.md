@@ -657,3 +657,5 @@ Cleaner Plus 残留卸载列表的注册表路径文本新增复制上下文菜�
 Linux 打包器在原子发布前将 Unix 归档设置为可分发的 `0644` 权限，避免临时文件 `0600` 权限随重命名保留。
 
 锁定离线 `cargo check --jobs 6 -p app-linux-packager --target x86_64-apple-darwin` 与 `cargo check --jobs 6 -p app-unified --bin osxutility-unified --target x86_64-apple-darwin` 通过，存在既有 dead-code 与依赖 future-incompatibility 警告。所有本批次 Rust 文件的 Rust 2021 `rustfmt --check`、`git diff --check`、哈希清单按摘要排序检查及两份 PowerShell 脚本摘要校验通过（`Sha256Sums.txt` 仍提示 CRLF 归一化）。未运行测试、Windows/Linux 目标构建、真实扫描、Linux 归档组装、UI 或设备验证；Kudu 全覆盖标记仍为 false，非 Rust 清理继续等待全部组件完成迁移与引用审查。
+
+2026-11-19 第四轮：Cleaner Plus 全盘大文件结果补齐路径右键复制、打开和定位；Windows Store AppX 预检在 Store 已注册时提示设备禁用策略但不会尝试重新注册；Linux `package-unified-linux --build <output.tar.gz> --target <triple>` 以 Cargo `--locked --release` 构建统一 Rust app 后复用 ELF 验证与既有归档流程，旧预构建 ELF 用法不变。POSIX Kudu 上游阶段对照无新增已确认缺口。定向 Rust 2021 `rustfmt --check`、`git diff --check` 通过；locked/offline `cargo check --jobs 6 --target x86_64-apple-darwin -p app-linux-packager -p app-unified` 通过，包含既有 dead-code 及 dependency future-incompatibility 警告。未运行测试、Linux/Windows 目标构建、实际 Linux 归档、扫描、Windows 运行或 UI 验证；全量迁移和旧语言清理仍未完成。

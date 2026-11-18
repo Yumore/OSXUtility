@@ -33,6 +33,7 @@ pub(super) struct FullDiskLargeFilesPanel {
     pending_action: Option<Receiver<Result<ScheduledCleanupDispositionResult, String>>>,
     action_result: Option<ScheduledCleanupDispositionResult>,
     action_error: Option<String>,
+    path_action_notice: Option<&'static str>,
     confirmation_candidates: Vec<app_core::cleanup_audit::CleanupCandidate>,
     history_events: Vec<(String, String, String)>,
 }
@@ -66,6 +67,7 @@ impl Default for FullDiskLargeFilesPanel {
             pending_action: None,
             action_result: None,
             action_error: None,
+            path_action_notice: None,
             confirmation_candidates: Vec::new(),
             history_events: Vec::new(),
         }
@@ -260,6 +262,12 @@ impl FullDiskLargeFilesPanel {
         if let Some(error) = &self.action_error {
             ui.colored_label(app_material::error(), error);
         }
+        if let Some(notice) = self.path_action_notice {
+            ui.colored_label(
+                app_material::success(),
+                crate::language::text(language, notice),
+            );
+        }
         if let Some(result) = &self.action_result {
             let succeeded = result.items.iter().filter(|item| item.succeeded).count();
             ui.colored_label(
@@ -428,6 +436,7 @@ impl FullDiskLargeFilesPanel {
         self.scan_error = None;
         self.action_result = None;
         self.action_error = None;
+        self.path_action_notice = None;
     }
 
     fn invalidate_audit(&mut self) {
@@ -552,6 +561,7 @@ impl FullDiskLargeFilesPanel {
         });
 
         let selection_enabled = !host_busy && !self.is_busy();
+        let mut path_action = None;
         egui::ScrollArea::vertical()
             .id_salt("full_disk_large_file_results")
             .max_height(540.0)
@@ -584,11 +594,72 @@ impl FullDiskLargeFilesPanel {
                                 ui.ctx().copy_text(candidate.path.clone());
                             }
                         });
-                        ui.small(&candidate.path);
+                        let path_response = ui.small(&candidate.path);
+                        path_response.context_menu(|ui| {
+                            if ui
+                                .button(crate::language::text(
+                                    language,
+                                    "cleanup_context_copy_path",
+                                ))
+                                .clicked()
+                            {
+                                path_action = Some((
+                                    crate::file_context_actions::FileContextAction::Copy,
+                                    std::path::PathBuf::from(&candidate.path),
+                                ));
+                                ui.close();
+                            }
+                            ui.separator();
+                            if ui
+                                .add_enabled(
+                                    std::path::Path::new(&candidate.path).is_file(),
+                                    egui::Button::new(crate::language::text(
+                                        language,
+                                        "cleanup_context_open_file",
+                                    )),
+                                )
+                                .clicked()
+                            {
+                                path_action = Some((
+                                    crate::file_context_actions::FileContextAction::Open,
+                                    std::path::PathBuf::from(&candidate.path),
+                                ));
+                                ui.close();
+                            }
+                            if ui
+                                .add_enabled(
+                                    std::path::Path::new(&candidate.path).exists(),
+                                    egui::Button::new(crate::language::text(
+                                        language,
+                                        "cleanup_context_reveal_path",
+                                    )),
+                                )
+                                .clicked()
+                            {
+                                path_action = Some((
+                                    crate::file_context_actions::FileContextAction::Reveal,
+                                    std::path::PathBuf::from(&candidate.path),
+                                ));
+                                ui.close();
+                            }
+                        });
                     });
                     ui.add_space(6.0);
                 }
             });
+        if let Some((action, path)) = path_action {
+            match action {
+                crate::file_context_actions::FileContextAction::Copy => {
+                    ui.ctx().copy_text(path.display().to_string());
+                    self.path_action_notice = Some("cleanup_context_copy_succeeded");
+                    self.action_error = None;
+                }
+                action => {
+                    self.path_action_notice = None;
+                    self.action_error = crate::file_context_actions::execute(action, &path).err();
+                }
+            }
+        }
     }
 
     fn open_confirmation(&mut self, permanent: bool) {

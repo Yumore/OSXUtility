@@ -333,6 +333,8 @@ fn ensure_current_user_store_registration(
         return Err("Microsoft Store 注册预检已取消。".to_owned());
     }
 
+    let store_policy = store_disabled_by_policy();
+
     unsafe { RoInitialize(RO_INIT_MULTITHREADED) }
         .map_err(|error| format!("初始化 Windows Runtime 失败：{error}"))?;
     let _runtime = WinRtGuard;
@@ -341,9 +343,13 @@ fn ensure_current_user_store_registration(
     let family = HSTRING::from(STORE_FAMILY);
     let current_user_query_warning = match current_user_package_version(&manager, &family) {
         Ok(Some(version)) => {
-            return Ok(format!(
-                "当前用户 Microsoft Store 已注册：version={version}"
-            ));
+            return Ok(if store_policy.as_ref().is_ok_and(|disabled| *disabled) {
+                format!(
+                    "检测到 Windows Store 禁用策略；当前用户 Microsoft Store 已注册：version={version}，不会重新注册以绕过策略。"
+                )
+            } else {
+                format!("当前用户 Microsoft Store 已注册：version={version}")
+            });
         }
         Ok(None) => None,
         Err(error) => Some(error),
@@ -359,7 +365,7 @@ fn ensure_current_user_store_registration(
             "Microsoft Store 注册预检已取消。".to_owned(),
         ));
     }
-    if store_disabled_by_policy().map_err(|error| with_current_user_query_warning(error))? {
+    if store_policy.map_err(|error| with_current_user_query_warning(error))? {
         return Err(with_current_user_query_warning(
             "检测到 Windows Store 禁用策略；不会重新注册以绕过该策略，仍继续所选软件更新。"
                 .to_owned(),

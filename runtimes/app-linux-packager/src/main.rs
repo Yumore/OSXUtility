@@ -9,7 +9,7 @@ use std::io::{self, Read, Write};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
-use std::process::ExitCode;
+use std::process::{Command, ExitCode};
 use tar::{Builder, EntryType, Header};
 use tempfile::Builder as TempFileBuilder;
 
@@ -38,9 +38,13 @@ fn run(arguments: impl IntoIterator<Item = OsString>) -> Result<(), String> {
         println!("{USAGE}");
         return Ok(());
     }
-    let binary = canonical_regular_file(&parsed.binary, "Release binary")?;
-    let architecture = validate_elf_binary(&binary)?;
     let project_root = canonical_directory(&parsed.project_root, "Project root")?;
+    let binary_path = match parsed.build_target.as_deref() {
+        Some(target) => build_linux_release_binary(&project_root, target)?,
+        None => parsed.binary,
+    };
+    let binary = canonical_regular_file(&binary_path, "Release binary")?;
+    let architecture = validate_elf_binary(&binary)?;
     let output = prepare_output(&parsed.output)?;
     let yara_root = parsed
         .yara_database
@@ -67,7 +71,7 @@ fn run(arguments: impl IntoIterator<Item = OsString>) -> Result<(), String> {
     Ok(())
 }
 
-const USAGE: &str = "用法：package-unified-linux <linux-elf> <output.tar.gz> [--project-root <repo>] [--yara-database <databases/yaraX>]\n\n生成解压到 /opt/osxutility 的 Linux x86_64 或 AArch64 可移植归档。规则库参数省略时从项目根目录 databases/yaraX 查找。";
+const USAGE: &str = "用法：\n  package-unified-linux <linux-elf> <output.tar.gz> [--project-root <repo>] [--yara-database <databases/yaraX>]\n  package-unified-linux --build <output.tar.gz> --target <x86_64-unknown-linux-gnu|aarch64-unknown-linux-gnu> [--project-root <repo>] [--yara-database <databases/yaraX>]\n\n生成解压到 /opt/osxutility 的 Linux x86_64 或 AArch64 可移植归档。--build 会使用 Cargo 构建 Rust app-unified release 二进制。规则库参数省略时从项目根目录 databases/yaraX 查找。";
 
 struct Arguments {
     binary: PathBuf,
@@ -75,6 +79,7 @@ struct Arguments {
     project_root: PathBuf,
     yara_database: Option<PathBuf>,
     yara_database_explicit: bool,
+    build_target: Option<String>,
     help: bool,
 }
 
@@ -90,18 +95,26 @@ fn parse_arguments(arguments: impl IntoIterator<Item = OsString>) -> Result<Argu
             project_root: project_root(),
             yara_database: None,
             yara_database_explicit: false,
+            build_target: None,
             help: true,
         });
     }
+    if values.is_empty() {
+        return Err(USAGE.to_owned());
+    }
+    let build_mode = values[0] == "--build";
     if values.len() < 2 {
         return Err(USAGE.to_owned());
     }
-    let binary = PathBuf::from(&values[0]);
-    let output = PathBuf::from(&values[1]);
+    let (binary, output, mut index) = if build_mode {
+        (PathBuf::new(), PathBuf::from(&values[1]), 2)
+    } else {
+        (PathBuf::from(&values[0]), PathBuf::from(&values[1]), 2)
+    };
     let mut project_root = project_root();
     let mut yara_database = None;
     let mut yara_database_explicit = false;
-    let mut index = 2;
+    let mut build_target = None;
     while index < values.len() {
         let option = values[index]
             .to_str()
@@ -113,6 +126,19 @@ fn parse_arguments(arguments: impl IntoIterator<Item = OsString>) -> Result<Argu
         index += 1;
         match option {
             "--project-root" => project_root = PathBuf::from(value),
+            "--target" if build_mode => {
+                if build_target
+                    .replace(
+                        value
+                            .to_str()
+                            .ok_or_else(|| "Linux build target 不是有效 UTF-8。".to_owned())?
+                            .to_owned(),
+                    )
+                    .is_some()
+                {
+                    return Err("--target 只能指定一次。".to_owned());
+                }
+            }
             "--yara-database" => {
                 if yara_database_explicit {
                     return Err("--yara-database 只能指定一次。".to_owned());
@@ -123,14 +149,59 @@ fn parse_arguments(arguments: impl IntoIterator<Item = OsString>) -> Result<Argu
             _ => return Err(format!("未知参数：{option}\n\n{USAGE}")),
         }
     }
+    if build_mode && build_target.is_none() {
+        return Err("--build 必须同时指定 --target。\n\n".to_owned() + USAGE);
+    }
     Ok(Arguments {
         binary,
         output,
         project_root,
         yara_database,
         yara_database_explicit,
+        build_target,
         help: false,
     })
+}
+
+fn build_linux_release_binary(project_root: &Path, target: &str) -> Result<PathBuf, String> {
+    if !matches!(
+        target,
+        "x86_64-unknown-linux-gnu" | "aarch64-unknown-linux-gnu"
+    ) {
+        return Err(format!(
+            "不支持 Linux build target {target}；仅支持 x86_64-unknown-linux-gnu 和 aarch64-unknown-linux-gnu。"
+        ));
+    }
+
+    let target_directory = project_root.join("outputs/cargo-target");
+    eprintln!("正在构建 Linux release：target={target}");
+    let cargo = env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
+    let status = Command::new(cargo)
+        .current_dir(project_root)
+        .arg("build")
+        .arg("--locked")
+        .arg("--release")
+        .arg("--package")
+        .arg("app-unified")
+        .arg("--bin")
+        .arg(EXECUTABLE_NAME)
+        .arg("--target")
+        .arg(target)
+        .arg("--target-dir")
+        .arg(&target_directory)
+        .status()
+        .map_err(|error| format!("无法启动 Cargo 构建：{error}"))?;
+    if !status.success() {
+        return Err(format!(
+            "Cargo Linux release 构建失败，target={target}，退出码 {}。",
+            status.code().unwrap_or(1)
+        ));
+    }
+
+    Ok(target_directory
+        .join(target)
+        .join("release")
+        .join(EXECUTABLE_NAME))
 }
 
 fn project_root() -> PathBuf {

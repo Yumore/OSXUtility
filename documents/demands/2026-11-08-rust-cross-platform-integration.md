@@ -1516,3 +1516,11 @@ Linux 保留对 Downloads、Desktop、Documents 的递归 ClamAV 扫描，并新
 - Cleaner Plus 规则商店行双击现会选中并通过现有 Rust provider 下载导入，行为与 Python 上游相同。PowerShell `ReportWriter.psm1` 未接入活跃产品/发行路径；活跃 Rust 报告写入器现递归脱敏 JSON/Markdown 字符串，包括 Markdown 摘要。
 - 当前非忽略工作树源码计数：Swift 0、C# 0、Python 3、PowerShell-family 220、JS/TS 552、Rust 716、shell 6、cmd/batch 1。项目迁移与 legacy 引用门仍未完成，因此本轮没有删除 Python/PowerShell 源码；POSIX Kudu 全覆盖标记仍为 false。
 - 定向 Rust 2021 格式检查、`git diff --check` 和锁定离线 macOS `app-unified` 检查通过，存在既有 dead-code 及依赖 future-incompatibility 警告。未运行测试、Windows target 编译、Linux 构建/打包、实际 plist 扫描、GUI 或平台运行验证。
+
+## 2026-11-19 第四轮 Rust 迁移
+
+- Linux `package-unified-linux` 增加显式 `--build <output.tar.gz> --target <triple>` 模式，调用 Cargo `--locked --release` 构建 `app-unified`，然后交给现有 ELF 验证与归档流程；支持 x86_64 与 AArch64 GNU Linux target。既有 `<linux-elf> <output.tar.gz>` 打包方式保留。当前 macOS 主机无法验证 Linux target 构建和归档运行。
+- Cleaner Plus 全盘大文件结果路径增加右键复制、打开、在文件管理器中定位，并复用已有三语文案及跨平台文件操作实现。
+- Windows Store 策略预检在当前用户已注册 Store 时仍报告禁用策略，同时不尝试重新注册；Windows 目标运行未验证。
+- POSIX Kudu 与上游扫描阶段的静态对照没有发现本轮新增可确认缺口；不代表实际平台扫描运行已验证。
+- 本轮定向 rustfmt、`git diff --check` 与 locked/offline macOS `cargo check` 通过；未运行测试、Linux/Windows target 构建、Linux 包组装、扫描、文件操作或 GUI 验收。迁移及旧语言清理门仍未完成。
