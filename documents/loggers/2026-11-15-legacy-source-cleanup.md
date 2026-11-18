@@ -285,6 +285,13 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - Deleted `scripts/install-htcondor.sh`, a parameter-only Cargo launcher; callers can use `cargo run --locked --release -p app-htcondor-installer -- [options]` or the built Rust executable directly.
 - Repository search found no remaining product, release, or build caller for either entrypoint. Removed the PowerShell file's stale digest from `Sha256Sums.txt`. Other non-Rust components remain subject to separate feature and packaging audits.
 
+## 2026-11-18 Defender engine-check PowerShell cleanup
+
+- Removed the active `scripts/CheckMpCmdRun.ps1` compatibility launcher and its archived PowerShell implementation after confirming both only exposed `antidefender-cli defender engine-check` behavior.
+- The Rust CLI retains candidate lookup order, file-version reporting, the no-download explanation, and exit status behavior. Repository search found no remaining code caller; removed the active launcher's stale digest from `Sha256Sums.txt`.
+- Updated the source README to document the direct Rust command. Other Defender PowerShell compatibility entrypoints and retained reference modules remain separate audit items.
+- `git diff --check` and source/reference/hash audits passed. The Windows-only CLI could not be built on this host: a macOS-target check failed inside `app-platform-windows`, and the Windows GNU Rust target is not installed. No tests or Defender command ran.
+
 ## 2026-11-18 pi-rust 工作区信任错误诊断
 
 - 工作区信任配置读取失败会生成无路径的 Activity 诊断并保持 fail-closed；聊天启动复用 UI 刚读取的判定，避免再次读取导致 UI 与会话策略不一致。显式信任写入失败会生成通用 Activity 错误且不修改当前会话状态。

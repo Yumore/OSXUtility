@@ -58,7 +58,7 @@ Rust 主程序、维护 CLI 和每日计划任务都会把操作日志写入工�
 
 `scripts/release/AntiDefenderEngineRelease.ps1` 也保留兼容入口，将原有维护模式和参数转发到 Rust CLI；原 PowerShell 实现已归档至 `runtimes/backups/legacy/scripts/release/`。
 
-`scripts/CheckMpCmdRun.ps1` 保留原兼容入口，转发到 `antidefender-cli defender engine-check`；Rust 诊断按原顺序检查 Defender 平台目录、Program Files、Program Files (x86) 和 PATH，并读取 MpCmdRun 文件版本。扫描器执行时仍只从原有系统目录解析 MpCmdRun，不会执行 PATH 中的同名程序。原脚本已归档到 `runtimes/backups/legacy/scripts/`。
+Defender 引擎检查直接运行 `antidefender-cli.exe defender engine-check`。Rust 诊断按原顺序检查 Defender 平台目录、Program Files、Program Files (x86) 和 PATH，并读取 MpCmdRun 文件版本；扫描器执行时只从原有系统目录解析 MpCmdRun，不会执行 PATH 中的同名程序。完成替代与调用点审计后，活动 PowerShell 转发入口及归档实现均已删除。
 
 ### Defender 扫描（旧版 `-Mode Scan`）
 
