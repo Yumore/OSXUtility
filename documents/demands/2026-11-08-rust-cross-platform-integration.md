@@ -1423,4 +1423,10 @@ POSIX Kudu 恶意软件扫描现在读取独立的 `https://cloud.usekudu.com/ap
 
 命中会按上游语义忽略 `susp_xored_url_in_exe` 和 `filenameOnly` 规则，严重度元数据忽略大小写，`SUSP.*`/`SUSP_*`/`vulndriver` 命中默认不勾选。可安全取得的文件摘要经过 POSIX 处置授权流程；允许名单命中会抑制检测，授权失败时仅显示且不可处置。扫描范围仍限于当前 Rust POSIX Kudu provider 配置的现存 Downloads、Desktop、Documents；它不代表上游全量扫描阶段，`KUDU_SCAN_FULL_COVERAGE_MIGRATED` 继续为 false。该 cloud bundle 与 ReversingLabs 独立 YARA-X 规则不是同一规则集。
 
-锁定离线 macOS `cargo check`、定向 rustfmt 和 `git diff --check` 通过。未运行测试、真实云端更新、规则扫描、文件处置、GUI、Linux/Windows 目标构建或 app 打包；Windows updater 本次未改动，实际 POSIX 运行行为未验收。
+锁定离线 macOS `cargo check`、定向 rustfmt 和 `git diff --check` 通过。未运行测试、真实云端更新、规则扫描、文件处置、GUI、Linux/Windows 目标构建或 app 打包；实际 POSIX 运行行为未验收。
+
+## 2026-11-18 POSIX Kudu 双扩展文件名启发式
+
+POSIX Kudu 文件扫描现在将上游 `Suspicious.DoubleExtension` 检查作为独立启发式运行，不再依赖云端 YARA-X 规则缓存。对有界发现列表中的普通文件，Rust 在拒绝符号链接的打开流程中读取扫描快照并计算 SHA-256；命中显示为高危、默认选中、来源“启发式”，仍须通过同一摘要授权账本才能执行隔离等动作。若同一文件已有有效 YARA 签名命中，保留签名结果而不重复增加双扩展发现。缓存不可用时仍显示文件名启发式结果，同时明确报告签名阶段不可用及部分扫描。
+
+本次只补齐这一启发式的缓存独立性；POSIX Kudu 扫描仍局限于当前配置的现存 Downloads、Desktop、Documents，不能据此宣告其余平台/系统扫描阶段迁移完成。`KUDU_SCAN_FULL_COVERAGE_MIGRATED` 保持 false，旧语言源码继续保留。锁定离线 macOS `cargo check`、定向 Rust 2021 rustfmt 与 `git diff --check` 通过。未运行测试、无规则缓存/有效缓存下的实际扫描、文件操作、GUI 或 Linux/Windows 构建。

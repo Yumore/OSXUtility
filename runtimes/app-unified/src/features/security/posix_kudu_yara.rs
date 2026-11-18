@@ -48,15 +48,23 @@ pub struct KuduYaraFinding {
     pub file_size: u64,
     pub scan_sha256: String,
     pub detection_name: String,
+    pub source: KuduYaraFindingSource,
     pub severity: app_core::malware_actions::MalwareSeverity,
     pub details: String,
     pub selected: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KuduYaraFindingSource {
+    Signature,
+    Heuristic,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct KuduYaraScanOutcome {
     pub findings: Vec<KuduYaraFinding>,
     pub rules_version: Option<String>,
+    pub rules_error: Option<String>,
     pub files_scanned: usize,
     pub incomplete: bool,
 }
@@ -220,17 +228,24 @@ impl PosixKuduYara {
         mut report_progress: impl FnMut(&str, usize, usize),
     ) -> Result<KuduYaraScanOutcome, String> {
         let user_data_directory = self.user_data_directory()?;
-        let cache = self.load_active_cache(&user_data_directory)?;
         let files = discover_files(roots, &user_data_directory, cancellation)?;
+        let cache = self.load_active_cache(&user_data_directory);
         let mut outcome = KuduYaraScanOutcome {
-            rules_version: Some(cache.manifest.version),
+            rules_version: cache
+                .as_ref()
+                .ok()
+                .map(|cache| cache.manifest.version.clone()),
+            rules_error: cache.as_ref().err().cloned(),
             incomplete: files.incomplete,
             ..KuduYaraScanOutcome::default()
         };
         let started = Instant::now();
         let mut total_bytes = 0_u64;
-        let mut scanner = Scanner::new(&cache.rules);
-        scanner.set_timeout(PER_FILE_TIMEOUT);
+        let mut scanner = cache.as_ref().ok().map(|cache| {
+            let mut scanner = Scanner::new(&cache.rules);
+            scanner.set_timeout(PER_FILE_TIMEOUT);
+            scanner
+        });
         for (index, path) in files.paths.iter().enumerate() {
             if cancellation.is_cancelled() {
                 return Err("Kudu YARA scan cancelled.".to_owned());
@@ -238,6 +253,14 @@ impl PosixKuduYara {
             if started.elapsed() >= MAX_SCAN_DURATION || outcome.findings.len() >= MAX_FINDINGS {
                 outcome.incomplete = true;
                 break;
+            }
+            let double_extension = path
+                .file_name()
+                .is_some_and(|name| has_double_extension(&name.to_string_lossy()));
+            outcome.files_scanned = outcome.files_scanned.saturating_add(1);
+            report_progress(&path.display().to_string(), index + 1, files.paths.len());
+            if scanner.is_none() && !double_extension {
+                continue;
             }
             let bytes = match read_scan_file(path) {
                 Ok(bytes)
@@ -255,37 +278,59 @@ impl PosixKuduYara {
                 }
             };
             total_bytes = total_bytes.saturating_add(bytes.len() as u64);
-            outcome.files_scanned = outcome.files_scanned.saturating_add(1);
-            report_progress(&path.display().to_string(), index + 1, files.paths.len());
-            match scanner.scan(&bytes) {
-                Ok(results) => {
-                    for rule in results.matching_rules() {
-                        let fields = rule_fields(&rule);
-                        if fields
-                            .rule_name
-                            .eq_ignore_ascii_case("susp_xored_url_in_exe")
-                            || fields.filename_only
-                        {
-                            continue;
+            let mut signature_matched = false;
+            if let Some(scanner) = scanner.as_mut() {
+                match scanner.scan(&bytes) {
+                    Ok(results) => {
+                        for rule in results.matching_rules() {
+                            let fields = rule_fields(&rule);
+                            if fields
+                                .rule_name
+                                .eq_ignore_ascii_case("susp_xored_url_in_exe")
+                                || fields.filename_only
+                            {
+                                continue;
+                            }
+                            let advisory = fields.detection_name.to_ascii_lowercase();
+                            let digest = Sha256::digest(&bytes);
+                            outcome.findings.push(KuduYaraFinding {
+                                path: path.display().to_string(),
+                                file_size: bytes.len() as u64,
+                                scan_sha256: hex_digest(&digest),
+                                detection_name: fields.detection_name,
+                                source: KuduYaraFindingSource::Signature,
+                                severity: fields.severity,
+                                details: fields.details,
+                                selected: !(advisory.starts_with("susp.")
+                                    || advisory.starts_with("susp_")
+                                    || advisory.contains("vulndriver")),
+                            });
+                            signature_matched = true;
+                            break;
                         }
-                        let advisory = fields.detection_name.to_ascii_lowercase();
-                        let digest = Sha256::digest(&bytes);
-                        outcome.findings.push(KuduYaraFinding {
-                            path: path.display().to_string(),
-                            file_size: bytes.len() as u64,
-                            scan_sha256: hex_digest(&digest),
-                            detection_name: fields.detection_name,
-                            severity: fields.severity,
-                            details: fields.details,
-                            selected: !(advisory.starts_with("susp.")
-                                || advisory.starts_with("susp_")
-                                || advisory.contains("vulndriver")),
-                        });
-                        break;
                     }
+                    Err(yara_x::ScanError::Timeout) => outcome.incomplete = true,
+                    Err(_) => outcome.incomplete = true,
                 }
-                Err(yara_x::ScanError::Timeout) => outcome.incomplete = true,
-                Err(_) => outcome.incomplete = true,
+            }
+            if !signature_matched && double_extension {
+                let digest = Sha256::digest(&bytes);
+                let file_name = path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                outcome.findings.push(KuduYaraFinding {
+                    path: path.display().to_string(),
+                    file_size: bytes.len() as u64,
+                    scan_sha256: hex_digest(&digest),
+                    detection_name: "Suspicious.DoubleExtension".to_owned(),
+                    source: KuduYaraFindingSource::Heuristic,
+                    severity: app_core::malware_actions::MalwareSeverity::High,
+                    details: format!(
+                        "File uses double extension \"{file_name}\" to disguise its true executable nature"
+                    ),
+                    selected: true,
+                });
             }
             if started.elapsed() >= MAX_SCAN_DURATION {
                 outcome.incomplete = true;
