@@ -2261,7 +2261,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "agent_chat_empty" => ["发送消息以开始对话。", "傳送訊息以開始對話。", "Send a message to start the conversation."],
         "agent_chat_input_hint" => ["输入消息…", "輸入訊息…", "Enter a message…"],
         "agent_chat_send" => ["发送", "傳送", "Send"],
-        "agent_chat_send_shortcut_hint" => ["按 Cmd/Ctrl+Enter 发送；Enter 换行。", "按 Cmd/Ctrl+Enter 傳送；Enter 換行。", "Press Cmd/Ctrl+Enter to send; Enter inserts a line."],
+        "agent_chat_send_shortcut_hint" => ["Cmd/Ctrl+Enter 发送，Enter 换行；空输入时用上/下键浏览历史。", "Cmd/Ctrl+Enter 傳送，Enter 換行；空白輸入時用上/下鍵瀏覽歷史。", "Cmd/Ctrl+Enter sends; Enter adds a line. Use Up/Down from an empty editor to browse prompts."],
         "agent_chat_cancel" => ["停止生成", "停止產生", "Stop generating"],
         "agent_chat_sending" => ["正在生成回复…", "正在產生回覆…", "Generating a response…"],
         "agent_chat_user" => ["你", "你", "You"],

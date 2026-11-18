@@ -15,6 +15,9 @@ const MAX_CHAT_IMAGE_TOTAL_BYTES: usize = 16 * 1024 * 1024;
 const MAX_CHAT_TEXT_FILES: usize = 32;
 const MAX_CHAT_TEXT_FILE_BYTES: usize = 1024 * 1024;
 const MAX_CHAT_TEXT_TOTAL_BYTES: usize = 8 * 1024 * 1024;
+const MAX_PROMPT_HISTORY_ENTRIES: usize = 100;
+const MAX_PROMPT_HISTORY_ENTRY_BYTES: usize = 256 * 1024;
+const MAX_PROMPT_HISTORY_TOTAL_BYTES: usize = 2 * 1024 * 1024;
 const MAX_EXTENSION_EDITOR_DRAFT_CHARS: usize = 65_536;
 const MAX_RENDERED_TRANSCRIPT_ITEMS: usize = 512;
 
@@ -458,6 +461,8 @@ pub(crate) struct AgentChatPanel {
     queue_clear_pending: bool,
     streaming_index: Option<usize>,
     input: String,
+    prompt_history_cursor: Option<usize>,
+    prompt_history_draft: Option<String>,
     tree_targets: Vec<app_agent::ChatTreeTarget>,
     tree_filter: String,
     tree_selected: Option<String>,
@@ -835,6 +840,9 @@ impl AgentChatPanel {
                 composer_response.request_focus();
                 self.extension_editor_focus_requested = false;
             }
+            if composer_response.changed() {
+                self.reset_prompt_history_navigation();
+            }
             let mut can_send = false;
             self.update_extension_auto_send(ui, language);
             if let Some(key) = self.extension_editor_notice {
@@ -918,6 +926,21 @@ impl AgentChatPanel {
                 });
             if send_shortcut_pressed {
                 self.send();
+            }
+            if composer_response.has_focus()
+                && (self.prompt_history_cursor.is_some() || !self.input.contains('\n'))
+            {
+                let (previous, next) = ui.input(|input| {
+                    (
+                        input.key_pressed(egui::Key::ArrowUp),
+                        input.key_pressed(egui::Key::ArrowDown),
+                    )
+                });
+                if previous {
+                    self.navigate_prompt_history(true);
+                } else if next {
+                    self.navigate_prompt_history(false);
+                }
             }
             ui.small(language::text(language, "agent_chat_send_shortcut_hint"));
             if self.pending_queue_submission.is_some() {
@@ -1098,6 +1121,7 @@ impl AgentChatPanel {
     }
 
     fn apply_extension_editor_text(&mut self, edit: app_agent::extensions::EditorTextEdit) {
+        self.reset_prompt_history_navigation();
         let text = match edit.mode {
             app_agent::extensions::EditorTextMode::Replace => edit.text,
             app_agent::extensions::EditorTextMode::Append => {
@@ -3675,6 +3699,7 @@ impl AgentChatPanel {
                     self.extension_command_flow = None;
                     self.extension_command_output = None;
                     self.extension_command_markdown = None;
+                    self.reset_prompt_history_navigation();
                     self.messages = history;
                     self.model = Some(model);
                     self.available_models = models;
@@ -4054,6 +4079,7 @@ impl AgentChatPanel {
                     theme_diagnostics,
                     oauth_providers,
                 }) => {
+                    self.reset_prompt_history_navigation();
                     self.messages = history;
                     self.clear_durable_views();
                     self.clear_usage_details();
@@ -4337,6 +4363,7 @@ impl AgentChatPanel {
             });
             self.streaming_index = Some(self.messages.len() - 1);
             self.input.clear();
+            self.reset_prompt_history_navigation();
             self.attachments.clear();
             self.text_attachments.clear();
             self.text_attachment_error = false;
@@ -4346,6 +4373,63 @@ impl AgentChatPanel {
         } else {
             self.error = Some(ChatFailure::Runtime);
         }
+    }
+
+    fn reset_prompt_history_navigation(&mut self) {
+        self.prompt_history_cursor = None;
+        self.prompt_history_draft = None;
+    }
+
+    fn navigate_prompt_history(&mut self, previous: bool) {
+        let mut history = Vec::with_capacity(MAX_PROMPT_HISTORY_ENTRIES);
+        let mut history_bytes = 0_usize;
+        for message in self.messages.iter().rev() {
+            if message.role != ChatRole::User
+                || message.text.trim().is_empty()
+                || message.text.len() > MAX_PROMPT_HISTORY_ENTRY_BYTES
+            {
+                continue;
+            }
+            let Some(total_bytes) = history_bytes.checked_add(message.text.len()) else {
+                break;
+            };
+            if total_bytes > MAX_PROMPT_HISTORY_TOTAL_BYTES {
+                break;
+            }
+            history_bytes = total_bytes;
+            history.push(message.text.clone());
+            if history.len() >= MAX_PROMPT_HISTORY_ENTRIES {
+                break;
+            }
+        }
+        if history.is_empty() {
+            return;
+        }
+
+        let cursor = if previous {
+            match self.prompt_history_cursor {
+                Some(index) if index + 1 < history.len() => index + 1,
+                Some(_) => return,
+                None if self.input.is_empty() => {
+                    self.prompt_history_draft = Some(self.input.clone());
+                    0
+                }
+                None => return,
+            }
+        } else {
+            match self.prompt_history_cursor {
+                Some(0) => {
+                    self.input = self.prompt_history_draft.take().unwrap_or_default();
+                    self.prompt_history_cursor = None;
+                    return;
+                }
+                Some(index) => index - 1,
+                None => return,
+            }
+        };
+
+        self.prompt_history_cursor = Some(cursor);
+        self.input = history[cursor].clone();
     }
 
     fn retry_turn(&mut self) {
@@ -4665,6 +4749,7 @@ impl AgentChatPanel {
         self.queue_clear_pending = false;
         self.streaming_index = None;
         self.input.clear();
+        self.reset_prompt_history_navigation();
         self.usage = None;
         self.clear_usage_details();
         self.error = None;
