@@ -467,6 +467,7 @@ pub(crate) struct AgentChatPanel {
     queue_clear_pending: bool,
     streaming_index: Option<usize>,
     input: String,
+    last_editor_change_text: String,
     prompt_editor: PromptEditor,
     prompt_autocomplete: PromptAutocomplete,
     prompt_history_cursor: Option<usize>,
@@ -904,6 +905,7 @@ impl AgentChatPanel {
             }
             let mut can_send = false;
             self.update_extension_auto_send(ui, language);
+            self.sync_editor_change(false);
             if let Some(key) = self.extension_editor_notice {
                 ui.weak(language::text(language, key));
             }
@@ -1357,6 +1359,7 @@ impl AgentChatPanel {
             return;
         }
         self.input = text.clone();
+        self.sync_editor_change(true);
         self.extension_editor_focus_requested = true;
         self.extension_editor_notice = None;
         self.extension_auto_send = edit.auto_send_ms.and_then(|milliseconds| {
@@ -1431,6 +1434,21 @@ impl AgentChatPanel {
         if remaining.is_zero() {
             self.extension_auto_send = None;
             self.send();
+        }
+    }
+
+    fn sync_editor_change(&mut self, from_extension: bool) {
+        if self.input == self.last_editor_change_text {
+            return;
+        }
+        self.last_editor_change_text.clone_from(&self.input);
+        if self.extension_capabilities.editor_change_handlers == 0 {
+            return;
+        }
+        let chars = self.input.chars().count();
+        let empty = self.input.is_empty();
+        if let Some(client) = &self.client {
+            let _ = client.editor_change(chars, empty, from_extension);
         }
     }
 
@@ -3889,6 +3907,7 @@ impl AgentChatPanel {
                     self.clear_durable_views();
                     self.extension_commands = extension_commands;
                     self.extension_capabilities = extension_capabilities;
+                    self.last_editor_change_text.clone_from(&self.input);
                     self.extension_tool_activity.clear();
                     self.extension_status.clear();
                     self.extension_pet_status = None;
@@ -3956,6 +3975,7 @@ impl AgentChatPanel {
                         self.pending_queue_submission = None;
                         if self.input.trim() == draft_text {
                             self.input.clear();
+                            self.sync_editor_change(true);
                             self.attachments.clear();
                             self.text_attachments.clear();
                             self.text_attachment_error = false;
@@ -4570,6 +4590,7 @@ impl AgentChatPanel {
             });
             self.streaming_index = Some(self.messages.len() - 1);
             self.input.clear();
+            self.sync_editor_change(true);
             self.reset_prompt_history_navigation();
             self.attachments.clear();
             self.text_attachments.clear();
@@ -4935,6 +4956,7 @@ impl AgentChatPanel {
         self.queue_clear_pending = false;
         self.streaming_index = None;
         self.input.clear();
+        self.last_editor_change_text.clone_from(&self.input);
         self.reset_prompt_history_navigation();
         self.usage = None;
         self.clear_usage_details();

@@ -212,6 +212,7 @@ pub struct ChatExtensionCapabilitySummary {
     pub flags: usize,
     pub shortcuts: usize,
     pub event_handlers: usize,
+    pub editor_change_handlers: usize,
     pub resource_discovery_hooks: usize,
     pub prompt_transformers: usize,
     pub tool_result_transformers: usize,
@@ -465,6 +466,11 @@ pub enum ChatEvent {
 
 enum ChatCommand {
     Prompt(String, Vec<ai::types::ImageContent>),
+    EditorChange {
+        chars: usize,
+        empty: bool,
+        from_extension: bool,
+    },
     InvokeSkill(String, String),
     InvokeTemplate(String, Vec<String>),
     ReloadResources,
@@ -509,6 +515,17 @@ pub struct ChatClient {
 }
 
 impl ChatClient {
+    /// Queue composer metadata for pi extensions without exposing its text.
+    pub fn editor_change(&self, chars: usize, empty: bool, from_extension: bool) -> bool {
+        self.commands
+            .send(ChatCommand::EditorChange {
+                chars,
+                empty,
+                from_extension,
+            })
+            .is_ok()
+    }
+
     pub fn send_prompt(&self, prompt: String, images: Vec<ai::types::ImageContent>) -> bool {
         self.commands
             .send(ChatCommand::Prompt(prompt, images))
@@ -966,6 +983,9 @@ fn registered_extension_capabilities(
         .iter()
         .map(|tag| snapshot.handlers_for(*tag).len())
         .sum();
+    summary.editor_change_handlers = snapshot
+        .handlers_for(crate::plugin_sdk::EventTag::EditorChange)
+        .len();
     summary.resource_discovery_hooks = snapshot.resources_discover().len();
     summary.prompt_transformers = snapshot.before_agent_start().len();
     summary.tool_result_transformers = snapshot.tool_result().len();
@@ -973,6 +993,31 @@ fn registered_extension_capabilities(
     summary.oauth_providers = snapshot.oauth_providers().len();
     summary.renderers = snapshot.renderers().len();
     summary
+}
+
+fn dispatch_editor_change(
+    reload_context: &cli::session::ReloadContext,
+    chars: usize,
+    empty: bool,
+    from_extension: bool,
+) {
+    use crate::plugin_sdk::EventTag;
+
+    let Ok(session) = reload_context.extension_session.lock() else {
+        return;
+    };
+    let Some(snapshot) = session.snapshot() else {
+        return;
+    };
+    if snapshot.handlers_for(EventTag::EditorChange).is_empty() {
+        return;
+    }
+    let payload = serde_json::json!({
+        "chars": chars,
+        "empty": empty,
+        "source": if from_extension { "extension" } else { "user" },
+    });
+    crate::extensions::dispatch_data_event(&snapshot, EventTag::EditorChange, &payload.to_string());
 }
 
 fn discovered_chat_themes(
@@ -2014,6 +2059,10 @@ async fn run_chat(
                     active_oauth = Some(active);
                 }
                 command = commands.recv() => match command {
+                    Some(ChatCommand::EditorChange { chars, empty, from_extension }) => {
+                        dispatch_editor_change(&reload_context, chars, empty, from_extension);
+                        active_oauth = Some(active);
+                    }
                     Some(ChatCommand::RenderExtensions(batch_id, requests)) => {
                         spawn_extension_render_batch(
                             reload_context.extension_session.clone(),
@@ -2173,6 +2222,9 @@ async fn run_chat(
                     Some(ChatCommand::ReloadResources) => {
                         let _ = events.send(ChatEvent::ResourceReloadRejected);
                     }
+                    Some(ChatCommand::EditorChange { chars, empty, from_extension }) => {
+                        dispatch_editor_change(&reload_context, chars, empty, from_extension);
+                    }
                     Some(
                         ChatCommand::Prompt(_, _)
                         | ChatCommand::InvokeSkill(_, _)
@@ -2258,6 +2310,9 @@ async fn run_chat(
                     poll_extension_editor_text(&reload_context, &events, wake_ui.as_ref());
                 }
                 command = commands.recv() => match command {
+                    Some(ChatCommand::EditorChange { chars, empty, from_extension }) => {
+                        dispatch_editor_change(&reload_context, chars, empty, from_extension);
+                    }
                     Some(ChatCommand::RenderExtensions(batch_id, requests)) => {
                         spawn_extension_render_batch(
                             reload_context.extension_session.clone(),
@@ -2340,6 +2395,9 @@ async fn run_chat(
                     poll_extension_editor_text(&reload_context, &events, wake_ui.as_ref());
                 }
                 command = commands.recv() => match command {
+                    Some(ChatCommand::EditorChange { chars, empty, from_extension }) => {
+                        dispatch_editor_change(&reload_context, chars, empty, from_extension);
+                    }
                     Some(ChatCommand::RenderExtensions(batch_id, requests)) => {
                         spawn_extension_render_batch(
                             reload_context.extension_session.clone(),
