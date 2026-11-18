@@ -30,4 +30,4 @@ Expose Kudu's existing daily/weekly/monthly `cleaner:system` schedules on macOS/
 - Review POSIX schedule conditions; default all unsupported/unknown gates off or fail closed, and expose only conditions backed by a real provider.
 
 ## Status
-Phases 1-4 are implemented and validated on the macOS host; independent review found no remaining concrete defects. Commit/push verification remains.
+Phases 1-4 are implemented and validated on the macOS host; independent review found no remaining concrete defects. Feature commit `2158fe97` and this delivery record are pushed to `origin/main`.
