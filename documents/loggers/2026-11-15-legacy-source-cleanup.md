@@ -262,3 +262,8 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 将四步首次运行向导迁入统一 Rust Material UI，保留简中/繁中/英语选择、登录启动、托盘和 Windows 每周清理扫描选项；Windows 计划仅扫描，`autoApply=false`。首次完成标记和语言/托盘状态写入 Rust 偏好，并与旧 Kudu 配置互通。
 - 登录启动接入 Windows OSXUtility 计划任务、macOS 用户 LaunchAgent 和 Linux XDG 自动启动文件；新建的三平台登录项带 `--startup` 以启动后进托盘，Windows 已有匹配任务保持其原始参数，macOS 会更新缺少该参数或路径过期的自有登录 plist 并重新加载。macOS 迁移会注销旧 `SMAppService.mainApp` 项，LaunchAgent 设置失败时尝试恢复；Monitoring 中旧控件仍可单独重新注册。Windows 任务只在目标为当前可执行文件时复用，Linux 更新/删除前验证应用写入的所有权标记。未能确认归属的文件保持原样。
 - `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI、Windows/Linux target 或真实登录启动操作。Cleaner Plus Python 主程序/测试、Kudu Electron 其余运行时代码与 PowerShell 功能仍有未迁项；本次没有删除非 Rust 源码。
+
+## 2026-11-18 Kudu 登录启动偏好兼容复核
+
+- 首次运行迁移复核发现：旧 Kudu 配置即使标记 `onboardingComplete=true`，Rust 也只导入完成标记、语言和托盘设置，遗漏了 `settings.runAtStartup`。现增加一次性导入状态；当旧向导已完成且值为布尔值时，Rust 后台配置当前平台登录项。成功后持久化清除待办，操作失败保留待办并在下一次启动重试；未完成向导或缺少值时不覆盖 Rust 用户选择。既有 Rust 偏好文件也会检查一次旧配置，覆盖此前已运行 Rust 版但尚未执行该兼容导入的用户。
+- 当前主机可做 macOS 条件编译与静态审查；本项实际操作仅在 Windows 条件路径，未运行 Windows target 编译、Task Scheduler 操作、测试或 GUI。清理非 Rust 源码仍须等待全部功能审计完成。

@@ -1334,4 +1334,6 @@ hosts 内容最多读取 1 MiB，超过或读取中断显示通用不完整提�
 
 登录启动按平台执行：Windows 新建的 OSXUtility 计划任务经过完整启动项扫描和目标可执行文件核验，并带 `--startup` 参数；目标确为当前程序的旧任务会被复用。macOS 使用用户 LaunchAgent，参数包含 `--startup`，并在目标路径或启动参数过期时安全更新且重新加载；迁移会先注销旧 `SMAppService.mainApp` 项，新 LaunchAgent 设置失败时尝试恢复旧项。Monitoring 中原 `SMAppService.mainApp` 控件仍可单独重新注册登录项。Linux 以有界原子写入维护带所有权标记的 XDG 自动启动项，禁用时只删除可验证的本应用文件。新建的三平台登录项在托盘可用时启动后进托盘；Windows 已存在的匹配任务会保留原始参数。Windows 周期任务复用 Rust Kudu 计划存储，仅在没有其它已启用计划时创建；每周扫描的 `autoApply` 为 false，不会自动删除文件。自启失败写入限频 Activity 会话诊断。
 
+复核补齐旧 Windows Kudu 已完成向导用户的 `settings.runAtStartup` 迁移：读取 Rust 偏好时最多导入一次；登录项操作成功后清除待迁移状态，失败则保留到下次启动重试。向导未完成或旧配置缺少布尔值时不应用旧自启值。此迁移仍沿用 Rust 登录项实现和 Activity 诊断，不运行旧 Electron 代码。
+
 定向 Rust 格式化与锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI、实际登录启动操作或 Windows/Linux 构建；主机只有 macOS Rust target，Windows 任务计划和 Linux XDG 文件操作尚未运行验证。Cleaner Plus Python 页面/旧更新源、Kudu Electron 其它未迁功能及 PowerShell 源码仍未完成审计，因此本次不清理非 Rust 组件。

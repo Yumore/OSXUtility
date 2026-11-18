@@ -530,6 +530,8 @@ struct UnifiedApp {
     application_startup_hidden_requested: bool,
     first_run_onboarding: onboarding::Onboarding,
     pending_onboarding_autostart: Option<Receiver<Result<(), String>>>,
+    #[cfg(windows)]
+    pending_legacy_kudu_autostart: Option<Receiver<Result<(), String>>>,
     pending_cleaner_language_pack: Option<Receiver<cleaner_language_pack::TranslationPackEvent>>,
     cleaner_language_pack_started: bool,
     preferences_error: Option<String>,
@@ -2064,6 +2066,16 @@ impl UnifiedApp {
                 let _ = menu_bar_agent_sender.send(result);
             });
         }
+        #[cfg(windows)]
+        let pending_legacy_kudu_autostart = preferences.pending_legacy_kudu_autostart.map(
+            |enabled| {
+                let (sender, receiver) = mpsc::channel();
+                std::thread::spawn(move || {
+                    let _ = sender.send(startup::set_application_autostart(enabled));
+                });
+                receiver
+            },
+        );
         let mut app = Self {
             platform: Platform::detect(),
             theme,
@@ -2071,6 +2083,8 @@ impl UnifiedApp {
             application_startup_hidden_requested,
             first_run_onboarding: onboarding::Onboarding::default(),
             pending_onboarding_autostart: None,
+            #[cfg(windows)]
+            pending_legacy_kudu_autostart,
             pending_cleaner_language_pack: None,
             cleaner_language_pack_started: false,
             preferences_error,
@@ -8157,6 +8171,46 @@ impl eframe::App for UnifiedApp {
                 context.request_repaint_after(std::time::Duration::from_millis(100));
             }
             None => {}
+        }
+        #[cfg(windows)]
+        {
+            let migration_result = self
+                .pending_legacy_kudu_autostart
+                .as_ref()
+                .map(|receiver| receiver.try_recv());
+            match migration_result {
+                Some(Ok(Ok(()))) => {
+                    self.pending_legacy_kudu_autostart = None;
+                    self.preferences.pending_legacy_kudu_autostart = None;
+                    if let Err(error) = self.preferences.save() {
+                        self.activity_task_handle.record_sampled_session_error(
+                            "Save migrated Kudu sign-in launch",
+                            error.as_str(),
+                            1,
+                        );
+                    }
+                }
+                Some(Ok(Err(error))) => {
+                    self.activity_task_handle.record_sampled_session_error(
+                        "Migrate Kudu sign-in launch",
+                        error.as_str(),
+                        1,
+                    );
+                    self.pending_legacy_kudu_autostart = None;
+                }
+                Some(Err(mpsc::TryRecvError::Disconnected)) => {
+                    self.activity_task_handle.record_sampled_session_error(
+                        "Migrate Kudu sign-in launch",
+                        "The legacy sign-in launch migration stopped unexpectedly.",
+                        1,
+                    );
+                    self.pending_legacy_kudu_autostart = None;
+                }
+                Some(Err(mpsc::TryRecvError::Empty)) => {
+                    context.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+                None => {}
+            }
         }
         if self.page != Page::Agent {
             self.agent_catalog_panel.cancel_auto_send_when_hidden();

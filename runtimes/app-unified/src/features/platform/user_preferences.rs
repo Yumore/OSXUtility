@@ -102,6 +102,10 @@ where
 #[serde(default)]
 pub(crate) struct UserPreferences {
     pub(crate) first_run_onboarding_completed: bool,
+    #[cfg(windows)]
+    pub(crate) kudu_autostart_migration_checked: bool,
+    #[cfg(windows)]
+    pub(crate) pending_legacy_kudu_autostart: Option<bool>,
     pub(crate) theme: ThemeChoice,
     pub(crate) language: Language,
     pub(crate) desktop_overlay_enabled: bool,
@@ -131,6 +135,10 @@ impl Default for UserPreferences {
     fn default() -> Self {
         Self {
             first_run_onboarding_completed: true,
+            #[cfg(windows)]
+            kudu_autostart_migration_checked: false,
+            #[cfg(windows)]
+            pending_legacy_kudu_autostart: None,
             theme: ThemeChoice::System,
             language: Language::System,
             desktop_overlay_enabled: false,
@@ -190,7 +198,10 @@ impl UserPreferences {
                         Ok(true)
                     );
                     let imported_kudu = import_legacy_kudu_preferences(&mut preferences);
-                    if imported || imported_kudu || legacy_acknowledged {
+                    let kudu_autostart_migration =
+                        migrate_legacy_kudu_autostart_preference(&mut preferences);
+                    if imported || imported_kudu || kudu_autostart_migration || legacy_acknowledged
+                    {
                         let _ = preferences.save();
                     }
                     return Ok(preferences);
@@ -261,7 +272,9 @@ impl UserPreferences {
             if let Some(acknowledged) = legacy_acknowledged {
                 preferences.ccleaner_legacy_migration_acknowledged = acknowledged;
             }
-            if imported || legacy_acknowledged == Some(true) {
+            let kudu_autostart_migration =
+                migrate_legacy_kudu_autostart_preference(&mut preferences);
+            if imported || kudu_autostart_migration || legacy_acknowledged == Some(true) {
                 let _ = preferences.save();
             }
             preferences
@@ -337,6 +350,7 @@ fn import_legacy_kudu_preferences(preferences: &mut UserPreferences) -> bool {
         .get("onboardingComplete")
         .and_then(serde_json::Value::as_bool)
         .unwrap_or(false);
+    preferences.kudu_autostart_migration_checked = false;
     if let Some(settings) = config.get("settings") {
         if let Some(language) = settings
             .get("language")
@@ -357,6 +371,34 @@ fn import_legacy_kudu_preferences(preferences: &mut UserPreferences) -> bool {
         }
     }
     imported
+}
+
+#[cfg(windows)]
+fn migrate_legacy_kudu_autostart_preference(preferences: &mut UserPreferences) -> bool {
+    use app_core::kudu_config::KuduSettingsProvider;
+
+    if preferences.kudu_autostart_migration_checked {
+        return false;
+    }
+    let Ok(config) = app_platform_windows::WindowsKuduSettingsStore.read_config() else {
+        return false;
+    };
+
+    preferences.kudu_autostart_migration_checked = true;
+    if preferences.first_run_onboarding_completed
+        && config
+            .as_ref()
+            .and_then(|config| config.get("onboardingComplete"))
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+    {
+        preferences.pending_legacy_kudu_autostart = config
+            .as_ref()
+            .and_then(|config| config.get("settings"))
+            .and_then(|settings| settings.get("runAtStartup"))
+            .and_then(serde_json::Value::as_bool);
+    }
+    true
 }
 
 #[cfg(target_os = "macos")]
