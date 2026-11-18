@@ -282,6 +282,8 @@ mod launch_items;
 mod posix_persistence_audit;
 #[path = "features/security/posix_persistence_audit_scan.rs"]
 mod posix_persistence_audit_scan;
+#[path = "features/security/posix_kudu_malware_scanner.rs"]
+mod posix_kudu_malware_scanner;
 #[path = "features/packages/linux_operations.rs"]
 mod linux_operations;
 #[path = "features/packages/linux_packages.rs"]

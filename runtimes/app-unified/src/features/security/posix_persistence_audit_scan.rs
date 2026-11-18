@@ -25,28 +25,38 @@ pub(crate) struct Report {
     pub(crate) truncated: bool,
 }
 
-pub(crate) fn scan() -> Result<Report, String> {
+pub(crate) fn scan(cancellation: &CancellationToken) -> Result<Report, String> {
+    if cancellation.is_cancelled() {
+        return Err("扫描已取消".to_owned());
+    }
     let mut report = Report::default();
     if cfg!(target_os = "linux") {
-        scan_crontab(&mut report, true);
-        scan_linux_systemd_user_services(&mut report);
+        scan_crontab(&mut report, true, cancellation);
+        if !cancellation.is_cancelled() {
+            scan_linux_systemd_user_services(&mut report, cancellation);
+        }
     } else if cfg!(target_os = "macos") {
-        scan_crontab(&mut report, false);
-        scan_macos_launchctl(&mut report);
+        scan_crontab(&mut report, false, cancellation);
+        if !cancellation.is_cancelled() {
+            scan_macos_launchctl(&mut report, cancellation);
+        }
     } else {
         return Err("This persistence audit is available on Linux and macOS only.".to_owned());
+    }
+    if cancellation.is_cancelled() {
+        return Err("扫描已取消".to_owned());
     }
     Ok(report)
 }
 
-fn scan_crontab(report: &mut Report, linux: bool) {
+fn scan_crontab(report: &mut Report, linux: bool, cancellation: &CancellationToken) {
     let Some(executable) = find_executable(&["/usr/bin/crontab", "/bin/crontab"]) else {
         report
             .warnings
             .push("posix_persistence_crontab_unavailable");
         return;
     };
-    let result = run_fixed_command(executable, &["-l"], Duration::from_secs(5));
+    let result = run_fixed_command(executable, &["-l"], Duration::from_secs(5), cancellation);
     let output = match result {
         Ok(output) => output,
         Err(_) => {
@@ -77,6 +87,9 @@ fn scan_crontab(report: &mut Report, linux: bool) {
             .push("posix_persistence_crontab_unavailable");
     }
     for line in output.stdout.lines() {
+        if cancellation.is_cancelled() {
+            return;
+        }
         let entry = line.trim();
         if entry.is_empty() || entry.starts_with('#') {
             continue;
@@ -137,7 +150,7 @@ fn analyze_crontab_entry(report: &mut Report, entry: &str, linux: bool) {
     }
 }
 
-fn scan_linux_systemd_user_services(report: &mut Report) {
+fn scan_linux_systemd_user_services(report: &mut Report, cancellation: &CancellationToken) {
     let Some(home) = std::env::var_os("HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
@@ -158,6 +171,9 @@ fn scan_linux_systemd_user_services(report: &mut Report) {
     };
     let mut total_bytes = 0usize;
     for (index, entry) in entries.enumerate() {
+        if cancellation.is_cancelled() {
+            return;
+        }
         if index >= MAX_SYSTEMD_FILES {
             report.truncated = true;
             report.warnings.push("posix_persistence_files_limited");
@@ -251,22 +267,23 @@ fn analyze_systemd_service(report: &mut Report, path: &Path, content: &str) {
     }
 }
 
-fn scan_macos_launchctl(report: &mut Report) {
+fn scan_macos_launchctl(report: &mut Report, cancellation: &CancellationToken) {
     let Some(executable) = find_executable(&["/bin/launchctl", "/usr/bin/launchctl"]) else {
         report
             .warnings
             .push("posix_persistence_launchctl_unavailable");
         return;
     };
-    let output = match run_fixed_command(executable, &["list"], Duration::from_secs(10)) {
-        Ok(output) => output,
-        Err(_) => {
-            report
-                .warnings
-                .push("posix_persistence_launchctl_unavailable");
-            return;
-        }
-    };
+    let output =
+        match run_fixed_command(executable, &["list"], Duration::from_secs(10), cancellation) {
+            Ok(output) => output,
+            Err(_) => {
+                report
+                    .warnings
+                    .push("posix_persistence_launchctl_unavailable");
+                return;
+            }
+        };
     if output.timed_out {
         report.warnings.push("posix_persistence_command_timed_out");
     }
@@ -284,6 +301,9 @@ fn scan_macos_launchctl(report: &mut Report) {
             .push("posix_persistence_launchctl_unavailable");
     }
     for line in output.stdout.lines() {
+        if cancellation.is_cancelled() {
+            return;
+        }
         let columns = line.split_whitespace().collect::<Vec<_>>();
         if columns.len() < 3 || columns[2] == "Label" {
             continue;
@@ -365,6 +385,7 @@ fn run_fixed_command(
     executable: PathBuf,
     arguments: &[&str],
     timeout: Duration,
+    cancellation: &CancellationToken,
 ) -> Result<app_integration::ProcessResult, app_core::error::AppError> {
     let spec = CommandSpec {
         executable,
@@ -375,7 +396,7 @@ fn run_fixed_command(
     };
     ProcessRunner.run_with_output_limits_redacted(
         &spec,
-        &CancellationToken::default(),
+        cancellation,
         MAX_COMMAND_OUTPUT,
         64 * 1024,
     )

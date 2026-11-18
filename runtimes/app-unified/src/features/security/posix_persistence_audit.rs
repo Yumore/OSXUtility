@@ -1,15 +1,26 @@
 use crate::language::Language;
-use crate::posix_persistence_audit_scan::{scan, Report};
+use crate::posix_kudu_malware_scanner::PosixKuduMalwareScanner;
+use app_core::cancellation::CancellationToken;
+use app_core::malware_scan_core::{KuduMalwareScanProvider, MalwareScanResult};
 use eframe::egui;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::Duration;
 
-#[derive(Default)]
 pub struct PosixPersistenceAuditPanel {
-    pending: Option<Receiver<Result<Report, String>>>,
-    report: Option<Report>,
+    pending: Option<Receiver<Result<MalwareScanResult, String>>>,
+    report: Option<MalwareScanResult>,
     error: Option<String>,
+}
+
+impl Default for PosixPersistenceAuditPanel {
+    fn default() -> Self {
+        Self {
+            pending: None,
+            report: None,
+            error: None,
+        }
+    }
 }
 
 impl PosixPersistenceAuditPanel {
@@ -48,15 +59,22 @@ impl PosixPersistenceAuditPanel {
                 ui.label(
                     text("posix_persistence_summary")
                         .replace("{items}", &report.items_reviewed.to_string())
-                        .replace("{findings}", &report.findings.len().to_string()),
+                        .replace("{findings}", &report.advisories.len().to_string()),
                 );
-                if report.truncated {
+                if report.warnings.iter().any(|warning| {
+                    matches!(
+                        warning.as_str(),
+                        "posix_persistence_truncated"
+                            | "posix_persistence_output_limited"
+                            | "posix_persistence_files_limited"
+                    )
+                }) {
                     ui.colored_label(app_material::warning(), text("posix_persistence_truncated"));
                 }
                 for warning in &report.warnings {
                     ui.small(text(warning));
                 }
-                if report.findings.is_empty() && !report.truncated && report.warnings.is_empty() {
+                if report.advisories.is_empty() && !report.partial && report.warnings.is_empty() {
                     ui.colored_label(
                         app_material::success(),
                         text("posix_persistence_no_findings"),
@@ -65,12 +83,16 @@ impl PosixPersistenceAuditPanel {
                 egui::ScrollArea::vertical()
                     .max_height(240.0)
                     .show(ui, |ui| {
-                        for (source, entry, reason_key) in &report.findings {
+                        for advisory in &report.advisories {
                             ui.colored_label(
                                 app_material::warning(),
-                                format!("{} · {}", source, text(reason_key)),
+                                format!(
+                                    "{} · {}",
+                                    advisory.location,
+                                    text(&advisory.detection_name)
+                                ),
                             );
-                            ui.small(entry);
+                            ui.small(&advisory.details);
                         }
                     });
             }
@@ -83,7 +105,10 @@ impl PosixPersistenceAuditPanel {
         }
         let (sender, receiver) = mpsc::channel();
         thread::spawn(move || {
-            let _ = sender.send(scan());
+            let scanner = PosixKuduMalwareScanner;
+            let cancellation = CancellationToken::default();
+            let result = scanner.scan(&cancellation, &mut |_| {});
+            let _ = sender.send(result);
         });
         self.report = None;
         self.error = None;

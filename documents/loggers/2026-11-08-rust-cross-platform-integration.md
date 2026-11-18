@@ -618,3 +618,5 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 
 - 2026-11-18 Windows Cargo 构建动作分发迁入 Rust：新增 `runtimes/build-orchestrator`，承接 `scripts/BuildRust.ps1` 的七种 Cargo 操作、进程并发检查、动作互斥和退出码；PowerShell 入口保留本地 Rust/MinGW 引导并编译/调用 Rust runner，既有脚本调用方仍兼容。`app-unified`/`app-ui` build.rs 的 windres 错误提示改为说明 PATH 前置条件。锁定离线 macOS `cargo check -p build-orchestrator` 通过；未运行测试、PowerShell、Windows GNU 构建、Lint、Release 或 windres。旧脚本和其它非 Rust 源仍待整体审计后清理。
 - 2026-11-18 构建/发行 PowerShell 编排迁入 Rust runner：新增 `BuildMain` 和 `FinalizeRelease`，以 Rust 参数验证映射到现有 `antidefender-release build-main|release|validate`。`BuildDefenderExe.ps1`、`FinalizeAntiDefenderRelease.ps1` 缩为 PowerShell 7 参数适配入口，`BuildRust.ps1` 将这些选项转给 Rust。`BuildRelease.Tests.ps1` 的静态断言已更新以匹配新入口；未运行测试。锁定离线 helper Cargo check、Clippy（warnings denied）、定向 rustfmt 通过；当前主机没有 pwsh/rustup，未验证 PowerShell AST、Windows GNU 构建或实际发行流程。
+
+- 2026-11-18 POSIX 持久化审计改为实现共享 `KuduMalwareScanProvider` 并返回统一 advisory/progress/result；共享结果可选 warnings 与非文件审查项计数字段在空值时省略序列化。审计仍只读，未接入 POSIX YARA/ClamAV 文件扫描或隔离/恢复/忽略操作。定向 rustfmt、`git diff --check` 与锁定离线 macOS `app-unified` Cargo check 通过。未运行测试、GUI、真实扫描、Linux/Windows 构建或运行验证。

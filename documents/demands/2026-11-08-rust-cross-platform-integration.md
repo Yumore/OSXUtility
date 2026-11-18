@@ -1382,3 +1382,9 @@ Windows PowerShell 的 `CentralManager` / `Execute` 角色流程也已接入 Rus
 `runtimes/build-orchestrator` 承接原 `scripts/BuildRust.ps1` 的 Validate、Format、Lint、Test、Build、Release、ReleaseTool 七种动作，调用项目本地 `rustup` 与固定 Windows GNU toolchain。Rust 入口保留本地 Cargo/Rustup/MinGW 前置条件检查、Cargo/rustc 并发进程检测、Cargo 退出码传播，并以目标目录文件锁防止两个分发动作并发执行。新增 `BuildMain` 和 `FinalizeRelease` 动作，直接调用 Rust `antidefender-release` 的 `build-main`、`release` 或 `validate`；`MainOnly`、LauncherOutputPath 及发行验证选项由 Rust runner/发行 CLI 验证。相对 LauncherOutputPath 按调用目录解析并在构建前限制到项目 `outputs/` 下，发行 CLI 再检查保留路径、重解析祖先和文件类型。`BuildDefenderExe.ps1` 与 `FinalizeAntiDefenderRelease.ps1` 现在只做 PowerShell 参数适配并调用 Rust runner；旧 PowerShell 文件仍是兼容入口。
 
 这只迁入构建和发行编排，不代表 PowerShell 源码整体清理完成。最终清理前仍需将兼容入口改为直接使用 Rust runner/Cargo，并审计其它第一方 PowerShell、Kudu JS/TS 及上游保留源码。当前仅在 macOS 主机对 helper 执行锁定离线 Cargo 检查和 Clippy；未执行 Windows PowerShell、Windows GNU 目标、测试、发行或 MinGW windres。
+
+## 2026-11-18 POSIX 持久化审计接入共享 Kudu 扫描契约
+
+Linux cron/systemd 用户服务与 macOS cron/launchctl 持久化审计现在由 `PosixKuduMalwareScanner` 实现共享 `KuduMalwareScanProvider`，将可疑配置映射为只读 `MalwareScanAdvisory`，并通过统一进度、部分结果、扫描警告及非文件审查项计数返回。子进程使用共享取消令牌；显示位置和命令内容仍按控制字符与长度上限清理。POSIX 安全页改为消费共享扫描结果模型，保留三语提示和原有只读行为。共享结果新增可选 `warnings` / `itemsReviewed` 字段；为空/零时不序列化，以维持既有 Windows JSON 载荷形状。
+
+本次仅迁入既有 POSIX 持久化审计；没有将其伪装成全量 Kudu 文件扫描，也没有接入 YARA、ClamAV、文件处置授权、隔离/恢复或忽略名单。`KUDU_SCAN_FULL_COVERAGE_MIGRATED` 保持 false，旧语言源码无清理条件。macOS 锁定离线 `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；未运行测试、GUI、实际扫描、Linux/Windows 目标构建或运行验证。
