@@ -195,7 +195,7 @@ mod kudu_schedule_runner;
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/system/kudu_context_menu_panel.rs"]
 mod kudu_context_menu_panel;
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, unix)), allow(dead_code))]
 #[path = "features/system/kudu_settings_panel.rs"]
 mod kudu_settings_panel;
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -497,6 +497,8 @@ enum Page {
     WindowsContextMenu,
     #[cfg(windows)]
     WindowsKuduSettings,
+    #[cfg(unix)]
+    PosixKuduSettings,
     #[cfg(windows)]
     WindowsAssociationRestore,
     #[cfg(windows)]
@@ -790,7 +792,7 @@ struct UnifiedApp {
     windows_uninstaller_panel: windows_uninstaller::KuduUninstallerPanel,
     #[cfg(windows)]
     kudu_context_menu_panel: kudu_context_menu_panel::KuduContextMenuPanel,
-    #[cfg(windows)]
+    #[cfg(any(windows, unix))]
     kudu_settings_panel: kudu_settings_panel::KuduSettingsPanel,
     #[cfg(windows)]
     windows_association_restore_panel: association_restore_panel::AssociationRestorePanel,
@@ -1640,7 +1642,10 @@ impl UnifiedApp {
         #[cfg(windows)]
         let kudu_settings: std::sync::Arc<dyn app_core::kudu_config::KuduSettingsProvider> =
             std::sync::Arc::new(app_platform_windows::WindowsKuduSettingsStore);
-        #[cfg(windows)]
+        #[cfg(unix)]
+        let kudu_settings: std::sync::Arc<dyn app_core::kudu_config::KuduSettingsProvider> =
+            std::sync::Arc::new(app_platform_posix::PosixKuduSettingsStore);
+        #[cfg(any(windows, unix))]
         let kudu_settings_panel =
             kudu_settings_panel::KuduSettingsPanel::new(std::sync::Arc::clone(&kudu_settings));
         #[cfg(windows)]
@@ -2368,7 +2373,7 @@ impl UnifiedApp {
             ),
             #[cfg(windows)]
             kudu_context_menu_panel,
-            #[cfg(windows)]
+            #[cfg(any(windows, unix))]
             kudu_settings_panel,
             #[cfg(windows)]
             windows_association_restore_panel,
@@ -9010,6 +9015,18 @@ impl eframe::App for UnifiedApp {
                         self.kudu_settings_panel
                             .refresh_on_entry(self.preferences.language);
                     }
+                    #[cfg(unix)]
+                    if navigation_item(
+                        ui,
+                        &mut self.page,
+                        self.preferences.language,
+                        Page::PosixKuduSettings,
+                        language::text(self.preferences.language, "kudu_settings_nav"),
+                        colors.primary,
+                    ) {
+                        self.kudu_settings_panel
+                            .refresh_on_entry(self.preferences.language);
+                    }
                     #[cfg(windows)]
                     navigation_item(
                         ui,
@@ -9443,6 +9460,16 @@ impl eframe::App for UnifiedApp {
                     let other_operations_busy = self.cleanup_busy()
                         || self.security_operation_running()
                         || self.windows_software_operations_busy();
+                    material_card(ui, self.theme, |ui| {
+                        self.kudu_settings_panel
+                            .show(ui, language, other_operations_busy)
+                    });
+                }
+                #[cfg(unix)]
+                Page::PosixKuduSettings => {
+                    let language = self.preferences.language;
+                    let other_operations_busy =
+                        self.cleanup_busy() || self.security_operation_running();
                     material_card(ui, self.theme, |ui| {
                         self.kudu_settings_panel
                             .show(ui, language, other_operations_busy)

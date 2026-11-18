@@ -7849,6 +7849,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "kudu_settings_saving" => ["正在保存设置…", "正在儲存設定…", "Saving settings…"],
         "kudu_settings_load_stopped" => ["读取设置的后台任务意外退出。", "讀取設定的背景工作意外結束。", "The settings reader stopped unexpectedly."],
         "kudu_settings_saved" => ["Kudu 设置已保存。", "Kudu 設定已儲存。", "Kudu settings saved."],
+        "kudu_settings_external_change" => ["Kudu 设置在编辑期间发生变化，请重新读取后重试。", "Kudu 設定在編輯期間發生變化，請重新讀取後重試。", "Kudu settings changed while you were editing. Reload and try again."],
         "kudu_settings_save_stopped" => ["保存设置的后台任务意外退出。", "儲存設定的背景工作意外結束。", "The settings writer stopped unexpectedly."],
         "kudu_settings_invalid_readonly" => ["Kudu 设置格式无效；为避免覆盖配置，已停用本面板写入。", "Kudu 設定格式無效；為避免覆寫設定，已停用此面板寫入。", "Kudu settings are malformed; writes are disabled to avoid overwriting the configuration."],
         "kudu_settings_invalid_load" => ["Kudu 配置格式无效；拒绝用默认值替代当前设置。", "Kudu 設定格式無效；不會以預設值取代目前設定。", "Kudu configuration is invalid; defaults will not be shown as current settings."],

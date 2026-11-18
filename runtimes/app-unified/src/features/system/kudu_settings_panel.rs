@@ -174,32 +174,35 @@ impl KuduSettingsPanel {
                     });
                     ui.small(crate::language::text(language, "kudu_settings_backup_note"));
 
-                    let mut backup_mode = preferences.backup_mode;
-                    ui.horizontal(|ui| {
-                        ui.label(crate::language::text(language, "kudu_settings_backup_mode"));
-                        ComboBox::from_id_salt("kudu_settings_registry_backup_mode")
-                            .selected_text(backup_mode.label(language))
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(
-                                    &mut backup_mode,
-                                    RegistryBackupMode::Targeted,
-                                    RegistryBackupMode::Targeted.label(language),
-                                );
-                                ui.selectable_value(
-                                    &mut backup_mode,
-                                    RegistryBackupMode::Full,
-                                    RegistryBackupMode::Full.label(language),
-                                );
-                            });
-                    });
-                    if backup_mode != preferences.backup_mode {
-                        pending_update =
-                            Some(("backupMode".to_owned(), json!(backup_mode.value())));
+                    #[cfg(windows)]
+                    {
+                        let mut backup_mode = preferences.backup_mode;
+                        ui.horizontal(|ui| {
+                            ui.label(crate::language::text(language, "kudu_settings_backup_mode"));
+                            ComboBox::from_id_salt("kudu_settings_registry_backup_mode")
+                                .selected_text(backup_mode.label(language))
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(
+                                        &mut backup_mode,
+                                        RegistryBackupMode::Targeted,
+                                        RegistryBackupMode::Targeted.label(language),
+                                    );
+                                    ui.selectable_value(
+                                        &mut backup_mode,
+                                        RegistryBackupMode::Full,
+                                        RegistryBackupMode::Full.label(language),
+                                    );
+                                });
+                        });
+                        if backup_mode != preferences.backup_mode {
+                            pending_update =
+                                Some(("backupMode".to_owned(), json!(backup_mode.value())));
+                        }
+                        ui.small(crate::language::text(
+                            language,
+                            "kudu_settings_backup_mode_note",
+                        ));
                     }
-                    ui.small(crate::language::text(
-                        language,
-                        "kudu_settings_backup_mode_note",
-                    ));
                 });
 
                 ui.add_space(8.0);
@@ -438,7 +441,7 @@ impl KuduSettingsPanel {
                 }
                 Ok(Err(error)) => {
                     self.loading = false;
-                    self.error = Some(error);
+                    self.error = Some(localize_provider_error(&error, self.language));
                     self.load_receiver = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
@@ -466,7 +469,7 @@ impl KuduSettingsPanel {
                 Ok(Err(error)) => {
                     self.saving = false;
                     self.settings = None;
-                    self.error = Some(error);
+                    self.error = Some(localize_provider_error(&error, self.language));
                     self.save_receiver = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
@@ -522,6 +525,14 @@ impl KuduSettingsPanel {
     }
 }
 
+fn localize_provider_error(error: &str, language: crate::language::Language) -> String {
+    if error == "Kudu 设置在编辑期间发生变化，请重新加载后重试。" {
+        crate::language::text(language, "kudu_settings_external_change").to_owned()
+    } else {
+        error.to_owned()
+    }
+}
+
 fn load_settings(
     provider: &dyn KuduSettingsProvider,
     language: crate::language::Language,
@@ -549,11 +560,13 @@ fn save_setting(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(windows)]
 enum RegistryBackupMode {
     Targeted,
     Full,
 }
 
+#[cfg(windows)]
 impl RegistryBackupMode {
     fn parse(value: &str) -> Option<Self> {
         match value {
@@ -583,6 +596,7 @@ impl RegistryBackupMode {
 
 struct KuduPreferences {
     backup_path: String,
+    #[cfg(windows)]
     backup_mode: RegistryBackupMode,
     protect_recycle_bin: bool,
     skip_recent_minutes: u64,
@@ -595,6 +609,7 @@ fn parse_kudu_preferences(settings: &Value) -> Option<KuduPreferences> {
     let cleaner = settings.get("cleaner")?;
     let backup_path = settings.get("backupPath")?.as_str()?.to_owned();
     validate_kudu_backup_path(&backup_path).ok()?;
+    #[cfg(windows)]
     let backup_mode = RegistryBackupMode::parse(settings.get("backupMode")?.as_str()?)?;
     let protect_recycle_bin = cleaner.get("protectRecycleBin")?.as_bool()?;
     let skip_recent_minutes = cleaner.get("skipRecentMinutes")?.as_u64()?;
@@ -608,6 +623,7 @@ fn parse_kudu_preferences(settings: &Value) -> Option<KuduPreferences> {
         .collect::<Option<Vec<_>>>()?;
     Some(KuduPreferences {
         backup_path,
+        #[cfg(windows)]
         backup_mode,
         protect_recycle_bin,
         skip_recent_minutes,

@@ -1493,7 +1493,7 @@ Linux 保留对 Downloads、Desktop、Documents 的递归 ClamAV 扫描，并新
 四项迁移切片接入现有 Rust 功能边界：
 
 - Defender 维护 CLI 统一 ASCII 大小写参数解析，拒绝重复参数和带值开关；PowerShell 兼容入口显式使用 UTF-8 输出并支持 `ANTI_DEFENDER_PROJECT_ROOT` 定位 Rust CLI。兼容入口仍被仓库测试、README、哈希清单和归档脚本引用，待外部可达性确认后再决定清理。
-- macOS/Linux POSIX Kudu 恶意软件扫描从上游同一份 `config.json` 读取 `settings.exclusions`，在目录遍历、YARA/脚本候选和 macOS 签名候选阶段应用大小写不敏感路径前缀与 `*.ext` 规则。存在排除项时不启动无法表达过滤条件的递归 ClamAV 扫描；Linux 对已过滤的有界文件清单继续扫描，macOS 和 Linux 均把覆盖缩小通过 partial 状态报告。POSIX UI 尚无 exclusions 编辑器。
+- macOS/Linux POSIX Kudu 恶意软件扫描从上游同一份 `config.json` 读取 `settings.exclusions`，在目录遍历、YARA/脚本候选和 macOS 签名候选阶段应用大小写不敏感路径前缀与 `*.ext` 规则。存在排除项时不启动无法表达过滤条件的递归 ClamAV 扫描；Linux 对已过滤的有界文件清单继续扫描，macOS 和 Linux 均把覆盖缩小通过 partial 状态报告。新增的 POSIX Kudu 设置入口复用 Rust Material 设置面板，允许查看、添加和删除排除项及编辑共享清理设置；Windows 专属注册表备份模式控件仍只在 Windows 显示。保存会原子替换同一份 `config.json`，限制 1 MiB、拒绝符号链接，并在提交前复核配置内容和文件身份。原子写入保留其它根字段及未修改的嵌套设置，临时文件使用 `0600` 权限。具体 POSIX 文件写入和 macOS/Linux UI 运行仍需平台验证。
 - 新增 workspace crate `app-linux-packager` / `package-unified-linux`，接受预构建的 little-endian ELF64 x86_64 或 AArch64 文件，生成解压至 `/opt/osxutility` 的 `.tar.gz`。归档包含 desktop entry、应用图标、README、第三方声明和 `LICENSES/`；可选活动 ReversingLabs YARA-X 数据须与当前引擎版本兼容，并通过 manifest 来源、规则数量、MIT 文本、compiled rules SHA-256 和反序列化校验。该 CLI 负责打包，不构建 Linux 二进制，也尚未接入统一发行编排。
 - Cleaner Plus 残留卸载项的注册表路径增加右键复制和三语成功反馈；注册表路径不提供文件系统打开/定位操作。
 
