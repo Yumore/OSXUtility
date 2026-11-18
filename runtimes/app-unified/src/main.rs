@@ -844,6 +844,8 @@ struct UnifiedApp {
     #[cfg(windows)]
     ccleaner_config_directory_changed: bool,
     #[cfg(windows)]
+    ccleaner_config_directory_read_failed: bool,
+    #[cfg(windows)]
     legacy_ccleaner_config_migration_panel:
         legacy_ccleaner_config_migration_ui::LegacyCcleanerConfigMigrationPanel,
     #[cfg(windows)]
@@ -2397,6 +2399,8 @@ impl UnifiedApp {
             ccleaner_config_directory_error: None,
             #[cfg(windows)]
             ccleaner_config_directory_changed: false,
+            #[cfg(windows)]
+            ccleaner_config_directory_read_failed: false,
             #[cfg(windows)]
             legacy_ccleaner_config_migration_panel,
             #[cfg(windows)]
@@ -8613,6 +8617,18 @@ impl eframe::App for UnifiedApp {
                             let current_directory =
                                 app_platform_windows::current_ccleaner_data_directory()
                                     .map_err(|error| error.to_string());
+                            if current_directory.is_err() {
+                                if !self.ccleaner_config_directory_read_failed {
+                                    self.record_session_error(
+                                        "Read Cleaner Plus data directory",
+                                        "The selected Cleaner Plus data directory could not be read.",
+                                        3,
+                                    );
+                                    self.ccleaner_config_directory_read_failed = true;
+                                }
+                            } else {
+                                self.ccleaner_config_directory_read_failed = false;
+                            }
                             let ccleaner_busy = self.ccleaner_rule_store_panel.is_busy()
                                 || self.ccleaner_rule_execution_panel.is_busy()
                                 || self.ccleaner_rule_estimate_panel.is_busy()

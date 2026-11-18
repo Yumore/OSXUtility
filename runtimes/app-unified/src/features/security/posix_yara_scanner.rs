@@ -13,6 +13,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use yara_x::{Rules, Scanner};
 
+#[path = "posix_yara_scanner/posix_yara_maintenance.rs"]
+mod posix_yara_maintenance;
+pub use posix_yara_maintenance::PosixYaraMaintainer;
+
 const MAX_COMPILED_RULE_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 const MAX_SCAN_FILE_BYTES: u64 = 128 * 1024 * 1024;
@@ -400,7 +404,19 @@ fn file_identity(metadata: &fs::Metadata) -> (u64, u64, u64, i64, i64) {
 }
 
 fn active_rules() -> Result<(Rules, String), AppError> {
-    let database_root = find_database_root()?;
+    let mut last_error = None;
+    for database_root in find_database_roots() {
+        match active_rules_from_root(&database_root) {
+            Ok(rules) => return Ok(rules),
+            Err(error) => last_error = Some(error),
+        }
+    }
+    Err(last_error.unwrap_or_else(|| {
+        AppError::new("未找到 YARA-X 活动规则库；请提供有效的 databases/yaraX 资源。")
+    }))
+}
+
+fn active_rules_from_root(database_root: &Path) -> Result<(Rules, String), AppError> {
     validate_directory(&database_root)?;
     let active_path = database_root.join("ActiveVersion.txt");
     let active = read_bounded_regular_file(&active_path, 256)?;
@@ -469,23 +485,26 @@ fn active_rules() -> Result<(Rules, String), AppError> {
     Ok((rules, commit.to_ascii_lowercase()))
 }
 
-fn find_database_root() -> Result<PathBuf, AppError> {
-    let executable = std::env::current_exe()
-        .map_err(|error| AppError::new(format!("读取应用程序路径失败：{error}")))?;
-    for ancestor in executable.ancestors() {
-        for candidate in [
-            ancestor.join("databases/yaraX"),
-            ancestor.join("Resources/databases/yaraX"),
-            ancestor.join("Contents/Resources/databases/yaraX"),
-        ] {
-            if candidate.join("ActiveVersion.txt").is_file() {
-                return Ok(candidate);
+fn find_database_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if let Ok(database_root) = posix_yara_maintenance::user_database_root() {
+        roots.push(database_root);
+    }
+    let executable = std::env::current_exe().ok();
+    if let Some(executable) = executable {
+        for ancestor in executable.ancestors() {
+            for candidate in [
+                ancestor.join("databases/yaraX"),
+                ancestor.join("Resources/databases/yaraX"),
+                ancestor.join("Contents/Resources/databases/yaraX"),
+            ] {
+                if !roots.contains(&candidate) {
+                    roots.push(candidate);
+                }
             }
         }
     }
-    Err(AppError::new(
-        "未找到 YARA-X 活动规则库；请提供有效的 databases/yaraX 资源。",
-    ))
+    roots
 }
 
 fn validate_directory(path: &Path) -> Result<(), AppError> {

@@ -1448,3 +1448,25 @@ ClamAV 递归扫描仍只对三个常用用户目录运行，避免无意中把�
 POSIX Kudu 扫描现在只读检查 `/etc/hosts` 中受保护域名是否映射到非安全地址，并将发现加入不可隔离/不可加入允许名单的系统完整性 advisories。实现拒绝符号链接，限制文件 1 MiB、单行 8 KiB、20,000 行及 256 项提示；检测文件读取异常、非 UTF-8、异常映射与超限并将扫描标记为 partial。繁简中文和英语均本地化提示类型、位置及不完整警告；扫描详情只显示受限域名与映射目标。
 
 该阶段补上了上游 POSIX `checkHostsFile()` 行为，仍不代表 Kudu 的脚本内容扫描等阶段全部迁入；`KUDU_SCAN_FULL_COVERAGE_MIGRATED` 维持 false，不清理旧语言源码。锁定离线 macOS `cargo check`、定向 Rust 2021 rustfmt 和 `git diff --check` 通过；未运行测试、真实 Hosts 检查、GUI、Linux/Windows target 构建或打包。
+
+## 2026-11-18 四项并行 Rust 迁移
+
+### POSIX 独立 ReversingLabs YARA-X 规则更新
+
+独立 YARA-X 扫描页在 macOS/Linux 增加手动规则更新。来源为 [ReversingLabs YARA Rules](https://github.com/reversinglabs/reversinglabs-yara-rules)，跟踪 develop 分支并在每次更新时先取得完整提交 SHA，再按该不可变 SHA 下载 ZIP；提交 SHA、归档摘要、规则来源、引擎版本、规则数量及许可证路径记录在每个规则版本的 manifest 中。上游当前 README 标明 MIT，并说明传统 YARA 使用要求至少 3.2.0 与 PE/ELF modules；Rust 更新器使用工作区锁定的 YARA-X 1.22.1 编译规则，在私有用户目录中验证后安装版本目录（最多保留 3 个有效的 updater 版本），并原子切换活动版本。规则源码不作本地修改；保留下载版本中的 LICENSE。此规则集仍与 Kudu 云端 YARA bundle 分开。
+
+下载/API、ZIP 条目、解压内容、规则数量/大小、include 路径和编译结果均有上限及路径检查；网络、解压和规则读取支持取消，版本激活失败时原活动版本不被覆盖。YARA-X 的同步规则编译无法中断，取消在编译前后生效。macOS/Linux 扫描器优先读取有效的用户更新版本，再回退到随包规则。锁定离线 macOS Cargo check、定向 Rust 2021 rustfmt 和 diff check 通过；未做真实下载、规则编译运行、扫描、Linux 构建或 GUI 验收。Linux 安装包对随包规则资源的部署尚未验证。
+
+### POSIX Kudu 脚本内容分析
+
+Windows Kudu 扫描原有的脚本扩展名识别、正则指标和命中阈值现在集中在 app-core，POSIX Kudu 扫描复用同一分析逻辑。仅处理扫描根发现的普通脚本文件，单文件限制 5 MiB、累计读取限制 512 MiB，并共享扫描总时限；检测结果携带扫描快照 SHA-256，经既有 POSIX 授权账本后才可执行文件处置。同路径的既有 ClamAV/YARA 命中优先，避免重复呈现；读取失败、超限和规则发现不完整会报告 partial，并在 Material 安全页本地化检测名、指标详情及警告。
+
+本次增加脚本阶段，不表示 Kudu 全部上游扫描阶段已迁移；`KUDU_SCAN_FULL_COVERAGE_MIGRATED` 仍为 false，旧语言源继续保留。
+
+### Cleaner Plus 设置目录读取诊断
+
+Rust Cleaner Plus 设置区域读取当前数据目录失败时，以路径无关的消息写入会话 Activity 诊断；相同失败状态只记录一次，读取恢复后允许后续的新失败再次记录。原页面错误仍负责用户操作反馈。本次未覆盖 Python 的定位文件保存失败路径；Windows 专属 UI 路径未在 Windows 目标编译或运行。
+
+### Defender 联合扫描更新策略输入兼容
+
+Rust `CombinedScanUpdatePolicy` 现在对 ASCII 大小写不敏感地解析 UpdateThenScan 与 LocalScan，与 PowerShell `ValidateSet` 的 token 语义保持一致，同时将其他值拒绝为无效输入。app-core 格式检查及离线编译通过；app-cli 在当前 macOS 构建因既有 Windows 专属源码重复定义失败，Windows 目标和包装脚本实际运行未验证。

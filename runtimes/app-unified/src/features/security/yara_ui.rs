@@ -5,6 +5,8 @@ use eframe::egui;
 #[cfg(any(windows, unix))]
 use std::sync::mpsc;
 use std::sync::mpsc::{Receiver, TryRecvError};
+#[cfg(any(windows, unix))]
+use std::sync::Arc;
 
 pub struct Operations {
     custom_path: String,
@@ -21,8 +23,8 @@ pub struct Operations {
     scanner: app_integration::WindowsYaraScanner,
     #[cfg(unix)]
     scanner: crate::posix_yara_scanner::PosixYaraScanner,
-    #[cfg(windows)]
-    maintainer: app_integration::WindowsYaraMaintainer,
+    #[cfg(any(windows, unix))]
+    maintainer: Arc<dyn app_core::yara_maintenance::YaraMaintainer>,
 }
 
 impl Default for Operations {
@@ -43,7 +45,9 @@ impl Default for Operations {
             #[cfg(unix)]
             scanner: crate::posix_yara_scanner::PosixYaraScanner::default(),
             #[cfg(windows)]
-            maintainer: app_integration::WindowsYaraMaintainer::default(),
+            maintainer: Arc::new(app_integration::WindowsYaraMaintainer::default()),
+            #[cfg(unix)]
+            maintainer: Arc::new(crate::posix_yara_scanner::PosixYaraMaintainer::default()),
         }
     }
 }
@@ -103,10 +107,9 @@ impl Operations {
         if self.is_running() {
             return;
         }
-        #[cfg(windows)]
+        #[cfg(any(windows, unix))]
         {
-            use app_core::yara_maintenance::YaraMaintainer;
-            let maintainer = self.maintainer.clone();
+            let maintainer = Arc::clone(&self.maintainer);
             let (sender, receiver) = mpsc::channel();
             std::thread::spawn(move || {
                 let result = if update_runtime {
@@ -126,11 +129,11 @@ impl Operations {
                 "YARA-X rules update"
             };
         }
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, unix)))]
         {
             let _ = update_runtime;
             self.maintenance_error =
-                Some("YARA-X maintenance is available only on Windows.".to_owned());
+                Some("YARA-X maintenance is unavailable on this platform.".to_owned());
         }
     }
 
@@ -138,10 +141,9 @@ impl Operations {
         if self.pending_maintenance.is_none() || self.pending_maintenance_cancel.is_some() {
             return;
         }
-        #[cfg(windows)]
+        #[cfg(any(windows, unix))]
         {
-            use app_core::yara_maintenance::YaraMaintainer;
-            let maintainer = self.maintainer.clone();
+            let maintainer = Arc::clone(&self.maintainer);
             let (sender, receiver) = mpsc::channel();
             std::thread::spawn(move || {
                 let result = maintainer
@@ -264,7 +266,7 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(
-                    cfg!(windows) && can_start && !operations.is_running(),
+                    cfg!(any(windows, unix)) && can_start && !operations.is_running(),
                     egui::Button::new(text("yara_check_runtime")),
                 )
                 .clicked()
@@ -273,7 +275,7 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
             }
             if ui
                 .add_enabled(
-                    cfg!(windows) && can_start && !operations.is_running(),
+                    cfg!(any(windows, unix)) && can_start && !operations.is_running(),
                     egui::Button::new(text("yara_update_rules")),
                 )
                 .clicked()
@@ -282,7 +284,7 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
             }
             if ui
                 .add_enabled(
-                    cfg!(windows)
+                    cfg!(any(windows, unix))
                         && operations.pending_maintenance.is_some()
                         && operations.pending_maintenance_cancel.is_none(),
                     egui::Button::new(text("yara_cancel_update")),
@@ -302,7 +304,10 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
             loading(ui, text("yara_cancelling_update"));
         }
         if let Some(error) = &operations.maintenance_error {
-            ui.colored_label(app_material::error(), localize_fixed_error(error, language));
+            ui.colored_label(
+                app_material::error(),
+                localize_maintenance_error(error, language),
+            );
         }
         if let Some(result) = &operations.maintenance_result {
             let color = match result.status {
@@ -415,7 +420,17 @@ pub(super) fn poll(app: &mut UnifiedApp, context: &egui::Context) {
                 }
             }
         };
-        app.record_automation_action(action, "Windows", &detail);
+        app.record_automation_action(
+            action,
+            if cfg!(windows) {
+                "Windows"
+            } else if cfg!(target_os = "macos") {
+                "macOS"
+            } else {
+                "Linux"
+            },
+            &detail,
+        );
     }
     if let Some(result) = poll_receiver(&app.yara_operations.pending_maintenance_cancel, context) {
         let operations = &mut app.yara_operations;
@@ -517,6 +532,17 @@ fn localize_fixed_error(error: &str, language: crate::language::Language) -> &st
     crate::language::text(language, key)
 }
 
+fn localize_maintenance_error(error: &str, language: crate::language::Language) -> String {
+    let localized = localize_fixed_error(error, language);
+    if localized != error {
+        return localized.to_owned();
+    }
+    if error.contains("YARA-X") || error.contains("ReversingLabs") {
+        return crate::language::text(language, "yara_error_maintenance_failed").to_owned();
+    }
+    error.to_owned()
+}
+
 fn localize_yara_message(message: &str, language: crate::language::Language) -> String {
     let key = match message {
         "YARA-X 扫描完成，未发现规则匹配。" => Some("yara_message_scan_success"),
@@ -563,10 +589,8 @@ fn localize_yara_message(message: &str, language: crate::language::Language) -> 
         return crate::language::text(language, "yara_message_scan_failure")
             .replace("{code}", code);
     }
-    if let Some(error) = message.strip_prefix("YARA-X 规则更新失败，继续使用现有规则库：")
-    {
-        return crate::language::text(language, "yara_message_rules_partial")
-            .replace("{error}", error);
+    if message.starts_with("YARA-X 规则更新失败，继续使用现有规则库：") {
+        return crate::language::text(language, "yara_message_rules_partial_summary").to_owned();
     }
     if let Some(count) = message
         .strip_prefix("ReversingLabs YARA 规则库已校验并更新，共 ")

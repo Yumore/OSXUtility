@@ -70,9 +70,11 @@ pub enum KuduYaraFindingSource {
 #[derive(Clone, Debug, Default)]
 pub struct KuduYaraScanOutcome {
     pub findings: Vec<KuduYaraFinding>,
+    pub discovered_paths: Vec<PathBuf>,
     pub rules_version: Option<String>,
     pub rules_error: Option<String>,
     pub files_scanned: usize,
+    pub discovery_incomplete: bool,
     pub incomplete: bool,
 }
 
@@ -244,6 +246,7 @@ impl PosixKuduYara {
                 .map(|cache| cache.manifest.version.clone()),
             rules_error: cache.as_ref().err().cloned(),
             incomplete: files.incomplete,
+            discovery_incomplete: files.incomplete,
             ..KuduYaraScanOutcome::default()
         };
         let started = Instant::now();
@@ -344,6 +347,7 @@ impl PosixKuduYara {
                 break;
             }
         }
+        outcome.discovered_paths = files.paths;
         Ok(outcome)
     }
 

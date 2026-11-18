@@ -19,10 +19,12 @@ pub enum CombinedScanUpdatePolicy {
 
 impl CombinedScanUpdatePolicy {
     pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "UpdateThenScan" => Some(Self::UpdateThenScan),
-            "LocalScan" => Some(Self::LocalScan),
-            _ => None,
+        if value.eq_ignore_ascii_case("UpdateThenScan") {
+            Some(Self::UpdateThenScan)
+        } else if value.eq_ignore_ascii_case("LocalScan") {
+            Some(Self::LocalScan)
+        } else {
+            None
         }
     }
 

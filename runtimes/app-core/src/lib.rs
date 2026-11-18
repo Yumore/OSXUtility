@@ -178,6 +178,8 @@ pub mod kudu_registry_cleaner;
 pub mod kudu_restore_point;
 #[path = "features/automation/kudu_schedule.rs"]
 pub mod kudu_schedule;
+#[path = "features/security/kudu_script_analysis.rs"]
+pub mod kudu_script_analysis;
 #[path = "features/system/kudu_service_manager.rs"]
 pub mod kudu_service_manager;
 #[path = "features/updates/kudu_software_updater.rs"]
