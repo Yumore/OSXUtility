@@ -57,6 +57,7 @@ pub(super) struct CcleanerCacheMigrationPanel {
     pending_action: Option<CcleanerCachePanelAction>,
     history_events: Vec<(String, String, String)>,
     requested_migration_count: usize,
+    initial_scan_started: bool,
 }
 
 /// One-shot requests that the host can use to navigate to the general soft-link tool.
@@ -125,6 +126,7 @@ impl CcleanerCacheMigrationPanel {
             pending_action: None,
             history_events: Vec::new(),
             requested_migration_count: 0,
+            initial_scan_started: false,
         }
     }
 
@@ -175,6 +177,10 @@ impl CcleanerCacheMigrationPanel {
         host_busy: bool,
     ) {
         self.poll(ui.ctx(), language);
+        if !self.initial_scan_started && !host_busy {
+            self.initial_scan_started = true;
+            self.start_scan(language);
+        }
         ui.label(cache_text(language, "cache_migration_description"));
         ui.add_space(6.0);
 
