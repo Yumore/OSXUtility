@@ -1550,3 +1550,7 @@ Linux 保留对 Downloads、Desktop、Documents 的递归 ClamAV 扫描，并新
 - Kudu Security 共用 Material 面板现在折叠展示扫描 provider 的真实根目录、每根最大递归深度/文件数和平台文件扩展名，并提供简中、繁中、英语文案。
 - 本轮只补齐 Kudu 覆盖卡片展示；扫描阶段覆盖和跨平台运行验证仍未完成，KUDU_SCAN_FULL_COVERAGE_MIGRATED 继续为 false。PowerShell/build-release 审计未发现新增活动迁移差异；BuildRust.ps1 仍作为 Windows clean-checkout bootstrap 保留。
 - 验证限于源代码独立审查、定向 Rust 2021 格式检查和 git diff --check。没有 Cargo 构建、测试、扫描、GUI、Windows/Linux target 构建或运行验证。
+
+### Cleaner Plus 托盘图标显隐切换
+
+启用系统托盘时，单击托盘图标应在窗口显示状态与隐藏到托盘状态间切换；若窗口处于最小化状态，点击应恢复并聚焦。托盘菜单中的“显示主窗口”继续执行明确的恢复动作。跨平台托盘库在 Windows 会为双击发出额外的双击和释放事件，在 macOS/Linux 可能分别发出两次普通点击；Rust 实现需去重，保证一次双击最多触发一次切换。

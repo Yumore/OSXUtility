@@ -1486,6 +1486,16 @@ impl UnifiedApp {
                 context.send_viewport_cmd(egui::ViewportCommand::Visible(true));
                 context.send_viewport_cmd(egui::ViewportCommand::Focus);
             }
+            Some(application_tray_action::Action::ToggleVisibility) => {
+                let minimized = context.input(|input| input.viewport().minimized == Some(true));
+                if self.application_tray_window_hidden || minimized {
+                    self.application_tray_window_hidden = false;
+                    context.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                    context.send_viewport_cmd(egui::ViewportCommand::Focus);
+                } else {
+                    self.hide_application_window_to_tray(context);
+                }
+            }
             Some(application_tray_action::Action::Quit) => {
                 self.application_tray_exit_requested = true;
                 context.send_viewport_cmd(egui::ViewportCommand::Close);

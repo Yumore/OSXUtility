@@ -1,8 +1,13 @@
 use crate::application_tray_action::Action;
 use crate::language::{self, Language};
 use crate::tray_event_dispatcher;
+#[cfg(not(windows))]
+use std::time::{Duration, Instant};
 use tray_icon::menu::{Menu, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+
+#[cfg(not(windows))]
+const DOUBLE_CLICK_INTERVAL: Duration = Duration::from_millis(500);
 
 pub(crate) struct ApplicationTray {
     _icon: TrayIcon,
@@ -12,6 +17,10 @@ pub(crate) struct ApplicationTray {
     quit_item_id: MenuId,
     icon_id: tray_icon::TrayIconId,
     language: Option<Language>,
+    #[cfg(not(windows))]
+    last_left_click_at: Option<Instant>,
+    #[cfg(windows)]
+    ignore_next_left_click_release: bool,
 }
 
 impl ApplicationTray {
@@ -41,6 +50,10 @@ impl ApplicationTray {
             restore_item,
             quit_item,
             language: None,
+            #[cfg(not(windows))]
+            last_left_click_at: None,
+            #[cfg(windows)]
+            ignore_next_left_click_release: false,
         };
         tray.update_language(language);
         Ok(tray)
@@ -57,7 +70,7 @@ impl ApplicationTray {
         self.language = Some(language);
     }
 
-    pub(crate) fn poll_action(&self) -> Option<Action> {
+    pub(crate) fn poll_action(&mut self) -> Option<Action> {
         if tray_event_dispatcher::take_menu_event(&self.restore_item_id) {
             return Some(Action::Restore);
         }
@@ -71,11 +84,38 @@ impl ApplicationTray {
                     button: MouseButton::Left,
                     button_state: MouseButtonState::Up,
                     ..
+                } if id == self.icon_id => {
+                    #[cfg(windows)]
+                    {
+                        if self.ignore_next_left_click_release {
+                            self.ignore_next_left_click_release = false;
+                            continue;
+                        }
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        let now = Instant::now();
+                        if self.last_left_click_at.is_some_and(|previous| {
+                            now.duration_since(previous) <= DOUBLE_CLICK_INTERVAL
+                        }) {
+                            continue;
+                        }
+                        self.last_left_click_at = Some(now);
+                    }
+                    return Some(Action::ToggleVisibility);
                 }
-                | TrayIconEvent::DoubleClick { id, .. }
-                    if id == self.icon_id =>
-                {
-                    return Some(Action::Restore);
+                TrayIconEvent::DoubleClick {
+                    id,
+                    button: MouseButton::Left,
+                    ..
+                } if id == self.icon_id => {
+                    // Windows sends a Click(Up), DoubleClick, then another Click(Up)
+                    // for one double-click gesture. The first release already toggled.
+                    #[cfg(windows)]
+                    {
+                        self.ignore_next_left_click_release = true;
+                    }
+                    continue;
                 }
                 _ => {}
             }

@@ -672,3 +672,7 @@ Linux 打包器在原子发布前将 Unix 归档设置为可分发的 `0644` 权
 - 三项独立审计中，Cleaner Plus 确认并修复一处启动偏好差异，Kudu 确认并修复覆盖说明 UI 缺失，PowerShell/build-release 未发现新增活跃差异。BuildRust.ps1 仍用于 Windows clean-checkout bootstrap；未删除 legacy、vendor 或 upstream 源码。
 - pinned pi-rust 的 durable SQLite writer 是显式旁路，不会替代普通 JSONL/SessionStorage 写入；应用未启用 durable-sqlite。完整 storage/recovery/retention 契约仍待设计。
 - 五个 Rust UI/provider 文件的定向 Rust 2021 rustfmt 与 git diff --check 通过。main.rs 全文件格式检查仍报告既有模块顺序/格式差异。未运行 Cargo build、测试、扫描、GUI、Windows/Linux target build 或平台运行验证。
+
+## 2026-11-19 Cleaner Plus 托盘行为补齐
+
+Rust 托盘图标左键单击切换窗口显示与隐藏，点击可恢复最小化窗口；上下文菜单仍单独恢复窗口。Windows 双击后的尾随释放事件会被忽略，macOS/Linux 在 500 ms 内的重复释放只触发一次切换。完成静态审查后记录定向格式检查与 diff 检查结果；未做 Windows/macOS/Linux 桌面运行验证。
