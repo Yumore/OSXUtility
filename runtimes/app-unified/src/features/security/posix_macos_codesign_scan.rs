@@ -1,12 +1,12 @@
 use crate::posix_kudu_yara::{
-    discover_files, read_scan_file, KuduYaraFinding, KuduYaraFindingSource, MAX_SCAN_DURATION,
-    MAX_SCAN_TOTAL_BYTES,
+    discover_files, read_scan_file, KuduYaraFinding, KuduYaraFindingSource, PosixKuduScanRoot,
+    MAX_SCAN_DURATION, MAX_SCAN_TOTAL_BYTES,
 };
 use app_core::cancellation::CancellationToken;
 use app_core::malware_actions::MalwareSeverity;
 use sha2::{Digest, Sha256};
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -23,7 +23,7 @@ pub struct PosixCodeSignatureScanOutcome {
 }
 
 pub fn scan(
-    roots: &[PathBuf],
+    roots: &[PosixKuduScanRoot],
     user_data_directory: &Path,
     cancellation: &CancellationToken,
     scan_started: Instant,

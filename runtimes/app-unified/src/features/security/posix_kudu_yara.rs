@@ -14,6 +14,13 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
+
+#[derive(Clone, Debug)]
+pub(super) struct PosixKuduScanRoot {
+    pub(super) path: PathBuf,
+    pub(super) max_depth: usize,
+    pub(super) max_files: usize,
+}
 use yara_x::{Rules, Scanner};
 
 const RULES_URL: &str = "https://cloud.usekudu.com/api/yara-rules";
@@ -223,7 +230,7 @@ impl PosixKuduYara {
 
     pub fn scan(
         &self,
-        roots: &[PathBuf],
+        roots: &[PosixKuduScanRoot],
         cancellation: &CancellationToken,
         mut report_progress: impl FnMut(&str, usize, usize),
     ) -> Result<KuduYaraScanOutcome, String> {
@@ -782,7 +789,7 @@ fn remove_cache_artifact(path: &Path) -> Result<(), String> {
 }
 
 pub(super) fn discover_files(
-    roots: &[PathBuf],
+    roots: &[PosixKuduScanRoot],
     user_data_directory: &Path,
     cancellation: &CancellationToken,
 ) -> Result<Discovery, String> {
@@ -805,35 +812,73 @@ pub(super) fn discover_files(
                 .map(Path::to_path_buf)
         });
     let mut directories = 0usize;
-    let mut visited = std::collections::HashSet::new();
+    let mut visited = std::collections::HashMap::new();
+    let mut seen_files = std::collections::HashSet::new();
     for root in roots {
-        let canonical_root = match root.canonicalize() {
+        let configured_root = &root.path;
+        if !configured_root.is_absolute()
+            || configured_root.to_str().is_none()
+            || root.max_depth == 0
+            || root.max_files == 0
+        {
+            output.incomplete = true;
+            continue;
+        }
+        let root_metadata = match fs::symlink_metadata(configured_root) {
+            Ok(metadata) => metadata,
+            Err(_) => {
+                output.incomplete = true;
+                continue;
+            }
+        };
+        if !root_metadata.is_dir() || root_metadata.file_type().is_symlink() {
+            output.incomplete = true;
+            continue;
+        }
+        let canonical_root = match configured_root.canonicalize() {
             Ok(path) => path,
             Err(_) => {
                 output.incomplete = true;
                 continue;
             }
         };
+        if canonical_root == Path::new("/") {
+            output.incomplete = true;
+            continue;
+        }
+        let max_depth = root.max_depth.min(16);
+        let max_files = root.max_files.min(MAX_SCAN_FILES);
+        let mut files_from_root = 0usize;
         let mut pending = vec![(canonical_root.clone(), 0usize)];
-        while let Some((directory, depth)) = pending.pop() {
+        'root_scan: while let Some((directory, depth)) = pending.pop() {
             if cancellation.is_cancelled() {
                 return Err("Kudu YARA scan cancelled.".to_owned());
             }
-            directories = directories.saturating_add(1);
-            if directories > MAX_SCAN_DIRECTORIES || output.paths.len() >= MAX_SCAN_FILES {
-                output.incomplete = true;
-                return Ok(output);
-            }
-            let identity = match fs::metadata(&directory) {
-                Ok(metadata) => (metadata.dev(), metadata.ino()),
+            let directory_metadata = match fs::symlink_metadata(&directory) {
+                Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => metadata,
+                Ok(_) => {
+                    output.incomplete = true;
+                    continue;
+                }
                 Err(_) => {
                     output.incomplete = true;
                     continue;
                 }
             };
-            if !visited.insert(identity) {
+            let identity = (directory_metadata.dev(), directory_metadata.ino());
+            let remaining_depth = max_depth.saturating_sub(depth);
+            if visited
+                .get(&identity)
+                .is_some_and(|visited_depth| *visited_depth >= remaining_depth)
+            {
                 continue;
             }
+            if directories >= MAX_SCAN_DIRECTORIES {
+                output.incomplete = true;
+                return Ok(output);
+            }
+            visited.insert(identity, remaining_depth);
+            directories = directories.saturating_add(1);
             let entries = match fs::read_dir(&directory) {
                 Ok(entries) => entries,
                 Err(_) => {
@@ -859,7 +904,7 @@ pub(super) fn discover_files(
                 }
                 if metadata.is_dir() {
                     let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-                    if depth < 16
+                    if depth.saturating_add(1) < max_depth
                         && !SKIP_DIRS.contains(&name.as_str())
                         && !path.starts_with(user_data_directory)
                         && !app_directory
@@ -885,11 +930,24 @@ pub(super) fn discover_files(
                     .is_some_and(|extension| extensions.contains(extension))
                     || has_double_extension(&name)
                 {
-                    output.paths.push(path);
+                    if files_from_root >= max_files {
+                        output.incomplete = true;
+                        break 'root_scan;
+                    }
+                    files_from_root = files_from_root.saturating_add(1);
+                    if path.to_str().is_none() {
+                        output.incomplete = true;
+                        continue;
+                    }
+                    if seen_files.contains(&path) {
+                        continue;
+                    }
                     if output.paths.len() >= MAX_SCAN_FILES {
                         output.incomplete = true;
                         return Ok(output);
                     }
+                    seen_files.insert(path.clone());
+                    output.paths.push(path);
                 }
             }
         }

@@ -1436,3 +1436,9 @@ POSIX Kudu 文件扫描现在将上游 `Suspicious.DoubleExtension` 检查作为
 macOS Kudu 文件扫描现在对 `.app`、`.dylib`、`.so`、`.bundle` 目标运行 `/usr/bin/codesign --verify --deep --strict`，签名有效或文件未签名均不报威胁；只有输出明确指向无效/被修改签名或封存资源损坏时才报告高危 `OSX.TamperedBinary`。Rust 命令使用无 shell 参数调用、10 秒单目标超时、64 KiB 诊断上限、扫描取消和总扫描时限；命中目标在验证前后以拒绝符号链接的安全读取取得摘要，只有验证期间内容保持不变的发现才进入处置授权。错误、超时、不可读内容、变化内容或遍历上限会标记结果不完整。Linux 继续按平台检测使用 ClamAV；macOS 代码签名作为 native 阶段，若系统另有 ClamAV，Rust 也保留该额外扫描。
 
 仍只扫描 POSIX Kudu provider 配置的现存 Downloads、Desktop、Documents，未达到全盘或所有上游阶段覆盖；`KUDU_SCAN_FULL_COVERAGE_MIGRATED` 仍为 false，不清理旧语言源码。锁定离线 macOS `cargo check`、定向 Rust 2021 rustfmt 和 `git diff --check` 通过。未运行测试、实际 codesign 检查、签名篡改样本验证、隔离动作、GUI、Linux/Windows 构建或打包。
+
+## 2026-11-18 POSIX Kudu 平台扫描目录扩展
+
+POSIX provider 按每个根目录配置最大深度和文件数，并按上游 Darwin/Linux 清单扩展扫描根。除 Downloads、Desktop、Documents 外，Linux 增加用户主目录浅层、`/tmp`、`/var/tmp`、`/dev/shm`、用户本地 bin/config/share、`/usr/local/bin` 和 `/opt`；macOS 增加用户主目录浅层、`/tmp` 与 `/private/tmp`、`/var/tmp`、`/Users/Shared`、用户及系统 LaunchAgents/Daemons、StartupItems、用户 Application Scripts/Services/Workflows、bin、Applications 和 Application Support。显式加入 `/private/tmp` 可兼容 macOS `/tmp` 的符号链接别名，同时由规范化去重。POSIX 内部保留原生 `PathBuf`，不会将扫描根有损转换；由于共享威胁和文件动作接口使用 UTF-8 字符串，完整路径非 UTF-8 的根或候选文件会跳过并标记扫描不完整。只纳入现存普通目录，根路径规范化并去重；文件和目录重复时去重；不跟随符号链接。每根目录沿用上游 maxDepth/maxFiles；整体仍限制 20,000 个候选文件、100,000 个目录、每文件 50 MiB、累计读取 4 GiB、30 分钟和 500 项发现。扫描结果的隔离/允许名单授权根随配置同步扩展。
+
+ClamAV 递归扫描仍只对三个常用用户目录运行，避免无意中把系统/共享目录扩大为 ClamAV 全递归范围；其它配置根由 YARA-X、双扩展启发式和 macOS 代码签名阶段按文件类型扫描。Kudu 扫描尚未覆盖全部 Windows 阶段或全部上游行为，`KUDU_SCAN_FULL_COVERAGE_MIGRATED` 仍为 false；旧语言源码不清理。锁定离线 macOS `cargo check`、定向 Rust 2021 rustfmt 和 `git diff --check` 通过；未运行测试、真实目录扫描、ClamAV/YARA/codesign 扫描、文件操作、GUI 或 Linux/Windows 构建。
