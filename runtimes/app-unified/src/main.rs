@@ -1853,6 +1853,9 @@ impl UnifiedApp {
                 ),
                 driver_manager: schedule_driver_manager,
                 software_updater: std::sync::Arc::clone(&schedule_software_updater),
+                cve_scanner: std::sync::Arc::new(
+                    windows_cve_scanner_provider::ReadOnlySavedKuduCveScannerProvider,
+                ),
                 settings: std::sync::Arc::clone(&kudu_settings),
                 history: app_space.history_provider(),
             },

@@ -76,6 +76,12 @@
 - The workspace already pins Rust `yara-x = 1.22.1` and packages a separate ReversingLabs rule database under `databases/yaraX`, but the scanner/maintainer in `app-integration` and the dependency are currently Windows-target-only. `app-platform-posix` has no YARA dependency. Do not treat the unrelated ReversingLabs rule source as equivalent to the Kudu cloud feed without a documented product decision; preserve update provenance and cache boundaries.
 - A safe first slice is to expose the existing Rust YARA-X scanner on POSIX against the packaged active ReversingLabs database, reuse the shared scan contract, and keep network rule updates separate. Before editing, inspect the POSIX scanner/provider registration and runtime bundle inclusion to confirm that existing compiled rules are actually shipped on macOS/Linux.
 
+## 2026-11-19 Batch 8: Tray and Kudu Schedule Audit
+- Cleaner Plus tray icon activation previously always restored/focused and could not hide an already-visible window. Platform event behavior differs: Windows emits Click-Up/DoubleClick/trailing Click-Up, while macOS/Linux can emit two Click-Up events for one double-click. Rust now toggles once per gesture while menu Restore stays explicit.
+- Persisted Windows Kudu `cve-scan` schedule entries now use the existing read-only CVE provider, request severity `all` on page 1, and record only the returned count. The task remains hidden from schedule creation. Both app-ui and app-unified construct the shared runner.
+- Kudu scheduling remains Windows-only. POSIX has no schedule runtime, Kudu system-cleaner provider, or scan-history provider. A safe initial POSIX slice is an app-running, scan-only system-cleaner task after implementing local-time/DST handling and bounded history storage.
+- PowerShell module reachability found no new current product/release gap. Test-only imports do not justify porting the old global ClamAV gate or deleting the modules.
+
 ## Issues Encountered
 | Issue | Resolution |
 |-------|------------|

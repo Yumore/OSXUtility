@@ -2375,6 +2375,9 @@ impl AntiDefenderApp {
                 recycle_bin: Arc::clone(&services.kudu_recycle_bin_provider),
                 driver_manager: Arc::clone(&services.kudu_driver_manager_provider),
                 software_updater: Arc::clone(&services.kudu_software_updater_provider),
+                cve_scanner: Arc::new(
+                    kudu_cve_scanner_provider::ReadOnlySavedKuduCveScannerProvider,
+                ),
                 settings: Arc::clone(&services.kudu_settings_provider),
                 history: Arc::clone(&services.kudu_history_provider),
             },

@@ -676,3 +676,7 @@ Linux 打包器在原子发布前将 Unix 归档设置为可分发的 `0644` 权
 ## 2026-11-19 Cleaner Plus 托盘行为补齐
 
 Rust 托盘图标左键单击切换窗口显示与隐藏，点击可恢复最小化窗口；上下文菜单仍单独恢复窗口。Windows 双击后的尾随释放事件会被忽略，macOS/Linux 在 500 ms 内的重复释放只触发一次切换。完成静态审查后记录定向格式检查与 diff 检查结果；未做 Windows/macOS/Linux 桌面运行验证。
+
+## 2026-11-19 Kudu CVE 计划任务兼容
+
+Windows 计划 runner 对已保存的 `cve-scan` 任务调用现存只读凭据 provider，按上游调用契约查询第一页并把结果数量写入 Kudu 扫描历史。没有新增安装应用清单提交或漏洞修复行为；新建任务列表仍不展示 CVE。同步网络请求前后检查取消状态，provider 失败沿用 partial/error 记录。已完成源码复核与定向格式/whitespace 检查；未运行构建、测试、Windows target 编译或真实 Cloud 查询。POSIX 端 Kudu 计划运行时仍未迁移。

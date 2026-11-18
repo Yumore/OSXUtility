@@ -1,4 +1,5 @@
 use app_core::cancellation::CancellationToken;
+use app_core::kudu_cve_scanner::{KuduCveQuery, KuduCveScannerProvider};
 use app_core::kudu_driver_manager::{KuduDriverApplyRequest, KuduDriverManagerProvider};
 use app_core::kudu_history::{
     DeletedFileRecord, DeletionOrigin, HistoryCategory, HistoryEntryType, KuduHistoryProvider,
@@ -166,6 +167,7 @@ pub struct KuduScheduleRunnerServices {
     pub recycle_bin: Arc<dyn KuduRecycleBinProvider>,
     pub driver_manager: Arc<dyn KuduDriverManagerProvider>,
     pub software_updater: Arc<dyn KuduSoftwareUpdaterProvider>,
+    pub cve_scanner: Arc<dyn KuduCveScannerProvider>,
     pub settings: Arc<dyn app_core::kudu_config::KuduSettingsProvider>,
     pub history: Arc<dyn KuduHistoryProvider>,
 }
@@ -177,6 +179,7 @@ pub struct KuduScheduleRunner {
     recycle_bin: Arc<dyn KuduRecycleBinProvider>,
     driver_manager: Arc<dyn KuduDriverManagerProvider>,
     software_updater: Arc<dyn KuduSoftwareUpdaterProvider>,
+    cve_scanner: Arc<dyn KuduCveScannerProvider>,
     settings: Arc<dyn app_core::kudu_config::KuduSettingsProvider>,
     history: Arc<dyn KuduHistoryProvider>,
     busy: Arc<AtomicBool>,
@@ -194,6 +197,7 @@ impl KuduScheduleRunner {
             recycle_bin: services.recycle_bin,
             driver_manager: services.driver_manager,
             software_updater: services.software_updater,
+            cve_scanner: services.cve_scanner,
             settings: services.settings,
             history: services.history,
             busy: Arc::new(AtomicBool::new(false)),
@@ -305,6 +309,7 @@ impl KuduScheduleRunner {
         let recycle_bin = Arc::clone(&self.recycle_bin);
         let driver_manager = Arc::clone(&self.driver_manager);
         let software_updater = Arc::clone(&self.software_updater);
+        let cve_scanner = Arc::clone(&self.cve_scanner);
         let settings = Arc::clone(&self.settings);
         let history = Arc::clone(&self.history);
         let busy = Arc::clone(&self.busy);
@@ -326,6 +331,7 @@ impl KuduScheduleRunner {
                 recycle_bin: recycle_bin.as_ref(),
                 driver_manager: driver_manager.as_ref(),
                 software_updater: software_updater.as_ref(),
+                cve_scanner: cve_scanner.as_ref(),
                 settings: settings.as_ref(),
                 history: history.as_ref(),
                 cancellation: &cancellation,
@@ -412,6 +418,7 @@ struct ScheduleTaskContext<'a> {
     recycle_bin: &'a dyn KuduRecycleBinProvider,
     driver_manager: &'a dyn KuduDriverManagerProvider,
     software_updater: &'a dyn KuduSoftwareUpdaterProvider,
+    cve_scanner: &'a dyn KuduCveScannerProvider,
     settings: &'a dyn app_core::kudu_config::KuduSettingsProvider,
     history: &'a dyn KuduHistoryProvider,
     cancellation: &'a CancellationToken,
@@ -481,10 +488,30 @@ fn run_task(
             summary,
         ),
         KuduScheduleTaskType::CveScan => {
-            summary.partial("CVE 扫描 provider 尚未迁移；此任务未执行。".to_owned());
-            Ok(())
+            run_cve_scan_task(task, context.cve_scanner, context.cancellation, summary)
         }
     }
+}
+
+fn run_cve_scan_task(
+    task: KuduScheduleTaskType,
+    provider: &dyn KuduCveScannerProvider,
+    cancellation: &CancellationToken,
+    summary: &mut RunSummary,
+) -> Result<(), String> {
+    if cancellation.is_cancelled() {
+        return Err("CVE 计划任务已中断。".to_owned());
+    }
+    let result = provider.fetch(&KuduCveQuery {
+        page: 1,
+        severity: "all".to_owned(),
+        search: String::new(),
+    })?;
+    if cancellation.is_cancelled() {
+        return Err("CVE 计划任务已中断。".to_owned());
+    }
+    summary.add_total(task, "漏洞", result.total as u64, 0, 0);
+    Ok(())
 }
 
 struct RecycleBinTaskContext<'a> {
