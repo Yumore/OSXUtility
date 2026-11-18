@@ -272,3 +272,9 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 
 - 规则估算 provider 返回错误、worker 异常断开，以及未取消/未达预算上限的部分结果现写入共享 Activity，会话级最多采样 3 条。诊断只写通用状态，不含规则路径；原页面继续显示详细错误。用户取消和有界预算结束不会被记为异常。
 - 本次改动位于 Windows 专属估算面板；macOS 主机编译排除了该模块，未运行 Windows target 编译、估算、测试或 GUI。Cleaner Plus Python 源码继续保留，整体运行时及其它诊断/页面仍待审计。
+
+## 2026-11-18 Cleaner Plus 诊断导出失败记录迁入 Rust
+
+- 旧版导出失败会写入 Cleaner Plus 会话日志；Rust Activity 现在将实际保存失败记为限频、路径无关的会话错误，详细错误继续显示在页面。取消文件选择仍不记录为失败。
+- 定向格式检查、diff 检查与锁定离线 macOS unified-app Cargo 检查通过；没有运行测试、GUI 或实际导出。
+- Python 主界面及其余工作流尚未完成整体功能审计，不能据此清理 Python 文件。

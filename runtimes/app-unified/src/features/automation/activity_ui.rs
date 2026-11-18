@@ -19,22 +19,31 @@ impl UnifiedApp {
         if export_requested {
             if let Some(result) = self.export_diagnostics() {
                 match result {
-                    Ok(path) => ui.colored_label(
-                        app_material::success(),
-                        language::text_with_values(
-                            language,
-                            "activity_export_succeeded",
-                            &[("path", path)],
-                        ),
-                    ),
-                    Err(error) => ui.colored_label(
-                        app_material::error(),
-                        language::text_with_values(
-                            language,
-                            "activity_export_failed",
-                            &[("error", error)],
-                        ),
-                    ),
+                    Ok(path) => {
+                        ui.colored_label(
+                            app_material::success(),
+                            language::text_with_values(
+                                language,
+                                "activity_export_succeeded",
+                                &[("path", path)],
+                            ),
+                        );
+                    }
+                    Err(error) => {
+                        self.activity_task_handle.record_sampled_session_error(
+                            "Diagnostic report export",
+                            "The diagnostic report could not be saved; details remain visible in Activity.",
+                            3,
+                        );
+                        ui.colored_label(
+                            app_material::error(),
+                            language::text_with_values(
+                                language,
+                                "activity_export_failed",
+                                &[("error", error)],
+                            ),
+                        );
+                    }
                 };
             }
         }
