@@ -519,6 +519,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "posix_file_scan_findings_limited" => ["仅显示前 50 项，共 {count} 项。", "僅顯示前 50 項，共 {count} 項。", "Showing the first 50 of {count} findings."],
         "posix_file_scanner_unavailable" => ["未找到 ClamAV，文件扫描未执行。", "找不到 ClamAV，未執行檔案掃描。", "ClamAV is unavailable; the file scan was skipped."],
         "posix_file_scan_targets_unavailable" => ["没有可安全扫描的 Downloads、Desktop 或 Documents 目录。", "沒有可安全掃描的 Downloads、Desktop 或 Documents 目錄。", "No safe Downloads, Desktop, or Documents scan directory is available."],
+        "posix_file_allowlist_unavailable" => ["无法安全读取允许名单；本次文件检测仅显示，不提供处置操作。", "無法安全讀取允許清單；本次檔案偵測僅供檢視，不提供處置操作。", "The allowlist could not be read safely; file detections are shown without action controls."],
         "posix_file_findings_not_actionable" => ["部分检测无法安全取得文件摘要，未登记处置授权。", "部分偵測無法安全取得檔案摘要，未登記處置授權。", "Some detections could not be safely fingerprinted and were not registered for file actions."],
         "posix_file_findings_not_authorized" => ["文件检测无法安全登记到进程内授权账本。", "檔案偵測無法安全登記至程序內授權帳本。", "File detections could not be safely registered in the process-local action ledger."],
         "posix_file_scan_incomplete" => ["ClamAV 文件扫描未完整完成，或病毒库已过期。", "ClamAV 檔案掃描未完整完成，或病毒碼已過期。", "The ClamAV file scan was incomplete or its signatures are outdated."],

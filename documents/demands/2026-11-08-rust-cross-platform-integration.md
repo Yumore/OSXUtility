@@ -1400,3 +1400,11 @@ Linux cron/systemd 用户服务与 macOS cron/launchctl 持久化审计现在由
 Linux/macOS 共享 `PosixKuduMalwareScanner` 现在除持久化配置外，还只读扫描当前用户实际存在且不是符号链接的 Downloads、Desktop、Documents 目录；ClamAV 缺失、扫描目标不可用、输出/时间受限、病毒库过期或摘要捕获失败都会保留部分扫描状态与原因。扫描进程响应取消令牌。可安全取得摘要的 ClamAV 发现经过 POSIX provider 的根目录、无跟随符号链接打开和内容哈希复核后登记到同一个进程内授权账本；其余发现仍显示为不可操作的只读结果。统一 POSIX 面板更新为三语文件与持久化扫描摘要。
 
 目前该面板不提供隔离/恢复/允许名单动作；POSIX provider 仍须实现并审查完整共享 `MalwareActionProvider` 生命周期后才能开放操作。扫描范围是用户三个常用目录，不覆盖整个磁盘；YARA 与 Kudu 全量功能仍未完成，`KUDU_SCAN_FULL_COVERAGE_MIGRATED` 保持 false，旧语言源码不具备清理条件。锁定离线 macOS `cargo check --jobs 6 -p app-platform-posix -p app-unified --bin osxutility-unified` 和 `git diff --check` 通过。未运行测试、ClamAV 实际扫描、GUI、Linux/Windows 目标构建或文件处置。
+
+## 2026-11-18 POSIX Kudu 隔离生命周期与共享 Material 安全页
+
+Linux/macOS 的 `PosixMalwareActionProvider` 现实现共享恶意软件处置接口：隔离仅接受本进程扫描授权且文件摘要未变化的普通文件；使用当前用户私有数据目录、进程间非阻塞文件锁、原子预写清单及 macOS/Linux 原子防覆盖同文件系统移动；恢复前重新校验隔离文件摘要、原始路径、扫描根范围和目标占用；允许名单按 SHA-256 持久化，扫描会抑制匹配内容并撤销旧授权。允许名单读取失败时检测仍显示，但不授予处置授权。Linux 只采用当前用户主目录下的 `XDG_DATA_HOME`，并拒绝符号链接、非当前用户所有或组/其他用户可写的已有父目录。元数据、条目数、目录枚举与内容校验总量均有上限。
+
+POSIX ClamAV 与 cron/systemd/launchctl 扫描现复用统一 Kudu Material 安全页的扫描结果、取消、隔离/恢复、允许名单和 Activity 历史；YARA 更新控件只对仍实现该功能的平台显示。旧的只读 POSIX 面板封装已由共享面板取代。`KUDU_SCAN_FULL_COVERAGE_MIGRATED` 仍为 false：当前 POSIX 文件范围仅包括现存 Downloads、Desktop、Documents，YARA 和其他上游扫描阶段尚待迁移；本次没有清理 Swift/Python/C#/PowerShell/JS/TS/shell 源码。
+
+定向 Rust 格式检查、`git diff --check` 与锁定离线 macOS `cargo check --jobs 6 -p app-platform-posix -p app-unified --bin osxutility-unified` 通过。未运行测试、真实 ClamAV 扫描、隔离/恢复/允许名单文件操作、GUI 或 Linux/Windows 目标验证。检查只证明安装的 macOS target 编译通过。

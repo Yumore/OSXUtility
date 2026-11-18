@@ -279,9 +279,6 @@ mod hosts_ui;
 #[path = "features/security/launch_items.rs"]
 mod launch_items;
 #[cfg(unix)]
-#[path = "features/security/posix_persistence_audit.rs"]
-mod posix_persistence_audit;
-#[cfg(unix)]
 #[path = "features/security/posix_persistence_audit_scan.rs"]
 mod posix_persistence_audit_scan;
 #[cfg(unix)]
@@ -781,6 +778,8 @@ struct UnifiedApp {
         Option<kudu_malware_quarantine_panel::KuduMalwareQuarantinePanel>,
     #[cfg(windows)]
     kudu_malware_quarantine_error: Option<String>,
+    #[cfg(unix)]
+    posix_kudu_malware_panel: kudu_malware_quarantine_panel::KuduMalwareQuarantinePanel,
     #[cfg(windows)]
     windows_uninstaller_panel: windows_uninstaller::KuduUninstallerPanel,
     #[cfg(windows)]
@@ -1124,8 +1123,6 @@ struct UnifiedApp {
     launch_item_report: Option<launch_items::Report>,
     launch_item_audit_error: Option<String>,
     pending_launch_item_audit: Option<Receiver<Result<launch_items::Report, String>>>,
-    #[cfg(unix)]
-    posix_persistence_audit_panel: posix_persistence_audit::PosixPersistenceAuditPanel,
     composite_security_report: Option<composite_audit::Report>,
     composite_security_error: Option<String>,
     pending_composite_security_scan: Option<Receiver<Result<composite_audit::Report, String>>>,
@@ -1730,6 +1727,8 @@ impl UnifiedApp {
                 Ok(panel) => (Some(panel), None),
                 Err(error) => (None, Some(error)),
             };
+        #[cfg(unix)]
+        let posix_kudu_malware_panel = kudu_malware_quarantine_panel::create_posix_panel();
         #[cfg(target_os = "macos")]
         let (sparkle_recovery_sender, sparkle_recovery_receiver) = mpsc::channel();
         #[cfg(target_os = "macos")]
@@ -2332,6 +2331,8 @@ impl UnifiedApp {
             kudu_malware_quarantine_panel,
             #[cfg(windows)]
             kudu_malware_quarantine_error,
+            #[cfg(unix)]
+            posix_kudu_malware_panel,
             #[cfg(windows)]
             windows_uninstaller_panel: windows_uninstaller::KuduUninstallerPanel::new(
                 activity_task_handle.clone(),
@@ -2670,9 +2671,6 @@ impl UnifiedApp {
             launch_item_report: None,
             launch_item_audit_error: None,
             pending_launch_item_audit: None,
-            #[cfg(unix)]
-            posix_persistence_audit_panel:
-                posix_persistence_audit::PosixPersistenceAuditPanel::default(),
             composite_security_report: None,
             composite_security_error: None,
             pending_composite_security_scan: None,
@@ -8279,6 +8277,13 @@ impl eframe::App for UnifiedApp {
         }
         context.request_repaint_after(std::time::Duration::from_millis(500));
         self.poll_tasks(context);
+        #[cfg(unix)]
+        {
+            self.posix_kudu_malware_panel.poll(context);
+            for (action, target, detail) in self.posix_kudu_malware_panel.take_history_events() {
+                self.record_automation_action(&action, &target, &detail);
+            }
+        }
         #[cfg(windows)]
         {
             self.full_disk_large_files_panel
@@ -9254,12 +9259,19 @@ impl eframe::App for UnifiedApp {
                         .show(ui, |ui| {
                             self.show_security(ui);
                             #[cfg(any(target_os = "linux", target_os = "macos"))]
-                            self.posix_persistence_audit_panel.show(
-                                ui,
-                                self.theme,
-                                self.preferences.language,
-                                self.security_operation_running(),
-                            );
+                            {
+                                let language = self.preferences.language;
+                                let panel_busy = self.posix_kudu_malware_panel.is_busy();
+                                let host_busy = self.security_operation_running() && !panel_busy;
+                                material_card(ui, self.theme, |ui| {
+                                    ui.heading(crate::language::text(
+                                        language,
+                                        "kudu_malware_panel_title",
+                                    ));
+                                    self.posix_kudu_malware_panel
+                                        .show(ui, host_busy, language);
+                                });
+                            }
                             #[cfg(windows)]
                             {
                                 let language = self.preferences.language;

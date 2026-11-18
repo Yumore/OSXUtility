@@ -356,6 +356,8 @@ version = "0.1.0"
 dependencies = [
  "app-core",
  "libc",
+ "serde",
+ "serde_json",
  "sha2 0.10.9",
 ]
 
