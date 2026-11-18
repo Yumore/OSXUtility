@@ -978,7 +978,17 @@ impl AgentChatPanel {
             self.error = Some(ChatFailure::Startup);
             return;
         };
-        self.project_trusted = app_agent::workspace_is_trusted(&workspace).unwrap_or(false);
+        self.project_trusted = match app_agent::workspace_is_trusted(&workspace) {
+            Ok(trusted) => trusted,
+            Err(_) => {
+                self.session_errors.push((
+                    "Read workspace trust",
+                    "The workspace trust setting could not be read; this session will remain untrusted."
+                        .to_owned(),
+                ));
+                false
+            }
+        };
         self.workspace = Some(workspace.clone());
         let repaint_context = self.egui_context.clone();
         match app_agent::start_chat_in_with_context_and_options_and_waker(
@@ -988,6 +998,7 @@ impl AgentChatPanel {
             self.project_template_paths.clone(),
             self.project_context_paths.clone(),
             app_agent::ChatStartupOptions {
+                workspace_trust_decision: Some(self.project_trusted),
                 request_timeout_seconds: self.request_timeout_seconds,
                 no_skills: self.no_skills,
                 no_prompt_templates: self.no_prompt_templates,
@@ -1835,7 +1846,14 @@ impl AgentChatPanel {
                         self.project_trusted = project_trusted;
                         self.restart_client();
                     }
-                    Err(_) => self.error = Some(ChatFailure::Configuration),
+                    Err(_) => {
+                        self.session_errors.push((
+                            "Save workspace trust",
+                            "The workspace trust setting could not be saved; its previous value remains in effect."
+                                .to_owned(),
+                        ));
+                        self.error = Some(ChatFailure::Configuration);
+                    }
                 }
             }
             return;

@@ -1349,3 +1349,9 @@ hosts 内容最多读取 1 MiB，超过或读取中断显示通用不完整提�
 Cleaner Plus 旧版诊断日志写入失败时会记录后台错误；Rust Activity 导出此前只向页面展示详细错误。本次在导出失败时补记一条限频、无路径的 Activity 会话错误，页面仍显示原有详细错误。用户取消文件选择不属于失败，不会生成诊断记录。
 
 定向 Rust 格式检查、`git diff --check` 和锁定离线 macOS `app-unified` Cargo 检查通过；未运行测试、GUI 或真实导出操作。
+
+## 2026-11-18 pi-rust 工作区信任错误诊断
+
+统一 Rust 聊天现在在读取工作区信任状态失败时记录通用 Activity 错误，并继续以未信任模式运行；状态写入失败也进入 Activity，同时页面保留原有配置错误提示。UI 将已显示的信任判定传给会话启动，避免启动阶段二次读取产生前后不一致。通过 UI 以外的调用若无法读取信任配置，则以配置错误结束启动。
+
+定向格式检查、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-agent -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI 或 Windows/Linux 构建。

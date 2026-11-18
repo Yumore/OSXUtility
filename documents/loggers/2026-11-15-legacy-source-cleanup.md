@@ -278,3 +278,8 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 旧版导出失败会写入 Cleaner Plus 会话日志；Rust Activity 现在将实际保存失败记为限频、路径无关的会话错误，详细错误继续显示在页面。取消文件选择仍不记录为失败。
 - 定向格式检查、diff 检查与锁定离线 macOS unified-app Cargo 检查通过；没有运行测试、GUI 或实际导出。
 - Python 主界面及其余工作流尚未完成整体功能审计，不能据此清理 Python 文件。
+
+## 2026-11-18 pi-rust 工作区信任错误诊断
+
+- 工作区信任配置读取失败会生成无路径的 Activity 诊断并保持 fail-closed；聊天启动复用 UI 刚读取的判定，避免再次读取导致 UI 与会话策略不一致。显式信任写入失败会生成通用 Activity 错误且不修改当前会话状态。
+- 定向格式检查、diff 检查及锁定离线 macOS `app-agent`/`app-unified` Cargo 检查通过；未运行测试、GUI 或 Windows/Linux 构建。

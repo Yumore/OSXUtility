@@ -92,6 +92,9 @@ pub enum ChatSessionTarget {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChatStartupOptions {
+    /// When supplied by a UI, reuse the trust decision it displayed instead of
+    /// reading the project trust store a second time during startup.
+    pub workspace_trust_decision: Option<bool>,
     pub request_timeout_seconds: Option<u64>,
     pub no_skills: bool,
     pub no_prompt_templates: bool,
@@ -1402,6 +1405,7 @@ pub fn start_chat_in_with_context_and_request_timeout(
         project_template_paths,
         project_context_paths,
         ChatStartupOptions {
+            workspace_trust_decision: None,
             request_timeout_seconds,
             no_skills: false,
             no_prompt_templates: false,
@@ -1637,9 +1641,16 @@ async fn run_chat(
         Err(_) => Vec::new(),
     };
 
-    let project_trusted = cli::config::project_trust_decision(&cwd)
-        .map(|decision| decision.unwrap_or(false))
-        .unwrap_or(false);
+    let project_trusted = match startup_options.workspace_trust_decision {
+        Some(decision) => decision,
+        None => match cli::config::project_trust_decision(&cwd) {
+            Ok(decision) => decision.unwrap_or(false),
+            Err(_) => {
+                let _ = events.send(ChatEvent::Failed(ChatFailure::Configuration));
+                return;
+            }
+        },
+    };
     let approved_extensions = if project_trusted {
         app_agent_approved_extensions()
     } else {
