@@ -1,7 +1,0 @@
-#!/usr/bin/env bash
-
-set -Eeuo pipefail
-
-ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
-exec cargo run --locked --release --manifest-path "$ROOT_DIR/Cargo.toml" \
-    -p app-macos-iso-packager --bin package-macos-iso -- "$@"

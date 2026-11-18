@@ -659,3 +659,7 @@ Linux 打包器在原子发布前将 Unix 归档设置为可分发的 `0644` 权
 锁定离线 `cargo check --jobs 6 -p app-linux-packager --target x86_64-apple-darwin` 与 `cargo check --jobs 6 -p app-unified --bin osxutility-unified --target x86_64-apple-darwin` 通过，存在既有 dead-code 与依赖 future-incompatibility 警告。所有本批次 Rust 文件的 Rust 2021 `rustfmt --check`、`git diff --check`、哈希清单按摘要排序检查及两份 PowerShell 脚本摘要校验通过（`Sha256Sums.txt` 仍提示 CRLF 归一化）。未运行测试、Windows/Linux 目标构建、真实扫描、Linux 归档组装、UI 或设备验证；Kudu 全覆盖标记仍为 false，非 Rust 清理继续等待全部组件完成迁移与引用审查。
 
 2026-11-19 第四轮：Cleaner Plus 全盘大文件结果补齐路径右键复制、打开和定位；Windows Store AppX 预检在 Store 已注册时提示设备禁用策略但不会尝试重新注册；Linux `package-unified-linux --build <output.tar.gz> --target <triple>` 以 Cargo `--locked --release` 构建统一 Rust app 后复用 ELF 验证与既有归档流程，旧预构建 ELF 用法不变。POSIX Kudu 上游阶段对照无新增已确认缺口。定向 Rust 2021 `rustfmt --check`、`git diff --check` 通过；locked/offline `cargo check --jobs 6 --target x86_64-apple-darwin -p app-linux-packager -p app-unified` 通过，包含既有 dead-code 及 dependency future-incompatibility 警告。未运行测试、Linux/Windows 目标构建、实际 Linux 归档、扫描、Windows 运行或 UI 验证；全量迁移和旧语言清理仍未完成。
+
+
+
+2026-11-19 第五轮 Rust 迁移完成：删除两个纯 Rust-packager 转发 shell wrapper 并更新 README；补齐 ClamAV active-version 运行核验和 Win11 回滚 journal 的注册表快照检查；Cleaner Plus 全盘扫描依磁盘介质选择 12/2/4 worker，并将所有 MFT 失败根目录送入最多 24 worker 的共享目录队列。保留每盘 4096 待处理目录限制。Kudu 与 PowerShell  reachability 审计未发现其他可安全迁移的活动差异。静态格式检查、`git diff --check` 和锁定离线 macOS host Cargo check 通过；没有运行测试、Windows/Linux target 构建、真实扫描/注册表行为、GUI 或平台包验证。Windows-only 修改未在本机 target 编译。整体迁移和旧语言清理继续未完成。

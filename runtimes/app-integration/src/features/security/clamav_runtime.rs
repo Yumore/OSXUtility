@@ -4,7 +4,7 @@ use app_core::error::AppError;
 use app_platform_windows::sha256_file;
 use serde_json::Value;
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use zip::ZipArchive;
@@ -15,6 +15,9 @@ const RELEASES_API: &str = "https://api.github.com/repos/Cisco-Talos/clamav/rele
 const MAX_ENTRIES: usize = 100_000;
 const MAX_UNPACKED: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_DOWNLOAD_BYTES: usize = 1024 * 1024 * 1024;
+const MAX_RUNTIME_METADATA_BYTES: u64 = 128;
+#[cfg(windows)]
+const MAX_VERSION_OUTPUT_BYTES: usize = 16 * 1024;
 
 struct Release {
     version: String,
@@ -101,6 +104,7 @@ fn update_windows_runtime(
     let release = latest_release(cancellation)?;
     if current.as_deref() == Some(release.version.as_str())
         && runtime_is_valid(&runtime, &release.version)
+        && active_runtime_reports_version(&runtime, &release.version, cancellation)?
     {
         return Ok(ClamAvRuntimeUpdateResult {
             status: ClamAvStatus::Success,
@@ -517,10 +521,109 @@ fn runtime_is_valid(runtime: &Path, version: &str) -> bool {
     {
         return false;
     }
+    let version_path = runtime.join("Version.txt");
+    match fs::symlink_metadata(&version_path) {
+        Ok(metadata)
+            if metadata.is_file()
+                && !metadata.file_type().is_symlink()
+                && metadata.len() <= MAX_RUNTIME_METADATA_BYTES =>
+        {
+            let Ok(version_metadata) =
+                read_bounded_text_file(&version_path, MAX_RUNTIME_METADATA_BYTES)
+            else {
+                return false;
+            };
+            if version_metadata.trim() != version {
+                return false;
+            }
+        }
+        Ok(_) => return false,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return false,
+    }
     if version_at_least(version, "1.5.0") && !runtime.join(r"certs\clamav.crt").is_file() {
         return false;
     }
     true
+}
+
+#[cfg(windows)]
+fn active_runtime_reports_version(
+    runtime: &Path,
+    version: &str,
+    cancellation: &CancellationToken,
+) -> Result<bool, AppError> {
+    let executable = runtime.join("clamscan.exe");
+    if ensure_no_reparse_ancestors(&executable).is_err() {
+        return Ok(false);
+    }
+    if cancellation.is_cancelled() {
+        return Err(AppError::new("ClamAV 运行时版本检查已取消。"));
+    }
+    let result = match ProcessRunner.run_with_output_limits_redacted(
+        &CommandSpec {
+            executable,
+            arguments: vec!["--version".into()],
+            working_directory: Some(runtime.to_path_buf()),
+            timeout: Duration::from_secs(10),
+            expected_sha256: None,
+        },
+        cancellation,
+        MAX_VERSION_OUTPUT_BYTES,
+        MAX_VERSION_OUTPUT_BYTES,
+    ) {
+        Ok(result) => result,
+        Err(_) if cancellation.is_cancelled() => {
+            return Err(AppError::new("ClamAV 运行时版本检查已取消。"));
+        }
+        Err(_) => return Ok(false),
+    };
+    if result.cancelled {
+        return Err(AppError::new("ClamAV 运行时版本检查已取消。"));
+    }
+    if !result.succeeded() || result.stdout_truncated || result.stderr_truncated {
+        return Ok(false);
+    }
+    let output = join_output(&result.stdout, &result.stderr);
+    Ok(reports_clamav_version(&output, version))
+}
+
+#[cfg(windows)]
+fn reports_clamav_version(output: &str, version: &str) -> bool {
+    let normalized = output.to_ascii_lowercase();
+    normalized.match_indices("clamav").any(|(index, _)| {
+        let after_name = &normalized[index + "clamav".len()..];
+        if !after_name
+            .chars()
+            .next()
+            .is_some_and(|character| character.is_whitespace())
+        {
+            return false;
+        }
+        let after_whitespace = after_name.trim_start();
+        let Some(remaining) = after_whitespace.strip_prefix(version) else {
+            return false;
+        };
+        remaining
+            .chars()
+            .next()
+            .is_none_or(|character| !character.is_ascii_digit() && character != '.')
+    })
+}
+
+fn read_bounded_text_file(path: &Path, max_bytes: u64) -> Result<String, AppError> {
+    let file = File::open(path)
+        .map_err(|error| AppError::new(format!("读取 ClamAV 版本元数据失败：{error}")))?;
+    let capacity = max_bytes.saturating_add(1).min(usize::MAX as u64) as usize;
+    let mut bytes = Vec::with_capacity(capacity);
+    file.take(max_bytes + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| AppError::new(format!("读取 ClamAV 版本元数据失败：{error}")))?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(AppError::new("ClamAV 版本元数据超过大小限制。"));
+    }
+    String::from_utf8(bytes)
+        .map_err(|error| AppError::new(format!("ClamAV 版本元数据不是有效 UTF-8：{error}")))
 }
 
 fn valid_version(version: &str) -> bool {

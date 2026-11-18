@@ -6,6 +6,10 @@ use app_core::large_file_scan::{
 };
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
+#[cfg(windows)]
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
+use std::sync::{Condvar, Mutex};
 
 #[cfg(windows)]
 const MAX_PENDING_SCAN_DIRECTORIES: usize = 4_096;
@@ -20,21 +24,13 @@ const DIRECTORY_LIMIT_CONFIGURATION_ERROR: &str =
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WindowsLargeFileScanner;
 
-impl LargeFileScanner for WindowsLargeFileScanner {
-    fn scan(
+impl WindowsLargeFileScanner {
+    pub fn scan_with_worker_counts(
         &self,
         drive_roots: &[String],
         request: &LargeFileScanRequest,
         cancellation: &CancellationToken,
-    ) -> LargeFileScanAudit {
-        self.scan_with_progress(drive_roots, request, cancellation, &|_| {})
-    }
-
-    fn scan_with_progress(
-        &self,
-        drive_roots: &[String],
-        request: &LargeFileScanRequest,
-        cancellation: &CancellationToken,
+        worker_counts: &[usize],
         on_progress: &dyn Fn(LargeFileScanProgress),
     ) -> LargeFileScanAudit {
         #[cfg(windows)]
@@ -54,15 +50,38 @@ impl LargeFileScanner for WindowsLargeFileScanner {
                 configuration_error: None,
             };
             let mut entries_scanned = 0u64;
+            let worker_counts = drive_roots
+                .iter()
+                .enumerate()
+                .map(|(index, _)| worker_counts.get(index).copied().unwrap_or(4).clamp(1, 24))
+                .collect::<Vec<_>>();
+            let total_workers = worker_counts
+                .iter()
+                .copied()
+                .fold(0usize, usize::saturating_add);
+            let fallback_worker_count = worker_counts
+                .iter()
+                .copied()
+                .max()
+                .unwrap_or(4)
+                .max(total_workers)
+                .clamp(1, 24);
+            let mut fallback_roots = Vec::new();
             for root in drive_roots {
                 let entries_before_root = entries_scanned;
                 let root_entries_scanned = std::cell::Cell::new(0u64);
-                let audit = scan_windows_large_files(root, request, cancellation, &|count| {
-                    root_entries_scanned.set(count);
-                    on_progress(LargeFileScanProgress {
-                        entries_scanned: entries_before_root.saturating_add(count),
-                    });
-                });
+                let audit = scan_windows_large_files(
+                    root,
+                    request,
+                    cancellation,
+                    &mut fallback_roots,
+                    &|count| {
+                        root_entries_scanned.set(count);
+                        on_progress(LargeFileScanProgress {
+                            entries_scanned: entries_before_root.saturating_add(count),
+                        });
+                    },
+                );
                 entries_scanned = entries_before_root.saturating_add(root_entries_scanned.get());
                 if audit.cancelled {
                     combined.cancelled = true;
@@ -86,11 +105,52 @@ impl LargeFileScanner for WindowsLargeFileScanner {
                 });
                 combined.candidates.truncate(request.result_limit);
             }
+            if !fallback_roots.is_empty() {
+                let fallback_audit = scan_large_file_trees_with_progress(
+                    &fallback_roots,
+                    request,
+                    cancellation,
+                    fallback_worker_count,
+                    entries_scanned,
+                    &|count| {
+                        on_progress(LargeFileScanProgress {
+                            entries_scanned: count,
+                        });
+                    },
+                );
+                if fallback_audit.cancelled {
+                    combined.cancelled = true;
+                    combined.candidates.clear();
+                    return combined;
+                }
+                for error in fallback_audit.scan_errors {
+                    record_scan_error(&mut combined.scan_errors, error);
+                }
+                if let Some(error) = fallback_audit.configuration_error {
+                    combined.configuration_error.get_or_insert(error);
+                    combined.candidates.clear();
+                    return combined;
+                }
+                combined.candidates.extend(fallback_audit.candidates);
+                combined.candidates.sort_by(|left, right| {
+                    right
+                        .byte_count
+                        .cmp(&left.byte_count)
+                        .then_with(|| left.path.to_lowercase().cmp(&right.path.to_lowercase()))
+                });
+                combined.candidates.truncate(request.result_limit);
+            }
             combined
         }
         #[cfg(not(windows))]
         {
-            let _ = (drive_roots, request, cancellation, on_progress);
+            let _ = (
+                drive_roots,
+                request,
+                cancellation,
+                worker_counts,
+                on_progress,
+            );
             LargeFileScanAudit {
                 candidates: Vec::new(),
                 scan_errors: Vec::new(),
@@ -101,11 +161,41 @@ impl LargeFileScanner for WindowsLargeFileScanner {
     }
 }
 
+impl LargeFileScanner for WindowsLargeFileScanner {
+    fn scan(
+        &self,
+        drive_roots: &[String],
+        request: &LargeFileScanRequest,
+        cancellation: &CancellationToken,
+    ) -> LargeFileScanAudit {
+        let worker_counts = vec![4; drive_roots.len()];
+        self.scan_with_worker_counts(drive_roots, request, cancellation, &worker_counts, &|_| {})
+    }
+
+    fn scan_with_progress(
+        &self,
+        drive_roots: &[String],
+        request: &LargeFileScanRequest,
+        cancellation: &CancellationToken,
+        on_progress: &dyn Fn(LargeFileScanProgress),
+    ) -> LargeFileScanAudit {
+        let worker_counts = vec![4; drive_roots.len()];
+        self.scan_with_worker_counts(
+            drive_roots,
+            request,
+            cancellation,
+            &worker_counts,
+            on_progress,
+        )
+    }
+}
+
 #[cfg(windows)]
 fn scan_windows_large_files(
     system_drive_root: &str,
     request: &LargeFileScanRequest,
     cancellation: &CancellationToken,
+    fallback_roots: &mut Vec<LargeFileFallbackRoot>,
     on_entries_scanned: &dyn Fn(u64),
 ) -> LargeFileScanAudit {
     if let Err(error) = validate_large_file_scan_request(request) {
@@ -175,22 +265,17 @@ fn scan_windows_large_files(
                     configuration_error: None,
                 };
             }
-            let entries_before_fallback = fast_entries_scanned.get();
-            let mut audit = scan_large_file_tree_with_progress(
-                &root,
-                request,
-                cancellation,
-                &exclusions,
-                entries_before_fallback,
-                on_entries_scanned,
-            );
-            if !audit.cancelled && audit.configuration_error.is_none() {
-                record_scan_error(
-                    &mut audit.scan_errors,
-                    format!("NTFS MFT 快速扫描不可用，已回退目录遍历：{error}"),
-                );
+            fallback_roots.push(LargeFileFallbackRoot {
+                root,
+                exclusions,
+                warning: Some(format!("NTFS MFT 快速扫描不可用，已回退目录遍历：{error}")),
+            });
+            LargeFileScanAudit {
+                candidates: Vec::new(),
+                scan_errors: Vec::new(),
+                cancelled: false,
+                configuration_error: None,
             }
-            audit
         }
     }
 }
@@ -279,121 +364,263 @@ fn scan_large_file_tree(
     cancellation: &CancellationToken,
     exclusions: &[std::path::PathBuf],
 ) -> LargeFileScanAudit {
-    scan_large_file_tree_with_progress(root, request, cancellation, exclusions, 0, &|_| {})
+    let fallback_root = LargeFileFallbackRoot {
+        root: root.to_path_buf(),
+        exclusions: exclusions.to_vec(),
+        warning: None,
+    };
+    scan_large_file_trees_with_progress(&[fallback_root], request, cancellation, 4, 0, &|_| {})
 }
 
 #[cfg(windows)]
-fn scan_large_file_tree_with_progress(
-    root: &std::path::Path,
+fn scan_large_file_trees_with_progress(
+    fallback_roots: &[LargeFileFallbackRoot],
     request: &LargeFileScanRequest,
     cancellation: &CancellationToken,
-    exclusions: &[std::path::PathBuf],
+    worker_count: usize,
     entries_before_scan: u64,
     on_entries_scanned: &dyn Fn(u64),
 ) -> LargeFileScanAudit {
-    let mut pending = vec![root.to_path_buf()];
     let mut scan_errors = Vec::new();
-    let mut ranked = BinaryHeap::<Reverse<(u64, String, String, u64)>>::new();
-    let mut cancelled = false;
-    let mut directory_limit_exceeded = false;
+    let mut ranked = BinaryHeap::<Reverse<(u64, String, String, u64, usize)>>::new();
     let mut entries_scanned = 0u64;
-    while let Some(directory) = pending.pop() {
-        if cancellation.is_cancelled() {
-            cancelled = true;
-            break;
-        }
-        let entries = match std::fs::read_dir(&directory) {
-            Ok(entries) => entries,
-            Err(error) => {
-                record_scan_error(
-                    &mut scan_errors,
-                    format!("读取目录 {} 失败：{error}", directory.display()),
-                );
-                continue;
-            }
-        };
-        for entry in entries {
-            if cancellation.is_cancelled() {
-                cancelled = true;
-                break;
-            }
-            let entry = match entry {
-                Ok(entry) => entry,
-                Err(error) => {
-                    record_scan_error(
-                        &mut scan_errors,
-                        format!("读取目录项失败（{}）：{error}", directory.display()),
-                    );
-                    continue;
-                }
-            };
-            entries_scanned = entries_scanned.saturating_add(1);
-            if entries_scanned % 256 == 0 {
-                on_entries_scanned(entries_before_scan.saturating_add(entries_scanned));
-            }
-            let path = entry.path();
-            if is_excluded_path(&path, exclusions) {
-                continue;
-            }
-            match reparse_attributes(&path) {
-                Ok(true) => continue,
-                Ok(false) => {}
-                Err(error) => {
-                    record_scan_error(
-                        &mut scan_errors,
-                        format!("读取文件属性失败（{}）：{error}", path.display()),
-                    );
-                    continue;
-                }
-            }
-            let metadata = match std::fs::symlink_metadata(&path) {
-                Ok(metadata) => metadata,
-                Err(error) => {
-                    record_scan_error(
-                        &mut scan_errors,
-                        format!("读取文件元数据失败（{}）：{error}", path.display()),
-                    );
-                    continue;
-                }
-            };
-            if metadata.is_dir() {
-                if pending.len() >= MAX_PENDING_SCAN_DIRECTORIES {
-                    record_scan_error(
-                        &mut scan_errors,
-                        format!(
-                            "待扫描目录超过安全上限（{MAX_PENDING_SCAN_DIRECTORIES}），已停止本次扫描。"
+    let worker_count = worker_count.clamp(1, 24);
+    let work_queue = Mutex::new(FallbackWorkQueue {
+        pending: fallback_roots
+            .iter()
+            .enumerate()
+            .map(|(root_index, fallback_root)| FallbackDirectory {
+                root_index,
+                path: fallback_root.root.clone(),
+            })
+            .collect(),
+        pending_by_root: vec![1; fallback_roots.len()],
+        active_workers: 0,
+    });
+    let work_ready = Condvar::new();
+    let cancellation_seen = AtomicBool::new(false);
+    let directory_limit_seen = AtomicBool::new(false);
+    let (sender, receiver) = std::sync::mpsc::sync_channel(64);
+
+    std::thread::scope(|scope| {
+        for _ in 0..worker_count {
+            let sender = sender.clone();
+            let work_queue = &work_queue;
+            let work_ready = &work_ready;
+            let cancellation_seen = &cancellation_seen;
+            let directory_limit_seen = &directory_limit_seen;
+            let fallback_roots = fallback_roots;
+            scope.spawn(move || {
+                let mut worker_errors = Vec::new();
+                let mut worker_ranked =
+                    BinaryHeap::<Reverse<(u64, String, String, u64, usize)>>::new();
+                let mut entries_since_progress = 0u64;
+
+                loop {
+                    let directory = {
+                        let mut queue = work_queue
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        loop {
+                            if cancellation.is_cancelled() {
+                                cancellation_seen.store(true, Ordering::Release);
+                                break None;
+                            }
+                            if directory_limit_seen.load(Ordering::Acquire) {
+                                break None;
+                            }
+                            if let Some(directory) = queue.pending.pop() {
+                                queue.pending_by_root[directory.root_index] = queue.pending_by_root
+                                    [directory.root_index]
+                                    .saturating_sub(1);
+                                queue.active_workers += 1;
+                                break Some(directory);
+                            }
+                            if queue.active_workers == 0 {
+                                break None;
+                            }
+                            queue = work_ready
+                                .wait(queue)
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        }
+                    };
+                    let Some(directory) = directory else {
+                        break;
+                    };
+                    let fallback_root = &fallback_roots[directory.root_index];
+
+                    match std::fs::read_dir(&directory.path) {
+                        Ok(entries) => {
+                            for entry in entries {
+                                if cancellation.is_cancelled()
+                                    || directory_limit_seen.load(Ordering::Acquire)
+                                {
+                                    if cancellation.is_cancelled() {
+                                        cancellation_seen.store(true, Ordering::Release);
+                                    }
+                                    break;
+                                }
+                                let entry = match entry {
+                                    Ok(entry) => entry,
+                                    Err(error) => {
+                                        record_scan_error(
+                                            &mut worker_errors,
+                                            format!(
+                                                "读取目录项失败（{}）：{error}",
+                                                directory.path.display()
+                                            ),
+                                        );
+                                        continue;
+                                    }
+                                };
+                                entries_since_progress =
+                                    entries_since_progress.saturating_add(1);
+                                if entries_since_progress >= 256 {
+                                    let _ = sender.send(FallbackScanMessage::Progress(
+                                        entries_since_progress,
+                                    ));
+                                    entries_since_progress = 0;
+                                }
+                                let path = entry.path();
+                                if is_excluded_path(&path, &fallback_root.exclusions) {
+                                    continue;
+                                }
+                                match reparse_attributes(&path) {
+                                    Ok(true) => continue,
+                                    Ok(false) => {}
+                                    Err(error) => {
+                                        record_scan_error(
+                                            &mut worker_errors,
+                                            format!(
+                                                "读取文件属性失败（{}）：{error}",
+                                                path.display()
+                                            ),
+                                        );
+                                        continue;
+                                    }
+                                }
+                                let metadata = match std::fs::symlink_metadata(&path) {
+                                    Ok(metadata) => metadata,
+                                    Err(error) => {
+                                        record_scan_error(
+                                            &mut worker_errors,
+                                            format!(
+                                                "读取文件元数据失败（{}）：{error}",
+                                                path.display()
+                                            ),
+                                        );
+                                        continue;
+                                    }
+                                };
+                                if metadata.is_dir() {
+                                    let mut queue = work_queue
+                                        .lock()
+                                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                    let root_index = directory.root_index;
+                                    if queue.pending_by_root[root_index]
+                                        >= MAX_PENDING_SCAN_DIRECTORIES
+                                    {
+                                        record_scan_error(
+                                            &mut worker_errors,
+                                            format!(
+                                                "待扫描目录超过安全上限（{MAX_PENDING_SCAN_DIRECTORIES}），已停止本次扫描。"
+                                            ),
+                                        );
+                                        directory_limit_seen.store(true, Ordering::Release);
+                                        work_ready.notify_all();
+                                        break;
+                                    }
+                                    queue.pending_by_root[root_index] += 1;
+                                    queue.pending.push(FallbackDirectory {
+                                        root_index,
+                                        path,
+                                    });
+                                    work_ready.notify_one();
+                                    continue;
+                                }
+                                if !metadata.is_file()
+                                    || metadata.len() < request.minimum_size_bytes
+                                    || should_skip_large_file(
+                                        &path.to_string_lossy(),
+                                        request.skip_optional_images,
+                                    )
+                                {
+                                    continue;
+                                }
+                                let path_text = path.to_string_lossy().into_owned();
+                                let modified =
+                                    metadata.modified().unwrap_or(std::time::UNIX_EPOCH);
+                                let modified_seconds = modified
+                                    .duration_since(std::time::UNIX_EPOCH)
+                                    .unwrap_or_default()
+                                    .as_secs();
+                                worker_ranked.push(Reverse((
+                                    metadata.len(),
+                                    path_text.to_lowercase(),
+                                    path_text,
+                                    modified_seconds,
+                                    directory.root_index,
+                                )));
+                                if worker_ranked.len() > request.result_limit {
+                                    worker_ranked.pop();
+                                }
+                            }
+                        }
+                        Err(error) => record_scan_error(
+                            &mut worker_errors,
+                            format!("读取目录 {} 失败：{error}", directory.path.display()),
                         ),
-                    );
-                    directory_limit_exceeded = true;
-                    break;
+                    }
+
+                    let mut queue = work_queue
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    queue.active_workers = queue.active_workers.saturating_sub(1);
+                    work_ready.notify_all();
                 }
-                pending.push(path);
-                continue;
-            }
-            if !metadata.is_file()
-                || metadata.len() < request.minimum_size_bytes
-                || should_skip_large_file(&path.to_string_lossy(), request.skip_optional_images)
-            {
-                continue;
-            }
-            let path_text = path.to_string_lossy().into_owned();
-            let modified = metadata.modified().unwrap_or(std::time::UNIX_EPOCH);
-            let modified_seconds = modified
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs();
-            ranked.push(Reverse((
-                metadata.len(),
-                path_text.to_lowercase(),
-                path_text,
-                modified_seconds,
-            )));
-            if ranked.len() > request.result_limit {
-                ranked.pop();
+
+                if entries_since_progress > 0 {
+                    let _ = sender.send(FallbackScanMessage::Progress(entries_since_progress));
+                }
+                let _ = sender.send(FallbackScanMessage::Done(FallbackWorkerResult {
+                    scan_errors: worker_errors,
+                    ranked: worker_ranked,
+                }));
+            });
+        }
+        drop(sender);
+
+        let mut completed_workers = 0;
+        while completed_workers < worker_count {
+            match receiver.recv() {
+                Ok(FallbackScanMessage::Progress(count)) => {
+                    entries_scanned = entries_scanned.saturating_add(count);
+                    on_entries_scanned(entries_before_scan.saturating_add(entries_scanned));
+                }
+                Ok(FallbackScanMessage::Done(result)) => {
+                    for error in result.scan_errors {
+                        record_scan_error(&mut scan_errors, error);
+                    }
+                    for candidate in result.ranked {
+                        ranked.push(candidate);
+                        if ranked.len() > request.result_limit {
+                            ranked.pop();
+                        }
+                    }
+                    completed_workers += 1;
+                }
+                Err(_) => break,
             }
         }
-        if cancelled || directory_limit_exceeded {
-            break;
+    });
+
+    let cancelled = cancellation_seen.load(Ordering::Acquire) || cancellation.is_cancelled();
+    let directory_limit_exceeded = directory_limit_seen.load(Ordering::Acquire);
+    if !cancelled && !directory_limit_exceeded {
+        for fallback_root in fallback_roots {
+            if let Some(warning) = &fallback_root.warning {
+                record_scan_error(&mut scan_errors, warning.clone());
+            }
         }
     }
     if entries_scanned > 0 {
@@ -405,17 +632,18 @@ fn scan_large_file_tree_with_progress(
         let mut candidates = ranked
             .into_iter()
             .map(
-                |Reverse((byte_count, _, path, last_modified_unix_seconds))| {
+                |Reverse((byte_count, _, path, last_modified_unix_seconds, root_index))| {
                     let candidate_path = std::path::PathBuf::from(&path);
+                    let root = &fallback_roots[root_index];
                     let relative_path = candidate_path
-                        .strip_prefix(root)
+                        .strip_prefix(&root.root)
                         .unwrap_or(&candidate_path)
                         .to_string_lossy()
                         .trim_start_matches(['\\', '/'])
                         .to_owned();
                     CleanupCandidate {
                         category: "CCleanerLargeFile".to_owned(),
-                        root_path: root.to_string_lossy().into_owned(),
+                        root_path: root.root.to_string_lossy().into_owned(),
                         path,
                         relative_path,
                         byte_count,
@@ -439,6 +667,38 @@ fn scan_large_file_tree_with_progress(
         configuration_error: directory_limit_exceeded
             .then(|| DIRECTORY_LIMIT_CONFIGURATION_ERROR.to_owned()),
     }
+}
+
+#[cfg(windows)]
+struct LargeFileFallbackRoot {
+    root: std::path::PathBuf,
+    exclusions: Vec<std::path::PathBuf>,
+    warning: Option<String>,
+}
+
+#[cfg(windows)]
+struct FallbackDirectory {
+    root_index: usize,
+    path: std::path::PathBuf,
+}
+
+#[cfg(windows)]
+struct FallbackWorkQueue {
+    pending: Vec<FallbackDirectory>,
+    pending_by_root: Vec<usize>,
+    active_workers: usize,
+}
+
+#[cfg(windows)]
+enum FallbackScanMessage {
+    Progress(u64),
+    Done(FallbackWorkerResult),
+}
+
+#[cfg(windows)]
+struct FallbackWorkerResult {
+    scan_errors: Vec<String>,
+    ranked: BinaryHeap<Reverse<(u64, String, String, u64, usize)>>,
 }
 
 #[cfg(windows)]

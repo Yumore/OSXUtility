@@ -2,7 +2,7 @@ use crate::activity_task_handle::ActivityTaskHandle;
 use app_core::cancellation::CancellationToken;
 use app_core::cleanup_operation::ScheduledCleanupDispositionResult;
 use app_core::drive_roots::DriveRootsProvider;
-use app_core::large_file_scan::{LargeFileScanAudit, LargeFileScanRequest, LargeFileScanner};
+use app_core::large_file_scan::{LargeFileScanAudit, LargeFileScanRequest};
 use app_platform_windows::{WindowsCleanupExecutor, WindowsDriveRoots, WindowsLargeFileScanner};
 use eframe::egui;
 use std::collections::BTreeSet;
@@ -15,7 +15,7 @@ const DIRECTORY_LIMIT_CONFIGURATION_ERROR: &str =
 const SCAN_ERRORS_OMITTED_MARKER: &str = "更多扫描错误因数量上限而省略。";
 
 pub(super) struct FullDiskLargeFilesPanel {
-    scanner: Arc<dyn LargeFileScanner>,
+    scanner: Arc<WindowsLargeFileScanner>,
     roots: Vec<String>,
     selected_roots: BTreeSet<String>,
     minimum_mib: String,
@@ -23,6 +23,8 @@ pub(super) struct FullDiskLargeFilesPanel {
     skip_optional_images: bool,
     sort_mode: usize,
     pending_scan: Option<Receiver<LargeFileScanAudit>>,
+    pending_disk_profile: Option<Receiver<String>>,
+    disk_profile_summary: Option<String>,
     scan_cancellation: CancellationToken,
     audit: Option<LargeFileScanAudit>,
     selected_paths: BTreeSet<String>,
@@ -57,6 +59,8 @@ impl Default for FullDiskLargeFilesPanel {
             skip_optional_images: true,
             sort_mode: 0,
             pending_scan: None,
+            pending_disk_profile: None,
+            disk_profile_summary: None,
             scan_cancellation: CancellationToken::default(),
             audit: None,
             selected_paths: BTreeSet::new(),
@@ -80,6 +84,18 @@ impl FullDiskLargeFilesPanel {
     }
 
     pub(super) fn poll(&mut self, context: &egui::Context, language: crate::language::Language) {
+        if let Some(receiver) = &self.pending_disk_profile {
+            match receiver.try_recv() {
+                Ok(summary) => {
+                    self.disk_profile_summary = Some(summary);
+                    self.pending_disk_profile = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.pending_disk_profile = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
         if let Some(receiver) = &self.pending_scan {
             match receiver.try_recv() {
                 Ok(audit) => {
@@ -250,6 +266,9 @@ impl FullDiskLargeFilesPanel {
         if self.pending_scan.is_some() {
             crate::loading(ui, crate::language::text(language, "full_disk_loading"));
         }
+        if let Some(summary) = &self.disk_profile_summary {
+            ui.small(summary);
+        }
         if self.roots.is_empty() {
             ui.colored_label(
                 app_material::warning(),
@@ -355,10 +374,17 @@ impl FullDiskLargeFilesPanel {
             ),
         );
         let (sender, receiver) = mpsc::channel();
+        let (profile_sender, profile_receiver) = mpsc::channel();
         std::thread::spawn(move || {
+            let (worker_counts, profile_summary) = disk_scan_profile_summary(&roots, language);
+            let _ = profile_sender.send(profile_summary);
             let activity = std::sync::Mutex::new(activity);
-            let audit =
-                scanner.scan_with_progress(&roots, &request, &worker_cancellation, &|progress| {
+            let audit = scanner.scan_with_worker_counts(
+                &roots,
+                &request,
+                &worker_cancellation,
+                &worker_counts,
+                &|progress| {
                     let mut activity = activity
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -372,7 +398,8 @@ impl FullDiskLargeFilesPanel {
                             &[("count", progress.entries_scanned.to_string())],
                         ),
                     );
-                });
+                },
+            );
             let mut activity = activity
                 .into_inner()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -431,6 +458,8 @@ impl FullDiskLargeFilesPanel {
         });
         self.scan_cancellation = cancellation;
         self.pending_scan = Some(receiver);
+        self.pending_disk_profile = Some(profile_receiver);
+        self.disk_profile_summary = None;
         self.audit = None;
         self.selected_paths.clear();
         self.scan_error = None;
@@ -444,6 +473,7 @@ impl FullDiskLargeFilesPanel {
             self.audit = None;
             self.selected_paths.clear();
             self.scan_error = None;
+            self.disk_profile_summary = None;
             self.action_result = None;
             self.action_error = None;
         }
@@ -846,6 +876,59 @@ impl FullDiskLargeFilesPanel {
         self.action_error = None;
         self.selected_paths.clear();
     }
+}
+
+fn disk_scan_profile_summary(
+    roots: &[String],
+    language: crate::language::Language,
+) -> (Vec<usize>, String) {
+    use crate::disk_scan_profile::DiskMediaKind;
+
+    let mut worker_counts = Vec::with_capacity(roots.len());
+    let mut media_kinds = Vec::new();
+    for root in roots {
+        let (media_kind, workers) = match crate::disk_scan_profile::profile_for_path(root, false) {
+            Ok(profile) => (profile.media_kind, profile.workers),
+            Err(_) => (
+                DiskMediaKind::Unknown,
+                DiskMediaKind::Unknown.worker_count(),
+            ),
+        };
+        worker_counts.push(workers.clamp(1, 24));
+        if !media_kinds.contains(&media_kind) {
+            media_kinds.push(media_kind);
+        }
+    }
+    let total_workers = worker_counts
+        .iter()
+        .copied()
+        .fold(0usize, usize::saturating_add);
+    let workers = worker_counts
+        .iter()
+        .copied()
+        .max()
+        .unwrap_or(DiskMediaKind::Unknown.worker_count())
+        .max(total_workers)
+        .clamp(1, 24);
+    let media_type = media_kinds
+        .iter()
+        .map(|kind| crate::language::text(language, kind.label_key()))
+        .collect::<Vec<_>>()
+        .join(" / ");
+    let media_type = if media_type.is_empty() {
+        crate::language::text(language, DiskMediaKind::Unknown.label_key())
+    } else {
+        &media_type
+    };
+    let summary = crate::language::text_with_values(
+        language,
+        "cleanup_disk_profile_summary",
+        &[
+            ("type", media_type.to_owned()),
+            ("workers", workers.to_string()),
+        ],
+    );
+    (worker_counts, summary)
 }
 
 impl Drop for FullDiskLargeFilesPanel {

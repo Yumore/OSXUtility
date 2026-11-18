@@ -1524,3 +1524,14 @@ Linux 保留对 Downloads、Desktop、Documents 的递归 ClamAV 扫描，并新
 - Windows Store 策略预检在当前用户已注册 Store 时仍报告禁用策略，同时不尝试重新注册；Windows 目标运行未验证。
 - POSIX Kudu 与上游扫描阶段的静态对照没有发现本轮新增可确认缺口；不代表实际平台扫描运行已验证。
 - 本轮定向 rustfmt、`git diff --check` 与 locked/offline macOS `cargo check` 通过；未运行测试、Linux/Windows target 构建、Linux 包组装、扫描、文件操作或 GUI 验收。迁移及旧语言清理门仍未完成。
+
+## 2026-11-19 第五轮 Rust 迁移
+
+- 移除 `scripts/package_unified_macos.sh` 与 `scripts/package_ubuntu.sh`。两者只转发至 Rust packager；README 现直接调用 `app-macos-packager` 和 `app-macos-iso-packager`。此改动退役启动脚本，不改变 packager 行为。
+- ClamAV 运行时复用判断现在除检查已记录版本和文件布局外，还通过限时、有界输出的 `clamscan.exe --version` 核实活动程序版本。可选 `Version.txt` 若存在则须匹配；构建期 bundle 可不带此文件。取消和重装回滚路径保留。
+- Win11 Upgrade Compatibility 在写回滚 journal 前复核原注册表快照，避免外部状态变化导致留下可误用于回滚的记录。journal 仍在注册表修改前持久化。最终读取与注册表写入之间没有跨进程 compare-and-set，仍有并发竞态窗口。
+- Cleaner Plus 全盘扫描现在按 SSD/HDD/未知介质沿用 Python 的 12/2/4 worker 档位；聚合线程数按 `min(24, max(max(per_root), sum(per_root)))` 计算。各盘 MFT 检查仍串行，MFT 失败的盘共用最多 24 个 worker 的目录回退队列。保留每盘 4096 待处理目录上限、扫描根、结果上限、取消、排除、错误上限、排序和删除流程。
+- Windows Kudu 上游阶段对照没有发现其他新增可确认缺口；YARA include、独立发布者签名协议及实际规则命中等价仍待验证。PowerShell `CombinedScanFlow.psm1` 的旧 ClamAV 全局门槛只有测试/归档调用者；当前 Rust 支持单独选择引擎和逐引擎跳过，未把旧全局门槛移入活跃流程。
+- README 更新了自更新现状：Rust 已实现 macOS 签名 Sparkle 检查/安装、稳定/测试/夜间通道和每日通知偏好；Windows/Linux 自更新仍需定义产品自有 feed、签名与替换契约。
+- 静态格式检查、`git diff --check` 与锁定离线 macOS host `cargo check`（`app-unified`、`app-integration`、`app-platform-windows`）通过，含既有 dead-code 与依赖 future-incompatibility 警告。该主机只安装 `x86_64-apple-darwin` target；本次 Windows `cfg` 实现未被 Windows target 编译或运行。未运行测试、GUI、真实 ClamAV、注册表操作或 Linux/Windows 构建和打包。
+- 当前 tracked 源码计数：Swift 0、C# 0、Python 3、PowerShell-family 220、JS/TS 553（含一个 `.mjs`）、Rust 716、shell 4、cmd/batch 1。Python/JS/TS 仍包含上游源码；全部迁移与旧语言清理条件尚未满足。

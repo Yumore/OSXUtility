@@ -53,14 +53,11 @@ impl Win11UpgradeCompatibilityProvider for WindowsWin11UpgradeCompatibility {
         }
 
         let run_id = create_run_id()?;
-        let journal_path = write_journal(&run_id, &original)?;
         let current_before_write = read_compatibility_registry_state()?;
         if !matches_exact_snapshot(&current_before_write, &original) {
-            return Err(AppError::new(format!(
-                "兼容注册表状态在预检后发生变化，拒绝覆盖；回退记录：{}",
-                journal_path.display()
-            )));
+            return Err(AppError::new("兼容注册表状态在预检后发生变化，拒绝覆盖。"));
         }
+        let journal_path = write_journal(&run_id, &original)?;
         if let Err(error) = write_compatibility_value(APPLIED_VALUE) {
             return Err(AppError::new(format_failed_apply_rollback(
                 &error.to_string(),

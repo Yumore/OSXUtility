@@ -150,10 +150,10 @@ Build the Rust macOS app and Finder extension, then assemble the `.app` bundle:
 
 ```bash
 cargo build --release --locked --jobs 6 --package app-unified --package finder-uninstall-extension
-bash scripts/package_unified_macos.sh
+cargo run --locked --release --package app-macos-packager --bin package-unified-macos
 ```
 
-The package script writes `dist/OSXUtility-Unified.app`. Publisher signing and notarization are separate release steps. OSXUtility's own Sparkle self-updater has not yet migrated to Rust.
+The Rust packager writes `dist/OSXUtility-Unified.app`. On Ubuntu 26.04, create a hybrid macOS installer ISO with `cargo run --locked --release --package app-macos-iso-packager --bin package-macos-iso -- [--app /path/to/OSXUtility.app] [--output-dir /path/to/output]`. Publisher signing and notarization are separate release steps. Rust provides signed macOS Sparkle checks and installation, stable/beta/nightly channels, and daily notification preferences; Windows/Linux self-update remains open pending a product-owned feed, signature, and replacement contract.
 
 Finder integration is delivered by the Rust Finder Sync extension. After installing a signed build, enable **OSXUtility Finder Integration** in **System Settings > General > Login Items & Extensions > Finder**. The repository does not contain signing private keys.
 
