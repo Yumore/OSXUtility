@@ -2492,7 +2492,7 @@ impl UnifiedApp {
             cleanup_path: cleanup::default_scan_path(),
             duplicate_scan_roots: {
                 let path = cleanup::default_scan_path();
-                if path.is_empty() {
+                if cfg!(windows) || path.is_empty() {
                     Vec::new()
                 } else {
                     vec![std::path::PathBuf::from(path)]

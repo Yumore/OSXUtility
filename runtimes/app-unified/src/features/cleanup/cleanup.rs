@@ -20,6 +20,7 @@ const EMPTY_FOLDER_SCAN_PROGRESS_INTERVAL: usize = 500;
 const LARGE_FILE_SCAN_PROGRESS_INTERVAL: usize = 500;
 pub const DUPLICATE_SYSTEM_DRIVE_BLOCKED: &str = "__duplicate_system_drive_blocked__";
 pub const DUPLICATE_SYSTEM_DRIVE_UNKNOWN: &str = "__duplicate_system_drive_unknown__";
+pub const DUPLICATE_SCAN_ROOT_EXCLUDED: &str = "__duplicate_scan_root_excluded__";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DuplicateSystemDriveGuard {
@@ -179,6 +180,12 @@ fn prepare_duplicate_roots(paths: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
         .iter()
         .map(|path| prepare_root_path(path))
         .collect::<Result<Vec<_>, _>>()?;
+    if roots
+        .iter()
+        .any(|root| duplicate_scan_root_guard(root) != DuplicateSystemDriveGuard::Allowed)
+    {
+        return Err(DUPLICATE_SCAN_ROOT_EXCLUDED.to_owned());
+    }
     roots.sort_by_key(|path| (path.components().count(), path.clone()));
     roots.dedup();
     let mut disjoint = Vec::with_capacity(roots.len());
@@ -419,6 +426,18 @@ pub fn duplicate_candidate_system_drive_guard(path: &Path) -> DuplicateSystemDri
         Some(_) => DuplicateSystemDriveGuard::Allowed,
         None => DuplicateSystemDriveGuard::Indeterminate,
     }
+}
+
+/// More Clean hides C: from duplicate scans. Rust also blocks the runtime-detected system drive
+/// so a non-C Windows installation remains protected while its root is scanned.
+pub fn duplicate_scan_root_guard(path: &Path) -> DuplicateSystemDriveGuard {
+    if !cfg!(windows) {
+        return DuplicateSystemDriveGuard::Allowed;
+    }
+    if path_drive_letter(path).is_some_and(|drive| drive == b'C') {
+        return DuplicateSystemDriveGuard::Protected;
+    }
+    duplicate_candidate_system_drive_guard(path)
 }
 
 fn is_volume_guid_path(path: &Path) -> bool {

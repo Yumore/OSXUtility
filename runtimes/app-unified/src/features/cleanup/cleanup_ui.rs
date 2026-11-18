@@ -583,6 +583,16 @@ impl UnifiedApp {
         }
         let cleanup_busy = self.cleanup_busy();
         if self.cleanup_tab == CleanupTab::Duplicates {
+            let previous_root_count = self.duplicate_scan_roots.len();
+            self.duplicate_scan_roots.retain(|root| {
+                crate::cleanup::duplicate_scan_root_guard(root)
+                    == crate::cleanup::DuplicateSystemDriveGuard::Allowed
+            });
+            if self.duplicate_scan_roots.len() != previous_root_count {
+                self.clear_duplicate_scan_results();
+                self.duplicate_error =
+                    Some(crate::cleanup::DUPLICATE_SCAN_ROOT_EXCLUDED.to_owned());
+            }
             ui.horizontal_wrapped(|ui| {
                 ui.label(
                     crate::language::text(
@@ -607,7 +617,14 @@ impl UnifiedApp {
                         let remaining = crate::cleanup::MAX_DUPLICATE_SCAN_ROOTS
                             .saturating_sub(self.duplicate_scan_roots.len());
                         let mut roots_changed = false;
+                        let mut excluded_root = false;
                         for path in paths.into_iter().take(remaining) {
+                            if crate::cleanup::duplicate_scan_root_guard(&path)
+                                != crate::cleanup::DuplicateSystemDriveGuard::Allowed
+                            {
+                                excluded_root = true;
+                                continue;
+                            }
                             if !self.duplicate_scan_roots.contains(&path) {
                                 self.duplicate_scan_roots.push(path);
                                 roots_changed = true;
@@ -615,6 +632,10 @@ impl UnifiedApp {
                         }
                         if roots_changed {
                             self.clear_duplicate_scan_results();
+                        }
+                        if excluded_root {
+                            self.duplicate_error =
+                                Some(crate::cleanup::DUPLICATE_SCAN_ROOT_EXCLUDED.to_owned());
                         }
                     }
                 }
@@ -629,14 +650,21 @@ impl UnifiedApp {
                     .clicked()
                 {
                     let default_root = crate::cleanup::default_scan_path();
-                    let roots = if default_root.trim().is_empty() {
+                    let root = std::path::PathBuf::from(default_root);
+                    let excluded_root = crate::cleanup::duplicate_scan_root_guard(&root)
+                        != crate::cleanup::DuplicateSystemDriveGuard::Allowed;
+                    let roots = if root.as_os_str().is_empty() || excluded_root {
                         Vec::new()
                     } else {
-                        vec![std::path::PathBuf::from(default_root)]
+                        vec![root]
                     };
                     if self.duplicate_scan_roots != roots {
                         self.duplicate_scan_roots = roots;
                         self.clear_duplicate_scan_results();
+                    }
+                    if excluded_root {
+                        self.duplicate_error =
+                            Some(crate::cleanup::DUPLICATE_SCAN_ROOT_EXCLUDED.to_owned());
                     }
                 }
             });
@@ -1758,7 +1786,15 @@ impl UnifiedApp {
             );
         }
         if let Some(error) = &self.duplicate_error {
-            ui.colored_label(app_material::error(), error);
+            let message = if error == crate::cleanup::DUPLICATE_SCAN_ROOT_EXCLUDED {
+                crate::language::text(
+                    self.preferences.language,
+                    "cleanup_duplicate_scan_roots_excluded",
+                )
+            } else {
+                error
+            };
+            ui.colored_label(app_material::error(), message);
         }
         if let Some(notice) = &self.duplicate_trash_notice {
             match notice {

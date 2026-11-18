@@ -4960,6 +4960,11 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "cleanup_duplicate_roots_remove" => ["移除", "移除", "Remove"],
         "cleanup_duplicate_roots_count" => ["已选择 {count} 个扫描文件夹", "已選取 {count} 個掃描資料夾", "{count} scan folders selected"],
         "cleanup_duplicate_roots_clear" => ["恢复默认扫描文件夹", "還原預設掃描資料夾", "Restore default scan folder"],
+        "cleanup_duplicate_scan_roots_excluded" => [
+            "Cleaner Plus 重复文件扫描不支持 C: 或 Windows 系统盘目录。",
+            "Cleaner Plus 重複檔案掃描不支援 C: 或 Windows 系統磁碟目錄。",
+            "Cleaner Plus duplicate scans exclude C: and the Windows system drive.",
+        ],
         "cleanup_find_empty_folders" => ["查找空文件夹", "尋找空資料夾", "Find empty folders"],
         "cleanup_scan_macos_leftovers" => ["扫描 macOS 应用残留", "掃描 macOS 應用程式殘留", "Scan macOS leftovers"],
         "cleanup_loading_scan_large_files" => ["正在扫描大文件…", "正在掃描大型檔案…", "Scanning large files…"],
