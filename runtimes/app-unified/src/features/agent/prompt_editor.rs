@@ -95,6 +95,33 @@ impl PromptEditor {
             self.last_yank_range = None;
         }
 
+        let remapped_delete = ui.input_mut(|input| {
+            remap_exact_key(
+                input,
+                egui::Key::D,
+                egui::Modifiers::CTRL,
+                egui::Key::Delete,
+                egui::Modifiers::NONE,
+            )
+        });
+        if remapped_delete {
+            self.jump_mode = None;
+            return true;
+        }
+        let remapped_newline = ui.input_mut(|input| {
+            remap_exact_key(
+                input,
+                egui::Key::J,
+                egui::Modifiers::CTRL,
+                egui::Key::Enter,
+                egui::Modifiers::NONE,
+            )
+        });
+        if remapped_newline {
+            self.jump_mode = None;
+            return true;
+        }
+
         let mut jump_target = None;
         let shortcut = ui.input_mut(|input| {
             if consume_exact_key(input, egui::Key::K, egui::Modifiers::CTRL) {
@@ -449,6 +476,42 @@ fn consume_exact_key(
         !is_match
     });
     matched
+}
+
+fn remap_exact_key(
+    input: &mut egui::InputState,
+    key: egui::Key,
+    expected_modifiers: egui::Modifiers,
+    replacement_key: egui::Key,
+    replacement_modifiers: egui::Modifiers,
+) -> bool {
+    let key_index = input.events.iter().position(|event| {
+        matches!(
+            event,
+            egui::Event::Key {
+                key: event_key,
+                modifiers,
+                pressed: true,
+                ..
+            } if *event_key == key && modifiers.matches_exact(expected_modifiers)
+        )
+    });
+    let Some(key_index) = key_index else {
+        return false;
+    };
+    if let egui::Event::Key {
+        key: event_key,
+        modifiers,
+        ..
+    } = &mut input.events[key_index]
+    {
+        *event_key = replacement_key;
+        *modifiers = replacement_modifiers;
+    }
+    if matches!(input.events.get(key_index + 1), Some(egui::Event::Text(_))) {
+        input.events.remove(key_index + 1);
+    }
+    true
 }
 
 fn consume_jump_binding(
