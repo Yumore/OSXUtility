@@ -39,6 +39,7 @@ pub(super) struct StaleUninstallPanel {
     confirmation: String,
     removal_result: Option<StaleUninstallRemovalResult>,
     error: Option<String>,
+    copy_notice: bool,
 }
 
 impl StaleUninstallPanel {
@@ -60,6 +61,7 @@ impl StaleUninstallPanel {
             confirmation: String::new(),
             removal_result: None,
             error: None,
+            copy_notice: false,
         }
     }
 
@@ -253,6 +255,12 @@ impl StaleUninstallPanel {
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
         ui.label(language::text(language, "stale_uninstall_description"));
+        if self.copy_notice {
+            ui.colored_label(
+                app_material::success(),
+                language::text(language, "cleanup_context_copy_succeeded"),
+            );
+        }
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(
@@ -318,7 +326,17 @@ impl StaleUninstallPanel {
                             language::text(language, "stale_uninstall_missing_location")
                                 .replace("{path}", &entry.install_location),
                         );
-                        ui.monospace(&entry.registry_path);
+                        let registry_path = ui.monospace(&entry.registry_path);
+                        registry_path.context_menu(|ui| {
+                            if ui
+                                .button(language::text(language, "cleanup_context_copy_path"))
+                                .clicked()
+                            {
+                                ui.ctx().copy_text(entry.registry_path.clone());
+                                self.copy_notice = true;
+                                ui.close();
+                            }
+                        });
                     });
                 }
             });

@@ -1488,3 +1488,13 @@ Rust `app-cli` 的维护模式解析现在对 ASCII 大小写不敏感，与 `In
 ### Linux Kudu 原生 ClamAV 补扫
 
 Linux 保留对 Downloads、Desktop、Documents 的递归 ClamAV 扫描，并新增一次有界的 `--file-list` 调用，对 Kudu 文件发现阶段在这些根目录以外找到、且扩展名符合上游 Linux 原生扫描名单的文件补扫。文件清单最多 20,000 项、单路径 16 KiB、总清单 8 MiB；文件最多 50 MiB、总扫描文件体积 4 GiB，复用 10 分钟扫描期限和既有输出上限。清单使用私有临时文件，路径要求 UTF-8、无换行、为允许扫描根内的非符号链接常规文件；重复项去除。补扫发现沿用已有摘要指纹、allowlist 与动作授权账本，结果仍受 500 项总上限约束；跳过文件、超时、输出截断、过期签名库或结果不完整时标记 partial。未运行真实 ClamAV 扫描或 Linux 目标构建。该补扫只扩大 Linux 原生 AV 的候选覆盖，不代表 Kudu 全阶段迁移完成。
+# 2026-11-18 四项 Rust 迁移补充
+
+四项迁移切片接入现有 Rust 功能边界：
+
+- Defender 维护 CLI 统一 ASCII 大小写参数解析，拒绝重复参数和带值开关；PowerShell 兼容入口显式使用 UTF-8 输出并支持 `ANTI_DEFENDER_PROJECT_ROOT` 定位 Rust CLI。兼容入口仍被仓库测试、README、哈希清单和归档脚本引用，待外部可达性确认后再决定清理。
+- macOS/Linux POSIX Kudu 恶意软件扫描从上游同一份 `config.json` 读取 `settings.exclusions`，在目录遍历、YARA/脚本候选和 macOS 签名候选阶段应用大小写不敏感路径前缀与 `*.ext` 规则。存在排除项时不启动无法表达过滤条件的递归 ClamAV 扫描；Linux 对已过滤的有界文件清单继续扫描，macOS 和 Linux 均把覆盖缩小通过 partial 状态报告。POSIX UI 尚无 exclusions 编辑器。
+- 新增 workspace crate `app-linux-packager` / `package-unified-linux`，接受预构建的 little-endian ELF64 x86_64 或 AArch64 文件，生成解压至 `/opt/osxutility` 的 `.tar.gz`。归档包含 desktop entry、应用图标、README、第三方声明和 `LICENSES/`；可选活动 ReversingLabs YARA-X 数据须与当前引擎版本兼容，并通过 manifest 来源、规则数量、MIT 文本、compiled rules SHA-256 和反序列化校验。该 CLI 负责打包，不构建 Linux 二进制，也尚未接入统一发行编排。
+- Cleaner Plus 残留卸载项的注册表路径增加右键复制和三语成功反馈；注册表路径不提供文件系统打开/定位操作。
+
+锁定离线 macOS host `cargo check -p app-linux-packager --target x86_64-apple-darwin` 和 `cargo check -p app-unified --bin osxutility-unified --target x86_64-apple-darwin` 已通过；编译有既有 dead-code 与依赖 future-incompatibility 警告。未构建 Linux/Windows 目标、未组装实际 Linux 归档、未运行测试或 UI。Kudu 完整覆盖仍未完成，未清理非 Rust 源码。

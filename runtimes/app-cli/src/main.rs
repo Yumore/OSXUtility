@@ -24,9 +24,7 @@ use app_core::scheduled_cleanup_task::{
     normalize_scheduled_cleanup_task_name, ScheduledCleanupDeletionMode, ScheduledCleanupSchedule,
     ScheduledCleanupWeekday, SCHEDULED_CLEANUP_TASK_CONFIRMATION,
 };
-use app_core::software_update::{
-    SoftwareUpdateEngine, SoftwareUpdateProvider, SoftwareUpdateStatus,
-};
+use app_core::software_update::{SoftwareUpdateEngine, SoftwareUpdateProvider, SoftwareUpdateStatus};
 use app_core::system_audit::run_system_audit_with_config_directory;
 use app_core::win11_upgrade_compatibility::Win11UpgradeCompatibilityProvider;
 use app_core::yara_maintenance::{YaraMaintainer, YaraMaintenanceStatus};
@@ -238,6 +236,9 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Invocation, Stri
         let normalized = arg.trim_start_matches('-');
         if let Some((name, value)) = normalized.split_once('=') {
             if name.eq_ignore_ascii_case("Mode") {
+                if mode.is_some() {
+                    return Err("-Mode 不能重复指定。".to_owned());
+                }
                 mode = Mode::parse(value);
                 if mode.is_none() {
                     return Err(format!("不支持的 Mode：{value}"));
@@ -248,6 +249,9 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Invocation, Stri
             continue;
         }
         if normalized.eq_ignore_ascii_case("Mode") {
+            if mode.is_some() {
+                return Err("-Mode 不能重复指定。".to_owned());
+            }
             let value = args.next().ok_or_else(|| "Mode 缺少参数值".to_owned())?;
             mode = Mode::parse(&value);
             if mode.is_none() {
@@ -278,14 +282,36 @@ fn insert_mode_parameter(
     name: String,
     value: Option<String>,
 ) -> Result<(), String> {
-    if name.eq_ignore_ascii_case("ConfigDirectory")
-        && params
-            .keys()
-            .any(|existing| existing.eq_ignore_ascii_case("ConfigDirectory"))
+    if params
+        .keys()
+        .any(|existing| existing.eq_ignore_ascii_case(&name))
     {
-        return Err("-ConfigDirectory 不能重复指定。".to_owned());
+        return Err(format!("-{name} 不能重复指定。"));
     }
     params.insert(name, value);
+    Ok(())
+}
+
+fn validate_legacy_switch_values(params: &BTreeMap<String, Option<String>>) -> Result<(), String> {
+    const SWITCHES: &[&str] = &[
+        "BootSectorScan",
+        "DisableRemediation",
+        "ReturnHR",
+        "SkipSignatureUpdate",
+        "CancelScan",
+        "RestoreAll",
+        "DlpTrace",
+        "Apply",
+        "EmptyRecycleBin",
+    ];
+    if let Some((name, _)) = params.iter().find(|(name, value)| {
+        value.is_some()
+            && SWITCHES
+                .iter()
+                .any(|switch| name.eq_ignore_ascii_case(switch))
+    }) {
+        return Err(format!("-{name} 是开关参数，不能带值。"));
+    }
     Ok(())
 }
 
@@ -470,11 +496,13 @@ fn run() -> Result<(), (u8, String)> {
         return kudu_winre_status_cli::run(&winre_status_args);
     }
     let invocation = parse_args(args).map_err(|error| (2, error))?;
+    validate_legacy_switch_values(&invocation.params).map_err(|error| (2, error))?;
     let target_drive = invocation
         .params
         .iter()
         .find(|(name, _)| name.eq_ignore_ascii_case("TargetDrive"))
-        .and_then(|(_, value)| value.as_deref());
+        .and_then(|(_, value)| value.as_deref())
+        .filter(|value| !value.trim().is_empty());
     if target_drive.is_some()
         && !matches!(invocation.mode, Mode::SoftwareMove | Mode::DataMigration)
     {
@@ -616,6 +644,20 @@ fn run() -> Result<(), (u8, String)> {
         };
     }
     if invocation.mode == Mode::DataMigration {
+        const ALLOWED_PARAMETERS: &[&str] = &[
+            "TargetDrive",
+            "Apply",
+            "ConfirmationPhrase",
+            // The legacy script accepted this for every mode, but did not use it here.
+            "ConfigDirectory",
+        ];
+        if invocation.params.keys().any(|name| {
+            !ALLOWED_PARAMETERS
+                .iter()
+                .any(|allowed| name.eq_ignore_ascii_case(allowed))
+        }) {
+            return Err((2, "DataMigration 包含不支持的参数。".to_owned()));
+        }
         let target_drive = target_drive.ok_or_else(|| {
             (
                 2,
@@ -3817,6 +3859,29 @@ fn run_yarax_maintenance(
 fn parse_defender_scan_request(
     params: &BTreeMap<String, Option<String>>,
 ) -> Result<(DefenderScanRequest, bool), String> {
+    const ALLOWED_PARAMETERS: &[&str] = &[
+        "ScanLevel",
+        "CustomPath",
+        "BootSectorScan",
+        "DisableRemediation",
+        "CpuThrottling",
+        "TimeoutDays",
+        "ReturnHR",
+        "SkipSignatureUpdate",
+        "SignatureUpdateSource",
+        "UncPath",
+        "CancelScan",
+        "CombinedScanUpdatePolicy",
+        // The legacy script accepts ConfigDirectory here but does not consume it.
+        "ConfigDirectory",
+    ];
+    if params.keys().any(|key| {
+        !ALLOWED_PARAMETERS
+            .iter()
+            .any(|allowed| key.eq_ignore_ascii_case(allowed))
+    }) {
+        return Err("Scan 包含不支持的参数。".to_owned());
+    }
     let value = |name: &str| {
         params
             .iter()
@@ -3834,7 +3899,9 @@ fn parse_defender_scan_request(
         .find(|candidate| candidate.eq_ignore_ascii_case(level_text))
         .and_then(|candidate| DefenderScanLevel::parse(candidate))
         .ok_or_else(|| "ScanLevel 必须是 Default、Quick、Full 或 Custom。".to_owned())?;
-    let custom_path = value("CustomPath").map(str::to_owned);
+    let custom_path = value("CustomPath")
+        .filter(|path| !path.trim().is_empty())
+        .map(str::to_owned);
     if level == DefenderScanLevel::Custom && custom_path.as_deref().map_or(true, str::is_empty) {
         return Err("Custom 扫描必须提供 -CustomPath。".to_owned());
     }
@@ -3845,6 +3912,12 @@ fn parse_defender_scan_request(
     let disable_remediation = has("DisableRemediation");
     if level != DefenderScanLevel::Custom && (boot_sector_scan || disable_remediation) {
         return Err("-BootSectorScan 与 -DisableRemediation 仅适用于 Custom 扫描。".to_owned());
+    }
+    if has("CombinedScanUpdatePolicy")
+        && value("CombinedScanUpdatePolicy")
+            .is_none_or(|policy| !policy.eq_ignore_ascii_case("UpdateThenScan"))
+    {
+        return Err("CombinedScanUpdatePolicy 仅适用于 CombinedScan 模式。".to_owned());
     }
     if has("CpuThrottling") && value("CpuThrottling").is_none() {
         return Err("-CpuThrottling 需要参数值。".to_owned());
@@ -4150,9 +4223,7 @@ fn run_portable_migration(config_directory: Option<&Path>) -> Result<(), (u8, St
 }
 
 fn run_prepare_migration(params: &BTreeMap<String, Option<String>>) -> Result<(), (u8, String)> {
-    use app_core::installed_applications::{
-        build_migration_preflight, InstalledApplicationsProvider,
-    };
+    use app_core::installed_applications::{build_migration_preflight, InstalledApplicationsProvider};
     use app_core::system_audit::SystemMetricsProvider;
 
     let config_directory =

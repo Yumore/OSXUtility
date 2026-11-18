@@ -7,6 +7,7 @@ use app_core::kudu_malware_rules::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
@@ -233,11 +234,12 @@ impl PosixKuduYara {
     pub fn scan(
         &self,
         roots: &[PosixKuduScanRoot],
+        exclusions: &[String],
         cancellation: &CancellationToken,
         mut report_progress: impl FnMut(&str, usize, usize),
     ) -> Result<KuduYaraScanOutcome, String> {
         let user_data_directory = self.user_data_directory()?;
-        let files = discover_files(roots, &user_data_directory, cancellation)?;
+        let files = discover_files(roots, &user_data_directory, exclusions, cancellation)?;
         let cache = self.load_active_cache(&user_data_directory);
         let mut outcome = KuduYaraScanOutcome {
             rules_version: cache
@@ -795,6 +797,7 @@ fn remove_cache_artifact(path: &Path) -> Result<(), String> {
 pub(super) fn discover_files(
     roots: &[PosixKuduScanRoot],
     user_data_directory: &Path,
+    exclusions: &[String],
     cancellation: &CancellationToken,
 ) -> Result<Discovery, String> {
     let mut output = Discovery {
@@ -802,6 +805,7 @@ pub(super) fn discover_files(
         incomplete: false,
     };
     let extensions = scannable_extensions();
+    let exclusion_matcher = PosixKuduExclusions::new(exclusions);
     let app_directory = std::env::current_exe()
         .ok()
         .and_then(|path| path.canonicalize().ok())
@@ -850,13 +854,27 @@ pub(super) fn discover_files(
             output.incomplete = true;
             continue;
         }
+        if exclusion_matcher.matches_path(&canonical_root)
+            || exclusion_matcher.matches_path(configured_root)
+        {
+            continue;
+        }
         let max_depth = root.max_depth.min(16);
         let max_files = root.max_files.min(MAX_SCAN_FILES);
         let mut files_from_root = 0usize;
-        let mut pending = vec![(canonical_root.clone(), 0usize)];
-        'root_scan: while let Some((directory, depth)) = pending.pop() {
+        let mut pending = vec![(
+            canonical_root.clone(),
+            configured_root.to_path_buf(),
+            0usize,
+        )];
+        'root_scan: while let Some((directory, configured_directory, depth)) = pending.pop() {
             if cancellation.is_cancelled() {
                 return Err("Kudu YARA scan cancelled.".to_owned());
+            }
+            if exclusion_matcher.matches_path(&directory)
+                || exclusion_matcher.matches_path(&configured_directory)
+            {
+                continue;
             }
             let directory_metadata = match fs::symlink_metadata(&directory) {
                 Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => metadata,
@@ -899,6 +917,19 @@ pub(super) fn discover_files(
                     continue;
                 };
                 let path = entry.path();
+                let configured_path = configured_directory.join(entry.file_name());
+                let canonical_match = exclusion_matcher.matches_path_text(path.to_str());
+                let configured_match =
+                    exclusion_matcher.matches_path_text(configured_path.to_str());
+                if canonical_match == Some(true) || configured_match == Some(true) {
+                    continue;
+                }
+                if !exclusion_matcher.is_empty()
+                    && (canonical_match.is_none() || configured_match.is_none())
+                {
+                    output.incomplete = true;
+                    continue;
+                }
                 let Ok(metadata) = fs::symlink_metadata(&path) else {
                     output.incomplete = true;
                     continue;
@@ -915,7 +946,7 @@ pub(super) fn discover_files(
                             .as_ref()
                             .is_some_and(|app| path.starts_with(app))
                     {
-                        pending.push((path, depth + 1));
+                        pending.push((path, configured_path, depth + 1));
                     }
                     continue;
                 }
@@ -957,6 +988,65 @@ pub(super) fn discover_files(
         }
     }
     Ok(output)
+}
+
+struct PosixKuduExclusions {
+    path_prefixes: HashSet<String>,
+    extensions: HashSet<String>,
+}
+
+impl PosixKuduExclusions {
+    fn new(exclusions: &[String]) -> Self {
+        let mut matcher = Self {
+            path_prefixes: HashSet::new(),
+            extensions: HashSet::new(),
+        };
+        for exclusion in exclusions {
+            let normalized = normalize_posix_exclusion(exclusion);
+            if let Some(extension) = normalized.strip_prefix("*.") {
+                matcher.extensions.insert(format!(".{extension}"));
+            } else {
+                matcher
+                    .path_prefixes
+                    .insert(normalized.trim_end_matches('/').to_owned());
+            }
+        }
+        matcher
+    }
+
+    fn is_empty(&self) -> bool {
+        self.path_prefixes.is_empty() && self.extensions.is_empty()
+    }
+
+    fn matches_path(&self, path: &Path) -> bool {
+        self.matches_path_text(path.to_str()) == Some(true)
+    }
+
+    fn matches_path_text(&self, path: Option<&str>) -> Option<bool> {
+        let path = path?;
+        let candidate = normalize_posix_exclusion(path);
+        if self.path_prefixes.contains(&candidate) {
+            return Some(true);
+        }
+        if candidate
+            .match_indices('/')
+            .any(|(index, _)| self.path_prefixes.contains(&candidate[..index]))
+        {
+            return Some(true);
+        }
+        let filename = candidate.rsplit('/').next().unwrap_or(&candidate);
+        if filename
+            .rfind('.')
+            .is_some_and(|dot| self.extensions.contains(&filename[dot..]))
+        {
+            return Some(true);
+        }
+        Some(false)
+    }
+}
+
+fn normalize_posix_exclusion(value: &str) -> String {
+    value.replace('\\', "/").to_lowercase()
 }
 
 pub(super) fn read_scan_file(path: &Path) -> Result<Vec<u8>, String> {

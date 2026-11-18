@@ -14,6 +14,7 @@ members = [
     "runtimes/app-material",
     "runtimes/app-license-collector",
     "runtimes/app-macos-packager",
+    "runtimes/app-linux-packager",
     "runtimes/app-macos-iso-packager",
     "runtimes/app-htcondor-installer",
     "runtimes/build-orchestrator",

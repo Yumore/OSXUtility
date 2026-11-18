@@ -334,6 +334,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-linux-packager"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "serde_json",
+ "sha2 0.10.9",
+ "tar",
+ "tempfile",
+ "yara-x",
+]
+
+[[package]]
 name = "app-macos-iso-packager"
 version = "0.1.0"
 

@@ -25,12 +25,13 @@ pub struct PosixCodeSignatureScanOutcome {
 pub fn scan(
     roots: &[PosixKuduScanRoot],
     user_data_directory: &Path,
+    exclusions: &[String],
     cancellation: &CancellationToken,
     scan_started: Instant,
     maximum_findings: usize,
     mut report_progress: impl FnMut(&str, usize, usize),
 ) -> Result<PosixCodeSignatureScanOutcome, String> {
-    let discovery = discover_files(roots, user_data_directory, cancellation)?;
+    let discovery = discover_files(roots, user_data_directory, exclusions, cancellation)?;
     let targets = discovery
         .paths
         .into_iter()

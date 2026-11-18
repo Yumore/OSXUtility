@@ -646,3 +646,14 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 - Linux POSIX Kudu 新增一次临时 file-list ClamAV 扫描，覆盖上游支持扩展名中、位于原三个递归根目录外的有界发现候选。20,000 路径、8 MiB 清单、50 MiB 单文件、4 GiB 累计文件量，结果纳入摘要授权账本与 500 项总上限；跳过或不完整情况标记 partial。官方接口说明见 [ClamAV scanning documentation](https://docs.clamav.net/manual/Usage/Scanning.html)。
 
 定向 Rust 2021 `rustfmt --check` 与 `git diff --check` 通过。锁定离线 `cargo check --jobs 6 -p app-unified --bin osxutility-unified --target x86_64-apple-darwin` 通过，含既有 dead-code 和依赖 future-incompatibility 警告。曾尝试合并检查 `app-unified` 与 `app-cli`；app-cli 拉入 Windows-only 平台 API 后无法在 macOS target 检查，并遇到已记录的 Kudu recovery 重复定义，因此该组合不代表受支持验证。未运行测试、Linux/Windows target、ClamAV/YARA 运行、Linux 安装包、GUI 或设备验证。Kudu 全覆盖仍 false，未清理非 Rust 旧源码。
+2026-11-18 四项 Rust 迁移批次：Defender app-cli 统一 ASCII 大小写参数解析、拒绝重复参数和带值开关；两份 PowerShell 兼容入口设置 UTF-8 控制台输出并读取 `ANTI_DEFENDER_PROJECT_ROOT`，同步 `Sha256Sums.txt` 中的两个脚本摘要。静态比对确认两项摘要与实际文件一致；包装器仍被测试、README 和归档调用引用，暂不删除。
+
+POSIX Kudu provider 只读读取上游既有 config.json，限制 1 MiB、拒绝符号链接并复核打开文件的设备/ inode。其 exclusions 复用共享 schema，在 POSIX YARA/脚本发现和 macOS codesign 阶段应用。非空 exclusions 时跳过无法表达过滤规则的 ClamAV 递归调用并标记 partial；Linux 的有界发现文件清单仍接收已过滤候选。POSIX exclusions 编辑 UI 仍未迁移。此轮没有运行真实扫描、处置动作或 UI。
+
+新增 Rust `app-linux-packager`，输出固定 `/opt/osxutility` 布局的 tar.gz，检查输入 ELF 为 x86_64/AArch64、拒绝覆盖现存输出、写入确定性 tar 元数据，并附带图标、desktop entry、项目第三方声明及 LICENSES 树。可选 YARA-X bundle 需匹配编译引擎版本并校验 manifest 来源/提交/许可字段、MIT LICENSE 文本、compiled rules SHA-256 和当前引擎反序列化/规则数。locked/offline `cargo check -p app-linux-packager --target x86_64-apple-darwin` 通过；没有 Linux ELF，因此未组装实际归档，也未构建/运行 Linux app，release orchestration 尚未接入。
+
+Cleaner Plus 残留卸载列表的注册表路径文本新增复制上下文菜单及复用现有简中、繁中、英语文案的成功提示；无文件路径打开/定位操作。
+
+Linux 打包器在原子发布前将 Unix 归档设置为可分发的 `0644` 权限，避免临时文件 `0600` 权限随重命名保留。
+
+锁定离线 `cargo check --jobs 6 -p app-linux-packager --target x86_64-apple-darwin` 与 `cargo check --jobs 6 -p app-unified --bin osxutility-unified --target x86_64-apple-darwin` 通过，存在既有 dead-code 与依赖 future-incompatibility 警告。所有本批次 Rust 文件的 Rust 2021 `rustfmt --check`、`git diff --check`、哈希清单按摘要排序检查及两份 PowerShell 脚本摘要校验通过（`Sha256Sums.txt` 仍提示 CRLF 归一化）。未运行测试、Windows/Linux 目标构建、真实扫描、Linux 归档组装、UI 或设备验证；Kudu 全覆盖标记仍为 false，非 Rust 清理继续等待全部组件完成迁移与引用审查。

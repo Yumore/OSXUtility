@@ -67,7 +67,15 @@ param(
 
 Set-StrictMode -Version Latest
 
-$toolRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
+$script:Utf8Encoding = New-Object System.Text.UTF8Encoding($false)
+try { [Console]::OutputEncoding = $script:Utf8Encoding } catch { }
+try { $OutputEncoding = $script:Utf8Encoding } catch { }
+
+$toolRoot = if (-not [string]::IsNullOrWhiteSpace($env:ANTI_DEFENDER_PROJECT_ROOT)) {
+    [IO.Path]::GetFullPath($env:ANTI_DEFENDER_PROJECT_ROOT)
+} else {
+    [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
+}
 $cliPath = Join-Path $toolRoot 'antidefender-cli.exe'
 if (-not (Test-Path -LiteralPath $cliPath -PathType Leaf)) {
     [Console]::Error.WriteLine("Rust CLI not found: $cliPath. Build AntiDefender before using this compatibility entry.")
