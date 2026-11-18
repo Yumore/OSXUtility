@@ -11,7 +11,31 @@ mod posix_malware_manifest;
 mod kudu_config;
 
 #[cfg(unix)]
+#[path = "features/automation/kudu_schedule.rs"]
+mod kudu_schedule;
+
+#[cfg(unix)]
+#[path = "features/cleanup/kudu_system_cleaner.rs"]
+mod kudu_system_cleaner;
+
+#[cfg(unix)]
+#[path = "features/monitoring/kudu_scan_history.rs"]
+mod kudu_scan_history;
+
+#[cfg(unix)]
 pub use posix_malware_actions::PosixMalwareActionProvider;
 
 #[cfg(unix)]
 pub use kudu_config::PosixKuduSettingsStore;
+
+#[cfg(unix)]
+pub use kudu_schedule::{
+    PosixKuduScheduleClock, PosixKuduScheduleEnvironment, PosixKuduScheduleRuntimeProvider,
+    PosixKuduScheduleStore,
+};
+
+#[cfg(unix)]
+pub use kudu_scan_history::PosixKuduScanHistory;
+
+#[cfg(unix)]
+pub use kudu_system_cleaner::PosixKuduSystemCleaner;

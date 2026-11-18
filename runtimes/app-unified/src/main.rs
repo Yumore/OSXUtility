@@ -186,12 +186,15 @@ mod scheduled_cleanup_ui;
 #[cfg(windows)]
 #[path = "features/platform/legacy_ccleaner_config_migration_ui.rs"]
 mod legacy_ccleaner_config_migration_ui;
-#[cfg(windows)]
+#[cfg(any(windows, unix))]
 #[path = "features/automation/kudu_schedules_panel.rs"]
 mod kudu_schedules_panel;
 #[cfg(windows)]
 #[path = "features/automation/kudu_schedule_runner.rs"]
 mod kudu_schedule_runner;
+#[cfg(unix)]
+#[path = "features/automation/posix_kudu_schedule_runner.rs"]
+mod posix_kudu_schedule_runner;
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/system/kudu_context_menu_panel.rs"]
 mod kudu_context_menu_panel;
@@ -899,15 +902,20 @@ struct UnifiedApp {
     kudu_history_share_panel: kudu_history_share_panel::KuduHistorySharePanel,
     #[cfg(windows)]
     scheduled_cleanup_panel: scheduled_cleanup_ui::ScheduledCleanupPanel,
-    #[cfg(windows)]
+    #[cfg(any(windows, unix))]
     kudu_schedules_panel: kudu_schedules_panel::KuduSchedulesPanel,
     #[cfg(windows)]
     kudu_schedule_runner: kudu_schedule_runner::KuduScheduleRunner,
     #[cfg(windows)]
     kudu_schedule_runtime: std::sync::Arc<app_platform_windows::WindowsKuduScheduleRuntimeProvider>,
-    #[cfg(windows)]
+    #[cfg(unix)]
+    posix_kudu_schedule_runner: posix_kudu_schedule_runner::PosixKuduScheduleRunner,
+    #[cfg(unix)]
+    posix_kudu_schedule_runtime:
+        std::sync::Arc<app_platform_posix::PosixKuduScheduleRuntimeProvider>,
+    #[cfg(any(windows, unix))]
     kudu_schedule_host_busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    #[cfg(windows)]
+    #[cfg(any(windows, unix))]
     kudu_schedule_host_generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
     #[cfg(windows)]
     kudu_game_mode_panel: kudu_game_mode_panel::KuduGameModePanel,
@@ -1436,7 +1444,12 @@ impl UnifiedApp {
         {
             self.kudu_schedule_runner.is_busy() || self.kudu_schedule_runtime.has_active_run()
         }
-        #[cfg(not(windows))]
+        #[cfg(unix)]
+        {
+            self.posix_kudu_schedule_runner.is_busy()
+                || self.posix_kudu_schedule_runtime.has_active_run()
+        }
+        #[cfg(not(any(windows, unix)))]
         {
             false
         }
@@ -1779,15 +1792,20 @@ impl UnifiedApp {
         #[cfg(windows)]
         let windows_clear_panel =
             windows_clear_panel::WindowsClearPanel::new(activity_task_handle.clone());
-        #[cfg(windows)]
+        #[cfg(any(windows, unix))]
         let kudu_schedule_host_busy =
             std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        #[cfg(windows)]
+        #[cfg(any(windows, unix))]
         let kudu_schedule_host_generation =
             std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
         #[cfg(windows)]
         let schedule_store: std::sync::Arc<dyn app_core::kudu_schedule::KuduScheduleStore> =
             std::sync::Arc::new(app_platform_windows::WindowsKuduScheduleStore::new(
+                std::sync::Arc::clone(&kudu_settings),
+            ));
+        #[cfg(unix)]
+        let schedule_store: std::sync::Arc<dyn app_core::kudu_schedule::KuduScheduleStore> =
+            std::sync::Arc::new(app_platform_posix::PosixKuduScheduleStore::new(
                 std::sync::Arc::clone(&kudu_settings),
             ));
         #[cfg(windows)]
@@ -1806,6 +1824,21 @@ impl UnifiedApp {
                 }),
             ),
         );
+        #[cfg(unix)]
+        let schedule_busy_signal = std::sync::Arc::clone(&kudu_schedule_host_busy);
+        #[cfg(unix)]
+        let schedule_generation_signal = std::sync::Arc::clone(&kudu_schedule_host_generation);
+        #[cfg(unix)]
+        let schedule_environment = std::sync::Arc::new(
+            app_platform_posix::PosixKuduScheduleEnvironment::new(
+                std::sync::Arc::new(move || {
+                    schedule_busy_signal.load(std::sync::atomic::Ordering::Acquire)
+                }),
+                std::sync::Arc::new(move || {
+                    schedule_generation_signal.load(std::sync::atomic::Ordering::Acquire)
+                }),
+            ),
+        );
         #[cfg(windows)]
         let kudu_schedule_runtime = std::sync::Arc::new(
             app_platform_windows::WindowsKuduScheduleRuntimeProvider::new(
@@ -1814,13 +1847,53 @@ impl UnifiedApp {
                 schedule_environment,
             ),
         );
+        #[cfg(unix)]
+        let posix_kudu_schedule_runtime = std::sync::Arc::new(
+            app_platform_posix::PosixKuduScheduleRuntimeProvider::new(
+                std::sync::Arc::clone(&schedule_store),
+                schedule_environment,
+            ),
+        );
         #[cfg(windows)]
         let schedule_start_error = kudu_schedule_runtime.start().err();
+        #[cfg(unix)]
+        let schedule_start_error = posix_kudu_schedule_runtime.start().err();
+        #[cfg(windows)]
+        let schedule_runtime_provider: std::sync::Arc<
+            dyn app_core::kudu_schedule::KuduScheduleRuntimeProvider,
+        > = kudu_schedule_runtime.clone();
+        #[cfg(unix)]
+        let schedule_runtime_provider: std::sync::Arc<
+            dyn app_core::kudu_schedule::KuduScheduleRuntimeProvider,
+        > = posix_kudu_schedule_runtime.clone();
         #[cfg(windows)]
         let kudu_schedules_panel = kudu_schedules_panel::KuduSchedulesPanel::new(
             schedule_store,
-            std::sync::Arc::clone(&kudu_schedule_runtime),
+            schedule_runtime_provider,
             schedule_start_error,
+            kudu_schedules_panel::KuduSchedulesFeatures::windows(),
+        );
+        #[cfg(unix)]
+        let kudu_schedules_panel = kudu_schedules_panel::KuduSchedulesPanel::new(
+            schedule_store,
+            schedule_runtime_provider,
+            schedule_start_error,
+            kudu_schedules_panel::KuduSchedulesFeatures::posix_scan_only(),
+        );
+        #[cfg(unix)]
+        let posix_schedule_system_cleaner: std::sync::Arc<
+            dyn app_core::kudu_system_cleaner::KuduSystemCleanerProvider,
+        > = std::sync::Arc::new(app_platform_posix::PosixKuduSystemCleaner::new(
+            std::sync::Arc::clone(&kudu_settings),
+        ));
+        #[cfg(unix)]
+        let posix_schedule_history: std::sync::Arc<dyn app_core::kudu_history::KuduScanHistoryStore> =
+            std::sync::Arc::new(app_platform_posix::PosixKuduScanHistory::default());
+        #[cfg(unix)]
+        let posix_kudu_schedule_runner = posix_kudu_schedule_runner::PosixKuduScheduleRunner::new(
+            std::sync::Arc::clone(&posix_kudu_schedule_runtime),
+            posix_schedule_system_cleaner,
+            posix_schedule_history,
         );
         #[cfg(windows)]
         let schedule_registry_cleaner: std::sync::Arc<
@@ -2486,15 +2559,19 @@ impl UnifiedApp {
             scheduled_cleanup_panel: scheduled_cleanup_ui::ScheduledCleanupPanel::new(
                 activity_task_handle.clone(),
             ),
-            #[cfg(windows)]
+            #[cfg(any(windows, unix))]
             kudu_schedules_panel,
             #[cfg(windows)]
             kudu_schedule_runner,
             #[cfg(windows)]
             kudu_schedule_runtime,
-            #[cfg(windows)]
+            #[cfg(unix)]
+            posix_kudu_schedule_runner,
+            #[cfg(unix)]
+            posix_kudu_schedule_runtime,
+            #[cfg(any(windows, unix))]
             kudu_schedule_host_busy,
-            #[cfg(windows)]
+            #[cfg(any(windows, unix))]
             kudu_schedule_host_generation,
             #[cfg(windows)]
             kudu_game_mode_panel,
@@ -4323,6 +4400,13 @@ impl UnifiedApp {
                 && self.process_management_panel.has_pending_confirmation())
             || self.windows_software_operations_busy_excluding_schedule()
             || self.win11_debloat_panel.busy()
+    }
+
+    #[cfg(unix)]
+    fn schedule_host_busy(&self) -> bool {
+        self.cleanup_busy_excluding_schedule()
+            || self.security_operation_running_excluding_schedule()
+            || self.posix_kudu_malware_panel.is_busy()
     }
 
     #[cfg(windows)]
@@ -8341,19 +8425,32 @@ impl eframe::App for UnifiedApp {
             }
             self.windows_clear_panel
                 .poll(context, self.preferences.language);
+        }
+        #[cfg(any(windows, unix))]
+        {
             self.kudu_schedules_panel
                 .poll(context, self.preferences.language);
             let schedule_host_busy = self.schedule_host_busy();
-            let was_busy = self
-                .kudu_schedule_host_busy
-                .swap(schedule_host_busy, std::sync::atomic::Ordering::AcqRel);
+            let was_busy = self.kudu_schedule_host_busy.swap(
+                schedule_host_busy,
+                std::sync::atomic::Ordering::AcqRel,
+            );
             if was_busy && !schedule_host_busy {
                 self.kudu_schedule_host_generation
                     .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
             }
+            #[cfg(windows)]
             self.kudu_schedule_runner.poll(context, schedule_host_busy);
+            #[cfg(unix)]
+            self.posix_kudu_schedule_runner
+                .poll(context, schedule_host_busy);
+            #[cfg(windows)]
             self.kudu_schedules_panel
                 .append_runner_messages(self.kudu_schedule_runner.take_log_messages());
+            #[cfg(unix)]
+            self.kudu_schedules_panel.append_runner_messages(
+                self.posix_kudu_schedule_runner.take_log_messages(),
+            );
         }
         #[cfg(target_os = "macos")]
         self.update_menu_bar_tray(context);
@@ -9427,12 +9524,11 @@ impl eframe::App for UnifiedApp {
                 }
                 Page::Automation => {
                     self.show_automation(ui);
-                    #[cfg(windows)]
+                    #[cfg(any(windows, unix))]
                     {
                         ui.add_space(18.0);
                         let other_busy = self.schedule_host_busy()
-                            || self.kudu_schedule_runner.is_busy()
-                            || self.kudu_schedule_runtime.has_active_run();
+                            || self.kudu_schedule_execution_busy();
                         self.kudu_schedules_panel.show(
                             ui,
                             self.theme,
@@ -9717,6 +9813,19 @@ impl eframe::App for UnifiedApp {
             }
             self.kudu_schedule_runner.cancel_active();
             let _ = self.kudu_schedule_runtime.stop();
+        }
+        #[cfg(unix)]
+        {
+            self.posix_kudu_schedule_runner.cancel_active();
+            if let Err(error) = self.posix_kudu_schedule_runtime.stop() {
+                eprintln!("Could not stop the POSIX Kudu schedule runtime cleanly: {error}");
+            }
+            if !self
+                .posix_kudu_schedule_runner
+                .wait_for_shutdown(std::time::Duration::from_secs(8))
+            {
+                eprintln!("A POSIX Kudu scheduled scan did not finish during shutdown.");
+            }
         }
     }
 }

@@ -1,7 +1,7 @@
-# Windows 功能现状与 GitHub 来源对照表（更新于 2026-11-18）
+# Windows 功能现状与 GitHub 来源对照表（更新于 2026-11-19）
 
-**日期：** 2026-11-18
-**状态：** 本次复核确认 Windows 激活 PowerShell 模块没有产品或发行调用点，已退役其模块、上游诊断脚本和专属 Pester 测试；Rust GUI/CLI、原生 WMI 状态读取、固定 `/ato` 确认流程继续保留。Hosts 写入旧 PowerShell 逻辑已迁至 Rust CLI 兼容入口，PowerShell 仅保留参数转发；仓库外调用者仍未知，未执行 Hosts 写入或实机验收。驱动库存/主动导出、PnPUtil XML 优先枚举、Kudu YARA 手动更新与 Tasks XML 只读 advisory 均已有源码实现；Win11Debloat 独立 1.0 `Settings` 分类导入现可加载随附默认配置且只更新本地 profile。Sandbox/WSL/VirtualMachinePlatform 状态查询已由 Rust DISM API 接管；管理员成功查询仍待实机验证。Rust 发行链改造的 PowerShell AST 与必需路径静态复核已通过，但未构建/准备资源/生成 ZIP；旧版 PnPUtil 文本回退、其他 Windows 版本验证和上游版本差异迁移仍未完成。
+**日期：** 2026-11-19
+**状态：** 本次复核确认 Windows 激活 PowerShell 模块没有产品或发行调用点，已退役其模块、上游诊断脚本和专属 Pester 测试；Rust GUI/CLI、原生 WMI 状态读取、固定 `/ato` 确认流程继续保留。Hosts 写入旧 PowerShell 逻辑已迁至 Rust CLI 兼容入口，PowerShell 仅保留参数转发；仓库外调用者仍未知，未执行 Hosts 写入或实机验收。驱动库存/主动导出、PnPUtil XML 优先枚举、Kudu YARA 手动更新与 Tasks XML 只读 advisory 均已有源码实现；Win11Debloat 独立 1.0 `Settings` 分类导入现可加载随附默认配置且只更新本地 profile。Sandbox/WSL/VirtualMachinePlatform 状态查询已由 Rust DISM API 接管；管理员成功查询仍待实机验证。Rust 发行链改造的 PowerShell AST 与必需路径静态复核已通过，但未构建/准备资源/生成 ZIP；旧版 PnPUtil 文本回退、其他 Windows 版本验证和上游版本差异迁移仍未完成。POSIX Kudu 定时系统扫描现已加入 Rust 调度，但只覆盖应用运行时的 `cleaner:system` scan-only 流程，Linux/macOS 运行行为及完整 Kudu 迁移仍待验证。
 **范围：** 用户提出的 Windows 系统优化、系统精简、杀毒清理、系统激活、驱动管理
 
 ## 结论摘要
@@ -225,6 +225,8 @@ README 示例中未发现缺少 Rust CLI 实现的安全只读功能：`RootkitD
 Kudu Cloud 本地密钥设置由 `app-platform-windows/src/kudu_config.rs` 通过 Electron safeStorage 格式加密，并在 GUI/CLI 成功输出中脱敏。Rust CLI 的密钥写入现要求非交互式 `config set cloud.apiKey --stdin`，拒绝终端交互输入及通过进程命令行参数传递明文；不读取或上传密钥。外部依赖 argv 写入的脚本需调整，仓库内未发现此类调用。
 
 上游应用清理规则入口为 [rules](https://github.com/AdventDevInc/kudu/tree/main/rules)；本地对应扫描文件为 `runtimes/app-core/src/malware_scan_core.rs`、`runtimes/app-integration/src/kudu_malware_scan.rs`，隔离文件为 `runtimes/app-core/src/malware_actions.rs` 与 `runtimes/app-platform-windows/src/malware_actions.rs`。YARA 规则与云端更新语义需单独按扫描器行为核对，不能由清理规则目录推定。
+
+**POSIX Kudu 定时系统扫描（2026-11-19）：** macOS/Linux 统一 Automation 页现在读取并保存共享 Kudu 计划，只呈现 `cleaner:system` 任务；计划只在应用运行期间生效。Darwin/Linux 扫描规则编译自仓库已有的 `scripts/kudu/upstream/rules/{darwin,linux}/system.json`，本次未改动规则文件或导入新的上游源码。上游仓库为 [AdventDevInc/kudu](https://github.com/AdventDevInc/kudu)，`scripts/kudu/SourceManifest.json` 保留 v3.8.0 / `f7fbe86ff8b604349ff91cb0c47ebdafb67f01a9` 来源，许可证为 MIT，现有许可证副本继续保留；此 slice 的本地修改限于 Rust store、clock/runtime、scanner、history store、runner 与统一 UI。POSIX runner 忽略已保存计划的 `auto_apply`，跳过其它遗留任务并报告 partial；扫描历史只写类别和数量。需要提升权限的规则会跳过，Linux 托管 `journal-vacuum` 保持 unsupported，DST 缺失时刻跳过、重复时刻选择较早 UTC 时间。扫描深度、条目数、项目数及运行时有上限；扫描仅提供候选，runner 不调用删除接口。扫描使用路径级元数据检查而非 descriptor-relative 遍历，存在并发文件系统变化与检查竞态的可能；后续任何自动清理实现都需重新处理该边界。锁定离线 macOS `cargo check -p app-unified` 通过；未运行测试、实际调度/扫描、GUI 或 Linux 目标构建，因此不代表运行时或跨平台验收，也不改变 Kudu 全覆盖仍为 partial 的判断。
 
 截至 2026-11-05，上游 GitHub Release 最新为 v3.12.0（2026-11-02，`0748de31bd4e97bf198f14e281cda5403e8e3e3f`），而 `scripts/kudu/SourceManifest.json` 固定在 v3.8.0 / `f7fbe86`（2026-10-16）。v3.11.0 增加 Antigravity、Hugging Face、LM Studio、Ollama、Insomnia 清理规则；v3.12.0 又增加 CapCut、DaVinci Resolve、Adobe logs、Camera Raw 规则，并增加 Figma Linux 规则。**截至 2026-11-06，本地 Windows `kudu-app-cleaner-win32.json` 已补齐 v3.11/v3.12 新增的 Windows 规则，清单共 152 个 ID；Ollama 仅匹配固定日志文件名，日志规则设年龄门槛，可重建缓存明确标为可选。Figma Linux 项不适用于本平台，未移植。** v3.12.0 还新增遇到占用项时提示用户关闭浏览器/阻塞应用的交互；AntiDefender 已在 Kudu 系统清理的明确 sharing/lock violation 失败路径接入 Restart Manager，对单个已确认普通文件候选进行只读进程查询并展示进程名/PID，建议用户手动关闭后重扫，不结束进程、不自动安排重启删除。目录、重解析点、其他错误与查询失败均保留原有清理错误；真实 Windows 锁定文件行为尚未验证。[上游版本与变更](https://github.com/AdventDevInc/kudu/releases/)。另外，固定 Kudu `malware-scanner.ipc.ts` 文件与 v3.12.0 tag 同路径文件在换行归一后完全相同（SHA-256 `B267E793A20B6692E79C0201D450614489AB26BE970AF63DF727348B548589C9`）；主扫描器的 PE/LNK、Hosts、Registry/计划任务检测因此可按同一源码语义迁移。但其他源码、平台 API 和发行行为仍未全量比对。本工程的安全链路以 Rust scanner 与 quarantine provider 为主，但 Kudu 扫描完整性尚未达到完整迁移：
 

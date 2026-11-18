@@ -241,6 +241,13 @@ pub struct DeletionLogPage {
     pub enabled: bool,
 }
 
+/// The narrow scan-history contract used by scan runners that do not need the
+/// broader cleanup, cloud-history, and deletion-log capabilities.
+pub trait KuduScanHistoryStore: Send + Sync {
+    fn load(&self) -> Result<Vec<ScanHistoryEntry>, String>;
+    fn record(&self, entry: ScanHistoryEntry) -> Result<(), String>;
+}
+
 pub trait KuduHistoryProvider: Send + Sync {
     fn load(&self) -> Result<Vec<ScanHistoryEntry>, String>;
     fn record(&self, _entry: ScanHistoryEntry) -> Result<(), String> {
@@ -275,6 +282,19 @@ pub trait KuduHistoryProvider: Send + Sync {
         }
     }
     fn reveal_deletion_log(&self) -> Result<String, String>;
+}
+
+/// Existing full-featured Kudu providers also satisfy the scan-only contract.
+/// This keeps platform implementations such as WindowsKuduHistory reusable by
+/// scan-only callers without making those callers depend on unrelated APIs.
+impl<T: KuduHistoryProvider + ?Sized> KuduScanHistoryStore for T {
+    fn load(&self) -> Result<Vec<ScanHistoryEntry>, String> {
+        KuduHistoryProvider::load(self)
+    }
+
+    fn record(&self, entry: ScanHistoryEntry) -> Result<(), String> {
+        KuduHistoryProvider::record(self, entry)
+    }
 }
 
 pub fn clear_authorized(confirmed: bool) -> bool {

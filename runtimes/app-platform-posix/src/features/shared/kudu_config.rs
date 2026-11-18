@@ -79,13 +79,18 @@ fn preserve_unrelated_root_fields(current: Option<Value>, updated: Value) -> Res
 }
 
 fn config_path() -> Result<PathBuf, String> {
+    Ok(kudu_data_directory()?.join("config.json"))
+}
+
+/// Return the Kudu user-data directory shared by the settings and history
+/// stores, including the debug-build directory suffix.
+pub(crate) fn kudu_data_directory() -> Result<PathBuf, String> {
     let user_data = user_data_directory()?;
-    let data_directory = if cfg!(debug_assertions) {
+    Ok(if cfg!(debug_assertions) {
         user_data.join("Kudu-Dev")
     } else {
         user_data
-    };
-    Ok(data_directory.join("config.json"))
+    })
 }
 
 fn user_data_directory() -> Result<PathBuf, String> {

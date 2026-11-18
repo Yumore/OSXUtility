@@ -1,4 +1,4 @@
-# 2026-11-18 Rust 跨平台整合记录
+# 2026-11-19 Rust 跨平台整合记录
 
 - 2026-11-18 Cleaner Plus 计划预设/日志数据目录：计划预设与 app-cli 生成的定时清理日志改为使用所选 Cleaner Plus 数据目录；预设首次迁入时优先保留旧 Rust 固定目录数据，再补旧 Python 定位目录数据。目录切换会按源修改时间迁移日志副本，限制为 100,000 个扫描项、20,000 个有效日志、单文件 64 MiB、总量 2 GiB；超限时保留当前选择与旧源。旧 Rust 固定目录和旧 Python `scheduled_logs` 仍只读展示。预设迁移沿用普通文件/重解析路径检查与 4 MiB 上限，已有目标优先。定向格式和差异检查通过；带 stub 平台函数的临时 host harness 对相关非 Windows 模块路径类型检查通过。未获得 Windows 目标编译，未运行测试或真实计划任务/日志操作。
 - 2026-11-18 Cleaner Plus 软链接历史数据目录迁移：软链接历史和中断迁移日志改为跟随 Rust Cleaner Plus 数据目录。首次访问及切换配置目录时，从旧 Python 定位目录复制缺失的普通文件；分别限制为 1 MiB 和 4 MiB，目标已有文件优先且保留旧源。定向 rustfmt、差异检查及带 stub 重解析检查器的临时 host harness 通过（后者仅覆盖数据目录/locator 模块的非 Windows 路径）。macOS 完整 `app-platform-windows` crate 检查被 Windows-only API/条件编译路径阻断，未形成 Windows 目标编译验证；未运行测试或文件操作。
@@ -679,4 +679,10 @@ Rust 托盘图标左键单击切换窗口显示与隐藏，点击可恢复最小
 
 ## 2026-11-19 Kudu CVE 计划任务兼容
 
-Windows 计划 runner 对已保存的 `cve-scan` 任务调用现存只读凭据 provider，按上游调用契约查询第一页并把结果数量写入 Kudu 扫描历史。没有新增安装应用清单提交或漏洞修复行为；新建任务列表仍不展示 CVE。同步网络请求前后检查取消状态，provider 失败沿用 partial/error 记录。已完成源码复核与定向格式/whitespace 检查；未运行构建、测试、Windows target 编译或真实 Cloud 查询。POSIX 端 Kudu 计划运行时仍未迁移。
+Windows 计划 runner 对已保存的 `cve-scan` 任务调用现存只读凭据 provider，按上游调用契约查询第一页并把结果数量写入 Kudu 扫描历史。没有新增安装应用清单提交或漏洞修复行为；新建任务列表仍不展示 CVE。同步网络请求前后检查取消状态，provider 失败沿用 partial/error 记录。已完成源码复核与定向格式/whitespace 检查；未运行构建、测试、Windows target 编译或真实 Cloud 查询。POSIX 端现支持 CleanerSystem scan-only 计划；其它 Windows-only 任务仍会被跳过并报告 partial。
+
+## 2026-11-19 POSIX Kudu scan-only 定时系统清理
+
+macOS/Linux 统一 Automation 页接入 POSIX schedule store、使用本地时钟的进程内 runtime、系统清理扫描器及扫描历史。复用现有 Kudu schedule schema 和仓库里的 Darwin 27 项、Linux 23 项目录及 1 项单文件规则；规则仍来自 pinned Kudu MIT source tree（SourceManifest v3.8.0 / `f7fbe86ff8b604349ff91cb0c47ebdafb67f01a9`），本次不修改/复制上游规则或实现。扫描器拒绝跟随 symlink、检查 canonical 子树边界、跳过 `needsAdmin`、把 managed cleanup 标为 unsupported，并限制目标数、目录项、深度、候选数和 120 秒运行时间。POSIX UI 只允许 `CleanerSystem`；旧计划的其它任务会跳过并报告 partial，`auto_apply` 会忽略；新计划明确关闭无对应环境探测的条件。runner 仅扫描并在 `history.json` 写入类别计数，不调用删除接口；history 限制 200 条、4 MiB。DST gap 跳过，fold 运行一次并选择较早 UTC 时刻；scheduler 仅在应用运行期间活跃，退出前取消 runner 再停止 runtime。
+
+复核中修正一处扫描器 `Result` 类型错误、面板对 Windows 本地时间 API 的平台依赖、schedule runtime trait-object coercion 与一处 UI borrow。第二轮复核后，completion API 会报告状态是否真正提交；已完成扫描即使计划被修改仍保留数量历史并标记 partial，取消中的扫描不记历史；繁忙分支只在延期提交成功后报告延期。worker 在发出完成消息前释放 run guard，主线程只 join 已结束 worker，退出最多等待 8 秒；runner 的 POSIX 提示和授权原因均使用三语字典。扫描依赖路径级元数据检查，没有使用 descriptor-relative 遍历，因此并发文件系统变化仍可能与检查竞态；当前计划 runner 只读取候选并记录数量、不删除文件，任何 POSIX apply 功能都需要先重新设计该边界。验证：定向 Rust 2021 `rustfmt --check`、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified` 通过，仍有既有 `app-integration`/Homebrew dead-code 与依赖 future-incompatibility 警告。未运行测试、Linux target 构建、DST 实际运行、系统扫描、GUI 或 app packaging；不能据此证明运行时或跨平台调度行为，整体 Kudu 覆盖标志继续为 false，也未删除 Swift/Python/C# 等旧源码。
