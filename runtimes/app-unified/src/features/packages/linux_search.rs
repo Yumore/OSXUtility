@@ -7,6 +7,26 @@ pub struct SearchResult {
     pub name: String,
     pub summary: String,
     pub source: String,
+    pub installable: bool,
+}
+
+#[derive(Clone, Copy)]
+enum SearchManager {
+    Apt,
+    Dnf,
+    Pacman,
+    Zypper,
+}
+
+impl SearchManager {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Apt => "APT",
+            Self::Dnf => "DNF",
+            Self::Pacman => "Pacman",
+            Self::Zypper => "Zypper",
+        }
+    }
 }
 
 pub fn search(input: &str) -> Result<Vec<SearchResult>, String> {
@@ -20,33 +40,63 @@ pub fn search(input: &str) -> Result<Vec<SearchResult>, String> {
     {
         return Err("Enter a package search term of 1–64 letters, numbers, or spaces.".to_owned());
     }
-    let (manager, _) = linux_packages::available_manager()
-        .ok_or_else(|| "No supported Linux package database found.".to_owned())?;
-    let executable = search_executable(manager)
-        .ok_or_else(|| format!("{} catalog search tool is unavailable.", manager.label()))?;
+    let (manager, executable) = available_search_manager()
+        .ok_or_else(|| "No supported Linux package catalog search tool found.".to_owned())?;
     search_with(manager, &executable, query)
 }
 
-fn search_executable(manager: Manager) -> Option<PathBuf> {
+fn available_search_manager() -> Option<(SearchManager, PathBuf)> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+
+    let installed_manager = linux_packages::available_manager().map(|(manager, _)| manager);
+    let preferred = match installed_manager {
+        Some(Manager::Dpkg) => SearchManager::Apt,
+        Some(Manager::Rpm) => SearchManager::Dnf,
+        Some(Manager::Pacman) => SearchManager::Pacman,
+        None => SearchManager::Zypper,
+    };
+    search_executable(preferred)
+        .map(|executable| (preferred, executable))
+        .or_else(|| {
+            search_executable(SearchManager::Zypper)
+                .map(|executable| (SearchManager::Zypper, executable))
+        })
+}
+
+fn search_executable(manager: SearchManager) -> Option<PathBuf> {
     match manager {
-        Manager::Dpkg => platform::find_executable("apt-cache", &["/usr/bin/apt-cache"]),
-        Manager::Rpm => platform::find_executable("dnf", &["/usr/bin/dnf"]),
-        Manager::Pacman => platform::find_executable("pacman", &["/usr/bin/pacman"]),
+        SearchManager::Apt => platform::find_executable("apt-cache", &["/usr/bin/apt-cache"]),
+        SearchManager::Dnf => platform::find_executable("dnf", &["/usr/bin/dnf"]),
+        SearchManager::Pacman => platform::find_executable("pacman", &["/usr/bin/pacman"]),
+        SearchManager::Zypper => platform::find_executable("zypper", &["/usr/bin/zypper"]),
     }
 }
 
 fn search_with(
-    manager: Manager,
+    manager: SearchManager,
     executable: &Path,
     query: &str,
 ) -> Result<Vec<SearchResult>, String> {
     let arguments: Vec<&str> = match manager {
-        Manager::Dpkg => vec!["search", "--names-only", query],
-        Manager::Rpm => vec!["-C", "search", query],
-        Manager::Pacman => vec!["-Ss", query],
+        SearchManager::Apt => vec!["search", "--names-only", query],
+        SearchManager::Dnf => vec!["-C", "search", query],
+        SearchManager::Pacman => vec!["-Ss", query],
+        SearchManager::Zypper => vec![
+            "--non-interactive",
+            "--no-refresh",
+            "--ignore-unknown",
+            "search",
+            query,
+        ],
     };
-    let output = Command::new(executable)
-        .args(arguments)
+    let mut command = Command::new(executable);
+    command.args(arguments);
+    if matches!(manager, SearchManager::Zypper) {
+        command.env("LC_ALL", "C");
+    }
+    let output = command
         .output()
         .map_err(|error| format!("Could not search {} packages: {error}", manager.label()))?;
     if output.stdout.len() > 4_000_000 || output.stderr.len() > 4_000_000 {
@@ -59,7 +109,13 @@ fn search_with(
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }
-    Ok(parse(&String::from_utf8_lossy(&output.stdout), manager))
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    Ok(match manager {
+        SearchManager::Apt => parse(&stdout, Manager::Dpkg),
+        SearchManager::Dnf => parse(&stdout, Manager::Rpm),
+        SearchManager::Pacman => parse(&stdout, Manager::Pacman),
+        SearchManager::Zypper => parse_zypper(&stdout),
+    })
 }
 
 fn parse(output: &str, manager: Manager) -> Vec<SearchResult> {
@@ -96,11 +152,42 @@ fn parse(output: &str, manager: Manager) -> Vec<SearchResult> {
                     name,
                     summary,
                     source,
+                    installable: true,
                 });
                 if results.len() >= 200 {
                     break;
                 }
             }
+        }
+    }
+    results
+}
+
+fn parse_zypper(output: &str) -> Vec<SearchResult> {
+    let mut results = Vec::new();
+    let mut header_found = false;
+    for line in output.lines() {
+        let fields: Vec<_> = line.split('|').map(str::trim).collect();
+        if !header_found {
+            header_found = fields.iter().any(|field| *field == "Name")
+                && fields.iter().any(|field| *field == "Summary");
+            continue;
+        }
+        if fields.len() < 3 {
+            continue;
+        }
+        let name = fields[1];
+        if !valid_name(name) {
+            continue;
+        }
+        results.push(SearchResult {
+            name: name.to_owned(),
+            summary: fields[2].chars().take(512).collect(),
+            source: "Zypper".to_owned(),
+            installable: false,
+        });
+        if results.len() >= 200 {
+            break;
         }
     }
     results

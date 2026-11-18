@@ -759,9 +759,10 @@ impl UnifiedApp {
                     if !result.summary.is_empty() {
                         ui.label(&result.summary);
                     }
-                    if ui
-                        .add_enabled(can_change, egui::Button::new(text("action_install")))
-                        .clicked()
+                    if result.installable
+                        && ui
+                            .add_enabled(can_change, egui::Button::new(text("action_install")))
+                            .clicked()
                     {
                         if let Some(manager) = manager {
                             requested = Some(LinuxOperation::new(
