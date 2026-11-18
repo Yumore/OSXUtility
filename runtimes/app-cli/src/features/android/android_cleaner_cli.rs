@@ -391,8 +391,13 @@ fn run_upstream_version_check(args: &[String]) -> Result<(), (u8, String)> {
 
 fn run_adapt(args: &[String]) -> Result<(), (u8, String)> {
     let Some(command) = args.first() else {
-        return Err((2, usage()));
+        println!("{}", adaptation_usage());
+        return Ok(());
     };
+    if command == "-h" || command == "--help" {
+        println!("{}", adaptation_usage());
+        return Ok(());
+    }
     match command.to_ascii_lowercase().as_str() {
         "draft" => run_adaptation_draft(&args[1..]),
         "tsv-summary" => run_adaptation_tsv_summary(&args[1..]),
@@ -404,6 +409,10 @@ fn run_adapt(args: &[String]) -> Result<(), (u8, String)> {
         "check" => run_adaptation_draft_check(&args[1..]),
         _ => Err((2, usage())),
     }
+}
+
+fn adaptation_usage() -> &'static str {
+    "新机型适配辅助（本机离线功能）：\n  antidefender-cli android adapt gen --report <JSON> --selections <JSON>\n  antidefender-cli android adapt gen --report <JSON> --input <TSV> --bindings <JSON> [--pick <TXT> ...]\n  antidefender-cli android adapt tsv-summary --input <TSV> [--pick <TXT> ...]\n  antidefender-cli android adapt check --id <DRAFT_ID>\n\n上游 explore 与设备自检需要连接手机；本 Rust CLI 不会通过此入口执行这些设备操作。草稿不可执行。"
 }
 
 fn run_adaptation_tsv_summary(args: &[String]) -> Result<(), (u8, String)> {
