@@ -4,7 +4,7 @@
 Advance the project-wide Rust migration by implementing confirmed Cleaner Plus and Kudu parity gaps, auditing first-party PowerShell reachability, and correcting stale migration-ledger claims.
 
 ## Next Step
-Stage only the reviewed batch files, create one local commit, push under the user's existing authorization, and verify the remote ref and worktree.
+Continue with the next source-backed migration slice; the project-wide Rust migration remains active.
 
 ## Current Phase
 Phase 5
@@ -39,10 +39,10 @@ Phase 5
 - **Status:** complete
 
 ### Phase 5: Delivery
-- [ ] Stage only reviewed batch files
-- [ ] Create one local commit and push under the user's existing authorization
-- [ ] Verify the remote ref and clean worktree
-- **Status:** in_progress
+- [x] Stage only reviewed batch files
+- [x] Create one local commit and push under the user's existing authorization
+- [x] Verify the remote ref and clean worktree
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |
