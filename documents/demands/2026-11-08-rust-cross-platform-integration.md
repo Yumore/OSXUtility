@@ -1355,3 +1355,9 @@ Cleaner Plus 旧版诊断日志写入失败时会记录后台错误；Rust Activ
 统一 Rust 聊天现在在读取工作区信任状态失败时记录通用 Activity 错误，并继续以未信任模式运行；状态写入失败也进入 Activity，同时页面保留原有配置错误提示。UI 将已显示的信任判定传给会话启动，避免启动阶段二次读取产生前后不一致。通过 UI 以外的调用若无法读取信任配置，则以配置错误结束启动。
 
 定向格式检查、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-agent -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI 或 Windows/Linux 构建。
+
+## 2026-11-18 macOS 启动 plist 可疑配置审计
+
+BeagleX Rust 启动项审计复用已有受限 plist 解析，新增 Kudu 上游 `analyzePlist` 的五类只读启发式：程序位于临时目录或隐藏目录、curl/wget 启动时访问 HTTP(S) URL、固定脚本工具运行编码/混淆内容，以及 `RunAtLoad` 与 `KeepAlive` 同时启用且程序位于非标准目录。现有启动项清单保留 ProgramArguments 和 plist 真值状态供判定；发现作为简中、繁中、英语的复核提示同时进入 BeagleX 复合审计，不执行命令、不修改启动项、不将结果加入可隔离文件 finding。无发现提示和页面说明已同步覆盖新检查。
+
+该项只覆盖当前 macOS 活动 LaunchAgents/LaunchDaemons 审计范围；不代表 Kudu 全量扫描迁移完成，`KUDU_SCAN_FULL_COVERAGE_MIGRATED` 仍为 false。格式化及锁定离线 macOS `cargo check` 通过；未运行测试、GUI、真实 plist 扫描或 Windows/Linux 构建。

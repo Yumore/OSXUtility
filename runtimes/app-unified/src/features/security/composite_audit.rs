@@ -27,6 +27,7 @@ pub struct Finding {
     pub title: String,
     pub detail: String,
     pub path: Option<String>,
+    pub message_key: Option<&'static str>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -127,6 +128,7 @@ fn scan_clamav(report: &mut Report, started: Instant) {
                         title: threat.virus.clone(),
                         detail: "ClamAV reported a detection in a common malware scan location. Review the file before taking action.".to_owned(),
                         path: Some(threat.path.clone()),
+                        message_key: None,
                     },
                 );
             }
@@ -192,6 +194,7 @@ fn scan_launch_items(report: &mut Report, started: Instant) {
                         title: item.title.clone(),
                         detail: item.detail.clone(),
                         path: Some(item.launch_item_path.clone()),
+                        message_key: item.message_key,
                     },
                 );
             }
@@ -235,6 +238,7 @@ fn scan_network_processes(report: &mut Report, started: Instant) {
                         title: format!("PID {} requires signature review", item.pid),
                         detail: item.detail.clone(),
                         path: Some(item.path.clone()),
+                        message_key: None,
                     },
                 );
             }
@@ -281,6 +285,7 @@ fn scan_permissions(report: &mut Report, started: Instant) {
                         title: format!("{} sensitive permissions", item.bundle_identifier),
                         detail: format!("{}: {}", item.services.join(", "), item.detail),
                         path: item.application_path.clone(),
+                        message_key: None,
                     },
                 );
             }
@@ -323,6 +328,7 @@ fn scan_malware_markers(report: &mut Report, started: Instant) {
                         detail: "A path marker matched; this does not prove the item is infected."
                             .to_owned(),
                         path: Some(item.path.display().to_string()),
+                        message_key: None,
                     },
                 );
             }
@@ -365,6 +371,7 @@ fn scan_process_visibility(report: &mut Report, started: Instant) {
                         detail: "Persistent process-list difference; review with another scanner."
                             .to_owned(),
                         path: item.path.clone(),
+                        message_key: None,
                     },
                 );
             }
@@ -434,6 +441,7 @@ fn scan_hosts_integrity(report: &mut Report, started: Instant) {
                         title: result.status.label().to_owned(),
                         detail: detail.clone(),
                         path: Some("/etc/hosts".to_owned()),
+                        message_key: None,
                     },
                 );
             }
@@ -459,6 +467,7 @@ fn scan_machunt(report: &mut Report, started: Instant) {
                         title: item.title.clone(),
                         detail: item.detail.clone(),
                         path: item.path.clone(),
+                        message_key: None,
                     },
                 );
             }

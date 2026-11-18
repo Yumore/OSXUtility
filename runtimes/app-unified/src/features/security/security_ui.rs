@@ -7,6 +7,19 @@ use app_core::defender_status::DefenderStatus;
 use eframe::egui;
 use std::sync::mpsc;
 
+fn localized_launch_category(
+    language: crate::language::Language,
+    category: &str,
+) -> Option<&'static str> {
+    let key = match category {
+        "service" => "beaglex_launch_category_service",
+        "startup item" => "beaglex_launch_category_startup_item",
+        "application" => "beaglex_launch_category_application",
+        _ => return None,
+    };
+    Some(crate::language::text(language, key))
+}
+
 impl UnifiedApp {
     pub(super) fn show_security(&mut self, ui: &mut egui::Ui) {
         let language = self.preferences.language;
@@ -226,11 +239,23 @@ impl UnifiedApp {
                                         "warning" => app_material::warning(),
                                         _ => app_material::text_secondary(),
                                     };
+                                    let category =
+                                        localized_launch_category(language, &finding.category)
+                                            .unwrap_or(&finding.category);
                                     ui.colored_label(
                                         color,
-                                        format!("{} · {}", finding.category, finding.title),
+                                        format!(
+                                            "{} · {}",
+                                            category,
+                                            finding.message_key.map_or_else(
+                                                || finding.title.clone(),
+                                                |key| format!("{} · {}", finding.title, text(key)),
+                                            )
+                                        ),
                                     );
-                                    ui.small(&finding.detail);
+                                    if !finding.detail.is_empty() {
+                                        ui.small(&finding.detail);
+                                    }
                                     if let Some(path) = &finding.path {
                                         ui.small(path);
                                     }
@@ -532,11 +557,23 @@ impl UnifiedApp {
                             .max_height(240.0)
                             .show(ui, |ui| {
                                 for finding in &report.findings {
+                                    let category =
+                                        localized_launch_category(language, finding.category)
+                                            .unwrap_or(finding.category);
                                     ui.colored_label(
                                         app_material::warning(),
-                                        format!("{} · {}", finding.category, finding.title),
+                                        format!(
+                                            "{} · {}",
+                                            category,
+                                            finding.message_key.map_or_else(
+                                                || finding.title.clone(),
+                                                |key| format!("{} · {}", finding.title, text(key)),
+                                            )
+                                        ),
                                     );
-                                    ui.small(&finding.detail);
+                                    if !finding.detail.is_empty() {
+                                        ui.small(&finding.detail);
+                                    }
                                     ui.small(&finding.launch_item_path);
                                 }
                             });

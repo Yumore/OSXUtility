@@ -61,8 +61,11 @@ impl MacStartupKind {
 pub struct MacStartupItem {
     pub label: String,
     pub command: String,
+    pub program_arguments: Vec<String>,
     pub executable: Option<String>,
     pub audit_program: Option<String>,
+    pub run_at_load: bool,
+    pub keep_alive: bool,
     pub parse_failed: bool,
     pub location: String,
     pub kind: MacStartupKind,
@@ -303,6 +306,8 @@ fn scan_with_options(options: ScanOptions) -> Result<MacStartupReport, String> {
                 });
             let command_parts = plist_command(&info);
             let command = command_parts.join(" ");
+            let run_at_load = info.get("RunAtLoad").is_some_and(plist_value_is_truthy);
+            let keep_alive = info.get("KeepAlive").is_some_and(plist_value_is_truthy);
             let executable = command_parts
                 .first()
                 .map(|program| mac_executable_candidate(program));
@@ -319,8 +324,11 @@ fn scan_with_options(options: ScanOptions) -> Result<MacStartupReport, String> {
             report.items.push(MacStartupItem {
                 label,
                 command,
+                program_arguments: command_parts,
                 executable,
                 audit_program,
+                run_at_load,
+                keep_alive,
                 parse_failed,
                 location: path.display().to_string(),
                 kind,
@@ -427,9 +435,14 @@ fn append_app_login_item(home: &Path, report: &mut MacStartupReport) {
     });
     report.items.push(MacStartupItem {
         label: "OSXUtility Unified".to_owned(),
+        program_arguments: (!command.is_empty())
+            .then(|| vec![command.clone()])
+            .unwrap_or_default(),
         command,
         executable,
         audit_program: configured_executable,
+        run_at_load: true,
+        keep_alive: false,
         parse_failed: false,
         location: if enabled {
             active_path.display().to_string()
@@ -886,6 +899,17 @@ fn plist_audit_program(info: &serde_json::Map<String, serde_json::Value>) -> Opt
                 .filter(|program| !program.is_empty())
         })
         .map(str::to_owned)
+}
+
+#[cfg(target_os = "macos")]
+fn plist_value_is_truthy(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Null => false,
+        serde_json::Value::Bool(value) => *value,
+        serde_json::Value::Number(value) => value.as_f64().is_some_and(|value| value != 0.0),
+        serde_json::Value::String(value) => !value.is_empty(),
+        serde_json::Value::Array(_) | serde_json::Value::Object(_) => true,
+    }
 }
 
 #[cfg(target_os = "macos")]

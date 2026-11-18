@@ -5,6 +5,8 @@ use std::path::Path;
 #[cfg(target_os = "macos")]
 use std::process::{Command, Stdio};
 #[cfg(target_os = "macos")]
+use std::sync::OnceLock;
+#[cfg(target_os = "macos")]
 use std::time::{Duration, Instant};
 
 #[cfg(target_os = "macos")]
@@ -26,6 +28,7 @@ pub struct Finding {
     pub title: String,
     pub detail: String,
     pub launch_item_path: String,
+    pub message_key: Option<&'static str>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -90,6 +93,7 @@ fn scan_macos() -> Result<Report, String> {
                         item.kind.label()
                     ),
                     launch_item_path: item.location,
+                    message_key: None,
                 },
             );
             continue;
@@ -102,6 +106,18 @@ fn scan_macos() -> Result<Report, String> {
             ));
             continue;
         }
+        for message_key in suspicious_configuration_keys(&item) {
+            push_finding(
+                &mut report,
+                Finding {
+                    category: category(item.kind),
+                    title: item.label.clone(),
+                    detail: String::new(),
+                    launch_item_path: item.location.clone(),
+                    message_key: Some(message_key),
+                },
+            );
+        }
         if !Path::new(executable).exists() {
             push_finding(
                 &mut report,
@@ -110,6 +126,7 @@ fn scan_macos() -> Result<Report, String> {
                     title: format!("{} points to a missing binary", item.label),
                     detail: format!("Executable path: {executable}"),
                     launch_item_path: item.location,
+                    message_key: None,
                 },
             );
             continue;
@@ -139,6 +156,7 @@ fn scan_macos() -> Result<Report, String> {
                     ),
                     detail: format!("{}: {executable}", item.kind.label()),
                     launch_item_path: item.location,
+                    message_key: None,
                 },
             ),
             SignatureStatus::TimedOut => {
@@ -166,6 +184,81 @@ fn scan_macos() -> Result<Report, String> {
         report.truncated = true;
     }
     Ok(report)
+}
+
+#[cfg(target_os = "macos")]
+fn suspicious_configuration_keys(item: &startup_macos::MacStartupItem) -> Vec<&'static str> {
+    let Some(program) = item.audit_program.as_deref().or(item.executable.as_deref()) else {
+        return Vec::new();
+    };
+    let mut findings = Vec::new();
+    let normalized_program = program.to_lowercase();
+    if ["/tmp/", "/private/tmp/", "/var/tmp/"]
+        .iter()
+        .any(|prefix| normalized_program.starts_with(prefix))
+    {
+        findings.push("beaglex_launch_reason_temp_program");
+    }
+    static HIDDEN_DIRECTORY: OnceLock<regex::Regex> = OnceLock::new();
+    let has_hidden_directory = HIDDEN_DIRECTORY
+        .get_or_init(|| regex::Regex::new(r"/\.[^/]+/").expect("fixed regex is valid"))
+        .is_match(program);
+    if has_hidden_directory && !normalized_program.contains("/.local/bin/") {
+        findings.push("beaglex_launch_reason_hidden_program");
+    }
+
+    let arguments = item.program_arguments.join(" ");
+    static DOWNLOAD_COMMAND: OnceLock<regex::Regex> = OnceLock::new();
+    let has_download_command = DOWNLOAD_COMMAND
+        .get_or_init(|| regex::Regex::new(r"\b(curl|wget)\b").expect("fixed regex is valid"))
+        .is_match(&arguments);
+    if has_download_command && (arguments.contains("http://") || arguments.contains("https://")) {
+        findings.push("beaglex_launch_reason_downloads_url");
+    }
+
+    let first_argument = item
+        .program_arguments
+        .first()
+        .and_then(|argument| std::path::Path::new(argument).file_name())
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    let program_name = std::path::Path::new(program)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    let uses_script_tool = [
+        "osascript",
+        "python",
+        "python3",
+        "bash",
+        "sh",
+        "ruby",
+        "perl",
+    ]
+    .iter()
+    .any(|tool| first_argument == *tool || program_name == *tool);
+    static OBFUSCATED_SCRIPT: OnceLock<regex::Regex> = OnceLock::new();
+    if uses_script_tool
+        && OBFUSCATED_SCRIPT
+            .get_or_init(|| {
+                regex::Regex::new(r"base64|eval\(|exec\(|decode|openssl\s+enc")
+                    .expect("fixed regex is valid")
+            })
+            .is_match(&arguments)
+    {
+        findings.push("beaglex_launch_reason_obfuscated_script");
+    }
+
+    if item.run_at_load
+        && item.keep_alive
+        && !normalized_program.is_empty()
+        && !["/applications/", "/library/", "/usr/", "/system/", "/opt/"]
+            .iter()
+            .any(|prefix| normalized_program.starts_with(prefix))
+    {
+        findings.push("beaglex_launch_reason_aggressive_persistence");
+    }
+    findings
 }
 
 #[cfg(target_os = "macos")]
