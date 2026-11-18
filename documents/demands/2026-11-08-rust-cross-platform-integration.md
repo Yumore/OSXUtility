@@ -1192,9 +1192,15 @@ Toolbox 线程句柄由 Activity 统一持有；等待通过线程完成状态�
 
 ## 2026-11-18 Cleaner Plus 旧版计划清理日志只读接入
 
-统一 Windows 计划清理日志列表现在同时发现 Rust 当前日志目录和旧版 Cleaner Plus 配置目录下的 `scheduled_logs`。历史文件只读列出和预览，不复制、移动或删除；来源标签显示 Rust 或旧版配置目录路径，避免同名日志混淆。列表按文件修改时间倒序并最多保留 200 项，预览仍要求文件名匹配、普通文件、路径不含重解析点且内容不超过 2 MiB。打开日志文件夹仍指向 Rust 当前写入目录。
+统一 Windows 计划清理日志列表现在同时发现 Rust 当前日志目录、旧版 Rust 固定目录和旧版 Cleaner Plus 配置目录下的 `scheduled_logs`。历史文件只读列出和预览，不复制、移动或删除；来源标签显示 Rust 或来源目录路径，避免同名日志混淆。列表按文件修改时间倒序并最多保留 200 项，预览仍要求文件名匹配、普通文件、路径不含重解析点且内容不超过 2 MiB。打开日志文件夹仍指向 Rust 当前写入目录。
 
 定向 rustfmt、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；主机编译未验证 Windows 专属路径、真实旧配置目录或 UI，未运行测试。
+
+## 2026-11-18 Cleaner Plus 计划预设和日志跟随数据目录
+
+计划任务预设改为存放在所选 Cleaner Plus 数据目录根下。首次访问和目录切换前，优先从旧 Rust 固定目录迁入，再从 Python 定位目录补齐缺失预设；单文件沿用 4 MiB 上限，目标已有文件优先，旧源保留。Rust UI 和 `app-cli` 定时清理日志都改为在所选目录的 `scheduled_logs` 下读写；切换目录时按当前 Rust 目录、旧 Rust 固定目录、旧 Python 配置目录的优先顺序合并同名日志，再按源修改时间复制有效日志文件。单文件最多 64 MiB、最多 20,000 个文件/2 GiB，最多扫描 100,000 个目录项。超限会取消目录切换并保留当前选择与旧源。旧 Rust 固定目录和旧 Python 配置目录日志继续只读列出。
+
+定向 rustfmt、`git diff --check` 及带 stub 平台函数的临时 host harness（配置目录、计划预设和日志 provider 非 Windows 路径）通过。完整 Windows 目标未编译；当前 sysroot 只有 `x86_64-apple-darwin`。未运行测试、Windows 任务或真实日志操作。
 
 ## 2026-11-18 Cleaner Plus 计划任务枚举回退迁入 Rust
 

@@ -57,7 +57,7 @@ impl WindowsScheduledCleanupTaskManager {
             true,
             &mut logs,
         )?;
-        let legacy_directories = crate::legacy_ccleaner_config::legacy_config_directories()?;
+        let legacy_directories = legacy_scheduled_log_directories()?;
         for legacy_directory in legacy_directories {
             let legacy_log_directory = legacy_directory.join("scheduled_logs");
             if legacy_log_directory == directory {
@@ -89,8 +89,7 @@ impl WindowsScheduledCleanupTaskManager {
         let directory = match &log.source {
             ScheduledCleanupLogSource::Current => scheduled_logs_directory()?,
             ScheduledCleanupLogSource::LegacyConfig { directory } => {
-                if !crate::legacy_ccleaner_config::legacy_config_directories()?.contains(directory)
-                {
+                if !legacy_scheduled_log_directories()?.contains(directory) {
                     return Err(AppError::new(
                         "计划清理日志来源已不再是受支持的旧配置目录。",
                     ));
@@ -618,17 +617,20 @@ fn validate_scheduled_uninstall_configuration(
 }
 
 fn scheduled_logs_directory() -> Result<PathBuf, AppError> {
-    let local_app_data = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .ok_or_else(|| AppError::new("无法确定用户的本地应用数据目录。"))?;
-    Ok(local_app_data
-        .join("AntiDefender")
-        .join("Ccleaner")
-        .join("scheduled_logs"))
+    Ok(crate::current_ccleaner_data_directory()?.join("scheduled_logs"))
 }
 
-fn is_scheduled_cleanup_log_filename(filename: &str) -> bool {
+fn legacy_scheduled_log_directories() -> Result<Vec<PathBuf>, AppError> {
+    let mut directories = crate::legacy_ccleaner_config::legacy_config_directories()?;
+    for directory in crate::ccleaner_config_directory::previous_rust_ccleaner_data_directories() {
+        if !directories.contains(&directory) {
+            directories.push(directory);
+        }
+    }
+    Ok(directories)
+}
+
+pub(crate) fn is_scheduled_cleanup_log_filename(filename: &str) -> bool {
     filename.starts_with("scheduled_clean_")
         && filename.ends_with(".log")
         && PathBuf::from(filename)

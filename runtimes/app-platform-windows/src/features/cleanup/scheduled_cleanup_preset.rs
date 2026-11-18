@@ -206,15 +206,10 @@ fn current_timestamp() -> String {
 }
 
 fn preset_store_path() -> Result<PathBuf, AppError> {
-    let local_app_data = std::env::var_os("LOCALAPPDATA")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .ok_or_else(|| AppError::new("未设置有效的 LOCALAPPDATA，无法读取定时任务预设。"))?;
-    Ok(local_app_data
-        .join("AntiDefender")
-        .join("Ccleaner")
-        .join("scheduled_task_presets.json"))
+    Ok(
+        crate::ccleaner_config_directory::migrate_legacy_scheduled_preset_to_current()?
+            .join("scheduled_task_presets.json"),
+    )
 }
 
 fn migrate_legacy_presets(destination: &Path) -> Result<(), AppError> {

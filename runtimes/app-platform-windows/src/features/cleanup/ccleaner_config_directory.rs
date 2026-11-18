@@ -3,6 +3,7 @@ use app_core::error::AppError;
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::{collections::BTreeMap, time::SystemTime};
 
 use crate::ccleaner_builtin_rules::ensure_no_reparse_ancestors;
 
@@ -15,11 +16,20 @@ const MAX_MANAGER_PREFERENCES_BYTES: u64 = 256 * 1024;
 const RULE_PACK_DIRECTORY: &str = "ccleaner-rule-packs";
 const MAX_MIGRATED_RULE_PACK_COUNT: usize = 256;
 const MAX_MIGRATED_RULE_PACK_CACHE_BYTES: usize = 64 * 1024 * 1024;
+const SCHEDULED_LOG_DIRECTORY: &str = "scheduled_logs";
+const MAX_MIGRATED_SCHEDULED_LOG_FILES: usize = 20_000;
+const MAX_SCANNED_SCHEDULED_LOG_ENTRIES: usize = 100_000;
+const MAX_MIGRATED_SCHEDULED_LOG_FILE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_MIGRATED_SCHEDULED_LOG_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const TOOLBOX_STATE_FILES: [(&str, u64); 2] = [
     ("toolbox_link_history.json", 1024 * 1024),
     ("toolbox_migration_journal.json", 4 * 1024 * 1024),
 ];
-const STATE_FILES: [(&str, u64); 5] = [
+const SCHEDULED_PRESET_STATE_FILE: (&str, u64) = (
+    "scheduled_task_presets.json",
+    app_core::scheduled_cleanup_preset::MAX_SCHEDULED_CLEANUP_PRESET_BYTES as u64,
+);
+const STATE_FILES: [(&str, u64); 6] = [
     ("ccleaner-default-rule-state.json", MAX_RULE_STATE_BYTES),
     ("ccleaner-custom-rules.json", MAX_CUSTOM_RULE_BYTES),
     (
@@ -28,6 +38,7 @@ const STATE_FILES: [(&str, u64); 5] = [
     ),
     TOOLBOX_STATE_FILES[0],
     TOOLBOX_STATE_FILES[1],
+    SCHEDULED_PRESET_STATE_FILE,
 ];
 
 #[derive(Deserialize, Serialize)]
@@ -110,6 +121,7 @@ pub fn set_ccleaner_data_directory(directory: Option<&Path>) -> Result<PathBuf, 
             .map_err(|error| AppError::new(format!("创建 Cleaner Plus 配置目录失败：{error}")))?;
         ensure_no_reparse_ancestors(&target)?;
         migrate_legacy_toolbox_state_to(&current)?;
+        migrate_legacy_scheduled_preset_to(&current)?;
         migrate_supported_state(&current, &target)?;
     }
 
@@ -140,6 +152,49 @@ fn migrate_legacy_toolbox_state_to(destination: &Path) -> Result<(), AppError> {
         }
     }
     Ok(())
+}
+
+pub(crate) fn migrate_legacy_scheduled_preset_to_current() -> Result<PathBuf, AppError> {
+    let current = current_ccleaner_data_directory()?;
+    migrate_legacy_scheduled_preset_to(&current)?;
+    Ok(current)
+}
+
+fn migrate_legacy_scheduled_preset_to(destination: &Path) -> Result<(), AppError> {
+    ensure_no_reparse_ancestors(destination)?;
+    std::fs::create_dir_all(destination)
+        .map_err(|error| AppError::new(format!("创建 Cleaner Plus 配置目录失败：{error}")))?;
+    ensure_no_reparse_ancestors(destination)?;
+
+    let (filename, size_limit) = SCHEDULED_PRESET_STATE_FILE;
+    let destination_file = destination.join(filename);
+    if destination_file_exists(&destination_file, size_limit)? {
+        return Ok(());
+    }
+
+    let previous_rust_directories = previous_rust_ccleaner_data_directories();
+    let legacy_directories = crate::legacy_ccleaner_config::legacy_runtime_config_directories();
+    for source in previous_rust_directories
+        .into_iter()
+        .chain(legacy_directories)
+    {
+        if source == destination {
+            continue;
+        }
+        copy_missing_regular_file(&source, destination, filename, size_limit)?;
+        if destination_file_exists(&destination_file, size_limit)? {
+            break;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn previous_rust_ccleaner_data_directories() -> Vec<PathBuf> {
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .map(|path| vec![path.join("AntiDefender").join("Ccleaner")])
+        .unwrap_or_default()
 }
 
 fn default_ccleaner_data_directory() -> Result<PathBuf, AppError> {
@@ -195,7 +250,137 @@ fn migrate_supported_state(source: &Path, destination: &Path) -> Result<(), AppE
     for (filename, size_limit) in STATE_FILES {
         copy_missing_regular_file(source, destination, filename, size_limit)?;
     }
-    migrate_rule_pack_cache(source, destination)
+    migrate_rule_pack_cache(source, destination)?;
+    migrate_scheduled_cleanup_logs(source, destination)
+}
+
+fn migrate_scheduled_cleanup_logs(source: &Path, destination: &Path) -> Result<(), AppError> {
+    let mut source_directories = vec![source.to_path_buf()];
+    source_directories.extend(previous_rust_ccleaner_data_directories());
+    source_directories.extend(crate::legacy_ccleaner_config::legacy_runtime_config_directories());
+    let mut unique_source_directories = Vec::new();
+    for source_directory in source_directories {
+        if source_directory != destination && !unique_source_directories.contains(&source_directory)
+        {
+            unique_source_directories.push(source_directory);
+        }
+    }
+
+    let mut scanned_entries = 0usize;
+    let mut candidates = BTreeMap::<String, (SystemTime, PathBuf)>::new();
+    let mut candidate_bytes = 0u64;
+    let destination_directory = destination.join(SCHEDULED_LOG_DIRECTORY);
+    for source_directory in unique_source_directories {
+        let source_directory = source_directory.join(SCHEDULED_LOG_DIRECTORY);
+        match std::fs::symlink_metadata(&source_directory) {
+            Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {}
+            Ok(_) => return Err(AppError::new("计划清理日志源路径必须是普通目录。")),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                return Err(AppError::new(format!(
+                    "检查计划清理日志源目录失败：{error}"
+                )));
+            }
+        }
+        ensure_no_reparse_ancestors(&source_directory)?;
+        let entries = std::fs::read_dir(&source_directory)
+            .map_err(|error| AppError::new(format!("读取计划清理日志源目录失败：{error}")))?;
+        for entry in entries {
+            scanned_entries = scanned_entries.saturating_add(1);
+            if scanned_entries > MAX_SCANNED_SCHEDULED_LOG_ENTRIES {
+                return Err(AppError::new("计划清理日志条目超过迁移扫描上限。"));
+            }
+            let entry = entry
+                .map_err(|error| AppError::new(format!("读取计划清理日志条目失败：{error}")))?;
+            let Some(filename) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if !crate::scheduled_cleanup_task::is_scheduled_cleanup_log_filename(&filename)
+                || candidates.contains_key(&filename)
+            {
+                continue;
+            }
+
+            let destination_file = destination_directory.join(&filename);
+            if scheduled_log_destination_exists(&destination_file)? {
+                continue;
+            }
+            let source_file = entry.path();
+            let source_metadata = std::fs::symlink_metadata(&source_file)
+                .map_err(|error| AppError::new(format!("读取计划清理日志信息失败：{error}")))?;
+            if !source_metadata.is_file() || source_metadata.file_type().is_symlink() {
+                continue;
+            }
+            ensure_no_reparse_ancestors(&source_file)?;
+            if source_metadata.len() > MAX_MIGRATED_SCHEDULED_LOG_FILE_BYTES {
+                return Err(AppError::new(format!(
+                    "计划清理日志 {filename} 超过迁移单文件上限。"
+                )));
+            }
+            if candidates.len() >= MAX_MIGRATED_SCHEDULED_LOG_FILES
+                || candidate_bytes.saturating_add(source_metadata.len())
+                    > MAX_MIGRATED_SCHEDULED_LOG_BYTES
+            {
+                return Err(AppError::new("计划清理日志超出迁移总量上限。"));
+            }
+            candidate_bytes = candidate_bytes.saturating_add(source_metadata.len());
+            candidates.insert(
+                filename,
+                (
+                    source_metadata.modified().unwrap_or(std::time::UNIX_EPOCH),
+                    source_file,
+                ),
+            );
+        }
+    }
+
+    if candidates.is_empty() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&destination_directory)
+        .map_err(|error| AppError::new(format!("创建计划清理日志目录失败：{error}")))?;
+    ensure_no_reparse_ancestors(&destination_directory)?;
+
+    let mut candidates = candidates.into_iter().collect::<Vec<_>>();
+    candidates.sort_by(
+        |(left_name, (left_time, _)), (right_name, (right_time, _))| {
+            left_time
+                .cmp(right_time)
+                .then_with(|| left_name.cmp(right_name))
+        },
+    );
+    let mut copied_bytes = 0u64;
+    for (filename, (_, source_file)) in candidates {
+        let destination_file = destination_directory.join(&filename);
+        let mut bytes = Vec::new();
+        std::fs::File::open(&source_file)
+            .and_then(|file| {
+                file.take(MAX_MIGRATED_SCHEDULED_LOG_FILE_BYTES + 1)
+                    .read_to_end(&mut bytes)
+            })
+            .map_err(|error| AppError::new(format!("读取计划清理日志失败：{error}")))?;
+        if bytes.len() as u64 > MAX_MIGRATED_SCHEDULED_LOG_FILE_BYTES {
+            return Err(AppError::new(format!(
+                "计划清理日志 {filename} 在读取期间超过迁移单文件上限。"
+            )));
+        }
+        if copied_bytes.saturating_add(bytes.len() as u64) > MAX_MIGRATED_SCHEDULED_LOG_BYTES {
+            return Err(AppError::new("计划清理日志超出迁移总量上限。"));
+        }
+        write_missing_file(&destination_file, &bytes)?;
+        copied_bytes = copied_bytes.saturating_add(bytes.len() as u64);
+    }
+    Ok(())
+}
+
+fn scheduled_log_destination_exists(path: &Path) -> Result<bool, AppError> {
+    ensure_no_reparse_ancestors(path)?;
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_file() && !metadata.file_type().is_symlink() => Ok(true),
+        Ok(_) => Err(AppError::new("计划清理日志目标路径不是普通文件。")),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(AppError::new(format!("检查计划清理日志目标失败：{error}"))),
+    }
 }
 
 fn copy_missing_regular_file(

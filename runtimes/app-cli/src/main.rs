@@ -4967,11 +4967,8 @@ fn run_scheduled_cleanup(
 fn write_scheduled_cleanup_log(lines: &[String]) -> Result<(), String> {
     use std::io::Write;
 
-    let local_app_data = std::env::var_os("LOCALAPPDATA")
-        .ok_or_else(|| "未设置 LOCALAPPDATA，无法保存定时清理日志。".to_owned())?;
-    let log_directory = std::path::PathBuf::from(local_app_data)
-        .join("AntiDefender")
-        .join("Ccleaner")
+    let log_directory = app_platform_windows::current_ccleaner_data_directory()
+        .map_err(|error| format!("无法读取 Cleaner Plus 数据目录：{error}"))?
         .join("scheduled_logs");
     std::fs::create_dir_all(&log_directory)
         .map_err(|error| format!("无法创建定时清理日志目录：{error}"))?;
