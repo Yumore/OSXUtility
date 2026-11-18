@@ -1379,6 +1379,6 @@ Windows PowerShell 的 `CentralManager` / `Execute` 角色流程也已接入 Rus
 
 ## Windows Rust 构建动作分发迁入 Rust（2026-11-18）
 
-`runtimes/build-orchestrator` 承接原 `scripts/BuildRust.ps1` 的 Validate、Format、Lint、Test、Build、Release、ReleaseTool 七种动作，调用项目本地 `rustup` 与固定 Windows GNU toolchain。Rust 入口保留本地 Cargo/Rustup/MinGW 前置条件检查、Cargo/rustc 并发进程检测、Cargo 退出码传播，并以目标目录文件锁防止两个分发动作并发执行。原 PowerShell 文件缩为工具链环境引导、必要的首次/增量 Rust runner 编译及参数转发；现有 Defender 和 Release PowerShell 调用方暂保持兼容。
+`runtimes/build-orchestrator` 承接原 `scripts/BuildRust.ps1` 的 Validate、Format、Lint、Test、Build、Release、ReleaseTool 七种动作，调用项目本地 `rustup` 与固定 Windows GNU toolchain。Rust 入口保留本地 Cargo/Rustup/MinGW 前置条件检查、Cargo/rustc 并发进程检测、Cargo 退出码传播，并以目标目录文件锁防止两个分发动作并发执行。新增 `BuildMain` 和 `FinalizeRelease` 动作，直接调用 Rust `antidefender-release` 的 `build-main`、`release` 或 `validate`；`MainOnly`、LauncherOutputPath 及发行验证选项由 Rust runner/发行 CLI 验证。相对 LauncherOutputPath 按调用目录解析并在构建前限制到项目 `outputs/` 下，发行 CLI 再检查保留路径、重解析祖先和文件类型。`BuildDefenderExe.ps1` 与 `FinalizeAntiDefenderRelease.ps1` 现在只做 PowerShell 参数适配并调用 Rust runner；旧 PowerShell 文件仍是兼容入口。
 
-这只迁入 Cargo 构建动作分发，不代表 PowerShell 源码整体清理完成。最终清理前仍需将调用方改为直接使用 Rust runner/Cargo，并审计其它第一方 PowerShell、Kudu JS/TS 及上游保留源码。当前仅在 macOS 主机对 helper 执行锁定离线 Cargo 检查；未执行 Windows PowerShell、Windows GNU 目标、测试、Lint、Release 或 MinGW windres。
+这只迁入构建和发行编排，不代表 PowerShell 源码整体清理完成。最终清理前仍需将兼容入口改为直接使用 Rust runner/Cargo，并审计其它第一方 PowerShell、Kudu JS/TS 及上游保留源码。当前仅在 macOS 主机对 helper 执行锁定离线 Cargo 检查和 Clippy；未执行 Windows PowerShell、Windows GNU 目标、测试、发行或 MinGW windres。

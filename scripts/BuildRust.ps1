@@ -1,7 +1,11 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Validate', 'Format', 'Lint', 'Test', 'Build', 'Release', 'ReleaseTool')]
-    [string]$Action = 'Validate'
+    [ValidateSet('Validate', 'Format', 'Lint', 'Test', 'Build', 'Release', 'ReleaseTool', 'BuildMain', 'FinalizeRelease')]
+    [string]$Action = 'Validate',
+    [switch]$MainOnly,
+    [string]$LauncherOutputPath,
+    [switch]$SkipAssetPreparation,
+    [switch]$ValidateOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -39,7 +43,21 @@ if (-not (Test-Path -LiteralPath $orchestrator -PathType Leaf)) {
     throw "Rust build orchestrator binary is missing: $orchestrator"
 }
 
-& $orchestrator $Action
+$runnerArguments = @()
+if ($MainOnly) {
+    $runnerArguments += '--main-only'
+}
+if (-not [string]::IsNullOrWhiteSpace($LauncherOutputPath)) {
+    $runnerArguments += @('--launcher-output', $LauncherOutputPath)
+}
+if ($SkipAssetPreparation) {
+    $runnerArguments += '--skip-asset-preparation'
+}
+if ($ValidateOnly) {
+    $runnerArguments += '--validate-only'
+}
+
+& $orchestrator $Action @runnerArguments
 if ($LASTEXITCODE -ne 0) {
     throw "Rust build action '$Action' failed with exit code $LASTEXITCODE."
 }

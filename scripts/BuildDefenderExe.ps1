@@ -15,37 +15,23 @@ if ($MainOnly -and -not [string]::IsNullOrWhiteSpace($LauncherOutputPath)) {
     throw 'LauncherOutputPath cannot be combined with MainOnly; the main program is built to the project root.'
 }
 
-$resolvedLauncherOutputPath = $null
-if (-not [string]::IsNullOrWhiteSpace($LauncherOutputPath)) {
-    $outputsRoot = [IO.Path]::GetFullPath((Join-Path $toolRoot 'outputs')).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
-    $outputsPrefix = $outputsRoot + [IO.Path]::DirectorySeparatorChar
-    $resolvedLauncherOutputPath = [IO.Path]::GetFullPath($LauncherOutputPath)
-    if (-not $resolvedLauncherOutputPath.StartsWith($outputsPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-        throw 'LauncherOutputPath must be inside the project outputs directory.'
-    }
-}
-
 $rustBuildScript = Join-Path $toolRoot 'scripts\BuildRust.ps1'
-$releaseTool = Join-Path $toolRoot 'outputs\cargo-target\x86_64-pc-windows-gnu\release\antidefender-release.exe'
+$pwshPath = Join-Path $PSHOME 'pwsh.exe'
 if (-not (Test-Path -LiteralPath $rustBuildScript -PathType Leaf)) {
     throw "Rust build bootstrap script is missing: $rustBuildScript"
 }
-$pwshPath = Join-Path $PSHOME 'pwsh.exe'
 if (-not (Test-Path -LiteralPath $pwshPath -PathType Leaf)) {
     throw "PowerShell 7 executable is missing: $pwshPath"
 }
 
-$env:ANTI_DEFENDER_PROJECT_ROOT = $toolRoot
-& $pwshPath -NoLogo -NoProfile -File $rustBuildScript -Action ReleaseTool
-if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $releaseTool -PathType Leaf)) {
-    throw "Rust release orchestration build failed with exit code $LASTEXITCODE."
+$buildArguments = @('-Action', 'BuildMain')
+if ($MainOnly) {
+    $buildArguments += '-MainOnly'
 }
-
-$releaseArguments = @('build-main')
-if ($null -ne $resolvedLauncherOutputPath) {
-    $releaseArguments += @('--launcher-output', $resolvedLauncherOutputPath)
+if (-not [string]::IsNullOrWhiteSpace($LauncherOutputPath)) {
+    $buildArguments += @('-LauncherOutputPath', $LauncherOutputPath)
 }
-& $releaseTool @releaseArguments
+& $pwshPath -NoLogo -NoProfile -File $rustBuildScript @buildArguments
 if ($LASTEXITCODE -ne 0) {
     throw "Rust main deployment failed with exit code $LASTEXITCODE."
 }

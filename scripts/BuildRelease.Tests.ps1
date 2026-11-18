@@ -12,6 +12,6 @@ Describe 'Legacy maintenance static hygiene' {
         }
         $finalizer = Get-Content -LiteralPath (Join-Path $toolRoot 'scripts\release\FinalizeAntiDefenderRelease.ps1') -Raw -Encoding UTF8
         $finalizer | Should Not Match 'DismPlusRuntime|Dism\+\+'
-        $finalizer | Should Match 'antidefender-release'
+        $finalizer | Should Match 'FinalizeRelease'
     }
 }
