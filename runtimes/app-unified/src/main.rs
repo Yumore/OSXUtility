@@ -69,6 +69,9 @@ mod cleanup;
 mod disk_scan_profile;
 #[path = "features/cleanup/cleanup_ui.rs"]
 mod cleanup_ui;
+#[cfg(unix)]
+#[path = "features/cleanup/kudu_privacy_traces_panel.rs"]
+mod kudu_privacy_traces_panel;
 #[path = "features/cleanup/file_context_actions.rs"]
 mod file_context_actions;
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -831,6 +834,8 @@ struct UnifiedApp {
     full_disk_large_files_panel: cleanup_ui::FullDiskLargeFilesPanel,
     #[cfg(windows)]
     app_space: app_space::AppSpacePanel,
+    #[cfg(unix)]
+    kudu_privacy_traces_panel: kudu_privacy_traces_panel::KuduPrivacyTracesPanel,
     #[cfg(windows)]
     windows_clear_panel: windows_clear_panel::WindowsClearPanel,
     #[cfg(windows)]
@@ -1791,6 +1796,9 @@ impl UnifiedApp {
         });
         #[cfg(windows)]
         let app_space = app_space::AppSpacePanel::new(activity_task_handle.clone());
+        #[cfg(unix)]
+        let kudu_privacy_traces_panel =
+            kudu_privacy_traces_panel::KuduPrivacyTracesPanel::default();
         #[cfg(windows)]
         let windows_clear_panel =
             windows_clear_panel::WindowsClearPanel::new(activity_task_handle.clone());
@@ -2489,6 +2497,8 @@ impl UnifiedApp {
             full_disk_large_files_panel: cleanup_ui::FullDiskLargeFilesPanel::default(),
             #[cfg(windows)]
             app_space,
+            #[cfg(unix)]
+            kudu_privacy_traces_panel,
             #[cfg(windows)]
             windows_clear_panel,
             #[cfg(windows)]
@@ -4593,6 +4603,10 @@ impl UnifiedApp {
                         || self.uninstall_history_panel.busy()
                         || self.mac_app_uninstall_panel.busy();
                 }
+                #[cfg(unix)]
+                {
+                    busy |= self.kudu_privacy_traces_panel.is_busy();
+                }
                 busy
             }
     }
@@ -5748,6 +5762,8 @@ impl UnifiedApp {
         }
         #[cfg(windows)]
         self.app_space.poll(context, self.preferences.language);
+        #[cfg(unix)]
+        self.kudu_privacy_traces_panel.poll(context);
         self.android_device_panel.poll(context);
         #[cfg(windows)]
         if let Some(success) = self.android_device_panel.take_platform_tools_history_event() {
@@ -6267,6 +6283,9 @@ impl UnifiedApp {
                 self.duplicate_scan_cancel = None;
             }
             Some(Ok(Err(cleanup::DuplicateScanError::Failed(error)))) => {
+                if let Some(activity) = self.duplicate_activity.as_ref() {
+                    activity.log(crate::activity_task_reporter::bounded_activity_detail(&error));
+                }
                 self.finish_duplicate_activity(
                     app_core::status::OperationStatus::Failure,
                     language::text(
@@ -6296,6 +6315,9 @@ impl UnifiedApp {
                     "cleanup_activity_duplicate_failed"
                 };
                 let message = language::text(self.preferences.language, message_key).to_owned();
+                if let Some(activity) = self.duplicate_activity.as_ref() {
+                    activity.log(crate::activity_task_reporter::bounded_activity_detail(&message));
+                }
                 self.finish_duplicate_activity(status, message.clone());
                 self.duplicate_error = Some(message);
                 self.pending_duplicate_scan = None;
@@ -6372,6 +6394,13 @@ impl UnifiedApp {
                         .to_owned(),
                     )
                 };
+                if let Some(activity) = self.duplicate_activity.as_ref() {
+                    let detail = result
+                        .as_ref()
+                        .map(String::as_str)
+                        .unwrap_or_else(|error| error.as_str());
+                    activity.log(crate::activity_task_reporter::bounded_activity_detail(detail));
+                }
                 self.finish_duplicate_activity(status, summary);
                 self.record_cleanup_action(&result);
                 self.duplicate_trash_notice = Some(result);
@@ -6385,6 +6414,9 @@ impl UnifiedApp {
                     "Moving duplicate to {} stopped unexpectedly.",
                     cleanup::trash_name()
                 );
+                if let Some(activity) = self.duplicate_activity.as_ref() {
+                    activity.log(crate::activity_task_reporter::bounded_activity_detail(&error));
+                }
                 self.finish_duplicate_activity(
                     app_core::status::OperationStatus::Failure,
                     language::text(
@@ -6463,6 +6495,9 @@ impl UnifiedApp {
                     self.empty_folder_scan_cancel = None;
                 }
                 Ok(Err(cleanup::EmptyFolderScanError::Failed(error))) => {
+                    if let Some(activity) = self.empty_folder_activity.as_ref() {
+                        activity.log(crate::activity_task_reporter::bounded_activity_detail(&error));
+                    }
                     self.finish_empty_folder_activity(
                         app_core::status::OperationStatus::Failure,
                         language::text(
@@ -6492,6 +6527,9 @@ impl UnifiedApp {
                         "cleanup_activity_empty_folder_scan_failed"
                     };
                     let message = language::text(self.preferences.language, message_key).to_owned();
+                    if let Some(activity) = self.empty_folder_activity.as_ref() {
+                        activity.log(crate::activity_task_reporter::bounded_activity_detail(&message));
+                    }
                     self.finish_empty_folder_activity(
                         status,
                         message.clone(),
@@ -6523,6 +6561,13 @@ impl UnifiedApp {
                     };
                     let summary = language::text(self.preferences.language, summary_key)
                         .replace("{trash}", cleanup::trash_name());
+                    if let Some(activity) = self.empty_folder_activity.as_ref() {
+                        let detail = result
+                            .as_ref()
+                            .map(String::as_str)
+                            .unwrap_or_else(|error| error.as_str());
+                        activity.log(crate::activity_task_reporter::bounded_activity_detail(detail));
+                    }
                     self.finish_empty_folder_activity(status, summary);
                     self.record_cleanup_action(&result);
                     self.empty_folder_trash_notice = Some(result);
@@ -6533,6 +6578,9 @@ impl UnifiedApp {
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     let error = "Moving folder to Trash stopped unexpectedly.".to_owned();
+                    if let Some(activity) = self.empty_folder_activity.as_ref() {
+                        activity.log(crate::activity_task_reporter::bounded_activity_detail(&error));
+                    }
                     self.finish_empty_folder_activity(
                         app_core::status::OperationStatus::Unknown,
                         language::text(

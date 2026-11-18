@@ -11,6 +11,34 @@ use std::time::Instant;
 
 use app_core::background_task::TaskMetadata;
 
+pub(crate) fn activity_output_truncated_notice(
+    language: crate::language::Language,
+    count: usize,
+) -> String {
+    crate::language::text_with_values(
+        language,
+        "activity_page_log_truncated",
+        &[("count", count.to_string())],
+    )
+}
+
+pub(crate) fn bounded_activity_detail(value: &str) -> String {
+    const MAX_BYTES: usize = 768;
+    let mut result = String::with_capacity(value.len().min(MAX_BYTES));
+    let mut truncated = false;
+    for character in value.chars().filter(|character| !character.is_control()) {
+        if result.len().saturating_add(character.len_utf8()) > MAX_BYTES - '…'.len_utf8() {
+            truncated = true;
+            break;
+        }
+        result.push(character);
+    }
+    if truncated {
+        result.push('…');
+    }
+    result
+}
+
 pub(crate) struct ActivityTaskReporter {
     metadata: TaskMetadata,
     sender: Sender<ActivityCenterEvent>,

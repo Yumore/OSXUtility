@@ -136,6 +136,7 @@ impl KuduInvalidShortcutsPanel {
                     let configuration_failed = audit.configuration_error.is_some();
                     let error_count =
                         audit.scan_errors.len() + usize::from(audit.configuration_error.is_some());
+                    self.log_scan_details(&audit, language);
                     self.error = None;
                     self.audit = Some(audit);
                     self.selected_paths.clear();
@@ -171,6 +172,7 @@ impl KuduInvalidShortcutsPanel {
                 self.receiver = None;
                 self.operation = None;
                 let failed = result.files.len().saturating_sub(result.moved_file_count);
+                self.log_quarantine_details(&result, language);
                 let detail = invalid_shortcuts_text(
                     language,
                     "invalid_shortcuts_history_quarantine_complete",
@@ -216,6 +218,11 @@ impl KuduInvalidShortcutsPanel {
                         error,
                     ),
                 };
+                if let Some(activity) = self.activity.as_ref() {
+                    activity.log(crate::activity_task_reporter::bounded_activity_detail(
+                        &error,
+                    ));
+                }
                 self.finish_activity(
                     status,
                     crate::language::text(language, summary_key).to_owned(),
@@ -708,6 +715,55 @@ impl KuduInvalidShortcutsPanel {
     fn finish_activity(&mut self, status: OperationStatus, summary: String) {
         if let Some(mut activity) = self.activity.take() {
             activity.finish(status, summary);
+        }
+    }
+
+    fn log_scan_details(
+        &mut self,
+        audit: &InvalidShortcutScanAudit,
+        language: crate::language::Language,
+    ) {
+        const MAX_DETAILS: usize = 40;
+        let Some(activity) = self.activity.as_mut() else {
+            return;
+        };
+        if let Some(error) = &audit.configuration_error {
+            activity.log(crate::activity_task_reporter::bounded_activity_detail(
+                error,
+            ));
+        }
+        for error in audit.scan_errors.iter().take(MAX_DETAILS) {
+            activity.log(crate::activity_task_reporter::bounded_activity_detail(
+                error,
+            ));
+        }
+        let omitted = audit.scan_errors.len().saturating_sub(MAX_DETAILS);
+        if omitted > 0 {
+            activity.log(
+                crate::activity_task_reporter::activity_output_truncated_notice(language, omitted),
+            );
+        }
+    }
+
+    fn log_quarantine_details(
+        &mut self,
+        result: &CleanupOperationResult,
+        language: crate::language::Language,
+    ) {
+        const MAX_DETAILS: usize = 40;
+        let Some(activity) = self.activity.as_mut() else {
+            return;
+        };
+        for file in result.files.iter().take(MAX_DETAILS) {
+            activity.log(crate::activity_task_reporter::bounded_activity_detail(
+                &format!("{}: {}", file.source_path, file.message),
+            ));
+        }
+        let omitted = result.files.len().saturating_sub(MAX_DETAILS);
+        if omitted > 0 {
+            activity.log(
+                crate::activity_task_reporter::activity_output_truncated_notice(language, omitted),
+            );
         }
     }
 

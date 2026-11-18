@@ -817,6 +817,27 @@ impl FullDiskLargeFilesPanel {
             let result = WindowsCleanupExecutor
                 .dispose_for_scheduled_task(&candidates, permanent)
                 .map_err(|error| error.to_string());
+            if let Ok(result) = &result {
+                const MAX_ACTIVITY_DETAILS: usize = 40;
+                for item in result.items.iter().take(MAX_ACTIVITY_DETAILS) {
+                    let outcome = if item.succeeded { "✓" } else { "✗" };
+                    activity.log(crate::activity_task_reporter::bounded_activity_detail(
+                        &format!("{outcome} {}: {}", item.path, item.message),
+                    ));
+                }
+                if result.items.len() > MAX_ACTIVITY_DETAILS {
+                    activity.log(
+                        crate::activity_task_reporter::activity_output_truncated_notice(
+                            language,
+                            result.items.len() - MAX_ACTIVITY_DETAILS,
+                        ),
+                    );
+                }
+            } else if let Err(error) = &result {
+                activity.log(crate::activity_task_reporter::bounded_activity_detail(
+                    error,
+                ));
+            }
             let (status, summary, completed) = match &result {
                 Ok(result) => {
                     let total = result.items.len();

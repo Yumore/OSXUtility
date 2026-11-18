@@ -1,5 +1,93 @@
 use super::panel_message::PanelMessage;
+use crate::activity_task_reporter::ActivityTaskReporter;
 use app_core::status::OperationStatus;
+
+const MAX_ACTIVITY_DETAILS: usize = 40;
+
+pub(super) fn record_details(
+    activity: &mut ActivityTaskReporter,
+    message: &PanelMessage,
+    language: crate::language::Language,
+) {
+    let mut omitted = 0usize;
+    match message {
+        PanelMessage::Inventory(Ok(audit)) => {
+            for detail in audit.scan_errors.iter().take(MAX_ACTIVITY_DETAILS) {
+                activity.log(bounded(detail));
+            }
+            omitted = audit.scan_errors.len().saturating_sub(MAX_ACTIVITY_DETAILS);
+        }
+        PanelMessage::Uninstall(Ok(summary)) => {
+            for detail in summary.details.iter().take(MAX_ACTIVITY_DETAILS) {
+                activity.log(bounded(detail));
+            }
+            omitted = summary.details.len().saturating_sub(MAX_ACTIVITY_DETAILS);
+        }
+        PanelMessage::ForceUninstall(_, Ok(review)) => {
+            let details_count = review.uninstall_summary.details.len();
+            for detail in review
+                .uninstall_summary
+                .details
+                .iter()
+                .take(MAX_ACTIVITY_DETAILS)
+            {
+                activity.log(bounded(detail));
+            }
+            omitted = details_count.saturating_sub(MAX_ACTIVITY_DETAILS);
+            let remaining = MAX_ACTIVITY_DETAILS.saturating_sub(details_count);
+            let mut remaining = remaining;
+            if let Some(audit) = &review.leftover_audit {
+                let logged = audit.scan_errors.len().min(remaining);
+                for detail in audit.scan_errors.iter().take(logged) {
+                    activity.log(bounded(detail));
+                }
+                remaining = remaining.saturating_sub(logged);
+                omitted = omitted.saturating_add(audit.scan_errors.len().saturating_sub(logged));
+            }
+            if let Some(error) = &review.leftover_scan_error {
+                if remaining > 0 {
+                    activity.log(bounded(error));
+                } else {
+                    omitted = omitted.saturating_add(1);
+                }
+            }
+        }
+        PanelMessage::Residues(Ok(audit)) => {
+            for detail in audit.scan_errors.iter().take(MAX_ACTIVITY_DETAILS) {
+                activity.log(bounded(detail));
+            }
+            omitted = audit.scan_errors.len().saturating_sub(MAX_ACTIVITY_DETAILS);
+        }
+        PanelMessage::Quarantine(Ok(result)) | PanelMessage::Restore(Ok(result)) => {
+            activity.log(bounded(&format!("Manifest: {}", result.manifest_path)));
+            for item in result.items.iter().take(MAX_ACTIVITY_DETAILS) {
+                activity.log(bounded(&format!(
+                    "{} · {} · {}: {}",
+                    item.kind.as_str(),
+                    item.name,
+                    item.source_target,
+                    item.message
+                )));
+            }
+            omitted = result.items.len().saturating_sub(MAX_ACTIVITY_DETAILS);
+        }
+        PanelMessage::Inventory(Err(error))
+        | PanelMessage::Uninstall(Err(error))
+        | PanelMessage::ForceUninstall(_, Err(error))
+        | PanelMessage::Residues(Err(error))
+        | PanelMessage::Quarantine(Err(error))
+        | PanelMessage::Restore(Err(error)) => activity.log(bounded(error)),
+    }
+    if omitted > 0 {
+        activity.log(
+            crate::activity_task_reporter::activity_output_truncated_notice(language, omitted),
+        );
+    }
+}
+
+fn bounded(value: &str) -> String {
+    crate::activity_task_reporter::bounded_activity_detail(value)
+}
 
 pub(super) fn result(
     message: &PanelMessage,

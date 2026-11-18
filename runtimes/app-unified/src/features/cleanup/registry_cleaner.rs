@@ -162,6 +162,13 @@ impl KuduRegistryCleanerPanel {
                 }
                 Some(Ok(WorkerMessage::Scan(Err(error)))) => {
                     let cancelled = self.scan_cancel_requested || error == "Operation cancelled";
+                    if error != "Operation cancelled" {
+                        if let Some(activity) = self.activity.as_ref() {
+                            activity.log(crate::activity_task_reporter::bounded_activity_detail(
+                                &error,
+                            ));
+                        }
+                    }
                     let (status, summary) = if cancelled {
                         (
                             app_core::status::OperationStatus::Cancelled,
@@ -234,6 +241,31 @@ impl KuduRegistryCleanerPanel {
                             ("failed", outcome.result.failed.to_string()),
                         ],
                     );
+                    if let Some(error) = &outcome.history_error {
+                        if let Some(activity) = self.activity.as_ref() {
+                            activity.log(crate::activity_task_reporter::bounded_activity_detail(
+                                error,
+                            ));
+                        }
+                    }
+                    const MAX_ACTIVITY_DETAILS: usize = 40;
+                    for failure in outcome.result.failures.iter().take(MAX_ACTIVITY_DETAILS) {
+                        if let Some(activity) = self.activity.as_mut() {
+                            activity.log(crate::activity_task_reporter::bounded_activity_detail(
+                                &format!("{}: {}", failure.issue, failure.reason),
+                            ));
+                        }
+                    }
+                    if outcome.result.failures.len() > MAX_ACTIVITY_DETAILS {
+                        if let Some(activity) = self.activity.as_mut() {
+                            activity.log(
+                                crate::activity_task_reporter::activity_output_truncated_notice(
+                                    language,
+                                    outcome.result.failures.len() - MAX_ACTIVITY_DETAILS,
+                                ),
+                            );
+                        }
+                    }
                     self.finish_activity(status, summary);
                     settle_registry_fix(&mut self.entries, &self.fixing_entry_ids, &outcome.result);
                     self.fixable_entry_ids
@@ -267,6 +299,13 @@ impl KuduRegistryCleanerPanel {
                 Some(Ok(WorkerMessage::FixFinished(Err(error)))) => {
                     let cancelled =
                         self.activity_cancel_dispatched || error == "Operation cancelled";
+                    if error != "Operation cancelled" {
+                        if let Some(activity) = self.activity.as_ref() {
+                            activity.log(crate::activity_task_reporter::bounded_activity_detail(
+                                &error,
+                            ));
+                        }
+                    }
                     let (status, summary) = if cancelled {
                         (
                             app_core::status::OperationStatus::Cancelled,

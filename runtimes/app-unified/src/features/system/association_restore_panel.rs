@@ -50,6 +50,11 @@ impl AssociationRestorePanel {
                 let notify_failed = message.starts_with(NOTIFY_FAILED_PREFIX);
                 self.receiver = None;
                 self.running = false;
+                if let Some(activity) = self.activity.as_ref() {
+                    activity.log(crate::activity_task_reporter::bounded_activity_detail(
+                        &message,
+                    ));
+                }
                 self.finish_activity(
                     if notify_failed {
                         OperationStatus::Partial
@@ -74,6 +79,11 @@ impl AssociationRestorePanel {
             Some(Ok(Err(error))) => {
                 self.receiver = None;
                 self.running = false;
+                if let Some(activity) = self.activity.as_ref() {
+                    activity.log(crate::activity_task_reporter::bounded_activity_detail(
+                        &error,
+                    ));
+                }
                 self.finish_activity(
                     OperationStatus::Failure,
                     crate::language::text(

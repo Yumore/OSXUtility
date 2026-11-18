@@ -19,6 +19,10 @@ mod kudu_schedule;
 mod kudu_system_cleaner;
 
 #[cfg(unix)]
+#[path = "features/cleanup/kudu_privacy_traces.rs"]
+mod kudu_privacy_traces;
+
+#[cfg(unix)]
 #[path = "features/monitoring/kudu_scan_history.rs"]
 mod kudu_scan_history;
 
@@ -39,3 +43,9 @@ pub use kudu_scan_history::PosixKuduScanHistory;
 
 #[cfg(unix)]
 pub use kudu_system_cleaner::PosixKuduSystemCleaner;
+
+#[cfg(unix)]
+pub use kudu_privacy_traces::{
+    PosixKuduPrivacyTraces, PosixPrivacyTraceCandidate, PosixPrivacyTraceCleanResult,
+    PosixPrivacyTraceKind, PosixPrivacyTraceScan,
+};

@@ -3,19 +3,19 @@ use crate::activity_task_reporter::ActivityTaskReporter;
 use app_core::cancellation::CancellationToken;
 use app_core::kudu_config::KuduSettingsProvider;
 use app_core::kudu_context_menu::{
-    KuduContextMenuAction, KuduContextMenuActionRequest, KuduContextMenuApplyProgress,
-    KuduContextMenuApplyResult, KuduContextMenuEntry, KuduContextMenuFilters,
-    KuduContextMenuProvider, KuduContextMenuScanProgress, KuduContextMenuScanResult,
-    KuduContextMenuScope, KuduContextMenuSource, KuduContextMenuStatus,
     apply_kudu_context_menu_updates, filter_kudu_context_menu_entries,
     group_kudu_context_menu_entries, kudu_context_menu_base_entries,
-    prepare_kudu_context_menu_apply, selected_kudu_context_menu_actions,
+    prepare_kudu_context_menu_apply, selected_kudu_context_menu_actions, KuduContextMenuAction,
+    KuduContextMenuActionRequest, KuduContextMenuApplyProgress, KuduContextMenuApplyResult,
+    KuduContextMenuEntry, KuduContextMenuFilters, KuduContextMenuProvider,
+    KuduContextMenuScanProgress, KuduContextMenuScanResult, KuduContextMenuScope,
+    KuduContextMenuSource, KuduContextMenuStatus,
 };
 use app_core::status::OperationStatus;
 use eframe::egui;
 use serde_json::Value;
 use std::collections::HashSet;
-use std::sync::{Arc, mpsc};
+use std::sync::{mpsc, Arc};
 use std::thread;
 use std::time::Duration;
 
@@ -267,6 +267,11 @@ impl KuduContextMenuPanel {
                 self.error = None;
             }
             Ok(Err(error)) => {
+                if let Some(activity) = self.scan_activity.as_ref() {
+                    activity.log(crate::activity_task_reporter::bounded_activity_detail(
+                        &error,
+                    ));
+                }
                 self.finish_scan_activity(
                     OperationStatus::Failure,
                     context_text(language, "context_menu_activity_scan_failed"),
@@ -333,6 +338,50 @@ impl KuduContextMenuPanel {
                         },
                     );
                 let status = context_menu_apply_status(&result);
+                const MAX_ACTIVITY_DETAILS: usize = 40;
+                let mut logged = 0usize;
+                if let Some(activity) = self.apply_activity.as_ref() {
+                    for error in result.errors.iter().take(MAX_ACTIVITY_DETAILS) {
+                        activity.log(crate::activity_task_reporter::bounded_activity_detail(
+                            &format!("{}: {}", error.display_name, error.reason),
+                        ));
+                        logged += 1;
+                    }
+                    let remaining = MAX_ACTIVITY_DETAILS.saturating_sub(logged);
+                    for update in result.updates.iter().take(remaining) {
+                        let name = self
+                            .scan
+                            .as_ref()
+                            .and_then(|scan| {
+                                scan.entries
+                                    .iter()
+                                    .find(|entry| entry.id == update.entry_id)
+                            })
+                            .map(|entry| entry.display_name.as_str())
+                            .unwrap_or(&update.entry_id);
+                        let outcome = if update.deleted {
+                            "deleted"
+                        } else {
+                            update.status.as_str()
+                        };
+                        activity.log(crate::activity_task_reporter::bounded_activity_detail(
+                            &format!("{name}: {outcome}"),
+                        ));
+                        logged += 1;
+                    }
+                    let omitted = result
+                        .errors
+                        .len()
+                        .saturating_add(result.updates.len())
+                        .saturating_sub(logged);
+                    if omitted > 0 {
+                        activity.log(
+                            crate::activity_task_reporter::activity_output_truncated_notice(
+                                language, omitted,
+                            ),
+                        );
+                    }
+                }
                 self.finish_apply_activity(status, summary);
                 self.history_events.push((
                     context_text(language, "context_menu_history_action")
@@ -358,6 +407,11 @@ impl KuduContextMenuPanel {
             }
             Ok(Err(error)) => {
                 self.running_action = None;
+                if let Some(activity) = self.apply_activity.as_ref() {
+                    activity.log(crate::activity_task_reporter::bounded_activity_detail(
+                        &error,
+                    ));
+                }
                 self.finish_apply_activity(
                     OperationStatus::Failure,
                     context_text(language, "context_menu_history_failed_detail"),

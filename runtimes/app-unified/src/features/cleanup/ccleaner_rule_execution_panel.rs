@@ -804,6 +804,38 @@ impl CcleanerRuleExecutionPanel {
                             .replace("{count}", &warning_count.to_string()),
                     );
                 }
+                const MAX_ACTIVITY_DETAILS: usize = 40;
+                for warning in report.risk_warnings.iter().take(MAX_ACTIVITY_DETAILS) {
+                    activity.log(crate::activity_task_reporter::bounded_activity_detail(
+                        &format!(
+                            "{:?}: {} · {}",
+                            warning.kind, warning.rule_name, warning.target
+                        ),
+                    ));
+                }
+                let remaining = MAX_ACTIVITY_DETAILS
+                    .saturating_sub(report.risk_warnings.len().min(MAX_ACTIVITY_DETAILS));
+                for error in report.scan_errors.iter().take(remaining) {
+                    activity.log(crate::activity_task_reporter::bounded_activity_detail(
+                        error,
+                    ));
+                }
+                let omitted = report
+                    .risk_warnings
+                    .len()
+                    .saturating_sub(MAX_ACTIVITY_DETAILS)
+                    .saturating_add(report.scan_errors.len().saturating_sub(remaining));
+                if omitted > 0 {
+                    activity.log(
+                        crate::activity_task_reporter::activity_output_truncated_notice(
+                            language, omitted,
+                        ),
+                    );
+                }
+            } else if let Err(error) = &result {
+                activity.log(crate::activity_task_reporter::bounded_activity_detail(
+                    error,
+                ));
             }
             activity.finish(status, summary);
             let _ = sender.send(WorkerMessage::Scan(generation, result));
@@ -940,6 +972,32 @@ impl CcleanerRuleExecutionPanel {
             let mut activity = worker_activity
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Ok(report) = &result {
+                if let Some(error) = &report.restore_point_error {
+                    activity.log(crate::activity_task_reporter::bounded_activity_detail(
+                        error,
+                    ));
+                }
+                const MAX_ACTIVITY_DETAILS: usize = 40;
+                for item in report.items.iter().take(MAX_ACTIVITY_DETAILS) {
+                    let outcome = if item.succeeded { "✓" } else { "✗" };
+                    activity.log(crate::activity_task_reporter::bounded_activity_detail(
+                        &format!("{outcome} {}: {}", item.path, item.message),
+                    ));
+                }
+                if report.items.len() > MAX_ACTIVITY_DETAILS {
+                    activity.log(
+                        crate::activity_task_reporter::activity_output_truncated_notice(
+                            language,
+                            report.items.len() - MAX_ACTIVITY_DETAILS,
+                        ),
+                    );
+                }
+            } else if let Err(error) = &result {
+                activity.log(crate::activity_task_reporter::bounded_activity_detail(
+                    error,
+                ));
+            }
             activity.progress(
                 text(language, "rule_execution_activity_finished_stage"),
                 Some(1),

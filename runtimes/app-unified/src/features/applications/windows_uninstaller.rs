@@ -902,6 +902,7 @@ impl KuduUninstallerPanel {
                 let cancelled = self.cancellation.is_cancelled();
                 if let Some(mut activity) = self.activity.take() {
                     let (status, summary) = panel_activity::result(&message, language, cancelled);
+                    panel_activity::record_details(&mut activity, &message, language);
                     activity.finish(status, summary);
                 }
                 self.receiver = None;
