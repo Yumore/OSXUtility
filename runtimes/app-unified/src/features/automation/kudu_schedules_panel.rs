@@ -1,15 +1,15 @@
 use crate::{language, material_card};
 use app_core::kudu_schedule::{
+    next_schedule_occurrence, validate_schedule_conditions, validate_schedule_list,
     KuduLocalDateTime, KuduScheduleConditions, KuduScheduleEntry, KuduScheduleFrequency,
     KuduScheduleMissedRunPolicy, KuduScheduleRunStatus, KuduScheduleRuntime, KuduScheduleStore,
-    KuduScheduleTaskType as Task, MAX_KUDU_SCHEDULES, next_schedule_occurrence,
-    validate_schedule_conditions, validate_schedule_list,
+    KuduScheduleTaskType as Task, MAX_KUDU_SCHEDULES,
 };
 use app_material::ThemeMode;
 use eframe::egui::{self, Color32};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 type EntriesResult = Result<Vec<KuduScheduleEntry>, String>;
@@ -103,6 +103,46 @@ impl KuduSchedulesPanel {
             || self.runtime_receiver.is_some()
             || self.run_receiver.is_some()
             || self.save_receiver.is_some()
+    }
+
+    pub(super) fn enable_onboarding_weekly_schedule(
+        &self,
+        language_id: language::Language,
+    ) -> Result<(), String> {
+        const ONBOARDING_SCHEDULE_ID: &str = "osxutility-first-run-weekly-clean";
+        let mut entries = self.store.list()?;
+        if entries
+            .iter()
+            .any(|entry| entry.id == ONBOARDING_SCHEDULE_ID || entry.enabled)
+        {
+            return Ok(());
+        }
+        if entries.len() >= MAX_KUDU_SCHEDULES {
+            return Err(format!(
+                "The weekly cleanup schedule could not be created because the limit of {MAX_KUDU_SCHEDULES} schedules has been reached."
+            ));
+        }
+        entries.push(KuduScheduleEntry {
+            id: ONBOARDING_SCHEDULE_ID.to_owned(),
+            name: language::text(language_id, "onboarding_schedule_name").to_owned(),
+            enabled: true,
+            frequency: KuduScheduleFrequency::Weekly,
+            day: 1,
+            hour: 9,
+            minute: 0,
+            tasks: CLEANER_TASKS.to_vec(),
+            auto_apply: false,
+            last_run_at: None,
+            last_run_status: KuduScheduleRunStatus::Never,
+            created_at: utc_now_iso(),
+            conditions: None,
+            missed_run: Some(KuduScheduleMissedRunPolicy::Once),
+            cleaner_subcategories: None,
+            last_due_at: None,
+            extra: BTreeMap::new(),
+        });
+        self.store.save(&entries)?;
+        Ok(())
     }
 
     pub(super) fn poll(&mut self, context: &egui::Context, language_id: language::Language) {

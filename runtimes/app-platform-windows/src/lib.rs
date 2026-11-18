@@ -279,6 +279,7 @@ pub use audit_report::WindowsAuditReportWriter;
 pub use auto_update_task::WindowsAutoUpdateTaskManager;
 pub use background_task_log::WindowsBackgroundTaskLogWriter;
 pub use ccleaner_application_autostart::register_current_application as register_ccleaner_application_autostart;
+pub use ccleaner_application_autostart::set_current_application_autostart as set_osxutility_application_autostart;
 pub use ccleaner_builtin_rules::{
     apply_imported_ccleaner_rule_state, default_ccleaner_rule_import_identities,
     import_legacy_ccleaner_rule_state, import_legacy_ccleaner_rule_type_order,

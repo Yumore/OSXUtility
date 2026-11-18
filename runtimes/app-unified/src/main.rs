@@ -355,6 +355,8 @@ mod repo_store;
 mod permission_audit;
 #[path = "features/platform/platform.rs"]
 mod platform;
+#[path = "features/platform/onboarding.rs"]
+mod onboarding;
 #[path = "features/platform/process_memory_trim.rs"]
 mod process_memory_trim;
 #[path = "features/platform/language.rs"]
@@ -525,6 +527,9 @@ struct UnifiedApp {
     platform: Platform,
     theme: ThemeMode,
     preferences: user_preferences::UserPreferences,
+    application_startup_hidden_requested: bool,
+    first_run_onboarding: onboarding::Onboarding,
+    pending_onboarding_autostart: Option<Receiver<Result<(), String>>>,
     pending_cleaner_language_pack: Option<Receiver<cleaner_language_pack::TranslationPackEvent>>,
     cleaner_language_pack_started: bool,
     preferences_error: Option<String>,
@@ -1449,7 +1454,8 @@ impl UnifiedApp {
         if !self.application_tray_initial_state_applied {
             self.application_tray_initial_state_applied = true;
             if self.preferences.application_tray_enabled
-                && self.preferences.application_tray_start_hidden
+                && (self.preferences.application_tray_start_hidden
+                    || self.application_startup_hidden_requested)
                 && self.application_tray.is_some()
             {
                 self.hide_application_window_to_tray(context);
@@ -1505,6 +1511,9 @@ impl UnifiedApp {
         if !preferences.application_tray_enabled {
             preferences.application_tray_start_hidden = false;
         }
+        let application_startup_hidden_requested = std::env::args_os()
+            .skip(1)
+            .any(|argument| argument == std::ffi::OsStr::new("--startup"));
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         tray_event_dispatcher::initialize();
         let (install_queue, install_queue_notice, install_queue_error) =
@@ -2059,6 +2068,9 @@ impl UnifiedApp {
             platform: Platform::detect(),
             theme,
             preferences,
+            application_startup_hidden_requested,
+            first_run_onboarding: onboarding::Onboarding::default(),
+            pending_onboarding_autostart: None,
             pending_cleaner_language_pack: None,
             cleaner_language_pack_started: false,
             preferences_error,
@@ -8119,6 +8131,33 @@ impl eframe::App for UnifiedApp {
             );
             self.preferences_error = Some(error);
         }
+        let onboarding_autostart_result = self
+            .pending_onboarding_autostart
+            .as_ref()
+            .map(|receiver| receiver.try_recv());
+        match onboarding_autostart_result {
+            Some(Ok(Ok(()))) => self.pending_onboarding_autostart = None,
+            Some(Ok(Err(error))) => {
+                self.activity_task_handle.record_sampled_session_error(
+                    "First-run sign-in launch",
+                    error.as_str(),
+                    1,
+                );
+                self.pending_onboarding_autostart = None;
+            }
+            Some(Err(mpsc::TryRecvError::Disconnected)) => {
+                self.activity_task_handle.record_sampled_session_error(
+                    "First-run sign-in launch",
+                    "The sign-in launch operation stopped unexpectedly.",
+                    1,
+                );
+                self.pending_onboarding_autostart = None;
+            }
+            Some(Err(mpsc::TryRecvError::Empty)) => {
+                context.request_repaint_after(std::time::Duration::from_millis(100));
+            }
+            None => {}
+        }
         if self.page != Page::Agent {
             self.agent_catalog_panel.cancel_auto_send_when_hidden();
             self.agent_catalog_panel.clear_secret(context);
@@ -9427,6 +9466,68 @@ impl eframe::App for UnifiedApp {
         } else if !self.desktop_overlay_configured_macos {
             self.desktop_overlay_configured_macos = desktop_overlay_macos::configure();
         }
+
+        if !self.preferences.first_run_onboarding_completed {
+            #[cfg(windows)]
+            let scheduled_clean_supported = true;
+            #[cfg(not(windows))]
+            let scheduled_clean_supported = false;
+            let selected_language = self.first_run_onboarding.selected_language();
+            let options = self.first_run_onboarding.show(
+                context,
+                self.preferences.language,
+                self.theme,
+                scheduled_clean_supported,
+            );
+            if let Some(language) = selected_language {
+                if self.preferences.language != language {
+                    self.preferences.language = language;
+                    self.preferences_error = self.preferences.save().err();
+                    if let Some(error) = self.preferences_error.as_deref() {
+                        self.record_preferences_save_error(error);
+                    }
+                }
+            }
+            if let Some(options) = options {
+                self.preferences.language = options.language;
+                self.preferences.application_tray_enabled = options.tray_enabled;
+                if !options.tray_enabled {
+                    self.preferences.application_tray_start_hidden = false;
+                }
+                self.preferences.first_run_onboarding_completed = true;
+                self.preferences_error = self.preferences.save().err();
+                if let Some(error) = self.preferences_error.as_deref() {
+                    self.record_preferences_save_error(error);
+                }
+                #[cfg(windows)]
+                {
+                    if options.scheduled_clean {
+                        if let Err(error) = self
+                            .kudu_schedules_panel
+                            .enable_onboarding_weekly_schedule(options.language)
+                        {
+                            self.activity_task_handle.record_sampled_session_error(
+                                "First-run weekly cleanup schedule",
+                                error.as_str(),
+                                1,
+                            );
+                        }
+                    }
+                    if let Err(error) = persist_kudu_onboarding_state(options) {
+                        self.activity_task_handle.record_sampled_session_error(
+                            "Migrate Kudu onboarding preferences",
+                            error.as_str(),
+                            1,
+                        );
+                    }
+                }
+                let (sender, receiver) = mpsc::channel();
+                std::thread::spawn(move || {
+                    let _ = sender.send(startup::set_application_autostart(options.run_at_startup));
+                });
+                self.pending_onboarding_autostart = Some(receiver);
+            }
+        }
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
@@ -9449,6 +9550,53 @@ impl eframe::App for UnifiedApp {
             let _ = self.kudu_schedule_runtime.stop();
         }
     }
+}
+
+#[cfg(windows)]
+fn persist_kudu_onboarding_state(options: onboarding::OnboardingOptions) -> Result<(), String> {
+    use app_core::kudu_config::KuduSettingsProvider;
+
+    let store = app_platform_windows::WindowsKuduSettingsStore;
+    let mut config = store.read_config()?.unwrap_or_else(|| {
+        serde_json::json!({
+            "machineId": "",
+            "onboardingComplete": false,
+            "windowState": null,
+            "settings": {}
+        })
+    });
+    let root = config
+        .as_object_mut()
+        .ok_or("Kudu config root must be a JSON object.")?;
+    root.insert(
+        "onboardingComplete".to_owned(),
+        serde_json::Value::Bool(true),
+    );
+    let settings = root
+        .entry("settings".to_owned())
+        .or_insert_with(|| serde_json::json!({}))
+        .as_object_mut()
+        .ok_or("Kudu settings must be a JSON object.")?;
+    let language = match options.language {
+        language::Language::SimplifiedChinese => "zh-Hans",
+        language::Language::TraditionalChinese => "zh-Hant",
+        language::Language::System => "system",
+        language::Language::English => "en",
+        _ => "en",
+    };
+    settings.insert(
+        "language".to_owned(),
+        serde_json::Value::String(language.to_owned()),
+    );
+    settings.insert(
+        "minimizeToTray".to_owned(),
+        serde_json::Value::Bool(options.tray_enabled),
+    );
+    settings.insert(
+        "runAtStartup".to_owned(),
+        serde_json::Value::Bool(options.run_at_startup),
+    );
+    store.write_config(&config)
 }
 
 #[cfg(windows)]

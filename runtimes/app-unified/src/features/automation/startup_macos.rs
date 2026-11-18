@@ -375,6 +375,7 @@ fn append_app_login_item(home: &Path, report: &mut MacStartupReport) {
                 .map(|label| label != LOGIN_LABEL)
         })
         .unwrap_or(false);
+    let conflict = conflict || wrong_label;
     let missing_label = bytes.is_some()
         && info
             .as_ref()
@@ -384,13 +385,23 @@ fn append_app_login_item(home: &Path, report: &mut MacStartupReport) {
     let configured_executable = info
         .as_ref()
         .and_then(|info| plist_command(info).into_iter().next());
+    let missing_startup_argument = info.as_ref().is_some_and(|info| {
+        !info
+            .get("ProgramArguments")
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|arguments| {
+                arguments
+                    .iter()
+                    .any(|argument| argument.as_str() == Some("--startup"))
+            })
+    });
     let bundle_executable = app_bundle_executable().ok();
     if bundle_executable.is_none() {
         report.warnings.push(
             "The OSXUtility login item requires running from the packaged .app bundle.".to_owned(),
         );
     }
-    if conflict || wrong_label {
+    if conflict {
         report.warnings.push(
             "The managed OSXUtility login LaunchAgent has an unexpected path or conflicting files."
                 .to_owned(),
@@ -409,7 +420,10 @@ fn append_app_login_item(home: &Path, report: &mut MacStartupReport) {
         .as_ref()
         .map(|path| path.display().to_string());
     let stale = expected_executable.as_deref().is_none_or(|expected| {
-        bytes.is_some() && (missing_label || configured_executable.as_deref() != Some(expected))
+        bytes.is_some()
+            && (missing_label
+                || configured_executable.as_deref() != Some(expected)
+                || missing_startup_argument)
     });
     report.items.push(MacStartupItem {
         label: "OSXUtility Unified".to_owned(),
@@ -514,10 +528,40 @@ pub fn set_enabled(item: &MacStartupItem, enabled: bool) -> Result<(), String> {
 
 #[cfg(target_os = "macos")]
 fn set_app_login_enabled(item: &MacStartupItem, enabled: bool) -> Result<(), String> {
-    if item.enabled == enabled {
+    if item.enabled == enabled && (!enabled || !item.stale) {
         return Ok(());
     }
     let domain = launch_domain(MacStartupKind::UserAgent)?;
+    if item.enabled && enabled {
+        let active_string = item
+            .active_path
+            .to_str()
+            .ok_or("Login item path cannot be represented for launchctl.")?
+            .to_owned();
+        let executable = app_bundle_executable()?;
+        let previous_bytes = read_startup_file(&item.active_path)?;
+        let updated_bytes = app_login_plist(&executable);
+        let _ = launchctl(&["bootout", &domain, &active_string]);
+        if let Err(error) = atomic_write(&item.active_path, &updated_bytes, true) {
+            return match launchctl(&["bootstrap", &domain, &active_string]) {
+                Ok(()) => Err(error),
+                Err(restore_error) => Err(format!(
+                    "{error}; could not reload the previous OSXUtility login item: {restore_error}"
+                )),
+            };
+        }
+        if let Err(error) = launchctl(&["bootstrap", &domain, &active_string]) {
+            let restore = atomic_write(&item.active_path, &previous_bytes, true)
+                .and_then(|()| launchctl(&["bootstrap", &domain, &active_string]));
+            return match restore {
+                Ok(()) => Err(error),
+                Err(restore_error) => Err(format!(
+                    "{error}; could not restore the previous OSXUtility login item: {restore_error}"
+                )),
+            };
+        }
+        return Ok(());
+    }
     if enabled {
         let active_string = item
             .active_path
@@ -951,7 +995,7 @@ fn app_bundle_executable() -> Result<PathBuf, String> {
 fn app_login_plist(executable: &Path) -> Vec<u8> {
     let executable = xml_escape(&executable.display().to_string());
     format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>Label</key><string>{LOGIN_LABEL}</string><key>ProgramArguments</key><array><string>{executable}</string></array><key>RunAtLoad</key><true/><key>KeepAlive</key><false/><key>LimitLoadToSessionType</key><string>Aqua</string></dict></plist>\n"
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>Label</key><string>{LOGIN_LABEL}</string><key>ProgramArguments</key><array><string>{executable}</string><string>--startup</string></array><key>RunAtLoad</key><true/><key>KeepAlive</key><false/><key>LimitLoadToSessionType</key><string>Aqua</string></dict></plist>\n"
     )
     .into_bytes()
 }

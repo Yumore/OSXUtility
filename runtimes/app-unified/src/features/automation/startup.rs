@@ -4,6 +4,110 @@ use app_core::kudu_startup::{StartupBootTrace, StartupItem, StartupScanReport};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 
+#[cfg(target_os = "linux")]
+fn set_linux_application_autostart(enabled: bool) -> Result<(), String> {
+    const ENTRY_NAME: &str = "osxutility-unified.desktop";
+    const OWNERSHIP_MARKER: &[u8] = b"X-OSXUtility-Managed=true\n";
+
+    let config_home = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .map(|home| home.join(".config"))
+        })
+        .ok_or("Neither an absolute XDG_CONFIG_HOME nor HOME is available.")?;
+    let entry_path = config_home.join("autostart").join(ENTRY_NAME);
+    if enabled {
+        let replace_existing = match std::fs::symlink_metadata(&entry_path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(error) => {
+                return Err(format!("Could not inspect {}: {error}", entry_path.display()))
+            }
+            Ok(metadata) if !metadata.file_type().is_file() => {
+                return Err(
+                    "The OSXUtility autostart destination is not a regular file; it was left unchanged."
+                        .to_owned(),
+                )
+            }
+            Ok(metadata) if metadata.len() > MAX_LINUX_DESKTOP_BYTES => {
+                return Err(
+                    "The OSXUtility autostart destination exceeds the file-size limit; it was left unchanged."
+                        .to_owned(),
+                )
+            }
+            Ok(_) => {
+                let existing = std::fs::read(&entry_path).map_err(|error| {
+                    format!("Could not read {}: {error}", entry_path.display())
+                })?;
+                if !existing
+                    .windows(OWNERSHIP_MARKER.len())
+                    .any(|window| window == OWNERSHIP_MARKER)
+                {
+                    return Err(
+                        "The existing autostart entry is not marked as managed by OSXUtility; it was left unchanged."
+                            .to_owned(),
+                    );
+                }
+                true
+            }
+        };
+        let executable = std::env::current_exe()
+            .map_err(|error| format!("Could not locate OSXUtility: {error}"))?;
+        if !executable.is_absolute() || !linux_executable_file(&executable) {
+            return Err("The OSXUtility executable is not an absolute executable file.".to_owned());
+        }
+        let executable = executable
+            .to_str()
+            .ok_or("The OSXUtility executable path is not valid UTF-8.")?;
+        if executable.chars().any(char::is_control) {
+            return Err(
+                "The OSXUtility executable path contains unsupported characters.".to_owned(),
+            );
+        }
+        let quoted = executable
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('%', "%%");
+        let mut contents = format!(
+            "[Desktop Entry]\nType=Application\nName=OSXUtility\nExec=\"{quoted}\" --startup\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n"
+        )
+        .into_bytes();
+        contents.extend_from_slice(OWNERSHIP_MARKER);
+        atomic_write_linux_file(&entry_path, &contents, replace_existing)
+    } else {
+        match std::fs::symlink_metadata(&entry_path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(format!("Could not inspect {}: {error}", entry_path.display())),
+            Ok(metadata) if !metadata.file_type().is_file() => Err(
+                "The OSXUtility autostart entry is not a regular file; it was left unchanged."
+                    .to_owned(),
+            ),
+            Ok(metadata) if metadata.len() > MAX_LINUX_DESKTOP_BYTES => Err(
+                "The OSXUtility autostart entry exceeds the file-size limit; it was left unchanged."
+                    .to_owned(),
+            ),
+            Ok(_) => {
+                let contents = std::fs::read(&entry_path).map_err(|error| {
+                    format!("Could not read {}: {error}", entry_path.display())
+                })?;
+                if !contents
+                    .windows(OWNERSHIP_MARKER.len())
+                    .any(|window| window == OWNERSHIP_MARKER)
+                {
+                    return Err(
+                        "The existing autostart entry is not marked as managed by OSXUtility; it was left unchanged."
+                            .to_owned(),
+                    );
+                }
+                std::fs::remove_file(&entry_path)
+                    .map_err(|error| format!("Could not remove {}: {error}", entry_path.display()))
+            }
+        }
+    }
+}
+
 pub fn supported() -> bool {
     cfg!(any(windows, target_os = "linux"))
 }
@@ -66,6 +170,27 @@ pub fn register_ccleaner_application_autostart() -> Result<(), String> {
     #[cfg(not(windows))]
     {
         Err("Application logon task registration is only available on Windows.".to_owned())
+    }
+}
+
+pub fn set_application_autostart(enabled: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        app_platform_windows::set_osxutility_application_autostart(enabled)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let report = crate::startup_macos::scan()?;
+        let item = report
+            .items
+            .iter()
+            .find(|item| item.kind == crate::startup_macos::MacStartupKind::AppLogin)
+            .ok_or("The OSXUtility login item was not present in the startup scan.")?;
+        crate::startup_macos::set_enabled(item, enabled)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        set_linux_application_autostart(enabled)
     }
 }
 

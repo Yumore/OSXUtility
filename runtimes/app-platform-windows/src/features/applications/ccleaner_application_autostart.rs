@@ -1,17 +1,21 @@
 #[cfg(windows)]
-use app_core::kudu_startup::{KuduStartupProvider, StartupSource};
-#[cfg(windows)]
 use std::path::Path;
 #[cfg(windows)]
 use std::process::Command;
 
 #[cfg(windows)]
-const TASK_NAME: &str = "C盘强力清理工具 开机自启";
+const TASK_NAME: &str = "OSXUtility Unified at sign-in";
+#[cfg(windows)]
+const LEGACY_TASK_NAME: &str = "C盘强力清理工具 开机自启";
 
 pub fn register_current_application() -> Result<(), String> {
+    set_current_application_autostart(true)
+}
+
+pub fn set_current_application_autostart(enabled: bool) -> Result<(), String> {
     #[cfg(windows)]
     {
-        register_current_application_windows()
+        set_current_application_autostart_windows(enabled)
     }
     #[cfg(not(windows))]
     {
@@ -20,27 +24,56 @@ pub fn register_current_application() -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn register_current_application_windows() -> Result<(), String> {
-    use app_core::kudu_startup::StartupScanReport;
+fn set_current_application_autostart_windows(enabled: bool) -> Result<(), String> {
+    use app_core::kudu_startup::{KuduStartupProvider, StartupScanReport, StartupSource};
 
     let report = crate::WindowsKuduStartup.scan()?;
     reject_incomplete_scan(&report)?;
-    if has_task_identity(&report) {
-        return Err(
-            "A Task Scheduler item with the legacy application logon-task identity already exists. Review it in Startup before changing it."
-                .to_owned(),
-        );
-    }
-
     let executable = std::env::current_exe()
         .map_err(|error| format!("Could not locate the current application executable: {error}"))?;
     let executable_text = validate_executable(&executable)?;
-    let task_command = format!("\"{executable_text}\"");
+
+    let current_task = report.items.iter().find(|item| {
+        item.source == StartupSource::ScheduledTask
+            && item
+                .location
+                .eq_ignore_ascii_case(&format!("\\{TASK_NAME}"))
+    });
+    if let Some(item) = current_task {
+        if !command_targets_executable(&item.command, &executable) {
+            return Err(
+                "A Task Scheduler item already uses the OSXUtility sign-in task name. Review it in Startup before changing it."
+                    .to_owned(),
+            );
+        }
+        if item.enabled != Some(enabled) {
+            crate::WindowsKuduStartup.set_enabled(item, enabled)?;
+        }
+        return Ok(());
+    }
+    let legacy_task = report.items.iter().find(|item| {
+        item.source == StartupSource::ScheduledTask
+            && item
+                .location
+                .eq_ignore_ascii_case(&format!("\\{LEGACY_TASK_NAME}"))
+    });
+    if let Some(item) =
+        legacy_task.filter(|item| command_targets_executable(&item.command, &executable))
+    {
+        if item.enabled != Some(enabled) {
+            crate::WindowsKuduStartup.set_enabled(item, enabled)?;
+        }
+        return Ok(());
+    }
+    if !enabled {
+        return Ok(());
+    }
+    let task_command = format!("\"{executable_text}\" --startup");
     let schtasks =
         crate::scheduled_cleanup_task::schtasks_path().map_err(|error| error.to_string())?;
     if task_exists(&schtasks)? {
         return Err(
-            "A Task Scheduler item with the legacy application logon-task identity already exists. It was not changed; review it in Task Scheduler before proceeding."
+            "A Task Scheduler item with the OSXUtility sign-in identity already exists. It was not changed; review it in Startup before proceeding."
                 .to_owned(),
         );
     }
@@ -103,16 +136,6 @@ fn reject_incomplete_scan(
 }
 
 #[cfg(windows)]
-fn has_task_identity(report: &app_core::kudu_startup::StartupScanReport) -> bool {
-    report.items.iter().any(|item| {
-        item.source == StartupSource::ScheduledTask
-            && item
-                .location
-                .eq_ignore_ascii_case(&format!("\\{TASK_NAME}"))
-    })
-}
-
-#[cfg(windows)]
 fn validate_executable(executable: &Path) -> Result<&str, String> {
     if !executable.is_absolute() {
         return Err("The current application executable path is not absolute.".to_owned());
@@ -146,5 +169,10 @@ fn command_targets_executable(command: &str, executable: &Path) -> bool {
     };
     let command = command.trim();
     let quoted = format!("\"{executable}\"");
-    command.eq_ignore_ascii_case(&quoted) || command.eq_ignore_ascii_case(executable)
+    let quoted_with_startup = format!("{quoted} --startup");
+    let executable_with_startup = format!("{executable} --startup");
+    command.eq_ignore_ascii_case(&quoted)
+        || command.eq_ignore_ascii_case(executable)
+        || command.eq_ignore_ascii_case(&quoted_with_startup)
+        || command.eq_ignore_ascii_case(&executable_with_startup)
 }

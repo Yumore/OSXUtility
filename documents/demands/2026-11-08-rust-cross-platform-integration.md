@@ -998,11 +998,11 @@ Activity 页和诊断导出现在最多展示/包含任务中心保留的 100 �
 
 定向 rustfmt、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过后记录；未运行测试或 GUI。
 
-## 2026-11-17 Cleaner Plus Settings 对照复核
+## 2026-11-18 Cleaner Plus Settings 与旧更新源复核
 
 旧 Settings 中的自动保存/内置规则保护已迁入规则管理偏好；Windows 开机自启在 Startup 页，托盘及启动后隐藏、主题和语言在统一偏好；磁盘类型缓存刷新移到 Cleanup 大文件扫描页并按当前扫描目录重新检测；旧配置检查、恢复默认和配置目录切换已迁入 Rust；日志导出已合并到 Activity 诊断导出。横向侧边栏选项由用户要求的固定左侧导航取代。
 
-尚有一个与发布流程绑定的差异：旧 Cleaner Plus 的 stable/beta 更新检查读取的是 Python 产品更新源；当前统一 Rust app 的签名自更新仅接入 macOS Sparkle，仓库尚无 Windows 统一 app 更新 feed/installer 契约。不会把旧 Python 安装包更新源接到 Rust 统一 app。旧 Python 源码和测试继续保留，待建立统一 Windows 发布元数据与更新安装流程后再补此项；页面逐行日志及非 Activity 会话消息也仍需逐项审计。
+逐项诊断复核确认，缓存、设置持久化、启动状态、工具箱任务、配置迁移、计划清理日志和退出等待已分别由 Rust 页面错误、Activity 任务终态或限频会话诊断承接；未再发现需要单独保留 Python UI 的日志控件行为。剩余差异是旧 Cleaner Plus 的 stable/beta 版本检查器：它读取 `https://gitee.com/kio0/c_cleaner_plus/raw/master/update.json`，筛选版本后只打开 `url` 下载地址，不会自行安装。2026-11-18 的只读 GET 返回 C Cleaner Plus `0.8.4`，下载地址为该产品的 GitHub Releases 页面；它不是 OSXUtility 的发布源。统一 Rust app 的签名自更新仍是 macOS Sparkle，仓库尚无 Windows/Linux 统一 app 更新 feed、安装包格式和替换契约。没有把旧产品更新源接到 OSXUtility；更新检查是否退役或改接新的 OSXUtility feed 待用户决定。
 
 ## 2026-11-17 Activity 页面日志类别筛选
 
@@ -1327,3 +1327,11 @@ hosts 内容最多读取 1 MiB，超过或读取中断显示通用不完整提�
 ## 2026-11-18 Machunt 应用审计解除 Bash 运行依赖
 
 应用审计现在直接以 Rust 初始化 100 分/A 级报告及有效 UID 权限备注，再合并各 Rust collector；已移除 app 运行时的 Bash 启动、summary JSON 临时文件和上游摘要解析。macOS `.app` 不再复制 `machunt.sh`，仍保留 MIT license notices。仓库中的上游脚本暂时保留供独立 `--deep`/报告流程使用，直到其余 CLI 行为审计完成。验证：定向 Rust 格式、锁定离线 macOS app Cargo check、packager 锁定离线 Cargo check 和 diff check；未生成新 app 包、运行安全扫描、测试或 GUI。
+
+## 2026-11-18 Kudu 首次运行向导迁入 Rust
+
+统一应用新增 egui Material 四步首次运行向导：语言选择仅提供简体中文、繁体中文和英语；推荐设置保留登录启动、系统托盘，以及 Windows 每周一 9:00 清理扫描。关闭向导前需明确完成；选择的语言、托盘状态和完成标记写入 Rust 偏好。旧 Windows Kudu 配置存在时，首次读取会导入 `onboardingComplete`、语言与托盘偏好，并在完成时回写 Kudu 兼容设置，避免旧数据重复触发向导。
+
+登录启动按平台执行：Windows 新建的 OSXUtility 计划任务经过完整启动项扫描和目标可执行文件核验，并带 `--startup` 参数；目标确为当前程序的旧任务会被复用。macOS 使用用户 LaunchAgent，参数包含 `--startup`，并在目标路径或启动参数过期时安全更新且重新加载；Monitoring 中原 `SMAppService.mainApp` 控件仍独立管理，用户同时启用两者时可能重复启动。Linux 以有界原子写入维护带所有权标记的 XDG 自动启动项，禁用时只删除可验证的本应用文件。新建的三平台登录项在托盘可用时启动后进托盘；Windows 已存在的匹配任务会保留原始参数。Windows 周期任务复用 Rust Kudu 计划存储，仅在没有其它已启用计划时创建；每周扫描的 `autoApply` 为 false，不会自动删除文件。自启失败写入限频 Activity 会话诊断。
+
+定向 Rust 格式化与锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI、实际登录启动操作或 Windows/Linux 构建；主机只有 macOS Rust target，Windows 任务计划和 Linux XDG 文件操作尚未运行验证。Cleaner Plus Python 页面/旧更新源、Kudu Electron 其它未迁功能及 PowerShell 源码仍未完成审计，因此本次不清理非 Rust 组件。

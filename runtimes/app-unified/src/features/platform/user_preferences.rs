@@ -101,6 +101,7 @@ where
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct UserPreferences {
+    pub(crate) first_run_onboarding_completed: bool,
     pub(crate) theme: ThemeChoice,
     pub(crate) language: Language,
     pub(crate) desktop_overlay_enabled: bool,
@@ -129,6 +130,7 @@ pub(crate) struct UserPreferences {
 impl Default for UserPreferences {
     fn default() -> Self {
         Self {
+            first_run_onboarding_completed: true,
             theme: ThemeChoice::System,
             language: Language::System,
             desktop_overlay_enabled: false,
@@ -162,17 +164,18 @@ impl UserPreferences {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 #[cfg(target_os = "macos")]
-                return Ok(import_legacy_preferences(
-                    Self::default(),
-                    true,
-                    true,
-                    true,
-                    true,
-                    true,
-                )?);
+                let mut preferences =
+                    import_legacy_preferences(Self::default(), true, true, true, true, true)?;
+                #[cfg(target_os = "macos")]
+                {
+                    preferences.first_run_onboarding_completed = false;
+                    let _ = preferences.save();
+                    return Ok(preferences);
+                }
                 #[cfg(windows)]
                 {
                     let mut preferences = Self::default();
+                    preferences.first_run_onboarding_completed = false;
                     let legacy_acknowledged =
                         app_platform_windows::read_legacy_ccleaner_migration_acknowledged()
                             .ok()
@@ -186,13 +189,18 @@ impl UserPreferences {
                         ),
                         Ok(true)
                     );
-                    if imported || legacy_acknowledged {
+                    let imported_kudu = import_legacy_kudu_preferences(&mut preferences);
+                    if imported || imported_kudu || legacy_acknowledged {
                         let _ = preferences.save();
                     }
                     return Ok(preferences);
                 }
                 #[cfg(all(not(target_os = "macos"), not(windows)))]
-                return Ok(Self::default());
+                {
+                    let mut preferences = Self::default();
+                    preferences.first_run_onboarding_completed = false;
+                    return Ok(preferences);
+                }
             }
             Err(error) => return Err(format!("Could not inspect UI preferences: {error}")),
         };
@@ -315,6 +323,40 @@ impl UserPreferences {
             .map_err(|error| format!("Could not replace UI preferences: {}", error.error))?;
         Ok(())
     }
+}
+
+#[cfg(windows)]
+fn import_legacy_kudu_preferences(preferences: &mut UserPreferences) -> bool {
+    use app_core::kudu_config::KuduSettingsProvider;
+
+    let Ok(Some(config)) = app_platform_windows::WindowsKuduSettingsStore.read_config() else {
+        return false;
+    };
+    let imported = true;
+    preferences.first_run_onboarding_completed = config
+        .get("onboardingComplete")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
+    if let Some(settings) = config.get("settings") {
+        if let Some(language) = settings
+            .get("language")
+            .and_then(serde_json::Value::as_str)
+            .and_then(|value| match value {
+                "zh-CN" | "zh-Hans" => Some(Language::SimplifiedChinese),
+                "zh-TW" | "zh-Hant" => Some(Language::TraditionalChinese),
+                _ => Language::from_legacy_identifier(value),
+            })
+        {
+            preferences.language = language.user_selectable();
+        }
+        if let Some(enabled) = settings
+            .get("minimizeToTray")
+            .and_then(serde_json::Value::as_bool)
+        {
+            preferences.application_tray_enabled = enabled;
+        }
+    }
+    imported
 }
 
 #[cfg(target_os = "macos")]
