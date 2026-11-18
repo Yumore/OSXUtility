@@ -1,5 +1,7 @@
 use crate::{community_signatures, platform};
+use app_core::cancellation::CancellationToken;
 use app_core::clamav_scan::ClamAvScanSummary;
+use app_core::malware_actions::{MalwareDetectionSource, MalwareSeverity, MalwareThreat};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::Read;
@@ -116,7 +118,7 @@ pub fn scan_target(path: &str) -> Result<ScanReport, String> {
     let summary = ClamAvScanSummary::parse(&output);
     let signatures_outdated = output.contains("The virus database is older than");
     let (quarantine_candidates, quarantine_unavailable_count) =
-        capture_quarantine_candidates(&target, &summary.threats);
+        capture_quarantine_candidates(&[target.clone()], &summary.threats);
     Ok(ScanReport {
         target: target.display().to_string(),
         exit_code: status.code(),
@@ -131,6 +133,16 @@ pub fn scan_target(path: &str) -> Result<ScanReport, String> {
 }
 
 pub fn scan_targets_read_only(paths: &[std::path::PathBuf]) -> Result<ReadOnlyBatchReport, String> {
+    scan_targets_read_only_cancellable(paths, &CancellationToken::default())
+}
+
+pub fn scan_targets_read_only_cancellable(
+    paths: &[std::path::PathBuf],
+    cancellation: &CancellationToken,
+) -> Result<ReadOnlyBatchReport, String> {
+    if cancellation.is_cancelled() {
+        return Err("Scan cancelled.".to_owned());
+    }
     let mut targets = paths
         .iter()
         .map(|path| {
@@ -183,6 +195,13 @@ pub fn scan_targets_read_only(paths: &[std::path::PathBuf]) -> Result<ReadOnlyBa
     let stderr_reader = std::thread::spawn(move || read_capped(stderr));
     let started = Instant::now();
     let (status, timed_out) = loop {
+        if cancellation.is_cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = stdout_reader.join();
+            let _ = stderr_reader.join();
+            return Err("Scan cancelled.".to_owned());
+        }
         match child.try_wait() {
             Ok(Some(status)) => break (status, false),
             Ok(None) if started.elapsed() < MAX_SCAN_TIME => {
@@ -345,8 +364,8 @@ fn scan_database_directories() -> Vec<std::path::PathBuf> {
     databases
 }
 
-fn capture_quarantine_candidates(
-    scan_root: &Path,
+pub fn capture_quarantine_candidates(
+    scan_roots: &[std::path::PathBuf],
     threats: &[app_core::clamav_scan::ClamAvThreat],
 ) -> (Vec<QuarantineCandidate>, usize) {
     let started = Instant::now();
@@ -366,11 +385,13 @@ fn capture_quarantine_candidates(
         let Ok(path) = raw_path.canonicalize() else {
             continue;
         };
-        let within_scan_root = if scan_root.is_dir() {
-            path.starts_with(scan_root)
-        } else {
-            path == scan_root
-        };
+        let within_scan_root = scan_roots.iter().any(|scan_root| {
+            if scan_root.is_dir() {
+                path.starts_with(scan_root)
+            } else {
+                path == *scan_root
+            }
+        });
         if !within_scan_root
             || raw_metadata.len() > MAX_QUARANTINE_FILE_BYTES
             || captured_bytes.saturating_add(raw_metadata.len()) > MAX_QUARANTINE_TOTAL_BYTES
@@ -391,6 +412,44 @@ fn capture_quarantine_candidates(
     }
     let unavailable = threats.len().saturating_sub(candidates.len());
     (candidates, unavailable)
+}
+
+impl QuarantineCandidate {
+    pub fn to_malware_threat(&self, index: usize) -> MalwareThreat {
+        let detection_name = bounded_scan_text(&self.virus, 256);
+        MalwareThreat {
+            id: format!("clamav-posix-{index:04}"),
+            path: self.path.clone(),
+            file_name: Path::new(&self.path)
+                .file_name()
+                .map(|name| bounded_scan_text(&name.to_string_lossy(), 255))
+                .unwrap_or_else(|| self.path.clone()),
+            size: self.expected_size,
+            detection_name: detection_name.clone(),
+            severity: MalwareSeverity::High,
+            source: MalwareDetectionSource::Signature,
+            details: format!("ClamAV signature: {detection_name}"),
+            selected: false,
+            scan_sha256: Some(sha256_hex(&self.expected_digest)),
+        }
+    }
+}
+
+fn sha256_hex(digest: &[u8; 32]) -> String {
+    let mut output = String::with_capacity(64);
+    for byte in digest {
+        use std::fmt::Write as _;
+        write!(&mut output, "{byte:02x}").expect("writing to a string cannot fail");
+    }
+    output
+}
+
+fn bounded_scan_text(value: &str, limit: usize) -> String {
+    value
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(limit)
+        .collect()
 }
 
 fn fingerprint_regular_file(path: &Path, maximum_size: u64) -> Result<(u64, [u8; 32]), String> {

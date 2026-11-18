@@ -1387,10 +1387,16 @@ Windows PowerShell 的 `CentralManager` / `Execute` 角色流程也已接入 Rus
 
 Linux cron/systemd 用户服务与 macOS cron/launchctl 持久化审计现在由 `PosixKuduMalwareScanner` 实现共享 `KuduMalwareScanProvider`，将可疑配置映射为只读 `MalwareScanAdvisory`，并通过统一进度、部分结果、扫描警告及非文件审查项计数返回。子进程使用共享取消令牌；显示位置和命令内容仍按控制字符与长度上限清理。POSIX 安全页改为消费共享扫描结果模型，保留三语提示和原有只读行为。共享结果新增可选 `warnings` / `itemsReviewed` 字段；为空/零时不序列化，以维持既有 Windows JSON 载荷形状。
 
-本次仅迁入既有 POSIX 持久化审计；没有将其伪装成全量 Kudu 文件扫描，也没有接入 YARA、ClamAV、文件处置授权、隔离/恢复或忽略名单。`KUDU_SCAN_FULL_COVERAGE_MIGRATED` 保持 false，旧语言源码无清理条件。macOS 锁定离线 `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；未运行测试、GUI、实际扫描、Linux/Windows 目标构建或运行验证。
+该提交当时只迁入 POSIX 持久化审计；后续 POSIX ClamAV 文件扫描见下方记录。它没有单独代表全量 Kudu 扫描迁移完成，`KUDU_SCAN_FULL_COVERAGE_MIGRATED` 仍为 false。
 
 ## 2026-11-18 POSIX 扫描发现摘要授权器
 
 新增 Unix-only `app-platform-posix::PosixMalwareActionProvider`，目前实现共享 `MalwareScanResultRegistrar`：只接受绝对且规范的扫描根和根目录内普通文件；拒绝符号链接链、文件系统 `/` 扫描根、特殊文件、超过 2 GiB 的文件和超过 128 个扫描根；最终文件用 `O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK|O_NOCTTY` 打开并计算 SHA-256。缺失/格式错误/不匹配的扫描摘要会拒绝整批授权；成功记录仅在进程内保留，最长 24 小时且最多 10,000 项。后续隔离、恢复和忽略名单接口须与该授权账本共用同一实例。统一 app 仅在 Unix 编译目标依赖该平台 crate。
 
-该 crate 目前提供授权登记与撤销能力，POSIX 文件发现扫描器尚未调用它，且仍未实现隔离、恢复和允许名单操作，因此没有向用户暴露文件处置按钮，也不构成 Kudu 文件扫描迁移完成。锁定离线 macOS `cargo check --jobs 6 -p app-platform-posix -p app-unified --bin osxutility-unified`、定向 rustfmt 与 `git diff --check` 通过；未运行测试、真实文件扫描/哈希、Linux 编译或 POSIX 文件操作。
+该 crate 目前提供授权登记与撤销能力，后续 POSIX ClamAV 扫描已将可安全取得摘要的发现登记到同一进程内账本；它仍未实现隔离、恢复和允许名单操作，因此没有向用户暴露文件处置按钮，也不构成 Kudu 完整文件扫描迁移完成。此前该 registrar 切片的锁定离线 macOS `cargo check --jobs 6 -p app-platform-posix -p app-unified --bin osxutility-unified` 通过；未运行真实文件操作。
+
+## 2026-11-18 POSIX ClamAV 文件扫描接入共享结果
+
+Linux/macOS 共享 `PosixKuduMalwareScanner` 现在除持久化配置外，还只读扫描当前用户实际存在且不是符号链接的 Downloads、Desktop、Documents 目录；ClamAV 缺失、扫描目标不可用、输出/时间受限、病毒库过期或摘要捕获失败都会保留部分扫描状态与原因。扫描进程响应取消令牌。可安全取得摘要的 ClamAV 发现经过 POSIX provider 的根目录、无跟随符号链接打开和内容哈希复核后登记到同一个进程内授权账本；其余发现仍显示为不可操作的只读结果。统一 POSIX 面板更新为三语文件与持久化扫描摘要。
+
+目前该面板不提供隔离/恢复/允许名单动作；POSIX provider 仍须实现并审查完整共享 `MalwareActionProvider` 生命周期后才能开放操作。扫描范围是用户三个常用目录，不覆盖整个磁盘；YARA 与 Kudu 全量功能仍未完成，`KUDU_SCAN_FULL_COVERAGE_MIGRATED` 保持 false，旧语言源码不具备清理条件。锁定离线 macOS `cargo check --jobs 6 -p app-platform-posix -p app-unified --bin osxutility-unified` 和 `git diff --check` 通过。未运行测试、ClamAV 实际扫描、GUI、Linux/Windows 目标构建或文件处置。

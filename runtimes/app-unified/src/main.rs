@@ -278,10 +278,13 @@ mod hosts;
 mod hosts_ui;
 #[path = "features/security/launch_items.rs"]
 mod launch_items;
+#[cfg(unix)]
 #[path = "features/security/posix_persistence_audit.rs"]
 mod posix_persistence_audit;
+#[cfg(unix)]
 #[path = "features/security/posix_persistence_audit_scan.rs"]
 mod posix_persistence_audit_scan;
+#[cfg(unix)]
 #[path = "features/security/posix_kudu_malware_scanner.rs"]
 mod posix_kudu_malware_scanner;
 #[path = "features/packages/linux_operations.rs"]
@@ -1121,6 +1124,7 @@ struct UnifiedApp {
     launch_item_report: Option<launch_items::Report>,
     launch_item_audit_error: Option<String>,
     pending_launch_item_audit: Option<Receiver<Result<launch_items::Report, String>>>,
+    #[cfg(unix)]
     posix_persistence_audit_panel: posix_persistence_audit::PosixPersistenceAuditPanel,
     composite_security_report: Option<composite_audit::Report>,
     composite_security_error: Option<String>,
@@ -2666,6 +2670,7 @@ impl UnifiedApp {
             launch_item_report: None,
             launch_item_audit_error: None,
             pending_launch_item_audit: None,
+            #[cfg(unix)]
             posix_persistence_audit_panel:
                 posix_persistence_audit::PosixPersistenceAuditPanel::default(),
             composite_security_report: None,
