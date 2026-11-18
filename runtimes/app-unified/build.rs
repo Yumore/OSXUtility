@@ -34,7 +34,7 @@ fn main() {
         .arg(&resource_object)
         .args(["-O", "coff"])
         .output()
-        .expect("Failed to start MinGW windres; build through scripts/BuildRust.ps1");
+        .expect("Failed to start MinGW windres; ensure MinGW-w64 is on PATH");
     if !output.status.success() {
         panic!(
             "windres failed to embed the AntiDefender icon: {}",

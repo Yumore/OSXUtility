@@ -1376,3 +1376,9 @@ Linux 仍按原发行版白名单下载并运行 HTCondor 官方 `get.htcondor.o
 Windows PowerShell 的 `CentralManager` / `Execute` 角色流程也已接入 Rust standalone CLI，并复用统一 Rust `WindowsComputeSharing` provider。新参数 `--role`、`--central-manager`、`--plan-only`、`--log-path` 对应原角色选择、执行节点地址、只读计划预览和操作日志路径；安装计划沿用相同 MSI 属性、SHA-256 校验、静默安装和接受的退出码。Rust 对节点名/地址执行现有安全校验。旧 `.ps1` 源文件继续保留到全工程非 Rust 清理阶段；这里只证明其 HTCondor 工作流已迁入，不代表其它 PowerShell 组件已完成。
 
 验证：定向 `cargo fmt --check`、锁定离线 `cargo check`、CLI `--help` 与 macOS `--dry-run`、`sh -n`、`git diff --check`。只在 x86_64 macOS 主机编译/运行安全路径；没有运行安装、下载、MSI、launchd、Linux vendor 脚本、测试或 Windows/Linux 目标构建。Windows 角色安装仍需有 Windows Rust target 的主机编译验证。
+
+## Windows Rust 构建动作分发迁入 Rust（2026-11-18）
+
+`runtimes/build-orchestrator` 承接原 `scripts/BuildRust.ps1` 的 Validate、Format、Lint、Test、Build、Release、ReleaseTool 七种动作，调用项目本地 `rustup` 与固定 Windows GNU toolchain。Rust 入口保留本地 Cargo/Rustup/MinGW 前置条件检查、Cargo/rustc 并发进程检测、Cargo 退出码传播，并以目标目录文件锁防止两个分发动作并发执行。原 PowerShell 文件缩为工具链环境引导、必要的首次/增量 Rust runner 编译及参数转发；现有 Defender 和 Release PowerShell 调用方暂保持兼容。
+
+这只迁入 Cargo 构建动作分发，不代表 PowerShell 源码整体清理完成。最终清理前仍需将调用方改为直接使用 Rust runner/Cargo，并审计其它第一方 PowerShell、Kudu JS/TS 及上游保留源码。当前仅在 macOS 主机对 helper 执行锁定离线 Cargo 检查；未执行 Windows PowerShell、Windows GNU 目标、测试、Lint、Release 或 MinGW windres。
