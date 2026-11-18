@@ -40,8 +40,8 @@ Phase 5
 ### Phase 5: Delivery
 - [x] Update the existing migration demand, Pi demand, and relevant logger/source audit.
 - [x] Commit completed features separately and keep documentation in its own commit.
-- [ ] Push using standing authorization and verify remote head/worktree.
-- **Status:** in_progress
+- [x] Push using standing authorization and verify remote head/worktree.
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |
@@ -53,7 +53,7 @@ Phase 5
 
 ## Review Notes
 - Independent source review found no issue in the changed hunks; cross-platform runtime behavior remains unverified without Windows/Linux hosts.
-- Feature commits created: `f00e30a3` (Cleaner system-drive roots), `08d39b55` (Zypper search). Documentation and plan closure are staged as a separate commit before push.
+- Feature commits created: `f00e30a3` (Cleaner system-drive roots), `08d39b55` (Zypper search), and `baf7877f` (migration documentation and batch plan). They were pushed to `origin/main`; local and remote both resolved to `baf7877fe1f57182efe58813027591ff581dca49`, with a clean worktree.
 - Batch 13 resolved multi-root duplicate groups but retained a documented mismatch: Python hides the Windows system drive from its drive selector; Rust still permits system-drive scanning while blocking trash actions.
 - The Rust Linux package catalog currently searches APT, DNF, and Pacman; the existing demand explicitly leaves Zypper pending.
 - The Pi demand records Markdown links as display-only; any new activation must validate schemes and remain a user click.

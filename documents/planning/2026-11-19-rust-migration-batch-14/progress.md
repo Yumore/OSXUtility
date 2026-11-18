@@ -27,4 +27,5 @@
 
 ### Delivery
 - Created feature commits: `f00e30a3` (Cleaner Windows system-drive root guard) and `08d39b55` (Zypper display-only catalog search).
-- Documentation and plan updates are being committed separately; push and remote verification are pending.
+- Created documentation commit `baf7877f` and pushed all three commits to `origin/main`.
+- Verified local `HEAD` and `origin/main` both equal `baf7877fe1f57182efe58813027591ff581dca49`; worktree was clean.
