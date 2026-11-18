@@ -52,12 +52,19 @@ impl UnifiedApp {
         let language = self.preferences.language;
         let theme = self.theme;
         ui.heading(crate::language::text(language, "system_overview"));
-        ui.label(format!(
-            "{} · {} {}",
-            self.platform.snapshot.name,
-            self.applications.len(),
-            crate::language::text(language, "installed_applications")
-        ));
+        ui.horizontal(|ui| {
+            ui.label(format!("{} ·", self.platform.snapshot.name));
+            if self.pending_scan.is_some() && self.applications.is_empty() {
+                ui.spinner();
+                ui.label(crate::language::text(language, "apps_scanning"));
+            } else {
+                ui.label(format!(
+                    "{} {}",
+                    self.applications.len(),
+                    crate::language::text(language, "installed_applications")
+                ));
+            }
+        });
         ui.add_space(16.0);
         ui.heading(crate::language::text(language, "available_integrations"));
         ui.add_space(8.0);
