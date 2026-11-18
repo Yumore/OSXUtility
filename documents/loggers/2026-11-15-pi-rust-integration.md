@@ -539,3 +539,8 @@
 - 追加 Material composer 的 pi-rust 编辑器操作：Ctrl+A/E 跳至当前行首/尾，Alt+Left/Right 按词移动，Ctrl+D 删除光标后的字符或选区，Ctrl+J 插入换行；Ctrl+K 删除至行尾，Ctrl+U 删除至行首，Ctrl+W/Alt+Backspace 删除前一单词，Alt+D/Alt+Delete 删除后一单词；Ctrl+Y 恢复最近一次删除，紧接着 Alt+Y 可轮换到下一条并替换前次 yank。连续 kill 会按方向合并。Ctrl+] 后输入字符可跳到下一处匹配，Ctrl+Alt+] 跳到上一处匹配。最多 64 条、总计 1 MiB、单条 256 KiB；超过单条上限的删除会保留原文。暂存区不写入系统剪贴板或会话记录；kill ring 为空时 Ctrl+Y 仍交给 egui 原生撤销/重做处理。快捷键仅在 composer 获得焦点且可编辑时处理，三种语言都有提示。
 - Ctrl+D 精确映射为 egui 原生 Delete，Ctrl+J 映射为 Enter，保留多行 TextEdit 的选区、跨行连接和撤销行为；Ctrl+- 与 Ctrl+R 映射为 egui 原生撤销和重做；Ctrl+PageUp/Down 按 10 个逻辑行移动并夹紧目标列；所有事件映射都会移除紧随其后的关联文本事件，避免重复插入。
 - 验证：定向 `rustfmt --check`、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI、Windows/Linux 构建或运行。自定义键位配置及其余 TUI 编辑器组件仍待迁移。
+
+## 2026-11-19 durable SQLite contract review
+- Inspected the pinned pi-rust checkout at 668d7d7b570954715f7781bf22e005ad83d51b2e. rpi-harness exposes durable-sqlite as opt-in; the app does not enable it.
+- Session::set_durable_writer installs a capability but does not replace standard SessionStorage writes. Explicit append_*_to_durable calls do not update default in-memory/session storage, so attachment alone is not JSONL dual-write or recovery integration.
+- Keep SQLite open until canonical history, JSONL compatibility, replay/recovery, session switch/fork behavior, existing-session migration, and retention are designed together. No upstream session-storage source was modified in this batch.

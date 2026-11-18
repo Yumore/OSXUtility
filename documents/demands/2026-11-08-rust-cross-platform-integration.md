@@ -1544,3 +1544,9 @@ Linux 保留对 Downloads、Desktop、Documents 的递归 ClamAV 扫描，并新
 - 第一方 PowerShell 可达性审查在本批范围内未发现新的活跃功能缺口；不因此删除上游、供应商或兼容文件。Kudu 全覆盖仍为 false，整体迁移和非 Rust 源码清理继续未完成。
 
 静态检查：Rust 2021 格式检查与 `git diff --check` 通过。未运行测试、Cargo 构建、Windows/Linux target 编译、扫描、GUI 或平台运行验证。
+
+## 2026-11-19 第七轮 Rust 迁移
+- Cleaner Plus Windows 登录启动仍使用 --startup 识别启动项，但窗口是否启动后隐藏只由已保存的托盘启用和启动隐藏偏好决定。
+- Kudu Security 共用 Material 面板现在折叠展示扫描 provider 的真实根目录、每根最大递归深度/文件数和平台文件扩展名，并提供简中、繁中、英语文案。
+- 本轮只补齐 Kudu 覆盖卡片展示；扫描阶段覆盖和跨平台运行验证仍未完成，KUDU_SCAN_FULL_COVERAGE_MIGRATED 继续为 false。PowerShell/build-release 审计未发现新增活动迁移差异；BuildRust.ps1 仍作为 Windows clean-checkout bootstrap 保留。
+- 验证限于源代码独立审查、定向 Rust 2021 格式检查和 git diff --check。没有 Cargo 构建、测试、扫描、GUI、Windows/Linux target 构建或运行验证。

@@ -254,3 +254,8 @@
 - Ctrl+D 重映射为 egui 原生 Delete，Ctrl+J 重映射为多行编辑器的 Enter；egui 继续负责选区删除、跨行连接和撤销状态。Ctrl+- 与 Ctrl+R 映射到 egui 原生撤销/重做快捷键。Ctrl+PageUp/Down 按 10 个逻辑行移动光标，并按目标行长度夹紧列位置。
 - 发送按钮与快捷键共用同一组会话、附件和运行状态约束。三种界面语言均显示键位提示。自定义键位配置及其他 TUI 专属组件仍待迁移。
 - 本次定向 `rustfmt`、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；保留已有 Android recovery/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、Windows/Linux 构建或运行。
+
+## 2026-11-19 durable SQLite 接口复核
+- 固定 revision 668d7d7b570954715f7781bf22e005ad83d51b2e 的 rpi-harness 将 SQLite 放在可选 durable-sqlite feature 下；应用当前没有启用它。
+- Session::set_durable_writer 只安装显式能力，不更改普通 SessionStorage append 路径。append_*_to_durable 是单独 API，也不更新默认 SessionState/JSONL，因此只附加 writer 会产生两套历史来源。
+- 实现前须共同定义 canonical history、JSONL 兼容、replay/recovery、已有会话迁移、session rebind/fork 与 retention。当前可选 SQLite backend 仍未迁移。

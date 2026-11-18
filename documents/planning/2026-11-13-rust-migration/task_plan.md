@@ -437,7 +437,7 @@ Batch 5 removes `scripts/package_unified_macos.sh` and `scripts/package_ubuntu.s
 - [x] Report confirmed Homebrew single and batch install/upgrade/uninstall operations through the shared Activity stream.
 - [x] Bridge pi-rust `SetStatus`, `UiComponent` panels, and `SetEditorText` into Material chat with bounded/sanitized updates and draft/auto-send handling.
 - [x] Add Cmd/Ctrl+Enter send and bounded current-session prompt-history navigation to Material chat while preserving multiline editing and send constraints.
-- [ ] Integrate optional durable SQLite session journaling with a defined canonical JSONL dual-write, recovery, and retention contract.
+- [ ] Integrate optional durable SQLite session journaling only after defining canonical history, JSONL compatibility/dual-write, replay/recovery, session rebind/fork migration, and retention; pinned writer attachment does not replace normal `SessionStorage` appends.
 - [ ] Expose extension-loader diagnostics and reconcile separate extension/durable diagnostics; pinned `rpi-cli::session::prepare_extensions` currently hardcodes `NullDiagnostics`.
 - [ ] Audit remaining CLI modes and settings overrides, RPC server lifecycle, and any unported connect paths; local resource snapshot management and the RPC remote client are integrated. Do not invent a telemetry setting when the pinned upstream exposes no production telemetry callsites.
 - [ ] Verify and reconcile the whole mapping on Windows, macOS, and Linux; update the demand and license/package notices.

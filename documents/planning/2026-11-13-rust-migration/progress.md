@@ -1,4 +1,4 @@
-# Progress Log (updated 2026-11-18)
+# Progress Log (updated 2026-11-19)
 
 - 2026-11-18: Started the next four-way Rust migration round (POSIX Kudu parity; Cleaner Plus locator-write diagnostics; Linux YARA resource discovery; Defender maintenance CLI/PowerShell parity). The plan remains at the repository-mandated path; the bundled resolver only searches `.planning/`, so its empty result was worked around by using the explicit path. Starting worktree was clean. No tests were requested or run.
 
@@ -2096,3 +2096,6 @@ Independent review preserved ZIP entry indices in extraction diagnostics while r
 
 - 2026-11-19 四项迁移续审：Linux YARA-X packager 已有活动资源校验与归档路径，静态确认 manifest/commit、MIT license、YARA-X 版本、compiled SHA-256、反序列化和规则数检查，本轮无源码改动。POSIX Kudu 新增 macOS LaunchAgents/LaunchDaemons plist 启发式，以安全读取的内容摘要绑定检测，使用有界且可取消的系统 plutil stdin 转换，识别上游定义的六类问题，并本地化检测详情/partial 警告。Cleaner Plus 规则商店双击现在走 Rust 下载导入流程；活跃 Rust Defender 报告写入器递归脱敏 JSON/Markdown 字符串及顶层摘要。
 - 定向 Rust 2021 `rustfmt --check` 与 `git diff --check` 通过。锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified --target x86_64-apple-darwin` 通过，保留既有 dead-code 与依赖 future-incompatibility 警告。Windows target 标准库未安装；对应 Windows provider 的 macOS host 检查失败于 Windows-only API 和无关既有重复定义，故本次报告脱敏改动仅经静态审查。未运行测试、Linux target/package、真实 plist scan、GUI 或设备验证。当前非忽略工作树计数 Swift 0、C# 0、Python 3、PowerShell-family 220、JS/TS 552、Rust 716、shell 6、cmd/batch 1。`KUDU_SCAN_FULL_COVERAGE_MIGRATED` 仍 false；未清理 legacy 源码。
+
+- 2026-11-19 batch 7: corrected Cleaner Plus Windows login launch so the startup marker no longer overrides the saved tray/start-hidden preference; added a collapsed Kudu coverage card sourced from each platform scanner's configured roots, per-root limits, and extension set. Three independent audits found no additional active PowerShell/build-release gap and confirmed the Windows bootstrap wrapper remains needed. The pinned pi-rust durable writer is an opt-in separate API and ordinary JSONL/SessionStorage writes remain canonical for the current app, so SQLite stays open pending the full recovery and retention contract.
+- Targeted formatting and diff checks passed. The full main.rs rustfmt check reports pre-existing module-order/format differences and was not applied. No Cargo build, tests, scans, GUI, Windows/Linux target builds, or runtime/platform verification ran. Full migration and non-Rust cleanup remain incomplete.

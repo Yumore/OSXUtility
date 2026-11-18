@@ -543,7 +543,6 @@ struct UnifiedApp {
     platform: Platform,
     theme: ThemeMode,
     preferences: user_preferences::UserPreferences,
-    application_startup_hidden_requested: bool,
     first_run_onboarding: onboarding::Onboarding,
     pending_onboarding_autostart: Option<Receiver<Result<(), String>>>,
     #[cfg(windows)]
@@ -1497,8 +1496,7 @@ impl UnifiedApp {
         if !self.application_tray_initial_state_applied {
             self.application_tray_initial_state_applied = true;
             if self.preferences.application_tray_enabled
-                && (self.preferences.application_tray_start_hidden
-                    || self.application_startup_hidden_requested)
+                && self.preferences.application_tray_start_hidden
                 && self.application_tray.is_some()
             {
                 self.hide_application_window_to_tray(context);
@@ -1554,9 +1552,6 @@ impl UnifiedApp {
         if !preferences.application_tray_enabled {
             preferences.application_tray_start_hidden = false;
         }
-        let application_startup_hidden_requested = std::env::args_os()
-            .skip(1)
-            .any(|argument| argument == std::ffi::OsStr::new("--startup"));
         #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
         tray_event_dispatcher::initialize();
         let (install_queue, install_queue_notice, install_queue_error) =
@@ -2127,7 +2122,6 @@ impl UnifiedApp {
             platform: Platform::detect(),
             theme,
             preferences,
-            application_startup_hidden_requested,
             first_run_onboarding: onboarding::Onboarding::default(),
             pending_onboarding_autostart: None,
             #[cfg(windows)]
