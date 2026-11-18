@@ -6,11 +6,11 @@ Complete and independently review four isolated Rust migration slices while pres
 
 ## Next Step
 
-Review staged files, commit the completed batch, push it, and verify the remote head.
+Batch 2 was committed as `3dce0b67` and pushed; `origin/main` and the local worktree were verified clean. Continue with batch 3.
 
 ## Current Phase
 
-Phase 4
+Phase 5
 
 ## Phases
 

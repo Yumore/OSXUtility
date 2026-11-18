@@ -28,7 +28,8 @@ impl AuditReportWriter for WindowsAuditReportWriter {
         let markdown_path = report_directory.join(format!("Run{run_id}Audit.md"));
         let applications_csv_path = application_directory.join(format!("Applications{run_id}.csv"));
         write_applications_csv(&applications_csv_path, audit)?;
-        let report = build_report(audit, &run_id, &applications_csv_path);
+        let mut report = build_report(audit, &run_id, &applications_csv_path);
+        redact_report_strings(&mut report);
         let json_text = serde_json::to_string_pretty(&report)
             .map_err(|error| AppError::new(format!("序列化 JSON 报告失败：{error}")))?;
         std::fs::write(&json_path, json_text)
@@ -194,6 +195,23 @@ fn build_report(audit: &SystemAuditResult, run_id: &str, csv_path: &Path) -> Val
     })
 }
 
+fn redact_report_strings(value: &mut Value) {
+    match value {
+        Value::String(text) => *text = redact_path(text),
+        Value::Array(items) => {
+            for item in items {
+                redact_report_strings(item);
+            }
+        }
+        Value::Object(fields) => {
+            for field in fields.values_mut() {
+                redact_report_strings(field);
+            }
+        }
+        Value::Null | Value::Bool(_) | Value::Number(_) => {}
+    }
+}
+
 fn write_applications_csv(path: &Path, audit: &SystemAuditResult) -> Result<(), AppError> {
     let mut content = String::from(
         "\u{feff}Name,Publisher,Version,InstallLocation,Classification,Acknowledged\r\n",
@@ -312,7 +330,7 @@ fn build_markdown(
         format_timestamp(audit.finished_at_unix_millis),
         redact_path(&json.to_string_lossy()),
         redact_path(&csv.to_string_lossy()),
-        audit.summary,
+        redact_path(&audit.summary),
     )
 }
 

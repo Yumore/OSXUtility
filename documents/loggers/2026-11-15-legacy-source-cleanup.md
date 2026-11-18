@@ -315,3 +315,12 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - Rootkit 五项检查均有 Rust 对应；兼容入口将模式转发给 Rust CLI，旧模块仍由维护测试导入，保留。
 
 `cargo check` 首轮发现 YARA maintenance result 参数数量不匹配，修正后重新检查通过。最终定向 rustfmt、`git diff --check` 和锁定离线 macOS app-unified check 通过。没有 Windows target 标准库，本轮 AppX Rust 改动未做 Windows 类型检查；未运行测试、实际 Store 操作、YARA 更新或 UI。旧语言清理仍须等待完整 parity 与引用审查。
+
+
+### 2026-11-19 四项迁移续审
+
+- Linux YARA-X packager 的 active bundle 校验和资源复制已经存在；本轮静态确认版本、manifest、MIT license、YARA-X engine、compiled rules SHA-256、反序列化和规则数均有检查。未做 Linux target/package 运行。
+- POSIX Kudu 新增 macOS LaunchAgent/LaunchDaemon plist 检查，使用 no-follow 文件读取、摘要绑定和有界 plutil stdin 解析；扫描上限与不可解析文件会报告 partial，Material 安全页有三语检测名/详情/警告。未运行实际扫描。Kudu 其它上游阶段仍有差异，旧 JS/TS 保留。
+- Cleaner Plus Rust 规则商店补上双击导入。Python 主程序及测试仍保留，尚有其它 workflow 未迁移。
+- `ReportWriter.psm1` 无活跃调用/发行路径；Rust 活跃报告实现现递归处理 JSON 字符串并让 Markdown Data 与 Summary 使用脱敏值。没有删除 PowerShell 源，因为其它模块/包装路径仍在总 parity 清理门内。
+- 本批 source count：Swift 0、C# 0、Python 3、PowerShell-family 220、JS/TS 552、Rust 716、shell 6、cmd/batch 1。rustfmt、diff check 与 locked/offline macOS `app-unified` check 通过；无测试、Windows target、Linux build/package、GUI 或运行时扫描。

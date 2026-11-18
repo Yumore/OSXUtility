@@ -250,6 +250,7 @@ impl CcleanerRuleStorePanel {
             });
             ui.add_space(8.0);
 
+            let mut import_filename = None;
             ui.columns(2, |columns| {
                 material_card(&mut columns[0], theme, |ui| {
                     ui.strong(text(language, "rule_store_available"));
@@ -275,6 +276,9 @@ impl CcleanerRuleStorePanel {
                                 ui.small(format!("{} · {}", item.source, item.summary));
                                 if response.clicked() {
                                     selected_filename = Some(item.filename.clone());
+                                }
+                                if response.double_clicked() && controls_enabled {
+                                    import_filename = Some(item.filename.clone());
                                 }
                                 ui.separator();
                             }
@@ -326,6 +330,17 @@ impl CcleanerRuleStorePanel {
                     }
                 });
             });
+            if let Some(filename) = import_filename {
+                self.selected_filename = Some(filename.clone());
+                if let Some(item) = self
+                    .items
+                    .iter()
+                    .find(|item| item.filename == filename)
+                    .cloned()
+                {
+                    self.start_import(item);
+                }
+            }
         });
 
         self.show_cache_dialog(ui.ctx(), theme, language, host_busy);

@@ -90,6 +90,7 @@
   - `documents/loggers/2026-11-15-legacy-source-cleanup.md`
 
 ### Phase 5: Delivery
-- **Status:** in_progress
+- **Status:** complete
 - Actions taken:
-  - Updated demand, cleanup, and task planning records; prepared only after review.
+  - Updated demand, cleanup, and task planning records.
+  - Committed batch 2 as `3dce0b67` and pushed to `origin/main`; fetched remote and verified matching hashes and a clean worktree.

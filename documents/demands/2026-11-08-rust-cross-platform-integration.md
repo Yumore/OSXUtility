@@ -1507,3 +1507,12 @@ Linux 保留对 Downloads、Desktop、Documents 的递归 ClamAV 扫描，并新
 - PowerShellRuntime 模块未发现活动调用点；关联旧调用只在归档脚本，Release 明确排除 `scripts/` 和 `runtimes/powershell/`。未新增 Rust PowerShell 下载器。Rootkit 五项检测在 Rust core 与 Windows provider 中均有对应；PowerShell 兼容入口将 RootkitDetect 模式转发给 Rust CLI，旧模块仍由维护测试导入。
 
 定向 Rust 2021 `rustfmt --check`（保留现有导入顺序）、`git diff --check` 通过。锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified --target x86_64-apple-darwin` 通过，存在既有 dead-code 与 `block v0.1.6` future-incompatibility 警告。首轮检查发现 POSIX 维护结果参数数量错误并已修正后重跑通过。未运行测试、Windows target 编译/运行、真实规则更新、GUI 或 Linux 构建。整体迁移仍未完成，未清理旧语言源码。
+
+
+## 2026-11-19 迁移进度续
+
+- Linux 独立 ReversingLabs YARA-X 打包路径已通过静态复核：Rust packager 在生成归档前校验活动版本、manifest 来源与提交、MIT 许可证文本、YARA-X 引擎版本、compiled rules SHA-256、反序列化和规则数量；macOS packager 具有对应资源校验。本轮没有重复增加打包实现，Linux 目标构建和归档运行仍未验证。
+- POSIX Kudu 上游对照发现 macOS LaunchAgents/LaunchDaemons plist 的配置启发式未迁入 Rust。新增 macOS 专用有界扫描：从已有排除规则处理后的文件发现结果选取 plist，以拒绝符号链接的安全读取获得摘要，再经 stdin 调用系统 `plutil` 支持 XML/二进制解析；单文件 1 MiB、总读取 64 MiB、转换输出 1 MiB、命令 5 秒、全扫描复用 30 分钟限制。检测临时/隐藏路径、URL 下载、混淆脚本、RunAtLoad+KeepAlive 非系统程序和失效目标；至少两项才报告，并复用摘要授权账本。检测名、详情和 partial 警告支持简中/繁中/英语。
+- Cleaner Plus 规则商店行双击现会选中并通过现有 Rust provider 下载导入，行为与 Python 上游相同。PowerShell `ReportWriter.psm1` 未接入活跃产品/发行路径；活跃 Rust 报告写入器现递归脱敏 JSON/Markdown 字符串，包括 Markdown 摘要。
+- 当前非忽略工作树源码计数：Swift 0、C# 0、Python 3、PowerShell-family 220、JS/TS 552、Rust 716、shell 6、cmd/batch 1。项目迁移与 legacy 引用门仍未完成，因此本轮没有删除 Python/PowerShell 源码；POSIX Kudu 全覆盖标记仍为 false。
+- 定向 Rust 2021 格式检查、`git diff --check` 和锁定离线 macOS `app-unified` 检查通过，存在既有 dead-code 及依赖 future-incompatibility 警告。未运行测试、Windows target 编译、Linux 构建/打包、实际 plist 扫描、GUI 或平台运行验证。
