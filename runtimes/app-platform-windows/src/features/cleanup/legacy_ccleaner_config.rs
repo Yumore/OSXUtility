@@ -111,6 +111,18 @@ pub(crate) fn legacy_config_directories() -> Result<Vec<PathBuf>, AppError> {
     Ok(unique)
 }
 
+pub(crate) fn legacy_runtime_config_directories() -> Vec<PathBuf> {
+    let Some(executable_directory) = std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(Path::to_path_buf))
+    else {
+        return Vec::new();
+    };
+    let configured = legacy_locator_directory(&executable_directory)
+        .unwrap_or_else(|| executable_directory.join("configs"));
+    vec![configured]
+}
+
 fn legacy_locator_directory(executable_directory: &Path) -> Option<PathBuf> {
     let path = executable_directory.join(LOCATOR_FILE_NAME);
     let metadata = fs::symlink_metadata(&path).ok()?;

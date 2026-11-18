@@ -15,13 +15,19 @@ const MAX_MANAGER_PREFERENCES_BYTES: u64 = 256 * 1024;
 const RULE_PACK_DIRECTORY: &str = "ccleaner-rule-packs";
 const MAX_MIGRATED_RULE_PACK_COUNT: usize = 256;
 const MAX_MIGRATED_RULE_PACK_CACHE_BYTES: usize = 64 * 1024 * 1024;
-const STATE_FILES: [(&str, u64); 3] = [
+const TOOLBOX_STATE_FILES: [(&str, u64); 2] = [
+    ("toolbox_link_history.json", 1024 * 1024),
+    ("toolbox_migration_journal.json", 4 * 1024 * 1024),
+];
+const STATE_FILES: [(&str, u64); 5] = [
     ("ccleaner-default-rule-state.json", MAX_RULE_STATE_BYTES),
     ("ccleaner-custom-rules.json", MAX_CUSTOM_RULE_BYTES),
     (
         "ccleaner-rule-manager-preferences.json",
         MAX_MANAGER_PREFERENCES_BYTES,
     ),
+    TOOLBOX_STATE_FILES[0],
+    TOOLBOX_STATE_FILES[1],
 ];
 
 #[derive(Deserialize, Serialize)]
@@ -103,6 +109,7 @@ pub fn set_ccleaner_data_directory(directory: Option<&Path>) -> Result<PathBuf, 
         std::fs::create_dir_all(&target)
             .map_err(|error| AppError::new(format!("创建 Cleaner Plus 配置目录失败：{error}")))?;
         ensure_no_reparse_ancestors(&target)?;
+        migrate_legacy_toolbox_state_to(&current)?;
         migrate_supported_state(&current, &target)?;
     }
 
@@ -111,6 +118,28 @@ pub fn set_ccleaner_data_directory(directory: Option<&Path>) -> Result<PathBuf, 
         None => remove_directory_pointer()?,
     }
     Ok(target)
+}
+
+pub(crate) fn migrate_legacy_toolbox_state_to_current() -> Result<PathBuf, AppError> {
+    let current = current_ccleaner_data_directory()?;
+    migrate_legacy_toolbox_state_to(&current)?;
+    Ok(current)
+}
+
+fn migrate_legacy_toolbox_state_to(destination: &Path) -> Result<(), AppError> {
+    ensure_no_reparse_ancestors(destination)?;
+    std::fs::create_dir_all(destination)
+        .map_err(|error| AppError::new(format!("创建 Cleaner Plus 配置目录失败：{error}")))?;
+    ensure_no_reparse_ancestors(destination)?;
+    for source in crate::legacy_ccleaner_config::legacy_runtime_config_directories() {
+        if source == destination {
+            continue;
+        }
+        for (filename, size_limit) in TOOLBOX_STATE_FILES {
+            copy_missing_regular_file(&source, destination, filename, size_limit)?;
+        }
+    }
+    Ok(())
 }
 
 fn default_ccleaner_data_directory() -> Result<PathBuf, AppError> {

@@ -1166,6 +1166,12 @@ Rust 已将 Agent 资源发现、系统提示词、请求超时和扩展主题�
 
 锁定离线 macOS unified-app Cargo 检查和 `git diff --check` 通过；新增逻辑位于 Windows 专属分支，本机无 Windows target，故未编译该分支。未运行测试或 GUI。
 
+## 2026-11-18 Cleaner Plus 软链接历史跟随 Rust 数据目录
+
+软链接历史与迁移日志现在写入 Rust 当前 Cleaner Plus 数据目录，不再直接读取旧 Python 启动定位文件决定运行目录。首次访问及切换目录前，会从旧 Python 配置目录复制缺失的两份普通文件；历史上限 1 MiB、迁移日志上限 4 MiB。选择新目录时继续采用“目标已有文件优先”的保留策略，旧目录文件不删除。
+
+定向 `rustfmt --check` 与 `git diff --check` 通过。临时 Cargo harness 用 stub 重解析路径检查器对配置目录与旧定位模块的非 Windows 路径完成 host 类型检查；该 harness 不覆盖软链接 provider 的 `#[cfg(windows)]` 路径。macOS 上尝试检查完整 `app-platform-windows` crate 时，被该 crate 的 Windows-only API/条件编译路径阻断；当前工具链没有 Windows 标准库目标。未运行测试、Windows 构建或软链接操作。
+
 ## 2026-11-18 Cleaner Plus 磁盘类型缓存诊断
 
 大文件扫描的磁盘类型缓存读取或写入失败，现除在 Cleanup 页面显示外，也会写入限频 Activity 会话诊断，供当前会话诊断导出查看。统一 Rust 版本使用有界、原子替换的跨平台缓存；缓存故障不会阻断扫描，也不把所选扫描目录作为诊断字段。

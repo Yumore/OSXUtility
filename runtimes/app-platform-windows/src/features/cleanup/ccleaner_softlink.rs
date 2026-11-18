@@ -2471,32 +2471,8 @@ fn atomic_write_json(path: &Path, value: &impl Serialize, limit: u64) -> Result<
 
 #[cfg(windows)]
 fn runtime_config_dir() -> Result<PathBuf, String> {
-    let executable_directory = std::env::current_exe()
-        .ok()
-        .and_then(|path| path.parent().map(Path::to_path_buf))
-        .ok_or_else(|| "无法定位 AntiDefender 程序目录。".to_owned())?;
-    let locator = executable_directory.join("cdisk_cleaner_bootstrap.json");
-    let config_dir = match read_small_regular_file(&locator, 64 * 1024) {
-        Ok(bytes) if !bytes.is_empty() => {
-            let locator: serde_json::Value = serde_json::from_slice(&bytes)
-                .map_err(|error| format!("解析 C Cleaner Plus 配置目录定位文件失败：{error}"))?;
-            locator
-                .get("config_dir")
-                .and_then(serde_json::Value::as_str)
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(expand_windows_variables)
-                .map(PathBuf::from)
-                .unwrap_or_else(|| executable_directory.join("configs"))
-        }
-        Ok(_) => executable_directory.join("configs"),
-        Err(error) => match fs::symlink_metadata(&locator) {
-            Err(metadata_error) if metadata_error.kind() == std::io::ErrorKind::NotFound => {
-                executable_directory.join("configs")
-            }
-            _ => return Err(error),
-        },
-    };
+    let config_dir = crate::ccleaner_config_directory::migrate_legacy_toolbox_state_to_current()
+        .map_err(|error| error.to_string())?;
     if !config_dir.is_absolute() {
         return Err("C Cleaner Plus 运行时配置目录必须是绝对路径。".to_owned());
     }

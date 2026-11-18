@@ -1,5 +1,6 @@
 # 2026-11-18 Rust 跨平台整合记录
 
+- 2026-11-18 Cleaner Plus 软链接历史数据目录迁移：软链接历史和中断迁移日志改为跟随 Rust Cleaner Plus 数据目录。首次访问及切换配置目录时，从旧 Python 定位目录复制缺失的普通文件；分别限制为 1 MiB 和 4 MiB，目标已有文件优先且保留旧源。定向 rustfmt、差异检查及带 stub 重解析检查器的临时 host harness 通过（后者仅覆盖数据目录/locator 模块的非 Windows 路径）。macOS 完整 `app-platform-windows` crate 检查被 Windows-only API/条件编译路径阻断，未形成 Windows 目标编译验证；未运行测试或文件操作。
 - 2026-11-18 Cleaner Plus 文件管理器启动诊断迁移：统一清理页的路径菜单在 Finder、Explorer 或 `xdg-open` 无法启动时，向共享 Activity 会话日志记录固定、限量的通用诊断；页面继续显示原始错误以便当前操作排查。仅识别进程启动失败，不把路径前置检查或不支持平台误记为启动故障。锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 与 `git diff --check` 通过；`rustfmt --check` 在本文件另两处未修改代码上报告既有格式差异。未运行测试、GUI 或实际文件管理器操作；旧 Python 主程序其它页面和日志仍待审计。
 
 - 旧 Cleaner Plus 定时清理日志现由统一 Rust 面板从已知旧配置目录只读发现并预览；不迁动、不删除源日志，按修改时间排序并最多显示 200 条，单条预览仍限制为 2 MiB 普通文件。标签显示 Rust 或旧配置目录路径，区分同名文件。`rustfmt --check`、`git diff --check`、锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；当前主机没有 Windows Rust 标准库，Windows provider、真实历史目录和 UI 未验证；未运行测试。
