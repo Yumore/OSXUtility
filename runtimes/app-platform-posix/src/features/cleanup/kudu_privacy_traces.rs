@@ -7,7 +7,7 @@ use std::io;
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 const MAX_TRACE_ITEMS: usize = 4_096;
@@ -233,7 +233,9 @@ fn scan_linux_traces(
     cancellation: &CancellationToken,
     traces: &mut Vec<CachedTrace>,
 ) -> Result<(), String> {
-    let home = home_directory()?;
+    let home_path = home_path()?;
+    let home = open_absolute_directory(&home_path)
+        .map_err(|_| "The home directory is unavailable.".to_owned())?;
     let data_root = match std::env::var_os("XDG_DATA_HOME") {
         Some(configured) if Path::new(&configured).is_absolute() => {
             open_absolute_directory(Path::new(&configured))
@@ -241,6 +243,7 @@ fn scan_linux_traces(
         _ => open_child_directories(&home, &[".local", "share"]),
     };
     scan_top_level_shell_history(&home, traces);
+    scan_custom_histfile(&home, &home_path, traces);
     let data_root = data_root.ok();
     scan_shell_history_directories(&home, data_root.as_ref(), cancellation, traces)?;
     let Some(data_root) = data_root else {
@@ -286,7 +289,9 @@ fn scan_macos_traces(
     cancellation: &CancellationToken,
     traces: &mut Vec<CachedTrace>,
 ) -> Result<(), String> {
-    let home = home_directory()?;
+    let home_path = home_path()?;
+    let home = open_absolute_directory(&home_path)
+        .map_err(|_| "The home directory is unavailable.".to_owned())?;
     let data_root = match std::env::var_os("XDG_DATA_HOME") {
         Some(configured) if Path::new(&configured).is_absolute() => {
             open_absolute_directory(Path::new(&configured))
@@ -294,6 +299,7 @@ fn scan_macos_traces(
         _ => open_child_directories(&home, &[".local", "share"]),
     };
     scan_top_level_shell_history(&home, traces);
+    scan_custom_histfile(&home, &home_path, traces);
     let data_root = data_root.ok();
     scan_shell_history_directories(&home, data_root.as_ref(), cancellation, traces)?;
 
@@ -441,12 +447,59 @@ fn scan_matching_history_directory(
     Ok(())
 }
 
-fn home_directory() -> Result<Arc<File>, String> {
+fn home_path() -> Result<PathBuf, String> {
     let home = std::env::var_os("HOME")
         .filter(|home| Path::new(home).is_absolute())
         .ok_or_else(|| "The home directory is unavailable.".to_owned())?;
-    open_absolute_directory(Path::new(&home))
-        .map_err(|_| "The home directory is unavailable.".to_owned())
+    Ok(PathBuf::from(home))
+}
+
+/// Add a custom shell history file only when its lexical path is strictly below the home
+/// directory. Every parent component is opened relative to the retained home directory with
+/// `O_NOFOLLOW`; the final file is then inspected by `add_direct_file` with the same no-follow,
+/// regular-file, single-link checks used for built-in history locations.
+fn scan_custom_histfile(home: &Arc<File>, home_path: &Path, traces: &mut Vec<CachedTrace>) {
+    let Some(histfile) = std::env::var_os("HISTFILE").map(PathBuf::from) else {
+        return;
+    };
+    if !histfile.is_absolute() {
+        return;
+    }
+    let Ok(relative) = histfile.strip_prefix(home_path) else {
+        return;
+    };
+
+    let mut components = Vec::new();
+    for component in relative.components() {
+        match component {
+            std::path::Component::Normal(name) => components.push(name.to_os_string()),
+            // Reject the home directory itself, parent traversal, and any unexpected root or
+            // platform prefix. The provider intentionally uses a stricter lexical rule than
+            // upstream's canonical-parent check, then also refuses symlinked parents below.
+            _ => return,
+        }
+    }
+    let Some(name) = components.pop() else {
+        return;
+    };
+    let Ok(directory) = open_child_directories_os(home, &components) else {
+        return;
+    };
+    add_direct_file(
+        directory,
+        &name,
+        PosixPrivacyTraceKind::ShellHistory,
+        TraceAction::Truncate,
+        traces,
+    );
+}
+
+fn open_child_directories_os(root: &File, components: &[OsString]) -> io::Result<Arc<File>> {
+    let mut current = root.try_clone()?;
+    for component in components {
+        current = open_directory_at(current.as_raw_fd(), component)?;
+    }
+    Ok(Arc::new(current))
 }
 
 fn open_absolute_directory(path: &Path) -> io::Result<Arc<File>> {
