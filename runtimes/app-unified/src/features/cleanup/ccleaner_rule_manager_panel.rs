@@ -33,6 +33,7 @@ pub(super) struct CcleanerRuleManagerPanel {
     error: Option<String>,
     load_failed: bool,
     notice: Option<String>,
+    path_action_notice: Option<Result<(), String>>,
     import_result: Option<(usize, usize)>,
     dirty: bool,
 }
@@ -71,6 +72,7 @@ impl CcleanerRuleManagerPanel {
             error: load_error,
             load_failed,
             notice: None,
+            path_action_notice: None,
             import_result: None,
             dirty: false,
         }
@@ -265,6 +267,7 @@ impl CcleanerRuleManagerPanel {
         let mut export_requested = false;
         let mut reset_requested = false;
         let mut reset_completed = false;
+        let mut path_action = None;
         let mut range_anchor = self.enabled_range_anchor.clone();
         let deleted_builtin_rule_identities = self
             .preferences
@@ -575,11 +578,70 @@ impl CcleanerRuleManagerPanel {
                                     ui.id().with("ccleaner_rule_drag_source"),
                                     row_identity.clone(),
                                     |ui| {
-                                        ui.add_sized(
+                                        let response = ui.add_sized(
                                             ui.available_size(),
                                             egui::Label::new(&rule.path).truncate(),
                                         )
                                         .on_hover_text(&rule.path);
+                                        response.context_menu(|ui| {
+                                            let path = std::path::PathBuf::from(
+                                                app_core::path_expansion::expand_windows_environment_variables(
+                                                    &rule.path,
+                                                ),
+                                            );
+                                            if ui
+                                                .add_enabled(
+                                                    !rule.path.is_empty(),
+                                                    egui::Button::new(text(
+                                                        language,
+                                                        "cleanup_context_copy_path",
+                                                    )),
+                                                )
+                                                .clicked()
+                                            {
+                                                path_action = Some((
+                                                    crate::file_context_actions::FileContextAction::Copy,
+                                                    rule.path.clone(),
+                                                    path.clone(),
+                                                ));
+                                                ui.close();
+                                            }
+                                            ui.separator();
+                                            if ui
+                                                .add_enabled(
+                                                    path.is_file(),
+                                                    egui::Button::new(text(
+                                                        language,
+                                                        "cleanup_context_open_file",
+                                                    )),
+                                                )
+                                                .clicked()
+                                            {
+                                                path_action = Some((
+                                                    crate::file_context_actions::FileContextAction::Open,
+                                                    rule.path.clone(),
+                                                    path.clone(),
+                                                ));
+                                                ui.close();
+                                            }
+                                            if ui
+                                                .add_enabled(
+                                                    path.exists(),
+                                                    egui::Button::new(text(
+                                                        language,
+                                                        "cleanup_context_reveal_path",
+                                                    )),
+                                                )
+                                                .clicked()
+                                            {
+                                                path_action = Some((
+                                                    crate::file_context_actions::FileContextAction::Reveal,
+                                                    rule.path.clone(),
+                                                    path,
+                                                ));
+                                                ui.close();
+                                            }
+                                        });
                                     },
                                 );
                                 record_rule_drop(ui, order_index, &mut drag_request);
@@ -819,6 +881,33 @@ impl CcleanerRuleManagerPanel {
                 }
             });
         });
+        if let Some((action, raw_path, path)) = path_action {
+            self.path_action_notice = match action {
+                crate::file_context_actions::FileContextAction::Copy => {
+                    ui.ctx().copy_text(raw_path);
+                    Some(Ok(()))
+                }
+                action => crate::file_context_actions::execute(action, &path)
+                    .err()
+                    .map(Err),
+            };
+        }
+        if let Some(notice) = &self.path_action_notice {
+            match notice {
+                Ok(()) => {
+                    ui.colored_label(
+                        app_material::success(),
+                        text(language, "cleanup_context_copy_succeeded"),
+                    );
+                }
+                Err(error) => {
+                    ui.colored_label(
+                        app_material::error(),
+                        text(language, "cleanup_context_action_failed").replace("{error}", error),
+                    );
+                }
+            }
+        }
         self.enabled_range_anchor = range_anchor;
 
         if self.show_delete_confirmation(ui.ctx(), language) {
