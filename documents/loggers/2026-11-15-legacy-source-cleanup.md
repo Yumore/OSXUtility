@@ -352,3 +352,8 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 本批仅补齐局部 Rust parity：Cleaner Plus 规则路径菜单、POSIX Kudu Full-trust YARA 过滤、Android CLI help 首参数兼容及 pi-rust `EditorChange`。`scripts/cCleanerPlus/upstream/main.py` 和两项 Python 来源测试仍有未迁工作流；Android 固定 Python 源副本及其它 JS/TS、PowerShell 源也未完成全量 reachability/parity 审查，因此本批不删除旧语言或上游源码。
 - 当前 Git 跟踪源文件按扩展名分组：Rust `.rs` 724、JS/TS `.js/.mjs/.cjs/.jsx/.ts/.tsx/.mts/.cts` 553、PowerShell `.ps1/.psm1/.psd1/.ps1xml/.pssc` 229、Python `.py` 3、shell `.sh/.bash` 4、cmd/batch 1、Swift 0、C# 0。此分类与旧记录可能采用的后缀集合不同；文件数不是功能完成率。
 - 验证覆盖定向 rustfmt、`git diff --check` 和 macOS host locked/offline app-unified Cargo check；未运行测试、GUI 或 Windows/Linux 构建与运行。Swift/C# 已无受跟踪源文件可删；Python/PowerShell/JS/TS 清理仍等整体功能对等和引用审查。
+
+## 2026-11-19 Batch 18 旧源码清理复核
+
+- 本批新增的 Android CLI 帮助、Overview 初次加载提示和 Cleaner Plus 大文件跳过说明均为 Rust 实现；其余高风险审计未形成可替代功能。Python/PowerShell/JS/TS 上游和兼容源码仍有未迁移页面或调用职责，因此没有删除旧源码。
+- 当前 tracked source counts：Rust 724、JS/TS-family 553、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。按扩展名计数只用于范围盘点，不能证明功能迁移完成。

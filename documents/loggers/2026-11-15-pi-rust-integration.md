@@ -569,3 +569,8 @@
 - 固定上游 `bigfish1913/pi-rust` commit `668d7d7b570954715f7781bf22e005ad83d51b2e`（MIT）的 TUI 按编辑器变化分发 `EditorChange`，payload 为 Unicode 字符数、是否为空和来源 `user`/`extension`；无订阅者时跳过 dispatch。本次将同一事件接入 egui + Material composer，且只向已注册监听器发送，不传草稿内容。
 - UI 对用户输入发送 `source: user`；扩展设置草稿和主机发送后/队列接受后的清空发送 `source: extension`。编辑器基线在 session Ready 与目标切换时复位，避免旧会话内容被新 session 收到。UI 只向 app-agent 命令队列投递事件，回调在 session worker 上分发。
 - 验证：定向 Rust 2021 rustfmt、`git diff --check` 与 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；未运行测试、扩展回调、GUI 或 Windows/Linux target 构建与运行。
+
+## 2026-11-19 durable history 与 loader 续审
+
+- Batch 18 复核确认 durable SQLite 仍只提供 journal-frame 能力，没有与应用 canonical JSONL 对齐的会话身份、parent/fork lineage、迁移/replay/export、rebind 和 retention/deletion 契约；本批未启用 sidecar，避免建立平行历史。
+- 固定 pi-rust `prepare_extensions` 仍使用 `NullDiagnostics`，返回的 `PreparedExtensions` 隐藏 lifecycle 字段。直接调用低层 loader 会绕开 resource preflight、扩展审批及 lease 管理；本批未绕过该边界。待上游可注入的有界诊断接口或经过设计的维护 loader seam。

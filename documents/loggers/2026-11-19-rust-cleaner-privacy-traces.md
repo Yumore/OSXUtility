@@ -43,3 +43,9 @@
 - POSIX Kudu YARA 扫描现从固定上游 Darwin/Linux trusted install roots 与用户安装 roots 构建路径信任；只对 `PublisherTrust::Full` 的 vendor 安装路径跳过 YARA-X，复用 app-core 信任目录策略。可信根必须是现存、规范化且末级不是符号链接的目录；根缺失或验证失败时不授予信任。双扩展名、脚本、ClamAV、macOS code-sign、Hosts 和 persistence 检查保持运行。
 - Kudu 行为来源为 v3.8.0 MIT，commit `f7fbe86ff8b604349ff91cb0c47ebdafb67f01a9`（`https://github.com/AdventDevInc/kudu`）；本次没有修改或复制上游 TypeScript。Kudu 其它上游扫描阶段仍未全迁，`KUDU_SCAN_FULL_COVERAGE_MIGRATED` 保持 false。
 - 验证：受影响 Rust 文件 rustfmt 与 `git diff --check` 通过；macOS host app-unified Cargo check 通过。未运行测试、真实扫描、隔离动作、GUI 或 Windows/Linux 构建与运行。
+
+## 2026-11-19 Batch 18 安全边界复核
+
+- Windows Kudu scanner phases 2–7 与固定 v3.8.0 上游比对后未发现可安全单独补齐的检测差异；Windows native AV 两边均不执行，Rust 对部分扫描采取更严格的 fail-closed 结果处理。
+- Cleaner Plus 大文件选项提示与 Rust 扫描器及 Python 常量逐项一致：所有 `.sys` 文件始终跳过；启用可选跳过后，还跳过 `pagefile.sys`、`hiberfil.sys`、`swapfile.sys`、`MEMORY.DMP` 和 VHD/VMDK/VDI/QCOW/OVA 等配置扩展名。提示支持三语。
+- Windows Registry MRU 和 macOS quarantine SQLite 本批只完成安全契约审查，没有更改用户数据或增加清理实现。前者仍缺精确类型和值快照、写前复核、完整备份及 MRU 分组有序处置；后者仍缺覆盖主库/WAL/SHM/journal 的 descriptor-anchored native SQLite VFS、锁/cancel 和 checkpoint partial result。

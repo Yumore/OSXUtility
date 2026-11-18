@@ -1613,3 +1613,10 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 本批不表示全工程迁移完成：Kudu 扫描全覆盖标志仍为 false，Android 配方仍不可执行，Pi durable 会话和 loader diagnostics 仍有审计缺口，Cleaner Plus Python 主程序也仍含未迁页面。旧语言与上游源码继续保留，必须按功能完成 parity 和可达性复核后再清理。
 
 验证：macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified`、定向 Rust 2021 rustfmt 与 `git diff --check` 通过；未运行测试、GUI、真实扩展回调/扫描、Windows/Linux 构建或运行验收。
+
+## 2026-11-19 Batch 18 Rust 迁移增量
+
+- Android `adapt` CLI 无参数或使用 `-h/--help` 时显示有界的离线帮助并成功退出；未知子命令仍失败，帮助不连接设备。系统 Overview 首次应用清单加载期间显示 spinner 和既有三语扫描文案，刷新时保留已有数量。Cleaner Plus 大文件跳过选项增加简中/繁中/英语提示，准确说明 `.sys` 始终跳过，转储和虚拟机镜像由勾选项控制。
+- Windows Kudu 注册表 MRU、macOS `LSQuarantineEvent` SQLite、Pi durable SQLite 与 canonical JSONL 的整合、Pi extension loader diagnostics 均完成接口审计但没有冒险实现。其身份快照/备份、descriptor-anchored SQLite VFS、canonical history contract 和 loader lifecycle 接口仍缺失。Kudu Windows 扫描阶段 2–7 没发现安全可证的功能差异。
+- 当前 Git tracked source counts（显式扩展名组）：Rust 724、JS/TS 553、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。文件数量不是迁移完成率。全量 Rust parity 与 legacy 可达性审计未完成，本批未删除源码。
+- 定向 Rust 2021 rustfmt、`git diff --check` 与锁定离线 macOS `app-unified` host Cargo check 通过。附加的 `app-unified` + `app-cli` 合并检查在既有 `app-platform-windows` 代码处失败：macOS host 编译暴露 Windows-only API 和 `kudu_recovery.rs` 重复定义；本批未改该路径。未运行测试、Windows/Linux target、GUI 或运行时验证。
