@@ -2262,7 +2262,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "agent_chat_input_hint" => ["输入消息…", "輸入訊息…", "Enter a message…"],
         "agent_chat_send" => ["发送", "傳送", "Send"],
         "agent_chat_send_shortcut_hint" => ["Cmd/Ctrl+Enter 发送，Enter 换行；空输入时用上/下键浏览历史。", "Cmd/Ctrl+Enter 傳送，Enter 換行；空白輸入時用上/下鍵瀏覽歷史。", "Cmd/Ctrl+Enter sends; Enter adds a line. Use Up/Down from an empty editor to browse prompts."],
-        "agent_chat_kill_ring_shortcut_hint" => ["Ctrl+K 删除光标到行尾，Ctrl+U 删除到行首，Ctrl+W 删除前一个单词；Ctrl+Y 恢复最近删除的文本（单条最多暂存 256 KiB，超过上限不执行删除）。", "Ctrl+K 刪除游標至行尾，Ctrl+U 刪除至行首，Ctrl+W 刪除前一個單字；Ctrl+Y 還原最近刪除的文字（單條最多暫存 256 KiB，超過上限不執行刪除）。", "Ctrl+K kills to line end, Ctrl+U to line start, and Ctrl+W the previous word; Ctrl+Y restores the latest kill (up to 256 KiB per entry; larger kills are left untouched)."],
+        "agent_chat_kill_ring_shortcut_hint" => ["Ctrl+K 删除光标到行尾，Ctrl+U 删除到行首，Ctrl+W 删除前一个单词；Ctrl+Y 恢复最近删除的文本，Alt+Y 轮换恢复记录（单条最多暂存 256 KiB，超过上限不执行删除）。", "Ctrl+K 刪除游標至行尾，Ctrl+U 刪除至行首，Ctrl+W 刪除前一個單字；Ctrl+Y 還原最近刪除的文字，Alt+Y 輪換還原記錄（單條最多暫存 256 KiB，超過上限不執行刪除）。", "Ctrl+K kills to line end, Ctrl+U to line start, and Ctrl+W the previous word; Ctrl+Y restores the latest kill, and Alt+Y cycles through kills (up to 256 KiB per entry; larger kills are left untouched)."],
         "agent_chat_cancel" => ["停止生成", "停止產生", "Stop generating"],
         "agent_chat_sending" => ["正在生成回复…", "正在產生回覆…", "Generating a response…"],
         "agent_chat_user" => ["你", "你", "You"],

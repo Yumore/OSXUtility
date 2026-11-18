@@ -17,6 +17,8 @@ pub(crate) struct PromptEditor {
     kill_ring: VecDeque<String>,
     kill_ring_bytes: usize,
     last_action_was_kill: bool,
+    last_action_was_yank: bool,
+    last_yank_range: Option<Range<usize>>,
 }
 
 impl PromptEditor {
@@ -28,12 +30,15 @@ impl PromptEditor {
     ) -> bool {
         if !ui.memory(|memory| memory.has_focus(editor_id)) {
             self.last_action_was_kill = false;
+            self.last_action_was_yank = false;
+            self.last_yank_range = None;
             return false;
         }
 
         let events = ui.input(|input| input.events.clone());
         let mut kill_shortcut_seen = false;
         let mut yank_shortcut_seen = false;
+        let mut yank_pop_shortcut_seen = false;
         let mut other_edit_activity = false;
         for event in &events {
             match event {
@@ -49,6 +54,12 @@ impl PromptEditor {
                     pressed: true,
                     ..
                 } if modifiers.matches_exact(egui::Modifiers::CTRL) => yank_shortcut_seen = true,
+                egui::Event::Key {
+                    key: egui::Key::Y,
+                    modifiers,
+                    pressed: true,
+                    ..
+                } if modifiers.matches_exact(egui::Modifiers::ALT) => yank_pop_shortcut_seen = true,
                 egui::Event::Key { pressed: true, .. }
                 | egui::Event::Text(_)
                 | egui::Event::Paste(_)
@@ -56,19 +67,29 @@ impl PromptEditor {
                 _ => {}
             }
         }
-        if other_edit_activity && !kill_shortcut_seen && !yank_shortcut_seen {
+        if other_edit_activity
+            && !kill_shortcut_seen
+            && !yank_shortcut_seen
+            && !yank_pop_shortcut_seen
+        {
             self.last_action_was_kill = false;
+            self.last_action_was_yank = false;
+            self.last_yank_range = None;
         }
 
         let shortcut = ui.input_mut(|input| {
-            if consume_exact_ctrl_key(input, egui::Key::K) {
+            if consume_exact_key(input, egui::Key::K, egui::Modifiers::CTRL) {
                 Some((Some(KillDirection::Forward), LineMode::ToEnd))
-            } else if consume_exact_ctrl_key(input, egui::Key::U) {
+            } else if consume_exact_key(input, egui::Key::U, egui::Modifiers::CTRL) {
                 Some((Some(KillDirection::Backward), LineMode::ToStart))
-            } else if consume_exact_ctrl_key(input, egui::Key::W) {
+            } else if consume_exact_key(input, egui::Key::W, egui::Modifiers::CTRL) {
                 Some((Some(KillDirection::Backward), LineMode::PreviousWord))
-            } else if !self.kill_ring.is_empty() && consume_exact_ctrl_key(input, egui::Key::Y) {
+            } else if !self.kill_ring.is_empty()
+                && consume_exact_key(input, egui::Key::Y, egui::Modifiers::CTRL)
+            {
                 Some((None, LineMode::Yank))
+            } else if consume_exact_key(input, egui::Key::Y, egui::Modifiers::ALT) {
+                Some((None, LineMode::YankPop))
             } else {
                 None
             }
@@ -89,6 +110,9 @@ impl PromptEditor {
         if matches!(mode, LineMode::Yank) {
             return self.yank(text, selection, &mut state, ui, editor_id);
         }
+        if matches!(mode, LineMode::YankPop) {
+            return self.yank_pop(text, &mut state, ui, editor_id);
+        }
 
         let cursor = current_range.primary.index.min(char_count);
         let range = if !selection.is_empty() {
@@ -98,7 +122,7 @@ impl PromptEditor {
                 LineMode::ToEnd => cursor..line_end(text, cursor),
                 LineMode::ToStart => line_start(text, cursor)..cursor,
                 LineMode::PreviousWord => previous_word_start(text, cursor)..cursor,
-                LineMode::Yank => unreachable!(),
+                LineMode::Yank | LineMode::YankPop => unreachable!(),
             }
         };
         if range.is_empty() {
@@ -109,6 +133,8 @@ impl PromptEditor {
         let killed = text[byte_range.clone()].to_owned();
         if killed.len() > MAX_KILL_ENTRY_BYTES {
             self.last_action_was_kill = false;
+            self.last_action_was_yank = false;
+            self.last_yank_range = None;
             return true;
         }
         text.replace_range(byte_range, "");
@@ -118,6 +144,8 @@ impl PromptEditor {
             .set_char_range(Some(CCursorRange::one(CCursor::new(range.start))));
         state.clone().store(ui.ctx(), editor_id);
         self.last_action_was_kill = stored;
+        self.last_action_was_yank = false;
+        self.last_yank_range = None;
         true
     }
 
@@ -133,10 +161,54 @@ impl PromptEditor {
             return true;
         };
         self.last_action_was_kill = false;
+        self.last_action_was_yank = true;
         let byte_range = char_range_to_byte_range(text, selection.clone());
         text.replace_range(byte_range, &value);
         let start = selection.start;
         let end = start + value.chars().count();
+        self.last_yank_range = Some(start..end);
+        state
+            .cursor
+            .set_char_range(Some(CCursorRange::one(CCursor::new(end))));
+        state.clone().store(ui.ctx(), editor_id);
+        true
+    }
+
+    fn yank_pop(
+        &mut self,
+        text: &mut String,
+        state: &mut TextEditState,
+        ui: &egui::Ui,
+        editor_id: egui::Id,
+    ) -> bool {
+        if !self.last_action_was_yank || self.kill_ring.len() <= 1 {
+            return true;
+        }
+        let Some(range) = self.last_yank_range.clone() else {
+            return true;
+        };
+        let Some(previous) = self.kill_ring.front() else {
+            return true;
+        };
+        let char_count = text.chars().count();
+        if range.end > char_count
+            || &text[char_range_to_byte_range(text, range.clone())] != previous.as_str()
+        {
+            self.last_action_was_yank = false;
+            self.last_yank_range = None;
+            return true;
+        }
+
+        if let Some(previous) = self.kill_ring.pop_front() {
+            self.kill_ring.push_back(previous);
+        }
+        let Some(value) = self.kill_ring.front().cloned() else {
+            return true;
+        };
+        let byte_range = char_range_to_byte_range(text, range.clone());
+        text.replace_range(byte_range, &value);
+        let end = range.start + value.chars().count();
+        self.last_yank_range = Some(range.start..end);
         state
             .cursor
             .set_char_range(Some(CCursorRange::one(CCursor::new(end))));
@@ -147,6 +219,8 @@ impl PromptEditor {
     fn push_kill(&mut self, value: &str, direction: KillDirection) -> bool {
         if value.is_empty() || value.len() > MAX_KILL_ENTRY_BYTES {
             self.last_action_was_kill = false;
+            self.last_action_was_yank = false;
+            self.last_yank_range = None;
             return false;
         }
         if self.last_action_was_kill {
@@ -192,6 +266,7 @@ enum LineMode {
     ToEnd,
     PreviousWord,
     Yank,
+    YankPop,
 }
 
 fn is_kill_shortcut(key: egui::Key, modifiers: egui::Modifiers) -> bool {
@@ -199,9 +274,20 @@ fn is_kill_shortcut(key: egui::Key, modifiers: egui::Modifiers) -> bool {
         && matches!(key, egui::Key::K | egui::Key::U | egui::Key::W)
 }
 
-fn consume_exact_ctrl_key(input: &mut egui::InputState, key: egui::Key) -> bool {
+fn consume_exact_key(
+    input: &mut egui::InputState,
+    key: egui::Key,
+    expected_modifiers: egui::Modifiers,
+) -> bool {
     let mut matched = false;
+    let mut skip_associated_text = false;
     input.events.retain(|event| {
+        if skip_associated_text {
+            skip_associated_text = false;
+            if matches!(event, egui::Event::Text(_)) {
+                return false;
+            }
+        }
         let is_match = matches!(
             event,
             egui::Event::Key {
@@ -209,9 +295,12 @@ fn consume_exact_ctrl_key(input: &mut egui::InputState, key: egui::Key) -> bool 
                 modifiers,
                 pressed: true,
                 ..
-            } if *event_key == key && modifiers.matches_exact(egui::Modifiers::CTRL)
+            } if *event_key == key && modifiers.matches_exact(expected_modifiers)
         );
-        matched |= is_match;
+        if is_match {
+            matched = true;
+            skip_associated_text = expected_modifiers.alt;
+        }
         !is_match
     });
     matched
