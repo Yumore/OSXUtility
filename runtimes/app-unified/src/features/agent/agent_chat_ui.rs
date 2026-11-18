@@ -10,6 +10,10 @@ use std::sync::mpsc::TryRecvError;
 use crate::agent_markdown_view::{self, MarkdownMessage};
 use crate::prompt_editor::PromptEditor;
 
+#[path = "agent_chat_ui/prompt_autocomplete.rs"]
+mod prompt_autocomplete;
+use self::prompt_autocomplete::PromptAutocomplete;
+
 const MAX_CHAT_IMAGES: usize = 4;
 const MAX_CHAT_IMAGE_BYTES: usize = 5 * 1024 * 1024;
 const MAX_CHAT_IMAGE_TOTAL_BYTES: usize = 16 * 1024 * 1024;
@@ -464,6 +468,7 @@ pub(crate) struct AgentChatPanel {
     streaming_index: Option<usize>,
     input: String,
     prompt_editor: PromptEditor,
+    prompt_autocomplete: PromptAutocomplete,
     prompt_history_cursor: Option<usize>,
     prompt_history_draft: Option<String>,
     double_escape_action: String,
@@ -858,6 +863,13 @@ impl AgentChatPanel {
             let composer_enabled =
                 self.pending_queue_submission.is_none() && self.oauth_busy.is_none();
             let composer_id = egui::Id::new("agent-chat-prompt-composer");
+            self.prompt_autocomplete.update(
+                ui,
+                composer_id,
+                &self.input,
+                self.workspace.as_deref(),
+                self.project_trusted,
+            );
             if composer_enabled
                 && self
                     .prompt_editor
@@ -865,6 +877,14 @@ impl AgentChatPanel {
             {
                 self.reset_prompt_history_navigation();
             }
+            if composer_enabled
+                && self
+                    .prompt_autocomplete
+                    .handle_shortcuts(ui, composer_id, &mut self.input)
+            {
+                self.reset_prompt_history_navigation();
+            }
+            self.prompt_autocomplete.show(ui, language);
             let composer_response = ui
                 .add_enabled_ui(composer_enabled, |ui| {
                     ui.add(
