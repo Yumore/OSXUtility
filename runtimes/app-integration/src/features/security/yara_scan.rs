@@ -791,7 +791,13 @@ fn compile_kudu_rules(
     let source = read_bounded_file(source_path, MAX_RULE_SOURCE_BYTES, "Kudu YARA source")?;
     let source = std::str::from_utf8(&source)
         .map_err(|_| "Kudu YARA source is not valid UTF-8.".to_owned())?;
+    // Kudu's cloud bundle is a flat set of concatenated rule sources. It has no
+    // trusted include-root contract, so do not let an include resolve against
+    // the worker's current directory (or escape it with `..`). The fixed
+    // rule-tree compiler below enables includes only after validating their
+    // complete dependency tree under its private root.
     let mut compiler = Compiler::new();
+    compiler.enable_includes(false);
     let add_failed = compiler.add_source(source).is_err();
     let compile_error_count = compiler.errors().len().max(add_failed as usize);
     if !ignore_invalid && compile_error_count > 0 {

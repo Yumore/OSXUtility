@@ -663,3 +663,5 @@ Linux 打包器在原子发布前将 Unix 归档设置为可分发的 `0644` 权
 
 
 2026-11-19 第五轮 Rust 迁移完成：删除两个纯 Rust-packager 转发 shell wrapper 并更新 README；补齐 ClamAV active-version 运行核验和 Win11 回滚 journal 的注册表快照检查；Cleaner Plus 全盘扫描依磁盘介质选择 12/2/4 worker，并将所有 MFT 失败根目录送入最多 24 worker 的共享目录队列。保留每盘 4096 待处理目录限制。Kudu 与 PowerShell  reachability 审计未发现其他可安全迁移的活动差异。静态格式检查、`git diff --check` 和锁定离线 macOS host Cargo check 通过；没有运行测试、Windows/Linux target 构建、真实扫描/注册表行为、GUI 或平台包验证。Windows-only 修改未在本机 target 编译。整体迁移和旧语言清理继续未完成。
+
+2026-11-19 第六轮 Rust 迁移：Cleaner Plus 规则 scan/cleanup worker 当前任务代次断连时新增最多三次、无路径的 Activity 诊断；Windows Kudu 扁平云 YARA bundle 编译关闭 ambient include，独立受限规则树编译不变。PowerShell 可达性审查未发现新增活跃缺口。修正了规则表列缩放、POSIX Kudu exclusions 和 pi-rust `prepare_extensions` API 可见性的旧台账记录；pi-rust extension diagnostics 注入仍因 pinned API 没有安全 seam 而待迁移。Rust 2021 `rustfmt --check`、`git diff --check` 通过。未运行测试、构建、Windows/Linux target 编译、扫描、GUI 或平台运行验证；没有删除旧语言或供应商源码，Kudu 全覆盖及整体迁移仍未完成。

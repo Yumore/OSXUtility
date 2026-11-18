@@ -1535,3 +1535,12 @@ Linux 保留对 Downloads、Desktop、Documents 的递归 ClamAV 扫描，并新
 - README 更新了自更新现状：Rust 已实现 macOS 签名 Sparkle 检查/安装、稳定/测试/夜间通道和每日通知偏好；Windows/Linux 自更新仍需定义产品自有 feed、签名与替换契约。
 - 静态格式检查、`git diff --check` 与锁定离线 macOS host `cargo check`（`app-unified`、`app-integration`、`app-platform-windows`）通过，含既有 dead-code 与依赖 future-incompatibility 警告。该主机只安装 `x86_64-apple-darwin` target；本次 Windows `cfg` 实现未被 Windows target 编译或运行。未运行测试、GUI、真实 ClamAV、注册表操作或 Linux/Windows 构建和打包。
 - 当前 tracked 源码计数：Swift 0、C# 0、Python 3、PowerShell-family 220、JS/TS 553（含一个 `.mjs`）、Rust 716、shell 4、cmd/batch 1。Python/JS/TS 仍包含上游源码；全部迁移与旧语言清理条件尚未满足。
+
+## 2026-11-19 第六轮 Rust 迁移
+
+- Cleaner Plus 规则扫描或清理 worker 在当前任务代次意外断连时，现在写入最多三次、无路径信息的 Activity 会话诊断。页面错误与清理状态未知的历史结果保持原样；该规则面板为 Windows 专用，本机没有 Windows target 编译或运行验证。
+- Windows Kudu 云规则使用扁平 `.yar` 文件拼接编译。Rust 对这条路径关闭 YARA include 解析，避免 include 借用 worker 当前目录；独立受限规则树编译器仍保留经过根目录校验的相对 include。上游及 Rust 均未通过实际规则编译/扫描进行运行验证。
+- 当前源代码已具备 Cleaner Plus 规则表可缩放列和 POSIX Kudu 持久化排除规则路径；迁移台账中的缺失说法已更正。pi-rust `prepare_extensions` 虽为公开 API，但当前 pinned 实现仍将加载诊断接到 `NullDiagnostics`，且没有安全的公开注入参数，保留为待解决迁移项。
+- 第一方 PowerShell 可达性审查在本批范围内未发现新的活跃功能缺口；不因此删除上游、供应商或兼容文件。Kudu 全覆盖仍为 false，整体迁移和非 Rust 源码清理继续未完成。
+
+静态检查：Rust 2021 格式检查与 `git diff --check` 通过。未运行测试、Cargo 构建、Windows/Linux target 编译、扫描、GUI 或平台运行验证。

@@ -133,6 +133,21 @@ impl CcleanerRuleExecutionPanel {
                 let worker_generation = self.operation_generation.take();
                 let operation = self.operation.take();
                 if worker_generation == Some(self.generation) {
+                    let (diagnostic_context, diagnostic_message) = match operation {
+                        Some(Operation::Scan) => (
+                            "C Cleaner Plus rule scan",
+                            "The rule scan worker stopped before returning a result.",
+                        ),
+                        Some(Operation::Execute) | None => (
+                            "C Cleaner Plus rule cleanup",
+                            "The rule cleanup worker stopped before returning a result; cleanup state may be unknown.",
+                        ),
+                    };
+                    self.activity_tasks.record_sampled_session_error(
+                        diagnostic_context,
+                        diagnostic_message,
+                        3,
+                    );
                     self.error = Some(match operation {
                         Some(Operation::Scan) => {
                             text(self.history_language, "rule_execution_scan_worker_stopped")
