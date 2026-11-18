@@ -1337,3 +1337,9 @@ hosts 内容最多读取 1 MiB，超过或读取中断显示通用不完整提�
 复核补齐旧 Windows Kudu 已完成向导用户的 `settings.runAtStartup` 迁移：读取 Rust 偏好时最多导入一次；登录项操作成功后清除待迁移状态，失败则保留到下次启动重试。向导未完成或旧配置缺少布尔值时不应用旧自启值。此迁移仍沿用 Rust 登录项实现和 Activity 诊断，不运行旧 Electron 代码。
 
 定向 Rust 格式化与锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI、实际登录启动操作或 Windows/Linux 构建；主机只有 macOS Rust target，Windows 任务计划和 Linux XDG 文件操作尚未运行验证。Cleaner Plus Python 页面/旧更新源、Kudu Electron 其它未迁功能及 PowerShell 源码仍未完成审计，因此本次不清理非 Rust 组件。
+
+## 2026-11-18 Cleaner Plus 规则估算异常诊断
+
+规则估算页面现把意外 provider 失败、worker 中断，以及未取消且未触及预算上限的部分扫描结果写入共享 Activity 会话诊断。每次估算最多记录一条通用错误，不带规则路径；页面仍保留原有逐规则错误和细节。用户主动停止或安全预算耗尽不作为后台错误记录。
+
+该面板仅编译于 Windows 条件分支；本机 macOS 锁定离线 Cargo 检查不覆盖该分支，未运行 Windows target 编译、测试、估算或 GUI。

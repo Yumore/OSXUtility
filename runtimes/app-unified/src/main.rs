@@ -1888,6 +1888,7 @@ impl UnifiedApp {
         let ccleaner_rule_estimate_panel =
             ccleaner_rule_estimate_panel::CcleanerRuleEstimatePanel::new(
                 std::sync::Arc::new(app_platform_windows::WindowsCcleanerRuleEstimator),
+                activity_task_handle.clone(),
                 ccleaner_estimate_rules,
                 ccleaner_builtin_rules.len(),
                 ccleaner_custom_rules.len(),

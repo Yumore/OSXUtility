@@ -1,3 +1,4 @@
+use crate::activity_task_handle::ActivityTaskHandle;
 use crate::language::Language;
 use crate::material_card;
 use app_core::cancellation::CancellationToken;
@@ -19,6 +20,7 @@ enum WorkerMessage {
 /// Read-only size estimates for the existing Windows C Cleaner Plus rule sets.
 pub(super) struct CcleanerRuleEstimatePanel {
     provider: Arc<dyn CcleanerRuleEstimateProvider>,
+    activity_tasks: ActivityTaskHandle,
     rules: Vec<CcleanerRule>,
     builtin_count: usize,
     custom_count: usize,
@@ -35,6 +37,7 @@ pub(super) struct CcleanerRuleEstimatePanel {
 impl CcleanerRuleEstimatePanel {
     pub(super) fn new(
         provider: Arc<dyn CcleanerRuleEstimateProvider>,
+        activity_tasks: ActivityTaskHandle,
         rules: Vec<CcleanerRule>,
         builtin_count: usize,
         custom_count: usize,
@@ -42,6 +45,7 @@ impl CcleanerRuleEstimatePanel {
     ) -> Self {
         Self {
             provider,
+            activity_tasks,
             rules,
             builtin_count,
             custom_count,
@@ -302,6 +306,11 @@ impl CcleanerRuleEstimatePanel {
                 self.receiver = None;
                 self.busy = false;
                 self.error = Some("The rule estimate stopped unexpectedly.".to_owned());
+                self.activity_tasks.record_sampled_session_error(
+                    "C Cleaner Plus rule estimate",
+                    "The rule estimate worker stopped unexpectedly.",
+                    3,
+                );
                 return;
             }
         };
@@ -309,6 +318,19 @@ impl CcleanerRuleEstimatePanel {
         self.busy = false;
         match message {
             WorkerMessage::Estimate(Ok(report)) => {
+                let partial = !report.cancelled
+                    && !report.budget_exhausted
+                    && report
+                        .estimates
+                        .iter()
+                        .any(|estimate| estimate.status == CcleanerRuleEstimateStatus::Partial);
+                if partial {
+                    self.activity_tasks.record_sampled_session_error(
+                        "C Cleaner Plus rule estimate",
+                        "One or more rule paths could not be fully inspected; per-rule details remain in Cleanup.",
+                        3,
+                    );
+                }
                 self.notice = Some(if report.cancelled {
                     "Estimate stopped; completed results remain available.".to_owned()
                 } else {
@@ -316,7 +338,14 @@ impl CcleanerRuleEstimatePanel {
                 });
                 self.report = Some(report);
             }
-            WorkerMessage::Estimate(Err(error)) => self.error = Some(error),
+            WorkerMessage::Estimate(Err(error)) => {
+                self.activity_tasks.record_sampled_session_error(
+                    "C Cleaner Plus rule estimate",
+                    "The rule size estimate failed; details remain in Cleanup.",
+                    3,
+                );
+                self.error = Some(error);
+            }
         }
     }
 }

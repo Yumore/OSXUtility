@@ -267,3 +267,8 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 
 - 首次运行迁移复核发现：旧 Kudu 配置即使标记 `onboardingComplete=true`，Rust 也只导入完成标记、语言和托盘设置，遗漏了 `settings.runAtStartup`。现增加一次性导入状态；当旧向导已完成且值为布尔值时，Rust 后台配置当前平台登录项。成功后持久化清除待办，操作失败保留待办并在下一次启动重试；未完成向导或缺少值时不覆盖 Rust 用户选择。既有 Rust 偏好文件也会检查一次旧配置，覆盖此前已运行 Rust 版但尚未执行该兼容导入的用户。
 - 当前主机可做 macOS 条件编译与静态审查；本项实际操作仅在 Windows 条件路径，未运行 Windows target 编译、Task Scheduler 操作、测试或 GUI。清理非 Rust 源码仍须等待全部功能审计完成。
+
+## 2026-11-18 Cleaner Plus 规则估算异常诊断
+
+- 规则估算 provider 返回错误、worker 异常断开，以及未取消/未达预算上限的部分结果现写入共享 Activity，会话级最多采样 3 条。诊断只写通用状态，不含规则路径；原页面继续显示详细错误。用户取消和有界预算结束不会被记为异常。
+- 本次改动位于 Windows 专属估算面板；macOS 主机编译排除了该模块，未运行 Windows target 编译、估算、测试或 GUI。Cleaner Plus Python 源码继续保留，整体运行时及其它诊断/页面仍待审计。
