@@ -278,6 +278,10 @@ mod hosts;
 mod hosts_ui;
 #[path = "features/security/launch_items.rs"]
 mod launch_items;
+#[path = "features/security/posix_persistence_audit.rs"]
+mod posix_persistence_audit;
+#[path = "features/security/posix_persistence_audit_scan.rs"]
+mod posix_persistence_audit_scan;
 #[path = "features/packages/linux_operations.rs"]
 mod linux_operations;
 #[path = "features/packages/linux_packages.rs"]
@@ -1115,6 +1119,7 @@ struct UnifiedApp {
     launch_item_report: Option<launch_items::Report>,
     launch_item_audit_error: Option<String>,
     pending_launch_item_audit: Option<Receiver<Result<launch_items::Report, String>>>,
+    posix_persistence_audit_panel: posix_persistence_audit::PosixPersistenceAuditPanel,
     composite_security_report: Option<composite_audit::Report>,
     composite_security_error: Option<String>,
     pending_composite_security_scan: Option<Receiver<Result<composite_audit::Report, String>>>,
@@ -2659,6 +2664,8 @@ impl UnifiedApp {
             launch_item_report: None,
             launch_item_audit_error: None,
             pending_launch_item_audit: None,
+            posix_persistence_audit_panel:
+                posix_persistence_audit::PosixPersistenceAuditPanel::default(),
             composite_security_report: None,
             composite_security_error: None,
             pending_composite_security_scan: None,
@@ -9239,6 +9246,13 @@ impl eframe::App for UnifiedApp {
                         .id_salt("security_page_content")
                         .show(ui, |ui| {
                             self.show_security(ui);
+                            #[cfg(any(target_os = "linux", target_os = "macos"))]
+                            self.posix_persistence_audit_panel.show(
+                                ui,
+                                self.theme,
+                                self.preferences.language,
+                                self.security_operation_running(),
+                            );
                             #[cfg(windows)]
                             {
                                 let language = self.preferences.language;
