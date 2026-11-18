@@ -748,6 +748,11 @@ impl CCleanerSpaceUsagePanel {
                 let operation = self.active_operation;
                 self.receiver = None;
                 self.active_operation = None;
+                self.activity_tasks.record_sampled_session_error(
+                    "C Cleaner Plus disk-space worker",
+                    "A disk-space task worker stopped before returning a result.",
+                    3,
+                );
                 if operation == Some(ActiveOperation::Delete) {
                     self.requested_delete_count = 0;
                     self.clear_scan_after_uncertain_delete();

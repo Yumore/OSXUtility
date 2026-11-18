@@ -1558,3 +1558,7 @@ Linux 保留对 Downloads、Desktop、Documents 的递归 ClamAV 扫描，并新
 ### Kudu 已保存 CVE 计划任务兼容
 
 Windows Kudu 计划执行已保存的 `cve-scan` 任务时，使用现存只读保存凭据查询第一页全部严重级别结果，并将漏洞数量写入计划历史；不提交已安装应用清单、不应用修复，也不把漏洞详情复制到历史。任务仍保留为旧配置兼容项，新建计划列表不展示该任务。同步请求前后检查取消状态；凭据、API 或查询失败通过现有计划 partial/error 路径呈现。Kudu 计划调度本身目前仍只接入 Windows。
+
+## 2026-11-19 Cleaner Plus 磁盘空间 worker 断连诊断
+
+Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连时，现记录最多三次、固定且不含路径或异常文本的 Activity 会话诊断。已有页面错误、任务状态以及删除结果不确定时清空旧扫描结果的行为保持不变。诊断不能证明任务实际完成或清理结果；Python 源码继续保留。定向 Rust 2021 `rustfmt --check` 与文件级 `git diff --check` 通过；未运行测试、构建或 Windows 运行验证。
