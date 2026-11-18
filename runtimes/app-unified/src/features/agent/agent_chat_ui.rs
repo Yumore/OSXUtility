@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::TryRecvError;
 
 use crate::agent_markdown_view::{self, MarkdownMessage};
+use crate::prompt_editor::PromptEditor;
 
 const MAX_CHAT_IMAGES: usize = 4;
 const MAX_CHAT_IMAGE_BYTES: usize = 5 * 1024 * 1024;
@@ -461,6 +462,7 @@ pub(crate) struct AgentChatPanel {
     queue_clear_pending: bool,
     streaming_index: Option<usize>,
     input: String,
+    prompt_editor: PromptEditor,
     prompt_history_cursor: Option<usize>,
     prompt_history_draft: Option<String>,
     tree_targets: Vec<app_agent::ChatTreeTarget>,
@@ -824,17 +826,25 @@ impl AgentChatPanel {
                 });
 
             self.show_queue_panel(ui, theme, language);
+            let composer_enabled =
+                self.pending_queue_submission.is_none() && self.oauth_busy.is_none();
+            let composer_id = egui::Id::new("agent-chat-prompt-composer");
+            if composer_enabled
+                && self
+                    .prompt_editor
+                    .handle_shortcuts(ui, composer_id, &mut self.input)
+            {
+                self.reset_prompt_history_navigation();
+            }
             let composer_response = ui
-                .add_enabled_ui(
-                    self.pending_queue_submission.is_none() && self.oauth_busy.is_none(),
-                    |ui| {
-                        ui.add(
-                            egui::TextEdit::multiline(&mut self.input)
-                                .desired_rows(3)
-                                .hint_text(language::text(language, "agent_chat_input_hint")),
-                        )
-                    },
-                )
+                .add_enabled_ui(composer_enabled, |ui| {
+                    ui.add(
+                        egui::TextEdit::multiline(&mut self.input)
+                            .id(composer_id)
+                            .desired_rows(3)
+                            .hint_text(language::text(language, "agent_chat_input_hint")),
+                    )
+                })
                 .inner;
             if self.extension_editor_focus_requested && composer_response.enabled() {
                 composer_response.request_focus();
@@ -943,6 +953,10 @@ impl AgentChatPanel {
                 }
             }
             ui.small(language::text(language, "agent_chat_send_shortcut_hint"));
+            ui.small(language::text(
+                language,
+                "agent_chat_kill_ring_shortcut_hint",
+            ));
             if self.pending_queue_submission.is_some() {
                 ui.horizontal(|ui| {
                     ui.spinner();

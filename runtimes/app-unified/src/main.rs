@@ -26,6 +26,8 @@ mod agent_remote_ui;
 mod agent_resource_management_ui;
 #[path = "features/agent/markdown_view.rs"]
 mod agent_markdown_view;
+#[path = "features/agent/prompt_editor.rs"]
+mod prompt_editor;
 #[path = "features/agent/agent_settings_ui.rs"]
 mod agent_settings_ui;
 #[path = "features/applications/applications_ui.rs"]
