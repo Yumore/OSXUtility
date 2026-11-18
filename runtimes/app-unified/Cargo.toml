@@ -46,6 +46,7 @@ tempfile.workspace = true
 xcap.workspace = true
 image_capture.workspace = true
 arboard.workspace = true
+yara-x.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 app-platform-windows.workspace = true

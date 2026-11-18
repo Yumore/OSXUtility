@@ -1410,3 +1410,9 @@ Linux/macOS 的 `PosixMalwareActionProvider` 现实现共享恶意软件处置�
 POSIX ClamAV 与 cron/systemd/launchctl 扫描现复用统一 Kudu Material 安全页的扫描结果、取消、隔离/恢复、允许名单和 Activity 历史；YARA 更新控件只对仍实现该功能的平台显示。旧的只读 POSIX 面板封装已由共享面板取代。`KUDU_SCAN_FULL_COVERAGE_MIGRATED` 仍为 false：当前 POSIX 文件范围仅包括现存 Downloads、Desktop、Documents，YARA 和其他上游扫描阶段尚待迁移；本次没有清理 Swift/Python/C#/PowerShell/JS/TS/shell 源码。
 
 定向 Rust 格式检查、`git diff --check` 与锁定离线 macOS `cargo check --jobs 6 -p app-platform-posix -p app-unified --bin osxutility-unified` 通过。未运行测试、真实 ClamAV 扫描、隔离/恢复/允许名单文件操作、GUI 或 Linux/Windows 目标验证。检查只证明安装的 macOS target 编译通过。
+
+## 2026-11-18 POSIX YARA-X 独立扫描
+
+Security 的独立 YARA-X 页面现在在 macOS/Linux 使用统一 app 内的 Rust provider，默认扫描当前用户目录，也支持自定义普通文件或目录。provider 校验活动提交、YARA-X crate 版本、ReversingLabs 来源、MIT 许可证、活动规则数及编译数据库 SHA-256；扫描安全打开普通文件、跳过符号链接，对单文件 128 MiB、总读取量 4 GiB、250,000 文件、100,000 目录、每文件 30 秒、总扫描 24 小时、100,000 匹配和 16 MiB 输出设限，跳过/超限会报告 partial。匹配仅展示复核，不进入隔离动作。
+
+macOS 应用打包器在找到有效活动数据库时只复制活动版本及 `ActiveVersion.txt`、manifest、MIT LICENSE 和 `.yarc` 到 `Contents/Resources/databases/yaraX/`。Windows 规则维护入口继续保留；POSIX 在线更新与 Linux 安装包资源放置仍未迁移。YARA 独立扫描的 macOS Cargo check 通过不代表实际扫描或 app 组装完成；本次未运行测试、扫描、GUI、实际打包或 Linux/Windows 目标构建。

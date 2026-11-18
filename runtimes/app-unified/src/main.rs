@@ -284,6 +284,9 @@ mod posix_persistence_audit_scan;
 #[cfg(unix)]
 #[path = "features/security/posix_kudu_malware_scanner.rs"]
 mod posix_kudu_malware_scanner;
+#[cfg(unix)]
+#[path = "features/security/posix_yara_scanner.rs"]
+mod posix_yara_scanner;
 #[path = "features/packages/linux_operations.rs"]
 mod linux_operations;
 #[path = "features/packages/linux_packages.rs"]

@@ -1,6 +1,6 @@
-# 2026-11-08 AntiDefender 原工程说明归档
+# 2026-11-18 AntiDefender 原工程说明与 Rust 迁移状态
 
-来源：迁入前的 `~/workspace/Library/AntiDefender/README.md`。以下保留原文。
+来源：迁入前的 `~/workspace/Library/AntiDefender/README.md`。本文记录该来源的功能说明，并随 Rust 迁移同步修订当前实现状态。
 
 ---
 
@@ -168,9 +168,9 @@ Defender 引擎检查直接运行 `antidefender-cli.exe defender engine-check`�
 
 ## YARA-X 规则扫描
 
-联合查杀会在 Windows Defender 和 ClamAV 后运行 YARA-X。YARA-X 引擎由应用内嵌的 `yara-x` Rust crate 提供，扫描和规则编译通过 Rust worker 执行；发行包不再包含独立 `yr.exe`。规则来自 ReversingLabs 官方 YARA 规则库（MIT License），更新以 Git 提交 SHA 固定版本，下载后先用当前 crate 编译，成功后才切换活动规则库；更新失败时沿用上一份有效版本。
+Windows 联合查杀会在 Windows Defender 和 ClamAV 后运行 YARA-X。YARA-X 引擎由应用内嵌的 `yara-x` Rust crate 提供，扫描和规则编译通过 Rust worker 执行；发行包不再包含独立 `yr.exe`。规则来自 ReversingLabs 官方 YARA 规则库（MIT License），更新以 Git 提交 SHA 固定版本，下载后先用当前 crate 编译，成功后才切换活动规则库；更新失败时沿用上一份有效版本。
 
-YARA-X 全盘扫描目标与 ClamAV 一致，为 `C:\Users`；自定义扫描使用用户指定的路径。首次使用需要网络连接下载 ReversingLabs 规则快照并编译，规则数据保存在 `databases/yaraX/`。规则命中只记录规则名、文件路径及规则描述，写入本次 JSON/Markdown 报告和操作日志，不自动删除或隔离文件。规则匹配是补充检测，单独命中需要用户进一步核实。
+Security 中的独立 YARA-X 页面支持 Windows、macOS 和 Linux：Windows 默认扫描 `C:\Users`，POSIX 默认扫描当前用户目录，也可选择自定义路径。规则更新目前仍由 Windows 维护流程提供；macOS 打包会在源工程存在有效活动规则库时，只复制活动版本、清单和 MIT 许可证到 `Contents/Resources/databases/yaraX/`。Linux 运行时须能从可执行文件的父目录找到 `databases/yaraX/`。POSIX 扫描会核对引擎版本、规则清单、许可证及编译文件 SHA-256，并限制单文件大小、扫描文件/目录数量、匹配数量、单文件扫描时间和总时长；符号链接会跳过并使结果标记为不完整。规则命中只供复核，不自动删除或隔离文件。POSIX 规则在线更新与 Linux 安装包资源集成仍未迁移。
 
 ## Rootkit 检测（`-Mode RootkitDetect`）
 

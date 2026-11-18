@@ -341,6 +341,9 @@ name = "app-macos-packager"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "serde_json",
+ "sha2 0.10.9",
+ "yara-x",
 ]
 
 [[package]]
@@ -463,6 +466,7 @@ dependencies = [
  "windows 0.48.0",
  "winit 0.30.13",
  "xcap",
+ "yara-x",
  "zeroize",
  "zip 2.4.2",
 ]

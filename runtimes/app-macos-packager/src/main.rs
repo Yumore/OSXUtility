@@ -1,5 +1,6 @@
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use sha2::{Digest, Sha256};
 use std::env;
 use std::ffi::OsString;
 use std::fs;
@@ -352,6 +353,7 @@ fn assemble_bundle(
     )?;
 
     copy_directory(&root.join("LICENSES"), &main_resources.join("Licenses"))?;
+    copy_active_yara_database(root, &main_resources)?;
     copy_file_with_mode(
         &root.join("OSXUtility/Resources/Machunt-LICENSE.txt"),
         &main_resources.join("Licenses/Machunt-LICENSE.txt"),
@@ -416,6 +418,132 @@ fn assemble_bundle(
         ],
     )?;
     Ok(())
+}
+
+fn copy_active_yara_database(root: &Path, resources: &Path) -> Result<(), String> {
+    let source_root = root.join("databases/yaraX");
+    let source_metadata = match fs::symlink_metadata(&source_root) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(format!("读取 YARA-X 资源目录失败：{error}")),
+    };
+    if !source_metadata.is_dir() || source_metadata.file_type().is_symlink() {
+        return Err("YARA-X 资源目录必须是普通目录。".to_owned());
+    }
+    let active_bytes = read_bounded_regular_file(&source_root.join("ActiveVersion.txt"), 256)?;
+    let active = std::str::from_utf8(&active_bytes)
+        .map_err(|_| "YARA-X 活动规则库版本格式无效。".to_owned())?
+        .trim();
+    let (commit, version) = active
+        .split_once('-')
+        .ok_or_else(|| "YARA-X 活动规则库版本格式无效。".to_owned())?;
+    if commit.len() != 40
+        || !commit.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || !valid_version(version)
+    {
+        return Err("YARA-X 活动规则库版本格式无效。".to_owned());
+    }
+    let source_version = source_root.join("versions").join(active);
+    require_directory(&source_root.join("versions"))?;
+    require_directory(&source_version)?;
+    let manifest_bytes = read_bounded_regular_file(
+        &source_version.join("RuleDatabaseManifest.json"),
+        1024 * 1024,
+    )?;
+    let manifest: serde_json::Value = serde_json::from_slice(&manifest_bytes)
+        .map_err(|_| "YARA-X 规则清单无法解析。".to_owned())?;
+    let field = |name: &str| manifest.get(name).and_then(serde_json::Value::as_str);
+    let rule_count = manifest
+        .get("RuleCount")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or_default();
+    let expected_compiled_hash = field("CompiledRulesSha256").unwrap_or_default();
+    let archive_hash = field("ArchiveSha256").unwrap_or_default();
+    if field("Engine") != Some("YARA-X")
+        || field("RuleSource") != Some("ReversingLabs/reversinglabs-yara-rules")
+        || field("Commit") != Some(commit)
+        || field("YaraXVersion") != Some(yara_x::VERSION)
+        || version != yara_x::VERSION
+        || rule_count == 0
+        || field("License") != Some("MIT")
+        || field("LicensePath") != Some("LICENSE")
+        || !valid_sha256(expected_compiled_hash)
+        || !valid_sha256(archive_hash)
+    {
+        return Err("YARA-X 活动规则库清单无效或与当前引擎不匹配。".to_owned());
+    }
+    let license = read_bounded_regular_file(&source_version.join("LICENSE"), 128 * 1024)?;
+    let license = String::from_utf8_lossy(&license);
+    if !license.contains("Permission is hereby granted, free of charge")
+        || !license.contains("The above copyright notice and this permission notice")
+        || !license.contains("THE SOFTWARE IS PROVIDED \"AS IS\"")
+    {
+        return Err("YARA-X MIT 许可证校验失败。".to_owned());
+    }
+    let compiled =
+        read_bounded_regular_file(&source_version.join("yara-rules.yarc"), 512 * 1024 * 1024)?;
+    let actual_compiled_hash = format!("{:x}", Sha256::digest(&compiled));
+    if !actual_compiled_hash.eq_ignore_ascii_case(expected_compiled_hash) {
+        return Err("YARA-X 编译规则库 SHA-256 校验失败。".to_owned());
+    }
+    let compiled_rules = yara_x::Rules::deserialize(compiled)
+        .map_err(|_| "YARA-X 编译规则库无法由当前引擎载入。".to_owned())?;
+    if usize::try_from(rule_count).ok() != Some(compiled_rules.iter().len())
+        || compiled_rules.iter().len() == 0
+    {
+        return Err("YARA-X 编译规则数与活动清单不匹配。".to_owned());
+    }
+    let destination_root = resources.join("databases/yaraX");
+    let destination_version = destination_root.join("versions").join(active);
+    fs::create_dir_all(&destination_version)
+        .map_err(|error| format!("创建 YARA-X 资源目录失败：{error}"))?;
+    copy_file_with_mode(
+        &source_root.join("ActiveVersion.txt"),
+        &destination_root.join("ActiveVersion.txt"),
+        0o644,
+    )?;
+    for name in ["RuleDatabaseManifest.json", "LICENSE", "yara-rules.yarc"] {
+        copy_file_with_mode(
+            &source_version.join(name),
+            &destination_version.join(name),
+            0o644,
+        )?;
+    }
+    Ok(())
+}
+
+fn require_directory(path: &Path) -> Result<(), String> {
+    let metadata = fs::symlink_metadata(path)
+        .map_err(|_| format!("YARA-X 规则目录不可用：{}", path.display()))?;
+    if !metadata.is_dir() || metadata.file_type().is_symlink() {
+        return Err("YARA-X 规则目录必须是普通目录。".to_owned());
+    }
+    Ok(())
+}
+
+fn read_bounded_regular_file(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
+    let metadata = fs::symlink_metadata(path)
+        .map_err(|_| format!("YARA-X 规则资源不可用：{}", path.display()))?;
+    if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > limit {
+        return Err("YARA-X 规则资源不是有效的普通文件。".to_owned());
+    }
+    let bytes = fs::read(path).map_err(|_| "YARA-X 规则资源读取失败。".to_owned())?;
+    if bytes.len() as u64 > limit {
+        return Err("YARA-X 规则资源超过安全上限。".to_owned());
+    }
+    Ok(bytes)
+}
+
+fn valid_sha256(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn valid_version(value: &str) -> bool {
+    let parts = value.split('.').collect::<Vec<_>>();
+    parts.len() == 3
+        && parts
+            .iter()
+            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 fn staging_sibling(bundle: &Path, name: &str) -> PathBuf {

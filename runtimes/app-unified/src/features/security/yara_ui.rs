@@ -1,8 +1,8 @@
-use crate::{UnifiedApp, loading, material_card};
+use crate::{loading, material_card, UnifiedApp};
 use app_core::yara_maintenance::{YaraMaintenanceResult, YaraMaintenanceStatus};
 use app_core::yara_scan::{YaraScanRequest, YaraScanResult, YaraScanStatus};
 use eframe::egui;
-#[cfg(windows)]
+#[cfg(any(windows, unix))]
 use std::sync::mpsc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
@@ -19,6 +19,8 @@ pub struct Operations {
     pending_maintenance_cancel: Option<Receiver<Result<(), String>>>,
     #[cfg(windows)]
     scanner: app_integration::WindowsYaraScanner,
+    #[cfg(unix)]
+    scanner: crate::posix_yara_scanner::PosixYaraScanner,
     #[cfg(windows)]
     maintainer: app_integration::WindowsYaraMaintainer,
 }
@@ -38,6 +40,8 @@ impl Default for Operations {
             pending_maintenance_cancel: None,
             #[cfg(windows)]
             scanner: app_integration::WindowsYaraScanner::default(),
+            #[cfg(unix)]
+            scanner: crate::posix_yara_scanner::PosixYaraScanner::default(),
             #[cfg(windows)]
             maintainer: app_integration::WindowsYaraMaintainer::default(),
         }
@@ -58,7 +62,7 @@ impl Operations {
         }
         let custom_path = (!self.custom_path.trim().is_empty()).then(|| self.custom_path.clone());
         let request = YaraScanRequest { custom_path };
-        #[cfg(windows)]
+        #[cfg(any(windows, unix))]
         {
             use app_core::yara_scan::YaraScanner;
             let scanner = self.scanner.clone();
@@ -71,7 +75,7 @@ impl Operations {
             self.scan_result = None;
             self.scan_error = None;
         }
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, unix)))]
         {
             let _ = request;
             self.scan_error = Some("YARA-X scanning is available only on Windows.".to_owned());
@@ -82,7 +86,7 @@ impl Operations {
         if self.pending_scan.is_none() || self.pending_scan_cancel.is_some() {
             return;
         }
-        #[cfg(windows)]
+        #[cfg(any(windows, unix))]
         {
             use app_core::yara_scan::YaraScanner;
             let scanner = self.scanner.clone();
@@ -260,7 +264,7 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(
-                    can_start && !operations.is_running(),
+                    cfg!(windows) && can_start && !operations.is_running(),
                     egui::Button::new(text("yara_check_runtime")),
                 )
                 .clicked()
@@ -269,7 +273,7 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
             }
             if ui
                 .add_enabled(
-                    can_start && !operations.is_running(),
+                    cfg!(windows) && can_start && !operations.is_running(),
                     egui::Button::new(text("yara_update_rules")),
                 )
                 .clicked()
@@ -278,7 +282,8 @@ pub(super) fn show(app: &mut UnifiedApp, ui: &mut egui::Ui) {
             }
             if ui
                 .add_enabled(
-                    operations.pending_maintenance.is_some()
+                    cfg!(windows)
+                        && operations.pending_maintenance.is_some()
                         && operations.pending_maintenance_cancel.is_none(),
                     egui::Button::new(text("yara_cancel_update")),
                 )
@@ -368,7 +373,17 @@ pub(super) fn poll(app: &mut UnifiedApp, context: &egui::Context) {
                 }
             }
         };
-        app.record_automation_action("YARA-X Scan", "Windows", &detail);
+        app.record_automation_action(
+            "YARA-X Scan",
+            if cfg!(windows) {
+                "Windows"
+            } else if cfg!(target_os = "macos") {
+                "macOS"
+            } else {
+                "Linux"
+            },
+            &detail,
+        );
     }
     if let Some(result) = poll_receiver(&app.yara_operations.pending_scan_cancel, context) {
         let operations = &mut app.yara_operations;
@@ -487,6 +502,16 @@ fn localize_fixed_error(error: &str, language: crate::language::Language) -> &st
         "YARA-X scanning is available only on Windows." => "yara_error_scan_windows_only",
         "YARA-X maintenance is available only on Windows." => "yara_error_maintenance_windows_only",
         "YARA-X background task stopped unexpectedly." => "yara_error_task_stopped",
+        "未找到 YARA-X 活动规则库；请提供有效的 databases/yaraX 资源。"
+        | "YARA-X 规则目录不可用。"
+        | "YARA-X 规则资源不可用。" => "yara_error_rules_unavailable",
+        "YARA-X 活动规则库版本格式无效。"
+        | "YARA-X 活动规则库清单无效或与当前引擎不匹配。"
+        | "YARA-X 编译规则库无法由当前引擎载入。"
+        | "YARA-X 编译规则库不包含任何规则。"
+        | "YARA-X 编译规则数与活动清单不匹配。" => "yara_error_rules_invalid",
+        "YARA-X 规则许可证校验失败。" => "yara_error_rules_license",
+        "YARA-X 编译规则库 SHA-256 校验失败。" => "yara_error_rules_integrity",
         _ => return error,
     };
     crate::language::text(language, key)

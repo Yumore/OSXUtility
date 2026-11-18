@@ -626,3 +626,5 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 - 2026-11-18 POSIX Kudu 安全页接入共享 Material scan/action panel：新增私有隔离目录、原子预写 manifest、进程间非阻塞 flock、macOS/Linux no-replace rename、hash 校验恢复及内容 SHA-256 allowlist；POSIX ClamAV scanner 与 UI 共用同一 provider，allowlist 命中会抑制结果并撤销旧授权，读取失败时展示非 actionable 告警。Linux 数据根限制于当前用户主目录，父目录必须由当前用户拥有且不可由组/其他用户写入。移除被共享面板替代的 POSIX 只读 UI wrapper。锁定离线 macOS `cargo check`、定向 rustfmt、diff check 通过；两次编译修复摘要所有权和 edition 语法，随后修复旧面板残留字段。未运行测试、真实扫描、文件操作、GUI 或 Linux/Windows 构建。全量 Kudu 覆盖仍未迁完，不清理非 Rust 源。
 
 - 2026-11-18 Cleaner Plus 定位按钮诊断补齐：缓存迁移、下载整理、磁盘占用三个面板仅在各自明确的 Explorer 启动失败结果上增加限频、固定且不含路径的会话诊断。过期候选、路径错误和不支持平台仍只显示页面错误；原 Activity 终态与页面结果不变。锁定离线 macOS unified-app Cargo check、三处定向 rustfmt 和 `git diff --check` 通过。未运行测试、GUI、Windows/Linux 目标编译或实际打开操作。
+
+- 2026-11-18 POSIX 独立 YARA-X 扫描：新增 Rust scanner，支持当前用户目录和自定义文件/目录；校验活动 ReversingLabs yarc 的版本、提交、MIT LICENSE 和 SHA-256，跳过符号链接并设置有限大小/数量/时间。macOS packager 只复制活动版本资源，UI 扫描范围更新简中/繁中/英语。POSIX 在线规则更新与 Linux 安装资源部署仍未迁移。锁定离线 macOS Cargo check 成功；首轮检查错误地使用项目默认未安装 Windows target，改指定 `x86_64-apple-darwin` 后通过。未运行测试、真实 YARA 扫描、GUI、实际 app 打包或 Linux/Windows target 验证。
