@@ -574,3 +574,7 @@
 
 - Batch 18 复核确认 durable SQLite 仍只提供 journal-frame 能力，没有与应用 canonical JSONL 对齐的会话身份、parent/fork lineage、迁移/replay/export、rebind 和 retention/deletion 契约；本批未启用 sidecar，避免建立平行历史。
 - 固定 pi-rust `prepare_extensions` 仍使用 `NullDiagnostics`，返回的 `PreparedExtensions` 隐藏 lifecycle 字段。直接调用低层 loader 会绕开 resource preflight、扩展审批及 lease 管理；本批未绕过该边界。待上游可注入的有界诊断接口或经过设计的维护 loader seam。
+
+## 2026-11-19 slash command autocomplete 续审
+
+- 固定 pi-rust TUI 的 `/` 自动补全涵盖内建命令、扩展命令与资源命令。本工程普通 prompt 的 `send_prompt` 与扩展命令的 `invoke_extension_command` 使用不同派发通道；只加 autocomplete 建议会把 slash command 当普通 prompt 发送，因此没有单独移植建议列表。需要设计并复核建议来源、命令派发与普通 prompt 分流后再迁移。

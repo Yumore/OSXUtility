@@ -357,3 +357,8 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 
 - 本批新增的 Android CLI 帮助、Overview 初次加载提示和 Cleaner Plus 大文件跳过说明均为 Rust 实现；其余高风险审计未形成可替代功能。Python/PowerShell/JS/TS 上游和兼容源码仍有未迁移页面或调用职责，因此没有删除旧源码。
 - 当前 tracked source counts：Rust 724、JS/TS-family 553、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。按扩展名计数只用于范围盘点，不能证明功能迁移完成。
+
+## 2026-11-19 Batch 19 旧源码清理复核
+
+- Windows 快捷方式断链分类、Machunt SSH-key 有效用户权限检查和 Android CLI 输入权限诊断均为 Rust 改动；本批没有删除 legacy/upstream 源码。Python/PowerShell/JS/TS 仍包含上游、兼容入口或未迁功能，不满足全量 parity 与 reachability 清理门。
+- 当前 tracked source counts 仍为 Rust 724、JS/TS-family 553、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。按显式扩展名组统计，不能解释成功迁移功能百分比。

@@ -689,6 +689,14 @@ macOS/Linux 统一 Automation 页接入 POSIX schedule store、使用本地时�
 
 2026-11-19 Cleaner Plus 磁盘空间 worker 断连诊断：Rust Windows Cleanup 页遇到扫描、删除或定位 worker 通道断连时，写入最多三次固定文本 Activity 会话错误；不记录异常详情、文件名或路径。现有页面错误和删除不确定性处理不变。Rust 2021 `rustfmt --check` 与 scoped `git diff --check` 通过；未运行测试、构建、Windows target 编译或运行。Python 源码保留。
 
+## 2026-11-19 Batch 19 迁移记录
+
+- Windows Kudu invalid shortcut provider 收紧断链分类，避免访问拒绝或离线共享被 `Path::exists()` 误报为无效目标。改动只影响候选识别；既有身份复扫与用户确认不变。
+- Machunt authorized_keys 可读性检查与上游 Bash effective-UID 语义对齐，使用 `faccessat` 的 `AT_EACCESS`；继续限制普通文件、非阻塞打开和最大读取量。
+- Android `check` 增加 Xiaomi-family 的 no-op input permission probe；status JSON 和其他品牌不执行探测。
+- pi-rust `/` autocomplete 缺失派发层，单独建议可能误把命令作为普通 prompt；本轮未迁移。Kudu POSIX SQLite VACUUM 也未实现，仍需数据库/sidecar identity VFS 与 partial/cancellation contract。
+- 验证：Rust 2021 定向 rustfmt、`git diff --check` 与 macOS host `app-unified` locked/offline cargo check 通过。Windows-only `app-cli` 未在 macOS host/typechecked；Windows target 标准库未安装。无测试、UI、设备或真实文件清理验证。
+
 ## 2026-11-19 四路 Rust 迁移复核结果
 
 - pi-rust double-Esc 偏好和 Material composer 逻辑现已实现；独立审查通过，保留 egui 无逐事件时间戳造成的低概率时序差异说明。

@@ -49,3 +49,7 @@
 - Windows Kudu scanner phases 2–7 与固定 v3.8.0 上游比对后未发现可安全单独补齐的检测差异；Windows native AV 两边均不执行，Rust 对部分扫描采取更严格的 fail-closed 结果处理。
 - Cleaner Plus 大文件选项提示与 Rust 扫描器及 Python 常量逐项一致：所有 `.sys` 文件始终跳过；启用可选跳过后，还跳过 `pagefile.sys`、`hiberfil.sys`、`swapfile.sys`、`MEMORY.DMP` 和 VHD/VMDK/VDI/QCOW/OVA 等配置扩展名。提示支持三语。
 - Windows Registry MRU 和 macOS quarantine SQLite 本批只完成安全契约审查，没有更改用户数据或增加清理实现。前者仍缺精确类型和值快照、写前复核、完整备份及 MRU 分组有序处置；后者仍缺覆盖主库/WAL/SHM/journal 的 descriptor-anchored native SQLite VFS、锁/cancel 和 checkpoint partial result。
+
+## 2026-11-19 Batch 19 Windows shortcut target parity
+
+- 上游 Kudu shortcut target resolver 会区分 missing 与 unknown。Rust Windows provider 现在要求 drive/UNC root 可达并收到明确 `NotFound`，才将目标列为断链；离线 share、访问拒绝、其它 I/O 错误及非支持 URI 均跳过。扫描指纹复核、SHA-256、用户确认和回收站处置未改。`rustfmt --check` 与 `git diff --check` 通过；未运行 Windows target 构建、扫描或处置。

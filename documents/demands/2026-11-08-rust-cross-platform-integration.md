@@ -1620,3 +1620,12 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Windows Kudu 注册表 MRU、macOS `LSQuarantineEvent` SQLite、Pi durable SQLite 与 canonical JSONL 的整合、Pi extension loader diagnostics 均完成接口审计但没有冒险实现。其身份快照/备份、descriptor-anchored SQLite VFS、canonical history contract 和 loader lifecycle 接口仍缺失。Kudu Windows 扫描阶段 2–7 没发现安全可证的功能差异。
 - 当前 Git tracked source counts（显式扩展名组）：Rust 724、JS/TS 553、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。文件数量不是迁移完成率。全量 Rust parity 与 legacy 可达性审计未完成，本批未删除源码。
 - 定向 Rust 2021 rustfmt、`git diff --check` 与锁定离线 macOS `app-unified` host Cargo check 通过。附加的 `app-unified` + `app-cli` 合并检查在既有 `app-platform-windows` 代码处失败：macOS host 编译暴露 Windows-only API 和 `kudu_recovery.rs` 重复定义；本批未改该路径。未运行测试、Windows/Linux target、GUI 或运行时验证。
+
+## 2026-11-19 Batch 19 Rust 迁移增量
+
+- Windows Kudu 无效快捷方式现在只在目标盘符/UNC 根可达且目标明确返回 `NotFound` 时标记为断链；权限错误、离线共享、根不可达及非 drive/UNC 路径均按未知跳过。既有扫描指纹复核、精确确认和回收站流程不变。
+- macOS Machunt 第 19 节 `authorized_keys` 可读检查改用 `faccessat(..., AT_EACCESS)`，对齐 Bash `-r` 的有效 UID 语义，保留非阻塞打开、普通文件校验和 1 MiB 上限。Kudu macOS 数据库优化仍需 descriptor-anchored SQLite/VFS、sidecar 身份和取消/partial contract，不加入路径版 `VACUUM`。
+- Android CLI `android check` 现仅对 Xiaomi/Redmi/POCO 用 `input keyevent 0`（KEYCODE_UNKNOWN）检查 `INJECT_EVENTS` 拒绝；只报告分类，不显示/保存命令输出，也不修改设置。`status-json` 的对应字段仍未迁移，保持 unknown。
+- pi-rust `/` 自动补全不能脱离 extension-command 派发单独迁入：本工程 `send_prompt` 和扩展命令调用走不同通道；当前仅记录此接口缺口。
+- tracked source count（固定后缀组）为 Rust 724、JS/TS 553、PowerShell 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。计数不表示迁移率；未删除 legacy 源码。
+- 定向 `rustfmt --check`、`git diff --check` 与锁定离线 macOS app-unified host Cargo check 通过。app-cli 为 Windows 功能包；当前 MacPorts toolchain 未安装 Windows target 标准库，CLI 改动仅通过 Rust 格式解析。未运行测试、设备、快捷方式处置、Machunt 实际扫描、Windows/Linux target 或 UI 验收。
