@@ -331,3 +331,11 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - POSIX 自定义 `HISTFILE`、Cleaner Plus 跨根重复文件组和 Pi Agent `@file` 补全已增加或接入 Rust；Windows Recent/Office Recent 直接快捷方式清理的既有 Rust 入口经本批复核可达。Windows 注册表 MRU/Jump Lists、macOS quarantine 数据库及其它 Cleaner/Pi 功能缺口仍需后续迁移和逐项审计。
 - Python、PowerShell、JS/TS 源码仍含上游实现、兼容入口及未迁功能，本批没有删除非 Rust 源码。完整可达性和行为等价门未关闭。
 - 本批最终验证以定向格式检查、差异检查和锁定离线 macOS `app-unified` cargo check 为准；未运行测试、Windows/Linux target 构建、GUI 或实际文件清理操作。
+
+## 2026-11-19 第十四批 Rust 迁移
+
+- 源文件数仍为 Swift 0、C# 0、Python 3、PowerShell-family 220、JS/TS-family 553、Rust 724、shell 4、cmd/batch 1。没有删除旧语言源码。
+- Cleaner Plus 重复文件扫描现拒绝 C: 与运行时 Windows 系统盘作为扫描根，并在 Windows 默认不选择用户目录；Linux 软件包目录增加 Zypper 只读搜索结果。
+- POSIX macOS quarantine SQLite 与 Pi Markdown 点击链接均完成安全/API 缺口审查但未产生代码改动：前者需身份锚定、可取消的 SQLite/WAL 操作契约；后者需上游提供链接目标及文本 span。它们仍是公开待迁功能，不能标记为已迁移。
+- Python、PowerShell、JS/TS 仍包含未迁功能、上游源或兼容责任。完整 Rust 对等与引用审计未完成，本批没有清理这些源码。
+- 本批不运行测试。`linux_search.rs` 定向 `rustfmt --check` 与 `git diff --check` 通过；macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过，带有既存 Android integration/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。其他已修改大文件的整文件 rustfmt 检查指出未改区域格式差异；本批代码 hunk 已核对且未重排无关代码。Windows/Linux target、GUI、Zypper 实机搜索与文件清理行为未验证。
