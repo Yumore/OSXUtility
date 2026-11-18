@@ -68,7 +68,7 @@ README 示例中未发现缺少 Rust CLI 实现的安全只读功能：`RootkitD
 
 旧维护脚本仍保留在源码树，Rust GUI/CLI 不会以这些脚本作为功能执行后端。当前 Rust 应用调用链未发现 PowerShell 业务桥接：Delivery Optimization 缓存检查/清理已迁至 Windows 磁盘清理 COM 处理器，见本计划同名审计章节。仓库本地 `runtimes/powershell/pwsh.exe` 是独立的 PowerShell 7 运行时路径；Rust release allowlist 在 `release_orchestration.rs::is_excluded_manifest_path` 中排除 `runtimes/powershell/`。构建/发行 wrapper 使用维护者的 PowerShell 7 启动 Rust 编排器，这些情况均不表示 GUI/CLI 将 PowerShell 7 打包为应用运行时。
 
-`scripts/BuildDefenderExe.ps1` 与 `scripts/release/FinalizeAntiDefenderRelease.ps1` 由维护者的 PowerShell 7 启动 Rust 构建/发行编排器；这是构建引导层，不是应用功能调用，也不代表 PowerShell 7 进入发行包。`scripts/StartDefenderMaintenanceMenu.ps1` 只启动根目录 Rust GUI。`scripts/UpdateChocolateyPackages.ps1` 与 `scripts/UpdateInstalledSoftware.ps1` 现为兼容转发器：分别调用 Rust `Chocolatey`、`WinGet`/`StoreOnly` 更新模式；明确保留 `ChocolateyPath`、`LogPath`、`StoreOnly` 等旧参数语义，旧运行库/Store 预检标记仅作兼容参数。两个入口都要求显式 `-Apply -ConfirmationPhrase UPDATE-SOFTWARE`，不会静默更新。Rust `UpdateSoftware` 支持 WinGet、Chocolatey 与 `StoreOnly` 请求；StoreOnly 直接调用现有 Store CLI provider，若其不可用则仅通过随包 WinGet 的 `msstore` 源回退，不执行普通 WinGet 或 Chocolatey 包清单/升级。`scripts/release/AntiDefenderEngineRelease.ps1` 和旧维护引擎仍是可单独查看/运行的遗留源码，但当前 Finalizer 不调用该旧 release 脚本。保留这些脚本不表示 Rust GUI/CLI 会把它们作为功能执行后端。
+`scripts/BuildDefenderExe.ps1` 与 `scripts/release/FinalizeAntiDefenderRelease.ps1` 由维护者的 PowerShell 7 启动 Rust 构建/发行编排器；这是构建引导层，不是应用功能调用，也不代表 PowerShell 7 进入发行包。`scripts/StartDefenderMaintenanceMenu.ps1` 只启动根目录 Rust GUI。`scripts/UpdateChocolateyPackages.ps1` 与 `scripts/UpdateInstalledSoftware.ps1` 曾作为兼容转发器，已于 2026-11-18 删除；当前通过 `antidefender-cli.exe -Mode=UpdateSoftware` 直接选择 `WinGet`、`Chocolatey` 或 `StoreOnly`。所有更新都要求显式 `-Apply -ConfirmationPhrase UPDATE-SOFTWARE`，不会静默更新。Rust `UpdateSoftware` 支持 WinGet、Chocolatey 与 `StoreOnly` 请求；StoreOnly 直接调用现有 Store CLI provider，若其不可用则仅通过随包 WinGet 的 `msstore` 源回退，不执行普通 WinGet 或 Chocolatey 包清单/升级。`scripts/release/AntiDefenderEngineRelease.ps1` 和旧维护引擎仍是可单独查看/运行的遗留源码，但当前 Finalizer 不调用该旧 release 脚本。保留这些脚本不表示 Rust GUI/CLI 会把它们作为功能执行后端。
 
 ### Hosts 写入兼容入口迁移到 Rust（2026-11-07）
 
@@ -294,3 +294,7 @@ Android 清理属于独立子项目，不与 Windows 系统驱动管理混为一
 - 后续 UI 整理项：面板 `is_busy()` 的 API 注释仍只写扫描/清理，未提到 DNS 测量；重新扫描网络数据时也未清空上一轮 DNS 计时结果，可能留下过期显示。本次按范围只记录，未改代码。
 - DNS 查询失败、数据超过 1 MiB、网卡超过 256 个、单网卡 DNS 地址超过 32 个、地址结构截断或地址类型未知时，整份 DNS 摘要按失败处理并显示警告；原有 DNS/ARP/Wi-Fi/网络历史扫描仍继续。IPv6 非零 scope ID 纳入显示，避免链路本地地址丢失网卡范围。
 - 本次新增连接测量经静态源码审查；未实际连接这两个公共端点，未在真实 Windows 网络接口上观察 DNS 配置，也未运行测试、Cargo 构建或 GUI。当前环境的 `rustup`/`rustfmt` 命令不可用，未能执行 formatter 检查；这些检查不能替代 Windows 网络与 UI 行为验证。
+
+## 2026-11-18 软件更新 CLI 入口清理
+
+`scripts/UpdateChocolateyPackages.ps1` 和 `scripts/UpdateInstalledSoftware.ps1` 及其归档 PowerShell 实现已删除；仓库中没有产品、构建或发行代码调用这些入口。直接运行 `antidefender-cli.exe -Mode=UpdateSoftware`，并指定 `-Engine=WinGet`、`-Engine=Chocolatey` 或 `-Engine=StoreOnly`；需要 `-Apply -ConfirmationPhrase UPDATE-SOFTWARE` 才执行更新，可选 `-LogPath`，Chocolatey 模式可传 `-ChocolateyPath`。Rust 更新器继续负责 Store 预检及仅 Store 回退，不会由旧 PowerShell 实现启动。

@@ -3310,7 +3310,7 @@ fn run_software_update(params: &BTreeMap<String, Option<String>>) -> Result<(), 
 fn software_update_exit_code(status: SoftwareUpdateStatus) -> u8 {
     match status {
         SoftwareUpdateStatus::Success => 0,
-        // Preserve UpdateInstalledSoftware.ps1's 0/2/1 contract:
+        // Preserve the legacy software-update CLI's 0/2/1 contract:
         // success=0, partial success=2, and no successful sources=1.
         SoftwareUpdateStatus::Partial => 2,
         SoftwareUpdateStatus::Failure | SoftwareUpdateStatus::Skipped => 1,

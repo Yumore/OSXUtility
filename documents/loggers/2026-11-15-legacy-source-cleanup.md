@@ -292,6 +292,13 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - Updated the source README to document the direct Rust command. Other Defender PowerShell compatibility entrypoints and retained reference modules remain separate audit items.
 - `git diff --check` and source/reference/hash audits passed. The Windows-only CLI could not be built on this host: a macOS-target check failed inside `app-platform-windows`, and the Windows GNU Rust target is not installed. No tests or Defender command ran.
 
+## 2026-11-18 software-update PowerShell cleanup
+
+- Removed `scripts/UpdateChocolateyPackages.ps1`, `scripts/UpdateInstalledSoftware.ps1`, and both archived PowerShell implementations. They were compatibility adapters around Rust `UpdateSoftware`, with no product/build/release callsites; the only mutual call existed inside the archived implementations.
+- Updated the Windows feature map with direct Rust CLI modes and confirmation requirements, removed stale checksum entries, and removed the source filename from Rust's exit-code comment.
+- Rust `UpdateSoftware` retains WinGet, Chocolatey, and StoreOnly modes, optional log/Chocolatey paths, the `UPDATE-SOFTWARE` confirmation gate, and exit codes 0/2/1. No updater was run and no tests were run.
+- Static call-site, manifest, documentation, and `git diff --check` review passed. The Windows CLI was not built here because the Windows GNU target is unavailable; no runtime update operation was started.
+
 ## 2026-11-18 pi-rust 工作区信任错误诊断
 
 - 工作区信任配置读取失败会生成无路径的 Activity 诊断并保持 fail-closed；聊天启动复用 UI 刚读取的判定，避免再次读取导致 UI 与会话策略不一致。显式信任写入失败会生成通用 Activity 错误且不修改当前会话状态。
