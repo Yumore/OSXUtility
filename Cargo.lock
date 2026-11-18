@@ -297,6 +297,14 @@ name = "app-fast-ntfs"
 version = "0.1.0"
 
 [[package]]
+name = "app-htcondor-installer"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "app-integration"
 version = "0.1.0"
 dependencies = [

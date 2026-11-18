@@ -1,0 +1,13 @@
+[package]
+name = "app-htcondor-installer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "htcondor-installer"
+path = "src/main.rs"
+
+[dependencies]
+libc.workspace = true
+sha2.workspace = true

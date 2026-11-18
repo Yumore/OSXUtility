@@ -554,6 +554,8 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 
 2026-11-18 Cleaner Plus 英语语言包迁入 Rust：统一 UI 以简体中文词条为键应用上游英语覆盖项，简中/繁中仍使用内置文案。英语界面首次打开时后台读取版本较高的本地包并刷新，再通过固定 HTTPS GitHub Raw host/path 拉取 manifest 和英语 JSON；缓存原子替换，限制响应大小、版本、语言代码、条目数及字符串长度，禁止重定向。内置语言包版本 9（2026-08-02），数据来源 `https://github.com/Kiowx/c_cleaner_plus`；Apache-2.0 上游 LICENSE 与现有许可证副本保留。1,207 个上游词条中 199 个与 Rust 字符串字面值精确重合，仅说明可覆盖部分现有文案，不代表全量词条行为对等。定向 rustfmt、`git diff --check` 与锁定离线 macOS app-unified cargo check 通过；未运行测试、联网验证、GUI、Windows/Linux 编译或运行。旧 Python 更新器不迁接到 Rust 更新通道；Python 主程序和两项回归测试继续保留。
 
+2026-11-18 Cleaner Plus updater/autostart 源码复核：旧 Python 更新器只读取 Cleaner Plus 的 Gitee JSON feed、比较版本/稳定或测试通道并打开 Cleaner Plus 的 GitHub 发布页，不下载或安装；当前 feed 为 Cleaner Plus 0.8.4。上游仓库明确是 Windows Python/PySide6 产品，因此不将该 feed 接到 OSXUtility Rust 可执行文件。统一应用的 Windows/Linux feed、签名与原子替换约定仍未定义。旧 `auto_start` 使用 `schtasks /Create|Delete /F`；Rust Startup 已改为显式确认，完整扫描后拒绝未验证同名任务、绑定当前可执行文件并复核结果，现有启动项列表替代旧异步布尔查询。此复核不代表 Cleaner Plus 全量 Python 源码审计已完成，也不触发删除。
+
 2026-11-18 Cleaner Plus 非操作会话诊断：Activity 使用的单一有序事件通道现在同时接收限长的应用级诊断事件；对启动偏好/操作队列读取、托盘/主题/商店偏好保存、Windows Cleaner Plus 自动保存规则、Agent 资源发现/提示词/请求超时/扩展主题偏好保存、应用更新、英语语言包来源及上游刷新状态产生会话记录。重复错误按上下文采样，事件导出复用现有用户目录脱敏与 1,200 行/200 KB 缓冲。此切片不覆盖 Python 主程序仍存在的大量后台异常日志调用、所有工具箱日志或历史页自由文本快照，因此 Python 主程序和两份回归测试不能删除。锁定离线 macOS Cargo check 与 `git diff --check` 通过；未运行测试、GUI、Windows/Linux 编译或实际导出。
 
 2026-11-18 Cleaner Plus 规则自动保存诊断补齐：统一规则管理器的每次规则持久化失败都会向 Activity 有序事件通道写入限频错误；页面仍显示 provider 原始错误并保留待保存状态。会话诊断只记录固定上下文和通用失败说明，不复制规则路径或底层错误内容。配置目录切换和自动保存偏好变更复用此事件，避免同一写入失败重复记录。锁定离线 macOS Cargo check 与 `git diff --check` 通过；Windows-only 面板未由 macOS 目标编译验证，未运行测试、GUI或实际配置写入。
@@ -609,3 +611,7 @@ Fast MFT 构建复核：helper manifest 增加独立 `[workspace]` 后，`CARGO_
 2026-11-18 Machunt 应用集成已去掉 /bin/bash 和 JSON 临时摘要依赖：Rust 以 100/A 初始化报告、用有效 UID 生成既有权限备注，再合并 1–23 节 native collector。macOS packager 不再把 machunt.sh 复制进 .app，许可证通知仍保留。仓库 Bash 源暂时保留 standalone --deep/report 工作流，待完整审计后再决定删除。定向 rustfmt、locked offline macOS app/packager cargo checks 与 diff check待本次实现验证；未运行测试、Machunt probes、GUI 或重新打包。
 
 2026-11-18 BeagleX macOS 启动项审计补入 Kudu plist 启发式：临时/隐藏目录程序、curl/wget + HTTP(S) 地址、脚本工具执行编码/混淆内容，以及非标准位置程序的 RunAtLoad + KeepAlive 组合。Rust 只复核现有活动 LaunchAgents/LaunchDaemons，发现进入三语 Security 与复合审计，不执行命令或修改启动项。定向 rustfmt、`git diff --check`、锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；没有运行测试、GUI、真实 plist 扫描或 Windows/Linux 构建。该切片不改变 Kudu 全扫描 partial 状态。
+
+2026-11-18 HTCondor standalone 安装编排迁入 `runtimes/app-htcondor-installer` Rust CLI；原 Bash 主体缩为 Cargo 转发入口，支持 Windows x64 MSI、macOS x86_64 官方 tarball/launchd 和白名单 Linux 发行版。Windows MSI 与 macOS tarball 继续校验上游 SHA-256，默认临时下载目录现限制为仅当前用户访问。Linux 有意调用 HTCondor 官方 `get.htcondor.org` 安装脚本，配置其签名仓库和发行版依赖；这仍是第三方运行时，不是本项目脚本代码。上游仓库为 [htcondor/htcondor](https://github.com/htcondor/htcondor)，源码 Apache-2.0；本工程不捆绑或修改上游文件，`stable` 对应 25.0，`current` 为浮动官方通道。若以后随工程分发上游文件，须包含 LICENSE/NOTICE。统一 Rust Windows UI 的节点角色设置保持独立，旧 PowerShell 安装入口尚未完成对照审计。
+
+定向 Rust 格式检查、锁定离线 `cargo check`、CLI 帮助和 macOS dry-run、POSIX shell 语法及 `git diff --check` 通过。仅 x86_64 macOS 主机路径得到编译/安全运行验证；未执行下载、安装、MSI、launchd、Linux vendor installer、测试或其他目标编译。

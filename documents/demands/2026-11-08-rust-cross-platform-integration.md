@@ -1338,6 +1338,11 @@ hosts 内容最多读取 1 MiB，超过或读取中断显示通用不完整提�
 
 定向 Rust 格式化与锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI、实际登录启动操作或 Windows/Linux 构建；主机只有 macOS Rust target，Windows 任务计划和 Linux XDG 文件操作尚未运行验证。Cleaner Plus Python 页面/旧更新源、Kudu Electron 其它未迁功能及 PowerShell 源码仍未完成审计，因此本次不清理非 Rust 组件。
 
+## 2026-11-18 Cleaner Plus 更新器与登录自启源码复核
+旧 Python 更新器读取的是 C Cleaner Plus 自身的 Gitee 更新 JSON，做版本/稳定或测试通道比较后打开 C Cleaner Plus 的 GitHub 发布页；它不下载或安装更新。上游仓库标识为独立 Windows Python/PySide6 产品，当前 feed 为 0.8.4，因此不把旧产品的更新地址接到 OSXUtility Rust 程序。统一 OSXUtility 的 Windows/Linux 更新 feed、制品签名和安装替换契约仍待定义。
+
+旧 Cleaner Plus 登录自启通过 `schtasks` 按任务名创建/删除并带 `/F` 覆盖；统一 Rust Startup 现在要求显式确认，扫描不完整或有未验证同名任务时拒绝写入，确认目标为当前可执行文件并复核创建结果，现有统一启动项清单承接状态显示和管理。旧异步 `auto_start` 查询与 generation guard 已由这一交互模型取代。此源码复核确认的是更新器边界和登录自启对等，不代表剩余 Python 主程序、两份回归用例、其他 PowerShell/Kudu/Machunt 行为全部迁完；不据此清理旧源码。
+
 ## 2026-11-18 Cleaner Plus 规则估算异常诊断
 
 规则估算页面现把意外 provider 失败、worker 中断，以及未取消且未触及预算上限的部分扫描结果写入共享 Activity 会话诊断。每次估算最多记录一条通用错误，不带规则路径；页面仍保留原有逐规则错误和细节。用户主动停止或安全预算耗尽不作为后台错误记录。
@@ -1361,3 +1366,13 @@ Cleaner Plus 旧版诊断日志写入失败时会记录后台错误；Rust Activ
 BeagleX Rust 启动项审计复用已有受限 plist 解析，新增 Kudu 上游 `analyzePlist` 的五类只读启发式：程序位于临时目录或隐藏目录、curl/wget 启动时访问 HTTP(S) URL、固定脚本工具运行编码/混淆内容，以及 `RunAtLoad` 与 `KeepAlive` 同时启用且程序位于非标准目录。现有启动项清单保留 ProgramArguments 和 plist 真值状态供判定；发现作为简中、繁中、英语的复核提示同时进入 BeagleX 复合审计，不执行命令、不修改启动项、不将结果加入可隔离文件 finding。无发现提示和页面说明已同步覆盖新检查。
 
 该项只覆盖当前 macOS 活动 LaunchAgents/LaunchDaemons 审计范围；不代表 Kudu 全量扫描迁移完成，`KUDU_SCAN_FULL_COVERAGE_MIGRATED` 仍为 false。格式化及锁定离线 macOS `cargo check` 通过；未运行测试、GUI、真实 plist 扫描或 Windows/Linux 构建。
+
+## 2026-11-18 HTCondor 跨平台安装编排迁入 Rust
+
+原 `scripts/install-htcondor.sh` 的参数解析、平台与发行版检测、官方包下载和 SHA-256 校验、Windows MSI 启动、macOS tarball/launchd 安装及 Linux 安装流程已迁入独立 `app-htcondor-installer` Rust CLI。旧 `.sh` 入口目前只转发参数到 Cargo CLI。已有统一 Rust Windows 页面继续负责主节点/执行节点角色设置；此独立安装器只安装 HTCondor。
+
+Linux 仍按原发行版白名单下载并运行 HTCondor 官方 `get.htcondor.org` 脚本，以配置上游签名软件源和依赖；该第三方安装器不是项目自有源码迁移范围。上游项目为 [htcondor/htcondor](https://github.com/htcondor/htcondor)，其源代码采用 Apache-2.0；本工程不捆绑或修改上游安装器/软件包。选择 `current` 时跟随官方当前通道，`stable` 映射到 25.0。若之后改为随本工程分发上游文件，须同时纳入对应 LICENSE 与 NOTICE。
+
+`scripts/compute/InstallHTCondor.ps1` 的独立入口/日志行为仍须与 Rust UI 和 CLI 对照复核，当前不删除。
+
+验证：定向 `cargo fmt --check`、锁定离线 `cargo check`、CLI `--help` 与 macOS `--dry-run`、`sh -n`、`git diff --check`。只在 x86_64 macOS 主机编译/运行安全路径；没有运行安装、下载、MSI、launchd、Linux vendor 脚本、测试或其他平台目标构建。
