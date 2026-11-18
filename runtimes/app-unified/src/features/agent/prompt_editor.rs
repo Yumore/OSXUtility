@@ -84,6 +84,12 @@ impl PromptEditor {
                 Some((Some(KillDirection::Backward), LineMode::ToStart))
             } else if consume_exact_key(input, egui::Key::W, egui::Modifiers::CTRL) {
                 Some((Some(KillDirection::Backward), LineMode::PreviousWord))
+            } else if consume_exact_key(input, egui::Key::Backspace, egui::Modifiers::ALT) {
+                Some((Some(KillDirection::Backward), LineMode::PreviousWord))
+            } else if consume_exact_key(input, egui::Key::D, egui::Modifiers::ALT)
+                || consume_exact_key(input, egui::Key::Delete, egui::Modifiers::ALT)
+            {
+                Some((Some(KillDirection::Forward), LineMode::NextWord))
             } else if !self.kill_ring.is_empty()
                 && consume_exact_key(input, egui::Key::Y, egui::Modifiers::CTRL)
             {
@@ -122,6 +128,7 @@ impl PromptEditor {
                 LineMode::ToEnd => cursor..line_end(text, cursor),
                 LineMode::ToStart => line_start(text, cursor)..cursor,
                 LineMode::PreviousWord => previous_word_start(text, cursor)..cursor,
+                LineMode::NextWord => cursor..next_word_end(text, cursor),
                 LineMode::Yank | LineMode::YankPop => unreachable!(),
             }
         };
@@ -265,13 +272,16 @@ enum LineMode {
     ToStart,
     ToEnd,
     PreviousWord,
+    NextWord,
     Yank,
     YankPop,
 }
 
 fn is_kill_shortcut(key: egui::Key, modifiers: egui::Modifiers) -> bool {
-    modifiers.matches_exact(egui::Modifiers::CTRL)
-        && matches!(key, egui::Key::K | egui::Key::U | egui::Key::W)
+    (modifiers.matches_exact(egui::Modifiers::CTRL)
+        && matches!(key, egui::Key::K | egui::Key::U | egui::Key::W))
+        || (modifiers.matches_exact(egui::Modifiers::ALT)
+            && matches!(key, egui::Key::Backspace | egui::Key::D | egui::Key::Delete))
 }
 
 fn consume_exact_key(
@@ -299,7 +309,8 @@ fn consume_exact_key(
         );
         if is_match {
             matched = true;
-            skip_associated_text = expected_modifiers.alt;
+            skip_associated_text =
+                expected_modifiers.alt && matches!(key, egui::Key::D | egui::Key::Y);
         }
         !is_match
     });
@@ -323,15 +334,37 @@ fn line_end(text: &str, cursor: usize) -> usize {
 
 fn previous_word_start(text: &str, cursor: usize) -> usize {
     let chars = text.chars().collect::<Vec<_>>();
-    if cursor == 0 {
-        return 0;
+    let cursor = cursor.min(chars.len());
+    let line_start = chars[..cursor]
+        .iter()
+        .rposition(|character| *character == '\n')
+        .map(|index| index + 1)
+        .unwrap_or(0);
+    if cursor == line_start {
+        return line_start;
     }
-    let mut index = cursor.saturating_sub(1).min(chars.len().saturating_sub(1));
-    while index > 0 && (chars[index].is_whitespace() || is_word_boundary(chars[index])) {
+    let mut index = cursor - 1;
+    while index > line_start && (chars[index].is_whitespace() || is_word_boundary(chars[index])) {
         index -= 1;
     }
-    while index > 0 && !is_word_boundary(chars[index - 1]) {
+    while index > line_start && !is_word_boundary(chars[index - 1]) {
         index -= 1;
+    }
+    index
+}
+
+fn next_word_end(text: &str, cursor: usize) -> usize {
+    let chars = text.chars().collect::<Vec<_>>();
+    let cursor = cursor.min(chars.len());
+    let line_end = (cursor..chars.len())
+        .find(|index| chars[*index] == '\n')
+        .unwrap_or(chars.len());
+    let mut index = cursor;
+    while index < line_end && (chars[index].is_whitespace() || is_word_boundary(chars[index])) {
+        index += 1;
+    }
+    while index < line_end && !is_word_boundary(chars[index]) {
+        index += 1;
     }
     index
 }

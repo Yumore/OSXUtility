@@ -250,6 +250,6 @@
 ## 2026-11-18 Material 聊天键盘输入
 
 - Material 聊天输入框现在支持 Cmd/Ctrl+Enter 发送，并在输入框获得焦点且当前发送条件满足时才消费快捷键；普通 Enter 仍用于多行编辑。空输入时 Up/Down 可浏览当前加载会话最近 100 条用户提示词；单条提示词最多 256 KiB、累计最多 2 MiB，超限条目略过。Down 可恢复进入历史前的草稿；手动修改、切换/分叉会话或发送后会退出历史浏览。
-- Ctrl+K 删除光标到当前行尾，Ctrl+U 删除到当前行首，Ctrl+W 删除光标前的单词；连续同方向删除会按上游行为合并。Ctrl+Y 将最近删除的文本插入光标或替换选区；紧接着 Alt+Y 可轮换 kill ring 中的记录并替换前一次 yank。暂存区限制为最多 64 条、单条 256 KiB、总计 1 MiB，仅保留在当前聊天面板内存中；超过单条上限的删除操作会保留原文。
+- Ctrl+K 删除光标到当前行尾，Ctrl+U 删除到当前行首，Ctrl+W/Alt+Backspace 删除光标前的单词，Alt+D/Alt+Delete 删除光标后的单词；连续同方向删除会按上游行为合并。Ctrl+Y 将最近删除的文本插入光标或替换选区；紧接着 Alt+Y 可轮换 kill ring 中的记录并替换前一次 yank。暂存区限制为最多 64 条、单条 256 KiB、总计 1 MiB，仅保留在当前聊天面板内存中；超过单条上限的删除操作会保留原文。
 - 发送按钮与快捷键共用同一组会话、附件和运行状态约束。三种界面语言均显示键位提示。字符跳转及其他 TUI 编辑器组件仍待迁移。
 - 定向 `rustfmt`、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；保留已有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、Windows/Linux 构建或运行。
