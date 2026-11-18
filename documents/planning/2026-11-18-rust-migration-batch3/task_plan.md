@@ -6,7 +6,7 @@ Advance the project-wide Rust migration through four evidence-based slices: Linu
 
 ## Next Step
 
-Finish independent review, record the batch in existing migration documents, then commit and push the reviewed changes.
+Continue the project-wide parity audit from the master plan: review remaining Kudu stages, Cleaner Plus Python workflows, and first-party PowerShell reachability; keep legacy source until the full cleanup gate passes.
 
 ## Current Phase
 
@@ -37,9 +37,9 @@ Phase 5
 
 ### Phase 5: Delivery
 - [x] Update the existing migration demand and logger records
-- [ ] Commit only reviewed changes and push under the user's standing authorization
-- [ ] Confirm remote head and clean worktree
-- **Status:** in_progress
+- [x] Commit only reviewed changes and push under the user's standing authorization
+- [x] Confirm remote head and clean worktree
+- **Status:** complete
 
 ## Key Questions
 
@@ -55,6 +55,7 @@ Phase 5
 - Cleaner Plus now imports a selected rule-store pack on row double-click through the existing Rust provider flow.
 - `ReportWriter.psm1` has no active release caller; active UI reporting is Rust. Rust report strings are recursively redacted, including Markdown data and the summary. No legacy PowerShell or Python files were deleted because broader migration gates remain open.
 - `KUDU_SCAN_FULL_COVERAGE_MIGRATED` remains false; this batch only closes one macOS POSIX stage.
+- Feature and documentation commit `7a2b8d83d097bae6f1b6e43f28d10b20a3ee3455` was pushed to `origin/main`; remote `main` matched and the worktree was clean after verification.
 
 ## Decisions Made
 
