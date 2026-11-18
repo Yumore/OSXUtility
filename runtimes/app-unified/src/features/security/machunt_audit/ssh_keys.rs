@@ -43,7 +43,7 @@ fn readable(path: &Path) -> bool {
     let Ok(path) = CString::new(path.as_os_str().as_bytes()) else {
         return false;
     };
-    unsafe { libc::access(path.as_ptr(), libc::R_OK) == 0 }
+    unsafe { libc::faccessat(libc::AT_FDCWD, path.as_ptr(), libc::R_OK, libc::AT_EACCESS) == 0 }
 }
 
 fn count_authorized_keys(path: &Path, non_key_line: &Regex) -> (usize, bool) {
