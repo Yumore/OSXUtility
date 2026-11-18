@@ -4,10 +4,10 @@
 Advance four distinct feature-parity slices toward the project-wide Rust migration while retaining legacy sources until independent parity and reachability reviews permit cleanup.
 
 ## Next Step
-Create the scoped commits, push under the standing authorization, and verify origin/main.
+Begin a new migration batch from the remaining verified feature gaps; retain legacy sources until parity and reachability reviews pass.
 
 ## Current Phase
-Phase 5
+Complete
 
 ## Phases
 
@@ -36,9 +36,9 @@ Phase 5
 
 ### Phase 5: Delivery
 - [x] Update demand/logger and migration planning records
-- [ ] Commit each completed issue separately
-- [ ] Push under the standing authorization and verify origin/main
-- **Status:** in_progress
+- [x] Commit each completed issue separately
+- [x] Push under the standing authorization and verify origin/main
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |

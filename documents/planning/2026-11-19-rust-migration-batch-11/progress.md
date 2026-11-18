@@ -3,7 +3,7 @@
 ## Session: 2026-11-19
 
 ### Current Status
-- **Phase:** 5 - Delivery
+- **Phase:** Complete
 - **Started:** 2026-11-19
 
 ### Actions Taken
@@ -16,7 +16,8 @@
 - Pi-rust status lane mapped pinned `rpi.pet` v1 status into a bounded Material card with animated mood faces/meter and localized status, voice, and fallback hints. Unknown, invalid, or oversized payloads remain visible as generic status text; other extension statuses such as `voice` stay in their row. The upstream `layout=work` transcript-plus-pet presentation remains unmapped.
 - Independent review confirmed status events repaint the UI and clear on Ready, fork, and client stop; raw pet status is session-only and does not enter history/export. The card uses the existing Material surface and app language.
 - Root completed the macOS-target locked offline `app-unified` Cargo check and targeted rustfmt/diff checks. Only pre-existing Android recovery, Homebrew dead-code and `block 0.1.6` future-incompatibility warnings remain. No tests, GUI, real extension/voice, Windows/Linux target builds, or platform runtime checks were performed.
-- Batch code and demand/logger updates are ready for scoped commits, push, and origin verification.
+- Created `e0a907a5 feat(agent): map pi pet status to Material chat` and `3db978a7 docs(migration): record batch 11 outcomes` as separate commits; pushed both to `origin/main`.
+- Fetched `origin/main` after push and confirmed both it and local HEAD resolve to `3db978a793fa47d12ca0f09e2bfa9ff60283196b`; the worktree was clean before this final plan-status update.
 
 ### Test Results
 | Test | Expected | Actual | Status |
@@ -24,6 +25,7 @@
 | Plan structure | Five-phase initializer contract | Passed validation after tailoring | passed |
 | Rust formatting and diff | Modified leaf Rust sources format and diff has no whitespace errors | Passed targeted `rustfmt --check` and `git diff --check` | passed |
 | Cargo check | Locked offline app-unified macOS target compiles | Passed; existing warnings only | passed |
+| Remote delivery | Batch commits appear on origin/main and match local HEAD | Verified at `3db978a793fa47d12ca0f09e2bfa9ff60283196b` | passed |
 
 ### Errors
 | Error | Resolution |
