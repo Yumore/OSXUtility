@@ -532,3 +532,8 @@
 - app-agent 现在在既有 100 ms 扩展轮询中读取 `ExtensionStatusMailbox::panels()`，按 revision 变化发送快照并唤醒 Material 宿主。每个快照最多展示 128 个面板、累计内容不超过 1 MiB；重新验证上游 spec、过滤控制字符，超限或无效面板会被省略并显示三语提示。
 - Material 聊天按上游槽位绘制 footer 卡片、占用左右栏位的 sidebar 和锚定于聊天内容区的被动 overlay。保留排序、九点锚定、边框、宽高、`minScreenWidth`、偏移、显隐及 warning/error 文本高亮；侧栏收起时确保正文至少保留 48 个字符列宽。扩展提供的标题和内容作为纯文本，不执行标记或命令。
 - 定向 rustfmt、`git diff --check` 与锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过。构建保留既有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、实际扩展回调或 Windows/Linux 构建。
+
+## 2026-11-18 Material 聊天发送快捷键
+
+- 聊天输入框获得焦点且发送按钮可用时，Cmd/Ctrl+Enter 会提交当前文本和受支持附件；普通 Enter 保留多行编辑。禁用发送时不消费快捷键，避免绕过会话忙碌、附件能力和队列状态限制。
+- 简中、繁中和英语界面均显示快捷键说明。定向格式检查、差异空白检查和锁定离线 macOS `app-unified` 编译检查通过；未运行测试、GUI、Windows/Linux 构建或运行。TUI 其余编辑器键位仍需逐项审计。

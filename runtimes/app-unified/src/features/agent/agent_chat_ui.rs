@@ -835,6 +835,7 @@ impl AgentChatPanel {
                 composer_response.request_focus();
                 self.extension_editor_focus_requested = false;
             }
+            let mut can_send = false;
             self.update_extension_auto_send(ui, language);
             if let Some(key) = self.extension_editor_notice {
                 ui.weak(language::text(language, key));
@@ -884,7 +885,7 @@ impl AgentChatPanel {
                         self.queue_message(app_agent::ChatQueueKind::FollowUp);
                     }
                 } else {
-                    let can_send = (!self.input.trim().is_empty()
+                    can_send = (!self.input.trim().is_empty()
                         || !self.attachments.is_empty()
                         || !self.text_attachments.is_empty())
                         && (self.attachments.is_empty() || self.supports_image_input())
@@ -910,6 +911,15 @@ impl AgentChatPanel {
                     }
                 }
             });
+            let send_shortcut_pressed = composer_response.has_focus()
+                && can_send
+                && ui.input_mut(|input| {
+                    input.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter)
+                });
+            if send_shortcut_pressed {
+                self.send();
+            }
+            ui.small(language::text(language, "agent_chat_send_shortcut_hint"));
             if self.pending_queue_submission.is_some() {
                 ui.horizontal(|ui| {
                     ui.spinner();

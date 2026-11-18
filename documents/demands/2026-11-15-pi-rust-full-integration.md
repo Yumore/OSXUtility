@@ -246,3 +246,9 @@
 - Material 聊天页允许用户显式选择 UTF-8 文本文件，显示文件名和大小，可逐个移除；图片附件继续使用独立入口和模型能力检查。
 - 每条消息最多 32 个文本文件、单个最多 1 MiB、合计最多 8 MiB；拒绝非 regular 文件、非 UTF-8 内容和 NUL。发送或排队时按上游 `<file name="…">…</file>` 形式将内容放在用户消息前，并随用户主动提交发送给模型。
 - 文案披露文件内容会进入模型消息；选择文件阶段只在当前进程内保留内容，不持久化附件草稿。排队成功后清理草稿，失败则保留供重试。此上限与逐项错误提示属于 Material 交互边界，上游 CLI 本身未限制 `@file` 大小。
+
+## 2026-11-18 Material 聊天发送快捷键
+
+- Material 聊天输入框现在支持 Cmd/Ctrl+Enter 发送，并在输入框获得焦点且当前发送条件满足时才消费快捷键；普通 Enter 仍用于多行编辑。发送按钮与快捷键共用同一组会话、附件和运行状态约束。
+- 三种界面语言均显示快捷键提示。此项只补齐常用发送键盘操作，尚不代表 pi-rust TUI 编辑器的历史导航、yank、字符跳转等全部键位已迁入。
+- 定向 `rustfmt`、`git diff --check` 和锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；保留已有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、Windows/Linux 构建或运行。
