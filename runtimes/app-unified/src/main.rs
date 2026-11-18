@@ -826,6 +826,7 @@ struct UnifiedApp {
     software_move_panel: software_move_panel::SoftwareMovePanel,
     scan_path: String,
     cleanup_path: String,
+    duplicate_scan_roots: Vec<std::path::PathBuf>,
     cleanup_tab: cleanup_ui::CleanupTab,
     cleanup_path_action_notice: Option<Result<(), String>>,
     #[cfg(windows)]
@@ -955,7 +956,7 @@ struct UnifiedApp {
     duplicate_scan_progress: Option<Receiver<cleanup::DuplicateScanProgress>>,
     duplicate_scan_cancel: Option<archives::CancellationToken>,
     duplicate_activity: Option<activity_task_reporter::ActivityTaskReporter>,
-    confirm_duplicate_trash: Option<(std::path::PathBuf, std::path::PathBuf, u64, [u8; 32])>,
+    confirm_duplicate_trash: Option<(cleanup::DuplicateFile, cleanup::DuplicateFile, [u8; 32])>,
     pending_duplicate_trash: Option<Receiver<Result<String, String>>>,
     duplicate_trash_notice: Option<Result<String, String>>,
     empty_folder_report: Option<cleanup::EmptyFolderReport>,
@@ -2489,6 +2490,14 @@ impl UnifiedApp {
             software_move_panel,
             scan_path: String::new(),
             cleanup_path: cleanup::default_scan_path(),
+            duplicate_scan_roots: {
+                let path = cleanup::default_scan_path();
+                if path.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![std::path::PathBuf::from(path)]
+                }
+            },
             cleanup_tab: cleanup_ui::CleanupTab::LargeFiles,
             cleanup_path_action_notice: None,
             #[cfg(windows)]
@@ -4110,14 +4119,14 @@ impl UnifiedApp {
             language::text(language, "nav_cleanup"),
             cancellation.clone(),
         ));
-        let path = self.cleanup_path.clone();
+        let roots = self.duplicate_scan_roots.clone();
         let minimum_mb = self.duplicate_minimum_mb.clone();
         let worker_cancellation = cancellation.clone();
         let (sender, receiver) = mpsc::channel();
         let (progress_sender, progress_receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let result = cleanup::scan_duplicates_with_progress(
-                &path,
+                &roots,
                 &minimum_mb,
                 &worker_cancellation,
                 &|progress| {
@@ -4136,19 +4145,18 @@ impl UnifiedApp {
 
     fn start_duplicate_trash(
         &mut self,
-        keeper: std::path::PathBuf,
-        candidate: std::path::PathBuf,
-        size: u64,
+        keeper: cleanup::DuplicateFile,
+        candidate: cleanup::DuplicateFile,
         hash: [u8; 32],
         language: language::Language,
     ) {
         if self.cleanup_busy() {
             return;
         }
-        let Some(root) = self
+        let Some(roots) = self
             .duplicate_report
             .as_ref()
-            .map(|report| report.root.clone())
+            .map(|report| report.roots.clone())
         else {
             return;
         };
@@ -4159,12 +4167,12 @@ impl UnifiedApp {
         ));
         self.pending_cleanup_action_context = Some((
             "Move Duplicate to Trash".to_owned(),
-            candidate.display().to_string(),
+            candidate.path.display().to_string(),
         ));
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = sender.send(cleanup::move_duplicate_to_trash(
-                &root, &keeper, &candidate, size, hash,
+                &roots, &keeper, &candidate, hash,
             ));
         });
         self.duplicate_trash_notice = None;

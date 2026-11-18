@@ -13,6 +13,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 const MAX_VISITED: usize = 200_000;
 const MAX_RESULTS: usize = 500;
+pub const MAX_DUPLICATE_SCAN_ROOTS: usize = 32;
 const MAX_DURATION: Duration = Duration::from_secs(30);
 const DUPLICATE_SCAN_PROGRESS_INTERVAL: u64 = 128;
 const EMPTY_FOLDER_SCAN_PROGRESS_INTERVAL: usize = 500;
@@ -55,7 +56,7 @@ pub struct LargeFile {
 }
 
 pub struct DuplicateReport {
-    pub root: PathBuf,
+    pub roots: Vec<PathBuf>,
     pub groups: Vec<DuplicateGroup>,
     pub total_groups: usize,
     pub scanned_files: usize,
@@ -95,9 +96,18 @@ impl DuplicateScanError {
 }
 
 pub struct DuplicateGroup {
-    pub files: Vec<LargeFile>,
+    pub files: Vec<DuplicateFile>,
     pub reclaimable_bytes: u64,
     pub sha256: [u8; 32],
+}
+
+#[derive(Clone)]
+pub struct DuplicateFile {
+    pub root_index: usize,
+    pub scan_root: PathBuf,
+    pub path: PathBuf,
+    pub size: u64,
+    pub modified: Option<SystemTime>,
 }
 
 pub struct EmptyFolderReport {
@@ -149,14 +159,42 @@ pub fn scan_with_progress(
 }
 
 pub fn scan_duplicates_with_progress(
-    path: &str,
+    paths: &[PathBuf],
     minimum_mb: &str,
     cancellation: &CancellationToken,
     on_progress: &dyn Fn(DuplicateScanProgress),
 ) -> Result<DuplicateReport, DuplicateScanError> {
     let minimum_bytes = parse_minimum(minimum_mb).map_err(DuplicateScanError::Failed)?;
-    let root = prepare_root(path).map_err(DuplicateScanError::Failed)?;
-    scan_duplicates_folder_with_progress(&root, minimum_bytes, cancellation, on_progress)
+    let roots = prepare_duplicate_roots(paths).map_err(DuplicateScanError::Failed)?;
+    scan_duplicates_roots_with_progress(&roots, minimum_bytes, cancellation, on_progress)
+}
+
+fn prepare_duplicate_roots(paths: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
+    if paths.is_empty() || paths.len() > MAX_DUPLICATE_SCAN_ROOTS {
+        return Err(format!(
+            "Choose between 1 and {MAX_DUPLICATE_SCAN_ROOTS} scan folders."
+        ));
+    }
+    let mut roots = paths
+        .iter()
+        .map(|path| prepare_root_path(path))
+        .collect::<Result<Vec<_>, _>>()?;
+    roots.sort_by_key(|path| (path.components().count(), path.clone()));
+    roots.dedup();
+    let mut disjoint = Vec::with_capacity(roots.len());
+    for root in roots {
+        if disjoint
+            .iter()
+            .any(|parent: &PathBuf| root.starts_with(parent))
+        {
+            continue;
+        }
+        disjoint.push(root);
+    }
+    if disjoint.is_empty() {
+        return Err("Choose at least one valid scan folder.".to_owned());
+    }
+    Ok(disjoint)
 }
 
 pub fn scan_empty_folders_with_progress(
@@ -324,13 +362,24 @@ pub fn move_large_file_to_trash(root: &Path, file: &LargeFile) -> Result<String,
 }
 
 pub fn move_duplicate_to_trash(
-    root: &Path,
-    keeper: &Path,
-    candidate: &Path,
-    size: u64,
+    roots: &[PathBuf],
+    keeper: &DuplicateFile,
+    candidate: &DuplicateFile,
     expected_hash: [u8; 32],
 ) -> Result<String, String> {
-    match duplicate_candidate_system_drive_guard(candidate) {
+    if roots.is_empty() || roots.len() > MAX_DUPLICATE_SCAN_ROOTS {
+        return Err("The duplicate scan roots are invalid. Scan again.".to_owned());
+    }
+    let keeper_root = roots
+        .get(keeper.root_index)
+        .ok_or_else(|| "The duplicate scan root changed. Scan again.".to_owned())?;
+    let candidate_root = roots
+        .get(candidate.root_index)
+        .ok_or_else(|| "The duplicate scan root changed. Scan again.".to_owned())?;
+    if keeper_root != &keeper.scan_root || candidate_root != &candidate.scan_root {
+        return Err("The duplicate scan root changed. Scan again.".to_owned());
+    }
+    match duplicate_candidate_system_drive_guard(&candidate.path) {
         DuplicateSystemDriveGuard::Allowed => {}
         DuplicateSystemDriveGuard::Protected => {
             return Err(DUPLICATE_SYSTEM_DRIVE_BLOCKED.to_owned());
@@ -339,12 +388,18 @@ pub fn move_duplicate_to_trash(
             return Err(DUPLICATE_SYSTEM_DRIVE_UNKNOWN.to_owned());
         }
     }
-    verify_duplicate_pair(root, keeper, candidate, size, expected_hash)?;
-    trash::delete(candidate)
+    verify_duplicate_pair(
+        keeper_root,
+        keeper,
+        candidate_root,
+        candidate,
+        expected_hash,
+    )?;
+    trash::delete(&candidate.path)
         .map_err(|error| format!("Could not move duplicate to {}: {error}", trash_name()))?;
     Ok(format!(
         "Moved {} to {}.",
-        candidate.display(),
+        candidate.path.display(),
         trash_name()
     ))
 }
@@ -399,23 +454,31 @@ fn windows_system_drive_letter() -> Option<u8> {
 }
 
 fn verify_duplicate_pair(
-    root: &Path,
-    keeper: &Path,
-    candidate: &Path,
-    size: u64,
+    keeper_root: &Path,
+    keeper: &DuplicateFile,
+    candidate_root: &Path,
+    candidate: &DuplicateFile,
     expected_hash: [u8; 32],
 ) -> Result<(), String> {
-    if keeper == candidate {
+    if keeper_root != keeper.scan_root.as_path() || candidate_root != candidate.scan_root.as_path()
+    {
+        return Err("The duplicate scan root changed. Scan again.".to_owned());
+    }
+    if keeper.path == candidate.path || keeper.size != candidate.size {
         return Err("Choose a different file to keep.".to_owned());
     }
-    for path in [keeper, candidate] {
-        validate_child_path(root, path, true)?;
-        let metadata = fs::symlink_metadata(path)
+    for (root, path) in [(keeper_root, keeper), (candidate_root, candidate)] {
+        validate_child_path(root, &path.path, true)?;
+        let metadata = fs::symlink_metadata(&path.path)
             .map_err(|error| format!("Could not inspect duplicate: {error}"))?;
-        if metadata.len() != size {
+        if metadata.len() != path.size
+            || path
+                .modified
+                .is_some_and(|modified| metadata.modified().ok() != Some(modified))
+        {
             return Err("A duplicate changed size. Scan again.".to_owned());
         }
-        if hash_file(path, None, Instant::now())? != expected_hash {
+        if hash_file(&path.path, None, Instant::now())? != expected_hash {
             return Err("A duplicate changed content. Scan again.".to_owned());
         }
     }
@@ -774,6 +837,7 @@ fn walk_files_with_progress(
         .map_err(DuplicateScanError::into_message)
 }
 
+#[cfg(test)]
 fn walk_files_with_progress_and_cancel(
     root: &Path,
     minimum_bytes: u64,
@@ -845,8 +909,9 @@ fn walk_files_with_progress_and_cancel(
 
 #[cfg(test)]
 fn scan_duplicates_folder(root: &Path, minimum_bytes: u64) -> Result<DuplicateReport, String> {
-    scan_duplicates_folder_with_progress(
-        root,
+    let root = prepare_root_path(root)?;
+    scan_duplicates_roots_with_progress(
+        &[root],
         minimum_bytes,
         &CancellationToken::default(),
         &|_| {},
@@ -854,21 +919,22 @@ fn scan_duplicates_folder(root: &Path, minimum_bytes: u64) -> Result<DuplicateRe
     .map_err(DuplicateScanError::into_message)
 }
 
-fn scan_duplicates_folder_with_progress(
-    root: &Path,
+fn scan_duplicates_roots_with_progress(
+    roots: &[PathBuf],
     minimum_bytes: u64,
     cancellation: &CancellationToken,
     on_progress: &dyn Fn(DuplicateScanProgress),
 ) -> Result<DuplicateReport, DuplicateScanError> {
     let started = Instant::now();
-    let mut by_size = BTreeMap::<u64, Vec<PathBuf>>::new();
+    let mut by_size = BTreeMap::<u64, Vec<DuplicateFile>>::new();
     let mut scanned_files = 0;
-    let skipped_directories = walk_files_with_progress_and_cancel(
-        root,
+    let skipped_directories = walk_duplicate_roots_with_progress_and_cancel(
+        roots,
         minimum_bytes,
-        |path, size, _| {
+        started,
+        |file| {
             scanned_files += 1;
-            by_size.entry(size).or_default().push(path);
+            by_size.entry(file.size).or_default().push(file);
         },
         &|entries_scanned| {
             on_progress(DuplicateScanProgress {
@@ -878,10 +944,10 @@ fn scan_duplicates_folder_with_progress(
                 candidate_groups: None,
             });
         },
-        Some(cancellation),
+        cancellation,
     )?;
     let mut hash_failures = 0;
-    let mut by_prefix = BTreeMap::<(u64, [u8; 32]), Vec<PathBuf>>::new();
+    let mut by_prefix = BTreeMap::<(u64, [u8; 32]), Vec<DuplicateFile>>::new();
     let suspects = by_size
         .into_iter()
         .filter(|(_, paths)| paths.len() > 1)
@@ -901,12 +967,12 @@ fn scan_duplicates_folder_with_progress(
     }
     let mut prefix_hash_completed = 0u64;
     for (size, paths) in suspects {
-        for path in paths {
+        for file in paths {
             if cancellation.is_cancelled() {
                 return Err(DuplicateScanError::Cancelled);
             }
-            match hash_file_cancellable(&path, Some(4096), started, cancellation) {
-                Ok(hash) => by_prefix.entry((size, hash)).or_default().push(path),
+            match hash_file_cancellable(&file.path, Some(4096), started, cancellation) {
+                Ok(hash) => by_prefix.entry((size, hash)).or_default().push(file),
                 Err(error @ DuplicateScanError::Cancelled) => return Err(error),
                 Err(DuplicateScanError::Failed(error)) if error == "Scan exceeded 30 seconds." => {
                     return Err(DuplicateScanError::Failed(error));
@@ -945,13 +1011,13 @@ fn scan_duplicates_folder_with_progress(
         if cancellation.is_cancelled() {
             return Err(DuplicateScanError::Cancelled);
         }
-        let mut by_hash = BTreeMap::<[u8; 32], Vec<PathBuf>>::new();
-        for path in paths {
+        let mut by_hash = BTreeMap::<[u8; 32], Vec<DuplicateFile>>::new();
+        for file in paths {
             if cancellation.is_cancelled() {
                 return Err(DuplicateScanError::Cancelled);
             }
-            match hash_file_cancellable(&path, None, started, cancellation) {
-                Ok(hash) => by_hash.entry(hash).or_default().push(path),
+            match hash_file_cancellable(&file.path, None, started, cancellation) {
+                Ok(hash) => by_hash.entry(hash).or_default().push(file),
                 Err(error @ DuplicateScanError::Cancelled) => return Err(error),
                 Err(DuplicateScanError::Failed(error)) if error == "Scan exceeded 30 seconds." => {
                     return Err(DuplicateScanError::Failed(error));
@@ -970,18 +1036,11 @@ fn scan_duplicates_folder_with_progress(
                 });
             }
         }
-        for (sha256, mut paths) in by_hash.into_iter().filter(|(_, paths)| paths.len() > 1) {
-            paths.sort();
-            let reclaimable_bytes = size.saturating_mul((paths.len() - 1) as u64);
+        for (sha256, mut files) in by_hash.into_iter().filter(|(_, files)| files.len() > 1) {
+            files.sort_by(|left, right| left.path.cmp(&right.path));
+            let reclaimable_bytes = size.saturating_mul((files.len() - 1) as u64);
             groups.push(DuplicateGroup {
-                files: paths
-                    .into_iter()
-                    .map(|path| LargeFile {
-                        path,
-                        size,
-                        modified: None,
-                    })
-                    .collect(),
+                files,
                 reclaimable_bytes,
                 sha256,
             });
@@ -994,13 +1053,96 @@ fn scan_duplicates_folder_with_progress(
     let total_groups = groups.len();
     groups.truncate(MAX_RESULTS);
     Ok(DuplicateReport {
-        root: root.to_path_buf(),
+        roots: roots.to_vec(),
         groups,
         total_groups,
         scanned_files,
         hash_failures,
         skipped_directories,
     })
+}
+
+fn walk_duplicate_roots_with_progress_and_cancel(
+    roots: &[PathBuf],
+    minimum_bytes: u64,
+    started: Instant,
+    mut visit: impl FnMut(DuplicateFile),
+    on_entries_scanned: &dyn Fn(u64),
+    cancellation: &CancellationToken,
+) -> Result<usize, DuplicateScanError> {
+    let mut stack = roots
+        .iter()
+        .enumerate()
+        .map(|(index, root)| (index, root.clone()))
+        .collect::<Vec<_>>();
+    let mut visited = 0usize;
+    let mut skipped_directories = 0usize;
+    while let Some((root_index, directory)) = stack.pop() {
+        if cancellation.is_cancelled() {
+            return Err(DuplicateScanError::Cancelled);
+        }
+        if started.elapsed() > MAX_DURATION {
+            return Err(DuplicateScanError::Failed(
+                "Scan exceeded 30 seconds. Choose a smaller folder.".to_owned(),
+            ));
+        }
+        let entries = match fs::read_dir(&directory) {
+            Ok(entries) => entries,
+            Err(_) => {
+                skipped_directories = skipped_directories.saturating_add(1);
+                continue;
+            }
+        };
+        for entry in entries {
+            if cancellation.is_cancelled() {
+                return Err(DuplicateScanError::Cancelled);
+            }
+            visited = visited.saturating_add(1);
+            if visited % 256 == 0 {
+                on_entries_scanned(visited as u64);
+                if started.elapsed() > MAX_DURATION {
+                    return Err(DuplicateScanError::Failed(
+                        "Scan exceeded 30 seconds. Choose a smaller folder.".to_owned(),
+                    ));
+                }
+            }
+            if visited > MAX_VISITED {
+                return Err(DuplicateScanError::Failed(
+                    "Scan exceeded 200,000 entries. Choose smaller scan roots.".to_owned(),
+                ));
+            }
+            let Ok(entry) = entry else { continue };
+            if entry.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(metadata) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if metadata.file_type().is_symlink() {
+                continue;
+            }
+            if metadata.is_dir() {
+                if cfg!(target_os = "macos") && path.extension().is_some_and(|value| value == "app")
+                {
+                    continue;
+                }
+                stack.push((root_index, path));
+            } else if metadata.is_file() && metadata.len() > 0 && metadata.len() >= minimum_bytes {
+                visit(DuplicateFile {
+                    root_index,
+                    scan_root: roots[root_index].clone(),
+                    path,
+                    size: metadata.len(),
+                    modified: metadata.modified().ok(),
+                });
+            }
+        }
+    }
+    if visited > 0 {
+        on_entries_scanned(visited as u64);
+    }
+    Ok(skipped_directories)
 }
 
 fn hash_file(path: &Path, limit: Option<u64>, started: Instant) -> Result<[u8; 32], String> {
@@ -1179,14 +1321,30 @@ mod tests {
         assert_eq!(report.groups[0].files.len(), 2);
         assert_eq!(report.groups[0].reclaimable_bytes, 8192);
         let group = &report.groups[0];
-        let keeper = &group.files[0].path;
-        let candidate = &group.files[1].path;
-        assert!(verify_duplicate_pair(&report.root, keeper, candidate, 8192, group.sha256).is_ok());
-        assert!(verify_duplicate_pair(&report.root, keeper, keeper, 8192, group.sha256).is_err());
-        fs::write(candidate, &different).unwrap();
+        let keeper = &group.files[0];
+        let candidate = &group.files[1];
+        let keeper_root = &report.roots[keeper.root_index];
+        let candidate_root = &report.roots[candidate.root_index];
+        assert!(verify_duplicate_pair(
+            keeper_root,
+            keeper,
+            candidate_root,
+            candidate,
+            group.sha256
+        )
+        .is_ok());
         assert!(
-            verify_duplicate_pair(&report.root, keeper, candidate, 8192, group.sha256).is_err()
+            verify_duplicate_pair(keeper_root, keeper, keeper_root, keeper, group.sha256).is_err()
         );
+        fs::write(&candidate.path, &different).unwrap();
+        assert!(verify_duplicate_pair(
+            keeper_root,
+            keeper,
+            candidate_root,
+            candidate,
+            group.sha256
+        )
+        .is_err());
         fs::remove_dir_all(root).unwrap();
     }
 }

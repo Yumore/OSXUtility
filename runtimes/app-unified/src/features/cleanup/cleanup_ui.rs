@@ -525,6 +525,7 @@ impl UnifiedApp {
         });
         ui.add_space(10.0);
         let show_folder_path = self.cleanup_tab != CleanupTab::OrphanedLeftovers;
+        let show_folder_path = show_folder_path && self.cleanup_tab != CleanupTab::Duplicates;
         #[cfg(unix)]
         let show_folder_path =
             show_folder_path && self.cleanup_tab != CleanupTab::KuduPrivacyTraces;
@@ -581,6 +582,92 @@ impl UnifiedApp {
             });
         }
         let cleanup_busy = self.cleanup_busy();
+        if self.cleanup_tab == CleanupTab::Duplicates {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    crate::language::text(
+                        self.preferences.language,
+                        "cleanup_duplicate_roots_count",
+                    )
+                    .replace("{count}", &self.duplicate_scan_roots.len().to_string()),
+                );
+                if ui
+                    .add_enabled(
+                        !cleanup_busy
+                            && self.duplicate_scan_roots.len()
+                                < crate::cleanup::MAX_DUPLICATE_SCAN_ROOTS,
+                        egui::Button::new(crate::language::text(
+                            self.preferences.language,
+                            "cleanup_duplicate_roots_add",
+                        )),
+                    )
+                    .clicked()
+                {
+                    if let Some(paths) = rfd::FileDialog::new().pick_folders() {
+                        let remaining = crate::cleanup::MAX_DUPLICATE_SCAN_ROOTS
+                            .saturating_sub(self.duplicate_scan_roots.len());
+                        let mut roots_changed = false;
+                        for path in paths.into_iter().take(remaining) {
+                            if !self.duplicate_scan_roots.contains(&path) {
+                                self.duplicate_scan_roots.push(path);
+                                roots_changed = true;
+                            }
+                        }
+                        if roots_changed {
+                            self.clear_duplicate_scan_results();
+                        }
+                    }
+                }
+                if ui
+                    .add_enabled(
+                        !cleanup_busy,
+                        egui::Button::new(crate::language::text(
+                            self.preferences.language,
+                            "cleanup_duplicate_roots_clear",
+                        )),
+                    )
+                    .clicked()
+                {
+                    let default_root = crate::cleanup::default_scan_path();
+                    let roots = if default_root.trim().is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![std::path::PathBuf::from(default_root)]
+                    };
+                    if self.duplicate_scan_roots != roots {
+                        self.duplicate_scan_roots = roots;
+                        self.clear_duplicate_scan_results();
+                    }
+                }
+            });
+            let mut remove_root = None;
+            egui::ScrollArea::vertical()
+                .id_salt("cleanup_duplicate_scan_roots")
+                .max_height(120.0)
+                .show(ui, |ui| {
+                    for (index, root) in self.duplicate_scan_roots.iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            ui.monospace(root.display().to_string());
+                            if ui
+                                .add_enabled(
+                                    !cleanup_busy,
+                                    egui::Button::new(crate::language::text(
+                                        self.preferences.language,
+                                        "cleanup_duplicate_roots_remove",
+                                    )),
+                                )
+                                .clicked()
+                            {
+                                remove_root = Some(index);
+                            }
+                        });
+                    }
+                });
+            if let Some(index) = remove_root {
+                self.duplicate_scan_roots.remove(index);
+                self.clear_duplicate_scan_results();
+            }
+        }
         ui.horizontal(|ui| match self.cleanup_tab {
             CleanupTab::LargeFiles => {
                 ui.label(crate::language::text(
@@ -625,7 +712,7 @@ impl UnifiedApp {
                 );
                 if ui
                     .add_enabled(
-                        !cleanup_busy,
+                        !cleanup_busy && !self.duplicate_scan_roots.is_empty(),
                         egui::Button::new(crate::language::text(
                             self.preferences.language,
                             "cleanup_find_duplicates",
@@ -1719,7 +1806,11 @@ impl UnifiedApp {
                     .replace("{files}", &report.hash_failures.to_string()),
             );
         }
-        let mut selected = None;
+        let mut selected: Option<(
+            crate::cleanup::DuplicateFile,
+            crate::cleanup::DuplicateFile,
+            [u8; 32],
+        )> = None;
         let mut path_action = None;
         let busy = self.cleanup_busy();
         egui::ScrollArea::vertical().show(ui, |ui| {
@@ -1737,6 +1828,10 @@ impl UnifiedApp {
                         ),
                     );
                     if let Some(keeper) = group.files.first() {
+                        let keeper_root_valid = report
+                            .roots
+                            .get(keeper.root_index)
+                            .is_some_and(|root| root == &keeper.scan_root);
                         ui.small(crate::language::text(
                             self.preferences.language,
                             "cleanup_label_keep",
@@ -1748,6 +1843,11 @@ impl UnifiedApp {
                             &mut path_action,
                         );
                         for file in group.files.iter().skip(1) {
+                            let roots_valid = keeper_root_valid
+                                && report
+                                    .roots
+                                    .get(file.root_index)
+                                    .is_some_and(|root| root == &file.scan_root);
                             let system_drive_guard =
                                 crate::cleanup::duplicate_candidate_system_drive_guard(&file.path);
                             ui.horizontal(|ui| {
@@ -1760,6 +1860,7 @@ impl UnifiedApp {
                                 if ui
                                     .add_enabled(
                                         !busy
+                                            && roots_valid
                                             && system_drive_guard
                                                 == crate::cleanup::DuplicateSystemDriveGuard::Allowed,
                                         egui::Button::new(
@@ -1772,12 +1873,7 @@ impl UnifiedApp {
                                     )
                                     .clicked()
                                 {
-                                    selected = Some((
-                                        keeper.path.clone(),
-                                        file.path.clone(),
-                                        file.size,
-                                        group.sha256,
-                                    ));
+                                    selected = Some((keeper.clone(), file.clone(), group.sha256));
                                 }
                                 match system_drive_guard {
                                     crate::cleanup::DuplicateSystemDriveGuard::Allowed => {}
@@ -1809,8 +1905,15 @@ impl UnifiedApp {
         }
     }
 
+    fn clear_duplicate_scan_results(&mut self) {
+        self.duplicate_report = None;
+        self.duplicate_error = None;
+        self.duplicate_trash_notice = None;
+        self.confirm_duplicate_trash = None;
+    }
+
     pub(super) fn show_duplicate_confirmation(&mut self, context: &egui::Context) {
-        let Some((keeper, candidate, size, hash)) = self.confirm_duplicate_trash.clone() else {
+        let Some((keeper, candidate, hash)) = self.confirm_duplicate_trash.clone() else {
             return;
         };
         let mut open = true;
@@ -1826,13 +1929,13 @@ impl UnifiedApp {
             ui.label(format!(
                 "{}: {}",
                 crate::language::text(self.preferences.language, "cleanup_label_keep"),
-                keeper.display()
+                keeper.path.display()
             ));
             ui.label(format!(
                 "{}: {} ({:.1} MiB)",
                 crate::language::text(self.preferences.language, "cleanup_label_move_candidate",),
-                candidate.display(),
-                size as f64 / 1_048_576.0
+                candidate.path.display(),
+                candidate.size as f64 / 1_048_576.0
             ));
             ui.label(crate::language::text(
                 self.preferences.language,
@@ -1867,7 +1970,7 @@ impl UnifiedApp {
         }
         if confirm {
             self.confirm_duplicate_trash = None;
-            self.start_duplicate_trash(keeper, candidate, size, hash, self.preferences.language);
+            self.start_duplicate_trash(keeper, candidate, hash, self.preferences.language);
         }
     }
 
