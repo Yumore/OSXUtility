@@ -544,3 +544,9 @@
 - Inspected the pinned pi-rust checkout at 668d7d7b570954715f7781bf22e005ad83d51b2e. rpi-harness exposes durable-sqlite as opt-in; the app does not enable it.
 - Session::set_durable_writer installs a capability but does not replace standard SessionStorage writes. Explicit append_*_to_durable calls do not update default in-memory/session storage, so attachment alone is not JSONL dual-write or recovery integration.
 - Keep SQLite open until canonical history, JSONL compatibility, replay/recovery, session switch/fork behavior, existing-session migration, and retention are designed together. No upstream session-storage source was modified in this batch.
+
+## 2026-11-19 pi-rust Double-Esc Material 设置
+
+- Agent Settings 按上游设置 API 保存 `doubleEscapeAction`：`tree`、`fork`、`none`，缺省 `tree`；保存提示要求重连聊天生效。简中、繁中、英语均有文案。
+- Material composer 仅在会话空闲可操作、输入框聚焦且无文本/附件、无审批或扩展/OAuth 对话时处理无修饰键 Esc；沿用现有会话树/分叉动作和上游 500 ms 窗口。按上游行为计入重复按下事件，并按顺序处理同一帧内多次 Esc。egui 没有逐事件时间戳，因此 UI 停顿超过窗口后合并输入帧时可能与上游逐事件计时不同。
+- 独立源码复核发现并修正逻辑修饰键匹配会把 Shift/Alt 误当成 Esc，以及同帧按键只用布尔值丢失第二次的问题。一次 `app-unified` locked/offline macOS-target Cargo check 初次暴露面板加载模型 `String` 被当成 `Option<String>` 的类型错误；修正后重跑通过。定向 Rust 2021 `rustfmt --check` 和 `git diff --check` 通过。未运行测试、Windows/Linux target 编译或桌面按键验证。

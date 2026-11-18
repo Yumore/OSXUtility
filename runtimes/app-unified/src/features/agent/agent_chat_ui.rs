@@ -465,6 +465,8 @@ pub(crate) struct AgentChatPanel {
     prompt_editor: PromptEditor,
     prompt_history_cursor: Option<usize>,
     prompt_history_draft: Option<String>,
+    double_escape_action: String,
+    last_empty_composer_escape: Option<std::time::Instant>,
     tree_targets: Vec<app_agent::ChatTreeTarget>,
     tree_filter: String,
     tree_selected: Option<String>,
@@ -619,20 +621,7 @@ impl AgentChatPanel {
                 .messages
                 .iter()
                 .any(|message| message.role == ChatRole::User);
-            let can_manage_turn = !self.running
-                && !self.resources_reloading
-                && !self.compacting
-                && !self.exporting
-                && !self.forking
-                && !self.tree_loading
-                && !self.navigating_tree
-                && self.pending_model.is_none()
-                && self.pending_thinking_level.is_none()
-                && !self.extension_command_running
-                && self.oauth_busy.is_none()
-                && self.pending_queue_submission.is_none()
-                && !self.queue_clear_pending
-                && self.tool_approvals.is_empty();
+            let can_manage_turn = self.can_manage_turn();
             ui.horizontal(|ui| {
                 if ui
                     .add_enabled(
@@ -937,6 +926,7 @@ impl AgentChatPanel {
             if send_shortcut_pressed {
                 self.send();
             }
+            self.handle_double_escape(ui, composer_response.has_focus() && composer_enabled);
             if composer_response.has_focus()
                 && (self.prompt_history_cursor.is_some() || !self.input.contains('\n'))
             {
@@ -1010,6 +1000,12 @@ impl AgentChatPanel {
         }
         self.started = true;
         self.needs_settings_reconnect = false;
+        self.double_escape_action = app_agent::cli::settings::load_settings()
+            .ok()
+            .and_then(|settings| settings.double_escape_action)
+            .map(|action| action.to_ascii_lowercase())
+            .unwrap_or_else(|| "tree".to_owned());
+        self.last_empty_composer_escape = None;
         let workspace = self
             .workspace
             .clone()
@@ -1064,6 +1060,150 @@ impl AgentChatPanel {
 
     fn is_ephemeral_session(&self) -> bool {
         matches!(&self.target, app_agent::ChatSessionTarget::Ephemeral)
+    }
+
+    fn can_manage_turn(&self) -> bool {
+        !self.running
+            && !self.resources_reloading
+            && !self.compacting
+            && !self.exporting
+            && !self.forking
+            && !self.tree_loading
+            && !self.navigating_tree
+            && self.pending_model.is_none()
+            && self.pending_thinking_level.is_none()
+            && !self.extension_command_running
+            && self.oauth_busy.is_none()
+            && self.pending_queue_submission.is_none()
+            && !self.queue_clear_pending
+            && self.tool_approvals.is_empty()
+    }
+
+    fn can_manage_session(&self) -> bool {
+        !self.running
+            && !self.compacting
+            && !self.exporting
+            && !self.forking
+            && !self.tree_loading
+            && !self.navigating_tree
+            && self.pending_model.is_none()
+            && self.pending_thinking_level.is_none()
+            && !self.extension_command_running
+            && self.oauth_busy.is_none()
+            && self.pending_queue_submission.is_none()
+            && !self.queue_clear_pending
+    }
+
+    fn handle_double_escape(&mut self, ui: &mut egui::Ui, composer_focused: bool) {
+        let action = self.double_escape_action.clone();
+        let action_enabled = match action.as_str() {
+            "tree" => self.can_manage_turn() && !self.exporting,
+            "fork" => self.can_manage_session() && !self.is_ephemeral_session(),
+            _ => false,
+        };
+        let modal_or_operation_active = !self.ready
+            || self.running
+            || self.compacting
+            || self.exporting
+            || self.forking
+            || self.tree_loading
+            || self.navigating_tree
+            || self.resources_reloading
+            || self.durable_status_busy
+            || self.durable_history_busy
+            || self.extension_command_running
+            || self.extension_command_flow.is_some()
+            || self.extension_dialog.is_some()
+            || !self.tool_approvals.is_empty()
+            || self.oauth_busy.is_some()
+            || self.oauth_prompt.is_some()
+            || self.oauth_revoke_confirmation.is_some()
+            || self.pending_queue_submission.is_some()
+            || self.queue_clear_pending
+            || self.extension_auto_send.is_some();
+        let can_handle = composer_focused
+            && self.input.trim().is_empty()
+            && self.attachments.is_empty()
+            && self.text_attachments.is_empty()
+            && action_enabled
+            && !modal_or_operation_active;
+        if !can_handle {
+            self.last_empty_composer_escape = None;
+            return;
+        }
+        // Use exact modifiers and count each key-down event: egui's `consume_key`
+        // ignores Shift/Alt and only reports a boolean for all frame events.
+        let escape_presses = ui.input_mut(|input| {
+            let mut presses = 0;
+            input.events.retain(|event| match event {
+                egui::Event::Key {
+                    key: egui::Key::Escape,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if modifiers.matches_exact(egui::Modifiers::NONE) => {
+                    presses += 1;
+                    false
+                }
+                _ => true,
+            });
+            presses
+        });
+        if escape_presses == 0 {
+            return;
+        }
+        let now = std::time::Instant::now();
+        let mut double_pressed = false;
+        for _ in 0..escape_presses {
+            let matches_previous = self
+                .last_empty_composer_escape
+                .take()
+                .is_some_and(|previous| {
+                    now.duration_since(previous) <= std::time::Duration::from_millis(500)
+                });
+            if matches_previous {
+                double_pressed = true;
+            } else {
+                self.last_empty_composer_escape = Some(now);
+            }
+        }
+        if !double_pressed {
+            return;
+        }
+        match action.as_str() {
+            "tree" => self.request_tree_open(),
+            "fork" => self.request_fork_current_session(),
+            _ => {}
+        }
+    }
+
+    fn request_fork_current_session(&mut self) {
+        if self
+            .client
+            .as_ref()
+            .is_some_and(|client| client.fork_session())
+        {
+            self.forking = true;
+            self.exported_path = None;
+            self.error = None;
+        } else {
+            self.error = Some(ChatFailure::Runtime);
+        }
+    }
+
+    fn request_tree_open(&mut self) {
+        if self.tree_loaded {
+            self.tree_visible = true;
+        } else if self
+            .client
+            .as_ref()
+            .is_some_and(|client| client.load_tree())
+        {
+            self.tree_loading = true;
+            self.error = None;
+        } else {
+            self.error = Some(ChatFailure::Runtime);
+        }
     }
 
     fn restart_client(&mut self) {
@@ -2452,15 +2592,8 @@ impl AgentChatPanel {
         {
             if self.tree_loaded {
                 self.tree_visible = !self.tree_visible;
-            } else if self
-                .client
-                .as_ref()
-                .is_some_and(|client| client.load_tree())
-            {
-                self.tree_loading = true;
-                self.error = None;
             } else {
-                self.error = Some(ChatFailure::Runtime);
+                self.request_tree_open();
             }
         }
 
@@ -4608,18 +4741,7 @@ impl AgentChatPanel {
         let mut create_new = false;
         let mut create_temporary = false;
         let mut fork_current = false;
-        let can_manage_session = !self.running
-            && !self.compacting
-            && !self.exporting
-            && !self.forking
-            && !self.tree_loading
-            && !self.navigating_tree
-            && self.pending_model.is_none()
-            && self.pending_thinking_level.is_none()
-            && !self.extension_command_running
-            && self.oauth_busy.is_none()
-            && self.pending_queue_submission.is_none()
-            && !self.queue_clear_pending;
+        let can_manage_session = self.can_manage_session();
         ui.add_enabled_ui(can_manage_session, |ui| {
             ui.horizontal(|ui| {
                 ui.label(language::text(language, "agent_chat_session"));
@@ -4717,17 +4839,7 @@ impl AgentChatPanel {
         } else if create_new {
             self.switch_session(app_agent::ChatSessionTarget::New);
         } else if fork_current {
-            if self
-                .client
-                .as_ref()
-                .is_some_and(|client| client.fork_session())
-            {
-                self.forking = true;
-                self.exported_path = None;
-                self.error = None;
-            } else {
-                self.error = Some(ChatFailure::Runtime);
-            }
+            self.request_fork_current_session();
         } else if selected != current {
             if let Some(session_id) = selected {
                 self.switch_session(app_agent::ChatSessionTarget::Resume(session_id));

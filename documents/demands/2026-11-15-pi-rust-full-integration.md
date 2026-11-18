@@ -259,3 +259,9 @@
 - 固定 revision 668d7d7b570954715f7781bf22e005ad83d51b2e 的 rpi-harness 将 SQLite 放在可选 durable-sqlite feature 下；应用当前没有启用它。
 - Session::set_durable_writer 只安装显式能力，不更改普通 SessionStorage append 路径。append_*_to_durable 是单独 API，也不更新默认 SessionState/JSONL，因此只附加 writer 会产生两套历史来源。
 - 实现前须共同定义 canonical history、JSONL 兼容、replay/recovery、已有会话迁移、session rebind/fork 与 retention。当前可选 SQLite backend 仍未迁移。
+
+## 2026-11-19 Material 双击 Esc 操作
+
+- Agent Settings 增加 pi-rust `doubleEscapeAction` 的 `tree`、`fork`、`none` 选择；缺省使用上游 `tree`，保存到 pi-rust settings，重连聊天后生效。三种语言均提供选择、说明和保存状态。
+- 聊天仅在输入框聚焦、草稿为空、没有附件、会话可操作且没有审批/扩展/OAuth 对话流程时响应无修饰键 Esc；沿用上游 500 ms 双击窗口及现有会话树/分叉操作。事件匹配保留上游键重复行为，并计数同一 egui 帧收到的多个按下事件。
+- egui 按键事件没有逐事件时间戳；如果 UI 停顿超过 500 ms 后才处理一帧，帧内多个旧 Esc 可能被视为同时发生。需要后续运行验证；本次源码检查不能证明实际桌面输入时序。

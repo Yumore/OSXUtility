@@ -24,6 +24,7 @@ enum Action {
     SaveCompactionSettings,
     SaveStreamIdleTimeout,
     SaveQueueModes,
+    SaveDoubleEscapeAction,
     SaveResourceDirs,
     SaveCredential,
     RemoveCredential,
@@ -92,6 +93,7 @@ pub(crate) struct AgentSettingsPanel {
     cdn_base_url_form_error: Option<String>,
     steering_mode: Option<app_agent::cli::settings::QueueModeSetting>,
     follow_up_mode: Option<app_agent::cli::settings::QueueModeSetting>,
+    double_escape_action: String,
     skill_dirs: Vec<String>,
     prompt_dirs: Vec<String>,
     resource_dirs_dirty: bool,
@@ -159,6 +161,7 @@ struct LoadedSettings {
     cdn_base_url: Option<String>,
     steering_mode: app_agent::cli::settings::QueueModeSetting,
     follow_up_mode: app_agent::cli::settings::QueueModeSetting,
+    double_escape_action: String,
     skill_dirs: Vec<String>,
     prompt_dirs: Vec<String>,
     providers_with_credentials: BTreeSet<String>,
@@ -312,6 +315,19 @@ fn queue_mode_label(
             "agent_settings_queue_mode_one_at_a_time"
         }
         None => "agent_settings_queue_mode_one_at_a_time",
+    };
+    language::text(language, key).to_owned()
+}
+
+fn double_escape_action_label(language: Language, action: &str) -> String {
+    let key = match action {
+        "tree" => "agent_settings_double_escape_tree",
+        "fork" => "agent_settings_double_escape_fork",
+        "none" => "agent_settings_double_escape_none",
+        _ => {
+            return language::text(language, "agent_settings_double_escape_unknown")
+                .replace("{action}", action)
+        }
     };
     language::text(language, key).to_owned()
 }
@@ -480,6 +496,7 @@ impl AgentSettingsPanel {
                     self.cdn_base_url_form_error = None;
                     self.steering_mode = Some(settings.steering_mode);
                     self.follow_up_mode = Some(settings.follow_up_mode);
+                    self.double_escape_action = settings.double_escape_action.to_ascii_lowercase();
                     self.skill_dirs = settings.skill_dirs;
                     self.prompt_dirs = settings.prompt_dirs;
                     self.resource_dirs_dirty = false;
@@ -1040,6 +1057,56 @@ impl AgentSettingsPanel {
                     self.save_queue_modes(steering, follow_up);
                 }
             }
+        });
+
+        ui.add_space(8.0);
+        super::material_card(ui, theme, |ui| {
+            ui.strong(language::text(
+                language,
+                "agent_settings_double_escape_action",
+            ));
+            ui.label(language::text(
+                language,
+                "agent_settings_double_escape_action_description",
+            ));
+            ui.horizontal_wrapped(|ui| {
+                let selected_action = if self.double_escape_action.is_empty() {
+                    "tree"
+                } else {
+                    self.double_escape_action.as_str()
+                };
+                egui::ComboBox::from_id_salt("agent_double_escape_action")
+                    .selected_text(double_escape_action_label(language, selected_action))
+                    .show_ui(ui, |ui| {
+                        for (action, key) in [
+                            ("tree", "agent_settings_double_escape_tree"),
+                            ("fork", "agent_settings_double_escape_fork"),
+                            ("none", "agent_settings_double_escape_none"),
+                        ] {
+                            ui.selectable_value(
+                                &mut self.double_escape_action,
+                                action.to_owned(),
+                                language::text(language, key),
+                            );
+                        }
+                    });
+                if ui
+                    .add_enabled(
+                        self.action.is_none()
+                            && matches!(
+                                self.double_escape_action.as_str(),
+                                "tree" | "fork" | "none"
+                            ),
+                        egui::Button::new(language::text(
+                            language,
+                            "agent_settings_save_double_escape_action",
+                        )),
+                    )
+                    .clicked()
+                {
+                    self.save_double_escape_action(self.double_escape_action.clone());
+                }
+            });
         });
 
         ui.add_space(8.0);
@@ -1806,6 +1873,9 @@ impl AgentSettingsPanel {
                                 "agent_settings_stream_idle_timeout_saved"
                             }
                             Action::SaveQueueModes => "agent_settings_queue_modes_saved",
+                            Action::SaveDoubleEscapeAction => {
+                                "agent_settings_double_escape_action_saved"
+                            }
                             Action::SaveResourceDirs => "agent_settings_resource_dirs_saved",
                             Action::SaveCredential => "agent_settings_key_saved",
                             Action::RemoveCredential => "agent_settings_key_removed",
@@ -2955,6 +3025,10 @@ impl AgentSettingsPanel {
                         follow_up_mode: settings
                             .follow_up_mode
                             .unwrap_or(app_agent::cli::settings::QueueModeSetting::OneAtATime),
+                        double_escape_action: settings
+                            .double_escape_action
+                            .map(|action| action.to_ascii_lowercase())
+                            .unwrap_or_else(|| "tree".to_owned()),
                         skill_dirs: settings.skill_dirs.unwrap_or_default(),
                         prompt_dirs: settings.prompt_dirs.unwrap_or_default(),
                         providers_with_credentials,
@@ -3093,6 +3167,15 @@ impl AgentSettingsPanel {
                 app_agent::cli::settings::load_settings().map_err(|error| error.to_string())?;
             settings.steering_mode = Some(steering_mode);
             settings.follow_up_mode = Some(follow_up_mode);
+            app_agent::cli::settings::save_settings(&settings)
+        });
+    }
+
+    fn save_double_escape_action(&mut self, action: String) {
+        self.run_action(Action::SaveDoubleEscapeAction, move || {
+            let mut settings =
+                app_agent::cli::settings::load_settings().map_err(|error| error.to_string())?;
+            settings.double_escape_action = Some(action);
             app_agent::cli::settings::save_settings(&settings)
         });
     }
