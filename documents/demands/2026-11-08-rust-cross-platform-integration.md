@@ -1442,3 +1442,9 @@ macOS Kudu 文件扫描现在对 `.app`、`.dylib`、`.so`、`.bundle` 目标运
 POSIX provider 按每个根目录配置最大深度和文件数，并按上游 Darwin/Linux 清单扩展扫描根。除 Downloads、Desktop、Documents 外，Linux 增加用户主目录浅层、`/tmp`、`/var/tmp`、`/dev/shm`、用户本地 bin/config/share、`/usr/local/bin` 和 `/opt`；macOS 增加用户主目录浅层、`/tmp` 与 `/private/tmp`、`/var/tmp`、`/Users/Shared`、用户及系统 LaunchAgents/Daemons、StartupItems、用户 Application Scripts/Services/Workflows、bin、Applications 和 Application Support。显式加入 `/private/tmp` 可兼容 macOS `/tmp` 的符号链接别名，同时由规范化去重。POSIX 内部保留原生 `PathBuf`，不会将扫描根有损转换；由于共享威胁和文件动作接口使用 UTF-8 字符串，完整路径非 UTF-8 的根或候选文件会跳过并标记扫描不完整。只纳入现存普通目录，根路径规范化并去重；文件和目录重复时去重；不跟随符号链接。每根目录沿用上游 maxDepth/maxFiles；整体仍限制 20,000 个候选文件、100,000 个目录、每文件 50 MiB、累计读取 4 GiB、30 分钟和 500 项发现。扫描结果的隔离/允许名单授权根随配置同步扩展。
 
 ClamAV 递归扫描仍只对三个常用用户目录运行，避免无意中把系统/共享目录扩大为 ClamAV 全递归范围；其它配置根由 YARA-X、双扩展启发式和 macOS 代码签名阶段按文件类型扫描。Kudu 扫描尚未覆盖全部 Windows 阶段或全部上游行为，`KUDU_SCAN_FULL_COVERAGE_MIGRATED` 仍为 false；旧语言源码不清理。锁定离线 macOS `cargo check`、定向 Rust 2021 rustfmt 和 `git diff --check` 通过；未运行测试、真实目录扫描、ClamAV/YARA/codesign 扫描、文件操作、GUI 或 Linux/Windows 构建。
+
+## 2026-11-18 POSIX Kudu Hosts 系统完整性检查
+
+POSIX Kudu 扫描现在只读检查 `/etc/hosts` 中受保护域名是否映射到非安全地址，并将发现加入不可隔离/不可加入允许名单的系统完整性 advisories。实现拒绝符号链接，限制文件 1 MiB、单行 8 KiB、20,000 行及 256 项提示；检测文件读取异常、非 UTF-8、异常映射与超限并将扫描标记为 partial。繁简中文和英语均本地化提示类型、位置及不完整警告；扫描详情只显示受限域名与映射目标。
+
+该阶段补上了上游 POSIX `checkHostsFile()` 行为，仍不代表 Kudu 的脚本内容扫描等阶段全部迁入；`KUDU_SCAN_FULL_COVERAGE_MIGRATED` 维持 false，不清理旧语言源码。锁定离线 macOS `cargo check`、定向 Rust 2021 rustfmt 和 `git diff --check` 通过；未运行测试、真实 Hosts 检查、GUI、Linux/Windows target 构建或打包。
