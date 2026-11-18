@@ -113,6 +113,10 @@ impl PromptEditor {
                 Some((None, LineMode::LineStart))
             } else if consume_exact_key(input, egui::Key::E, egui::Modifiers::CTRL) {
                 Some((None, LineMode::LineEnd))
+            } else if consume_exact_key(input, egui::Key::ArrowLeft, egui::Modifiers::ALT) {
+                Some((None, LineMode::WordLeft))
+            } else if consume_exact_key(input, egui::Key::ArrowRight, egui::Modifiers::ALT) {
+                Some((None, LineMode::WordRight))
             } else if let Some(target) =
                 consume_jump_binding(input, egui::Modifiers::CTRL | egui::Modifiers::ALT)
             {
@@ -172,6 +176,20 @@ impl PromptEditor {
             return true;
         }
 
+        if matches!(mode, LineMode::WordLeft | LineMode::WordRight) {
+            let cursor = current_range.primary.index.min(char_count);
+            let destination = match mode {
+                LineMode::WordLeft => previous_word_start(text, cursor),
+                LineMode::WordRight => next_word_start(text, cursor),
+                _ => unreachable!(),
+            };
+            state
+                .cursor
+                .set_char_range(Some(CCursorRange::one(CCursor::new(destination))));
+            state.clone().store(ui.ctx(), editor_id);
+            return true;
+        }
+
         if matches!(mode, LineMode::Yank) {
             return self.yank(text, selection, &mut state, ui, editor_id);
         }
@@ -189,6 +207,7 @@ impl PromptEditor {
                 LineMode::PreviousWord => previous_word_start(text, cursor)..cursor,
                 LineMode::NextWord => cursor..next_word_end(text, cursor),
                 LineMode::LineStart | LineMode::LineEnd => unreachable!(),
+                LineMode::WordLeft | LineMode::WordRight => unreachable!(),
                 LineMode::JumpBackward
                 | LineMode::JumpForward
                 | LineMode::Yank
@@ -384,6 +403,8 @@ enum LineMode {
     NextWord,
     LineStart,
     LineEnd,
+    WordLeft,
+    WordRight,
     JumpBackward,
     JumpForward,
     Yank,
@@ -542,6 +563,22 @@ fn next_word_end(text: &str, cursor: usize) -> usize {
         index += 1;
     }
     while index < line_end && !is_word_boundary(chars[index]) {
+        index += 1;
+    }
+    index
+}
+
+fn next_word_start(text: &str, cursor: usize) -> usize {
+    let chars = text.chars().collect::<Vec<_>>();
+    let cursor = cursor.min(chars.len());
+    let line_end = (cursor..chars.len())
+        .find(|index| chars[*index] == '\n')
+        .unwrap_or(chars.len());
+    let mut index = cursor;
+    while index < line_end && !is_word_boundary(chars[index]) {
+        index += 1;
+    }
+    while index < line_end && (chars[index].is_whitespace() || is_word_boundary(chars[index])) {
         index += 1;
     }
     index
