@@ -52,6 +52,9 @@ app-platform-windows.workspace = true
 windows.workspace = true
 tray-icon.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+app-platform-posix.workspace = true
+
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true
 tray-icon = { workspace = true, features = ["ksni"] }

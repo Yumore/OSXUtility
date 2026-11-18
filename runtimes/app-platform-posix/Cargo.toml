@@ -1,0 +1,10 @@
+[package]
+name = "app-platform-posix"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+app-core.workspace = true
+libc.workspace = true
+sha2.workspace = true

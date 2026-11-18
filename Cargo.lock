@@ -351,6 +351,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-platform-posix"
+version = "0.1.0"
+dependencies = [
+ "app-core",
+ "libc",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "app-platform-windows"
 version = "0.1.0"
 dependencies = [
@@ -396,6 +405,7 @@ dependencies = [
  "app-core",
  "app-integration",
  "app-material",
+ "app-platform-posix",
  "app-platform-windows",
  "arboard",
  "base64 0.23.1",

@@ -5,6 +5,7 @@ members = [
     "runtimes/app-android-backup",
     "runtimes/app-fast-ntfs",
     "runtimes/app-platform-windows",
+    "runtimes/app-platform-posix",
     "runtimes/app-integration",
     "runtimes/app-ui",
     "runtimes/app-cli",
@@ -31,6 +32,7 @@ fs2 = "0.4.3"
 app-core = { path = "runtimes/app-core" }
 app-android-backup = { path = "runtimes/app-android-backup" }
 app-platform-windows = { path = "runtimes/app-platform-windows" }
+app-platform-posix = { path = "runtimes/app-platform-posix" }
 app-fast-ntfs = { path = "runtimes/app-fast-ntfs" }
 app-integration = { path = "runtimes/app-integration" }
 app-material = { path = "runtimes/app-material" }
