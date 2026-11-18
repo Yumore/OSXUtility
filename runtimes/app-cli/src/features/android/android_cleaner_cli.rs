@@ -14,7 +14,9 @@ use app_core::android_cleanup::{
     AndroidCleanupComponent, AndroidCleanupComponentKind, AndroidCleanupPlan, AndroidObservedState,
 };
 use app_core::android_device::{AndroidConnectionState, AndroidDeviceInfo};
-use app_core::android_diagnostics::{AndroidDeviceLockState, MAX_ANDROID_UI_SCAN_PAGES};
+use app_core::android_diagnostics::{
+    AndroidDeviceLockState, AndroidInputInjectionStatus, MAX_ANDROID_UI_SCAN_PAGES,
+};
 use app_core::android_finalize::{
     AndroidUsbDebuggingShutdownState, ANDROID_DEV_OFF_CONFIRMATION, ANDROID_FINISH_CONFIRMATION,
     ANDROID_STAY_AWAKE_RESTORE_CONFIRMATION,
@@ -1542,6 +1544,22 @@ fn run_check(args: &[String]) -> Result<(), (u8, String)> {
     let summary = AndroidDiagnosticsProvider
         .check(&session, &device, &cancellation)
         .map_err(|error| map_device_error(error, serial, "读取 Android 设备检查信息失败"))?;
+    let input_injection_status = match summary
+        .brand
+        .as_deref()
+        .and_then(normalize_android_brand_family)
+    {
+        Some("xiaomi") => match AndroidDiagnosticsProvider
+            .inspect_xiaomi_input_injection(&session, &cancellation)
+        {
+            Ok(status) => status,
+            Err(error) if cancellation.is_cancelled() => {
+                return Err(map_device_error(error, serial, "检查小米设备输入权限失败"));
+            }
+            Err(_) => AndroidInputInjectionStatus::Unknown,
+        },
+        _ => AndroidInputInjectionStatus::NotApplicable,
+    };
     let blocked_package_summary = AndroidCleanupScanner
         .scan_blocked_package_summary(&session, &cancellation)
         .map_err(|error| map_device_error(error, serial, "读取 Android 保护包状态失败"))?;
@@ -1562,6 +1580,20 @@ fn run_check(args: &[String]) -> Result<(), (u8, String)> {
         summary.build.as_deref().unwrap_or("无法确认")
     );
     println!("锁屏状态：{}", lock_state_label(summary.lock_state));
+    match input_injection_status {
+        AndroidInputInjectionStatus::NotApplicable => {
+            println!("电脑点击权限：此品牌不使用 Xiaomi 专用探测。")
+        }
+        AndroidInputInjectionStatus::NoDenialObserved => println!(
+            "电脑点击权限：未观察到 INJECT_EVENTS 拒绝；这不能证明实际触控一定可用。"
+        ),
+        AndroidInputInjectionStatus::Blocked => println!(
+            "电脑点击权限：系统拒绝注入（INJECT_EVENTS）。请检查开发者选项中的 USB 调试（安全设置）。"
+        ),
+        AndroidInputInjectionStatus::Unknown => {
+            println!("电脑点击权限：无法确认；未采纳不完整的设备输出。")
+        }
+    }
     match summary.stay_on_while_plugged_in {
         Some(value) => println!("插电常亮值：{value}"),
         None => println!("插电常亮值：无法确认"),
@@ -1672,16 +1704,26 @@ fn run_check(args: &[String]) -> Result<(), (u8, String)> {
     } else {
         println!("机型配方：目录不可用，无法确认配方及构建匹配。");
     }
-    let unconfirmed = summary
+    let mut unconfirmed = summary
         .unconfirmed_fields
         .iter()
         .copied()
+        .filter(|field| *field != AndroidStatusUnconfirmedField::InputBlocked)
         .map(unconfirmed_field_label)
-        .collect::<Vec<_>>()
-        .join("、");
+        .collect::<Vec<_>>();
+    if input_injection_status == AndroidInputInjectionStatus::Unknown {
+        unconfirmed.push(unconfirmed_field_label(
+            AndroidStatusUnconfirmedField::InputBlocked,
+        ));
+    }
+    let unconfirmed = if unconfirmed.is_empty() {
+        "无".to_owned()
+    } else {
+        unconfirmed.join("、")
+    };
     println!("无法确认：{unconfirmed}。");
     println!(
-        "检查仅读取设备状态、固定组件状态、保护包摘要、本机配方与备份绑定摘要；未修改设备设置。设备序列号、原始包名、备份路径、完整应用清单和设备命令输出均未输出。"
+        "检查仅读取设备状态、固定组件状态、保护包摘要、本机配方与备份绑定摘要；仅在 Xiaomi/Redmi/POCO 上发送不触发操作的 KEYCODE_UNKNOWN 以探测输入权限，未修改设备设置。设备序列号、原始包名、备份路径、完整应用清单和设备命令输出均未输出。"
     );
     Ok(())
 }

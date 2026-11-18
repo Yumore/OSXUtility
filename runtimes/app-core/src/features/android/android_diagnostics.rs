@@ -16,6 +16,14 @@ pub enum AndroidDeviceLockState {
     Unknown,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AndroidInputInjectionStatus {
+    NotApplicable,
+    NoDenialObserved,
+    Blocked,
+    Unknown,
+}
+
 /// A bounded device and recipe summary for the read-only `android check` command.
 ///
 /// Device properties that could not be read are represented as `None`. Lock state is tri-state

@@ -1,8 +1,8 @@
 use app_core::android_device::{AndroidConnectionState, AndroidDeviceInfo};
 use app_core::android_diagnostics::{
     parse_android_device_lock_state, AndroidDeviceCheckSummary, AndroidDeviceLockState,
-    AndroidUiCheckSummary, AndroidUiContentSummary, AndroidUiScanSummary, AndroidUiTextEntry,
-    AndroidUiToggleEntry, MAX_ANDROID_UI_SCAN_PAGES,
+    AndroidInputInjectionStatus, AndroidUiCheckSummary, AndroidUiContentSummary,
+    AndroidUiScanSummary, AndroidUiTextEntry, AndroidUiToggleEntry, MAX_ANDROID_UI_SCAN_PAGES,
 };
 use app_core::android_recipe::{
     select_android_recipe, AndroidBuildMatch, AndroidRecipeImplementationStatus,
@@ -36,6 +36,38 @@ const UI_SCAN_SETTLE_TIMEOUT: Duration = Duration::from_millis(350);
 pub struct AndroidDiagnosticsProvider;
 
 impl AndroidDiagnosticsProvider {
+    /// Probes Xiaomi-family ADB input permission with Android's KEYCODE_UNKNOWN, which does not
+    /// activate a user-facing key action. This reports only the explicit INJECT_EVENTS denial.
+    pub fn inspect_xiaomi_input_injection(
+        &self,
+        session: &AndroidDeviceSession,
+        cancellation: &CancellationToken,
+    ) -> Result<AndroidInputInjectionStatus, AppError> {
+        session.with_exclusive(|session| {
+            ensure_not_cancelled(cancellation)?;
+            let output = session.run_shell_locked(&["input", "keyevent", "0"])?;
+            ensure_not_cancelled(cancellation)?;
+            if output.timed_out
+                || output.cancelled
+                || output.exit_code.is_none()
+                || output.stdout_truncated
+                || output.stderr_truncated
+                || output.stdout.len() > 64 * 1024
+                || output.stderr.len() > 64 * 1024
+            {
+                return Ok(AndroidInputInjectionStatus::Unknown);
+            }
+            let combined = format!("{}\n{}", output.stdout, output.stderr);
+            if combined.contains("INJECT_EVENTS") {
+                Ok(AndroidInputInjectionStatus::Blocked)
+            } else if output.exit_code == Some(0) {
+                Ok(AndroidInputInjectionStatus::NoDenialObserved)
+            } else {
+                Ok(AndroidInputInjectionStatus::Unknown)
+            }
+        })
+    }
+
     /// Reads an explicit tri-state keyguard signal for another bounded status DTO.
     /// Missing, conflicting, malformed, truncated, or unsupported OEM output remains Unknown.
     pub fn inspect_lock_state(
