@@ -1568,4 +1568,13 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Agent Settings 增加 pi-rust `doubleEscapeAction` 的 `tree`、`fork`、`none` 三种选择，默认沿用上游 `tree`；统一聊天仅在输入框聚焦且空、会话空闲、无附件及待处理交互时响应两次无修饰键 Esc。复用现有会话树和分叉动作，保留上游 500 ms 窗口。egui 输入事件没有逐事件时间戳，UI 停顿期间延迟处理的一帧可能无法精确匹配上游按键间隔；该边界已记录，实际桌面验证待完成。
 - Windows Kudu Privacy Traces 本轮只补充两个上游目标：Windows Recent 与 Office Recent 目录的直接 `.lnk` 子项。行为对照源为 [AdventDevInc/kudu](https://github.com/AdventDevInc/kudu)，v3.8.0，commit `f7fbe86ff8b604349ff91cb0c47ebdafb67f01a9`，MIT；本轮没有复制或修改上游源文件。候选默认不选中，批量全选跳过，逐项确认后进入现有回收站流程；Material UI 对这两个目标提供三语说明和每页 300 项的审核分页。清理收据沿用现有 `path_logging=false` 脱敏，不持久化详情路径。注册表 MRU、Jump Lists、固定项目、macOS/Linux 痕迹和 shell history 未迁移；对应非 Rust 源码保留。
 - Cleaner Plus worker 断连诊断、POSIX Kudu exclusion UI 与无新增安全扫描缺口的源码审计，以及本节 pi-rust/Kudu 子集均不是全量迁移完成证明。后续仍需验证编译和目标平台运行；Kudu 全覆盖及非 Rust 组件清理门继续关闭。
-- 2026-11-19 增量：pi-rust `rpi.pet` 已支持宽屏转录/状态卡并排布局；Cleaner Plus 的规则清理、大文件、重复文件、空目录、卸载、快捷方式、注册表、上下文菜单与关联还原等操作结果及错误进入限量 Activity 日志和现有诊断导出。POSIX Kudu Privacy Traces 新增 Linux GTK/KDE、macOS Recent Items 与标准 shell/REPL 历史扫描和显式确认清理；macOS quarantine-event 数据库、自定义 `HISTFILE` 及 Windows Privacy Traces 仍待迁移。锁定离线 macOS `cargo check` 通过；Windows/Linux 目标及实际 UI/文件操作未验证。
+- 2026-11-19 增量（更正）：pi-rust `rpi.pet` 已支持宽屏转录/状态卡并排布局；Cleaner Plus 页面操作结果及错误进入限量 Activity 日志和现有诊断导出。POSIX Kudu Privacy Traces 支持 Linux GTK/KDE、macOS Recent Items、标准 shell/REPL 历史以及仅限用户主目录内非符号链接父目录的自定义 `HISTFILE`；macOS quarantine-event 数据库仍待迁移。Windows Recent 与 Office Recent 的直接 `.lnk` 清理已通过现有 Kudu system-cleaner/App Space 流程接入；Windows 注册表 MRU、Jump Lists 等其他范围仍待迁移。具体本批能力与验证见下方 Batch 13 记录。
+
+## 2026-11-19 第十三批 Rust 迁移
+
+- POSIX Kudu Privacy Traces 新增自定义 `HISTFILE` 候选，仅接受主目录内的绝对路径；所有父目录经保留的目录文件描述符和 `O_NOFOLLOW` 逐级打开，最终文件仍须通过普通文件、单链接和扫描身份复核。三语说明已注明限制。macOS `LSQuarantineEvent` SQLite 清理仍未接入。
+- Windows Kudu Privacy Traces 的 Recent 与 Office Recent 直接 `.lnk` 子项已在 Rust 中可达：候选默认不选、逐项审阅及显式确认、身份复核后移入回收站。本批复核确认已有实现，没有增加第二套 provider；注册表 MRU、Jump Lists 和固定项目仍未迁移。
+- Cleaner Plus 重复文件页现在最多选择 32 个扫描根，规范化、去重并移除重叠根，在统一的 200,000 项/30 秒预算内跨根分组。每个副本保留其根、大小和修改时间，处置前复核根索引、路径包含关系、文件身份/元数据与完整 SHA-256；零字节文件不进入候选。Windows 系统盘路径目前仍可扫描，但系统盘候选不能移入回收站，这与 Python 版隐藏 C 盘选择器存在行为差异。
+- Material Agent 聊天新增受信任工作区内的 `@` 文件/目录补全：`@` 显示有界工作区建议，`@name` 使用上游评分排序，`@folder/name` 在对应子树递归搜索；方向键选择、Tab 插入。后台扫描按代次取消，不跟随符号链接、不读文件内容，并限制目录项、目录数、深度和建议数；隐藏、常见构建输出及敏感名称会过滤。pi-rust 的 yank-pop（Ctrl+Y/Alt+Y）和字符跳转（Ctrl+]/Ctrl+Alt+]）此前已实现，已从待迁列表更正。
+- 当前工作树源文件数：Swift 0、C# 0、Python 3、PowerShell-family 220、JS/TS-family 553、Rust 724、shell 4、cmd/batch 1。文件数不是功能完成率；Python、PowerShell 和 JS/TS 上游/兼容源码仍有未迁移或待审范围，本批没有删除旧源码。
+- 验证：受影响叶文件定向 `rustfmt --check` 与 `git diff --check` 通过；最终集成后执行 `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified`，macOS host 检查通过。仍有既存 Android integration/Homebrew dead-code 和依赖 future-incompatibility 警告。未运行测试、GUI、文件系统操作、Windows/Linux target 构建或运行。Rust 全工程迁移及旧语言清理门仍未完成。

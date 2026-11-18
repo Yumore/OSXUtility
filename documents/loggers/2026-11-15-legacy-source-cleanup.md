@@ -324,3 +324,10 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - Cleaner Plus Rust 规则商店补上双击导入。Python 主程序及测试仍保留，尚有其它 workflow 未迁移。
 - `ReportWriter.psm1` 无活跃调用/发行路径；Rust 活跃报告实现现递归处理 JSON 字符串并让 Markdown Data 与 Summary 使用脱敏值。没有删除 PowerShell 源，因为其它模块/包装路径仍在总 parity 清理门内。
 - 本批 source count：Swift 0、C# 0、Python 3、PowerShell-family 220、JS/TS 552、Rust 716、shell 6、cmd/batch 1。rustfmt、diff check 与 locked/offline macOS `app-unified` check 通过；无测试、Windows target、Linux build/package、GUI 或运行时扫描。
+
+## 2026-11-19 第十三批 Rust 迁移
+
+- 当前工作树源码文件数：Swift 0、C# 0、Python 3、PowerShell-family 220、JS/TS-family 553、Rust 724、shell 4、cmd/batch 1。此数为文件数量，不是功能迁移率。
+- POSIX 自定义 `HISTFILE`、Cleaner Plus 跨根重复文件组和 Pi Agent `@file` 补全已增加或接入 Rust；Windows Recent/Office Recent 直接快捷方式清理的既有 Rust 入口经本批复核可达。Windows 注册表 MRU/Jump Lists、macOS quarantine 数据库及其它 Cleaner/Pi 功能缺口仍需后续迁移和逐项审计。
+- Python、PowerShell、JS/TS 源码仍含上游实现、兼容入口及未迁功能，本批没有删除非 Rust 源码。完整可达性和行为等价门未关闭。
+- 本批最终验证以定向格式检查、差异检查和锁定离线 macOS `app-unified` cargo check 为准；未运行测试、Windows/Linux target 构建、GUI 或实际文件清理操作。
