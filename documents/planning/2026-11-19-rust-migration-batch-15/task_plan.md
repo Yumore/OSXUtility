@@ -39,8 +39,8 @@ Phase 5
 
 ### Phase 5: Delivery
 - [x] Update the existing demand/logger and this plan with exact implementation and validation status.
-- [ ] Commit each completed feature separately, docs separately; push under standing authorization.
-- **Status:** in_progress
+- [x] Commit each completed feature separately, docs separately; push under standing authorization.
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |
@@ -50,7 +50,7 @@ Phase 5
 ## Review Notes
 - No source issue remained after root fixed the download organizer's hardcoded Simplified Chinese empty-roots message to use the existing three-language key.
 - Full-file `rustfmt --check` reports pre-existing style differences outside the changed cache/download panel hunks and around adjacent legacy language entries; `git diff --check` passes and touched code was reviewed without reformatting unrelated sections.
-- Feature commits created: `dbf2701b` (cache preset first-entry scan) and `713a81cf` (manual scan of default Downloads/OneDrive roots plus three-language note). The demand/logger and plan are prepared in a separate docs commit; remote push is pending.
+- Feature commits created: `dbf2701b` (cache preset first-entry scan) and `713a81cf` (manual scan of default Downloads/OneDrive roots plus three-language note); docs commit `81d7d97b` records the demand/logger and batch plan. The three commits were pushed to `origin/main`; local and remote both resolved to `81d7d97b7f612daaf07b690a13b0e3dee950532b`, with a clean worktree.
 
 ## Errors Encountered
 | Error | Resolution |

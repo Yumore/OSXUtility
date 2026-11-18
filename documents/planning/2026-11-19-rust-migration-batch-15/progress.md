@@ -27,7 +27,8 @@
 
 ### Delivery
 - Created feature commits: `dbf2701b` (cache preset first-entry scan) and `713a81cf` (download-root fallback and localization).
-- Migration demand, logger, and plan are updated in a separate docs commit; push is pending.
+- Created docs commit `81d7d97b` with the migration demand, logger, and plan.
+- Pushed all three commits to `origin/main`; verified local `HEAD` and `origin/main` both equal `81d7d97b7f612daaf07b690a13b0e3dee950532b` and the worktree is clean.
 
 ### Errors
 | Error | Resolution |
