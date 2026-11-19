@@ -109,11 +109,14 @@ impl UnifiedApp {
                 crate::language::text(language, "sending_process_termination"),
             );
         }
-        let Some(snapshot) = &self.monitor_snapshot else {
-            return;
-        };
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.add_space(12.0);
+            #[cfg(windows)]
+            self.windows_kudu_performance_panel
+                .show(ui, self.theme, language);
+            let Some(snapshot) = &self.monitor_snapshot else {
+                return;
+            };
             material_card(ui, self.theme, |ui| {
                 ui.strong(format!(
                     "{}: {:.1}%",

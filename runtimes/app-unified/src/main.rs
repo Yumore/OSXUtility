@@ -354,6 +354,9 @@ mod monitoring;
 mod desktop_overlay;
 #[path = "features/monitoring/monitoring_ui.rs"]
 mod monitoring_ui;
+#[cfg(windows)]
+#[path = "features/monitoring/windows_kudu_performance_panel.rs"]
+mod windows_kudu_performance_panel;
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/monitoring/high_resource_process_ui.rs"]
 mod high_resource_process_ui;
@@ -1008,6 +1011,8 @@ struct UnifiedApp {
     monitor_process_sort: monitoring::ProcessSort,
     monitor_last_refresh: Option<std::time::Instant>,
     pending_monitoring: Option<Receiver<Result<monitoring::Snapshot, String>>>,
+    #[cfg(windows)]
+    windows_kudu_performance_panel: windows_kudu_performance_panel::WindowsKuduPerformancePanel,
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     application_tray: Option<application_tray::ApplicationTray>,
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -2671,6 +2676,9 @@ impl UnifiedApp {
             monitor_process_sort: monitoring::ProcessSort::Memory,
             monitor_last_refresh: None,
             pending_monitoring: None,
+            #[cfg(windows)]
+            windows_kudu_performance_panel:
+                windows_kudu_performance_panel::WindowsKuduPerformancePanel::default(),
             #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             application_tray: None,
             #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
