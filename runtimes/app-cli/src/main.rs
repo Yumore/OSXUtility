@@ -315,6 +315,79 @@ fn validate_legacy_switch_values(params: &BTreeMap<String, Option<String>>) -> R
     Ok(())
 }
 
+fn validate_legacy_validate_set_values(
+    mode: Mode,
+    params: &BTreeMap<String, Option<String>>,
+) -> Result<(), String> {
+    if !matches!(
+        mode,
+        Mode::Audit
+            | Mode::Scan
+            | Mode::ClamScan
+            | Mode::CombinedScan
+            | Mode::HighResourceProcessCheck
+            | Mode::RootkitDetect
+            | Mode::DefenderManage
+            | Mode::PrepareMigration
+            | Mode::ApplyMigration
+            | Mode::SoftwareMove
+            | Mode::DataMigration
+            | Mode::Clean
+            | Mode::PrepareWin11Upgrade
+            | Mode::ApplyWin11UpgradeCompatibility
+            | Mode::RevertWin11UpgradeCompatibility
+            | Mode::UpdateDefinitions
+            | Mode::PrepareReleaseAssets
+            | Mode::RegisterAutoUpdate
+            | Mode::UnregisterAutoUpdate
+    ) {
+        return Ok(());
+    }
+
+    const VALUE_SETS: &[(&str, &[&str])] = &[
+        ("ScanLevel", &["Default", "Quick", "Full", "Custom"]),
+        ("CombinedScanUpdatePolicy", &["UpdateThenScan", "LocalScan"]),
+        ("SignatureUpdateSource", &["Default", "UNC", "MMPC"]),
+        (
+            "DefenderCommand",
+            &[
+                "CheckExclusion",
+                "ValidateMapsConnection",
+                "TrustCheck",
+                "ListDynamicSignatures",
+                "ListCustomAsr",
+                "DisplayEcsConnection",
+                "ListQuarantine",
+                "Osca",
+                "CollectDiagnostics",
+                "RestoreQuarantine",
+                "RemoveDefinitions",
+                "EnableAntivirus",
+            ],
+        ),
+        ("DefinitionAction", &["All", "DynamicSignatures", "Engine"]),
+    ];
+
+    for (name, allowed_values) in VALUE_SETS {
+        let Some((_, value)) = params
+            .iter()
+            .find(|(parameter, _)| parameter.eq_ignore_ascii_case(name))
+        else {
+            continue;
+        };
+        let Some(value) = value.as_deref() else {
+            return Err(format!("-{name} 需要参数值。"));
+        };
+        if !allowed_values
+            .iter()
+            .any(|allowed| allowed.eq_ignore_ascii_case(value))
+        {
+            return Err(format!("{name} 必须是 {}。", allowed_values.join("、")));
+        }
+    }
+    Ok(())
+}
+
 fn parse_mode_config_directory(
     params: &BTreeMap<String, Option<String>>,
     allowed_parameters: &[&str],
@@ -497,6 +570,8 @@ fn run() -> Result<(), (u8, String)> {
     }
     let invocation = parse_args(args).map_err(|error| (2, error))?;
     validate_legacy_switch_values(&invocation.params).map_err(|error| (2, error))?;
+    validate_legacy_validate_set_values(invocation.mode, &invocation.params)
+        .map_err(|error| (2, error))?;
     let target_drive = invocation
         .params
         .iter()
