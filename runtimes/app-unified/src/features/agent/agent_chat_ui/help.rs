@@ -82,6 +82,11 @@ const BUILTIN_COMMANDS: &[(&str, &str, &[&str])] = &[
         &["changelog"],
     ),
     (
+        "/skills [name] [instructions]",
+        "agent_chat_command_skill_description",
+        &["skills"],
+    ),
+    (
         "/fork, /clone",
         "agent_chat_fork_session_hint",
         &["fork", "clone"],

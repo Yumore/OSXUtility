@@ -105,6 +105,8 @@ enum ChatSlashCommand {
         all: bool,
     },
     InvalidChangelogArguments,
+    Skills,
+    UnknownSkill(String),
     Fork,
     Session,
     Tree,
@@ -188,6 +190,23 @@ fn chat_slash_command_invocation(
                 "" => ChatSlashCommand::Changelog { all: false },
                 "all" => ChatSlashCommand::Changelog { all: true },
                 _ => ChatSlashCommand::InvalidChangelogArguments,
+            });
+        }
+        "skills" => {
+            if arguments.is_empty() {
+                return Some(ChatSlashCommand::Skills);
+            }
+            let (name, instructions) = arguments
+                .split_once(char::is_whitespace)
+                .map(|(name, instructions)| (name, instructions.trim()))
+                .unwrap_or((arguments, ""));
+            return Some(if resources.skills.iter().any(|skill| skill.name == name) {
+                ChatSlashCommand::Skill {
+                    name: name.to_owned(),
+                    instructions: instructions.to_owned(),
+                }
+            } else {
+                ChatSlashCommand::UnknownSkill(name.to_owned())
             });
         }
         "fork" | "clone" => return Some(ChatSlashCommand::Fork),
@@ -2998,6 +3017,9 @@ impl AgentChatPanel {
             if let Some(
                 command @ (ChatSlashCommand::Tools
                 | ChatSlashCommand::Images
+                | ChatSlashCommand::Skills
+                | ChatSlashCommand::UnknownSkill(_)
+                | ChatSlashCommand::Skill { .. }
                 | ChatSlashCommand::Help
                 | ChatSlashCommand::Hotkeys
                 | ChatSlashCommand::ScopedModels
@@ -4074,6 +4096,28 @@ impl AgentChatPanel {
                 self.command_notice = Some("agent_chat_command_changelog_usage");
                 true
             }
+            ChatSlashCommand::Skills => {
+                self.resources_open_requested = true;
+                if let Some(context) = self.egui_context.as_ref() {
+                    context.request_repaint();
+                }
+                self.error = None;
+                true
+            }
+            ChatSlashCommand::UnknownSkill(name) => {
+                let name = name
+                    .chars()
+                    .filter(|character| !character.is_control())
+                    .take(128)
+                    .collect::<String>();
+                self.command_notice = Some("agent_chat_command_skill_unknown");
+                self.command_notice_detail = Some(
+                    language::text(language, "agent_chat_command_skill_unknown_detail")
+                        .replace("{name}", &name),
+                );
+                self.error = None;
+                true
+            }
             ChatSlashCommand::Help => {
                 let markdown =
                     help::build_help_markdown(language, &self.extension_commands, &self.resources);
@@ -4104,7 +4148,8 @@ impl AgentChatPanel {
             }
             ChatSlashCommand::Skill { name, instructions } => {
                 if !self.can_manage_turn() {
-                    self.error = Some(ChatFailure::Runtime);
+                    self.command_notice = Some("agent_chat_command_skill_busy");
+                    self.error = None;
                     return true;
                 }
                 if self
@@ -5587,6 +5632,8 @@ impl AgentChatPanel {
                         | ChatSlashCommand::Settings
                         | ChatSlashCommand::Images
                         | ChatSlashCommand::Tools
+                        | ChatSlashCommand::Skills
+                        | ChatSlashCommand::UnknownSkill(_)
                         | ChatSlashCommand::Hotkeys
                         | ChatSlashCommand::ScopedModels
                         | ChatSlashCommand::Provider(_)

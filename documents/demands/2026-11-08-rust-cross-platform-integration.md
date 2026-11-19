@@ -1805,3 +1805,10 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - The Rust provider targets only processes owned by the launching user, rechecks exact process name, PID and start time immediately before signaling, sends SIGTERM, and waits up to five seconds. It does not force-kill. Closed process names and per-process failures populate the existing Kudu execution result and receipt.
 - Verification: focused Rust 2021 `rustfmt --check`, `git diff --check`, planning validation, and locked offline macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` passed. Existing Android integration/Homebrew dead-code warnings and the `block 0.1.6` future-incompatibility notice remain. No tests, GUI, live browser termination, Linux target build, or cross-platform runtime validation were run.
 - Tracked source counts remain Rust 740, JS/TS 553, PowerShell-family 229, Python 3, shell 4, cmd/batch 1, Swift/C# 0. These include upstream and support files and are not a migration percentage. Full project migration and legacy cleanup remain incomplete.
+
+## 2026-11-19 Batch 50 Pi Material skills command
+
+- Pi Material maps pinned pi-rust `/skills` to the current session's existing resource UI when no skill name is supplied. `/skills <name> [instructions]` matches an exact loaded skill name and reuses the native `invoke_skill` channel; unknown names produce localized guidance, and a busy session reports the existing idle-only constraint instead of queueing the slash command as a prompt.
+- The command is listed in Material help and slash autocomplete. User-facing descriptions and unavailable/busy outcomes support Simplified Chinese, Traditional Chinese, and English. Skill discovery/trust/reload policy is unchanged.
+- Upstream reference: pi-rust commit `668d7d7b570954715f7781bf22e005ad83d51b2e`, MIT.
+- Full project migration and legacy-source reachability/cleanup remain incomplete; see this batch's planning and logger record for validation limits.

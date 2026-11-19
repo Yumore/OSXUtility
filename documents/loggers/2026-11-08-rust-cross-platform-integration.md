@@ -827,3 +827,9 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - Replaced the Batch 48 temporary refusal with POSIX browser termination when the App Space checkbox is selected. It uses Kudu's exact Darwin/Linux allowlists, limits targets to the launching user, rechecks PID/start time/name before SIGTERM, waits at most five seconds, and never escalates to SIGKILL. Results flow through the existing execution/receipt fields; receipt retries read the saved Kudu setting.
 - Upstream reference: Kudu v3.8.0 commit `f7fbe86ff8b604349ff91cb0c47ebdafb67f01a9`, MIT.
 - Focused Rust 2021 rustfmt, `git diff --check`, plan validation, and locked offline macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` passed. No tests, GUI, live process closure, Linux target build, or runtime validation were performed.
+
+## 2026-11-19 Batch 50 Pi Material skills command
+
+- Bare `/skills` opens the existing current-session resource section. `/skills <name> [instructions]` resolves an exact loaded skill and invokes it via the existing pi-rust `ChatClient::invoke_skill` path. Unknown names are localized; busy turns are rejected and do not become queued prompts.
+- Added the built-in to Material help/autocomplete and three-language descriptions/outcomes. Upstream reference: pi-rust commit `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT).
+- Focused Rust 2021 `rustfmt --check`, three-language localization inspection, `git diff --check`, planning validation, and locked offline macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` passed. Existing Android integration/Homebrew dead-code warnings and the `block 0.1.6` future-incompatibility notice remain. No tests or GUI/session runtime validation were run.
