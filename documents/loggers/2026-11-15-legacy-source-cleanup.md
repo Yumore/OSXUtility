@@ -374,3 +374,9 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - Pi `/usage` 与 Cleaner Plus 规则大小排序已接入现有 Rust Material/估算路径；Android CLI 下一项差异会默认读取用量并暴露 handler 标识，Rust 有意维持显式用量查询和设备 ID 脱敏。本批无可整文件安全删除项，未删除 legacy/upstream 源码。
 - Windows registry MRU、macOS quarantine SQLite、pi-rust 剩余内建命令/完整帮助、Cleaner Plus 其他旧工作流和全量 legacy 可达性仍未闭环；因此 Python、PowerShell、JS/TS 源码继续保留。当前 tracked source inventory：Rust 726、JS/TS 553、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。计数包含上游/打包代码，不表示迁移率。
 - 验证仅覆盖定向 Rust 格式检查、差异检查和 macOS host `app-unified` Cargo check；未验证 Windows/Linux target、UI 或运行时，也未运行测试。旧语言清理仍等待完整 parity 与引用审计。
+
+## 2026-11-19 Batch 25 旧源码清理门复核
+
+- Pi `/copy` 迁入 Rust Material 命令。Cleaner Plus 大文件操作已有对应的受保护 Rust 流程；旧 Python 默认永久删除和横向侧栏偏好不迁入。Windows HKCU MRU 缺少非提权备份、实时组身份复核和整组部分结果契约；macOS quarantine 缺少锚定 SQLite VFS/sidecar 与 checkpoint 部分状态。两项平台操作维持未迁状态。
+- 当前 tracked source inventory：Rust 726、JS/TS-family 553、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。没有删除 legacy/upstream 源码；完整 parity 与可达性审计仍未闭环。
+- macOS host `app-unified` Cargo check、定向 Rust 格式检查和差异检查通过。没有运行测试、目标平台构建、UI/剪贴板或平台数据操作。

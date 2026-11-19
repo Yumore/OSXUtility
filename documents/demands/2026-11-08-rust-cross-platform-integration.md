@@ -1671,3 +1671,11 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - 当前 tracked source inventory：Rust 726、JS/TS 553、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。计数包含上游/打包代码，不能换算为迁移完成率；本批未删除旧语言源码。
 - 定向 Rust 2021 `rustfmt --check`、`git diff --check` 与锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。`cleanup_ui.rs` 整文件检查仍提示未改区域的既有格式差异，本次改动 hunk 已单独复核。构建带有既存 Android integration/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、Windows/Linux target 或实际运行验收。
 - 全工程迁移仍未完成：Windows MRU、macOS quarantine SQLite、pi-rust 其他内建命令/完整帮助、Cleaner Plus 其他旧工作流与 legacy 可达性审计仍开放；旧源码继续保留。
+
+## 2026-11-19 Batch 25 Rust 迁移增量
+
+- Pi Material Agent 新增 `/copy`：将最近一条非空助手回复交给 egui 剪贴板，增加自动补全和“已请求/无回复/剪贴板不可用”三语提示。命令参数按上游忽略；输入草稿附件保留。egui 不提供剪贴板写入回执，因此成功提示只报告已发起复制，未验证真实系统剪贴板。
+- Cleaner Plus 对照没有新增代码：大文件页的扫描范围/排序/选择/取消已有 Rust 实现；Rust 保持回收站操作及精确确认的永久删除保护。旧版 `sidebar_style` 会提供横向导航，与统一界面的左侧导航要求冲突，故不迁入。
+- Windows registry MRU 与 macOS `LSQuarantineEvent` SQLite 的安全审计未找到可用的 Rust 集成契约：Windows 仍缺非提权 HKCU 可恢复备份、实时组快照校验和整组部分失败语义；macOS 仍缺锚定主库/WAL/SHM 的 SQLite VFS 与 checkpoint 部分结果契约。未更改这两项高风险路径。
+- tracked source inventory 仍为 Rust 726、JS/TS 553、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0；文件数包含上游/发行源码，不表示迁移率。旧源码继续保留。
+- 变更 Rust 文件的 Rust 2021 `rustfmt --check`、`git diff --check` 和锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；保留既存 Android integration/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、Windows/Linux target、GUI、剪贴板运行、注册表操作或数据库操作。
