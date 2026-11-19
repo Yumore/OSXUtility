@@ -4,7 +4,7 @@
 Continue the project-wide Rust migration by auditing Pi Material, Android CLI, macOS Machunt, and Windows Kudu monitoring, implementing only verified safe feature gaps and preserving legacy sources.
 
 ## Next Step
-Commit the documentation record, push the source and docs, then verify remote/worktree state.
+Batch 28 is delivered; continue the project-wide Rust migration with the next verified feature gap.
 
 ## Current Phase
 Phase 5
@@ -39,8 +39,8 @@ Phase 5
 ### Phase 5: Delivery
 - [x] Independently review staged source changes and commit them separately from the documentation.
 - [x] Update the existing migration demand/logger and this planning record.
-- [ ] Commit source and documentation separately, push under standing authorization, and verify remote/worktree state.
-- **Status:** in_progress
+- [x] Commit source and documentation separately, push under standing authorization, and verify remote/worktree state.
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |
@@ -56,4 +56,5 @@ Phase 5
 
 ## Delivery
 - Source commit: `1a571d5a` (`feat(migration): continue parity across Pi Android Machunt Kudu`).
-- Documentation commit, push, and final remote/worktree verification: pending.
+- Documentation commit: `e4c95a8a` (`docs(migration): record Rust batch 28 parity progress`).
+- Both commits were pushed to `origin/main`; verification found matching local/remote revision with zero ahead/behind and a clean worktree. The overall project migration remains in progress.
