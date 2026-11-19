@@ -55,7 +55,7 @@ pub use native_oauth::{ChatOAuthFailure, ChatOAuthPrompt, ChatOAuthProvider};
 pub use native_renderers::{
     ChatExtensionRenderKind, ChatExtensionRenderRequest, ChatExtensionRenderResult,
 };
-pub use project_trust::{set_workspace_trust, workspace_is_trusted};
+pub use project_trust::{set_workspace_trust, set_workspace_trust_decision, workspace_is_trusted};
 pub use provider_settings::{
     load_configured_providers, remove_configured_provider, save_configured_provider,
     ConfiguredProvider,

@@ -87,6 +87,11 @@ const BUILTIN_COMMANDS: &[(&str, &str, &[&str])] = &[
         &["theme"],
     ),
     (
+        "/trust [yes|no|clear]",
+        "agent_chat_command_trust_description",
+        &["trust"],
+    ),
+    (
         "/skills [name] [instructions]",
         "agent_chat_command_skill_description",
         &["skills"],

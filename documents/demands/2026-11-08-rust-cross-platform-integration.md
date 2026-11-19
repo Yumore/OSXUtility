@@ -1818,3 +1818,9 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Pi Material maps `/theme` to the application's persisted Material appearance preference. Bare `/theme` opens a selector; `/theme system`, `/theme light`, and `/theme dark` set the same preferences that the global settings panel uses. Unknown values are reported in Simplified Chinese, Traditional Chinese, and English.
 - The command stays within the unified Material theme contract of System/Light/Dark; terminal-only monochrome or custom TUI palettes are not introduced as a second app theme system. Upstream reference is pi-rust commit `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT).
 - Full project migration and legacy-source reachability/cleanup remain incomplete; build and static verification details are in this batch's planning/logger record.
+
+## 2026-11-19 Batch 52 Pi Material trust command
+
+- Pi Material maps `/trust [yes|no|clear]` to the current workspace's pinned pi-rust trust store. It accepts upstream aliases `y/true`, `n/false`, and `reset/none`; no argument defaults to yes. Clearing removes the explicit decision while the app continues to treat the workspace as untrusted.
+- Effective trust changes reconnect the Agent session so trusted project settings/resources are loaded under the updated decision. Workspace trust does not grant native-extension approval or bypass file/command tool confirmations. Busy sessions reject the command instead of queuing it as a prompt. Results, usage, and busy messages support Simplified Chinese, Traditional Chinese, and English.
+- Upstream reference: pi-rust commit `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT). Full project Rust migration and legacy reachability/cleanup remain incomplete.

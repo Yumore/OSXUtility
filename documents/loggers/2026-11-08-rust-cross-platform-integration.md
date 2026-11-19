@@ -839,3 +839,10 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - `/theme` now opens a Material selector for System/Light/Dark, and direct values update the existing application preference consumed by the main theme lifecycle. The command appears in Material help and autocomplete; invalid values receive localized guidance.
 - Upstream reference: pi-rust commit `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT). Terminal-only monochrome/custom Pi palettes are not added to the app's required three-mode theme contract.
 - Focused Rust 2021 `rustfmt --check`, three-language localization inspection, `git diff --check`, and planning validation passed. Locked offline macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` passed with existing Android integration/Homebrew dead-code warnings and the `block 0.1.6` future-incompatibility notice. No tests or interactive GUI theme changes were run.
+
+## 2026-11-19 Batch 52 Pi Material trust command
+
+- `/trust` now persists true, false, or cleared workspace trust in pi-rust's existing trust store. It preserves upstream default and aliases, and reconnects only when effective trust changes. Extension approval and per-call tool confirmation remain separate.
+- Added localized help/autocomplete, usage, busy, and result messages. Upstream reference: pi-rust commit `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT).
+- Focused Rust 2021 `rustfmt --check`, inspection of all seven three-language localization entries, `git diff --check`, planning validation, and locked offline macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` passed. Existing Android integration/Homebrew dead-code warnings and the `block 0.1.6` future-incompatibility notice remain. No tests, GUI, trust-setting runtime changes, or Windows/Linux target checks were run.
+- Tracked source-family snapshot remains Rust 740, JS/TS 553, PowerShell-family 229, Python 3, shell 4, cmd/batch 1, Swift/C# 0. These counts include upstream, tests, build/release, and compatibility sources; they are not a migration percentage. Full feature parity and legacy reachability/cleanup remain open.

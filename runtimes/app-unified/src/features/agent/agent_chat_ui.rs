@@ -107,6 +107,8 @@ enum ChatSlashCommand {
     InvalidChangelogArguments,
     Theme(Option<crate::theme_choice::ThemeChoice>),
     UnknownTheme(String),
+    Trust(Option<bool>),
+    InvalidTrust,
     Skills,
     UnknownSkill(String),
     Fork,
@@ -202,6 +204,14 @@ fn chat_slash_command_invocation(
                 "light" => ChatSlashCommand::Theme(Some(crate::theme_choice::ThemeChoice::Light)),
                 "dark" => ChatSlashCommand::Theme(Some(crate::theme_choice::ThemeChoice::Dark)),
                 _ => ChatSlashCommand::UnknownTheme(arguments.to_owned()),
+            });
+        }
+        "trust" => {
+            return Some(match arguments.to_ascii_lowercase().as_str() {
+                "" | "yes" | "y" | "true" => ChatSlashCommand::Trust(Some(true)),
+                "no" | "n" | "false" => ChatSlashCommand::Trust(Some(false)),
+                "clear" | "reset" | "none" => ChatSlashCommand::Trust(None),
+                _ => ChatSlashCommand::InvalidTrust,
             });
         }
         "skills" => {
@@ -831,6 +841,9 @@ impl AgentChatPanel {
                     | "agent_chat_command_hotkeys_title"
                     | "agent_chat_scoped_models_saved"
                     | "agent_chat_scoped_models_cleared"
+                    | "agent_chat_command_trust_enabled"
+                    | "agent_chat_command_trust_disabled"
+                    | "agent_chat_command_trust_cleared"
             ) {
                 ui.label(message);
             } else {
@@ -3038,6 +3051,8 @@ impl AgentChatPanel {
                 | ChatSlashCommand::Images
                 | ChatSlashCommand::Theme(_)
                 | ChatSlashCommand::UnknownTheme(_)
+                | ChatSlashCommand::Trust(_)
+                | ChatSlashCommand::InvalidTrust
                 | ChatSlashCommand::Skills
                 | ChatSlashCommand::UnknownSkill(_)
                 | ChatSlashCommand::Skill { .. }
@@ -4140,6 +4155,44 @@ impl AgentChatPanel {
                     language::text(language, "agent_chat_command_theme_unknown_detail")
                         .replace("{name}", &name),
                 );
+                self.error = None;
+                true
+            }
+            ChatSlashCommand::Trust(decision) => {
+                if !self.can_manage_turn() {
+                    self.command_notice = Some("agent_chat_command_trust_busy");
+                    self.error = None;
+                    return true;
+                }
+                let Some(workspace) = self.workspace.clone() else {
+                    self.command_notice = Some("agent_chat_command_trust_workspace_unavailable");
+                    self.error = None;
+                    return true;
+                };
+                let previous_trust = self.project_trusted;
+                let next_trust = decision.unwrap_or(false);
+                match app_agent::set_workspace_trust_decision(&workspace, decision) {
+                    Ok(()) => {
+                        self.project_trusted = next_trust;
+                        self.command_notice = Some(match decision {
+                            Some(true) => "agent_chat_command_trust_enabled",
+                            Some(false) => "agent_chat_command_trust_disabled",
+                            None => "agent_chat_command_trust_cleared",
+                        });
+                        self.error = None;
+                        if previous_trust != next_trust {
+                            self.restart_client();
+                        }
+                    }
+                    Err(error) => {
+                        self.session_errors.push(("Save workspace trust", error));
+                        self.error = Some(ChatFailure::Configuration);
+                    }
+                }
+                true
+            }
+            ChatSlashCommand::InvalidTrust => {
+                self.command_notice = Some("agent_chat_command_trust_usage");
                 self.error = None;
                 true
             }
@@ -5680,6 +5733,8 @@ impl AgentChatPanel {
                         | ChatSlashCommand::Images
                         | ChatSlashCommand::Theme(_)
                         | ChatSlashCommand::UnknownTheme(_)
+                        | ChatSlashCommand::Trust(_)
+                        | ChatSlashCommand::InvalidTrust
                         | ChatSlashCommand::Tools
                         | ChatSlashCommand::Skills
                         | ChatSlashCommand::UnknownSkill(_)
