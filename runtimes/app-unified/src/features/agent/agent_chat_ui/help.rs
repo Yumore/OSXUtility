@@ -36,6 +36,7 @@ const BUILTIN_COMMANDS: &[(&str, &str, &[&str])] = &[
         "agent_chat_command_images_description",
         &["images"],
     ),
+    ("/tools", "agent_chat_command_tools_description", &["tools"]),
     (
         "/thinking, /think [level]",
         "agent_chat_command_thinking_description",

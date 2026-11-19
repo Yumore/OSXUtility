@@ -769,7 +769,7 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - Pi Material Agent 新增 `/changelog` 与 `/changelog all`，复用固定 pi-rust commit `668d7d7b570954715f7781bf22e005ad83d51b2e`（MIT）的 bundled changelog API，使用现有 Material Markdown 渲染，无网络访问；自动补全和简中、繁中、英语提示已接入。
 - Windows Defender CLI 新增五组 legacy PowerShell `ValidateSet` 值校验，覆盖入口的 19 个旧模式，大小写不敏感；非法值和缺值沿用 CLI 参数错误码 2。Rust-only 模式跳过此 legacy 验证。
 - macOS quarantine SQLite 与 Windows 注册表 MRU 本批保持为安全契约待迁项；本批没有清理 Python、PowerShell、JS/TS 或上游文件。
-- 验证：macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过，含既有 dead-code 与 `block 0.1.6` future-incompatibility 警告；统一 UI 变更文件 Rust 2021 `rustfmt --check` 通过；10 个新增三语键唯一且无占位符不匹配；`git diff --check` 通过。`app-cli/main.rs` 整文件 rustfmt 检查报告两个未改动区域的历史格式差异，新增代码未出现格式差异。该 macOS host 检查不编译 `cfg(windows)` 性能面板，CLI 与 Windows UI 均未在 Windows target 编译；无测试、设备、GUI 或运行时验证。
+- 验证：macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过，含既有 dead-code 与 `block 0.1.6` future-incompatibility 警告；统一 UI 变更文件 Rust 2021 `rustfmt --check` 通过；11 个新增三语键唯一且无占位符不匹配；`git diff --check` 通过。`app-cli/main.rs` 整文件 rustfmt 检查报告两个未改动区域的历史格式差异，新增代码未出现格式差异。该 macOS host 检查不编译 `cfg(windows)` 性能面板，CLI 与 Windows UI 均未在 Windows target 编译；无测试、设备、GUI 或运行时验证。
 - 2026-11-19 Batch 33：Pi Material `/help`、`/?` 输出三语命令目录，按当前 Material 已映射功能列出内置命令和活动会话动态命令；动态名称经白名单、80 字符和每类 32 项限制，不渲染插件描述。host Cargo check、定向 rustfmt、本地化、diff 和 planning 校验通过；未运行测试或 GUI。tracked Rust 源文件提交后为 730，整体迁移继续进行。
 - 2026-11-19 Batch 34：Pi Material `/reload` 复用既有 Rust 资源重载和状态卡；保留 idle-only 门槛、避免重入，并在 `/help`/autocomplete 中列出。macOS host Cargo check、定向格式/本地化、diff 和 planning 检查通过；未运行测试或 GUI。
 
@@ -783,3 +783,9 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - Material Agent `/settings` 导航至既有 Agent Settings，`/images` 为当前聊天面板提供三语缩略图显示/隐藏选择。隐藏预览保留消息图片计数和模型请求附件，不调用缩略图解码入口；选择后显示三语结果。
 - 当前 Git tracked 源家族清点为 Rust 737、JS/TS 552、PowerShell 系列 220、Python 3、shell 4、cmd 1、Swift/C# 0；文件数不代表功能迁移率，旧源码继续保留。
 - 锁定离线 macOS host Cargo check、定向 Rustfmt、9 键三语静态审计、差异检查与 planning 校验通过。未运行测试、GUI 或 Windows/Linux target 编译/运行；全工程迁移仍未完成。
+
+## 2026-11-19 Batch 41 Pi Material `/tools`
+
+- Pi Material `/tools` 现提供当前会话内的五个上游内置工具切换：`read`、`bash`、`edit`、`write`、`docs`。使用异步 Material 选择器，支持批量勾选、应用和取消；加入 `/help`、自动补全及三语状态提示。
+- app-agent worker 查询 harness registry 和 lane active set；空 active set 按 pi-rust 的默认全启用语义扩展。提交仅允许变更这五个 selector 项，后端拒绝删除/改动其他 app 或扩展工具。更新复用 `AgentLane::set_active_tools`，不重新构造已审批的工具包装。
+- 本机完成 focused formatting、三语键审计、whitespace 和 plan 格式检查；锁定离线 macOS `app-unified` host Cargo check 结果及警告列在 Batch 41 planning 记录。未运行测试、GUI 或实际交互；Windows/Linux target 与运行时仍未验证。整体 Rust 迁移和旧语言清理未完成。

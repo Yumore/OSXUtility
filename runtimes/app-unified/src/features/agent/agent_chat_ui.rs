@@ -19,6 +19,9 @@ mod extension_command_autocomplete;
 use self::extension_command_autocomplete::ExtensionCommandAutocomplete;
 #[path = "agent_chat_ui/help.rs"]
 mod help;
+#[path = "agent_chat_ui/tools_selector.rs"]
+mod tools_selector;
+use self::tools_selector::{ToolsSelector, ToolsSelectorAction};
 
 const MAX_CHAT_IMAGES: usize = 4;
 const MAX_CHAT_IMAGE_BYTES: usize = 5 * 1024 * 1024;
@@ -79,6 +82,7 @@ enum ChatSlashCommand {
     Exit,
     Settings,
     Images,
+    Tools,
     Provider(String),
     Model(String),
     Thinking(String),
@@ -136,6 +140,7 @@ fn chat_slash_command_invocation(
         "exit" | "quit" | "q" => return Some(ChatSlashCommand::Exit),
         "settings" => return Some(ChatSlashCommand::Settings),
         "images" => return Some(ChatSlashCommand::Images),
+        "tools" => return Some(ChatSlashCommand::Tools),
         "provider" => return Some(ChatSlashCommand::Provider(arguments.to_owned())),
         "model" | "m" => return Some(ChatSlashCommand::Model(arguments.to_owned())),
         "thinking" | "think" => return Some(ChatSlashCommand::Thinking(arguments.to_owned())),
@@ -648,6 +653,7 @@ pub(crate) struct AgentChatPanel {
     image_previews_visible: Option<bool>,
     image_preview_selector_open: bool,
     image_preview_selector_selection: bool,
+    tools_selector: ToolsSelector,
     prompt_history_cursor: Option<usize>,
     prompt_history_draft: Option<String>,
     double_escape_action: String,
@@ -750,6 +756,7 @@ impl AgentChatPanel {
                     | "agent_chat_command_provider_switched"
                     | "agent_chat_command_images_enabled"
                     | "agent_chat_command_images_hidden"
+                    | "agent_chat_command_tools_updated"
             ) {
                 ui.label(message);
             } else {
@@ -1105,6 +1112,7 @@ impl AgentChatPanel {
             }
 
             self.show_image_preview_selector(ui.ctx(), language);
+            self.show_tools_selector(ui.ctx(), language);
 
             self.show_queue_panel(ui, theme, language);
             let composer_enabled =
@@ -1206,7 +1214,7 @@ impl AgentChatPanel {
                         )
                         .clicked()
                     {
-                        self.queue_message(app_agent::ChatQueueKind::Steering);
+                        self.queue_message(app_agent::ChatQueueKind::Steering, language);
                     }
                     if ui
                         .add_enabled(
@@ -1215,7 +1223,7 @@ impl AgentChatPanel {
                         )
                         .clicked()
                     {
-                        self.queue_message(app_agent::ChatQueueKind::FollowUp);
+                        self.queue_message(app_agent::ChatQueueKind::FollowUp, language);
                     }
                 } else {
                     can_send = (!self.input.trim().is_empty()
@@ -2895,7 +2903,7 @@ impl AgentChatPanel {
         }
     }
 
-    fn queue_message(&mut self, kind: app_agent::ChatQueueKind) {
+    fn queue_message(&mut self, kind: app_agent::ChatQueueKind, language: Language) {
         if self.pending_queue_submission.is_some() {
             return;
         }
@@ -2903,6 +2911,27 @@ impl AgentChatPanel {
         let draft_text = self.input.trim().to_owned();
         if draft_text.is_empty() && self.attachments.is_empty() && self.text_attachments.is_empty()
         {
+            return;
+        }
+        if self.attachments.is_empty()
+            && self.text_attachments.is_empty()
+            && matches!(
+                chat_slash_command_invocation(
+                    &self.input,
+                    &self.extension_commands,
+                    &self.resources,
+                ),
+                Some(ChatSlashCommand::Tools)
+            )
+        {
+            self.extension_editor_notice = None;
+            self.command_notice = None;
+            self.command_notice_detail = None;
+            self.command_markdown = None;
+            self.dispatch_chat_slash_command(ChatSlashCommand::Tools, language);
+            self.input.clear();
+            self.sync_editor_change(true);
+            self.reset_prompt_history_navigation();
             return;
         }
         let text = prompt_with_text_attachments(&draft_text, &self.text_attachments);
@@ -3647,6 +3676,20 @@ impl AgentChatPanel {
             ChatSlashCommand::Images => {
                 self.image_preview_selector_selection = self.image_previews_visible.unwrap_or(true);
                 self.image_preview_selector_open = true;
+                if let Some(context) = self.egui_context.as_ref() {
+                    context.request_repaint();
+                }
+                true
+            }
+            ChatSlashCommand::Tools => {
+                self.tools_selector.open();
+                let requested = self
+                    .client
+                    .as_ref()
+                    .is_some_and(app_agent::ChatClient::load_active_tools);
+                if !requested {
+                    self.tools_selector.load_failed();
+                }
                 if let Some(context) = self.egui_context.as_ref() {
                     context.request_repaint();
                 }
@@ -4668,6 +4711,7 @@ impl AgentChatPanel {
                     oauth_providers,
                 }) => {
                     self.clear_usage_details();
+                    self.tools_selector.reset();
                     self.retry_available = retry_supported;
                     self.extension_dialog = None;
                     self.resources_reloading = false;
@@ -4868,6 +4912,19 @@ impl AgentChatPanel {
                     self.exported_path = Some(path.to_string_lossy().into_owned());
                     self.error = None;
                 }
+                Ok(ChatEvent::ToolsLoaded(result)) => match result {
+                    Ok(state) => self.tools_selector.loaded(state),
+                    Err(_) => self.tools_selector.load_failed(),
+                },
+                Ok(ChatEvent::ToolsUpdated(result)) => match result {
+                    Ok(state) => {
+                        self.tools_selector.save_succeeded(state);
+                        self.command_notice = Some("agent_chat_command_tools_updated");
+                        self.command_notice_detail = None;
+                        self.error = None;
+                    }
+                    Err(_) => self.tools_selector.save_failed(),
+                },
                 Ok(ChatEvent::ToolApprovalRequired(request)) => {
                     if request.tool_name == "durable"
                         && request.id
@@ -5106,6 +5163,7 @@ impl AgentChatPanel {
                     theme_diagnostics,
                     oauth_providers,
                 }) => {
+                    self.tools_selector.reset();
                     self.usage_details_open_requested = false;
                     self.reset_prompt_history_navigation();
                     self.messages = history;
@@ -5395,6 +5453,7 @@ impl AgentChatPanel {
                         | ChatSlashCommand::Exit
                         | ChatSlashCommand::Settings
                         | ChatSlashCommand::Images
+                        | ChatSlashCommand::Tools
                         | ChatSlashCommand::Provider(_)
                         | ChatSlashCommand::Model(_)
                         | ChatSlashCommand::Thinking(_)
@@ -5607,6 +5666,30 @@ impl AgentChatPanel {
             open = false;
         }
         self.image_preview_selector_open = open && !cancel;
+    }
+
+    fn show_tools_selector(&mut self, context: &egui::Context, language: Language) {
+        let Some(action) = self.tools_selector.show(context, language) else {
+            return;
+        };
+        let requested = match action {
+            ToolsSelectorAction::Retry => self
+                .client
+                .as_ref()
+                .is_some_and(app_agent::ChatClient::load_active_tools),
+            ToolsSelectorAction::Apply(names) => self
+                .client
+                .as_ref()
+                .is_some_and(|client| client.set_active_tools(names)),
+        };
+        if !requested {
+            if self.tools_selector.is_loading() {
+                self.tools_selector.load_failed();
+            } else {
+                self.tools_selector.save_failed();
+            }
+        }
+        context.request_repaint();
     }
 
     fn show_model_selector(&mut self, ui: &mut egui::Ui, language: Language) {
@@ -5907,6 +5990,7 @@ impl AgentChatPanel {
         self.session_picker_requested = false;
         self.resources_open_requested = false;
         self.settings_view_requested = false;
+        self.tools_selector.reset();
         self.usage_details_open_requested = false;
         self.command_notice = None;
         self.command_notice_detail = None;

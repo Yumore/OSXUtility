@@ -1,6 +1,6 @@
 # pi-rust 接入进度记录
 
-日期：2026-11-18
+日期：2026-11-19
 
 ## 本次改动
 
@@ -627,3 +627,10 @@
 - `/settings` 路由到现有 Agent Settings 页，不直接改配置；`/images` 提供默认可见、当前聊天面板级的缩略图显示开关。取消不改变状态，应用后显示当前可见/隐藏结果。
 - 隐藏预览时保留 transcript 图片数量及原始附件，不调用 `ImagePreviewCache::show`，因此不会新排队缩略图解码。新增帮助、自动补全和三语界面文案。
 - 验证：定向 Rustfmt、9 键三语静态检查、差异与 planning 检查、锁定离线 macOS host `app-unified` Cargo check 通过，保留既有 dead-code 与 `block 0.1.6` 警告。未运行测试、GUI、Windows/Linux 构建或交互验证。
+
+## 2026-11-19 Batch 41 Material `/tools`
+
+- `/tools` 在当前会话中提供 `read`、`bash`、`edit`、`write`、`docs` 五项上游内置工具的 Material 批量选择、应用与取消；后端保留 selector 之外所有当前活动工具及既有审批包装。
+- 运行期间通过“转向”或“后续”提交纯 `/tools` 会打开选择器，不进入模型队列；带附件时仍按原逻辑排队。
+- 已接入 `/help`、自动补全与简中、繁中、英语状态文案。Exact-resource setter 错误作为本地化保存失败显示；当前 Material 会话不 seal exact resources。
+- 验证：定向 Rust 2021 `rustfmt --check`、11 个新增三语键唯一性检查、`git diff --check`、planning 校验及锁定离线 macOS host `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；保留既有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI 或交互验证；Windows/Linux target 与运行时未验证。

@@ -38,6 +38,8 @@ const MAX_EXTENSION_EDITOR_TEXT_CHARS: usize = 65_536;
 const MAX_EXTENSION_EDITOR_EDITS_PER_POLL: usize = 16;
 const MAX_EXTENSION_PANELS: usize = 128;
 const MAX_EXTENSION_PANEL_BYTES: usize = 1_048_576;
+const MAX_ACTIVE_TOOL_NAMES: usize = 1024;
+const MAX_ACTIVE_TOOL_NAME_BYTES: usize = 256 * 1024;
 const MAX_CHAT_THEMES: usize = 32;
 const MAX_CHAT_THEME_JSON_BYTES: usize = 128 * 1024;
 static ACTIVE_EXTENSION_RENDER_BATCHES: AtomicUsize = AtomicUsize::new(0);
@@ -320,6 +322,19 @@ pub struct ChatQueuedMessage {
     pub image_count: usize,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChatToolState {
+    pub available: Vec<String>,
+    pub active: Vec<String>,
+}
+
+const PI_TOOLS_SELECTOR_NAMES: &[&str] = &["read", "bash", "edit", "write", "docs"];
+
+/// Built-in pi-rust tools exposed by its `/tools` selector.
+pub fn pi_tools_selector_names() -> &'static [&'static str] {
+    PI_TOOLS_SELECTOR_NAMES
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChatFailure {
     Configuration,
@@ -428,6 +443,8 @@ pub enum ChatEvent {
     Exported {
         path: PathBuf,
     },
+    ToolsLoaded(Result<ChatToolState, ChatFailure>),
+    ToolsUpdated(Result<ChatToolState, ChatFailure>),
     ToolApprovalRequired(crate::ToolApprovalRequest),
     ExtensionToolActivity(ExtensionToolActivity),
     ExtensionStatus {
@@ -516,6 +533,8 @@ enum ChatCommand {
     ForkSession,
     SetSessionName(Option<String>),
     Export(ChatExportFormat, PathBuf),
+    LoadActiveTools,
+    SetActiveTools(Vec<String>),
     Abort,
     Shutdown,
 }
@@ -744,6 +763,24 @@ impl ChatClient {
             .is_ok()
     }
 
+    pub fn load_active_tools(&self) -> bool {
+        self.commands.send(ChatCommand::LoadActiveTools).is_ok()
+    }
+
+    pub fn set_active_tools(&self, names: Vec<String>) -> bool {
+        if names.len() > MAX_ACTIVE_TOOL_NAMES
+            || names
+                .iter()
+                .fold(0usize, |total, name| total.saturating_add(name.len()))
+                > MAX_ACTIVE_TOOL_NAME_BYTES
+        {
+            return false;
+        }
+        self.commands
+            .send(ChatCommand::SetActiveTools(names))
+            .is_ok()
+    }
+
     pub fn try_recv(&self) -> Result<ChatEvent, TryRecvError> {
         self.events.try_recv()
     }
@@ -762,6 +799,97 @@ impl Drop for ChatClient {
     fn drop(&mut self) {
         self.cancel_active_oauth();
         let _ = self.commands.send(ChatCommand::Shutdown);
+    }
+}
+
+async fn load_chat_tool_state(
+    session: &cli::agent_session::AgentSession,
+) -> Result<ChatToolState, ChatFailure> {
+    let tools = session
+        .harness()
+        .get_tools()
+        .await
+        .map_err(|_| ChatFailure::Runtime)?;
+    let mut seen = HashSet::new();
+    let available = tools
+        .into_iter()
+        .map(|tool| tool.tool.schema().name.clone())
+        .filter(|name| seen.insert(name.clone()))
+        .collect::<Vec<_>>();
+    let available_set = available.iter().cloned().collect::<HashSet<_>>();
+    let lane = session.lane();
+    let active = lane
+        .get_active_tools()
+        .await
+        .map_err(|_| ChatFailure::Runtime)?;
+    let active = if active.is_empty() {
+        available.clone()
+    } else {
+        let mut active_seen = HashSet::new();
+        active
+            .into_iter()
+            .filter(|name| available_set.contains(name) && active_seen.insert(name.clone()))
+            .collect()
+    };
+    Ok(ChatToolState { available, active })
+}
+
+async fn update_chat_active_tools(
+    session: &cli::agent_session::AgentSession,
+    names: Vec<String>,
+) -> Result<ChatToolState, ChatFailure> {
+    let state = load_chat_tool_state(session).await?;
+    let selector_names = PI_TOOLS_SELECTOR_NAMES
+        .iter()
+        .copied()
+        .collect::<HashSet<_>>();
+    let current_non_selector = state
+        .active
+        .iter()
+        .filter(|name| !selector_names.contains(name.as_str()))
+        .cloned()
+        .collect::<HashSet<_>>();
+    let requested_non_selector = names
+        .iter()
+        .filter(|name| !selector_names.contains(name.as_str()))
+        .cloned()
+        .collect::<HashSet<_>>();
+    if current_non_selector != requested_non_selector {
+        return Err(ChatFailure::Runtime);
+    }
+    let available = state.available.into_iter().collect::<HashSet<_>>();
+    let mut seen = HashSet::new();
+    let mut selected = Vec::new();
+    for name in names {
+        if !available.contains(&name) {
+            return Err(ChatFailure::Runtime);
+        }
+        if seen.insert(name.clone()) {
+            selected.push(name);
+        }
+    }
+    let lane = session.lane();
+    lane.set_active_tools(selected)
+        .await
+        .map_err(|_| ChatFailure::Runtime)?;
+    load_chat_tool_state(session).await
+}
+
+async fn handle_active_tools_command(
+    command: ChatCommand,
+    session: &cli::agent_session::AgentSession,
+    events: &mpsc::Sender<ChatEvent>,
+) {
+    match command {
+        ChatCommand::LoadActiveTools => {
+            let _ = events.send(ChatEvent::ToolsLoaded(load_chat_tool_state(session).await));
+        }
+        ChatCommand::SetActiveTools(names) => {
+            let _ = events.send(ChatEvent::ToolsUpdated(
+                update_chat_active_tools(session, names).await,
+            ));
+        }
+        _ => {}
     }
 }
 
@@ -2102,6 +2230,10 @@ async fn run_chat(
                         .await;
                         active_oauth = Some(active);
                     }
+                    Some(command @ (ChatCommand::LoadActiveTools | ChatCommand::SetActiveTools(_))) => {
+                        handle_active_tools_command(command, &session, &events).await;
+                        active_oauth = Some(active);
+                    }
                     Some(ChatCommand::ResolveToolApproval(id, approved)) => {
                         resolve_tool_approval(&approval_replies, &id, approved).await;
                         active_oauth = Some(active);
@@ -2193,6 +2325,9 @@ async fn run_chat(
                     }
                     Some(ChatCommand::FollowUp(text, images)) => {
                         submit_queue_message(&session, &events, ChatQueueKind::FollowUp, text, images).await;
+                    }
+                    Some(command @ (ChatCommand::LoadActiveTools | ChatCommand::SetActiveTools(_))) => {
+                        handle_active_tools_command(command, &session, &events).await;
                     }
                     Some(ChatCommand::ClearQueue) => {
                         match session.lane().clear_queue().await {
@@ -2353,6 +2488,9 @@ async fn run_chat(
                     }
                     Some(ChatCommand::LoadUsageDetails(request_id)) => {
                         start_usage_details_query(session.clone(), events.clone(), request_id);
+                    }
+                    Some(command @ (ChatCommand::LoadActiveTools | ChatCommand::SetActiveTools(_))) => {
+                        handle_active_tools_command(command, &session, &events).await;
                     }
                     Some(ChatCommand::ResolveToolApproval(id, approved)) => {
                         resolve_tool_approval(&approval_replies, &id, approved).await;
@@ -2585,6 +2723,9 @@ async fn run_chat(
                     }
                     Some(ChatCommand::LoadUsageDetails(request_id)) => {
                         start_usage_details_query(session.clone(), events.clone(), request_id);
+                    }
+                    Some(command @ (ChatCommand::LoadActiveTools | ChatCommand::SetActiveTools(_))) => {
+                        handle_active_tools_command(command, &session, &events).await;
                     }
                     Some(ChatCommand::Prompt(prompt, images)) => {
                         let active_session = session.clone();

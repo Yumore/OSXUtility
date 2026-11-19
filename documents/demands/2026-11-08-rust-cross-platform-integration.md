@@ -1763,3 +1763,9 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Batch 37 将 Pi Material Markdown 链接接入显式可点击项，保留 pinned `rpi-tui::Markdown` 原始渲染；从固定 `pulldown-cmark` 0.12.2 解析 CommonMark Link 事件，只允许无凭据且有主机的 HTTP(S) 地址。每条消息最多 32 个去重链接，Markdown 源最多 2 MiB，URL 最多 2,048 字符，链接标签最多 120 字符；流式消息完成后才解析。简中、繁中、英语本地化已加入。提交 `5dea4836` 已推送。
 - Batch 37 验证：四个 Rust 文件的定向 rustfmt、三语本地化静态检查、`git diff --check` 和锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。编译有既存 Android recovery/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告；未运行测试、GUI、模型请求或 Windows/Linux target 构建与运行。
 - 当前 tracked 源码家族计数：Rust 736、JS/TS 553、PowerShell（`.ps1`/`.psm1`/`.psd1`）220、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。文件数不是功能迁移百分比；Pi TUI 其他组件、Kudu Windows Jump Lists 等范围、全工程非 Rust 可达性审计和旧语言清理仍未完成。整体 Rust 迁移继续进行。
+
+## 2026-11-19 Batch 41 Pi Material 工具选择
+
+- `/tools` 映射至 pinned pi-rust 当前会话的工具启用集合，只展示 `read`、`bash`、`edit`、`write`、`docs` 五个上游选择项。Material 提供多项勾选、应用和取消；三语帮助、补全与状态文案已经接入。
+- Rust worker 读取完整注册表和 active 集合，沿 `AgentLane` 接口修改会话状态。后端验证名称属于当前 registry 且未更改选择器之外的工具，保留本机工具、扩展项和既有逐项审批包装。
+- 全工程 Rust 迁移及 legacy 清理继续未完成。构建、静态检查和平台验证范围记录在 Batch 41 planning 与本日日志。
