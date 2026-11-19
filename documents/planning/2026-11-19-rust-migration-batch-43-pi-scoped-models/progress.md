@@ -3,7 +3,7 @@
 ## Session: 2026-11-19
 
 ### Current Status
-- **Phase:** 5 - Delivery
+- **Phase:** 5 - Delivery (complete)
 - **Started:** 2026-11-19
 
 ### Actions Taken
@@ -21,3 +21,4 @@
 - Confirmed no Cargo build was running, then `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` passed on macOS. Existing Android recovery and Homebrew dead-code warnings plus `block 0.1.6` future-incompatibility notice remain.
 - Independent review checked focused composer gating, open selectors/dialogs, running-turn command routing, attachment queue handling, provider-qualified identity matching, preserving out-of-scope active models, and avoiding changes to the saved default. No issue blocker found.
 - No tests, GUI interaction, Windows/Linux target build, or runtime validation have been run.
+- Commit `4b6486660dfb9db6b59fc8adef0b289bd7aa92cc` pushed to `origin/main`; `git rev-list --left-right --count origin/main...HEAD` returned `0 0` and the worktree was clean.

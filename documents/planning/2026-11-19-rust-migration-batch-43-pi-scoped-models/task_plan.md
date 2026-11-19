@@ -34,9 +34,9 @@ Phase 4
 
 ### Phase 5: Delivery
 - [x] Update the existing pi-rust demand and logger.
-- [ ] Create one issue-specific commit after review and push under standing user authorization.
-- [ ] Verify local/remote state and update this plan.
-- **Status:** in_progress
+- [x] Create one issue-specific commit after review and push under standing user authorization.
+- [x] Verify local/remote state and update this plan.
+- **Status:** complete
 
 ## Decisions
 | Decision | Rationale |
