@@ -705,3 +705,12 @@ macOS/Linux 统一 Automation 页接入 POSIX schedule store、使用本地时�
 - 定向 Rust 2021 `rustfmt --check`、`git diff --check`、Windows 规则 JSON 解析和 planning validator 通过。锁定离线 `cargo check --jobs 6 -p app-unified --bin osxutility-unified --target x86_64-apple-darwin` 通过，存在既有 dead-code 与 `block` future-incompatibility 警告。当前主机只有 macOS Rust target；Kudu Windows provider 分支没有 target 编译覆盖。未运行测试、release build、Windows/Linux build、GUI 或平台运行验证。
 - 当前 tracked source 数量：Swift 0、C# 0、Python 3、PowerShell source (`.ps1`/`.psm1`/`.psd1`) 220、JS/TS 553（含 1 个 `.mjs`）、Rust 720 `.rs`、shell 4、cmd/batch 1。Rust 总量含 vendored/upstream；Python 和 JS/TS 仍含上游源码。没有删除 legacy 源码，Kudu 完整覆盖和项目整体迁移继续未完成。
 - Cleaner Plus、pi-rust 与 Kudu 三个问题提交 `e5ed5d76`, `1ef8cebe`, `b619f0c8` 已推送；推送后 `origin/main` 与本地代码提交 `b619f0c83c140300942e92ab4afa4c396e2f585b` 一致。
+
+## 2026-11-19 Batch 20 迁移记录
+
+- Machunt section 16 新增 macOS 最近下载 quarantine xattr 只读报告，按 14 天/深度 2/entry-time-xattr-finding 上限扫描 Downloads 与 Desktop，并使用 no-follow/nonblocking 文件句柄及身份复核。源参考为本工程内带 MIT 声明的 `mobinert/machunt` v2.0.0；提交 `f5cac4e5`。
+- pi-rust 原生扩展运行活动面板现包括直接命令回调的受限状态与耗时，不保留参数和结果，命令/工具历史各最多 64 条；提交 `597ee458`。loader diagnostics 仍需上游有界注入/读取接口，避免绕开资源预检和 lease 生命周期。
+- Android `status-json` 提升到 schema v6，将小米系 `inputBlocked` 检查加入序列化快照；confirmed 为 bool，unknown 为 null + `unconfirmedFields`，非适用品牌维持上游 false 语义。Windows-only CLI/provider 未 target-compile；Android status JSON v6 功能提交 `e049149c`。
+- Windows Kudu registry MRU 需要独立分组快照、重验证、全量备份和部分失败处理契约，当前 Rust generic registry action 不足以安全实现；本批没有迁移 MRU。
+- tracked source count 为 Rust 725、JS/TS 553、PowerShell 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0；不作为完成率。无旧源码删除。
+- 验证：定向 Rustfmt 与 `git diff --check` 通过；`cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 在 macOS host 通过，保留既有 dead-code/future-incompatibility warnings。未运行测试、Windows/Linux target、设备、GUI 或实际 Machunt 扫描。

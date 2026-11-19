@@ -578,3 +578,9 @@
 ## 2026-11-19 slash command autocomplete 续审
 
 - 固定 pi-rust TUI 的 `/` 自动补全涵盖内建命令、扩展命令与资源命令。本工程普通 prompt 的 `send_prompt` 与扩展命令的 `invoke_extension_command` 使用不同派发通道；只加 autocomplete 建议会把 slash command 当普通 prompt 发送，因此没有单独移植建议列表。需要设计并复核建议来源、命令派发与普通 prompt 分流后再迁移。
+
+## 2026-11-19 原生扩展命令运行记录
+
+- Material activity 卡现显示直接 extension command callback 的名称、成功/失败和耗时；命令名剔除控制字符并限长，命令记录最多 64 条，不存 callback 参数、输出、凭据或文件路径。保留原 approval、dispatch、keepalive 与 extension session 行为。
+- Loader diagnostics 仍未迁移：固定 pi-rust `prepare_extensions` 使用 `NullDiagnostics` 且隐藏 resource lease/lifecycle 状态；绕过它调用低层 loader 会跳过预检或重复注册。安全接入仍需要上游 diagnostic sink/read seam。
+- 实现提交 `597ee458`；本批 app-unified macOS host Cargo check、定向 Rustfmt 与 `git diff --check` 通过，未运行测试或扩展运行时 UI 验收。

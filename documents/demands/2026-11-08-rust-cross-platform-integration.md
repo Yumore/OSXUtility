@@ -1629,3 +1629,12 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - pi-rust `/` 自动补全不能脱离 extension-command 派发单独迁入：本工程 `send_prompt` 和扩展命令调用走不同通道；当前仅记录此接口缺口。
 - tracked source count（固定后缀组）为 Rust 724、JS/TS 553、PowerShell 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。计数不表示迁移率；未删除 legacy 源码。
 - 定向 `rustfmt --check`、`git diff --check` 与锁定离线 macOS app-unified host Cargo check 通过。app-cli 为 Windows 功能包；当前 MacPorts toolchain 未安装 Windows target 标准库，CLI 改动仅通过 Rust 格式解析。未运行测试、设备、快捷方式处置、Machunt 实际扫描、Windows/Linux target 或 UI 验收。
+
+## 2026-11-19 Batch 20 Rust 迁移增量
+
+- macOS Machunt section 16「最近下载的可执行文件」现由 Rust 只读扫描补齐：限 `$HOME/Downloads` 与 `$HOME/Desktop` 最近 14 天、深度 2、固定可执行扩展/权限候选，读取 `com.apple.quarantine` 来源字段。遍历、时间、xattr 与 finding 均有界；文件使用 no-follow/nonblocking 打开并核对 inode/device，无法安全检查时标记结果不完整。来源为本工程保留的 [Machunt](https://github.com/mobinert/machunt) v2.0.0 脚本，MIT；Rust 实现为本地受限重写，没有复制上游代码。提交 `f5cac4e5`。
+- pi-rust Material 扩展活动卡现在也记录直接原生扩展命令回调的名称、成功/失败和耗时；每类历史限最近 64 条，不保存参数、输出、路径或凭据，不改命令派发与 keepalive。提交 `597ee458`。loader warning 诊断仍受 pinned `prepare_extensions` 的 `NullDiagnostics` 与私有 lease/lifecycle 阻塞。
+- Android `status-json` 升级至 schema v6 并报告 `inputBlocked`：复用共享品牌族归一，仅在小米系设备执行 `KEYCODE_UNKNOWN` 检查，确定时为布尔值，无法确认时为 null 且进入 `unconfirmedFields`；非适用品牌与上游 false 语义一致。三语 CLI help 和 Android 上游映射表已同步。Windows-only status provider/CLI 未在当前 macOS host 做目标编译；Android 功能提交 `e049149c`。
+- Windows Kudu registry MRU 仍不能安全使用通用逐值删除接口：缺少按 MRU 列表分组的身份快照/复核、全组备份、子键操作和部分失败时保留排序值契约。本批没有实现此功能。Pi durable SQLite/canonical JSONL、macOS quarantine SQLite、全量 legacy 可达性复核也保持开放；本批未删除旧语言源码。
+- tracked source count（固定显式后缀组）为 Rust 725、JS/TS 553、PowerShell 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。文件数量不是迁移率。
+- Rust 2021 定向 rustfmt、`git diff --check` 与锁定离线 macOS `app-unified` host Cargo check 通过；check 仅覆盖 macOS host 路径，未覆盖 Windows-only Android status/CLI。未运行测试、设备、GUI、Windows/Linux target 或 Machunt 实际扫描验证。

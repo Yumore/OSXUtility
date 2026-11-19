@@ -362,3 +362,9 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 
 - Windows 快捷方式断链分类、Machunt SSH-key 有效用户权限检查和 Android CLI 输入权限诊断均为 Rust 改动；本批没有删除 legacy/upstream 源码。Python/PowerShell/JS/TS 仍包含上游、兼容入口或未迁功能，不满足全量 parity 与 reachability 清理门。
 - 当前 tracked source counts 仍为 Rust 724、JS/TS-family 553、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。按显式扩展名组统计，不能解释成功迁移功能百分比。
+
+## 2026-11-19 Batch 20 旧源码清理复核
+
+- 本批新增 Machunt quarantine xattr 只读扫描、Pi 直接扩展命令运行记录和 Android status JSON 输入权限状态均由 Rust 实现；未删除 legacy/upstream 源码。
+- Kudu registry MRU 仍缺少安全分组复核/备份契约；Pi loader diagnostics 仍缺少兼容 extension lease/lifecycle 的上游接缝；macOS quarantine SQLite、Pi canonical durable history 和 Python/JS/TS/PowerShell reachability 复核未完成。
+- 当前 tracked source counts：Rust 725、JS/TS-family 553、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。文件计数不是 parity 证据，不足以授权删除。

@@ -12,7 +12,7 @@ AntiDefender 的 Android 页面需要 Windows 上的 ADB，并要求你在手机
 - `android channels export` 默认将本次扫描的完整候选列表写入新 JSON 文件；可用 `--format tsv` 导出供 `verify/enable/disable --file` 使用的受限子集。JSON 上限为 4 MiB，TSV 上限为 1 MiB，均要求绝对路径、已有普通父目录并拒绝覆盖；TSV 只含包名、渠道 ID、渠道名三列，超出 Rust 写入入口 ID 字符集或长度限制的项目会省略并报告数量。两种格式都不含设备序列号、通知正文或原始系统响应。
 - `android quickapp check`（别名 `list`）按固定策略清单显示快应用的安装、挂起和运行状态；未知状态明确显示为未知，不读取使用统计，也不输出完整应用包清单或原始包名。
 - 内置 38 条机型/版本记录仅用于匹配和诊断，**当前可安全执行的配方为 0/38**。不会运行上游 Python，也不会自动点击设置页。
-- `android check` 和 status JSON v5 仅从系统窗口策略中的明确布尔字段读取锁屏状态；字段缺失、冲突或输出异常时显示无法确认。状态摘要含 `stayOnWhilePluggedIn`（仅接受 0–7 数值）、`developerOptionsEnabled`（仅接受明确的 0/1）、`foldOpenLikely`（基于屏幕尺寸宽高比大于 0.8 的启发式，不代表铰链传感器状态）和 `backupAvailability`（`available_for_device`、`no_indexed_backups` 或 `unknown`）。备份字段只校验当前型号最新有效记录的设备身份摘要；JSON 不含备份 ID、路径、manifest 或 serial。无法确认的字段按 `null` 或 `unknown` 输出并列入 `unavailableSections`（折叠判断随 `screen` 一并置空）。输入拦截仍无法确认：上游探测会注入 `KEYCODE_UNKNOWN`，Rust 只读诊断不发送按键。JSON 消费者需识别 `schemaVersion: 5`。
+- `android check` 和 status JSON v6 仅从系统窗口策略中的明确布尔字段读取锁屏状态；字段缺失、冲突或输出异常时显示无法确认。状态摘要含 `stayOnWhilePluggedIn`（仅接受 0–7 数值）、`developerOptionsEnabled`（仅接受明确的 0/1）、`foldOpenLikely`（基于屏幕尺寸宽高比大于 0.8 的启发式，不代表铰链传感器状态）和 `backupAvailability`（`available_for_device`、`no_indexed_backups` 或 `unknown`）。备份字段只校验当前型号最新有效记录的设备身份摘要；JSON 不含备份 ID、路径、manifest 或 serial。无法确认的字段按 `null` 或 `unknown` 输出并列入 `unavailableSections`（折叠判断随 `screen` 一并置空）。新增 `inputBlocked`：仅在 Xiaomi/Redmi/POCO 等小米系设备上通过不触发用户按键动作的 `KEYCODE_UNKNOWN` 探测；确认结果为 true/false，无法确认时为 null 并列入 `unconfirmedFields`。JSON 消费者需识别 `schemaVersion: 6`。
 - `finish` 可在有同设备插电常亮备份时恢复该值并发送 HOME 按键事件；事件已发送不代表已确认回到桌面。
 - `dev-off` 按无线调试、开发者选项、USB 调试的顺序执行，USB 调试最后关闭。连接断开后无法复读时，结果会标为未知；请在手机上检查。
 - `finish` 与 `dev-off` 已接入 GUI/CLI 流程，但尚未在真实设备上验证；执行结果仍需在手机端确认。
