@@ -2254,6 +2254,8 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "agent_chat_extension_dialog_title" => ["扩展正在请求输入", "擴充功能正在要求輸入", "Extension input request"],
         "agent_chat_extension_dialog_impact" => ["此问题来自已批准的原生扩展。提交的回答会返回给该扩展代码；它以应用权限运行。", "此問題來自已核准的原生擴充功能。提交的回答會傳回該擴充功能程式碼；它以應用程式權限執行。", "This request comes from an approved native extension. Your answer is returned to its code, which runs with app permissions."],
         "agent_chat_extension_commands_title" => ["原生扩展命令", "原生擴充功能命令", "Native extension commands"],
+        "agent_chat_command_autocomplete_heading" => ["扩展命令", "擴充功能命令", "Extension commands"],
+        "agent_chat_command_autocomplete_hint" => ["方向键选择，Tab 补全；发送 /命令 参数以运行。", "方向鍵選擇，Tab 補全；傳送 /命令 參數以執行。", "Use the arrow keys to choose, Tab to complete, then send /command args to run."],
         "agent_chat_extension_capabilities_title" => ["当前会话扩展能力", "目前工作階段擴充能力", "Current session extension capabilities"],
         "agent_chat_extension_status_title" => ["扩展状态", "擴充功能狀態", "Extension status"],
         "agent_pet_mood_listen" => ["正在聆听", "正在聆聽", "Listening"],

@@ -13,6 +13,9 @@ use crate::prompt_editor::PromptEditor;
 #[path = "agent_chat_ui/prompt_autocomplete.rs"]
 mod prompt_autocomplete;
 use self::prompt_autocomplete::PromptAutocomplete;
+#[path = "agent_chat_ui/extension_command_autocomplete.rs"]
+mod extension_command_autocomplete;
+use self::extension_command_autocomplete::ExtensionCommandAutocomplete;
 
 const MAX_CHAT_IMAGES: usize = 4;
 const MAX_CHAT_IMAGE_BYTES: usize = 5 * 1024 * 1024;
@@ -45,6 +48,27 @@ fn prompt_with_text_attachments(prompt: &str, attachments: &[ChatTextAttachment]
     }
     result.push_str(prompt);
     result
+}
+
+fn extension_command_invocation(
+    input: &str,
+    commands: &[app_agent::ChatExtensionCommand],
+) -> Option<(String, String)> {
+    if input.contains('\n') || input.contains('\r') || !input.starts_with('/') {
+        return None;
+    }
+    let command_end = input
+        .char_indices()
+        .find_map(|(index, character)| character.is_whitespace().then_some(index))
+        .unwrap_or(input.len());
+    let typed_name = input.get(1..command_end)?;
+    if typed_name.is_empty() {
+        return None;
+    }
+    let command = commands
+        .iter()
+        .find(|command| command.name.trim_start_matches('/') == typed_name)?;
+    Some((command.name.clone(), input[command_end..].trim().to_owned()))
 }
 
 fn durable_status_label(language: Language, status: &str) -> String {
@@ -480,6 +504,7 @@ pub(crate) struct AgentChatPanel {
     last_editor_change_text: String,
     prompt_editor: PromptEditor,
     prompt_autocomplete: PromptAutocomplete,
+    extension_command_autocomplete: ExtensionCommandAutocomplete,
     prompt_history_cursor: Option<usize>,
     prompt_history_draft: Option<String>,
     double_escape_action: String,
@@ -881,6 +906,21 @@ impl AgentChatPanel {
                 self.workspace.as_deref(),
                 self.project_trusted,
             );
+            self.extension_command_autocomplete.update(
+                ui,
+                composer_id,
+                &self.input,
+                &self.extension_commands,
+            );
+            if composer_enabled
+                && self.extension_command_autocomplete.handle_shortcuts(
+                    ui,
+                    composer_id,
+                    &mut self.input,
+                )
+            {
+                self.reset_prompt_history_navigation();
+            }
             if composer_enabled
                 && self
                     .prompt_editor
@@ -895,6 +935,7 @@ impl AgentChatPanel {
             {
                 self.reset_prompt_history_navigation();
             }
+            self.extension_command_autocomplete.show(ui, language);
             self.prompt_autocomplete.show(ui, language);
             let composer_response = ui
                 .add_enabled_ui(composer_enabled, |ui| {
@@ -1443,7 +1484,7 @@ impl AgentChatPanel {
         }
         if remaining.is_zero() {
             self.extension_auto_send = None;
-            self.send();
+            self.send_with_extension_command(false);
         }
     }
 
@@ -3254,12 +3295,12 @@ impl AgentChatPanel {
         }
     }
 
-    fn dispatch_extension_command(&mut self, name: String, callback_args: String) {
-        if self
+    fn dispatch_extension_command(&mut self, name: String, callback_args: String) -> bool {
+        let dispatched = self
             .client
             .as_ref()
-            .is_some_and(|client| client.invoke_extension_command(name, callback_args))
-        {
+            .is_some_and(|client| client.invoke_extension_command(name, callback_args));
+        if dispatched {
             self.extension_command_running = true;
             self.extension_command_flow = None;
             self.extension_command_output = None;
@@ -3268,6 +3309,7 @@ impl AgentChatPanel {
         } else {
             self.error = Some(ChatFailure::Runtime);
         }
+        dispatched
     }
 
     fn show_extension_capabilities(&self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
@@ -4610,6 +4652,10 @@ impl AgentChatPanel {
     }
 
     fn send(&mut self) {
+        self.send_with_extension_command(true);
+    }
+
+    fn send_with_extension_command(&mut self, allow_extension_command: bool) {
         self.extension_auto_send = None;
         self.extension_editor_notice = None;
         let draft_text = self.input.trim().to_owned();
@@ -4617,6 +4663,28 @@ impl AgentChatPanel {
         {
             return;
         }
+
+        if allow_extension_command
+            && self.attachments.is_empty()
+            && self.text_attachments.is_empty()
+        {
+            if let Some((name, arguments)) =
+                extension_command_invocation(&self.input, &self.extension_commands)
+            {
+                let callback_args = serde_json::to_string(&serde_json::json!({
+                    "args": arguments,
+                    "command": &name,
+                }))
+                .unwrap_or_default();
+                if self.dispatch_extension_command(name, callback_args) {
+                    self.input.clear();
+                    self.sync_editor_change(true);
+                    self.reset_prompt_history_navigation();
+                }
+                return;
+            }
+        }
+
         let prompt = prompt_with_text_attachments(&draft_text, &self.text_attachments);
         let images = self
             .attachments

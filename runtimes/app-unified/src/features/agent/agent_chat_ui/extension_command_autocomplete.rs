@@ -1,0 +1,258 @@
+use crate::language::{self, Language};
+use app_agent::ChatExtensionCommand;
+use eframe::egui::{self, text::CCursor, text::CCursorRange, widgets::text_edit::TextEditState};
+
+const MAX_COMMAND_SUGGESTIONS: usize = 50;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Suggestion {
+    name: String,
+    description: String,
+}
+
+#[derive(Default)]
+pub(super) struct ExtensionCommandAutocomplete {
+    source_text: String,
+    source_cursor_byte: usize,
+    suggestions: Vec<Suggestion>,
+    selected: usize,
+}
+
+impl ExtensionCommandAutocomplete {
+    pub(super) fn update(
+        &mut self,
+        ui: &egui::Ui,
+        editor_id: egui::Id,
+        text: &str,
+        commands: &[ChatExtensionCommand],
+    ) {
+        if !ui.memory(|memory| memory.has_focus(editor_id)) {
+            self.clear();
+            return;
+        }
+        let Some(state) = TextEditState::load(ui.ctx(), editor_id) else {
+            self.clear();
+            return;
+        };
+        let Some(range) = state.cursor.char_range() else {
+            self.clear();
+            return;
+        };
+        let [start, end] = range.sorted_cursors();
+        if start.index != end.index {
+            self.clear();
+            return;
+        }
+        let cursor_byte = char_index_to_byte(text, end.index.min(text.chars().count()));
+        let Some(prefix) = slash_command_prefix(text, cursor_byte) else {
+            self.clear();
+            return;
+        };
+
+        let suggestions = commands
+            .iter()
+            .filter_map(|command| {
+                let name = command.name.trim_start_matches('/');
+                if name.is_empty()
+                    || name.chars().any(char::is_whitespace)
+                    || !name.starts_with(prefix)
+                {
+                    return None;
+                }
+                Some(Suggestion {
+                    name: name.to_owned(),
+                    description: command.description.clone(),
+                })
+            })
+            .take(MAX_COMMAND_SUGGESTIONS)
+            .collect::<Vec<_>>();
+
+        if self.source_text != text || self.source_cursor_byte != cursor_byte {
+            self.selected = 0;
+        }
+        self.source_text = text.to_owned();
+        self.source_cursor_byte = cursor_byte;
+        self.suggestions = suggestions;
+        self.selected = self.selected.min(self.suggestions.len().saturating_sub(1));
+    }
+
+    pub(super) fn handle_shortcuts(
+        &mut self,
+        ui: &egui::Ui,
+        editor_id: egui::Id,
+        text: &mut String,
+    ) -> bool {
+        if self.suggestions.is_empty()
+            || !ui.memory(|memory| memory.has_focus(editor_id))
+            || self.source_text != *text
+            || self.source_cursor_byte > text.len()
+            || !text.is_char_boundary(self.source_cursor_byte)
+        {
+            return false;
+        }
+
+        let action = ui.input_mut(|input| {
+            if consume_plain_shortcut(input, egui::Key::ArrowUp) {
+                Some(AutocompleteAction::Previous)
+            } else if consume_plain_shortcut(input, egui::Key::ArrowDown) {
+                Some(AutocompleteAction::Next)
+            } else if consume_plain_shortcut(input, egui::Key::Tab) {
+                Some(AutocompleteAction::Accept)
+            } else {
+                None
+            }
+        });
+        match action {
+            Some(AutocompleteAction::Previous) => {
+                self.selected = self.selected.saturating_sub(1);
+                true
+            }
+            Some(AutocompleteAction::Next) => {
+                self.selected = self
+                    .selected
+                    .saturating_add(1)
+                    .min(self.suggestions.len().saturating_sub(1));
+                true
+            }
+            Some(AutocompleteAction::Accept) => {
+                self.accept_selected(ui, editor_id, text);
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub(super) fn show(&self, ui: &mut egui::Ui, language: Language) {
+        if self.suggestions.is_empty() {
+            return;
+        }
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new(language::text(
+                        language,
+                        "agent_chat_command_autocomplete_heading",
+                    ))
+                    .strong(),
+                );
+                ui.weak(language::text(
+                    language,
+                    "agent_chat_command_autocomplete_hint",
+                ));
+            });
+            ui.separator();
+            egui::ScrollArea::vertical()
+                .id_salt("agent_chat_command_autocomplete")
+                .max_height(144.0)
+                .show(ui, |ui| {
+                    for (index, suggestion) in self.suggestions.iter().enumerate() {
+                        let label = format!("/{}", suggestion.name);
+                        let row = ui.horizontal(|ui| {
+                            ui.label(if index == self.selected {
+                                egui::RichText::new(label).strong()
+                            } else {
+                                egui::RichText::new(label)
+                            });
+                            if !suggestion.description.is_empty() {
+                                ui.weak(&suggestion.description);
+                            }
+                        });
+                        if index == self.selected && !ui.is_rect_visible(row.response.rect) {
+                            ui.scroll_to_rect(row.response.rect, Some(egui::Align::Center));
+                        }
+                    }
+                });
+        });
+    }
+
+    fn accept_selected(&mut self, ui: &egui::Ui, editor_id: egui::Id, text: &mut String) {
+        if self.source_text != *text
+            || self.source_cursor_byte > text.len()
+            || !text.is_char_boundary(self.source_cursor_byte)
+            || self.source_cursor_byte == 0
+            || !text.starts_with('/')
+        {
+            self.clear();
+            return;
+        }
+        let Some(suggestion) = self.suggestions.get(self.selected) else {
+            return;
+        };
+        text.replace_range(1..self.source_cursor_byte, &suggestion.name);
+        let mut cursor_byte = 1 + suggestion.name.len();
+        if !text[cursor_byte..]
+            .chars()
+            .next()
+            .is_some_and(char::is_whitespace)
+        {
+            text.insert(cursor_byte, ' ');
+            cursor_byte += 1;
+        }
+        let cursor_char = text[..cursor_byte].chars().count();
+        let mut state = TextEditState::load(ui.ctx(), editor_id).unwrap_or_default();
+        state
+            .cursor
+            .set_char_range(Some(CCursorRange::one(CCursor::new(cursor_char))));
+        state.store(ui.ctx(), editor_id);
+        self.clear();
+    }
+
+    fn clear(&mut self) {
+        self.source_text.clear();
+        self.source_cursor_byte = 0;
+        self.suggestions.clear();
+        self.selected = 0;
+    }
+}
+
+enum AutocompleteAction {
+    Previous,
+    Next,
+    Accept,
+}
+
+fn slash_command_prefix(text: &str, cursor_byte: usize) -> Option<&str> {
+    if text.contains('\n')
+        || text.contains('\r')
+        || !text.starts_with('/')
+        || cursor_byte == 0
+        || cursor_byte > text.len()
+        || !text.is_char_boundary(cursor_byte)
+    {
+        return None;
+    }
+    let command_end = text
+        .char_indices()
+        .find_map(|(index, character)| character.is_whitespace().then_some(index))
+        .unwrap_or(text.len());
+    if cursor_byte > command_end {
+        return None;
+    }
+    Some(&text[1..cursor_byte])
+}
+
+fn consume_plain_shortcut(input: &mut egui::InputState, key: egui::Key) -> bool {
+    let index = input.events.iter().position(|event| {
+        matches!(
+            event,
+            egui::Event::Key {
+                key: event_key,
+                modifiers,
+                pressed: true,
+                ..
+            } if *event_key == key && modifiers.matches_exact(egui::Modifiers::NONE)
+        )
+    });
+    let Some(index) = index else {
+        return false;
+    };
+    input.events.remove(index);
+    true
+}
+
+fn char_index_to_byte(text: &str, index: usize) -> usize {
+    text.char_indices()
+        .nth(index)
+        .map(|(byte, _)| byte)
+        .unwrap_or(text.len())
+}
