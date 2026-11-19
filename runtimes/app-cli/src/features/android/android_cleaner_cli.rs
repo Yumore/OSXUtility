@@ -810,7 +810,9 @@ fn run_devices(args: &[String]) -> Result<(), (u8, String)> {
         .list_devices(&cancellation_token())
         .map_err(|error| (1, format!("读取 Android 设备列表失败：{error}")))?;
     if devices.is_empty() {
-        println!("没有发现 Android 设备。");
+        println!(
+            "没有发现 Android 设备。检查数据线、USB 调试授权或无线调试连接；准备步骤见 runtimes/android-cleanad/docs/01-准备工作.md。"
+        );
         return Ok(());
     }
     for (index, device) in devices.iter().enumerate() {
