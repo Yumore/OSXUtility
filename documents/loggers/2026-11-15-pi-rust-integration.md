@@ -696,3 +696,11 @@
 - The localized checkbox reads trusted `.rpi/settings.json` before global Pi settings and defaults to visible when unset. Changes update an existing trusted project override; otherwise they save globally and do not create project settings just for this display preference.
 - Validation: focused Rust 2021 `rustfmt --check`, `git diff --check`, exact three-language key audit, constructor/event reference audit, and locked offline macOS host `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. Existing Android recovery/Homebrew dead-code warnings and the `block 0.1.6` future-incompatibility notice remain.
 - No tests, desktop GUI/runtime, Windows/Linux target build, or cross-platform behavior verification were performed.
+
+## 2026-11-20 Batch 72 Material pi-rust model-cycle keybindings
+
+- Material now reads the pinned pi-rust `settings.keybindings` entries for `app.model.cycleForward` and `app.model.cycleBackward`, supporting string, string-array, and null/empty-array semantics. Default bindings match the upstream platform defaults; malformed non-empty values preserve defaults.
+- Added previous-model cycling over the existing scoped authenticated model list. Existing focus/idle/popup gating and active-session model switching remain in place. `/hotkeys` renders the resolved forward/backward bindings in Simplified Chinese, Traditional Chinese, and English, including disabled state; fixed Ctrl+P claims were removed from scope text.
+- Keybindings load once at the Material chat panel's first display. Egui does not expose a non-macOS Super modifier; such overrides fall back to the default. External keybinding edits made after load take effect after app restart.
+- Focused formatter, plan validation, `git diff --check`, and locked offline macOS host Cargo check passed after a first compile caught and then fixed `E0716`. No tests, GUI/runtime, or Windows/Linux target validation was performed.
+- Current tracked source-family inventory: Rust 757, JS/TS 553 (including `.mjs`), PowerShell-family 228, Python 3, shell 4, CMD/BAT 1, Swift/C# 0. Counts include upstream/support files and are not a migration percentage; broader feature parity and legacy cleanup remain open.

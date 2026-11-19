@@ -1,0 +1,323 @@
+use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
+use serde_json::Value;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ModelCycleDirection {
+    Forward,
+    Backward,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct ModelCycleBindings {
+    forward: Vec<KeyboardShortcut>,
+    backward: Vec<KeyboardShortcut>,
+}
+
+impl ModelCycleBindings {
+    pub(super) fn load() -> Self {
+        let mut bindings = Self::default();
+        let Ok(settings) = app_agent::cli::settings::load_settings() else {
+            return bindings;
+        };
+        let Some(overrides) = settings.keybindings else {
+            return bindings;
+        };
+
+        bindings.forward =
+            apply_override(overrides.get("app.model.cycleForward"), bindings.forward);
+        bindings.backward =
+            apply_override(overrides.get("app.model.cycleBackward"), bindings.backward);
+        bindings
+    }
+
+    pub(super) fn consume(&self, input: &mut egui::InputState) -> Option<ModelCycleDirection> {
+        if consume_shortcuts(input, &self.backward) {
+            Some(ModelCycleDirection::Backward)
+        } else if consume_shortcuts(input, &self.forward) {
+            Some(ModelCycleDirection::Forward)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn forward_label(&self) -> Option<String> {
+        format_shortcuts(&self.forward)
+    }
+
+    pub(super) fn backward_label(&self) -> Option<String> {
+        format_shortcuts(&self.backward)
+    }
+}
+
+impl Default for ModelCycleBindings {
+    fn default() -> Self {
+        let forward = KeyboardShortcut::new(Modifiers::CTRL, Key::P);
+        let backward = if cfg!(windows) {
+            KeyboardShortcut::new(Modifiers::ALT, Key::P)
+        } else {
+            KeyboardShortcut::new(Modifiers::CTRL | Modifiers::SHIFT, Key::P)
+        };
+        Self {
+            forward: vec![forward],
+            backward: vec![backward],
+        }
+    }
+}
+
+fn apply_override(value: Option<&Value>, defaults: Vec<KeyboardShortcut>) -> Vec<KeyboardShortcut> {
+    let Some(value) = value else {
+        return defaults;
+    };
+    match value {
+        Value::Null => Vec::new(),
+        Value::String(value) => parse_shortcut(value)
+            .map(|shortcut| vec![shortcut])
+            .unwrap_or(defaults),
+        Value::Array(values) => {
+            let configured: Vec<_> = values.iter().filter_map(Value::as_str).collect();
+            let shortcuts: Vec<_> = configured
+                .iter()
+                .filter_map(|value| parse_shortcut(value))
+                .collect();
+            if configured.is_empty() || !shortcuts.is_empty() {
+                shortcuts
+            } else {
+                defaults
+            }
+        }
+        _ => defaults,
+    }
+}
+
+fn parse_shortcut(value: &str) -> Option<KeyboardShortcut> {
+    let mut modifiers = Modifiers::default();
+    let mut key_name = None;
+    let normalized = value.trim().to_ascii_lowercase();
+    for part in normalized.split('+') {
+        match part {
+            "ctrl" | "control" => modifiers |= Modifiers::CTRL,
+            "shift" => modifiers |= Modifiers::SHIFT,
+            "alt" | "option" => modifiers |= Modifiers::ALT,
+            "super" | "cmd" | "command" | "meta" => {
+                if !cfg!(target_os = "macos") {
+                    return None;
+                }
+                modifiers |= Modifiers::MAC_CMD;
+                modifiers.command = true;
+            }
+            part if !part.is_empty() => key_name = Some(part),
+            _ => {}
+        }
+    }
+
+    let key_name = key_name?;
+    let (logical_key, implied_shift) = parse_key(key_name)?;
+    modifiers.shift |= implied_shift;
+    Some(KeyboardShortcut::new(modifiers, logical_key))
+}
+
+fn parse_key(key_name: &str) -> Option<(Key, bool)> {
+    let key = match key_name {
+        "esc" | "escape" => Key::Escape,
+        "enter" | "return" => Key::Enter,
+        "tab" => Key::Tab,
+        "backspace" | "back" => Key::Backspace,
+        "delete" | "del" => Key::Delete,
+        "up" | "arrowup" => Key::ArrowUp,
+        "down" | "arrowdown" => Key::ArrowDown,
+        "left" | "arrowleft" => Key::ArrowLeft,
+        "right" | "arrowright" => Key::ArrowRight,
+        "home" => Key::Home,
+        "end" => Key::End,
+        "pageup" | "page-up" => Key::PageUp,
+        "pagedown" | "page-down" => Key::PageDown,
+        "space" => Key::Space,
+        "f1" => Key::F1,
+        "f2" => Key::F2,
+        "f3" => Key::F3,
+        "f4" => Key::F4,
+        "f5" => Key::F5,
+        "f6" => Key::F6,
+        "f7" => Key::F7,
+        "f8" => Key::F8,
+        "f9" => Key::F9,
+        "f10" => Key::F10,
+        "f11" => Key::F11,
+        "f12" => Key::F12,
+        _ => return parse_single_character(key_name),
+    };
+    Some((key, false))
+}
+
+fn parse_single_character(key_name: &str) -> Option<(Key, bool)> {
+    let mut characters = key_name.chars();
+    let character = characters.next()?;
+    if characters.next().is_some() {
+        return None;
+    }
+    let mapped = match character {
+        'a' => (Key::A, false),
+        'b' => (Key::B, false),
+        'c' => (Key::C, false),
+        'd' => (Key::D, false),
+        'e' => (Key::E, false),
+        'f' => (Key::F, false),
+        'g' => (Key::G, false),
+        'h' => (Key::H, false),
+        'i' => (Key::I, false),
+        'j' => (Key::J, false),
+        'k' => (Key::K, false),
+        'l' => (Key::L, false),
+        'm' => (Key::M, false),
+        'n' => (Key::N, false),
+        'o' => (Key::O, false),
+        'p' => (Key::P, false),
+        'q' => (Key::Q, false),
+        'r' => (Key::R, false),
+        's' => (Key::S, false),
+        't' => (Key::T, false),
+        'u' => (Key::U, false),
+        'v' => (Key::V, false),
+        'w' => (Key::W, false),
+        'x' => (Key::X, false),
+        'y' => (Key::Y, false),
+        'z' => (Key::Z, false),
+        '0' => (Key::Num0, false),
+        '1' => (Key::Num1, false),
+        '2' => (Key::Num2, false),
+        '3' => (Key::Num3, false),
+        '4' => (Key::Num4, false),
+        '5' => (Key::Num5, false),
+        '6' => (Key::Num6, false),
+        '7' => (Key::Num7, false),
+        '8' => (Key::Num8, false),
+        '9' => (Key::Num9, false),
+        ':' => (Key::Colon, true),
+        ',' => (Key::Comma, false),
+        '<' => (Key::Comma, true),
+        '\\' => (Key::Backslash, false),
+        '/' => (Key::Slash, false),
+        '|' => (Key::Pipe, true),
+        '?' => (Key::Questionmark, true),
+        '!' => (Key::Exclamationmark, true),
+        '[' => (Key::OpenBracket, false),
+        ']' => (Key::CloseBracket, false),
+        '{' => (Key::OpenCurlyBracket, true),
+        '}' => (Key::CloseCurlyBracket, true),
+        '`' => (Key::Backtick, false),
+        '~' => (Key::Backtick, true),
+        '-' => (Key::Minus, false),
+        '_' => (Key::Minus, true),
+        '.' => (Key::Period, false),
+        '>' => (Key::Period, true),
+        '=' => (Key::Equals, false),
+        ';' => (Key::Semicolon, false),
+        '\'' => (Key::Quote, false),
+        '"' => (Key::Quote, true),
+        '@' => (Key::Num2, true),
+        '#' => (Key::Num3, true),
+        '$' => (Key::Num4, true),
+        '%' => (Key::Num5, true),
+        '^' => (Key::Num6, true),
+        '&' => (Key::Num7, true),
+        '*' => (Key::Num8, true),
+        '(' => (Key::Num9, true),
+        ')' => (Key::Num0, true),
+        _ => return None,
+    };
+    Some(mapped)
+}
+
+fn consume_shortcuts(input: &mut egui::InputState, shortcuts: &[KeyboardShortcut]) -> bool {
+    for shortcut in shortcuts {
+        let mut matched = false;
+        input.events.retain(|event| {
+            let is_match = matches!(
+                event,
+                egui::Event::Key {
+                    key,
+                    modifiers,
+                    pressed: true,
+                    ..
+                } if *key == shortcut.logical_key
+                    && modifiers.matches_exact(shortcut.modifiers)
+            );
+            matched |= is_match;
+            !is_match
+        });
+        if matched {
+            return true;
+        }
+    }
+    false
+}
+
+fn format_shortcuts(shortcuts: &[KeyboardShortcut]) -> Option<String> {
+    if shortcuts.is_empty() {
+        return None;
+    }
+    Some(
+        shortcuts
+            .iter()
+            .map(format_shortcut)
+            .collect::<Vec<_>>()
+            .join(" / "),
+    )
+}
+
+fn format_shortcut(shortcut: &KeyboardShortcut) -> String {
+    let mut parts = Vec::new();
+    if shortcut.modifiers.ctrl {
+        parts.push("Ctrl".to_owned());
+    }
+    if shortcut.modifiers.alt {
+        parts.push("Alt".to_owned());
+    }
+    if shortcut.modifiers.shift {
+        parts.push("Shift".to_owned());
+    }
+    if shortcut.modifiers.mac_cmd {
+        parts.push("Cmd".to_owned());
+    }
+    parts.push(key_label(shortcut.logical_key));
+    parts.join("+")
+}
+
+fn key_label(key: Key) -> String {
+    match key {
+        Key::Escape => "Esc".to_owned(),
+        Key::ArrowUp => "Up".to_owned(),
+        Key::ArrowDown => "Down".to_owned(),
+        Key::ArrowLeft => "Left".to_owned(),
+        Key::ArrowRight => "Right".to_owned(),
+        Key::Num0 => "0".to_owned(),
+        Key::Num1 => "1".to_owned(),
+        Key::Num2 => "2".to_owned(),
+        Key::Num3 => "3".to_owned(),
+        Key::Num4 => "4".to_owned(),
+        Key::Num5 => "5".to_owned(),
+        Key::Num6 => "6".to_owned(),
+        Key::Num7 => "7".to_owned(),
+        Key::Num8 => "8".to_owned(),
+        Key::Num9 => "9".to_owned(),
+        Key::Colon => ":".to_owned(),
+        Key::Comma => ",".to_owned(),
+        Key::Backslash => "\\".to_owned(),
+        Key::Slash => "/".to_owned(),
+        Key::Pipe => "|".to_owned(),
+        Key::Questionmark => "?".to_owned(),
+        Key::Exclamationmark => "!".to_owned(),
+        Key::OpenBracket => "[".to_owned(),
+        Key::CloseBracket => "]".to_owned(),
+        Key::OpenCurlyBracket => "{".to_owned(),
+        Key::CloseCurlyBracket => "}".to_owned(),
+        Key::Backtick => "`".to_owned(),
+        Key::Minus => "-".to_owned(),
+        Key::Period => ".".to_owned(),
+        Key::Plus => "+".to_owned(),
+        Key::Equals => "=".to_owned(),
+        Key::Semicolon => ";".to_owned(),
+        Key::Quote => "'".to_owned(),
+        other => format!("{other:?}"),
+    }
+}

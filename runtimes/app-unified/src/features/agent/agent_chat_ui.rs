@@ -19,6 +19,9 @@ mod extension_command_autocomplete;
 use self::extension_command_autocomplete::ExtensionCommandAutocomplete;
 #[path = "agent_chat_ui/help.rs"]
 mod help;
+#[path = "agent_chat_ui/model_cycle_bindings.rs"]
+mod model_cycle_bindings;
+use self::model_cycle_bindings::{ModelCycleBindings, ModelCycleDirection};
 #[path = "agent_chat_ui/tools_selector.rs"]
 mod tools_selector;
 use self::tools_selector::{ToolsSelector, ToolsSelectorAction};
@@ -746,6 +749,7 @@ pub(crate) struct AgentChatPanel {
     image_preview_selector_selection: bool,
     tools_selector: ToolsSelector,
     scoped_models_selector: ScopedModelsSelector,
+    model_cycle_bindings: Option<ModelCycleBindings>,
     prompt_history_cursor: Option<usize>,
     prompt_history_draft: Option<String>,
     double_escape_action: String,
@@ -799,6 +803,9 @@ impl AgentChatPanel {
         preferences: &mut crate::user_preferences::UserPreferences,
     ) {
         self.egui_context = Some(ui.ctx().clone());
+        if self.model_cycle_bindings.is_none() {
+            self.model_cycle_bindings = Some(ModelCycleBindings::load());
+        }
         if let Some(theme_choice) = self.theme_choice_requested.take() {
             preferences.theme = theme_choice;
             ui.ctx().request_repaint();
@@ -1382,7 +1389,7 @@ impl AgentChatPanel {
             let thinking_popup_id = ui
                 .make_persistent_id(egui::Id::new("agent_chat_thinking_level"))
                 .with("popup");
-            let cycle_model_pressed = ui.memory(|memory| memory.has_focus(composer_id))
+            let can_cycle_model = ui.memory(|memory| memory.has_focus(composer_id))
                 && self.can_manage_turn()
                 && !self.scoped_models_selector.is_open()
                 && !self.tools_selector.is_open()
@@ -1390,10 +1397,16 @@ impl AgentChatPanel {
                 && self.extension_dialog.is_none()
                 && self.oauth_prompt.is_none()
                 && !egui::Popup::is_id_open(ui.ctx(), model_popup_id)
-                && !egui::Popup::is_id_open(ui.ctx(), thinking_popup_id)
-                && ui.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::P));
-            if cycle_model_pressed {
-                self.cycle_scoped_model();
+                && !egui::Popup::is_id_open(ui.ctx(), thinking_popup_id);
+            let cycle_model_direction = if can_cycle_model {
+                self.model_cycle_bindings
+                    .as_ref()
+                    .and_then(|bindings| ui.input_mut(|input| bindings.consume(input)))
+            } else {
+                None
+            };
+            if let Some(direction) = cycle_model_direction {
+                self.cycle_scoped_model(direction == ModelCycleDirection::Backward);
             }
             self.extension_command_autocomplete.show(ui, language);
             self.prompt_autocomplete.show(ui, language);
@@ -3973,13 +3986,27 @@ impl AgentChatPanel {
                 true
             }
             ChatSlashCommand::Hotkeys => {
+                let bindings = self
+                    .model_cycle_bindings
+                    .get_or_insert_with(ModelCycleBindings::load);
+                let disabled = language::text(language, "agent_chat_model_cycle_binding_disabled");
+                let forward = bindings
+                    .forward_label()
+                    .unwrap_or_else(|| disabled.to_owned());
+                let backward = bindings
+                    .backward_label()
+                    .unwrap_or_else(|| disabled.to_owned());
+                let model_cycle_hint =
+                    language::text(language, "agent_chat_model_cycle_shortcut_hint")
+                        .replace("{forward}", &forward)
+                        .replace("{backward}", &backward);
                 let markdown = format!(
                     "- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}",
                     language::text(language, "agent_chat_send_shortcut_hint"),
                     language::text(language, "agent_chat_editor_shortcut_hint"),
                     language::text(language, "agent_chat_command_autocomplete_hint"),
                     language::text(language, "agent_chat_autocomplete_hint"),
-                    language::text(language, "agent_chat_model_cycle_shortcut_hint")
+                    model_cycle_hint
                 );
                 let mut rendered = MarkdownMessage::new();
                 rendered.set_content(&markdown);
@@ -6475,7 +6502,7 @@ impl AgentChatPanel {
         context.request_repaint();
     }
 
-    fn cycle_scoped_model(&mut self) {
+    fn cycle_scoped_model(&mut self, backward: bool) {
         let Ok(settings) = app_agent::cli::settings::load_settings() else {
             self.command_notice = Some("agent_chat_scoped_models_load_failed");
             self.command_notice_detail = None;
@@ -6513,7 +6540,12 @@ impl AgentChatPanel {
                 self.command_notice_detail = None;
                 return;
             };
-            candidates[(index + 1) % candidates.len()].clone()
+            let next_index = if backward {
+                (index + candidates.len() - 1) % candidates.len()
+            } else {
+                (index + 1) % candidates.len()
+            };
+            candidates[next_index].clone()
         } else {
             candidates[0].clone()
         };
