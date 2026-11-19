@@ -29,8 +29,11 @@
 
 ### Phase 5: Delivery
 
-- **Status:** in_progress
+- **Status:** complete
 - Updated existing Pi and cross-platform demand/logger records.
+- Committed as `0f3a57c5` (`feat(migration): add Pi Material reload command`) and pushed to `origin/main`.
+- Verified `HEAD == origin/main`; the Batch 34 worktree was clean after delivery.
+- The project-wide Rust migration remains active; continue with a newly scoped, evidence-backed parity slice.
 
 ### Verification
 

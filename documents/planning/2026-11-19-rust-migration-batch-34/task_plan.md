@@ -6,11 +6,11 @@ Expose pi-rust's `/reload` built-in in Material chat by invoking the existing bo
 
 ## Next Step
 
-Stage only Batch 34 changes, commit and push, then verify remote/worktree state.
+Start the next audited parity slice in a new task-specific planning directory. The full migration remains active.
 
 ## Current Phase
 
-Phase 5
+Complete
 
 ## Phases
 
@@ -45,9 +45,14 @@ Phase 5
 ### Phase 5: Delivery
 
 - [x] Update existing Pi and cross-platform migration demand/logger records.
-- [ ] Commit, push under standing authorization, and verify remote/worktree state.
-- [ ] Continue the full Rust migration; overall work remains incomplete.
-- **Status:** in_progress
+- [x] Commit and push under standing authorization; verify remote/worktree state.
+- [x] Record the continuation point; overall migration remains incomplete.
+- **Status:** complete
+
+### Delivery Record
+
+- Feature and documentation commit: `0f3a57c5` (`feat(migration): add Pi Material reload command`), pushed to `origin/main`.
+- Remote comparison after push: `HEAD == origin/main`; worktree was clean at delivery.
 
 ## Decisions
 
