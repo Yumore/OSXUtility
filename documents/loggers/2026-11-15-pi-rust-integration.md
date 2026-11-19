@@ -640,3 +640,10 @@
 - `/hotkeys` 以 Material Markdown 卡显示当前实际支持的发送、编辑器和命令/工作区文件补全快捷键，内容复用现有简中、繁中、英语说明；加入 `/help` 和自动补全。
 - 会话运行中，纯 `/tools`、`/images`、`/help`、`/hotkeys` 经“转向”或“后续”按钮处理，不进入模型队列。`/tools` 只更新当前活动工具集合并保留现有审批包装，其他三项打开本地 UI。带附件时保留原排队流程；模型、Provider、会话和设置命令仍不绕过原 busy 限制。
 - 验证：定向 Rust 2021 `rustfmt --check`、新 key 三语静态审计、`git diff --check`、planning 校验及锁定离线 macOS host `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；保留既有 Android recovery/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI 或交互验证；Windows/Linux target 与运行时未验证。
+
+## 2026-11-19 Batch 43 Material `/scoped-models`
+
+- `/scoped-models` 打开 Material 多选器并读写 pinned pi-rust `settings.scoped_models`。选择项保存为 provider-qualified `provider/model`，可区分跨 Provider 的同名模型；旧的裸 model id 会按当前目录展开，未匹配的历史项会保留到用户明确清理范围。
+- Ctrl+P 仅在聊天输入框聚焦且会话可切换模型时消费；按当前已认证模型目录顺序循环配置范围。当前模型若在范围外会追加到循环序列，确保下一次按键进入范围。切换沿用会话 `set_model`，不改写默认模型；空范围循环完整目录。
+- 纯 `/scoped-models` 在运行期间从“转向/后续”按钮进入本地选择器；带附件时不改变原有排队行为。帮助、自动补全、选择器与快捷键说明提供三语；读取/保存失败时保留原配置。
+- 验证：定向 Rust 2021 rustfmt、三语键静态审计、`git diff --check` 和锁定离线 macOS host Cargo check 通过；保留既有 Android recovery/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、Windows/Linux target 或交互验收。

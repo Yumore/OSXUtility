@@ -22,6 +22,9 @@ mod help;
 #[path = "agent_chat_ui/tools_selector.rs"]
 mod tools_selector;
 use self::tools_selector::{ToolsSelector, ToolsSelectorAction};
+#[path = "agent_chat_ui/scoped_models_selector.rs"]
+mod scoped_models_selector;
+use self::scoped_models_selector::{scoped_model_key, ScopedModelsAction, ScopedModelsSelector};
 
 const MAX_CHAT_IMAGES: usize = 4;
 const MAX_CHAT_IMAGE_BYTES: usize = 5 * 1024 * 1024;
@@ -84,6 +87,7 @@ enum ChatSlashCommand {
     Images,
     Tools,
     Hotkeys,
+    ScopedModels,
     Provider(String),
     Model(String),
     Thinking(String),
@@ -143,6 +147,7 @@ fn chat_slash_command_invocation(
         "images" => return Some(ChatSlashCommand::Images),
         "tools" => return Some(ChatSlashCommand::Tools),
         "hotkeys" => return Some(ChatSlashCommand::Hotkeys),
+        "scoped-models" => return Some(ChatSlashCommand::ScopedModels),
         "provider" => return Some(ChatSlashCommand::Provider(arguments.to_owned())),
         "model" | "m" => return Some(ChatSlashCommand::Model(arguments.to_owned())),
         "thinking" | "think" => return Some(ChatSlashCommand::Thinking(arguments.to_owned())),
@@ -656,6 +661,7 @@ pub(crate) struct AgentChatPanel {
     image_preview_selector_open: bool,
     image_preview_selector_selection: bool,
     tools_selector: ToolsSelector,
+    scoped_models_selector: ScopedModelsSelector,
     prompt_history_cursor: Option<usize>,
     prompt_history_draft: Option<String>,
     double_escape_action: String,
@@ -760,6 +766,8 @@ impl AgentChatPanel {
                     | "agent_chat_command_images_hidden"
                     | "agent_chat_command_tools_updated"
                     | "agent_chat_command_hotkeys_title"
+                    | "agent_chat_scoped_models_saved"
+                    | "agent_chat_scoped_models_cleared"
             ) {
                 ui.label(message);
             } else {
@@ -1116,6 +1124,7 @@ impl AgentChatPanel {
 
             self.show_image_preview_selector(ui.ctx(), language);
             self.show_tools_selector(ui.ctx(), language);
+            self.show_scoped_models_selector(ui.ctx(), language);
 
             self.show_queue_panel(ui, theme, language);
             let composer_enabled =
@@ -1158,6 +1167,25 @@ impl AgentChatPanel {
                     .handle_shortcuts(ui, composer_id, &mut self.input)
             {
                 self.reset_prompt_history_navigation();
+            }
+            let model_popup_id = ui
+                .make_persistent_id(egui::Id::new("agent_chat_model_selector"))
+                .with("popup");
+            let thinking_popup_id = ui
+                .make_persistent_id(egui::Id::new("agent_chat_thinking_level"))
+                .with("popup");
+            let cycle_model_pressed = ui.memory(|memory| memory.has_focus(composer_id))
+                && self.can_manage_turn()
+                && !self.scoped_models_selector.is_open()
+                && !self.tools_selector.is_open()
+                && !self.image_preview_selector_open
+                && self.extension_dialog.is_none()
+                && self.oauth_prompt.is_none()
+                && !egui::Popup::is_id_open(ui.ctx(), model_popup_id)
+                && !egui::Popup::is_id_open(ui.ctx(), thinking_popup_id)
+                && ui.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::P));
+            if cycle_model_pressed {
+                self.cycle_scoped_model();
             }
             self.extension_command_autocomplete.show(ui, language);
             self.prompt_autocomplete.show(ui, language);
@@ -2921,7 +2949,8 @@ impl AgentChatPanel {
                 command @ (ChatSlashCommand::Tools
                 | ChatSlashCommand::Images
                 | ChatSlashCommand::Help
-                | ChatSlashCommand::Hotkeys),
+                | ChatSlashCommand::Hotkeys
+                | ChatSlashCommand::ScopedModels),
             ) = chat_slash_command_invocation(
                 &self.input,
                 &self.extension_commands,
@@ -3701,16 +3730,25 @@ impl AgentChatPanel {
             }
             ChatSlashCommand::Hotkeys => {
                 let markdown = format!(
-                    "- {}\n\n- {}\n\n- {}\n\n- {}",
+                    "- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}",
                     language::text(language, "agent_chat_send_shortcut_hint"),
                     language::text(language, "agent_chat_editor_shortcut_hint"),
                     language::text(language, "agent_chat_command_autocomplete_hint"),
-                    language::text(language, "agent_chat_autocomplete_hint")
+                    language::text(language, "agent_chat_autocomplete_hint"),
+                    language::text(language, "agent_chat_model_cycle_shortcut_hint")
                 );
                 let mut rendered = MarkdownMessage::new();
                 rendered.set_content(&markdown);
                 self.command_notice = Some("agent_chat_command_hotkeys_title");
                 self.command_markdown = Some(rendered);
+                self.error = None;
+                true
+            }
+            ChatSlashCommand::ScopedModels => {
+                self.scoped_models_selector.open(&self.available_models);
+                if let Some(context) = self.egui_context.as_ref() {
+                    context.request_repaint();
+                }
                 self.error = None;
                 true
             }
@@ -4731,6 +4769,7 @@ impl AgentChatPanel {
                 }) => {
                     self.clear_usage_details();
                     self.tools_selector.reset();
+                    self.scoped_models_selector.reset();
                     self.retry_available = retry_supported;
                     self.extension_dialog = None;
                     self.resources_reloading = false;
@@ -5183,6 +5222,7 @@ impl AgentChatPanel {
                     oauth_providers,
                 }) => {
                     self.tools_selector.reset();
+                    self.scoped_models_selector.reset();
                     self.usage_details_open_requested = false;
                     self.reset_prompt_history_navigation();
                     self.messages = history;
@@ -5474,6 +5514,7 @@ impl AgentChatPanel {
                         | ChatSlashCommand::Images
                         | ChatSlashCommand::Tools
                         | ChatSlashCommand::Hotkeys
+                        | ChatSlashCommand::ScopedModels
                         | ChatSlashCommand::Provider(_)
                         | ChatSlashCommand::Model(_)
                         | ChatSlashCommand::Thinking(_)
@@ -5710,6 +5751,102 @@ impl AgentChatPanel {
             }
         }
         context.request_repaint();
+    }
+
+    fn show_scoped_models_selector(&mut self, context: &egui::Context, language: Language) {
+        let Some(action) = self.scoped_models_selector.show(context, language) else {
+            return;
+        };
+        match action {
+            ScopedModelsAction::Retry => self.scoped_models_selector.retry_load(),
+            ScopedModelsAction::Save(scope) => {
+                let Ok(mut settings) = app_agent::cli::settings::load_settings() else {
+                    self.scoped_models_selector.save_failed();
+                    context.request_repaint();
+                    return;
+                };
+                settings.scoped_models = if scope.is_empty() { None } else { Some(scope) };
+                if app_agent::cli::settings::save_settings(&settings).is_ok() {
+                    let cleared = settings.scoped_models.is_none();
+                    self.scoped_models_selector.save_succeeded();
+                    self.command_notice = Some(if cleared {
+                        "agent_chat_scoped_models_cleared"
+                    } else {
+                        "agent_chat_scoped_models_saved"
+                    });
+                    self.command_notice_detail = None;
+                    self.error = None;
+                } else {
+                    self.scoped_models_selector.save_failed();
+                }
+            }
+        }
+        context.request_repaint();
+    }
+
+    fn cycle_scoped_model(&mut self) {
+        let Ok(settings) = app_agent::cli::settings::load_settings() else {
+            self.command_notice = Some("agent_chat_scoped_models_load_failed");
+            self.command_notice_detail = None;
+            return;
+        };
+        let scope = settings.scoped_models.unwrap_or_default();
+        let mut candidates: Vec<_> = if scope.is_empty() {
+            self.available_models.clone()
+        } else {
+            self.available_models
+                .iter()
+                .filter(|model| model_matches_scope(model, &scope))
+                .cloned()
+                .collect()
+        };
+        if let Some(current) = self.model.as_ref() {
+            if !candidates
+                .iter()
+                .any(|candidate| same_model_identity(candidate, current))
+            {
+                candidates.push(current.clone());
+            }
+        }
+        if candidates.is_empty() {
+            self.command_notice = Some("agent_chat_model_cycle_unavailable");
+            self.command_notice_detail = None;
+            return;
+        }
+        let next = if let Some(current) = self.model.as_ref() {
+            let Some(index) = candidates
+                .iter()
+                .position(|candidate| same_model_identity(candidate, current))
+            else {
+                self.command_notice = Some("agent_chat_model_cycle_unavailable");
+                self.command_notice_detail = None;
+                return;
+            };
+            candidates[(index + 1) % candidates.len()].clone()
+        } else {
+            candidates[0].clone()
+        };
+        if self
+            .model
+            .as_ref()
+            .is_some_and(|current| same_model_identity(current, &next))
+        {
+            self.command_notice = Some("agent_chat_model_cycle_unavailable");
+            self.command_notice_detail = None;
+            return;
+        }
+        if self
+            .client
+            .as_ref()
+            .is_some_and(|client| client.set_model(next.clone()))
+        {
+            self.pending_model = Some(model_key(&next));
+            self.command_notice = None;
+            self.command_notice_detail = None;
+            self.error = None;
+        } else {
+            self.error = Some(ChatFailure::Runtime);
+        }
     }
 
     fn show_model_selector(&mut self, ui: &mut egui::Ui, language: Language) {
@@ -6011,6 +6148,7 @@ impl AgentChatPanel {
         self.resources_open_requested = false;
         self.settings_view_requested = false;
         self.tools_selector.reset();
+        self.scoped_models_selector.reset();
         self.usage_details_open_requested = false;
         self.command_notice = None;
         self.command_notice_detail = None;
@@ -6197,6 +6335,19 @@ fn safe_provider_label(provider_id: &str) -> String {
 
 fn model_key(model: &app_agent::ai::Model) -> (String, String) {
     (model.provider.clone(), model.id.clone())
+}
+
+fn model_matches_scope(model: &app_agent::ai::Model, scope: &[String]) -> bool {
+    let qualified = scoped_model_key(model);
+    scope.iter().any(|entry| {
+        entry.eq_ignore_ascii_case(&model.id) || entry.eq_ignore_ascii_case(&qualified)
+    })
+}
+
+fn same_model_identity(left: &app_agent::ai::Model, right: &app_agent::ai::Model) -> bool {
+    left.provider == right.provider
+        && left.api == right.api
+        && left.id.eq_ignore_ascii_case(&right.id)
 }
 
 fn resolve_chat_model<'a>(

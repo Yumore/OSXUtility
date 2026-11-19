@@ -789,3 +789,9 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - Pi Material `/tools` 现提供当前会话内的五个上游内置工具切换：`read`、`bash`、`edit`、`write`、`docs`。使用异步 Material 选择器，支持批量勾选、应用和取消；加入 `/help`、自动补全及三语状态提示。
 - app-agent worker 查询 harness registry 和 lane active set；空 active set 按 pi-rust 的默认全启用语义扩展。提交仅允许变更这五个 selector 项，后端拒绝删除/改动其他 app 或扩展工具。更新复用 `AgentLane::set_active_tools`，不重新构造已审批的工具包装。
 - 本机完成 focused formatting、三语键审计、whitespace 和 plan 格式检查；锁定离线 macOS `app-unified` host Cargo check 结果及警告列在 Batch 41 planning 记录。未运行测试、GUI 或实际交互；Windows/Linux target 与运行时仍未验证。整体 Rust 迁移和旧语言清理未完成。
+
+## 2026-11-19 Batch 42-43 Pi Material
+
+- Batch 42 `/hotkeys` 以 Material Markdown 显示实际快捷键；运行中纯 `/tools`、`/images`、`/help`、`/hotkeys` 可通过队列控件打开本地 UI，带附件仍走既有队列逻辑。Batch 42 提交 `f121626e` 已推送。
+- Batch 43 `/scoped-models` 读取、编辑并保存 pi-rust `scoped_models` 设置；Ctrl+P 在 composer 聚焦且会话可切换模型时循环当前 authenticated catalog 的范围。活动模型不在范围时保留为循环锚点，切换不改默认模型。保存使用 `provider/model` 以区分跨 provider 同 ID，并保留当前目录未匹配的旧设置项。
+- Batch 43 的定向 Rust 2021 格式、13 个本地化键唯一性/三语检查、差异检查及 planning 格式检查通过。锁定离线 macOS `app-unified` host Cargo check 通过，含既有 Android recovery/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。没有运行测试、GUI、Windows/Linux target 或运行时验证；全工程 Rust 迁移及 legacy 清理仍未完成。

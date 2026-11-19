@@ -39,6 +39,10 @@ impl ToolsSelector {
         self.loading
     }
 
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
     pub fn loaded(&mut self, state: ChatToolState) {
         self.loading = false;
         self.saving = false;

@@ -1769,3 +1769,10 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - `/tools` 映射至 pinned pi-rust 当前会话的工具启用集合，只展示 `read`、`bash`、`edit`、`write`、`docs` 五个上游选择项。Material 提供多项勾选、应用和取消；三语帮助、补全与状态文案已经接入。
 - Rust worker 读取完整注册表和 active 集合，沿 `AgentLane` 接口修改会话状态。后端验证名称属于当前 registry 且未更改选择器之外的工具，保留本机工具、扩展项和既有逐项审批包装。
 - 全工程 Rust 迁移及 legacy 清理继续未完成。构建、静态检查和平台验证范围记录在 Batch 41 planning 与本日日志。
+
+## 2026-11-19 Batch 42-43 Pi Material 进度
+
+- Batch 42 `/hotkeys` 已映射当前 Material 实际支持的快捷键说明；运行中纯 `/tools`、`/images`、`/help`、`/hotkeys` 可直接打开本地 UI，附件仍保留既有队列路径。提交 `f121626e` 已推送。
+- Batch 43 接入 `/scoped-models` 与 Ctrl+P：复用 pinned pi-rust `settings.scoped_models`，Material 用 provider-qualified id 保存选择；运行中纯命令可打开范围选择器。Ctrl+P 仅在 composer 聚焦且可切换模型时处理；当前模型在范围外仍可循环回范围列表，不改全局默认模型。
+- 当前 tracked 源码家族约为 Rust 739、JS/TS 552、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift/C# 0。文件数包括发行、上游和兼容代码，不代表功能完成率。Kudu Jump Lists、macOS quarantine database 安全迁移、pi-rust 其余命令/TUI 组件和全工程 legacy 可达性审计仍开放；旧语言源码未清理。
+- Batch 43 验证：锁定离线 macOS host Cargo check、变更文件 rustfmt、13 个键三语静态审计、`git diff --check` 和 planning 格式检查通过；未运行测试、GUI、Windows/Linux target 或跨平台运行验收。
