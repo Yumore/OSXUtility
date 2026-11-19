@@ -3084,7 +3084,20 @@ fn run_finalize(args: &[String]) -> Result<(), (u8, String)> {
                 println!("插电常亮已是目标值，无需收尾前设置回滚备份。");
             }
             match result.developer_options_enabled {
-                Some(true) => println!("开发者选项仍开启；如需关闭，请在手机设置中手动处理。"),
+                Some(true) => {
+                    println!(
+                        "开发者选项仍开启；若不再继续排查或重试，建议关闭开发者选项和 USB 调试。"
+                    );
+                    println!(
+                        "部分银行、支付或游戏 App 可能因此提醒或拒绝运行；关闭后也能避免他人将手机接入电脑后使用 USB 调试连接。"
+                    );
+                    println!(
+                        "手机上：设置 → 搜索「开发者选项」→ 关闭页面最上方的总开关。关闭后不会撤销本次已完成的改动。"
+                    );
+                    println!(
+                        "电脑上：核对后可运行 antidefender-cli android finalize dev-off --serial <SERIAL> --confirm，并按提示输入确认短语。"
+                    );
+                }
                 Some(false) => println!("开发者选项当前已关闭。"),
                 None => println!("无法确认开发者选项状态。"),
             }
