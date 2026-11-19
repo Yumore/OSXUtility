@@ -1854,3 +1854,11 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Machunt Bash 来源和许可证继续保留，其他独立区段尚未全部迁移，旧源可达性审查仍未完成。
 - 当前非忽略源码族清单：Rust 745、JS/TS 553、PowerShell-family 228、Python 3、shell 4、CMD/BAT 1、Swift/C# 0。数量包含上游与支持代码，不等于迁移百分比；全工程功能对等及旧语言清理尚未完成。
 - 验证层级和限制见 Batch 62 planning 与 logger 记录。
+
+## 2026-11-20 Batch 63 Machunt IOC 报告详情
+
+- Machunt section 14 的固定已知 IOC 路径命中现在显示为 critical 发现，并在报告中给出命中路径；Apple 命名但目标未由 Apple 签名的启动项显示为 warning 发现，并列出 plist 路径与目标程序。
+- 延续原检测项、签名判定和评分惩罚（固定 IOC 每项 30、Apple 命名目标每项 12）；新增发现遵守 300 项上限，超出项计入其他发现并标记截断。
+- 分类、标题和说明支持简中、繁中与英语。路径/目标仍只在当前审计报告中展示，不新增持久化历史。
+- 当前非忽略源码族清单仍为 Rust 745、JS/TS 553、PowerShell-family 228、Python 3、shell 4、CMD/BAT 1、Swift/C# 0。数量包含上游与支持代码，不是迁移百分比；整体迁移与旧语言清理仍未完成。
+- 验证与平台限制见 Batch 63 planning 与 logger 记录。

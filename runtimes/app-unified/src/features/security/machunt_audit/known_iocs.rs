@@ -1,6 +1,6 @@
 use super::persistence::is_apple_signed;
 use super::process::run_bounded_output;
-use super::Report;
+use super::{Finding, Report, MAX_DETAIL_CHARS, MAX_FINDINGS};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -29,7 +29,7 @@ pub(super) fn scan() -> Report {
     ];
     for path in known_paths {
         if path.exists() {
-            add_finding(&mut report, 30);
+            add_known_ioc_finding(&mut report, &path);
         }
     }
 
@@ -107,7 +107,7 @@ pub(super) fn scan() -> Report {
                 };
                 match is_apple_signed(&program) {
                     Ok(true) => {}
-                    Ok(false) => add_finding(&mut report, 12),
+                    Ok(false) => add_apple_masquerade_finding(&mut report, &path, &program),
                     Err(_) => incomplete = true,
                 }
             }
@@ -154,7 +154,57 @@ fn plist_program(path: &Path, incomplete: &mut bool) -> Option<String> {
     None
 }
 
-fn add_finding(report: &mut Report, penalty: u16) {
+fn add_known_ioc_finding(report: &mut Report, path: &Path) {
+    push_finding(
+        report,
+        Finding {
+            category: "Known IOC",
+            severity: "critical",
+            title: "Known malware indicator path present".to_owned(),
+            detail: "Presence of this path is a review signal, not proof of infection.".to_owned(),
+            path: Some(safe_text(&path.to_string_lossy(), MAX_DETAIL_CHARS)),
+        },
+        30,
+    );
+}
+
+fn add_apple_masquerade_finding(report: &mut Report, plist: &Path, program: &str) {
+    push_finding(
+        report,
+        Finding {
+            category: "Known IOC",
+            severity: "warning",
+            title: "Apple-named launch item targets a non-Apple-signed program".to_owned(),
+            detail: safe_text(
+                &format!("Apple-masquerade target: {program}"),
+                MAX_DETAIL_CHARS,
+            ),
+            path: Some(safe_text(&plist.to_string_lossy(), MAX_DETAIL_CHARS)),
+        },
+        12,
+    );
+}
+
+fn push_finding(report: &mut Report, finding: Finding, penalty: u16) {
     report.score_penalty = report.score_penalty.saturating_add(penalty);
-    report.other_findings = report.other_findings.saturating_add(1);
+    if report.findings.len() < MAX_FINDINGS {
+        report.findings.push(finding);
+    } else {
+        report.other_findings = report.other_findings.saturating_add(1);
+        report.truncated = true;
+    }
+}
+
+fn safe_text(value: &str, maximum: usize) -> String {
+    let normalized = value
+        .chars()
+        .map(|character| {
+            if character.is_control() {
+                ' '
+            } else {
+                character
+            }
+        })
+        .collect::<String>();
+    super::limited_text(normalized.trim(), maximum.saturating_sub(1))
 }

@@ -127,6 +127,7 @@ fn localized_machunt_note(language: crate::language::Language, note: &str) -> St
 fn localized_machunt_category(language: crate::language::Language, category: &str) -> String {
     match category {
         "Unified log" => crate::language::text(language, "machunt_deep_log_category").to_owned(),
+        "Known IOC" => crate::language::text(language, "machunt_known_ioc_category").to_owned(),
         _ => category.to_owned(),
     }
 }
@@ -136,7 +137,26 @@ fn localized_machunt_title(language: crate::language::Language, title: &str) -> 
         "Potentially suspicious recent log activity" => {
             crate::language::text(language, "machunt_deep_log_finding_title").to_owned()
         }
+        "Known malware indicator path present" => {
+            crate::language::text(language, "machunt_known_ioc_title").to_owned()
+        }
+        "Apple-named launch item targets a non-Apple-signed program" => {
+            crate::language::text(language, "machunt_apple_masquerade_title").to_owned()
+        }
         _ => title.to_owned(),
+    }
+}
+
+fn localized_machunt_detail(language: crate::language::Language, detail: &str) -> String {
+    if let Some(program) = detail.strip_prefix("Apple-masquerade target: ") {
+        return crate::language::text(language, "machunt_apple_masquerade_detail")
+            .replace("{program}", program);
+    }
+    match detail {
+        "Presence of this path is a review signal, not proof of infection." => {
+            crate::language::text(language, "machunt_known_ioc_detail").to_owned()
+        }
+        _ => detail.to_owned(),
     }
 }
 
@@ -796,7 +816,7 @@ impl UnifiedApp {
                                             localized_machunt_title(language, &finding.title)
                                         ),
                                     );
-                                    ui.small(&finding.detail);
+                                    ui.small(localized_machunt_detail(language, &finding.detail));
                                     if let Some(path) = &finding.path {
                                         ui.small(path);
                                     }
