@@ -266,6 +266,12 @@
 - 聊天仅在输入框聚焦、草稿为空、没有附件、会话可操作且没有审批/扩展/OAuth 对话流程时响应无修饰键 Esc；沿用上游 500 ms 双击窗口及现有会话树/分叉操作。事件匹配保留上游键重复行为，并计数同一 egui 帧收到的多个按下事件。
 - egui 按键事件没有逐事件时间戳；如果 UI 停顿超过 500 ms 后才处理一帧，帧内多个旧 Esc 可能被视为同时发生。需要后续运行验证；本次源码检查不能证明实际桌面输入时序。
 
+## 2026-11-19 Batch 33 Material `/help`
+
+- `/help` 与 `/?` 现显示 Material UI 中已接入的斜杠命令、活动会话扩展命令、提示模板和 `skill:<name>` 技能命令；帮助卡片复用现有 Markdown renderer，并限制动态命令名字符集、每项长度 80 字符、每类最多显示 32 项。插件描述不直接进入 Markdown。
+- 帮助文案明确未列出尚未接入 Material 的 pi-rust CLI 命令；简中、繁中、英语均可用，`/help` 已加入命令自动补全。这补齐的是当前 Material 可用命令目录，不代表 pi-rust 功能对等已全部完成。
+- 验证：锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified`、定向 Rust 2021 rustfmt、8 个新增键三语/占位符检查、`git diff --check` 和 planning validator 通过；保留已有 dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、桌面 GUI 或交互式命令验证。
+
 ## 2026-11-19 Markdown 链接点击能力审计
 
 - 暂未加入可点击 Markdown 链接。固定版本 `rpi-tui::Markdown::render_document` 只暴露 ANSI 文本行，不提供链接目标及对应文本范围；其标题也使用下划线样式，且链接标题等于 URL 时不输出目标后缀。

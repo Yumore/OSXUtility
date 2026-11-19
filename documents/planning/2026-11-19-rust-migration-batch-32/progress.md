@@ -57,9 +57,11 @@ Use the same status values as `task_plan.md`: `pending`, `in_progress`, or `comp
 
 ### Phase 5: Delivery
 
-- **Status:** in_progress
+- **Status:** complete
 - Actions taken:
   - Updated the existing cross-platform migration demand and logger with Batch 32 scope, validation limits, and current legacy inventory.
+  - Committed as `ed636dcc` and pushed to `origin/main`; post-push verification confirmed `HEAD == origin/main`, no divergence, and a clean worktree.
+  - Recounted tracked Rust sources after the commit: 729, including the new unified-log module.
 - Files created/modified:
   - `documents/demands/2026-11-08-rust-cross-platform-integration.md`
   - `documents/loggers/2026-11-08-rust-cross-platform-integration.md`
@@ -93,7 +95,7 @@ Use this table when resuming to confirm the current phase, destination, goal, fi
 | Question | Answer |
 |----------|--------|
 | Where am I? | Phase 5 - Delivery |
-| Where am I going? | Update demand/logger records, commit and push the reviewed feature, then start the next Rust migration slice. |
+| Where am I going? | Continue Batch 33 by completing the Material `/help` command mapping. |
 | What's the goal? | Migrate Machunt's optional 12-hour macOS unified-log triage to Rust and Material UI. |
 | What have I learned? | See findings.md for the shell behavior, native scanner seam, and privacy limits. |
 | What have I done? | Implemented and checked the opt-in native scanner, UI, partial-result states, localization, and action summary. |

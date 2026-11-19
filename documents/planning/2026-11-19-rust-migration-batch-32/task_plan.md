@@ -8,7 +8,7 @@ Migrate Machunt's optional 12-hour macOS unified-log triage into the native Rust
 
 ## Next Step
 
-Update the existing demand/logger records, commit and push the reviewed feature, then begin the next migration slice.
+Batch 32 is complete and pushed as `ed636dcc`; continue from Batch 33 under its planning record.
 
 ## Current Phase
 
@@ -49,9 +49,9 @@ Each phase tracks verifiable work with `pending`, `in_progress`, or `complete` s
 ### Phase 5: Delivery
 
 - [x] Update the existing cross-platform demand/logger and Batch 32 planning records.
-- [ ] Commit the feature, push under standing authorization, and verify remote/worktree state.
-- [ ] Continue the next migration pass; the overall Rust migration remains open.
-- **Status:** in_progress
+- [x] Commit the feature, push under standing authorization, and verify remote/worktree state.
+- [x] Continue the next migration pass; the overall Rust migration remains open.
+- **Status:** complete
 
 ## Key Questions
 

@@ -16,6 +16,8 @@ use self::prompt_autocomplete::PromptAutocomplete;
 #[path = "agent_chat_ui/extension_command_autocomplete.rs"]
 mod extension_command_autocomplete;
 use self::extension_command_autocomplete::ExtensionCommandAutocomplete;
+#[path = "agent_chat_ui/help.rs"]
+mod help;
 
 const MAX_CHAT_IMAGES: usize = 4;
 const MAX_CHAT_IMAGE_BYTES: usize = 5 * 1024 * 1024;
@@ -724,6 +726,7 @@ impl AgentChatPanel {
                 "agent_chat_command_version"
                     | "agent_chat_command_changelog"
                     | "agent_chat_command_changelog_empty"
+                    | "agent_chat_command_help"
             ) {
                 ui.label(message);
             } else {
@@ -736,7 +739,7 @@ impl AgentChatPanel {
         if let Some(markdown) = self.command_markdown.as_ref() {
             super::material_card(ui, theme, |ui| {
                 egui::ScrollArea::vertical()
-                    .id_salt("agent_chat_changelog")
+                    .id_salt("agent_chat_command_output")
                     .max_height(320.0)
                     .show(ui, |ui| markdown.show(ui));
             });
@@ -1195,7 +1198,7 @@ impl AgentChatPanel {
                         )
                         .clicked()
                     {
-                        self.send();
+                        self.send(language);
                     }
                 }
             });
@@ -1205,7 +1208,7 @@ impl AgentChatPanel {
                     input.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter)
                 });
             if send_shortcut_pressed {
-                self.send();
+                self.send(language);
             }
             self.handle_double_escape(ui, composer_response.has_focus() && composer_enabled);
             if composer_response.has_focus()
@@ -1653,7 +1656,7 @@ impl AgentChatPanel {
         }
         if remaining.is_zero() {
             self.extension_auto_send = None;
-            self.send_with_extension_command(false);
+            self.send_with_extension_command(false, language);
         }
     }
 
@@ -3467,7 +3470,11 @@ impl AgentChatPanel {
         }
     }
 
-    fn dispatch_chat_slash_command(&mut self, command: ChatSlashCommand) -> bool {
+    fn dispatch_chat_slash_command(
+        &mut self,
+        command: ChatSlashCommand,
+        language: Language,
+    ) -> bool {
         self.command_notice = None;
         self.command_notice_detail = None;
         self.command_markdown = None;
@@ -3735,7 +3742,12 @@ impl AgentChatPanel {
                 true
             }
             ChatSlashCommand::Help => {
-                self.command_notice = Some("agent_chat_command_help_unavailable");
+                let markdown =
+                    help::build_help_markdown(language, &self.extension_commands, &self.resources);
+                let mut rendered = MarkdownMessage::new();
+                rendered.set_content(&markdown);
+                self.command_notice = Some("agent_chat_command_help");
+                self.command_markdown = Some(rendered);
                 self.error = None;
                 true
             }
@@ -5158,11 +5170,11 @@ impl AgentChatPanel {
         self.extension_render_batch = None;
     }
 
-    fn send(&mut self) {
-        self.send_with_extension_command(true);
+    fn send(&mut self, language: Language) {
+        self.send_with_extension_command(true, language);
     }
 
-    fn send_with_extension_command(&mut self, allow_extension_command: bool) {
+    fn send_with_extension_command(&mut self, allow_extension_command: bool, language: Language) {
         self.extension_auto_send = None;
         self.extension_editor_notice = None;
         let draft_text = self.input.trim().to_owned();
@@ -5205,7 +5217,7 @@ impl AgentChatPanel {
                 if command_accepts_attachments
                     || (self.attachments.is_empty() && self.text_attachments.is_empty())
                 {
-                    if self.dispatch_chat_slash_command(command) {
+                    if self.dispatch_chat_slash_command(command, language) {
                         self.input.clear();
                         self.sync_editor_change(true);
                         self.reset_prompt_history_navigation();

@@ -596,3 +596,8 @@
 - Material Agent now maps `/clear`/`/new`, `/exit`/`/quit`, `/model`, `/context`, and `/session` to existing session/model/resource/window UI routes; registered extensions, prompt templates, and skills use their existing dispatch methods. Model lookup only switches a unique exact model ID; unmatched input opens the existing selector without query prefill.
 - Exact `/help`/`/?` and other unimplemented pinned built-ins show a three-language notice rather than being sent to the model. Pinned built-in names/aliases are reserved before extension and resource matching. The complete help catalog and remaining `/history`, `/provider`, `/thinking`, `/tools`, `/reload`, export/share/fork/tree and other actions remain open.
 - This is a bounded slice, not complete pi-rust UI feature parity. Rust 2021 formatting and whitespace checks passed; locked/offline macOS host `app-unified` check is documented in Batch 22 planning. No tests, GUI, extension callback runtime, or Windows/Linux target validation was run.
+
+## 2026-11-19 Batch 33 Material `/help`
+
+- Pi Material `/help` 和 `/?` 现在列出已接入的本地命令以及当前会话中的扩展、提示模板和技能；支持简中、繁中、英语。动态命令名限制为白名单字符、80 字符，单类最多 32 项；只显示名称，不渲染插件描述。未接入 Material 的 pi-rust 命令不列为可用项。
+- 锁定离线 macOS host Cargo check、定向 Rustfmt、8 键三语静态检查、差异及 planning 校验通过；未运行测试或 GUI。

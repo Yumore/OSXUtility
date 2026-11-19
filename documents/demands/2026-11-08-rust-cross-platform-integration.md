@@ -1735,4 +1735,10 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - 保留源扫描的候选与排除规则；匹配时创建一个 `info` 发现项并总扣 4 分，与源脚本按扫描统一扣分的语义一致。原 `scan()` 和组合审计继续走浅扫描；只在手动 Machunt 扫描启用会话内开关时查询日志。日志内容只保留在当前报告中，自动化历史仅记录摘要。
 - 增加简中、繁中、英语的选项、隐私说明和部分结果提示。保留 Machunt Bash 上游源码作为迁移对照，未删除旧源码。
 - 验证：锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过，带既有 dead-code 与 `block 0.1.6` future-incompatibility 警告；定向 Rust 2021 格式检查、11 个新增本地化键三语/占位符检查、`git diff --check` 与 planning plan-format validation 通过。`security_ui.rs` 和 `main.rs` 整文件格式检查发现既有未改区域差异，逐行比对确认与本批修改范围无重叠。未运行测试、真实统一日志查询或 GUI 验收；host 编译不证明这些运行时行为。
-- tracked 源库存仍为 Rust 728、JS/TS 552、PowerShell-family 229（含 `.ps1xml`）、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0；本批新增的 Rust 模块尚未提交纳入 tracked 计数。文件数量不代表迁移完成率，整体功能迁移和旧语言清理仍未完成。
+- 提交后 tracked 源库存为 Rust 729、JS/TS 552、PowerShell-family 229（含 `.ps1xml`）、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。文件数量不代表迁移完成率，整体功能迁移和旧语言清理仍未完成。
+
+## 2026-11-19 Batch 33 Rust 迁移增量
+
+- Pi Material `/help` 和 `/?` 现列出统一界面已接入的斜杠命令及活动会话扩展、提示模板、技能命令；动态项经过字符白名单和长度/数量限制。帮助明确排除尚未接入 Material 的 pi-rust CLI 命令。
+- 验证：锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified`、定向 Rust 2021 rustfmt、8 个新增三语键静态检查、`git diff --check` 与 planning validator 通过。未运行测试或 GUI。
+- 提交后 tracked 源库存为 Rust 730、JS/TS 552、PowerShell-family 229（含 `.ps1xml`）、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0；文件数量不是迁移率，pi-rust 其他 CLI 功能和全工程 Rust 迁移仍未完成。

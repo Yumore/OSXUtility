@@ -54,6 +54,7 @@ impl ExtensionCommandAutocomplete {
         let mut suggestions = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
         for (name, key) in [
+            ("help", "agent_chat_command_help_description"),
             ("clear", "agent_chat_command_clear_description"),
             ("new", "agent_chat_command_clear_description"),
             ("exit", "agent_chat_command_exit_description"),
