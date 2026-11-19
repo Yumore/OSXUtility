@@ -2081,18 +2081,23 @@
             ],
             "protectedLabels": [],
             "conditionBranches": [
-              "if not search_settings() or not navigate(\"功能管理\", \"SearchFunctionManagerActivity\", \"功能管理\"):"
+              "if not search_settings() or not navigate(\"功能管理\", \"SearchFunctionManagerActivity\", \"功能管理\"): return False; short-circuit failure prevents off_exact()",
+              "search_settings() at recipe_android15.py:111-115 returns false on nonzero shell status or output containing Error, otherwise requires SearchSettingActivity / 搜索设置 page verification",
+              "navigate() at recipe_android15.py:64-65 requires exact label tap 功能管理 followed by SearchFunctionManagerActivity / 功能管理 page verification",
+              "off_exact() at recipe_android15.py:68-101 aborts on failed page check, missing target, or a non-unique exact switch; it only clicks the target when currently on"
             ],
             "matchModes": [
               "exact"
             ],
-            "diagnosticRules": [],
+            "diagnosticRules": [
+              "The step wrapper at recipe_android15.py:12-35 skips on model/build mismatch or lock; a false return is incomplete, an exception is failed, and no step-level rollback is performed.",
+              "page() at recipe_android15.py:38-61 polls for two stable snapshots within six seconds, requires the focused activity suffix and exact page title, rejects consent/permission buttons, and rejects out-of-screen switch coordinates.",
+              "off_exact() verifies the page before each target; an already-off target is left untouched. After a click it confirms, rechecks the page and unique switch state, then requires the target to remain visible and off. A failure after a click can leave a partial setting change; the upstream step does not roll it back."
+            ],
             "unsupported": [
               "page_titles_unverified",
               "activity_owner_unverified",
               "protection_set_incomplete",
-              "branch_semantics_unmapped",
-              "diagnostic_semantics_unmapped",
               "control_row_binding_unverified",
               "protection_snapshot_not_implemented",
               "mutation_semantics_unmapped",
