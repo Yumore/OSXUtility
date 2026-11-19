@@ -85,6 +85,13 @@ pub fn handle(args: &[String]) -> Option<Result<(), (u8, String)>> {
     {
         return None;
     }
+    if args.len() == 1
+        || args.get(1).is_some_and(|argument| {
+            argument.eq_ignore_ascii_case("-h") || argument.eq_ignore_ascii_case("--help")
+        })
+    {
+        return Some(run(&args[1..]));
+    }
     let cancellation = if let Some(cancellation) = ANDROID_CANCELLATION.get() {
         cancellation.clone()
     } else {

@@ -78,6 +78,8 @@ enum ChatSlashCommand {
     Thinking(String),
     Usage,
     Copy,
+    Export(app_agent::ChatExportFormat),
+    InvalidExportFormat,
     Name(String),
     Compact,
     Context,
@@ -122,6 +124,15 @@ fn chat_slash_command_invocation(
         "thinking" | "think" => return Some(ChatSlashCommand::Thinking(arguments.to_owned())),
         "usage" => return Some(ChatSlashCommand::Usage),
         "copy" => return Some(ChatSlashCommand::Copy),
+        "export" => {
+            let format = match arguments.to_ascii_lowercase().as_str() {
+                "" | "md" | "markdown" => app_agent::ChatExportFormat::Markdown,
+                "html" => app_agent::ChatExportFormat::Html,
+                "jsonl" => app_agent::ChatExportFormat::Jsonl,
+                _ => return Some(ChatSlashCommand::InvalidExportFormat),
+            };
+            return Some(ChatSlashCommand::Export(format));
+        }
         "name" => return Some(ChatSlashCommand::Name(arguments.to_owned())),
         "compact" => return Some(ChatSlashCommand::Compact),
         "context" => return Some(ChatSlashCommand::Context),
@@ -620,6 +631,7 @@ pub(crate) struct AgentChatPanel {
     usage_details_error: bool,
     usage_details_generation: u64,
     export_format: app_agent::ChatExportFormat,
+    export_picker_requested: bool,
     exported_path: Option<String>,
 }
 
@@ -3523,6 +3535,24 @@ impl AgentChatPanel {
                 }
                 true
             }
+            ChatSlashCommand::Export(format) => {
+                if !self.can_manage_turn() {
+                    self.error = Some(ChatFailure::Runtime);
+                    return true;
+                }
+                self.export_format = format;
+                self.export_picker_requested = true;
+                if let Some(context) = self.egui_context.as_ref() {
+                    context.request_repaint();
+                }
+                self.error = None;
+                true
+            }
+            ChatSlashCommand::InvalidExportFormat => {
+                self.command_notice = Some("agent_chat_command_export_format_unknown");
+                self.error = None;
+                true
+            }
             ChatSlashCommand::Copy => {
                 self.error = None;
                 let reply = self
@@ -4257,6 +4287,7 @@ impl AgentChatPanel {
     }
 
     fn show_export_controls(&mut self, ui: &mut egui::Ui, language: Language, can_export: bool) {
+        let mut open_picker = std::mem::take(&mut self.export_picker_requested);
         ui.horizontal(|ui| {
             ui.label(language::text(language, "agent_chat_export_format"));
             ui.add_enabled_ui(can_export, |ui| {
@@ -4283,34 +4314,12 @@ impl AgentChatPanel {
                 )
                 .clicked()
             {
-                let format = self.export_format;
-                let extension = format.extension();
-                let default_name = self
-                    .current_session_id
-                    .as_deref()
-                    .map(short_session_label)
-                    .map(|id| format!("session-{id}.{extension}"))
-                    .unwrap_or_else(|| format!("session.{extension}"));
-                let selected_path = rfd::FileDialog::new()
-                    .add_filter(export_filter_label(format, language), &[extension])
-                    .set_file_name(&default_name)
-                    .save_file();
-                if let Some(path) = selected_path {
-                    let path = with_export_extension(path, extension);
-                    if self
-                        .client
-                        .as_ref()
-                        .is_some_and(|client| client.export(format, path))
-                    {
-                        self.exporting = true;
-                        self.exported_path = None;
-                        self.error = None;
-                    } else {
-                        self.error = Some(ChatFailure::Runtime);
-                    }
-                }
+                open_picker = true;
             }
         });
+        if open_picker && can_export && !self.exporting {
+            self.open_export_picker(language);
+        }
         ui.small(language::text(language, "agent_chat_export_hint"));
         if let Some(path) = &self.exported_path {
             ui.weak(language::text(language, "agent_chat_exported").replace("{path}", path));
@@ -4320,6 +4329,35 @@ impl AgentChatPanel {
                 ui.spinner();
                 ui.weak(language::text(language, "agent_chat_exporting"));
             });
+        }
+    }
+
+    fn open_export_picker(&mut self, language: Language) {
+        let format = self.export_format;
+        let extension = format.extension();
+        let default_name = self
+            .current_session_id
+            .as_deref()
+            .map(short_session_label)
+            .map(|id| format!("session-{id}.{extension}"))
+            .unwrap_or_else(|| format!("session.{extension}"));
+        let selected_path = rfd::FileDialog::new()
+            .add_filter(export_filter_label(format, language), &[extension])
+            .set_file_name(&default_name)
+            .save_file();
+        if let Some(path) = selected_path {
+            let path = with_export_extension(path, extension);
+            if self
+                .client
+                .as_ref()
+                .is_some_and(|client| client.export(format, path))
+            {
+                self.exporting = true;
+                self.exported_path = None;
+                self.error = None;
+            } else {
+                self.error = Some(ChatFailure::Runtime);
+            }
         }
     }
 
@@ -5055,6 +5093,8 @@ impl AgentChatPanel {
                         | ChatSlashCommand::Thinking(_)
                         | ChatSlashCommand::Usage
                         | ChatSlashCommand::Copy
+                        | ChatSlashCommand::Export(_)
+                        | ChatSlashCommand::InvalidExportFormat
                         | ChatSlashCommand::Name(_)
                         | ChatSlashCommand::Compact
                         | ChatSlashCommand::Context

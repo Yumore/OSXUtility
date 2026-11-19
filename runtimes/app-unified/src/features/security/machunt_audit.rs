@@ -13,6 +13,9 @@ mod accounts;
 #[path = "machunt_audit/background_items.rs"]
 mod background_items;
 #[cfg(target_os = "macos")]
+#[path = "machunt_audit/browser_extensions.rs"]
+mod browser_extensions;
+#[cfg(target_os = "macos")]
 #[path = "machunt_audit/configuration_profiles.rs"]
 mod configuration_profiles;
 #[cfg(target_os = "macos")]
@@ -114,6 +117,7 @@ fn scan_macos() -> Result<Report, String> {
     merge_native_report(&mut report, system_posture::scan());
     merge_native_report(&mut report, persistence::scan());
     merge_native_report(&mut report, background_items::scan());
+    merge_native_report(&mut report, browser_extensions::scan());
     merge_native_report(&mut report, quarantined_downloads::scan());
     merge_native_report(&mut report, persistence_misc::scan());
     merge_native_report(&mut report, configuration_profiles::scan());

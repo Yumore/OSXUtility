@@ -20,6 +20,29 @@ fn localized_launch_category(
     Some(crate::language::text(language, key))
 }
 
+fn localized_machunt_note(language: crate::language::Language, note: &str) -> String {
+    for browser in ["Safari", "Chrome", "Brave", "Microsoft Edge"] {
+        let prefix = format!("{browser} extension: ");
+        if let Some(detail) = note.strip_prefix(&prefix) {
+            return crate::language::text(language, "machunt_browser_extension_entry")
+                .replace("{browser}", browser)
+                .replace("{detail}", detail);
+        }
+    }
+
+    let key = match note {
+        "No Safari extensions found." => "machunt_browser_extensions_empty",
+        "The browser extension inventory reached its scan limit; results may be incomplete." => {
+            "machunt_browser_extensions_limit"
+        }
+        "Some browser extension metadata could not be inspected safely; results may be incomplete." => {
+            "machunt_browser_extensions_incomplete"
+        }
+        _ => return note.to_owned(),
+    };
+    crate::language::text(language, key).to_owned()
+}
+
 impl UnifiedApp {
     pub(super) fn show_security(&mut self, ui: &mut egui::Ui) {
         let language = self.preferences.language;
@@ -627,7 +650,7 @@ impl UnifiedApp {
                             .replace("{findings}", &report.findings.len().to_string()),
                     );
                     for note in &report.notes {
-                        ui.small(note);
+                        ui.small(localized_machunt_note(language, note));
                     }
                     if report.other_findings > 0 {
                         ui.small(
