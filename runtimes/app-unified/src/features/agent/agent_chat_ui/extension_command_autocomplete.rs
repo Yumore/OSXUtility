@@ -64,6 +64,7 @@ impl ExtensionCommandAutocomplete {
             ("settings", "agent_chat_command_settings_description"),
             ("images", "agent_chat_command_images_description"),
             ("tools", "agent_chat_command_tools_description"),
+            ("hotkeys", "agent_chat_command_hotkeys_title"),
             ("model", "agent_chat_command_model_description"),
             ("thinking", "agent_chat_command_thinking_description"),
             ("usage", "agent_chat_command_usage_description"),

@@ -2323,6 +2323,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "agent_chat_command_tools_apply" => ["应用", "套用", "Apply"],
         "agent_chat_command_tools_cancel" => ["取消", "取消", "Cancel"],
         "agent_chat_command_tools_updated" => ["已更新当前会话的内置工具。", "已更新目前工作階段的內建工具。", "Updated built-in tools for the current session."],
+        "agent_chat_command_hotkeys_title" => ["键盘快捷键", "鍵盤快速鍵", "Keyboard shortcuts"],
         "agent_chat_command_provider_settings" => ["已打开 Provider 设置；新增或移除操作请在设置页中查看并确认。", "已開啟 Provider 設定；新增或移除操作請在設定頁檢視並確認。", "Provider settings opened. Review and confirm add or removal actions there."],
         "agent_chat_command_provider_unavailable" => ["当前会话没有此 Provider 的已加载模型：", "目前工作階段沒有此 Provider 的已載入模型：", "No model for this provider is loaded in the current session:"],
         "agent_chat_command_provider_usage" => ["用法：/provider [Provider ID]、/provider add 或 /provider remove <Provider ID>", "用法：/provider [Provider ID]、/provider add 或 /provider remove <Provider ID>", "Usage: /provider [provider ID], /provider add, or /provider remove <provider ID>"],

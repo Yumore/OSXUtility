@@ -634,3 +634,9 @@
 - 运行期间通过“转向”或“后续”提交纯 `/tools` 会打开选择器，不进入模型队列；带附件时仍按原逻辑排队。
 - 已接入 `/help`、自动补全与简中、繁中、英语状态文案。Exact-resource setter 错误作为本地化保存失败显示；当前 Material 会话不 seal exact resources。
 - 验证：定向 Rust 2021 `rustfmt --check`、11 个新增三语键唯一性检查、`git diff --check`、planning 校验及锁定离线 macOS host `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；保留既有 Android recovery dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI 或交互验证；Windows/Linux target 与运行时未验证。
+
+## 2026-11-19 Batch 42 Material `/hotkeys`
+
+- `/hotkeys` 以 Material Markdown 卡显示当前实际支持的发送、编辑器和命令/工作区文件补全快捷键，内容复用现有简中、繁中、英语说明；加入 `/help` 和自动补全。
+- 会话运行中，纯 `/tools`、`/images`、`/help`、`/hotkeys` 经“转向”或“后续”按钮处理，不进入模型队列。`/tools` 只更新当前活动工具集合并保留现有审批包装，其他三项打开本地 UI。带附件时保留原排队流程；模型、Provider、会话和设置命令仍不绕过原 busy 限制。
+- 验证：定向 Rust 2021 `rustfmt --check`、新 key 三语静态审计、`git diff --check`、planning 校验及锁定离线 macOS host `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过；保留既有 Android recovery/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI 或交互验证；Windows/Linux target 与运行时未验证。

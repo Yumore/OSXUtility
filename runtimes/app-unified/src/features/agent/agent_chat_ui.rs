@@ -83,6 +83,7 @@ enum ChatSlashCommand {
     Settings,
     Images,
     Tools,
+    Hotkeys,
     Provider(String),
     Model(String),
     Thinking(String),
@@ -141,6 +142,7 @@ fn chat_slash_command_invocation(
         "settings" => return Some(ChatSlashCommand::Settings),
         "images" => return Some(ChatSlashCommand::Images),
         "tools" => return Some(ChatSlashCommand::Tools),
+        "hotkeys" => return Some(ChatSlashCommand::Hotkeys),
         "provider" => return Some(ChatSlashCommand::Provider(arguments.to_owned())),
         "model" | "m" => return Some(ChatSlashCommand::Model(arguments.to_owned())),
         "thinking" | "think" => return Some(ChatSlashCommand::Thinking(arguments.to_owned())),
@@ -757,6 +759,7 @@ impl AgentChatPanel {
                     | "agent_chat_command_images_enabled"
                     | "agent_chat_command_images_hidden"
                     | "agent_chat_command_tools_updated"
+                    | "agent_chat_command_hotkeys_title"
             ) {
                 ui.label(message);
             } else {
@@ -2913,26 +2916,27 @@ impl AgentChatPanel {
         {
             return;
         }
-        if self.attachments.is_empty()
-            && self.text_attachments.is_empty()
-            && matches!(
-                chat_slash_command_invocation(
-                    &self.input,
-                    &self.extension_commands,
-                    &self.resources,
-                ),
-                Some(ChatSlashCommand::Tools)
-            )
-        {
-            self.extension_editor_notice = None;
-            self.command_notice = None;
-            self.command_notice_detail = None;
-            self.command_markdown = None;
-            self.dispatch_chat_slash_command(ChatSlashCommand::Tools, language);
-            self.input.clear();
-            self.sync_editor_change(true);
-            self.reset_prompt_history_navigation();
-            return;
+        if self.attachments.is_empty() && self.text_attachments.is_empty() {
+            if let Some(
+                command @ (ChatSlashCommand::Tools
+                | ChatSlashCommand::Images
+                | ChatSlashCommand::Help
+                | ChatSlashCommand::Hotkeys),
+            ) = chat_slash_command_invocation(
+                &self.input,
+                &self.extension_commands,
+                &self.resources,
+            ) {
+                self.extension_editor_notice = None;
+                self.command_notice = None;
+                self.command_notice_detail = None;
+                self.command_markdown = None;
+                self.dispatch_chat_slash_command(command, language);
+                self.input.clear();
+                self.sync_editor_change(true);
+                self.reset_prompt_history_navigation();
+                return;
+            }
         }
         let text = prompt_with_text_attachments(&draft_text, &self.text_attachments);
         let images = self
@@ -3693,6 +3697,21 @@ impl AgentChatPanel {
                 if let Some(context) = self.egui_context.as_ref() {
                     context.request_repaint();
                 }
+                true
+            }
+            ChatSlashCommand::Hotkeys => {
+                let markdown = format!(
+                    "- {}\n\n- {}\n\n- {}\n\n- {}",
+                    language::text(language, "agent_chat_send_shortcut_hint"),
+                    language::text(language, "agent_chat_editor_shortcut_hint"),
+                    language::text(language, "agent_chat_command_autocomplete_hint"),
+                    language::text(language, "agent_chat_autocomplete_hint")
+                );
+                let mut rendered = MarkdownMessage::new();
+                rendered.set_content(&markdown);
+                self.command_notice = Some("agent_chat_command_hotkeys_title");
+                self.command_markdown = Some(rendered);
+                self.error = None;
                 true
             }
             ChatSlashCommand::Provider(query) => self.dispatch_provider_command(query),
@@ -5454,6 +5473,7 @@ impl AgentChatPanel {
                         | ChatSlashCommand::Settings
                         | ChatSlashCommand::Images
                         | ChatSlashCommand::Tools
+                        | ChatSlashCommand::Hotkeys
                         | ChatSlashCommand::Provider(_)
                         | ChatSlashCommand::Model(_)
                         | ChatSlashCommand::Thinking(_)
