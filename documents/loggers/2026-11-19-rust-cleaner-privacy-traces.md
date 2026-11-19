@@ -53,3 +53,9 @@
 ## 2026-11-19 Batch 19 Windows shortcut target parity
 
 - 上游 Kudu shortcut target resolver 会区分 missing 与 unknown。Rust Windows provider 现在要求 drive/UNC root 可达并收到明确 `NotFound`，才将目标列为断链；离线 share、访问拒绝、其它 I/O 错误及非支持 URI 均跳过。扫描指纹复核、SHA-256、用户确认和回收站处置未改。`rustfmt --check` 与 `git diff --check` 通过；未运行 Windows target 构建、扫描或处置。
+
+## 2026-11-19 Batch 21 Windows/Mac privacy trace safety review
+
+- Windows Registry MRU remains unimplemented. Generic per-value cleanup has no grouped typed-value/subkey snapshot or order-metadata partial-failure contract. The existing Kudu backup provider requires elevation and writes integrity seals under HKLM; the Privacy Traces panel only owns the POSIX provider. A safe implementation needs a verifiable non-elevated HKCU backup path, exact list snapshots, revalidation after backup, a grouped clear action, and localized partial results. No admin-only behavior narrowing was introduced.
+- macOS `LSQuarantineEvent` remains unimplemented. Upstream validates the database by path and later opens it again through SQLite; `-nofollow` prevents a symlink but not replacement of a regular file between validation and open, and WAL/SHM identity is not snapshotted. A safe implementation needs a custom SQLite VFS constrained to the retained directory fd and `openat`/`O_NOFOLLOW`, with cancellable bounded transactions and explicit secure-delete/checkpoint partial status. No path-based subprocess mutation was introduced.
+- No tests or builds were run for these read-only contract audits. Legacy files remain pending parity and reachability review.

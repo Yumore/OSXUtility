@@ -1638,3 +1638,10 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Windows Kudu registry MRU 仍不能安全使用通用逐值删除接口：缺少按 MRU 列表分组的身份快照/复核、全组备份、子键操作和部分失败时保留排序值契约。本批没有实现此功能。Pi durable SQLite/canonical JSONL、macOS quarantine SQLite、全量 legacy 可达性复核也保持开放；本批未删除旧语言源码。
 - tracked source count（固定显式后缀组）为 Rust 725、JS/TS 553、PowerShell 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。文件数量不是迁移率。
 - Rust 2021 定向 rustfmt、`git diff --check` 与锁定离线 macOS `app-unified` host Cargo check 通过；check 仅覆盖 macOS host 路径，未覆盖 Windows-only Android status/CLI。未运行测试、设备、GUI、Windows/Linux target 或 Machunt 实际扫描验证。
+
+## 2026-11-19 Batch 21 Rust 迁移增量
+
+- Pi Material Agent composer 为已注册原生扩展命令增加 `/` 前缀建议，最多显示 50 项，支持方向键选择和 Tab 补全。发送精确注册的 `/name args` 时复用 `invoke_extension_command` 的既有 callback 参数结构，不进入模型 prompt；未知 slash 文本、有附件草稿继续走普通 prompt，扩展自动发送倒计时不会执行 slash 命令。固定提示已加入简中/繁中/英语。此切片仅覆盖原生扩展命令，pi-rust 内建 help/clear/exit/model/context 与技能/模板资源命令仍未统一映射到 Material 动作。
+- 固定 pi-rust `668d7d7b570954715f7781bf22e005ad83d51b2e` 的普通 session JSONL 已由 Material 会话列表 `JsonlSessionRepo` 和上游 session pipeline 共用；durable SQLite 是分离的 journal-frame capability，并非完整 JSONL 历史。本批没有创建第二套历史存储。Windows MRU 与 macOS `LSQuarantineEvent` SQLite 经复核仍缺安全实现接缝：前者需要非提权且可验证的 HKCU 备份、精确分组快照和部分失败契约；后者需要覆盖主库/WAL/SHM 的 descriptor-anchored SQLite VFS。
+- 当前 tracked source inventory：Rust 726、JS/TS 553、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。计数包含上游/打包代码，不能表示功能完成率。Windows/Mac 安全缺口、pi-rust 内建命令映射与其他 legacy 可达性审计仍开放，本批没有删除旧语言源码。
+- 定向 Rust 2021 rustfmt、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；保留既存 Android integration/Homebrew dead-code 警告及 `block 0.1.6` future-incompatibility 提示。未运行测试、GUI/扩展运行、Windows/Linux target 构建或运行。

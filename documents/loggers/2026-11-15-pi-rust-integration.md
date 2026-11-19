@@ -584,3 +584,9 @@
 - Material activity 卡现显示直接 extension command callback 的名称、成功/失败和耗时；命令名剔除控制字符并限长，命令记录最多 64 条，不存 callback 参数、输出、凭据或文件路径。保留原 approval、dispatch、keepalive 与 extension session 行为。
 - Loader diagnostics 仍未迁移：固定 pi-rust `prepare_extensions` 使用 `NullDiagnostics` 且隐藏 resource lease/lifecycle 状态；绕过它调用低层 loader 会跳过预检或重复注册。安全接入仍需要上游 diagnostic sink/read seam。
 - 实现提交 `597ee458`；本批 app-unified macOS host Cargo check、定向 Rustfmt 与 `git diff --check` 通过，未运行测试或扩展运行时 UI 验收。
+
+## 2026-11-19 Batch 21 slash extension-command autocomplete
+
+- Material Agent composer now shows prefix suggestions from the current registered native extension-command list, capped at 50. Up/Down selects and Tab inserts the canonical `/name` and a separating space. Sending an exact registered `/name args` uses the existing `invoke_extension_command` callback with the same JSON `{command,args}` shape as the extension-command card. Unknown slash input and drafts with image/text attachments remain on the normal model prompt path; extension editor auto-send explicitly bypasses slash dispatch.
+- This slice does not cover pi-rust built-in `/help`, `/clear`, `/exit`, `/model`, `/context`, or discovered skill/template commands; their Material action mapping remains open. The app already uses canonical upstream JSONL session storage, so no duplicate session history was added.
+- The new labels are available in Simplified Chinese, Traditional Chinese, and English. Targeted Rust 2021 `rustfmt --check`, `git diff --check`, and locked/offline macOS host `cargo check` passed. No tests, GUI, extension runtime, or Windows/Linux target validation was run.
