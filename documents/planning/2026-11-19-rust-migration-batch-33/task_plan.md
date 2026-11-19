@@ -8,7 +8,7 @@ Replace the Pi Material chat's `/help` unavailable notice with a localized help 
 
 ## Next Step
 
-Finish the demand/logger records, commit and push the reviewed help integration, then continue the next migration slice.
+Batch 33 is complete and pushed as `daff299e`; the overall Rust migration remains open.
 
 ## Current Phase
 
@@ -47,9 +47,9 @@ Phase 5
 ### Phase 5: Delivery
 
 - [x] Update the existing Pi integration demand/logger records.
-- [ ] Commit, push under standing authorization, and verify remote/worktree state.
-- [ ] Continue the Rust migration; overall work remains incomplete.
-- **Status:** in_progress
+- [x] Commit, push under standing authorization, and verify remote/worktree state.
+- [x] Continue the Rust migration; overall work remains incomplete.
+- **Status:** complete
 
 ## Decisions
 
