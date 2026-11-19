@@ -9,12 +9,16 @@ use app_core::ccleaner_rule_estimate::{
 use app_core::ccleaner_rules::CcleanerRule;
 use app_material::ThemeMode;
 use eframe::egui;
+use std::collections::HashMap;
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
 enum WorkerMessage {
-    Estimate(Result<CcleanerRuleEstimateReport, String>),
+    Estimate {
+        generation: u64,
+        result: Result<CcleanerRuleEstimateReport, String>,
+    },
 }
 
 /// Read-only size estimates for the existing Windows C Cleaner Plus rule sets.
@@ -28,6 +32,8 @@ pub(super) struct CcleanerRuleEstimatePanel {
     cancellation: CancellationToken,
     progress: Arc<Mutex<Option<CcleanerRuleEstimateProgress>>>,
     receiver: Option<mpsc::Receiver<WorkerMessage>>,
+    generation: u64,
+    active_generation: Option<u64>,
     report: Option<CcleanerRuleEstimateReport>,
     busy: bool,
     error: Option<String>,
@@ -53,6 +59,8 @@ impl CcleanerRuleEstimatePanel {
             cancellation: CancellationToken::default(),
             progress: Arc::new(Mutex::new(None)),
             receiver: None,
+            generation: 0,
+            active_generation: None,
             report: None,
             busy: false,
             error: None,
@@ -70,12 +78,30 @@ impl CcleanerRuleEstimatePanel {
         builtin_count: usize,
         custom_count: usize,
     ) {
+        self.generation = self.generation.wrapping_add(1);
+        if self.busy {
+            self.cancellation.cancel();
+        }
         self.rules = rules;
         self.builtin_count = builtin_count;
         self.custom_count = custom_count;
+        self.progress = Arc::new(Mutex::new(None));
         self.report = None;
         self.error = None;
         self.notice = None;
+    }
+
+    pub(super) fn size_estimates_by_identity(&self) -> HashMap<String, u64> {
+        self.report
+            .as_ref()
+            .map(|report| {
+                report
+                    .estimates
+                    .iter()
+                    .map(|estimate| (estimate.rule_identity.clone(), estimate.byte_count))
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     pub(super) fn set_rule_load_error(&mut self, error: Option<String>) {
@@ -274,6 +300,9 @@ impl CcleanerRuleEstimatePanel {
             return;
         }
         self.cancellation = CancellationToken::default();
+        self.generation = self.generation.wrapping_add(1);
+        let generation = self.generation;
+        self.active_generation = Some(generation);
         self.progress = Arc::new(Mutex::new(None));
         self.report = None;
         self.error = None;
@@ -291,7 +320,7 @@ impl CcleanerRuleEstimatePanel {
                     *slot = Some(update);
                 }
             });
-            let _ = sender.send(WorkerMessage::Estimate(result));
+            let _ = sender.send(WorkerMessage::Estimate { generation, result });
         });
     }
 
@@ -305,6 +334,10 @@ impl CcleanerRuleEstimatePanel {
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.receiver = None;
                 self.busy = false;
+                let active_generation = self.active_generation.take();
+                if active_generation != Some(self.generation) {
+                    return;
+                }
                 self.error = Some("The rule estimate stopped unexpectedly.".to_owned());
                 self.activity_tasks.record_sampled_session_error(
                     "C Cleaner Plus rule estimate",
@@ -316,8 +349,15 @@ impl CcleanerRuleEstimatePanel {
         };
         self.receiver = None;
         self.busy = false;
+        self.active_generation = None;
         match message {
-            WorkerMessage::Estimate(Ok(report)) => {
+            WorkerMessage::Estimate {
+                generation,
+                result: _,
+            } if generation != self.generation => return,
+            WorkerMessage::Estimate {
+                result: Ok(report), ..
+            } => {
                 let partial = !report.cancelled
                     && !report.budget_exhausted
                     && report
@@ -338,7 +378,9 @@ impl CcleanerRuleEstimatePanel {
                 });
                 self.report = Some(report);
             }
-            WorkerMessage::Estimate(Err(error)) => {
+            WorkerMessage::Estimate {
+                result: Err(error), ..
+            } => {
                 self.activity_tasks.record_sampled_session_error(
                     "C Cleaner Plus rule estimate",
                     "The rule size estimate failed; details remain in Cleanup.",

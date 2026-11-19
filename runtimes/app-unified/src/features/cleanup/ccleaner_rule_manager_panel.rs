@@ -10,6 +10,7 @@ use app_core::ccleaner_rules::{
 };
 use app_material::ThemeMode;
 use eframe::egui;
+use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::Arc;
 use tempfile::Builder;
@@ -20,6 +21,7 @@ enum RuleManagerDisplaySort {
     Manual,
     Name,
     Path,
+    Size,
 }
 
 pub(super) struct CcleanerRuleManagerPanel {
@@ -30,6 +32,7 @@ pub(super) struct CcleanerRuleManagerPanel {
     preferences: CcleanerRuleManagerPreferences,
     query: String,
     display_sort: RuleManagerDisplaySort,
+    size_sort_ascending: bool,
     enabled_range_anchor: Option<String>,
     new_name: String,
     new_path: String,
@@ -70,6 +73,7 @@ impl CcleanerRuleManagerPanel {
             preferences,
             query: String::new(),
             display_sort: RuleManagerDisplaySort::Manual,
+            size_sort_ascending: false,
             enabled_range_anchor: None,
             new_name: String::new(),
             new_path: String::new(),
@@ -278,6 +282,7 @@ impl CcleanerRuleManagerPanel {
         language: Language,
         auto_save_enabled: bool,
         operations_busy: bool,
+        estimated_sizes: &HashMap<String, u64>,
     ) -> bool {
         let mut changed = false;
         let mut save_requested = false;
@@ -362,6 +367,7 @@ impl CcleanerRuleManagerPanel {
                         .desired_width(260.0),
                 );
                 ui.label(text(language, "rule_manager_sort_label"));
+                let previous_sort = self.display_sort;
                 egui::ComboBox::from_id_salt("ccleaner_rule_manager_display_sort")
                     .selected_text(text(
                         language,
@@ -369,6 +375,7 @@ impl CcleanerRuleManagerPanel {
                             RuleManagerDisplaySort::Manual => "rule_manager_sort_default",
                             RuleManagerDisplaySort::Name => "rule_manager_sort_name",
                             RuleManagerDisplaySort::Path => "rule_manager_sort_path",
+                            RuleManagerDisplaySort::Size => "rule_manager_sort_size",
                         },
                     ))
                     .show_ui(ui, |ui| {
@@ -376,10 +383,16 @@ impl CcleanerRuleManagerPanel {
                             (RuleManagerDisplaySort::Manual, "rule_manager_sort_default"),
                             (RuleManagerDisplaySort::Name, "rule_manager_sort_name"),
                             (RuleManagerDisplaySort::Path, "rule_manager_sort_path"),
+                            (RuleManagerDisplaySort::Size, "rule_manager_sort_size"),
                         ] {
                             ui.selectable_value(&mut self.display_sort, sort, text(language, key));
                         }
                     });
+                if self.display_sort != previous_sort
+                    && self.display_sort == RuleManagerDisplaySort::Size
+                {
+                    self.size_sort_ascending = false;
+                }
                 let visible_rule_count = self
                     .builtin_rules
                     .iter()
@@ -489,10 +502,36 @@ impl CcleanerRuleManagerPanel {
                         .to_lowercase()
                         .cmp(&display_rule_path(self.rule_at(right.1, right.2)).to_lowercase())
                 }),
+                RuleManagerDisplaySort::Size if self.size_sort_ascending => {
+                    visible_rule_indices.sort_by_cached_key(|(_, is_custom, index)| {
+                        let identity = ccleaner_rule_identity(self.rule_at(*is_custom, *index));
+                        estimated_sizes.get(&identity).copied().unwrap_or(0)
+                    });
+                }
+                RuleManagerDisplaySort::Size => {
+                    visible_rule_indices.sort_by_cached_key(|(_, is_custom, index)| {
+                        let identity = ccleaner_rule_identity(self.rule_at(*is_custom, *index));
+                        std::cmp::Reverse(estimated_sizes.get(&identity).copied().unwrap_or(0))
+                    });
+                }
             }
 
             ui.separator();
             let shift_pressed = ui.input(|input| input.modifiers.shift);
+            let size_header_text = if self.display_sort == RuleManagerDisplaySort::Size {
+                format!(
+                    "{} {}",
+                    text(language, "rule_manager_size"),
+                    if self.size_sort_ascending {
+                        "↑"
+                    } else {
+                        "↓"
+                    }
+                )
+            } else {
+                text(language, "rule_manager_size").to_owned()
+            };
+            let mut size_header_clicked = false;
             egui_extras::TableBuilder::new(ui)
                 .id_salt("ccleaner_rule_manager_rows")
                 .striped(true)
@@ -501,6 +540,7 @@ impl CcleanerRuleManagerPanel {
                 .column(egui_extras::Column::initial(64.0).at_least(52.0))
                 .column(egui_extras::Column::initial(110.0).at_least(90.0))
                 .column(egui_extras::Column::initial(170.0).at_least(120.0))
+                .column(egui_extras::Column::initial(84.0).at_least(72.0))
                 .column(egui_extras::Column::initial(65.0).at_least(55.0))
                 .column(egui_extras::Column::initial(130.0).at_least(90.0))
                 .column(egui_extras::Column::initial(200.0).at_least(180.0))
@@ -513,6 +553,11 @@ impl CcleanerRuleManagerPanel {
                     });
                     header.col(|ui| {
                         ui.strong(text(language, "rule_manager_path"));
+                    });
+                    header.col(|ui| {
+                        if ui.button(&size_header_text).clicked() {
+                            size_header_clicked = true;
+                        }
                     });
                     header.col(|ui| {
                         ui.strong(text(language, "rule_manager_type"));
@@ -678,6 +723,19 @@ impl CcleanerRuleManagerPanel {
                                 } else {
                                     &self.builtin_rules[index]
                                 };
+                                let identity = ccleaner_rule_identity(rule);
+                                if let Some(size) = estimated_sizes.get(&identity).copied() {
+                                    if size > 0 {
+                                        ui.label(format_rule_size(size));
+                                    }
+                                }
+                            });
+                            row.col(|ui| {
+                                let rule = if is_custom {
+                                    &self.custom_rules[index]
+                                } else {
+                                    &self.builtin_rules[index]
+                                };
                                 let label = kind_label(language, rule.kind);
                                 if allow_reorder {
                                     ui.dnd_drag_source(
@@ -821,6 +879,14 @@ impl CcleanerRuleManagerPanel {
                         self.begin_edit(rule);
                     }
                 });
+            if size_header_clicked {
+                if self.display_sort == RuleManagerDisplaySort::Size {
+                    self.size_sort_ascending = !self.size_sort_ascending;
+                } else {
+                    self.display_sort = RuleManagerDisplaySort::Size;
+                    self.size_sort_ascending = false;
+                }
+            }
 
             ui.separator();
             let form_title = if self.editing_rule.is_some() {
@@ -1412,6 +1478,17 @@ fn display_rule_path(rule: &CcleanerRule) -> String {
     } else {
         rule.path.clone()
     }
+}
+
+fn format_rule_size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut size = bytes as f64;
+    let mut unit = 0usize;
+    while size >= 1024.0 && unit + 1 < UNITS.len() {
+        size /= 1024.0;
+        unit += 1;
+    }
+    format!("{size:.2} {}", UNITS[unit])
 }
 
 fn show_rule_path_context_menu(

@@ -928,12 +928,16 @@ impl UnifiedApp {
             #[cfg(windows)]
             CleanupTab::CcleanerRuleManager => {
                 let operations_busy = self.cleanup_busy() || self.security_operation_running();
+                let estimated_sizes = self
+                    .ccleaner_rule_estimate_panel
+                    .size_estimates_by_identity();
                 let changed = self.ccleaner_rule_manager_panel.show(
                     ui,
                     self.theme,
                     self.preferences.language,
                     self.preferences.ccleaner_auto_save,
                     operations_busy,
+                    &estimated_sizes,
                 );
                 if changed {
                     let (builtin_rules, custom_rules) = self.ccleaner_rule_manager_panel.rules();

@@ -4,9 +4,9 @@ use app_core::ccleaner_rule_estimate::{
 };
 #[cfg(windows)]
 use app_core::ccleaner_rule_estimate::{CcleanerRuleEstimateStatus, CcleanerRuleSizeEstimate};
-use app_core::ccleaner_rules::CcleanerRule;
 #[cfg(windows)]
 use app_core::ccleaner_rules::CleanupRuleKind;
+use app_core::ccleaner_rules::{ccleaner_rule_identity, CcleanerRule};
 #[cfg(windows)]
 use std::path::{Path, PathBuf};
 #[cfg(windows)]
@@ -267,6 +267,7 @@ fn estimate_one_rule(rule: &CcleanerRule, budget: &mut ScanBudget<'_>) -> Cclean
         )
     };
     CcleanerRuleSizeEstimate {
+        rule_identity: ccleaner_rule_identity(rule),
         name: rule.name.clone(),
         path: normalized,
         kind: rule.kind,
@@ -499,6 +500,7 @@ fn push_error(scan: &mut RuleScan, error: String) {
 #[cfg(windows)]
 fn skipped_estimate(rule: &CcleanerRule, detail: String) -> CcleanerRuleSizeEstimate {
     CcleanerRuleSizeEstimate {
+        rule_identity: ccleaner_rule_identity(rule),
         name: rule.name.clone(),
         path: rule.path.clone(),
         kind: rule.kind,
@@ -522,6 +524,7 @@ fn mark_budget_partial(estimate: &mut CcleanerRuleSizeEstimate, visited_entries:
 #[cfg(windows)]
 fn missing_estimate(rule: &CcleanerRule, path: String) -> CcleanerRuleSizeEstimate {
     CcleanerRuleSizeEstimate {
+        rule_identity: ccleaner_rule_identity(rule),
         name: rule.name.clone(),
         path,
         kind: rule.kind,

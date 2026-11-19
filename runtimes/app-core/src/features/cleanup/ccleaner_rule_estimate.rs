@@ -13,6 +13,8 @@ pub enum CcleanerRuleEstimateStatus {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CcleanerRuleSizeEstimate {
+    /// Exact identity of the input rule, retained before the provider normalizes its path.
+    pub rule_identity: String,
     pub name: String,
     pub path: String,
     pub kind: CleanupRuleKind,
@@ -65,6 +67,7 @@ mod tests {
         let report = CcleanerRuleEstimateReport {
             estimates: vec![
                 CcleanerRuleSizeEstimate {
+                    rule_identity: "first".to_owned(),
                     name: "first".to_owned(),
                     path: "C:\\Temp".to_owned(),
                     kind: CleanupRuleKind::Directory,
@@ -74,6 +77,7 @@ mod tests {
                     detail: None,
                 },
                 CcleanerRuleSizeEstimate {
+                    rule_identity: "second".to_owned(),
                     name: "second".to_owned(),
                     path: "C:\\Temp\\item.tmp".to_owned(),
                     kind: CleanupRuleKind::File,

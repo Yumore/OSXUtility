@@ -8651,6 +8651,8 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "rule_manager_sort_default" => ["默认顺序", "預設順序", "Original order"],
         "rule_manager_sort_name" => ["按名称", "依名稱", "By name"],
         "rule_manager_sort_path" => ["按路径", "依路徑", "By path"],
+        "rule_manager_sort_size" => ["按大小", "依大小", "By size"],
+        "rule_manager_size" => ["大小", "大小", "Size"],
         "rule_manager_filter_hint" => [
             "名称、路径或备注",
             "名稱、路徑或備註",
