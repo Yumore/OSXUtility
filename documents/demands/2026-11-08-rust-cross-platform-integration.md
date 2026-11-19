@@ -1,4 +1,4 @@
-# 2026-11-19 Rust 跨平台整合 OSXUtility 与 AntiDefender
+# 2026-11-20 Rust 跨平台整合 OSXUtility 与 AntiDefender
 
 ## 目标
 
@@ -1831,3 +1831,10 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Import is idle-only and cannot replace a session while a turn, tool approval, OAuth flow, extension dialog, or attachment is active. User-facing errors are localized and do not echo local paths. Help and slash autocomplete list the command.
 - Upstream reference: pi-rust `668d7d7b570954715f7781bf22e005ad83d51b2e` (0.24.0, MIT); license and notice are retained in `LICENSES/third-party/`. Overall feature parity and legacy cleanup remain incomplete.
 - Tracked source-family inventory after this batch: Rust 741, JavaScript/TypeScript 553, PowerShell 229, Python 3, shell 4, CMD/BAT 1, Swift 0, C# 0. Counts include upstream, tests, packaging, and support files; they are not a migration percentage. Full feature parity and legacy-source cleanup remain incomplete.
+
+## 2026-11-20 Machunt DNS 与网络代理检查迁入 Rust
+
+- Machunt section 9 的 DNS nameserver 与 network proxy 只读盘点已迁入 macOS Rust 审计；Hosts 文件逻辑继续使用现有 Rust 模块。
+- Rust 直接以固定参数运行 `/usr/sbin/scutil --dns` 和 `--proxy`，每次最多 5 秒、每流 1 MiB；DNS 行按上游 selector 提取后去重排序，代理行按上游 `Enable|Proxy|HTTPS|HTTP ` 规则筛选。每类最多显示 24 行、每行最多 256 字符，并过滤控制字符。查询失败和达到显示限制有三语备注；这些信息不新增风险发现或扣分。
+- Machunt Bash 副本和 MIT 声明继续保留，尚有独立扫描模式和其他未迁移区段；本批没有达到删除源文件的 parity/可达性条件。
+- 验证结果、构建边界及未运行的测试/真实系统扫描见 Batch 60 planning 与 logger 记录。

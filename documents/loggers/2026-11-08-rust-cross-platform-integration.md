@@ -1,4 +1,4 @@
-# 2026-11-19 Rust 跨平台整合记录
+# 2026-11-20 Rust 跨平台整合记录
 
 - 2026-11-19 Batch 32：将 Machunt 可选的最近 12 小时 macOS unified-log triage 接入原生 Rust 与 Material UI。查询固定参数、默认关闭，30 秒超时、1 MiB 排空式 stdout 上限、最多 40 行及每行 512 字符；部分结果有显式提示，匹配行只在当前报告内，自动化历史仅存摘要。锁定离线 macOS `app-unified` host Cargo check、定向格式检查、本地化静态检查、差异检查和 planning 校验通过。未运行测试、macOS 实际查询或 GUI。旧 Machunt 脚本保留，整体 Rust 迁移仍未完成。
 
@@ -861,3 +861,11 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - Removed its obsolete SHA-256 manifest row and static hygiene test reference. Updated the current Windows status matrix; historical migration records were left intact.
 - Validation: repository reference audit now finds no active test, release, or source reference to the deleted path; `git diff --check` and explicit plan validation passed. Tests were not run. No Windows release or GUI launch was performed.
 - Tracked source-family count changed from PowerShell 229 to 228; Rust 742, JS/TS 553, Python 3, shell 4, cmd/bat 1, Swift/C# 0 remain. Counts include upstream, support, and build code and are not a migration percentage. Other first-party compatibility and build scripts remain under review.
+
+## 2026-11-20 Batch 60 Machunt DNS and proxy inventory
+
+- Migrated Machunt section 9's read-only DNS nameserver and proxy inventory into the native macOS Rust audit. Existing Rust Hosts parsing remains unchanged.
+- Rust calls `/usr/sbin/scutil` directly with fixed `--dns` and `--proxy` arguments. Each command is bounded to 5 seconds and 1 MiB per output stream. DNS rows are selected by `nameserver[`, deduplicated and sorted; proxy rows follow the upstream case-insensitive `Enable|Proxy|HTTPS|HTTP ` selector. Each report note retains at most 24 rows, 256 characters per row, and removes control characters.
+- Added Simplified Chinese, Traditional Chinese, and English summaries and explicit incomplete/display-limit notes. Query output remains informational, creates no finding or score penalty, and does not enter persistent automation details.
+- The retained Machunt Bash source and MIT notices are unchanged; standalone source still contains other behavior without native parity, so this partial audit did not justify cleanup.
+- Validation and limits are recorded in `documents/planning/2026-11-20-rust-migration-batch-60-macos-dns-proxy/`. No tests, desktop UI, live `scutil` scan, Windows/Linux target, or runtime verification was performed.

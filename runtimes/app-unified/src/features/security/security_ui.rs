@@ -21,6 +21,15 @@ fn localized_launch_category(
 }
 
 fn localized_machunt_note(language: crate::language::Language, note: &str) -> String {
+    if let Some(servers) = note.strip_prefix("Configured DNS servers: ") {
+        return crate::language::text(language, "machunt_dns_servers")
+            .replace("{servers}", servers);
+    }
+    if let Some(settings) = note.strip_prefix("Network proxies: ") {
+        return crate::language::text(language, "machunt_proxy_settings")
+            .replace("{settings}", settings);
+    }
+
     for browser in ["Safari", "Chrome", "Brave", "Microsoft Edge"] {
         let prefix = format!("{browser} extension: ");
         if let Some(detail) = note.strip_prefix(&prefix) {
@@ -31,6 +40,20 @@ fn localized_machunt_note(language: crate::language::Language, note: &str) -> St
     }
 
     let key = match note {
+        "No DNS nameserver rows were reported." => "machunt_dns_none",
+        "The DNS server query failed or was incomplete; results may be incomplete." => {
+            "machunt_dns_incomplete"
+        }
+        "The DNS server inventory reached a display limit; results may be incomplete." => {
+            "machunt_dns_capped"
+        }
+        "No network proxy rows were reported." => "machunt_proxy_none",
+        "The network proxy query failed or was incomplete; results may be incomplete." => {
+            "machunt_proxy_incomplete"
+        }
+        "The network proxy inventory reached a display limit; results may be incomplete." => {
+            "machunt_proxy_capped"
+        }
         "No Safari extensions found." => "machunt_browser_extensions_empty",
         "The browser extension inventory reached its scan limit; results may be incomplete." => {
             "machunt_browser_extensions_limit"
