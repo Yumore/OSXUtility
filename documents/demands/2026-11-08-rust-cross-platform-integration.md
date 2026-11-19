@@ -1756,3 +1756,10 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - 非管理员用户可生成当前用户注册表备份并执行 HKCU 清理；Recovery Centre 的注册表导入仍沿用现有管理员权限要求。该密封不防御同一用户账户被攻陷。Jump Lists、ShellBags、UserAssist、Timeline、Recall 与剪贴板历史未加入。
 - 上游对照：Kudu v3.8.0，commit `f7fbe86ff8b604349ff91cb0c47ebdafb67f01a9`，MIT；没有复制或修改上游 TypeScript，也没有删除旧语言源码。
 - 验证：锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified`、变更叶文件格式检查与 `git diff --check` 通过。Windows GNU target 标准库缺失；直接在 macOS host 检查 Windows adapter 会因其 Windows 专属标准库/API 失败，不能作为 Windows 编译证据。未运行测试、GUI、Windows target、注册表扫描或实际清理；全工程 Rust 迁移和 legacy reachability 审计仍未完成。
+
+## 2026-11-19 Batch 36-37 Rust 迁移进度
+
+- Batch 36 完成 macOS `LSQuarantineEvent` SQLite 清理的安全可行性审计，没有修改代码或打开系统数据库。当前 provider 不能证明主库替换保护、rollback journal/WAL/SHM 同目录锁语义及崩溃恢复；通过路径子进程或同目录临时硬链接无法保持这些保证，因此暂缓实现并记录缺失的身份锚定 VFS/sidecar、取消和 checkpoint 部分结果契约。审计提交 `ee8f1ab0` 已推送。
+- Batch 37 将 Pi Material Markdown 链接接入显式可点击项，保留 pinned `rpi-tui::Markdown` 原始渲染；从固定 `pulldown-cmark` 0.12.2 解析 CommonMark Link 事件，只允许无凭据且有主机的 HTTP(S) 地址。每条消息最多 32 个去重链接，Markdown 源最多 2 MiB，URL 最多 2,048 字符，链接标签最多 120 字符；流式消息完成后才解析。简中、繁中、英语本地化已加入。提交 `5dea4836` 已推送。
+- Batch 37 验证：四个 Rust 文件的定向 rustfmt、三语本地化静态检查、`git diff --check` 和锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。编译有既存 Android recovery/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告；未运行测试、GUI、模型请求或 Windows/Linux target 构建与运行。
+- 当前 tracked 源码家族计数：Rust 736、JS/TS 553、PowerShell（`.ps1`/`.psm1`/`.psd1`）220、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。文件数不是功能迁移百分比；Pi TUI 其他组件、Kudu Windows Jump Lists 等范围、全工程非 Rust 可达性审计和旧语言清理仍未完成。整体 Rust 迁移继续进行。
