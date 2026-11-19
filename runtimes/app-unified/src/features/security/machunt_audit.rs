@@ -24,6 +24,8 @@ mod configuration_profiles;
 #[cfg(target_os = "macos")]
 #[path = "machunt_audit/environment_persistence.rs"]
 mod environment_persistence;
+#[path = "machunt_audit/export.rs"]
+pub mod export;
 #[cfg(target_os = "macos")]
 #[path = "machunt_audit/hosts_mappings.rs"]
 mod hosts_mappings;

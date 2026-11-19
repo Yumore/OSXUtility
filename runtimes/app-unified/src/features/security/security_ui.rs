@@ -3,9 +3,44 @@ use crate::{
     engine_settings_ui, loading, material_card, memory_automation, platform, rootkit_ui, security,
     yara_ui,
 };
+use crate::machunt_audit;
 use app_core::defender_status::DefenderStatus;
 use eframe::egui;
+use std::path::PathBuf;
 use std::sync::mpsc;
+
+#[derive(Clone, Copy)]
+enum MachuntExportFormat {
+    Text,
+    Json,
+    Html,
+}
+
+impl MachuntExportFormat {
+    fn extension(self) -> &'static str {
+        match self {
+            Self::Text => "txt",
+            Self::Json => "json",
+            Self::Html => "html",
+        }
+    }
+
+    fn label_key(self) -> &'static str {
+        match self {
+            Self::Text => "machunt_export_text",
+            Self::Json => "machunt_export_json",
+            Self::Html => "machunt_export_html",
+        }
+    }
+
+    fn render(self, report: &machunt_audit::Report) -> Result<String, String> {
+        match self {
+            Self::Text => machunt_audit::export::text(report),
+            Self::Json => machunt_audit::export::json(report),
+            Self::Html => machunt_audit::export::html(report),
+        }
+    }
+}
 
 fn localized_launch_category(
     language: crate::language::Language,
@@ -832,6 +867,7 @@ impl UnifiedApp {
                 ui.colored_label(app_material::error(), error);
             }
             let mut accept_machunt_baseline_clicked = false;
+            let mut machunt_export_request: Option<(MachuntExportFormat, PathBuf)> = None;
             if let Some(report) = &self.machunt_audit_report {
                 material_card(ui, self.theme, |ui| {
                     ui.label(
@@ -900,6 +936,25 @@ impl UnifiedApp {
                             });
                     }
                     ui.small(text("machunt_review_note"));
+                    ui.small(text("machunt_export_privacy"));
+                    ui.horizontal_wrapped(|ui| {
+                        for format in [
+                            MachuntExportFormat::Text,
+                            MachuntExportFormat::Json,
+                            MachuntExportFormat::Html,
+                        ] {
+                            if ui.button(text(format.label_key())).clicked() {
+                                let filename = format!("machunt-report.{}", format.extension());
+                                if let Some(path) = rfd::FileDialog::new()
+                                    .add_filter(text(format.label_key()), &[format.extension()])
+                                    .set_file_name(filename)
+                                    .save_file()
+                                {
+                                    machunt_export_request = Some((format, path));
+                                }
+                            }
+                        }
+                    });
                     if report.baseline_snapshot.is_some() {
                         ui.small(text("machunt_baseline_privacy"));
                         if ui.button(text("machunt_baseline_accept")).clicked() {
@@ -907,6 +962,28 @@ impl UnifiedApp {
                         }
                     }
                 });
+            }
+            if let Some((format, path)) = machunt_export_request {
+                let succeeded = self
+                    .machunt_audit_report
+                    .as_ref()
+                    .and_then(|report| format.render(report).ok())
+                    .is_some_and(|contents| std::fs::write(path, contents).is_ok());
+                self.machunt_export_succeeded = Some(succeeded);
+            }
+            if let Some(succeeded) = self.machunt_export_succeeded {
+                ui.colored_label(
+                    if succeeded {
+                        app_material::success()
+                    } else {
+                        app_material::error()
+                    },
+                    text(if succeeded {
+                        "machunt_export_succeeded"
+                    } else {
+                        "machunt_export_failed"
+                    }),
+                );
             }
             if accept_machunt_baseline_clicked {
                 self.accept_machunt_baseline();

@@ -1884,3 +1884,11 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Machunt section 20 的默认网关、en0 Wi-Fi 网络名称、ARP 邻居行和重复 MAC 地址详情已接入原生 Rust Material 报告。重复 MAC 仍沿用既有 4 分扣分和一个 other finding；其余网络状态为信息项，不新增分数。
 - 使用固定参数调用 `route -n get default`、`ipconfig getsummary en0` 和一次 `arp -an`；网关/Wi-Fi 查询各限时 5 秒和 256 KiB，ARP 限时 8 秒和 1 MiB。报告最多显示 40 条 ARP 行、每行 384 字符；网关和 Wi-Fi 名称最多 128 字符，控制字符会过滤。信息只显示在当前报告，不进入自动化历史。
 - 三语隐私说明已补充网关、Wi-Fi 名称和 ARP 数据范围。验证和平台限制见 `documents/planning/2026-11-20-rust-migration-batch-66-machunt-network-details/`。
+
+## 2026-11-20 Batch 69 Machunt 报告导出迁入 Rust
+
+- Machunt 原 Bash 工具默认生成文本报告，并支持额外生成 JSON 摘要和独立 HTML 报告；原生 Rust Material 面板此前只显示当前报告，没有保存入口。
+- Rust 报告卡现可由用户选择位置，导出文本、JSON 或自包含 HTML；不自动复制到桌面，也不将报告正文写入自动化历史。格式化和写出限制为 2 MiB。
+- 导出内容来自当前已完成的只读 Rust 扫描结果，包含发现详情、网络备注、路径及可选深度统一日志检查的完成状态。面板以简中、繁中、英语说明保存范围，并显示通用成功/失败状态；HTML 中的动态报告内容经过转义。
+- Machunt Bash 上游副本和 MIT 声明继续保留；独立脚本的完整运行行为与可达性审查尚未完成，不能据本批删除旧来源。
+- 验证级别、当前构建结果和未覆盖平台见 `documents/planning/2026-11-20-rust-migration-batch-69-machunt-report-export/`。

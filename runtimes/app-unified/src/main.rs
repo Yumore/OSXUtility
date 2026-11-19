@@ -1171,6 +1171,7 @@ struct UnifiedApp {
     pending_permission_audit: Option<Receiver<Result<permission_audit::Report, String>>>,
     machunt_audit_report: Option<machunt_audit::Report>,
     machunt_audit_error: Option<String>,
+    machunt_export_succeeded: Option<bool>,
     pending_machunt_audit: Option<Receiver<Result<machunt_audit::Report, String>>>,
     machunt_deep_log_enabled: bool,
     launch_item_report: Option<launch_items::Report>,
@@ -2857,6 +2858,7 @@ impl UnifiedApp {
             pending_permission_audit: None,
             machunt_audit_report: None,
             machunt_audit_error: None,
+            machunt_export_succeeded: None,
             pending_machunt_audit: None,
             machunt_deep_log_enabled: false,
             launch_item_report: None,
@@ -3886,6 +3888,7 @@ impl UnifiedApp {
         });
         self.machunt_audit_report = None;
         self.machunt_audit_error = None;
+        self.machunt_export_succeeded = None;
         self.pending_machunt_audit = Some(receiver);
     }
 
