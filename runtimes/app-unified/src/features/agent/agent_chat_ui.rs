@@ -7,6 +7,7 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::sync::mpsc::TryRecvError;
 
+use crate::agent_image_preview::{ImagePreviewCache, ImagePreviewSource};
 use crate::agent_markdown_view::{self, MarkdownMessage};
 use crate::prompt_editor::PromptEditor;
 
@@ -562,6 +563,7 @@ pub(crate) struct AgentChatPanel {
     sessions: Vec<app_agent::ChatSessionInfo>,
     messages: Vec<ChatMessage>,
     rendered_messages: Vec<MarkdownMessage>,
+    image_preview_cache: ImagePreviewCache,
     extension_render_results: HashMap<String, app_agent::ChatExtensionRenderResult>,
     extension_render_requests: Option<Vec<app_agent::ChatExtensionRenderRequest>>,
     extension_render_batch: Option<u64>,
@@ -987,17 +989,23 @@ impl AgentChatPanel {
             }
             self.show_resources(ui, theme, language, can_manage_turn);
             let transcript_height = (ui.available_height() - 164.0).max(160.0);
-            let show_transcript = |ui: &mut egui::Ui| {
+            let messages = &self.messages;
+            let rendered_messages = &self.rendered_messages;
+            let current_session_id = self.current_session_id.as_deref();
+            let extension_render_results = &self.extension_render_results;
+            let streaming_index = self.streaming_index;
+            let image_preview_cache = &mut self.image_preview_cache;
+            let mut show_transcript = |ui: &mut egui::Ui| {
                 egui::ScrollArea::vertical()
                     .id_salt("agent_chat_transcript")
                     .max_height(transcript_height)
                     .stick_to_bottom(true)
                     .show(ui, |ui| {
-                        if self.messages.is_empty() {
+                        if messages.is_empty() {
                             ui.weak(language::text(language, "agent_chat_empty"));
                         }
-                        for (message, rendered) in
-                            self.messages.iter().zip(self.rendered_messages.iter())
+                        for (index, (message, rendered)) in
+                            messages.iter().zip(rendered_messages.iter()).enumerate()
                         {
                             super::material_card(ui, theme, |ui| {
                                 let role_key = match message.role {
@@ -1011,11 +1019,9 @@ impl AgentChatPanel {
                                 ui.add_space(4.0);
                                 let extension_result =
                                     message.extension_render.as_ref().and_then(|request| {
-                                        let key = extension_render_key(
-                                            self.current_session_id.as_deref(),
-                                            &request.key,
-                                        );
-                                        self.extension_render_results.get(&key)
+                                        let key =
+                                            extension_render_key(current_session_id, &request.key);
+                                        extension_render_results.get(&key)
                                     });
                                 if message.role == ChatRole::Extension {
                                     if let Some(result) =
@@ -1033,6 +1039,18 @@ impl AgentChatPanel {
                                         language::text(language, "agent_chat_image_count")
                                             .replace("{count}", &message.images.len().to_string()),
                                     );
+                                    if streaming_index != Some(index) {
+                                        for image in &message.images {
+                                            image_preview_cache.show(
+                                                ui,
+                                                ImagePreviewSource::Base64 {
+                                                    data: &image.data,
+                                                    mime_type: &image.mime_type,
+                                                },
+                                                language,
+                                            );
+                                        }
+                                    }
                                 }
                             });
                             ui.add_space(8.0);

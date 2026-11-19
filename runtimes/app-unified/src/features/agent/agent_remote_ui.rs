@@ -1,3 +1,4 @@
+use crate::agent_image_preview::{ImagePreviewCache, ImagePreviewSource, MAX_IMAGE_PREVIEW_BYTES};
 use crate::agent_markdown_view::MarkdownMessage;
 use crate::language::{self, Language};
 use app_agent::cli::session_driver::{
@@ -9,6 +10,7 @@ use eframe::egui::{self, RichText};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc as async_mpsc;
 use zeroize::{Zeroize, Zeroizing};
@@ -17,6 +19,7 @@ const REMOTE_TRANSCRIPT_LIMIT: usize = 256;
 const REMOTE_TEXT_LIMIT: usize = 32 * 1024;
 const REMOTE_ASSISTANT_BLOCK_LIMIT: usize = 128;
 const REMOTE_JSON_LIMIT: usize = 16 * 1024;
+const REMOTE_IMAGE_PREVIEW_TOTAL_BYTES: usize = 16 * 1024 * 1024;
 const REMOTE_CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const REMOTE_COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -56,7 +59,10 @@ struct RemoteAssistantBlock {
 enum RemoteContentBlock {
     Text,
     Thinking,
-    Image(usize),
+    Image {
+        bytes: usize,
+        data: Option<Arc<[u8]>>,
+    },
 }
 
 enum TranscriptEntry {
@@ -182,6 +188,7 @@ pub(crate) struct AgentRemotePanel {
     command_sender: Option<async_mpsc::UnboundedSender<WorkerCommand>>,
     pending: Option<Receiver<PanelEvent>>,
     transcript: Vec<TranscriptEntry>,
+    image_preview_cache: ImagePreviewCache,
     input: String,
     model_id: String,
     thinking_level: String,
@@ -546,12 +553,12 @@ impl AgentRemotePanel {
             } => self.push_notice(&format!("retry {attempt}/{max_retries} in {delay_ms}ms")),
             UiEvent::AssistantStart { blocks } => {
                 self.push_entry(TranscriptEntry::Assistant {
-                    blocks: convert_blocks(blocks, false),
+                    blocks: convert_blocks(blocks, false, 0),
                     streaming: true,
                 });
             }
             UiEvent::AssistantUpdate { blocks, .. } => {
-                let blocks = convert_blocks(blocks, false);
+                let blocks = convert_blocks(blocks, false, 0);
                 if let Some(TranscriptEntry::Assistant {
                     blocks: current,
                     streaming,
@@ -574,11 +581,7 @@ impl AgentRemotePanel {
                 }
             }
             UiEvent::AssistantEnd { blocks } => {
-                let blocks = convert_blocks(blocks, true);
-                if let Some(TranscriptEntry::Assistant {
-                    blocks: current,
-                    streaming,
-                }) = self.transcript.iter_mut().rev().find(|entry| {
+                let streaming_index = self.transcript.iter().rposition(|entry| {
                     matches!(
                         entry,
                         TranscriptEntry::Assistant {
@@ -586,7 +589,16 @@ impl AgentRemotePanel {
                             ..
                         }
                     )
-                }) {
+                });
+                let retained_bytes =
+                    transcript_image_preview_bytes(&self.transcript, streaming_index);
+                let budget = REMOTE_IMAGE_PREVIEW_TOTAL_BYTES.saturating_sub(retained_bytes);
+                let blocks = convert_blocks(blocks, true, budget);
+                if let Some(TranscriptEntry::Assistant {
+                    blocks: current,
+                    streaming,
+                }) = streaming_index.and_then(|index| self.transcript.get_mut(index))
+                {
                     replace_blocks(current, blocks);
                     *streaming = false;
                 } else {
@@ -823,15 +835,17 @@ impl AgentRemotePanel {
 
     fn show_transcript(&mut self, ui: &mut egui::Ui, theme: ThemeMode, language: Language) {
         ui.add_space(8.0);
+        let transcript = &mut self.transcript;
+        let image_preview_cache = &mut self.image_preview_cache;
         egui::ScrollArea::vertical()
             .id_salt("agent_remote_transcript")
             .max_height(480.0)
             .stick_to_bottom(true)
             .show(ui, |ui| {
-                if self.transcript.is_empty() {
+                if transcript.is_empty() {
                     ui.weak(language::text(language, "agent_remote_empty"));
                 }
-                for entry in &mut self.transcript {
+                for entry in transcript {
                     super::material_card(ui, theme, |ui| match entry {
                         TranscriptEntry::User(text) => {
                             ui.strong(language::text(language, "agent_chat_user"));
@@ -858,11 +872,25 @@ impl AgentRemotePanel {
                                             |ui| block.markdown.show(ui, language),
                                         );
                                     }
-                                    RemoteContentBlock::Image(bytes) => {
+                                    RemoteContentBlock::Image { bytes, data } => {
                                         ui.weak(
                                             language::text(language, "agent_remote_image")
                                                 .replace("{bytes}", &bytes.to_string()),
                                         );
+                                        if !*streaming {
+                                            if let Some(data) = data {
+                                                image_preview_cache.show(
+                                                    ui,
+                                                    ImagePreviewSource::Raw(data),
+                                                    language,
+                                                );
+                                            } else {
+                                                ui.weak(language::text(
+                                                    language,
+                                                    "agent_chat_image_preview_unavailable",
+                                                ));
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1027,7 +1055,11 @@ async fn run_remote_worker(
     let _ = events.send(exit_event);
 }
 
-fn convert_blocks(blocks: Vec<AssistantBlock>, scan_links: bool) -> Vec<RemoteAssistantBlock> {
+fn convert_blocks(
+    blocks: Vec<AssistantBlock>,
+    scan_links: bool,
+    mut image_budget: usize,
+) -> Vec<RemoteAssistantBlock> {
     let mut remaining = REMOTE_TEXT_LIMIT;
     blocks
         .into_iter()
@@ -1042,10 +1074,45 @@ fn convert_blocks(blocks: Vec<AssistantBlock>, scan_links: bool) -> Vec<RemoteAs
                 make_block(RemoteContentBlock::Thinking, &text, scan_links)
             }
             AssistantBlock::Image(bytes) => {
-                make_block(RemoteContentBlock::Image(bytes.len()), "", scan_links)
+                let size = bytes.len();
+                let data = if size > 0 && size <= MAX_IMAGE_PREVIEW_BYTES && size <= image_budget {
+                    image_budget -= size;
+                    Some(Arc::<[u8]>::from(bytes))
+                } else {
+                    None
+                };
+                make_block(
+                    RemoteContentBlock::Image { bytes: size, data },
+                    "",
+                    scan_links,
+                )
             }
         })
         .collect()
+}
+
+fn transcript_image_preview_bytes(
+    transcript: &[TranscriptEntry],
+    excluded_index: Option<usize>,
+) -> usize {
+    transcript
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| Some(*index) != excluded_index)
+        .fold(0usize, |total, (_, entry)| {
+            let TranscriptEntry::Assistant { blocks, .. } = entry else {
+                return total;
+            };
+            blocks.iter().fold(total, |total, block| {
+                let RemoteContentBlock::Image {
+                    data: Some(data), ..
+                } = &block.content
+                else {
+                    return total;
+                };
+                total.saturating_add(data.len())
+            })
+        })
 }
 
 fn make_block(

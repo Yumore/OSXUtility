@@ -81,7 +81,7 @@ fn app_icon(context: &egui::Context) -> Option<egui::TextureHandle> {
         return Some(texture);
     }
 
-    let image = image::load_from_memory(APP_ICON).ok()?.into_rgba8();
+    let image = image_capture::load_from_memory(APP_ICON).ok()?.into_rgba8();
     let size = [image.width() as usize, image.height() as usize];
     let color_image = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
     let texture = context.load_texture(

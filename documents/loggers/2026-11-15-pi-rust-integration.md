@@ -606,3 +606,10 @@
 
 - Pi Material `/reload` 接入既有 `reload_resources` 请求并展开 Resources 状态面板；空闲条件复用 `can_manage_turn`，忙碌时显示现有 idle-only 提示，已有重载时只显示 spinner。Resources 按钮和 slash 命令共用启动函数。
 - 定向 rustfmt、本地化静态检查、差异及 planning 校验通过；锁定离线 macOS host Cargo check 通过并保留既有警告。未运行测试、GUI 或实际扩展重载。
+
+## 2026-11-19 Batch 38 Pi Material 图片预览
+
+- 本地聊天附件和远程 assistant 图片块现在使用共享异步预览解码器，在转录中展示缩略图；加载、解码失败、格式不支持和超限状态使用三语本地化文案。流式 assistant 图片在消息结束后才开始解码。
+- 仅请求当前可见图片；单图输入不超过 8 MiB，远程转录最多保留 16 MiB 图片源数据；宽高不超过 4096、缩略图不超过 512×384，worker 请求队列最多 2 项，单缓存最多 64 条、16 个纹理。流式期间只保留远程图片大小，assistant 消息结束后才保留原图。GIF 使用首帧；保留已有 5 MiB 单附件、16 MiB 总附件限制和 PNG/JPEG/GIF/WebP/BMP 格式支持。
+- 复用已锁定的 image 0.25.10 `image_capture` alias 及其已统一的五种格式特性；workspace 其余 image 0.24.9 依赖不变。
+- 验证范围、构建结果与平台限制见本批 planning 记录。未运行测试、GUI 或 Windows/Linux 构建与运行。
