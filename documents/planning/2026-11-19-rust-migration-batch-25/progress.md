@@ -23,7 +23,10 @@
 | Runtime/UI/targets | Validate clipboard and platform behavior | No tests, Windows/Linux target, UI, clipboard, registry, or database operation run | not run |
 
 ### Delivery
-- Pending separate Pi feature and documentation commits, authorized push, and post-push clean-worktree verification.
+- Feature commit: `97c537f0` (Pi `/copy`).
+- Migration record commit: `83acb936`; pushed to `origin/main` under the standing push authorization.
+- Post-push fetch confirmed `HEAD == origin/main == 83acb9360c14d93f6b60b81897ac0f8625f5c338`; the worktree was clean at verification.
+- Batch 25 is complete. The project-wide Rust migration remains active; legacy source files remain pending parity and reachability audits.
 
 ### Errors
 | Error | Resolution |

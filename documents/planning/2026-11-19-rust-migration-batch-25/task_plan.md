@@ -35,9 +35,9 @@ Phase 5
 
 ### Phase 5: Delivery
 - [x] Update the existing migration demand/logger and planning records.
-- [ ] Commit feature changes separately from documentation and push under the standing authorization.
-- [ ] Verify remote head and clean worktree.
-- **Status:** in_progress
+- [x] Commit feature changes separately from documentation and push under the standing authorization.
+- [x] Verify remote head and clean worktree.
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |
