@@ -195,7 +195,7 @@ fn collect_temperature_namespace(
             let Some(value) = read_number(object, "Value")? else {
                 return Ok(None);
             };
-            if !(value.is_finite() && (0.0..150.0).contains(&value)) {
+            if !(value.is_finite() && value > 0.0 && value < 150.0) {
                 return Ok(None);
             }
             Ok(Some((
