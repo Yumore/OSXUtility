@@ -826,7 +826,7 @@ pub fn validate_android_recipe_draft(
     diagnostics
 }
 
-fn normalize_brand_family(value: &str) -> Option<&'static str> {
+pub fn normalize_brand_family(value: &str) -> Option<&'static str> {
     match value.trim().to_ascii_lowercase().as_str() {
         "oppo" | "oneplus" | "realme" => Some("oppo"),
         "honor" | "荣耀" => Some("honor"),

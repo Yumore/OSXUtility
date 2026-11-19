@@ -2,7 +2,7 @@ use serde::Serialize;
 
 use crate::android_backup::AndroidBackupAvailability;
 
-pub const ANDROID_STATUS_SCHEMA_VERSION: u32 = 5;
+pub const ANDROID_STATUS_SCHEMA_VERSION: u32 = 6;
 pub const MAX_ANDROID_STATUS_COMPONENTS: usize = 128;
 pub const MAX_ANDROID_STATUS_CHANNELS: usize = 20_000;
 pub const MAX_ANDROID_STATUS_CHANNEL_COUNT: usize = 262_144;
@@ -178,6 +178,8 @@ pub struct AndroidStatusSnapshot {
     pub developer_options_enabled: Option<bool>,
     /// Coarse, same-device local backup availability; contains no ID, path, or manifest.
     pub backup_availability: AndroidBackupAvailability,
+    /// Xiaomi-family input injection permission; `None` means the bounded probe was inconclusive.
+    pub input_blocked: Option<bool>,
     /// Names the status sections that could not be read, without exposing device output/errors.
     pub unavailable_sections: Vec<AndroidStatusUnavailableSection>,
     /// States without an independently safe per-field observation remain unconfirmed.
@@ -211,7 +213,11 @@ impl AndroidStatusSnapshot {
             || !valid_text(&self.model, 128, false)
             || !valid_text(&self.android_release, 64, true)
             || self.unavailable_sections.len() > 8
-            || self.unconfirmed_fields.as_slice() != [AndroidStatusUnconfirmedField::InputBlocked]
+            || self.unconfirmed_fields.len() > 1
+            || self
+                .unconfirmed_fields
+                .contains(&AndroidStatusUnconfirmedField::InputBlocked)
+                != self.input_blocked.is_none()
             || self
                 .components
                 .as_ref()

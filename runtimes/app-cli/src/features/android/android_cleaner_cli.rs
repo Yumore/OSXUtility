@@ -1,10 +1,11 @@
 use app_core::android_adaptation::{
     android_adaptation_tsv_sha256, generate_android_recipe_draft,
-    generate_android_recipe_draft_from_tsv, parse_android_adaptation_pick_titles,
-    summarize_android_adaptation_tsv_with_picks, validate_android_recipe_draft,
-    AndroidAdaptationTsvDraftBindings, AndroidAdaptationTsvSummary, AndroidExplorationReport,
-    AndroidRecipeDiagnosticSeverity, AndroidToggleSelection, ANDROID_ADAPTATION_PICK_MAX_BYTES,
-    ANDROID_ADAPTATION_PICK_MAX_ROWS, ANDROID_ADAPTATION_TSV_MAX_BYTES,
+    generate_android_recipe_draft_from_tsv, normalize_brand_family,
+    parse_android_adaptation_pick_titles, summarize_android_adaptation_tsv_with_picks,
+    validate_android_recipe_draft, AndroidAdaptationTsvDraftBindings, AndroidAdaptationTsvSummary,
+    AndroidExplorationReport, AndroidRecipeDiagnosticSeverity, AndroidToggleSelection,
+    ANDROID_ADAPTATION_PICK_MAX_BYTES, ANDROID_ADAPTATION_PICK_MAX_ROWS,
+    ANDROID_ADAPTATION_TSV_MAX_BYTES,
 };
 use app_core::android_app_update::{
     AndroidAppUpdateStatus, ANDROID_APP_RELEASE_PAGE, ANDROID_UPSTREAM_MIGRATION_BASELINE_VERSION,
@@ -1544,11 +1545,7 @@ fn run_check(args: &[String]) -> Result<(), (u8, String)> {
     let summary = AndroidDiagnosticsProvider
         .check(&session, &device, &cancellation)
         .map_err(|error| map_device_error(error, serial, "读取 Android 设备检查信息失败"))?;
-    let input_injection_status = match summary
-        .brand
-        .as_deref()
-        .and_then(normalize_android_brand_family)
-    {
+    let input_injection_status = match summary.brand.as_deref().and_then(normalize_brand_family) {
         Some("xiaomi") => match AndroidDiagnosticsProvider
             .inspect_xiaomi_input_injection(&session, &cancellation)
         {
@@ -1622,11 +1619,7 @@ fn run_check(args: &[String]) -> Result<(), (u8, String)> {
         blocked_package_summary.unknown_count
     );
     println!("固定广告组件状态：");
-    match summary
-        .brand
-        .as_deref()
-        .and_then(normalize_android_brand_family)
-    {
+    match summary.brand.as_deref().and_then(normalize_brand_family) {
         Some(brand_family) => {
             let applicable = system_ads
                 .iter()
@@ -3490,17 +3483,6 @@ fn component_eligibility_label(component: &AndroidCleanupComponent) -> String {
         "策略允许进入预览；仍需状态复核和明确确认".to_owned()
     } else {
         "挂起行为未验证；仅只读".to_owned()
-    }
-}
-
-fn normalize_android_brand_family(brand: &str) -> Option<&'static str> {
-    match brand.trim().to_ascii_lowercase().as_str() {
-        "oppo" | "oneplus" | "realme" => Some("oppo"),
-        "honor" | "荣耀" => Some("honor"),
-        "xiaomi" | "redmi" | "poco" | "小米" | "红米" => Some("xiaomi"),
-        "vivo" | "iqoo" => Some("vivo"),
-        "meizu" | "魅族" => Some("meizu"),
-        _ => None,
     }
 }
 

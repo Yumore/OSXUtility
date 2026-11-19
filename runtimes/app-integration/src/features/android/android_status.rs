@@ -1,9 +1,10 @@
+use app_core::android_adaptation::normalize_brand_family;
 use app_core::android_backup::AndroidBackupAvailability;
 use app_core::android_cleanup::{
     AndroidCleanupComponent, AndroidCleanupComponentKind, AndroidObservedState,
 };
 use app_core::android_device::{AndroidConnectionState, AndroidDeviceInfo};
-use app_core::android_diagnostics::AndroidDeviceLockState;
+use app_core::android_diagnostics::{AndroidDeviceLockState, AndroidInputInjectionStatus};
 use app_core::android_notification_channels::AndroidNotificationChannelScan;
 use app_core::android_quickapps::AndroidQuickAppServiceState;
 use app_core::android_recipe::{
@@ -63,6 +64,22 @@ impl AndroidStatusSnapshotProvider {
                     "无法安全读取 Android 设备摘要；未返回部分设备数据。",
                 ));
             }
+        };
+
+        ensure_not_cancelled(cancellation)?;
+        let input_blocked = if normalize_brand_family(&device.brand) == Some("xiaomi") {
+            match AndroidDiagnosticsProvider.inspect_xiaomi_input_injection(session, cancellation) {
+                Ok(AndroidInputInjectionStatus::Blocked) => Some(true),
+                Ok(AndroidInputInjectionStatus::NoDenialObserved) => Some(false),
+                Ok(
+                    AndroidInputInjectionStatus::NotApplicable
+                    | AndroidInputInjectionStatus::Unknown,
+                ) => None,
+                Err(_error) if cancellation.is_cancelled() => return Err(cancelled()),
+                Err(_) => None,
+            }
+        } else {
+            Some(false)
         };
 
         let cleanup_scanner = AndroidCleanupScanner;
@@ -163,6 +180,11 @@ impl AndroidStatusSnapshotProvider {
             unavailable_sections.push(AndroidStatusUnavailableSection::BackupAvailability);
         }
         let fold_open_likely = screen.map(AndroidStatusScreenSize::fold_open_likely);
+        let unconfirmed_fields = if input_blocked.is_none() {
+            vec![AndroidStatusUnconfirmedField::InputBlocked]
+        } else {
+            Vec::new()
+        };
 
         let snapshot = AndroidStatusSnapshot {
             schema_version: app_core::android_status::ANDROID_STATUS_SCHEMA_VERSION,
@@ -180,8 +202,9 @@ impl AndroidStatusSnapshotProvider {
             stay_on_while_plugged_in,
             developer_options_enabled,
             backup_availability,
+            input_blocked,
             unavailable_sections,
-            unconfirmed_fields: vec![AndroidStatusUnconfirmedField::InputBlocked],
+            unconfirmed_fields,
         };
         snapshot
             .validate()
