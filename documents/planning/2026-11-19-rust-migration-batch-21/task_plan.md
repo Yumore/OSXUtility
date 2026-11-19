@@ -48,8 +48,8 @@ Continue concrete Rust feature parity across Windows, macOS, and Linux while pre
 - [x] Update the existing migration demand/logger and this batch plan.
 - [x] Commit the reviewed feature separately (`9d2ee420`).
 - [x] Commit docs separately.
-- [ ] Push authorized commits and verify remote/head/worktree state.
-- **Status:** in_progress
+- [x] Push authorized commits and verify remote/head/worktree state.
+- **Status:** complete
 
 ## Decisions
 - Do not include cleanup of Swift/C#/Python sources in this batch; Rust parity and reachability remain incomplete.

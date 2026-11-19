@@ -25,7 +25,7 @@
 
 ### Delivery
 - Feature commit: `9d2ee420` (`feat(agent): add extension command autocomplete`).
-- Existing demand/logger and this plan have been updated; a separate documentation commit is created and the push is pending.
+- Existing demand/logger and this plan were committed separately; feature and documentation commits were pushed to `origin/main` at `78958670` and verified against the remote with a clean worktree. This post-push planning closure is being added as a separate docs commit.
 
 ### Errors / Blockers
 - Builtin pi-rust slash command actions and skill/template resource commands remain out of scope. Windows MRU and macOS quarantine SQLite remain documented safety blockers.
