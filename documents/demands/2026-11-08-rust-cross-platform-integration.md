@@ -1662,3 +1662,12 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Android Rust CLI `android finalize finish` 成功且 developer options 仍开启时，补充关闭建议、手机设置路径、已完成改动不会回滚的说明，并给出 Rust CLI `android finalize dev-off --serial <SERIAL> --confirm` 提示；既有精确交互确认、设备操作、退出码及 JSON 契约不变。
 - 当前 tracked source inventory：Rust 726、JS/TS 553、PowerShell-family 229（`.ps1/.psm1/.psd1/.ps1xml`）、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。计数包含上游/打包源码，只描述文件数量，不是迁移完成率。本批未删除旧语言源码。
 - 验证：5 个变更 Rust 文件的 Rust 2021 `rustfmt --check` 和 `git diff --check` 通过；锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。一次把 `app-cli` 也放在 macOS target 的联合检查在 `app-platform-windows` 失败（Windows 标准库 API 不可用，并报告该包条件定义的重复符号）；未尝试 Windows/Linux target 编译，因此 Android CLI 修改仍无目标平台编译证据。没有运行测试、GUI、设备或跨平台运行验证。
+
+## 2026-11-19 Batch 24 Rust 迁移增量
+
+- Pi Material Agent 增加 `/usage`：沿用现有会话用量折叠区和 generation-checked 累计详情加载；命令被保留为内建命令，不与扩展/资源命令冲突，空用量、临时会话提示和空 leaf 显示均有简中/繁中/英语文案。概览仍由现有会话事件更新，临时会话仍只显示现有概览。
+- Cleaner Plus 规则管理增加估算大小列和默认从大到小的临时排序，点大小列可切换方向。估值按完整规则身份关联到既有估算结果，不新增扫描，也不更改持久化顺序；规则集变更会取消在途估算、清空旧进度并丢弃过期代次结果。
+- Android CLI lane 对照后无代码改动：Python `quickapp check` 会默认收集用量并显示 handler 名称，而 Rust 保持用量显式查询和设备 ID 脱敏，保留隐私边界。
+- 当前 tracked source inventory：Rust 726、JS/TS 553、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。计数包含上游/打包代码，不能换算为迁移完成率；本批未删除旧语言源码。
+- 定向 Rust 2021 `rustfmt --check`、`git diff --check` 与锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。`cleanup_ui.rs` 整文件检查仍提示未改区域的既有格式差异，本次改动 hunk 已单独复核。构建带有既存 Android integration/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、Windows/Linux target 或实际运行验收。
+- 全工程迁移仍未完成：Windows MRU、macOS quarantine SQLite、pi-rust 其他内建命令/完整帮助、Cleaner Plus 其他旧工作流与 legacy 可达性审计仍开放；旧源码继续保留。

@@ -368,3 +368,9 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 本批新增 Machunt quarantine xattr 只读扫描、Pi 直接扩展命令运行记录和 Android status JSON 输入权限状态均由 Rust 实现；未删除 legacy/upstream 源码。
 - Kudu registry MRU 仍缺少安全分组复核/备份契约；Pi loader diagnostics 仍缺少兼容 extension lease/lifecycle 的上游接缝；macOS quarantine SQLite、Pi canonical durable history 和 Python/JS/TS/PowerShell reachability 复核未完成。
 - 当前 tracked source counts：Rust 725、JS/TS-family 553、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。文件计数不是 parity 证据，不足以授权删除。
+
+## 2026-11-19 Batch 24 旧源码清理门复核
+
+- Pi `/usage` 与 Cleaner Plus 规则大小排序已接入现有 Rust Material/估算路径；Android CLI 下一项差异会默认读取用量并暴露 handler 标识，Rust 有意维持显式用量查询和设备 ID 脱敏。本批无可整文件安全删除项，未删除 legacy/upstream 源码。
+- Windows registry MRU、macOS quarantine SQLite、pi-rust 剩余内建命令/完整帮助、Cleaner Plus 其他旧工作流和全量 legacy 可达性仍未闭环；因此 Python、PowerShell、JS/TS 源码继续保留。当前 tracked source inventory：Rust 726、JS/TS 553、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。计数包含上游/打包代码，不表示迁移率。
+- 验证仅覆盖定向 Rust 格式检查、差异检查和 macOS host `app-unified` Cargo check；未验证 Windows/Linux target、UI 或运行时，也未运行测试。旧语言清理仍等待完整 parity 与引用审计。
