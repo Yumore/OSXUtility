@@ -109,6 +109,7 @@ enum ChatSlashCommand {
     UnknownTheme(String),
     Trust(Option<bool>),
     InvalidTrust,
+    Login(String),
     Skills,
     UnknownSkill(String),
     Fork,
@@ -214,6 +215,7 @@ fn chat_slash_command_invocation(
                 _ => ChatSlashCommand::InvalidTrust,
             });
         }
+        "login" => return Some(ChatSlashCommand::Login(arguments.to_owned())),
         "skills" => {
             if arguments.is_empty() {
                 return Some(ChatSlashCommand::Skills);
@@ -687,6 +689,7 @@ pub(crate) struct AgentChatPanel {
     extension_editor_notice: Option<&'static str>,
     extension_editor_focus_requested: bool,
     oauth_providers: Vec<app_agent::ChatOAuthProvider>,
+    oauth_login_requested: Option<String>,
     oauth_busy: Option<String>,
     oauth_prompt: Option<OAuthInteractionDraft>,
     oauth_revoke_confirmation: Option<String>,
@@ -722,6 +725,7 @@ pub(crate) struct AgentChatPanel {
     resources_open_requested: bool,
     settings_view_requested: bool,
     settings_provider_target: Option<String>,
+    settings_credential_provider_target: Option<String>,
     image_previews_visible: Option<bool>,
     image_preview_selector_open: bool,
     image_preview_selector_selection: bool,
@@ -761,6 +765,10 @@ impl AgentChatPanel {
 
     pub(crate) fn take_settings_provider_target(&mut self) -> Option<String> {
         self.settings_provider_target.take()
+    }
+
+    pub(crate) fn take_settings_credential_provider_target(&mut self) -> Option<String> {
+        self.settings_credential_provider_target.take()
     }
 
     pub(crate) fn show(
@@ -844,6 +852,7 @@ impl AgentChatPanel {
                     | "agent_chat_command_trust_enabled"
                     | "agent_chat_command_trust_disabled"
                     | "agent_chat_command_trust_cleared"
+                    | "agent_chat_command_login_oauth_started"
             ) {
                 ui.label(message);
             } else {
@@ -3045,6 +3054,22 @@ impl AgentChatPanel {
         {
             return;
         }
+        if !self.attachments.is_empty() || !self.text_attachments.is_empty() {
+            if let Some(command @ ChatSlashCommand::Login(_)) = chat_slash_command_invocation(
+                &self.input,
+                &self.extension_commands,
+                &self.resources,
+            ) {
+                self.command_notice = None;
+                self.command_notice_detail = None;
+                self.command_markdown = None;
+                self.dispatch_chat_slash_command(command, language);
+                self.input.clear();
+                self.sync_editor_change(true);
+                self.reset_prompt_history_navigation();
+                return;
+            }
+        }
         if self.attachments.is_empty() && self.text_attachments.is_empty() {
             if let Some(
                 command @ (ChatSlashCommand::Tools
@@ -3053,6 +3078,7 @@ impl AgentChatPanel {
                 | ChatSlashCommand::UnknownTheme(_)
                 | ChatSlashCommand::Trust(_)
                 | ChatSlashCommand::InvalidTrust
+                | ChatSlashCommand::Login(_)
                 | ChatSlashCommand::Skills
                 | ChatSlashCommand::UnknownSkill(_)
                 | ChatSlashCommand::Skill { .. }
@@ -4196,6 +4222,71 @@ impl AgentChatPanel {
                 self.error = None;
                 true
             }
+            ChatSlashCommand::Login(arguments) => {
+                self.command_notice = None;
+                self.command_notice_detail = None;
+                self.oauth_login_requested = None;
+                let arguments = arguments.split_whitespace().collect::<Vec<_>>();
+                match arguments.as_slice() {
+                    [] => {
+                        self.settings_view_requested = true;
+                        self.settings_credential_provider_target = None;
+                        self.error = None;
+                    }
+                    [_, _, ..] => {
+                        self.command_notice = Some("agent_chat_command_login_key_in_command");
+                        self.error = None;
+                    }
+                    [requested] => {
+                        if !self.can_manage_turn() {
+                            self.command_notice = Some("agent_chat_command_login_busy");
+                            self.error = None;
+                            return true;
+                        }
+                        if !self.ready {
+                            self.settings_view_requested = true;
+                            self.settings_credential_provider_target = None;
+                            self.error = None;
+                            return true;
+                        }
+                        if self.oauth_prompt.is_some() {
+                            self.command_notice = Some("agent_chat_command_login_busy");
+                            self.error = None;
+                            return true;
+                        }
+                        if let Some(provider) = self
+                            .oauth_providers
+                            .iter()
+                            .find(|provider| provider.id.eq_ignore_ascii_case(requested))
+                        {
+                            self.oauth_login_requested = Some(provider.id.clone());
+                            self.command_notice = Some("agent_chat_command_login_oauth_started");
+                            self.command_notice_detail = Some(
+                                language::text(
+                                    language,
+                                    "agent_chat_command_login_oauth_started_detail",
+                                )
+                                .replace("{provider}", &safe_provider_label(&provider.id)),
+                            );
+                            self.error = None;
+                        } else if let Some(provider_id) = self
+                            .available_models
+                            .iter()
+                            .find(|model| model.provider.eq_ignore_ascii_case(requested))
+                            .map(|model| model.provider.clone())
+                        {
+                            self.settings_view_requested = true;
+                            self.settings_credential_provider_target = Some(provider_id);
+                            self.error = None;
+                        } else {
+                            self.command_notice =
+                                Some("agent_chat_command_login_provider_unavailable");
+                            self.error = None;
+                        }
+                    }
+                }
+                true
+            }
             ChatSlashCommand::Skills => {
                 self.resources_open_requested = true;
                 if let Some(context) = self.egui_context.as_ref() {
@@ -4613,7 +4704,17 @@ impl AgentChatPanel {
         }
 
         let providers = self.oauth_providers.clone();
-        let mut dispatch: Option<(String, OAuthUiAction)> = None;
+        let mut dispatch = self.oauth_login_requested.take().and_then(|requested| {
+            providers
+                .iter()
+                .find(|provider| provider.id == requested)
+                .map(|provider| (provider.id.clone(), OAuthUiAction::Begin))
+        });
+        if dispatch.is_some() && (!can_manage || self.oauth_prompt.is_some()) {
+            dispatch = None;
+            self.command_notice = Some("agent_chat_command_login_busy");
+            self.command_notice_detail = None;
+        }
         let mut confirm_revoke = None;
         let mut cancel_prompt = false;
         super::material_card(ui, theme, |ui| {
@@ -5735,6 +5836,7 @@ impl AgentChatPanel {
                         | ChatSlashCommand::UnknownTheme(_)
                         | ChatSlashCommand::Trust(_)
                         | ChatSlashCommand::InvalidTrust
+                        | ChatSlashCommand::Login(_)
                         | ChatSlashCommand::Tools
                         | ChatSlashCommand::Skills
                         | ChatSlashCommand::UnknownSkill(_)
@@ -6443,6 +6545,8 @@ impl AgentChatPanel {
         self.resources_open_requested = false;
         self.settings_view_requested = false;
         self.settings_provider_target = None;
+        self.settings_credential_provider_target = None;
+        self.oauth_login_requested = None;
         self.tools_selector.reset();
         self.scoped_models_selector.reset();
         self.usage_details_open_requested = false;

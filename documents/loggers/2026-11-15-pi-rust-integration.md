@@ -659,3 +659,10 @@
 - Added a filter field to the existing Material model popup. It matches the display label (`name · provider/id`) and has localized hint/no-result text. Slash help now shows `/model [provider/model|search query]`.
 - `/model` clears the filter and opens the popup; an unmatched or ambiguous query prefills it and focuses search. Unique exact model IDs retain the direct switch behavior. Provider picker entry clears stale search. Selecting any model uses the existing session setter and does not persist a new default.
 - Locked offline macOS host Cargo check, focused Rustfmt, three-language key audit, planning validation and diff check passed. No tests, GUI or Windows/Linux target verification were run.
+
+## 2026-11-19 Batch 53 Material `/login [provider]`
+
+- `/login` opens Agent Settings' existing API credential interface. `/login <provider-id>` reuses the current session's OAuth Begin/interaction flow for a loaded OAuth provider, or preselects a known API provider in the masked credential field. URL opening, authorization input, and credential saving remain explicit user actions in Material.
+- API keys are not accepted as slash arguments or written to command detail/session content. Multiword arguments show a safety message; unknown single-token provider values are not echoed. Bare `/login` opens Settings even before a model session is ready; provider-specific actions require an idle, ready session. Attachment-bearing queue submission does not enqueue `/login` as a model prompt.
+- Upstream: pi-rust `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT). Focused Rust 2021 formatting, seven three-language localization/placeholder checks, `git diff --check`, planning validation, and locked offline macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` passed. Existing Android integration/Homebrew dead-code warnings and the `block 0.1.6` future-incompatibility notice remain.
+- No tests, desktop GUI, actual OAuth authorization, or Windows/Linux target/runtime validation were run. The terminal's hidden `/login <api-key>` shortcut remains intentionally unavailable; API keys use the masked Settings field.

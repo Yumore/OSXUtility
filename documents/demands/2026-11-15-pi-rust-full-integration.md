@@ -336,3 +336,10 @@
 - The command carries its provider ID into Agent Settings. After configured providers finish loading, exact ID matching wins; otherwise one unique case-insensitive match is accepted.
 - A resolved provider is selected and the existing visible removal confirmation is opened. Removal still occurs only after the user presses the confirmation button.
 - A missing or ambiguous target clears the selected provider and shows a Simplified Chinese, Traditional Chinese, and English message. It never falls back to the first configured provider.
+
+## 2026-11-19 Batch 53 Material `/login [provider]`
+
+- `/login` opens the existing Agent credential settings. `/login <provider-id>` reuses the current session's OAuth Begin flow for a loaded OAuth provider; URL opening and subsequent authorization input remain explicit Material actions. A known API provider is preselected in the Settings masked credential field.
+- Multiword arguments show a security message; unknown provider arguments are not echoed and direct users to the credential settings. API keys are not accepted as slash arguments, preventing them from entering the chat/model-message path. Bare `/login` opens Settings even before a model session is ready; provider-specific OAuth/catalog actions require an idle, ready session. The attachment-bearing queue path also intercepts `/login` instead of adding it to the model prompt.
+- The command appears in Material help and autocomplete, with Simplified Chinese, Traditional Chinese, and English descriptions and status messages. Upstream reference: pi-rust commit `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT). The terminal's hidden inline-key shortcut is intentionally replaced by the masked Settings field.
+- Validation and runtime limits are recorded in Batch 53 planning/logger; tests, GUI, actual OAuth authorization, and Windows/Linux target or runtime validation were not performed.

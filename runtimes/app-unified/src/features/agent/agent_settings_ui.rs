@@ -105,6 +105,8 @@ pub(crate) struct AgentSettingsPanel {
     pending_provider_selection: Option<String>,
     pending_provider_removal_target: Option<String>,
     pending_provider_removal: Option<String>,
+    pending_credential_provider_target: Option<String>,
+    credential_provider_target_unavailable: bool,
     provider_form: app_agent::ConfiguredProvider,
     provider_context_window: String,
     provider_max_tokens: String,
@@ -383,6 +385,12 @@ fn package_action_summary(action: &PendingExtensionPackageAction, language: Lang
 impl AgentSettingsPanel {
     pub(crate) fn request_provider_removal(&mut self, provider_id: String) {
         self.pending_provider_removal_target = Some(provider_id);
+        self.notice = None;
+    }
+
+    pub(crate) fn request_credential_provider(&mut self, provider_id: String) {
+        self.pending_credential_provider_target = Some(provider_id);
+        self.credential_provider_target_unavailable = false;
         self.notice = None;
     }
 
@@ -1705,6 +1713,29 @@ impl AgentSettingsPanel {
                 "agent_settings_credentials_description",
             ));
             let providers = provider_choices(models, &self.providers_with_credentials);
+            if !providers.is_empty() {
+                if let Some(target) = self.pending_credential_provider_target.take() {
+                    if let Some(provider) = providers
+                        .iter()
+                        .find(|provider| provider.eq_ignore_ascii_case(&target))
+                    {
+                        if self.selected_provider != *provider {
+                            self.clear_secret(ui.ctx());
+                            self.provider_probe_notice = None;
+                        }
+                        self.selected_provider = provider.clone();
+                        self.credential_provider_target_unavailable = false;
+                    } else {
+                        self.credential_provider_target_unavailable = true;
+                    }
+                }
+            }
+            if self.credential_provider_target_unavailable {
+                ui.colored_label(
+                    app_material::warning(),
+                    language::text(language, "agent_settings_credential_provider_unavailable"),
+                );
+            }
             if providers.is_empty() {
                 ui.label(language::text(language, "agent_settings_no_providers"));
                 return;
@@ -1728,6 +1759,7 @@ impl AgentSettingsPanel {
                     }
                 });
             if previous_provider != self.selected_provider {
+                self.credential_provider_target_unavailable = false;
                 self.clear_secret(ui.ctx());
                 self.provider_probe_notice = None;
             }

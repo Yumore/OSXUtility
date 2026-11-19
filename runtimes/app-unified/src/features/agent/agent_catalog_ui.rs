@@ -110,6 +110,9 @@ impl AgentCatalogPanel {
                 if let Some(provider_id) = self.chat.take_settings_provider_target() {
                     self.settings.request_provider_removal(provider_id);
                 }
+                if let Some(provider_id) = self.chat.take_settings_credential_provider_target() {
+                    self.settings.request_credential_provider(provider_id);
+                }
                 self.view = AgentView::Settings;
                 ui.ctx().request_repaint();
             }
