@@ -144,6 +144,19 @@ pub struct ChatExtensionCommand {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChatExtensionCommandActivityState {
+    Succeeded,
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatExtensionCommandActivity {
+    pub name: String,
+    pub state: ChatExtensionCommandActivityState,
+    pub execution_ms: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChatExtensionPetAnimal {
     Cat,
     Bunny,
@@ -432,6 +445,7 @@ pub enum ChatEvent {
     ExtensionCommandResult {
         name: String,
         result: Result<Option<serde_json::Value>, String>,
+        execution_ms: u64,
     },
     ExtensionRenderBatch {
         batch_id: u64,
@@ -2023,6 +2037,7 @@ async fn run_chat(
     let mut active_extension_command: Option<(
         String,
         tokio::sync::oneshot::Receiver<Result<Option<serde_json::Value>, String>>,
+        std::time::Instant,
     )> = None;
     let mut active_oauth: Option<ActiveOAuth> = None;
     let mut extension_dialog_poll = tokio::time::interval(std::time::Duration::from_millis(100));
@@ -2289,7 +2304,9 @@ async fn run_chat(
                     }
                 }
             }
-        } else if let Some((command_name, command_worker)) = active_extension_command.as_mut() {
+        } else if let Some((command_name, command_worker, command_started)) =
+            active_extension_command.as_mut()
+        {
             tokio::select! {
                 _ = extension_dialog_poll.tick() => {
                     extension_dialog_host.poll(&events);
@@ -2360,11 +2377,17 @@ async fn run_chat(
                 },
                 result = command_worker => {
                     let name = command_name.clone();
+                    let elapsed_ms = command_started.elapsed().as_millis();
+                    let execution_ms = elapsed_ms.min(u64::MAX as u128) as u64;
                     active_extension_command = None;
                     let result = result.unwrap_or_else(|_| {
                         Err("native extension command worker stopped".to_owned())
                     });
-                    let _ = events.send(ChatEvent::ExtensionCommandResult { name, result });
+                    let _ = events.send(ChatEvent::ExtensionCommandResult {
+                        name,
+                        result,
+                        execution_ms,
+                    });
                 },
                 event = upstream_events.recv() => match event {
                     Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
@@ -2593,6 +2616,7 @@ async fn run_chat(
                         let extension_session = reload_context.extension_session.clone();
                         let worker_name = name.clone();
                         let (result_sender, result_receiver) = tokio::sync::oneshot::channel();
+                        let command_started = std::time::Instant::now();
                         let _ = thread::Builder::new()
                             .name("extension-command".to_owned())
                             .spawn(move || {
@@ -2603,7 +2627,7 @@ async fn run_chat(
                                 );
                                 let _ = result_sender.send(result);
                             });
-                        active_extension_command = Some((name, result_receiver));
+                        active_extension_command = Some((name, result_receiver, command_started));
                     }
                     Some(ChatCommand::BeginOAuth(provider)) => {
                         match start_oauth_operation(
