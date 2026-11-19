@@ -1892,3 +1892,11 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - 导出内容来自当前已完成的只读 Rust 扫描结果，包含发现详情、网络备注、路径及可选深度统一日志检查的完成状态。面板以简中、繁中、英语说明保存范围，并显示通用成功/失败状态；HTML 中的动态报告内容经过转义。
 - Machunt Bash 上游副本和 MIT 声明继续保留；独立脚本的完整运行行为与可达性审查尚未完成，不能据本批删除旧来源。
 - 验证级别、当前构建结果和未覆盖平台见 `documents/planning/2026-11-20-rust-migration-batch-69-machunt-report-export/`。
+
+## 2026-11-20 Batch 71 POSIX Kudu 仪表盘扫描历史
+
+- 统一仪表盘现在通过窄接口 `KuduScanHistoryStore` 读取扫描汇总。Windows 保留原提供器；macOS/Linux 使用已有的 `PosixKuduScanHistory`，其中已有 POSIX 定时扫描写入的有界、校验后记录。
+- 缺少提供器或历史读取失败时仍显示不可用；成功读取空历史时显示 0。读取继续通过后台刷新执行。
+- 本批只展示 POSIX `history.json` 中已有的扫描记录；未新增 POSIX 手动扫描历史，也未迁移清理回执、删除记录或 Windows 专属 App Space 清理提供器。
+- collector 定向 Rustfmt、`git diff --check` 和锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。`main.rs` 全文件 rustfmt 检查报告大量无关的既有格式差异，本批未扩大格式化范围。编译仍有既有 dead-code 警告及 `block 0.1.6` future-incompatibility 提示。
+- 未运行测试、UI/运行验证或 Windows/Linux 目标构建。详细复核和边界见 `documents/planning/2026-11-20-rust-migration-batch-71-kudu-posix-dashboard-history/`；整体 Rust 迁移与旧语言清理仍在进行。

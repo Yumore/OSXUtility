@@ -1,4 +1,4 @@
-use app_core::kudu_history::{summarize_history, KuduHistoryProvider};
+use app_core::kudu_history::{summarize_history, KuduScanHistoryStore};
 use std::sync::Arc;
 
 #[derive(Clone, Debug, Default)]
@@ -9,7 +9,7 @@ pub(crate) struct DashboardCounts {
     pub(crate) lifetime_scans: Option<usize>,
 }
 
-pub(crate) fn collect(history_provider: Option<Arc<dyn KuduHistoryProvider>>) -> DashboardCounts {
+pub(crate) fn collect(history_provider: Option<Arc<dyn KuduScanHistoryStore>>) -> DashboardCounts {
     let mut counts = DashboardCounts::default();
 
     #[cfg(windows)]

@@ -3449,9 +3449,15 @@ impl UnifiedApp {
         }
         #[cfg(windows)]
         let history_provider: Option<
-            std::sync::Arc<dyn app_core::kudu_history::KuduHistoryProvider>,
+            std::sync::Arc<dyn app_core::kudu_history::KuduScanHistoryStore>,
         > = Some(self.app_space.history_provider());
-        #[cfg(not(windows))]
+        #[cfg(unix)]
+        let history_provider: Option<
+            std::sync::Arc<dyn app_core::kudu_history::KuduScanHistoryStore>,
+        > = Some(std::sync::Arc::new(
+            app_platform_posix::PosixKuduScanHistory::default(),
+        ));
+        #[cfg(not(any(windows, unix)))]
         let history_provider = None;
 
         let (sender, receiver) = mpsc::channel();

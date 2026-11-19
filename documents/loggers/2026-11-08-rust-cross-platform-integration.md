@@ -937,3 +937,10 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - The former direct Preferences menu shortcut is still not restored; users open the app and navigate to Monitoring settings. Menu visuals, accessibility, the administrator prompt, process sampling, and purge behavior were not exercised in the UI.
 - Current tracked source inventory by extension family: Rust 756, JS/TS 553, PowerShell-family 228, Python 3, shell 4, CMD/BAT 1, Swift 0, C# 0. Counts include upstream/support files and are not a migration percentage. Android's 38 recipes / 301 steps remain diagnostic-only, POSIX Kudu full coverage remains false, and other Python/JS/TS/PowerShell parity audits remain open.
 - Focused Rust formatting for the two tray modules, localization-key inspection, `git diff --check`, and locked offline macOS host `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. No tests or runtime/UI validation were run; the detailed scope and first compile-fix history are in `documents/planning/2026-11-20-rust-migration-batch-70-macos-monitoring/`.
+
+## 2026-11-20 Batch 71 POSIX Kudu dashboard scan history
+
+- Dashboard history aggregation now uses `KuduScanHistoryStore`; Windows retains its provider and macOS/Linux use the existing `PosixKuduScanHistory`. Loads stay on the background refresh path; absent/error history stays unavailable and a successful empty load reports zero.
+- This exposes only records already written by the POSIX scheduled scan runner. Manual POSIX scan recording and App Space cleanup receipts/deletion history were not migrated in this batch.
+- Focused collector rustfmt, `git diff --check`, and locked offline macOS host Cargo check passed. Whole-file rustfmt on `main.rs` reports pre-existing drift in unrelated code; no broad reformat was applied. Existing dead-code and dependency future-incompatibility warnings remain.
+- No tests, UI/runtime validation, or Windows/Linux target builds were run. See `documents/planning/2026-11-20-rust-migration-batch-71-kudu-posix-dashboard-history/`.
