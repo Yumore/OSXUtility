@@ -7,12 +7,18 @@ rust-version.workspace = true
 [dependencies]
 app-core.workspace = true
 app-android-backup.workspace = true
+async-trait.workspace = true
+getrandom.workspace = true
+hmac.workspace = true
+libc.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 quick-xml.workspace = true
 regex.workspace = true
 url.workspace = true
 sha2.workspace = true
+tokio.workspace = true
+zeroize.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 app-platform-windows.workspace = true

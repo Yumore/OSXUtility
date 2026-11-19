@@ -316,14 +316,20 @@ dependencies = [
  "app-android-backup",
  "app-core",
  "app-platform-windows",
+ "async-trait",
+ "getrandom 0.3.4",
+ "hmac 0.12.1",
+ "libc",
  "quick-xml",
  "regex",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tokio",
  "url",
  "windows 0.48.0",
  "yara-x",
+ "zeroize",
  "zip 2.4.2",
 ]
 
@@ -372,6 +378,7 @@ name = "app-platform-posix"
 version = "0.1.0"
 dependencies = [
  "app-core",
+ "core-foundation-sys",
  "libc",
  "rusqlite",
  "serde",
@@ -380,6 +387,7 @@ dependencies = [
  "sysinfo",
  "tempfile",
  "trash",
+ "zeroize",
 ]
 
 [[package]]
@@ -468,6 +476,7 @@ dependencies = [
  "regex",
  "reqwest",
  "rfd",
+ "ring",
  "ruzstd",
  "serde",
  "serde_json",

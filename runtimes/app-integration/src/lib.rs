@@ -60,6 +60,10 @@ mod definition_update;
 #[cfg(windows)]
 #[path = "features/security/kudu_malware_scan.rs"]
 mod kudu_malware_scan;
+#[path = "features/monitoring/kudu_performance_diagnostics_store.rs"]
+mod kudu_performance_diagnostics_store;
+#[path = "features/monitoring/kudu_performance_diagnostics_service.rs"]
+mod kudu_performance_diagnostics_service;
 #[cfg(windows)]
 #[path = "features/cleanup/kudu_system_managed_cleanup.rs"]
 mod kudu_system_managed_cleanup;
@@ -140,6 +144,14 @@ pub use defender_scan::{inspect_defender_engine, DefenderEngineInfo, WindowsDefe
 pub use definition_update::WindowsDefinitionUpdater;
 #[cfg(windows)]
 pub use kudu_malware_scan::WindowsKuduMalwareScanner;
+pub use kudu_performance_diagnostics_store::{
+    DiagnosticRecordingLease, DiagnosticSessionCipher, DiagnosticSessionStore,
+};
+pub use kudu_performance_diagnostics_service::{
+    DiagnosticCloudMethod, DiagnosticCloudTransport, DiagnosticCloudTransportError,
+    KuduCloudCredentials, KuduSettingsProvider, PerformanceDiagnosticsService,
+};
+pub(crate) use kudu_performance_diagnostics_store::DiagnosticPrivateUploadReference;
 #[cfg(windows)]
 pub use kudu_system_managed_cleanup::WindowsKuduSystemManagedCleanup;
 pub use process_result::ProcessResult;

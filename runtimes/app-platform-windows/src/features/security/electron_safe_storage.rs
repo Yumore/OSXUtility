@@ -5,8 +5,11 @@ use std::path::{Path, PathBuf};
 
 const ENCRYPTED_PREFIX: &str = "v1:enc:";
 const MAX_LOCAL_STATE_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_SESSION_PAYLOAD_BYTES: usize = 2 * 1024 * 1024;
 const NONCE_LENGTH: usize = 12;
 const TAG_LENGTH: usize = 16;
+const MAX_SESSION_PAYLOAD_ENCODED_BYTES: usize =
+    (3 + NONCE_LENGTH + MAX_SESSION_PAYLOAD_BYTES + TAG_LENGTH + 2) / 3 * 4;
 
 struct ElectronV10Parts<'a> {
     nonce: &'a [u8],
@@ -50,6 +53,51 @@ pub fn encrypt_api_key(plain: &str, electron_user_data: &Path) -> Result<String,
     sealed.extend_from_slice(&ciphertext);
     sealed.extend_from_slice(&tag);
     Ok(format!("{ENCRYPTED_PREFIX}{}", encode_base64(&sealed)))
+}
+
+pub fn decrypt_session_payload(stored: &str, electron_user_data: &Path) -> Result<String, String> {
+    let encoded = stored
+        .strip_prefix(ENCRYPTED_PREFIX)
+        .ok_or_else(invalid_session_payload)?;
+    if encoded.len() > MAX_SESSION_PAYLOAD_ENCODED_BYTES {
+        return Err(invalid_session_payload());
+    }
+    let sealed = decode_base64(encoded).map_err(|_| invalid_session_payload())?;
+    let parts = split_electron_v10(&sealed).map_err(|_| invalid_session_payload())?;
+    if parts.ciphertext.len() > MAX_SESSION_PAYLOAD_BYTES {
+        return Err(invalid_session_payload());
+    }
+    let master_key = load_master_key(electron_user_data, false)?;
+    let plaintext = aes_gcm_decrypt(&master_key, parts.nonce, parts.ciphertext, parts.tag)?;
+    if plaintext.len() > MAX_SESSION_PAYLOAD_BYTES {
+        return Err(invalid_session_payload());
+    }
+    String::from_utf8(plaintext).map_err(|_| invalid_session_payload())
+}
+
+pub fn encrypt_session_payload(
+    plaintext: &str,
+    electron_user_data: &Path,
+) -> Result<String, String> {
+    let bytes = plaintext.as_bytes();
+    if bytes.len() > MAX_SESSION_PAYLOAD_BYTES {
+        return Err(invalid_session_payload());
+    }
+    let master_key = load_master_key(electron_user_data, true)?;
+    let mut nonce = [0u8; NONCE_LENGTH];
+    getrandom::fill(&mut nonce)
+        .map_err(|error| format!("生成 Kudu session payload 加密随机数失败：{error}"))?;
+    let (ciphertext, tag) = aes_gcm_encrypt(&master_key, &nonce, bytes)?;
+    let mut sealed = Vec::with_capacity(3 + nonce.len() + ciphertext.len() + tag.len());
+    sealed.extend_from_slice(b"v10");
+    sealed.extend_from_slice(&nonce);
+    sealed.extend_from_slice(&ciphertext);
+    sealed.extend_from_slice(&tag);
+    Ok(format!("{ENCRYPTED_PREFIX}{}", encode_base64(&sealed)))
+}
+
+fn invalid_session_payload() -> String {
+    "Kudu session payload 格式无效或超过 2 MiB。".to_owned()
 }
 
 fn split_electron_v10(sealed: &[u8]) -> Result<ElectronV10Parts<'_>, String> {

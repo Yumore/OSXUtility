@@ -11,6 +11,10 @@ mod posix_malware_manifest;
 mod kudu_config;
 
 #[cfg(unix)]
+#[path = "features/shared/secret_store.rs"]
+mod secret_store;
+
+#[cfg(unix)]
 #[path = "features/automation/kudu_schedule.rs"]
 mod kudu_schedule;
 
@@ -30,7 +34,10 @@ mod kudu_scan_history;
 pub use posix_malware_actions::PosixMalwareActionProvider;
 
 #[cfg(unix)]
-pub use kudu_config::PosixKuduSettingsStore;
+pub use kudu_config::{kudu_user_data_directory, PosixKuduSettingsStore};
+
+#[cfg(unix)]
+pub use secret_store::{PosixSecretStore, PosixSecretStoreError};
 
 #[cfg(unix)]
 pub use kudu_schedule::{

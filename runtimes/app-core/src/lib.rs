@@ -160,6 +160,8 @@ pub mod kudu_metrics;
 pub mod kudu_network_cleanup;
 #[path = "features/monitoring/kudu_performance_apps.rs"]
 pub mod kudu_performance_apps;
+#[path = "features/monitoring/kudu_performance_diagnostics.rs"]
+pub mod kudu_performance_diagnostics;
 #[path = "features/monitoring/kudu_performance_monitor.rs"]
 pub mod kudu_performance_monitor;
 #[path = "features/security/kudu_privacy_shield.rs"]

@@ -352,10 +352,21 @@ mod menu_bar_tray;
 mod desktop_overlay_macos;
 #[path = "features/monitoring/monitoring.rs"]
 mod monitoring;
+#[path = "features/monitoring/kudu_performance_diagnostics_cipher.rs"]
+mod kudu_performance_diagnostics_cipher;
+#[path = "features/monitoring/kudu_performance_diagnostics_cloud.rs"]
+mod kudu_performance_diagnostics_cloud;
+#[path = "features/monitoring/kudu_performance_diagnostics_sampler.rs"]
+mod kudu_performance_diagnostics_sampler;
+#[path = "features/monitoring/kudu_performance_diagnostics_runtime.rs"]
+mod kudu_performance_diagnostics_runtime;
 #[path = "features/monitoring/desktop_overlay.rs"]
 mod desktop_overlay;
 #[path = "features/monitoring/monitoring_ui.rs"]
 mod monitoring_ui;
+#[cfg(any(windows, unix))]
+#[path = "features/monitoring/kudu_performance_diagnostics_panel.rs"]
+mod kudu_performance_diagnostics_panel;
 #[cfg(windows)]
 #[path = "features/monitoring/windows_kudu_performance_panel.rs"]
 mod windows_kudu_performance_panel;
@@ -490,6 +501,8 @@ enum Page {
     Security,
     Cleanup,
     Monitoring,
+    #[cfg(any(windows, unix))]
+    KuduPerformanceDiagnostics,
     #[cfg(windows)]
     ComputeSharing,
     #[cfg(windows)]
@@ -1015,6 +1028,11 @@ struct UnifiedApp {
     pending_monitoring: Option<Receiver<Result<monitoring::Snapshot, String>>>,
     #[cfg(windows)]
     windows_kudu_performance_panel: windows_kudu_performance_panel::WindowsKuduPerformancePanel,
+    #[cfg(any(windows, unix))]
+    kudu_performance_diagnostics_panel:
+        Option<kudu_performance_diagnostics_panel::KuduPerformanceDiagnosticsPanel>,
+    #[cfg(any(windows, unix))]
+    kudu_performance_diagnostics_error: Option<String>,
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     application_tray: Option<application_tray::ApplicationTray>,
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -1682,6 +1700,20 @@ impl UnifiedApp {
         #[cfg(any(windows, unix))]
         let kudu_settings_panel =
             kudu_settings_panel::KuduSettingsPanel::new(std::sync::Arc::clone(&kudu_settings));
+        #[cfg(any(windows, unix))]
+        let (kudu_performance_diagnostics_panel, kudu_performance_diagnostics_error) =
+            match kudu_performance_diagnostics_runtime::KuduPerformanceDiagnosticsRuntime::new(
+                std::sync::Arc::clone(&kudu_settings),
+            ) {
+                Ok(runtime) => (
+                    Some(kudu_performance_diagnostics_panel::KuduPerformanceDiagnosticsPanel::new(
+                        runtime.store,
+                        runtime.service,
+                    )),
+                    None,
+                ),
+                Err(error) => (None, Some(error)),
+            };
         #[cfg(windows)]
         let windows_association_restore_panel =
             association_restore_panel::AssociationRestorePanel::new(activity_task_handle.clone());
@@ -2679,6 +2711,10 @@ impl UnifiedApp {
             monitor_process_sort: monitoring::ProcessSort::Memory,
             monitor_last_refresh: None,
             pending_monitoring: None,
+            #[cfg(any(windows, unix))]
+            kudu_performance_diagnostics_panel,
+            #[cfg(any(windows, unix))]
+            kudu_performance_diagnostics_error,
             #[cfg(windows)]
             windows_kudu_performance_panel:
                 windows_kudu_performance_panel::WindowsKuduPerformancePanel::default(),
@@ -9390,6 +9426,15 @@ impl eframe::App for UnifiedApp {
                         "Monitoring",
                         colors.primary,
                     );
+                    #[cfg(any(windows, unix))]
+                    navigation_item(
+                        ui,
+                        &mut self.page,
+                        self.preferences.language,
+                        Page::KuduPerformanceDiagnostics,
+                        language::text(self.preferences.language, "kudu_diag_nav"),
+                        colors.primary,
+                    );
                     #[cfg(windows)]
                     if navigation_item(
                         ui,
@@ -9582,6 +9627,25 @@ impl eframe::App for UnifiedApp {
                 }
                 Page::Cleanup => self.show_cleanup(ui),
                 Page::Monitoring => self.show_monitoring(ui),
+                #[cfg(any(windows, unix))]
+                Page::KuduPerformanceDiagnostics => {
+                    if let Some(panel) = self.kudu_performance_diagnostics_panel.as_mut() {
+                        panel.show(ui, context, self.theme, self.preferences.language);
+                    } else {
+                        material_card(ui, self.theme, |ui| {
+                            ui.heading(language::text(
+                                self.preferences.language,
+                                "kudu_diag_title",
+                            ));
+                            ui.colored_label(
+                                app_material::error(),
+                                self.kudu_performance_diagnostics_error
+                                    .as_deref()
+                                    .unwrap_or("Kudu diagnostics are unavailable."),
+                            );
+                        });
+                    }
+                }
                 #[cfg(windows)]
                 Page::ComputeSharing => {
                     let other_operations_busy = self.cleanup_busy()

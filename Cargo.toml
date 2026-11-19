@@ -39,6 +39,8 @@ app-integration = { path = "runtimes/app-integration" }
 app-material = { path = "runtimes/app-material" }
 app-agent = { path = "runtimes/app-agent" }
 async-trait = "=0.1.92"
+hmac = "=0.12.1"
+ring = "=0.17.14"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "fs", "process", "sync", "io-util"] }
 tokio-util = "=0.7.20"
 # pi-rust pins globset 0.4.15; keep ignore on the compatible version used by its lockfile.

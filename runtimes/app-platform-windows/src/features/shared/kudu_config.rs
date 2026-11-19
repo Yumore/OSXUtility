@@ -13,6 +13,22 @@ const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
 pub struct WindowsKuduSettingsStore;
 
 impl WindowsKuduSettingsStore {
+    /// Encrypts a bounded UTF-8 session payload using Kudu's Electron safeStorage key.
+    pub fn encrypt_session_payload(&self, plaintext: &str) -> Result<String, String> {
+        super::electron_safe_storage::encrypt_session_payload(
+            plaintext,
+            &electron_user_data_directory()?,
+        )
+    }
+
+    /// Decrypts a bounded UTF-8 session payload stored in the v1:enc: format.
+    pub fn decrypt_session_payload(&self, stored: &str) -> Result<String, String> {
+        super::electron_safe_storage::decrypt_session_payload(
+            stored,
+            &electron_user_data_directory()?,
+        )
+    }
+
     pub fn system_locale(&self) -> Option<String> {
         let mut buffer = [0u16; 85];
         let written =
