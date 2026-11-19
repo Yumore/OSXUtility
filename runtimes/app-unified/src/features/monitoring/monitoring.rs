@@ -365,6 +365,37 @@ pub fn sample_menu_bar(sample_accelerator: bool) -> Result<Snapshot, String> {
     })
 }
 
+#[cfg(target_os = "macos")]
+pub fn sample_menu_bar_processes() -> Result<(usize, Vec<ProcessRow>), String> {
+    let mut system = System::new().map_err(|error| error.to_string())?;
+    system.refresh_processes(ProcessesToUpdate::All, true);
+    let current_user = system
+        .process(Pid::from_u32(std::process::id()))
+        .and_then(|process| process.user_id());
+    let mut processes = system
+        .processes()
+        .iter()
+        .map(|(pid, process)| ProcessRow {
+            pid: pid.to_string(),
+            name: process.name().to_string_lossy().into_owned(),
+            start_time: process.start_time(),
+            owned_by_current_user: current_user.is_some() && process.user_id() == current_user,
+            cpu_percent: process.cpu_usage(),
+            memory: process.memory(),
+        })
+        .collect::<Vec<_>>();
+    let process_count = processes.len();
+    processes.sort_by(|left, right| {
+        right
+            .memory
+            .cmp(&left.memory)
+            .then(left.name.cmp(&right.name))
+            .then(left.pid.cmp(&right.pid))
+    });
+    processes.truncate(5);
+    Ok((process_count, processes))
+}
+
 fn collect_system_information() -> SystemInformation {
     SystemInformation {
         model_identifier: model_identifier(),

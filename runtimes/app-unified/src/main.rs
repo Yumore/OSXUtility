@@ -3527,7 +3527,7 @@ impl UnifiedApp {
         }
         if !self.menu_bar_tray_attempted {
             self.menu_bar_tray_attempted = true;
-            match menu_bar_tray::MenuBarTray::install() {
+            match menu_bar_tray::MenuBarTray::install(self.preferences.language) {
                 Ok(tray) => self.menu_bar_tray = Some(tray),
                 Err(error) => self.menu_bar_tray_error = Some(error),
             }
@@ -3538,6 +3538,17 @@ impl UnifiedApp {
                 self.monitor_snapshot.as_ref(),
                 &self.menu_bar_settings,
                 self.monitor_auto_refresh,
+                self.preferences.language,
+                self.pending_memory_purge.is_some(),
+                self.memory_purge_notice.as_ref().map(|result| {
+                    match result {
+                        Ok(()) => menu_bar_tray::PurgeStatus::Completed,
+                        Err(error) if error.starts_with("Memory purge is cooling down") => {
+                            menu_bar_tray::PurgeStatus::CoolingDown
+                        }
+                        Err(_) => menu_bar_tray::PurgeStatus::Failed,
+                    }
+                }),
             )
         } else {
             Ok(())
@@ -3558,6 +3569,9 @@ impl UnifiedApp {
             }
             Some(menu_bar_tray::MenuBarAction::QuitApplication) => {
                 context.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            Some(menu_bar_tray::MenuBarAction::PurgeMemory) => {
+                self.start_memory_purge(memory_automation_ui::PurgeOrigin::Manual);
             }
             None => {}
         }

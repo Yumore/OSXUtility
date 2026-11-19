@@ -186,14 +186,25 @@ pub(super) fn run() -> Result<(), String> {
         .build()
         .map_err(|error| format!("Could not start the menu bar event loop: {error}"))?;
     let proxy = event_loop.create_proxy();
+    let menu_proxy = proxy.clone();
     tray_icon::menu::MenuEvent::set_event_handler(Some(move |event| {
-        let _ = proxy.send_event(AgentEvent::Menu(event));
+        let _ = menu_proxy.send_event(AgentEvent::Menu(event));
     }));
     let mut application = AgentApplication {
         tray: None,
         previous_snapshot: None,
         previous_sample_at: None,
         next_refresh: Instant::now(),
+        next_process_refresh: Instant::now(),
+        next_preferences_refresh: Instant::now(),
+        language: crate::user_preferences::UserPreferences::load()
+            .map(|preferences| preferences.language)
+            .unwrap_or(crate::language::Language::System),
+        event_proxy: proxy,
+        process_count: 0,
+        processes_by_memory: Vec::new(),
+        purging_memory: false,
+        purge_status: None,
     };
     event_loop
         .run_app(&mut application)
@@ -202,6 +213,7 @@ pub(super) fn run() -> Result<(), String> {
 
 enum AgentEvent {
     Menu(tray_icon::menu::MenuEvent),
+    PurgeFinished(Result<(), String>),
 }
 
 struct AgentApplication {
@@ -209,10 +221,26 @@ struct AgentApplication {
     previous_snapshot: Option<crate::monitoring::Snapshot>,
     previous_sample_at: Option<Instant>,
     next_refresh: Instant,
+    next_process_refresh: Instant,
+    next_preferences_refresh: Instant,
+    language: crate::language::Language,
+    event_proxy: winit::event_loop::EventLoopProxy<AgentEvent>,
+    process_count: usize,
+    processes_by_memory: Vec<crate::monitoring::ProcessRow>,
+    purging_memory: bool,
+    purge_status: Option<crate::menu_bar_tray::PurgeStatus>,
 }
 
 impl AgentApplication {
     fn refresh(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
+        let now = Instant::now();
+        if now >= self.next_preferences_refresh {
+            match crate::user_preferences::UserPreferences::load() {
+                Ok(preferences) => self.language = preferences.language,
+                Err(error) => eprintln!("OSXUtility menu bar language could not be read: {error}"),
+            }
+            self.next_preferences_refresh = now + Duration::from_secs(5);
+        }
         let (settings, settings_error) = match crate::menu_bar_settings::load() {
             Ok((settings, _)) => (settings, None),
             Err(error) => {
@@ -233,6 +261,27 @@ impl AgentApplication {
         } else {
             None
         };
+        let monitoring_active = settings.enabled && settings.has_supported_metric();
+        if !monitoring_active {
+            self.process_count = 0;
+            self.processes_by_memory.clear();
+            self.next_process_refresh = now + Duration::from_secs(5);
+        } else if now >= self.next_process_refresh {
+            match crate::monitoring::sample_menu_bar_processes() {
+                Ok((count, processes)) => {
+                    self.process_count = count;
+                    self.processes_by_memory = processes;
+                }
+                Err(error) => eprintln!("OSXUtility menu bar process sampling failed: {error}"),
+            }
+            self.next_process_refresh = now + Duration::from_secs(5);
+        }
+        if let Some(snapshot) = snapshot.as_mut() {
+            snapshot.process_count = self.process_count;
+            snapshot
+                .processes_by_memory
+                .clone_from(&self.processes_by_memory);
+        }
         let sampled_at = Instant::now();
         if let (Some(current), Some(previous), Some(previous_at)) = (
             snapshot.as_mut(),
@@ -249,13 +298,20 @@ impl AgentApplication {
             eprintln!("OSXUtility menu bar settings could not be read: {error}");
         }
         if self.tray.is_none() {
-            match crate::menu_bar_tray::MenuBarTray::install_background() {
+            match crate::menu_bar_tray::MenuBarTray::install_background(self.language) {
                 Ok(tray) => self.tray = Some(tray),
                 Err(error) => eprintln!("OSXUtility menu bar item failed: {error}"),
             }
         }
         if let Some(tray) = self.tray.as_mut() {
-            if let Err(error) = tray.update(snapshot.as_ref(), &settings, true) {
+            if let Err(error) = tray.update(
+                snapshot.as_ref(),
+                &settings,
+                true,
+                self.language,
+                self.purging_memory,
+                self.purge_status,
+            ) {
                 eprintln!("OSXUtility menu bar item update failed: {error}");
             }
         }
@@ -272,29 +328,67 @@ impl winit::application::ApplicationHandler<AgentEvent> for AgentApplication {
     }
 
     fn user_event(&mut self, event_loop: &winit::event_loop::ActiveEventLoop, event: AgentEvent) {
-        let AgentEvent::Menu(event) = event;
-        let action = self
-            .tray
-            .as_ref()
-            .and_then(|tray| tray.action_for_event(&event));
-        match action {
-            Some(crate::menu_bar_tray::MenuBarAction::OpenApplication) => {
-                if let Err(error) = Command::new("/usr/bin/open")
-                    .args(["-b", "com.yumore.osxutility.unified"])
-                    .spawn()
-                {
-                    eprintln!("Could not open OSXUtility: {error}");
-                }
-            }
-            Some(crate::menu_bar_tray::MenuBarAction::QuitApplication) => {
-                match set_enabled(false) {
-                    Ok(_) => event_loop.exit(),
-                    Err(error) => {
-                        eprintln!("Could not remove the menu bar login item: {error}");
+        match event {
+            AgentEvent::Menu(event) => {
+                let action = self
+                    .tray
+                    .as_ref()
+                    .and_then(|tray| tray.action_for_event(&event));
+                match action {
+                    Some(crate::menu_bar_tray::MenuBarAction::OpenApplication) => {
+                        if let Err(error) = Command::new("/usr/bin/open")
+                            .args(["-b", "com.yumore.osxutility.unified"])
+                            .spawn()
+                        {
+                            eprintln!("Could not open OSXUtility: {error}");
+                        }
                     }
+                    Some(crate::menu_bar_tray::MenuBarAction::PurgeMemory) => {
+                        if !self.purging_memory {
+                            self.purging_memory = true;
+                            self.purge_status = None;
+                            crate::operation_log::record(
+                                "[Menu Bar] Requesting administrator authorization for memory purge.",
+                            );
+                            let proxy = self.event_proxy.clone();
+                            std::thread::spawn(move || {
+                                let result = crate::monitoring::purge_memory();
+                                match &result {
+                                    Ok(()) => crate::operation_log::record(
+                                        "[Menu Bar] Memory purge completed.",
+                                    ),
+                                    Err(error) => crate::operation_log::record(&format!(
+                                        "[Menu Bar] Memory purge failed: {error}"
+                                    )),
+                                }
+                                let _ = proxy.send_event(AgentEvent::PurgeFinished(result));
+                            });
+                            self.refresh(event_loop);
+                        }
+                    }
+                    Some(crate::menu_bar_tray::MenuBarAction::QuitApplication) => {
+                        match set_enabled(false) {
+                            Ok(_) => event_loop.exit(),
+                            Err(error) => {
+                                eprintln!("Could not remove the menu bar login item: {error}");
+                            }
+                        }
+                    }
+                    None => {}
                 }
             }
-            None => {}
+            AgentEvent::PurgeFinished(result) => {
+                self.purging_memory = false;
+                self.purge_status = Some(if result.is_ok() {
+                    crate::menu_bar_tray::PurgeStatus::Completed
+                } else {
+                    crate::menu_bar_tray::PurgeStatus::Failed
+                });
+                if let Err(error) = result {
+                    eprintln!("OSXUtility menu bar memory purge failed: {error}");
+                }
+                self.refresh(event_loop);
+            }
         }
     }
 

@@ -1,5 +1,6 @@
+use crate::language::{self, Language};
 use crate::menu_bar_settings::MenuBarSettings;
-use crate::monitoring::Snapshot;
+use crate::monitoring::{self, Snapshot};
 use crate::tray_event_dispatcher;
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{TrayIcon, TrayIconBuilder};
@@ -7,47 +8,121 @@ use tray_icon::{TrayIcon, TrayIconBuilder};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum MenuBarAction {
     OpenApplication,
+    PurgeMemory,
     QuitApplication,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PurgeStatus {
+    Completed,
+    Failed,
+    CoolingDown,
 }
 
 pub struct MenuBarTray {
     icon: TrayIcon,
+    menu: Menu,
     open_item_id: MenuId,
+    purge_item_id: MenuId,
     quit_item_id: MenuId,
+    open_item: MenuItem,
+    quit_item: MenuItem,
+    memory_summary_item: MenuItem,
+    memory_detail_item: MenuItem,
+    memory_swap_item: MenuItem,
+    process_header_item: MenuItem,
+    process_items: Vec<MenuItem>,
+    process_labels: Vec<String>,
+    purge_item: MenuItem,
+    purge_status_item: MenuItem,
+    quit_label_key: &'static str,
     last_title: String,
     visibility_attempted: Option<bool>,
     visibility_error: Option<String>,
 }
 
 impl MenuBarTray {
-    pub fn install() -> Result<Self, String> {
-        Self::install_with_quit_label("Quit OSXUtility")
+    pub fn install(language: Language) -> Result<Self, String> {
+        Self::install_with_quit_label(language, "menu_bar_quit_application")
     }
 
-    pub fn install_background() -> Result<Self, String> {
-        Self::install_with_quit_label("Quit menu bar monitor")
+    pub fn install_background(language: Language) -> Result<Self, String> {
+        Self::install_with_quit_label(language, "menu_bar_quit_monitor")
     }
 
-    fn install_with_quit_label(quit_label: &str) -> Result<Self, String> {
+    fn install_with_quit_label(
+        language: Language,
+        quit_label_key: &'static str,
+    ) -> Result<Self, String> {
         let menu = Menu::new();
-        let open_item = MenuItem::new("Open OSXUtility", true, None);
-        let quit_item = MenuItem::new(quit_label, true, None);
-        let separator = PredefinedMenuItem::separator();
-        menu.append_items(&[&open_item, &separator, &quit_item])
+        let open_item = MenuItem::new(
+            language::text(language, "menu_bar_open_application"),
+            true,
+            None,
+        );
+        let memory_separator = PredefinedMenuItem::separator();
+        let memory_summary_item = MenuItem::new(
+            language::text(language, "menu_bar_memory_unavailable"),
+            false,
+            None,
+        );
+        let memory_detail_item = MenuItem::new("", false, None);
+        let memory_swap_item = MenuItem::new("", false, None);
+        let process_header_item = MenuItem::new(
+            language::text(language, "menu_bar_top_memory_processes"),
+            false,
+            None,
+        );
+        let process_items = Vec::new();
+        let purge_separator = PredefinedMenuItem::separator();
+        let purge_item =
+            MenuItem::new(language::text(language, "automation_purge_now"), true, None);
+        let purge_status_item = MenuItem::new("", false, None);
+        let quit_separator = PredefinedMenuItem::separator();
+        let quit_item = MenuItem::new(language::text(language, quit_label_key), true, None);
+        let mut items: Vec<&dyn tray_icon::menu::IsMenuItem> = vec![
+            &open_item,
+            &memory_separator,
+            &memory_summary_item,
+            &memory_detail_item,
+            &memory_swap_item,
+            &process_header_item,
+        ];
+        items.extend([
+            &purge_separator as &dyn tray_icon::menu::IsMenuItem,
+            &purge_item,
+            &purge_status_item,
+            &quit_separator,
+            &quit_item,
+        ]);
+        menu.append_items(&items)
             .map_err(|error| format!("Could not create the menu bar menu: {error}"))?;
 
         let initial_title = "CPU --   RAM --   SSD --   ↑-- ↓--".to_owned();
         let icon = TrayIconBuilder::new()
             .with_title(&initial_title)
             .with_tooltip("OSXUtility system monitor")
-            .with_menu(Box::new(menu))
+            .with_menu(Box::new(menu.clone()))
             .build()
             .map_err(|error| format!("Could not create the macOS menu bar item: {error}"))?;
 
         Ok(Self {
             icon,
+            menu,
             open_item_id: open_item.id().clone(),
+            purge_item_id: purge_item.id().clone(),
             quit_item_id: quit_item.id().clone(),
+            open_item,
+            quit_item,
+            memory_summary_item,
+            memory_detail_item,
+            memory_swap_item,
+            process_header_item,
+            process_items,
+            process_labels: Vec::new(),
+            purge_item,
+            purge_status_item,
+            quit_label_key,
             last_title: initial_title,
             visibility_attempted: Some(true),
             visibility_error: None,
@@ -59,6 +134,9 @@ impl MenuBarTray {
         snapshot: Option<&Snapshot>,
         settings: &MenuBarSettings,
         sampling_enabled: bool,
+        language: Language,
+        purging_memory: bool,
+        purge_status: Option<PurgeStatus>,
     ) -> Result<(), String> {
         let should_be_visible = settings.enabled && settings.has_supported_metric();
         if self.visibility_attempted != Some(should_be_visible) {
@@ -89,15 +167,114 @@ impl MenuBarTray {
             self.icon.set_title(Some(title.as_str()));
             self.last_title = title;
         }
+        Self::set_item_text(
+            &self.open_item,
+            language::text(language, "menu_bar_open_application").to_owned(),
+        );
+        Self::set_item_text(
+            &self.quit_item,
+            language::text(language, self.quit_label_key).to_owned(),
+        );
+
+        Self::set_item_text(
+            &self.memory_summary_item,
+            snapshot.map_or_else(
+                || language::text(language, "menu_bar_memory_unavailable").to_owned(),
+                |snapshot| memory_summary(snapshot, language),
+            ),
+        );
+        Self::set_item_text(
+            &self.memory_detail_item,
+            snapshot.map_or_else(
+                || "".to_owned(),
+                |snapshot| memory_detail(snapshot, language),
+            ),
+        );
+        Self::set_item_text(
+            &self.memory_swap_item,
+            snapshot.map_or_else(|| "".to_owned(), |snapshot| memory_swap(snapshot, language)),
+        );
+        Self::set_item_text(
+            &self.process_header_item,
+            language::text(language, "menu_bar_top_memory_processes").to_owned(),
+        );
+        self.update_process_items(snapshot, language)?;
+        Self::set_item_text(
+            &self.purge_item,
+            if purging_memory {
+                language::text(language, "menu_bar_purge_running").to_owned()
+            } else {
+                language::text(language, "automation_purge_now").to_owned()
+            },
+        );
+        self.purge_item.set_enabled(!purging_memory);
+        Self::set_item_text(
+            &self.purge_status_item,
+            match purge_status {
+                Some(PurgeStatus::Completed) => {
+                    language::text(language, "automation_purge_completed").to_owned()
+                }
+                Some(PurgeStatus::Failed) => {
+                    language::text(language, "menu_bar_purge_failed").to_owned()
+                }
+                Some(PurgeStatus::CoolingDown) => {
+                    language::text(language, "menu_bar_purge_cooldown").to_owned()
+                }
+                None => String::new(),
+            },
+        );
         match &self.visibility_error {
             Some(error) => Err(error.clone()),
             None => Ok(()),
         }
     }
 
+    fn set_item_text(item: &MenuItem, text: String) {
+        if item.text() != text {
+            item.set_text(text);
+        }
+    }
+
+    fn update_process_items(
+        &mut self,
+        snapshot: Option<&Snapshot>,
+        language: Language,
+    ) -> Result<(), String> {
+        let labels = snapshot
+            .map(|snapshot| {
+                snapshot
+                    .processes_by_memory
+                    .iter()
+                    .take(5)
+                    .map(process_label)
+                    .collect::<Vec<_>>()
+            })
+            .filter(|labels| !labels.is_empty())
+            .unwrap_or_else(|| vec![language::text(language, "unavailable").to_owned()]);
+        if labels == self.process_labels {
+            return Ok(());
+        }
+        for item in self.process_items.drain(..).rev() {
+            self.menu
+                .remove(&item)
+                .map_err(|error| format!("Could not update menu bar process entries: {error}"))?;
+        }
+        for (index, label) in labels.iter().enumerate() {
+            let item = MenuItem::new(label, false, None);
+            self.menu
+                .insert(&item, 6 + index)
+                .map_err(|error| format!("Could not update menu bar process entries: {error}"))?;
+            self.process_items.push(item);
+        }
+        self.process_labels = labels;
+        Ok(())
+    }
+
     pub fn poll_action(&self) -> Option<MenuBarAction> {
         if tray_event_dispatcher::take_menu_event(&self.open_item_id) {
             Some(MenuBarAction::OpenApplication)
+        } else if tray_event_dispatcher::take_menu_event(&self.purge_item_id) {
+            Some(MenuBarAction::PurgeMemory)
         } else if tray_event_dispatcher::take_menu_event(&self.quit_item_id) {
             Some(MenuBarAction::QuitApplication)
         } else {
@@ -108,6 +285,8 @@ impl MenuBarTray {
     pub fn action_for_event(&self, event: &MenuEvent) -> Option<MenuBarAction> {
         if event.id == self.open_item_id {
             Some(MenuBarAction::OpenApplication)
+        } else if event.id == self.purge_item_id {
+            Some(MenuBarAction::PurgeMemory)
         } else if event.id == self.quit_item_id {
             Some(MenuBarAction::QuitApplication)
         } else {
@@ -187,6 +366,76 @@ fn menu_bar_title(snapshot: &Snapshot, settings: &MenuBarSettings) -> String {
     metrics.join("   ")
 }
 
+fn memory_summary(snapshot: &Snapshot, language: Language) -> String {
+    let used = menu_bar_used_memory(snapshot);
+    let total = snapshot.total_memory;
+    let pressure = snapshot.memory_pressure.map_or_else(
+        || language::text(language, "unavailable"),
+        |pressure| {
+            let key = match pressure {
+                monitoring::memory_details::MemoryPressure::Normal => "pressure_normal",
+                monitoring::memory_details::MemoryPressure::Warning => "pressure_warning",
+                monitoring::memory_details::MemoryPressure::Critical => "pressure_critical",
+            };
+            language::text(language, key)
+        },
+    );
+    format!(
+        "{}: {:.1}/{:.1} GiB ({} · {})",
+        language::text(language, "menu_bar_memory_used"),
+        used as f64 / 1_073_741_824.0,
+        total as f64 / 1_073_741_824.0,
+        percent(used, total),
+        pressure
+    )
+}
+
+fn memory_detail(snapshot: &Snapshot, language: Language) -> String {
+    let active = format_bytes(snapshot.memory_active_bytes);
+    let wired = format_bytes(snapshot.memory_wired_bytes);
+    let compressed = format_bytes(snapshot.memory_compressed_bytes);
+    let available =
+        format_bytes(Some(snapshot.memory_free_bytes.unwrap_or_else(|| {
+            snapshot.total_memory.saturating_sub(snapshot.used_memory)
+        })));
+    format!(
+        "{} {} · {} {} · {} {} · {} {}",
+        language::text(language, "active_memory"),
+        active,
+        language::text(language, "wired_memory"),
+        wired,
+        language::text(language, "compressed_memory"),
+        compressed,
+        language::text(language, "available_memory"),
+        available
+    )
+}
+
+fn memory_swap(snapshot: &Snapshot, language: Language) -> String {
+    format!(
+        "{} {} /s · {} {} /s",
+        language::text(language, "swap_in"),
+        rate_text(snapshot.swap_in_bytes_per_second),
+        language::text(language, "swap_out"),
+        rate_text(snapshot.swap_out_bytes_per_second)
+    )
+}
+
+fn process_label(process: &monitoring::ProcessRow) -> String {
+    let name = process
+        .name
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(96)
+        .collect::<String>();
+    format!(
+        "{} · PID {} · {:.1} MiB",
+        name,
+        process.pid,
+        process.memory as f64 / 1_048_576.0
+    )
+}
+
 fn menu_bar_used_memory(snapshot: &Snapshot) -> u64 {
     match (
         snapshot.memory_active_bytes,
@@ -199,6 +448,12 @@ fn menu_bar_used_memory(snapshot: &Snapshot) -> u64 {
             .min(snapshot.total_memory),
         _ => snapshot.used_memory,
     }
+}
+
+fn format_bytes(value: Option<u64>) -> String {
+    value
+        .map(|bytes| format!("{:.1} GiB", bytes as f64 / 1_073_741_824.0))
+        .unwrap_or_else(|| "--".to_owned())
 }
 
 fn percentage(value: Option<f64>) -> String {
