@@ -1,5 +1,7 @@
 # 2026-11-19 Rust 跨平台整合记录
 
+- 2026-11-19 Batch 32：将 Machunt 可选的最近 12 小时 macOS unified-log triage 接入原生 Rust 与 Material UI。查询固定参数、默认关闭，30 秒超时、1 MiB 排空式 stdout 上限、最多 40 行及每行 512 字符；部分结果有显式提示，匹配行只在当前报告内，自动化历史仅存摘要。锁定离线 macOS `app-unified` host Cargo check、定向格式检查、本地化静态检查、差异检查和 planning 校验通过。未运行测试、macOS 实际查询或 GUI。旧 Machunt 脚本保留，整体 Rust 迁移仍未完成。
+
 - 2026-11-18 Cleaner Plus 计划预设/日志数据目录：计划预设与 app-cli 生成的定时清理日志改为使用所选 Cleaner Plus 数据目录；预设首次迁入时优先保留旧 Rust 固定目录数据，再补旧 Python 定位目录数据。目录切换会按源修改时间迁移日志副本，限制为 100,000 个扫描项、20,000 个有效日志、单文件 64 MiB、总量 2 GiB；超限时保留当前选择与旧源。旧 Rust 固定目录和旧 Python `scheduled_logs` 仍只读展示。预设迁移沿用普通文件/重解析路径检查与 4 MiB 上限，已有目标优先。定向格式和差异检查通过；带 stub 平台函数的临时 host harness 对相关非 Windows 模块路径类型检查通过。未获得 Windows 目标编译，未运行测试或真实计划任务/日志操作。
 - 2026-11-18 Cleaner Plus 软链接历史数据目录迁移：软链接历史和中断迁移日志改为跟随 Rust Cleaner Plus 数据目录。首次访问及切换配置目录时，从旧 Python 定位目录复制缺失的普通文件；分别限制为 1 MiB 和 4 MiB，目标已有文件优先且保留旧源。定向 rustfmt、差异检查及带 stub 重解析检查器的临时 host harness 通过（后者仅覆盖数据目录/locator 模块的非 Windows 路径）。macOS 完整 `app-platform-windows` crate 检查被 Windows-only API/条件编译路径阻断，未形成 Windows 目标编译验证；未运行测试或文件操作。
 - 2026-11-18 Cleaner Plus 文件管理器启动诊断迁移：统一清理页的路径菜单在 Finder、Explorer 或 `xdg-open` 无法启动时，向共享 Activity 会话日志记录固定、限量的通用诊断；页面继续显示原始错误以便当前操作排查。仅识别进程启动失败，不把路径前置检查或不支持平台误记为启动故障。锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 与 `git diff --check` 通过；`rustfmt --check` 在本文件另两处未修改代码上报告既有格式差异。未运行测试、GUI 或实际文件管理器操作；旧 Python 主程序其它页面和日志仍待审计。

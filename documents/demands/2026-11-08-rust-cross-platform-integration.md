@@ -1728,3 +1728,11 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - macOS quarantine SQLite 本批仍未实现：POSIX provider 仍缺少以保留目录句柄锚定主库及 WAL/SHM 的 VFS/等价操作和部分 checkpoint 结果契约。Windows 注册表 MRU 也仍需分组快照、复核与可恢复备份。
 - 当前源码计数仍为 Rust 728、JS/TS 552、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0；文件数不是功能迁移率。本批没有删除 legacy 或上游源码。
 - 验证：统一 UI 的定向 Rust 2021 格式检查、本批 10 个新增本地化键唯一性/三语检查、`git diff --check` 和锁定离线 macOS `app-unified` host Cargo check 通过。CLI 整文件格式检查仅报告两个未改动旧区域的格式差异；Windows Kudu 面板和 CLI 均没有 Windows target 编译证据。未运行测试、Windows/Linux target、GUI 或运行时验证；整体迁移与 legacy 清理仍未完成。
+
+## 2026-11-19 Batch 32 Rust 迁移增量
+
+- macOS Machunt 的可选 `--deep` 统一日志检查已迁入 Rust 和 Material UI。保持默认关闭，查询最近 12 小时，使用固定 `/usr/bin/log show` 参数；命令最多运行 30 秒，stdout 保留上限 1 MiB 并持续排空，报告最多含 40 行、每行至多 512 字符。超时、查询失败、输出或报告行达到上限均显式标记结果不完整。
+- 保留源扫描的候选与排除规则；匹配时创建一个 `info` 发现项并总扣 4 分，与源脚本按扫描统一扣分的语义一致。原 `scan()` 和组合审计继续走浅扫描；只在手动 Machunt 扫描启用会话内开关时查询日志。日志内容只保留在当前报告中，自动化历史仅记录摘要。
+- 增加简中、繁中、英语的选项、隐私说明和部分结果提示。保留 Machunt Bash 上游源码作为迁移对照，未删除旧源码。
+- 验证：锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过，带既有 dead-code 与 `block 0.1.6` future-incompatibility 警告；定向 Rust 2021 格式检查、11 个新增本地化键三语/占位符检查、`git diff --check` 与 planning plan-format validation 通过。`security_ui.rs` 和 `main.rs` 整文件格式检查发现既有未改区域差异，逐行比对确认与本批修改范围无重叠。未运行测试、真实统一日志查询或 GUI 验收；host 编译不证明这些运行时行为。
+- tracked 源库存仍为 Rust 728、JS/TS 552、PowerShell-family 229（含 `.ps1xml`）、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0；本批新增的 Rust 模块尚未提交纳入 tracked 计数。文件数量不代表迁移完成率，整体功能迁移和旧语言清理仍未完成。

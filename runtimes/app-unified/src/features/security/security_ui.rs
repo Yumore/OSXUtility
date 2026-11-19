@@ -38,9 +38,43 @@ fn localized_machunt_note(language: crate::language::Language, note: &str) -> St
         "Some browser extension metadata could not be inspected safely; results may be incomplete." => {
             "machunt_browser_extensions_incomplete"
         }
+        "The unified-log query is unavailable; deep results are incomplete." => {
+            "machunt_deep_log_unavailable"
+        }
+        "The unified-log query reached its 30-second limit; deep results are incomplete." => {
+            "machunt_deep_log_timeout"
+        }
+        "The unified-log output reached the 1 MiB limit; deep results are incomplete." => {
+            "machunt_deep_log_output_capped"
+        }
+        "The unified-log query returned an error; deep results are incomplete." => {
+            "machunt_deep_log_query_failed"
+        }
+        "Only the first 40 matching unified-log lines are shown." => {
+            "machunt_deep_log_matches_capped"
+        }
+        "No obviously suspicious unified-log lines were found in the last 12 hours." => {
+            "machunt_deep_log_no_matches"
+        }
         _ => return note.to_owned(),
     };
     crate::language::text(language, key).to_owned()
+}
+
+fn localized_machunt_category(language: crate::language::Language, category: &str) -> String {
+    match category {
+        "Unified log" => crate::language::text(language, "machunt_deep_log_category").to_owned(),
+        _ => category.to_owned(),
+    }
+}
+
+fn localized_machunt_title(language: crate::language::Language, title: &str) -> String {
+    match title {
+        "Potentially suspicious recent log activity" => {
+            crate::language::text(language, "machunt_deep_log_finding_title").to_owned()
+        }
+        _ => title.to_owned(),
+    }
 }
 
 impl UnifiedApp {
@@ -606,6 +640,13 @@ impl UnifiedApp {
             ui.add_space(12.0);
             ui.heading(text("machunt_title"));
             ui.label(text("machunt_description"));
+            ui.add_enabled_ui(self.pending_machunt_audit.is_none(), |ui| {
+                ui.checkbox(
+                    &mut self.machunt_deep_log_enabled,
+                    text("machunt_deep_log_option"),
+                );
+            });
+            ui.small(text("machunt_deep_log_privacy"));
             if ui
                 .add_enabled(
                     self.pending_machunt_audit.is_none()
@@ -652,6 +693,12 @@ impl UnifiedApp {
                     for note in &report.notes {
                         ui.small(localized_machunt_note(language, note));
                     }
+                    if report.deep_log_incomplete {
+                        ui.colored_label(
+                            app_material::warning(),
+                            text("machunt_deep_log_incomplete"),
+                        );
+                    }
                     if report.other_findings > 0 {
                         ui.small(
                             text("machunt_other_findings")
@@ -680,7 +727,11 @@ impl UnifiedApp {
                                     };
                                     ui.colored_label(
                                         color,
-                                        format!("{} · {}", finding.category, finding.title),
+                                        format!(
+                                            "{} · {}",
+                                            localized_machunt_category(language, finding.category),
+                                            localized_machunt_title(language, &finding.title)
+                                        ),
                                     );
                                     ui.small(&finding.detail);
                                     if let Some(path) = &finding.path {

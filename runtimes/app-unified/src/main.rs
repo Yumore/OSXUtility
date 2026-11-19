@@ -1152,6 +1152,7 @@ struct UnifiedApp {
     machunt_audit_report: Option<machunt_audit::Report>,
     machunt_audit_error: Option<String>,
     pending_machunt_audit: Option<Receiver<Result<machunt_audit::Report, String>>>,
+    machunt_deep_log_enabled: bool,
     launch_item_report: Option<launch_items::Report>,
     launch_item_audit_error: Option<String>,
     pending_launch_item_audit: Option<Receiver<Result<launch_items::Report, String>>>,
@@ -2819,6 +2820,7 @@ impl UnifiedApp {
             machunt_audit_report: None,
             machunt_audit_error: None,
             pending_machunt_audit: None,
+            machunt_deep_log_enabled: false,
             launch_item_report: None,
             launch_item_audit_error: None,
             pending_launch_item_audit: None,
@@ -3840,8 +3842,9 @@ impl UnifiedApp {
             return;
         }
         let (sender, receiver) = mpsc::channel();
+        let include_deep_unified_log = self.machunt_deep_log_enabled;
         std::thread::spawn(move || {
-            let _ = sender.send(machunt_audit::scan());
+            let _ = sender.send(machunt_audit::scan_with_options(include_deep_unified_log));
         });
         self.machunt_audit_report = None;
         self.machunt_audit_error = None;
@@ -7565,8 +7568,17 @@ impl UnifiedApp {
             self.pending_machunt_audit = None;
             match result {
                 Ok(report) => {
+                    let deep_log_status = if report.deep_log_requested {
+                        if report.deep_log_incomplete {
+                            "; 12-hour unified-log triage incomplete"
+                        } else {
+                            "; included 12-hour unified-log triage"
+                        }
+                    } else {
+                        ""
+                    };
                     let detail = format!(
-                        "Machunt scored {} ({}); {} mapped finding(s){}.",
+                        "Machunt scored {} ({}); {} mapped finding(s){}{}.",
                         report
                             .score
                             .map(|score| score.to_string())
@@ -7577,7 +7589,8 @@ impl UnifiedApp {
                             "; findings truncated"
                         } else {
                             ""
-                        }
+                        },
+                        deep_log_status
                     );
                     self.record_automation_action("Machunt System Audit", "macOS", &detail);
                     self.machunt_audit_report = Some(report);

@@ -69,6 +69,9 @@ mod tcc_access;
 #[cfg(target_os = "macos")]
 #[path = "machunt_audit/trusted_certificates.rs"]
 mod trusted_certificates;
+#[cfg(target_os = "macos")]
+#[path = "machunt_audit/unified_log.rs"]
+mod unified_log;
 
 #[cfg(target_os = "macos")]
 const MAX_FINDINGS: usize = 300;
@@ -86,23 +89,30 @@ pub struct Report {
     pub score: Option<u8>,
     pub grade: Option<String>,
     pub truncated: bool,
+    pub deep_log_requested: bool,
+    pub deep_log_incomplete: bool,
     pub(crate) score_penalty: u16,
 }
 
 pub fn scan() -> Result<Report, String> {
+    scan_with_options(false)
+}
+
+pub fn scan_with_options(include_deep_unified_log: bool) -> Result<Report, String> {
     #[cfg(not(target_os = "macos"))]
     {
+        let _ = include_deep_unified_log;
         return Err("Machunt audits are available on macOS only.".to_owned());
     }
 
     #[cfg(target_os = "macos")]
     {
-        scan_macos()
+        scan_macos(include_deep_unified_log)
     }
 }
 
 #[cfg(target_os = "macos")]
-fn scan_macos() -> Result<Report, String> {
+fn scan_macos(include_deep_unified_log: bool) -> Result<Report, String> {
     let privileged = unsafe { libc::geteuid() } == 0;
     let mut report = Report {
         notes: vec![if privileged {
@@ -134,6 +144,9 @@ fn scan_macos() -> Result<Report, String> {
     merge_native_report(&mut report, security_updates::scan());
     merge_native_report(&mut report, environment_persistence::scan());
     merge_native_report(&mut report, trusted_certificates::scan());
+    if include_deep_unified_log {
+        merge_native_report(&mut report, unified_log::scan());
+    }
     Ok(report)
 }
 
@@ -149,6 +162,8 @@ fn merge_native_report(report: &mut Report, mut native: Report) {
     }
     report.other_findings = report.other_findings.saturating_add(native.other_findings);
     report.truncated |= native.truncated;
+    report.deep_log_requested |= native.deep_log_requested;
+    report.deep_log_incomplete |= native.deep_log_incomplete;
     report.notes.extend(native.notes);
     if let Some(score) = report.score {
         let updated = score.saturating_sub(native.score_penalty.min(u8::MAX as u16) as u8);
