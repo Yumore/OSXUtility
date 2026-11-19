@@ -613,3 +613,11 @@
 - 仅请求当前可见图片；单图输入不超过 8 MiB，远程转录最多保留 16 MiB 图片源数据；宽高不超过 4096、缩略图不超过 512×384，worker 请求队列最多 2 项，单缓存最多 64 条、16 个纹理。流式期间只保留远程图片大小，assistant 消息结束后才保留原图。GIF 使用首帧；保留已有 5 MiB 单附件、16 MiB 总附件限制和 PNG/JPEG/GIF/WebP/BMP 格式支持。
 - 复用已锁定的 image 0.25.10 `image_capture` alias 及其已统一的五种格式特性；workspace 其余 image 0.24.9 依赖不变。
 - 验证范围、构建结果与平台限制见本批 planning 记录。未运行测试、GUI 或 Windows/Linux 构建与运行。
+
+## 2026-11-19 Batch 39 Material `/provider`
+
+- 聊天新增 `/provider` 斜杠路由、帮助目录和自动补全。无参数打开活动模型选择器；若模型目录为空，则打开 Provider 设置。
+- `/provider <id>` 仅从当前会话模型目录解析 ID，并依次偏好当前模型、保存的 Provider 默认模型和首个已加载模型。模型切换事件成功后才保存全局默认 Provider/模型；保存失败会报告当前会话仍已切换。
+- `/provider add|new` 与 `/provider remove <id>` 转到现有 Provider 设置页，继续沿用设置页的变更和移除确认流程，不从聊天命令直接修改配置。
+- 限制：不识别显示名/别名；remove 目标没有预选。三语文案和设置页导航均已接入。
+- 验证：定向 Rust 2021 rustfmt、三语文案键静态检查、`git diff --check`、planning validator 及锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI、真实 Provider 切换或 Windows/Linux target 构建。

@@ -106,6 +106,10 @@ impl AgentCatalogPanel {
         }
         if self.view == AgentView::Chat {
             self.chat.show(ui, theme, language, preferences);
+            if self.chat.take_settings_view_requested() {
+                self.view = AgentView::Settings;
+                ui.ctx().request_repaint();
+            }
             return;
         }
         if self.view == AgentView::Remote {

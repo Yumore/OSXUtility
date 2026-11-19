@@ -77,6 +77,7 @@ fn extension_command_invocation(
 enum ChatSlashCommand {
     Clear,
     Exit,
+    Provider(String),
     Model(String),
     Thinking(String),
     Usage,
@@ -131,6 +132,7 @@ fn chat_slash_command_invocation(
     match typed_name {
         "clear" | "new" => return Some(ChatSlashCommand::Clear),
         "exit" | "quit" | "q" => return Some(ChatSlashCommand::Exit),
+        "provider" => return Some(ChatSlashCommand::Provider(arguments.to_owned())),
         "model" | "m" => return Some(ChatSlashCommand::Model(arguments.to_owned())),
         "thinking" | "think" => return Some(ChatSlashCommand::Thinking(arguments.to_owned())),
         "usage" => return Some(ChatSlashCommand::Usage),
@@ -633,9 +635,12 @@ pub(crate) struct AgentChatPanel {
     prompt_autocomplete: PromptAutocomplete,
     extension_command_autocomplete: ExtensionCommandAutocomplete,
     model_picker_requested: bool,
+    provider_selection_mode: bool,
+    provider_switch_persist: bool,
     thinking_picker_requested: bool,
     session_picker_requested: bool,
     resources_open_requested: bool,
+    settings_view_requested: bool,
     prompt_history_cursor: Option<usize>,
     prompt_history_draft: Option<String>,
     double_escape_action: String,
@@ -662,6 +667,10 @@ pub(crate) struct AgentChatPanel {
 impl AgentChatPanel {
     pub(crate) fn take_session_errors(&mut self) -> Vec<(&'static str, String)> {
         std::mem::take(&mut self.session_errors)
+    }
+
+    pub(crate) fn take_settings_view_requested(&mut self) -> bool {
+        std::mem::take(&mut self.settings_view_requested)
     }
 
     pub(crate) fn show(
@@ -730,6 +739,8 @@ impl AgentChatPanel {
                     | "agent_chat_command_changelog"
                     | "agent_chat_command_changelog_empty"
                     | "agent_chat_command_help"
+                    | "agent_chat_command_provider_settings"
+                    | "agent_chat_command_provider_switched"
             ) {
                 ui.label(message);
             } else {
@@ -3498,6 +3509,102 @@ impl AgentChatPanel {
         }
     }
 
+    fn dispatch_provider_command(&mut self, query: String) -> bool {
+        if !self.can_manage_turn() {
+            self.error = Some(ChatFailure::Runtime);
+            return true;
+        }
+        let query = query.trim();
+        if query.is_empty() {
+            if self.available_models.is_empty() {
+                self.settings_view_requested = true;
+                self.command_notice = Some("agent_chat_command_provider_settings");
+                self.command_notice_detail = None;
+                self.provider_selection_mode = false;
+                self.provider_switch_persist = false;
+                self.error = None;
+                if let Some(context) = self.egui_context.as_ref() {
+                    context.request_repaint();
+                }
+                return true;
+            }
+            self.provider_selection_mode = true;
+            self.provider_switch_persist = false;
+            self.model_picker_requested = true;
+            if let Some(context) = self.egui_context.as_ref() {
+                context.request_repaint();
+            }
+            self.error = None;
+            return true;
+        }
+
+        let (action, argument) = query
+            .split_once(char::is_whitespace)
+            .map(|(action, argument)| (action, argument.trim()))
+            .unwrap_or((query, ""));
+        let action_lowercase = action.to_ascii_lowercase();
+        let open_settings = match action_lowercase.as_str() {
+            "add" | "new" => argument.is_empty(),
+            "remove" => !argument.is_empty(),
+            _ => false,
+        };
+        if open_settings {
+            self.settings_view_requested = true;
+            self.command_notice = Some("agent_chat_command_provider_settings");
+            self.command_notice_detail = None;
+            self.provider_switch_persist = false;
+            self.provider_selection_mode = false;
+            self.error = None;
+            if let Some(context) = self.egui_context.as_ref() {
+                context.request_repaint();
+            }
+            return true;
+        }
+        if matches!(action_lowercase.as_str(), "add" | "new" | "remove") {
+            self.command_notice = Some("agent_chat_command_provider_usage");
+            self.command_notice_detail = None;
+            self.provider_switch_persist = false;
+            self.provider_selection_mode = false;
+            self.error = None;
+            return true;
+        }
+        if !argument.is_empty() {
+            self.command_notice = Some("agent_chat_command_provider_usage");
+            self.command_notice_detail = None;
+            self.provider_switch_persist = false;
+            self.provider_selection_mode = false;
+            self.error = None;
+            return true;
+        }
+
+        let provider_id = action;
+        let Some(model) =
+            preferred_provider_model(&self.available_models, self.model.as_ref(), provider_id)
+        else {
+            self.command_notice = Some("agent_chat_command_provider_unavailable");
+            self.command_notice_detail = Some(safe_provider_label(provider_id));
+            self.provider_switch_persist = false;
+            self.error = None;
+            return true;
+        };
+        if self
+            .client
+            .as_ref()
+            .is_some_and(|client| client.set_model(model.clone()))
+        {
+            self.pending_model = Some(model_key(&model));
+            self.provider_switch_persist = true;
+            self.provider_selection_mode = false;
+            self.command_notice = None;
+            self.command_notice_detail = None;
+            self.error = None;
+        } else {
+            self.provider_switch_persist = false;
+            self.error = Some(ChatFailure::Runtime);
+        }
+        true
+    }
+
     fn dispatch_chat_slash_command(
         &mut self,
         command: ChatSlashCommand,
@@ -3518,6 +3625,7 @@ impl AgentChatPanel {
                 context.send_viewport_cmd(egui::ViewportCommand::Close);
                 true
             }
+            ChatSlashCommand::Provider(query) => self.dispatch_provider_command(query),
             ChatSlashCommand::Model(query) => {
                 if !self.can_manage_turn() {
                     self.error = Some(ChatFailure::Runtime);
@@ -4563,6 +4671,8 @@ impl AgentChatPanel {
                     self.model = Some(model);
                     self.available_models = models;
                     self.pending_model = None;
+                    self.provider_selection_mode = false;
+                    self.provider_switch_persist = false;
                     self.pending_thinking_level = None;
                     self.thinking_level = Some(thinking_level);
                     self.clear_tree();
@@ -4587,10 +4697,22 @@ impl AgentChatPanel {
                     model,
                     thinking_level,
                 }) => {
-                    self.model = Some(model);
+                    let persist_provider_switch = std::mem::take(&mut self.provider_switch_persist);
+                    self.model = Some(model.clone());
                     self.pending_model = None;
                     self.thinking_level = Some(thinking_level);
                     self.error = None;
+                    if persist_provider_switch {
+                        if persist_provider_model_default(&model) {
+                            self.command_notice = Some("agent_chat_command_provider_switched");
+                            self.command_notice_detail =
+                                Some(format!("{} · {}", model.provider, model.id));
+                        } else {
+                            self.command_notice =
+                                Some("agent_chat_command_provider_default_save_failed");
+                            self.command_notice_detail = None;
+                        }
+                    }
                 }
                 Ok(ChatEvent::ThinkingLevelChanged(level)) => {
                     self.thinking_level = Some(level);
@@ -5122,6 +5244,7 @@ impl AgentChatPanel {
                     self.error = Some(error);
                     if error == ChatFailure::Model {
                         self.pending_model = None;
+                        self.provider_switch_persist = false;
                     }
                     if error != ChatFailure::Queue {
                         self.streaming_index = None;
@@ -5243,6 +5366,7 @@ impl AgentChatPanel {
                     command,
                     ChatSlashCommand::Clear
                         | ChatSlashCommand::Exit
+                        | ChatSlashCommand::Provider(_)
                         | ChatSlashCommand::Model(_)
                         | ChatSlashCommand::Thinking(_)
                         | ChatSlashCommand::Usage
@@ -5403,6 +5527,7 @@ impl AgentChatPanel {
         let current = self.model.as_ref().map(model_key);
         let displayed = self.pending_model.clone().or_else(|| current.clone());
         let mut selected = displayed.clone();
+        let mut provider_picker_open = false;
         ui.horizontal(|ui| {
             ui.label(language::text(language, "agent_chat_model"));
             ui.add_enabled_ui(
@@ -5419,10 +5544,10 @@ impl AgentChatPanel {
                     && self.pending_queue_submission.is_none()
                     && !self.queue_clear_pending,
                 |ui| {
+                    let popup_id = ui
+                        .make_persistent_id(egui::Id::new("agent_chat_model_selector"))
+                        .with("popup");
                     if self.model_picker_requested {
-                        let popup_id = ui
-                            .make_persistent_id(egui::Id::new("agent_chat_model_selector"))
-                            .with("popup");
                         egui::Popup::open_id(ui.ctx(), popup_id);
                         self.model_picker_requested = false;
                     }
@@ -5447,6 +5572,7 @@ impl AgentChatPanel {
                                 );
                             }
                         });
+                    provider_picker_open = egui::Popup::is_id_open(ui.ctx(), popup_id);
                 },
             );
             if self.pending_model.is_some() {
@@ -5466,11 +5592,17 @@ impl AgentChatPanel {
                     .is_some_and(|client| client.set_model(model.clone()))
                 {
                     self.pending_model = selected;
+                    self.provider_switch_persist = self.provider_selection_mode;
+                    self.provider_selection_mode = false;
                     self.error = None;
                 } else {
+                    self.provider_selection_mode = false;
                     self.error = Some(ChatFailure::Runtime);
                 }
             }
+        }
+        if self.provider_selection_mode && !provider_picker_open && !self.model_picker_requested {
+            self.provider_selection_mode = false;
         }
     }
 
@@ -5680,9 +5812,12 @@ impl AgentChatPanel {
         self.available_models.clear();
         self.pending_model = None;
         self.model_picker_requested = false;
+        self.provider_selection_mode = false;
+        self.provider_switch_persist = false;
         self.thinking_picker_requested = false;
         self.session_picker_requested = false;
         self.resources_open_requested = false;
+        self.settings_view_requested = false;
         self.usage_details_open_requested = false;
         self.command_notice = None;
         self.command_notice_detail = None;
@@ -5791,6 +5926,80 @@ fn is_reserved_pi_builtin(name: &str) -> bool {
             | "logout"
             | "reload"
     )
+}
+
+fn preferred_provider_model(
+    models: &[app_agent::ai::Model],
+    current: Option<&app_agent::ai::Model>,
+    provider_id: &str,
+) -> Option<app_agent::ai::Model> {
+    let candidates = models
+        .iter()
+        .filter(|model| model.provider.eq_ignore_ascii_case(provider_id))
+        .collect::<Vec<_>>();
+    if candidates.is_empty() {
+        return None;
+    }
+    if let Some(current) = current.filter(|model| model.provider.eq_ignore_ascii_case(provider_id))
+    {
+        if let Some(model) = candidates
+            .iter()
+            .find(|model| model_key(model) == model_key(current))
+        {
+            return Some((*model).clone());
+        }
+    }
+
+    let settings = app_agent::cli::settings::load_settings().ok();
+    let saved_default = settings.as_ref().and_then(|settings| {
+        settings
+            .default_provider
+            .as_deref()
+            .filter(|saved_provider| saved_provider.eq_ignore_ascii_case(provider_id))
+            .and(settings.default_model.as_deref())
+    });
+    if let Some(model) = saved_default.and_then(|model_id| {
+        candidates
+            .iter()
+            .find(|model| model.id.eq_ignore_ascii_case(model_id))
+    }) {
+        return Some((*model).clone());
+    }
+
+    let configured_default = app_agent::load_configured_providers()
+        .ok()
+        .and_then(|providers| {
+            providers
+                .into_iter()
+                .find(|provider| provider.id.eq_ignore_ascii_case(provider_id))
+                .map(|provider| provider.model_id)
+        })
+        .filter(|model_id| !model_id.is_empty());
+    if let Some(model) = configured_default.and_then(|model_id| {
+        candidates
+            .iter()
+            .find(|model| model.id.eq_ignore_ascii_case(&model_id))
+    }) {
+        return Some((*model).clone());
+    }
+    candidates.first().map(|model| (*model).clone())
+}
+
+fn persist_provider_model_default(model: &app_agent::ai::Model) -> bool {
+    let Ok(mut settings) = app_agent::cli::settings::load_settings() else {
+        return false;
+    };
+    settings.default_provider = Some(model.provider.clone());
+    settings.default_model = Some(model.id.clone());
+    app_agent::cli::settings::save_settings(&settings).is_ok()
+}
+
+fn safe_provider_label(provider_id: &str) -> String {
+    provider_id
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(128)
+        .collect()
 }
 
 fn model_key(model: &app_agent::ai::Model) -> (String, String) {
