@@ -78,6 +78,7 @@ enum ChatSlashCommand {
     Thinking(String),
     Usage,
     Copy,
+    Name(String),
     Compact,
     Context,
     Session,
@@ -121,6 +122,7 @@ fn chat_slash_command_invocation(
         "thinking" | "think" => return Some(ChatSlashCommand::Thinking(arguments.to_owned())),
         "usage" => return Some(ChatSlashCommand::Usage),
         "copy" => return Some(ChatSlashCommand::Copy),
+        "name" => return Some(ChatSlashCommand::Name(arguments.to_owned())),
         "compact" => return Some(ChatSlashCommand::Compact),
         "context" => return Some(ChatSlashCommand::Context),
         "session" | "resume" => return Some(ChatSlashCommand::Session),
@@ -3543,6 +3545,32 @@ impl AgentChatPanel {
                 }
                 true
             }
+            ChatSlashCommand::Name(name) => {
+                self.error = None;
+                if name.is_empty() {
+                    self.command_notice = Some("agent_chat_command_name_usage");
+                    return true;
+                }
+                if self.is_ephemeral_session() {
+                    self.command_notice = Some("agent_chat_command_name_ephemeral");
+                    return true;
+                }
+                if self.session_name_saving || !self.can_manage_session() {
+                    self.error = Some(ChatFailure::Runtime);
+                    return true;
+                }
+                if self
+                    .client
+                    .as_ref()
+                    .is_some_and(|client| client.set_session_name(Some(name.clone())))
+                {
+                    self.session_name = name;
+                    self.session_name_saving = true;
+                } else {
+                    self.error = Some(ChatFailure::Runtime);
+                }
+                true
+            }
             ChatSlashCommand::Compact => {
                 let has_turn = self
                     .messages
@@ -5027,6 +5055,7 @@ impl AgentChatPanel {
                         | ChatSlashCommand::Thinking(_)
                         | ChatSlashCommand::Usage
                         | ChatSlashCommand::Copy
+                        | ChatSlashCommand::Name(_)
                         | ChatSlashCommand::Compact
                         | ChatSlashCommand::Context
                         | ChatSlashCommand::Session
