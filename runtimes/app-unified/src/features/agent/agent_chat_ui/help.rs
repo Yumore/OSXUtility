@@ -61,6 +61,11 @@ const BUILTIN_COMMANDS: &[(&str, &str, &[&str])] = &[
         &["export"],
     ),
     (
+        "/import [session.jsonl]",
+        "agent_chat_command_import_description",
+        &["import"],
+    ),
+    (
         "/name <name>",
         "agent_chat_command_name_description",
         &["name"],

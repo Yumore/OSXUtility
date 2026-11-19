@@ -26,6 +26,7 @@ mod native_renderers;
 mod project_trust;
 mod provider_settings;
 mod resource_settings;
+mod session_import;
 mod tool_approval;
 pub use chat::{
     builtin_chat_tool_names, pi_tools_selector_names, start_chat, start_chat_in,

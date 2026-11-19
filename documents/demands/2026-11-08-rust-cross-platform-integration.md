@@ -1824,3 +1824,10 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Pi Material maps `/trust [yes|no|clear]` to the current workspace's pinned pi-rust trust store. It accepts upstream aliases `y/true`, `n/false`, and `reset/none`; no argument defaults to yes. Clearing removes the explicit decision while the app continues to treat the workspace as untrusted.
 - Effective trust changes reconnect the Agent session so trusted project settings/resources are loaded under the updated decision. Workspace trust does not grant native-extension approval or bypass file/command tool confirmations. Busy sessions reject the command instead of queuing it as a prompt. Results, usage, and busy messages support Simplified Chinese, Traditional Chinese, and English.
 - Upstream reference: pi-rust commit `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT). Full project Rust migration and legacy reachability/cleanup remain incomplete.
+
+## 2026-11-20 Batch 55 Pi Material session import
+
+- Material chat maps pinned pi-rust `/import [session.jsonl]` to a native JSONL file picker or a typed path. The worker validates the JSONL history and optional recovery companion, preserves session ID/parent/metadata, rejects duplicate identities, publishes into the canonical session repository, and then asks the UI to reopen the imported session through its normal runtime startup path.
+- Import is idle-only and cannot replace a session while a turn, tool approval, OAuth flow, extension dialog, or attachment is active. User-facing errors are localized and do not echo local paths. Help and slash autocomplete list the command.
+- Upstream reference: pi-rust `668d7d7b570954715f7781bf22e005ad83d51b2e` (0.24.0, MIT); license and notice are retained in `LICENSES/third-party/`. Overall feature parity and legacy cleanup remain incomplete.
+- Tracked source-family inventory after this batch: Rust 741, JavaScript/TypeScript 553, PowerShell 229, Python 3, shell 4, CMD/BAT 1, Swift 0, C# 0. Counts include upstream, tests, packaging, and support files; they are not a migration percentage. Full feature parity and legacy-source cleanup remain incomplete.

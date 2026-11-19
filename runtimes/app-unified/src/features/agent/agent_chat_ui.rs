@@ -97,6 +97,7 @@ enum ChatSlashCommand {
     Copy,
     Export(app_agent::ChatExportFormat),
     InvalidExportFormat,
+    Import(String),
     Name(String),
     Compact,
     Context,
@@ -187,6 +188,7 @@ fn chat_slash_command_invocation(
             };
             return Some(ChatSlashCommand::Export(format));
         }
+        "import" => return Some(ChatSlashCommand::Import(arguments.to_owned())),
         "name" => return Some(ChatSlashCommand::Name(arguments.to_owned())),
         "compact" => return Some(ChatSlashCommand::Compact),
         "context" => return Some(ChatSlashCommand::Context),
@@ -613,6 +615,7 @@ pub(crate) struct AgentChatPanel {
     compacting: bool,
     exporting: bool,
     forking: bool,
+    importing: bool,
     tree_loading: bool,
     navigating_tree: bool,
     tree_visible: bool,
@@ -996,6 +999,10 @@ impl AgentChatPanel {
                 if self.forking {
                     ui.spinner();
                     ui.weak(language::text(language, "agent_chat_forking_session"));
+                }
+                if self.importing {
+                    ui.spinner();
+                    ui.weak(language::text(language, "agent_chat_importing_session"));
                 }
             });
             self.show_workspace_controls(ui, language, can_manage_turn);
@@ -1448,6 +1455,7 @@ impl AgentChatPanel {
             || self.compacting
             || self.exporting
             || self.forking
+            || self.importing
             || self.tree_loading
             || self.navigating_tree
             || self.pending_thinking_level.is_some()
@@ -1551,6 +1559,7 @@ impl AgentChatPanel {
             && !self.compacting
             && !self.exporting
             && !self.forking
+            && !self.importing
             && !self.tree_loading
             && !self.navigating_tree
             && self.pending_model.is_none()
@@ -1567,6 +1576,7 @@ impl AgentChatPanel {
             && !self.compacting
             && !self.exporting
             && !self.forking
+            && !self.importing
             && !self.tree_loading
             && !self.navigating_tree
             && self.pending_model.is_none()
@@ -1589,6 +1599,7 @@ impl AgentChatPanel {
             || self.compacting
             || self.exporting
             || self.forking
+            || self.importing
             || self.tree_loading
             || self.navigating_tree
             || self.resources_reloading
@@ -4025,6 +4036,32 @@ impl AgentChatPanel {
                 self.error = None;
                 true
             }
+            ChatSlashCommand::Import(arguments) => {
+                if !self.can_manage_turn()
+                    || self.extension_dialog.is_some()
+                    || self.extension_command_flow.is_some()
+                {
+                    self.command_notice = Some("agent_chat_command_import_busy");
+                    self.error = None;
+                    return true;
+                }
+                if !self.attachments.is_empty() || !self.text_attachments.is_empty() {
+                    self.command_notice = Some("agent_chat_command_import_attachments");
+                    self.error = None;
+                    return true;
+                }
+                if !self.ready {
+                    self.command_notice = Some("agent_chat_command_import_not_ready");
+                    self.error = None;
+                    return true;
+                }
+                if let Some(path) = parse_import_session_path(&arguments) {
+                    self.request_session_import(path);
+                } else {
+                    self.open_import_picker(language);
+                }
+                true
+            }
             ChatSlashCommand::InvalidExportFormat => {
                 self.command_notice = Some("agent_chat_command_export_format_unknown");
                 self.error = None;
@@ -5110,7 +5147,33 @@ impl AgentChatPanel {
         }
     }
 
+    fn request_session_import(&mut self, path: PathBuf) {
+        if self
+            .client
+            .as_ref()
+            .is_some_and(|client| client.import_session(path))
+        {
+            self.importing = true;
+            self.error = None;
+        } else {
+            self.error = Some(ChatFailure::Runtime);
+        }
+    }
+
+    fn open_import_picker(&mut self, language: Language) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter(
+                language::text(language, "agent_chat_import_filter"),
+                &["jsonl"],
+            )
+            .pick_file()
+        {
+            self.request_session_import(path);
+        }
+    }
+
     fn poll(&mut self) {
+        let mut imported_session_to_open = None;
         loop {
             let received = match self.client.as_ref() {
                 Some(client) => client.try_recv(),
@@ -5574,6 +5637,10 @@ impl AgentChatPanel {
                         Err(error) => self.error = Some(error),
                     }
                 }
+                Ok(ChatEvent::SessionImported(session_id)) => {
+                    self.importing = false;
+                    imported_session_to_open = Some(session_id);
+                }
                 Ok(ChatEvent::SessionForked {
                     history,
                     model,
@@ -5730,6 +5797,9 @@ impl AgentChatPanel {
                     if error == ChatFailure::Fork {
                         self.forking = false;
                     }
+                    if error == ChatFailure::Import {
+                        self.importing = false;
+                    }
                     if error == ChatFailure::Thinking {
                         self.pending_thinking_level = None;
                     }
@@ -5775,6 +5845,7 @@ impl AgentChatPanel {
                     self.compacting = false;
                     self.exporting = false;
                     self.forking = false;
+                    self.importing = false;
                     self.pending_thinking_level = None;
                     self.pending_queue_submission = None;
                     self.queue_clear_pending = false;
@@ -5786,6 +5857,9 @@ impl AgentChatPanel {
                     break;
                 }
             }
+        }
+        if let Some(session_id) = imported_session_to_open {
+            self.switch_session(app_agent::ChatSessionTarget::Resume(session_id));
         }
     }
 
@@ -5902,6 +5976,7 @@ impl AgentChatPanel {
                         | ChatSlashCommand::Copy
                         | ChatSlashCommand::Export(_)
                         | ChatSlashCommand::InvalidExportFormat
+                        | ChatSlashCommand::Import(_)
                         | ChatSlashCommand::Name(_)
                         | ChatSlashCommand::Compact
                         | ChatSlashCommand::Context
@@ -6582,6 +6657,7 @@ impl AgentChatPanel {
         self.compacting = false;
         self.exporting = false;
         self.forking = false;
+        self.importing = false;
         self.retry_available = false;
         self.session_name.clear();
         self.saved_session_name.clear();
@@ -6863,6 +6939,24 @@ fn short_session_label(id: &str) -> String {
     id.chars().take(12).collect()
 }
 
+fn parse_import_session_path(arguments: &str) -> Option<PathBuf> {
+    let trimmed = arguments.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let unquoted = trimmed
+        .strip_prefix('"')
+        .and_then(|value| value.strip_suffix('"'))
+        .or_else(|| {
+            trimmed
+                .strip_prefix('\'')
+                .and_then(|value| value.strip_suffix('\''))
+        })
+        .unwrap_or(trimmed)
+        .trim();
+    (!unquoted.is_empty()).then(|| PathBuf::from(unquoted))
+}
+
 fn failure_key(failure: ChatFailure) -> &'static str {
     match failure {
         ChatFailure::Configuration => "agent_chat_configuration_error",
@@ -6877,6 +6971,7 @@ fn failure_key(failure: ChatFailure) -> &'static str {
         ChatFailure::Navigate => "agent_chat_tree_navigate_error",
         ChatFailure::Fork => "agent_chat_fork_session_error",
         ChatFailure::Export => "agent_chat_export_error",
+        ChatFailure::Import => "agent_chat_import_error",
         ChatFailure::Extension => "agent_chat_extension_error",
         ChatFailure::Startup | ChatFailure::Runtime => "agent_chat_start_error",
     }

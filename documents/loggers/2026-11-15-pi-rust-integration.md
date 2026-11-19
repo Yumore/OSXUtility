@@ -1,6 +1,6 @@
 # pi-rust 接入进度记录
 
-日期：2026-11-19
+日期：2026-11-20
 
 ## 本次改动
 
@@ -672,3 +672,10 @@
 - Bare `/logout` opens Agent Settings' existing credential selector and removes nothing by itself. A one-provider argument is matched case-insensitively. A connected OAuth provider opens the current revoke confirmation; a matching saved API credential uses the existing asynchronous credential-removal action after settings have loaded.
 - Unknown or unsaved provider targets are not echoed and receive a three-language warning. Multiword arguments show usage. Slash commands with attachments are handled locally and never enter the prompt queue.
 - Added three-language help and autocomplete. Upstream: pi-rust `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT). Validation is recorded in Batch 54 planning. Tests, GUI, OAuth network behavior, and Windows/Linux validation were not performed.
+
+## 2026-11-20 Batch 55 Material `/import [session.jsonl]`
+
+- Material chat now imports a Pi JSONL session through a native picker or typed path. app-agent stages the source, locks and validates recovery pairs, checks for a stable history snapshot, preserves session identity/lineage/metadata, rejects duplicate IDs, publishes through the canonical `JsonlSessionRepo`, then returns the imported ID. The UI restarts through its normal session-resume path so runtime resources and extensions are rebuilt together.
+- The action is idle-only, including during OAuth, tool approval, and extension dialogs; it rejects attachment-bearing invocations so a session switch cannot silently discard them. Errors are generic/localized and do not reveal the selected path. Help and command autocomplete include `/import`.
+- Adapted from pi-rust commit `668d7d7b570954715f7781bf22e005ad83d51b2e` (0.24.0, MIT); retained upstream license and notice are under `LICENSES/third-party/`. Validation and platform limits are recorded in Batch 55 planning.
+- Tracked source-family inventory after this Rust module: 741 Rust, 553 JavaScript/TypeScript, 229 PowerShell, 3 Python, 4 shell, 1 CMD/BAT, and no Swift/C# files. These include upstream and support sources, not a migration percentage; full parity and legacy cleanup remain open.

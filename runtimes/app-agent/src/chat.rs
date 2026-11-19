@@ -350,6 +350,7 @@ pub enum ChatFailure {
     Navigate,
     Fork,
     Export,
+    Import,
     Extension,
     Runtime,
 }
@@ -443,6 +444,7 @@ pub enum ChatEvent {
     Exported {
         path: PathBuf,
     },
+    SessionImported(String),
     ToolsLoaded(Result<ChatToolState, ChatFailure>),
     ToolsUpdated(Result<ChatToolState, ChatFailure>),
     ToolApprovalRequired(crate::ToolApprovalRequest),
@@ -533,6 +535,7 @@ enum ChatCommand {
     ForkSession,
     SetSessionName(Option<String>),
     Export(ChatExportFormat, PathBuf),
+    ImportSession(PathBuf),
     LoadActiveTools,
     SetActiveTools(Vec<String>),
     Abort,
@@ -761,6 +764,10 @@ impl ChatClient {
         self.commands
             .send(ChatCommand::Export(format, path))
             .is_ok()
+    }
+
+    pub fn import_session(&self, path: PathBuf) -> bool {
+        self.commands.send(ChatCommand::ImportSession(path)).is_ok()
     }
 
     pub fn load_active_tools(&self) -> bool {
@@ -2395,7 +2402,8 @@ async fn run_chat(
                         | ChatCommand::SetEntryLabel(_, _)
                         | ChatCommand::ForkSession
                         | ChatCommand::SetSessionName(_)
-                        | ChatCommand::Export(_, _),
+                        | ChatCommand::Export(_, _)
+                        | ChatCommand::ImportSession(_),
                     ) => {}
                 },
                 result = active => {
@@ -3223,6 +3231,22 @@ async fn run_chat(
                             }
                             Err(_) => {
                                 let _ = events.send(ChatEvent::Failed(ChatFailure::Export));
+                            }
+                        }
+                    }
+                    Some(ChatCommand::ImportSession(path)) => {
+                        match crate::session_import::import_session_file(
+                            &path,
+                            &cwd,
+                            &session_root,
+                        )
+                        .await
+                        {
+                            Ok(session_id) => {
+                                let _ = events.send(ChatEvent::SessionImported(session_id));
+                            }
+                            Err(_) => {
+                                let _ = events.send(ChatEvent::Failed(ChatFailure::Import));
                             }
                         }
                     }
