@@ -1654,3 +1654,11 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Cleaner Plus Settings 审计确认规则自动保存/保护/恢复、配置目录选择和重置、主题/语言/托盘、磁盘配置刷新、更新、诊断导出及自启动已在 Rust 对应流程覆盖。Python 的 `sidebar_style` 图文方向仍需全局导航与图标设计，本批未用占位图标实现。
 - 当前 Git tracked source inventory：Rust 726、JS/TS 553、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。计数包含上游和打包代码，不是完成率。Kudu Windows registry MRU、macOS quarantine SQLite、Pi 剩余内建命令/完整帮助、Cleaner 侧栏样式、其他 legacy 可达性和清理门仍开放；本批没有删除旧源码。
 - 验证：四个变更 Rust 文件的 Rust 2021 `rustfmt --check` 与 `git diff --check` 通过；锁定离线 macOS host `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过。没有运行测试、UI、Pi 扩展回调、Windows/Linux target、设备或跨平台运行验证。
+
+## 2026-11-19 Batch 23 Rust 迁移增量
+
+- pi-rust Material Agent 的 `/thinking` 现无参数时打开当前模型支持级别的 selector；带参数时接受 `off/minimal/low/medium/high/xhigh/max`（不区分大小写）并通过现有 session setter 即时设置。`/think` 按上游隐藏别名可手动使用但不出现在建议列表。无效值、当前模型无可选级别等提示使用简中/繁中/英语。`/compact` 忽略参数并复用现有 `ChatClient::compact()`、会话/轮次 guard 与异步 compact 状态；extension/resource 冲突仍由完整 built-in 保留表处理。
+- Cleaner Plus 规则管理页增加临时视图排序：原始/保存顺序、名称、路径。排序不改 `rule_type_order`，仅原始顺序模式保留拖动和上下移动；名称/路径排序继续保留原有路径上下文操作。Python 还支持按大小排序，但 Rust 规则行没有关联的稳定大小估算；独立估算页尚未把估值关联到这些列表行，按大小排序仍是开放差异。
+- Android Rust CLI `android finalize finish` 成功且 developer options 仍开启时，补充关闭建议、手机设置路径、已完成改动不会回滚的说明，并给出 Rust CLI `android finalize dev-off --serial <SERIAL> --confirm` 提示；既有精确交互确认、设备操作、退出码及 JSON 契约不变。
+- 当前 tracked source inventory：Rust 726、JS/TS 553、PowerShell-family 229（`.ps1/.psm1/.psd1/.ps1xml`）、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。计数包含上游/打包源码，只描述文件数量，不是迁移完成率。本批未删除旧语言源码。
+- 验证：5 个变更 Rust 文件的 Rust 2021 `rustfmt --check` 和 `git diff --check` 通过；锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。一次把 `app-cli` 也放在 macOS target 的联合检查在 `app-platform-windows` 失败（Windows 标准库 API 不可用，并报告该包条件定义的重复符号）；未尝试 Windows/Linux target 编译，因此 Android CLI 修改仍无目标平台编译证据。没有运行测试、GUI、设备或跨平台运行验证。

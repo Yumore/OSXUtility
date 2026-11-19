@@ -720,3 +720,11 @@ macOS/Linux 统一 Automation 页接入 POSIX schedule store、使用本地时�
 Pi Material Agent 增加一组可映射到已有 Rust 路由的 slash 行为：新会话、关闭窗口、模型选择、展开资源区、打开会话选择器、注册扩展命令、提示模板和技能。补全包含 `/new`、`/quit` 两个可见别名；隐藏别名只接受手动输入。`/help` 以及未迁移的其它 pinned 内建命令展示三语提示，不进入模型 prompt，也不会被同名扩展/资源覆盖。其余 upstream 内建命令和完整帮助继续未迁移。
 
 Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更广泛导航与图标设计，本批不以占位 glyph 凑功能。Android `devices` 空列表提示补上数据线、USB 授权、无线调试和准备指南。tracked 源文件数量仍不是迁移率；本批未清理旧语言源码。Rust 2021 定向 rustfmt 与 `git diff --check` 通过；锁定离线 macOS `app-unified` host Cargo check 通过并记录于 Batch 22 规划日志。没有运行测试、GUI、扩展回调、设备或 Windows/Linux target/运行验证。
+
+## 2026-11-19 Batch 23
+
+- Pi Material Agent 新增 `/thinking`（隐藏上游别名 `/think` 仅手动可用）：无参数打开当前模型过滤后的级别选择器，参数接受七种上游级别并通过已有 setter 设置；错误/不可用提示三语本地化。新增 `/compact` 复用现有 compact action 和会话/轮次 gate，输入参数按上游忽略。
+- Cleaner Plus 规则页新增临时原始顺序/名称/路径排序，不修改保存的 interleaved order；只有原始模式允许拖动和上下移动，路径复制/打开/显示动作仍保留。大小排序因 Rust 规则列表没有关联的稳定估值而未迁移。
+- Android `finalize finish` 仅在检测到开发者选项仍开启时显示安全收尾提醒、手机设置路径、改动保持说明和 Rust `dev-off --confirm` 命令；未改动确认、设备行为、退出码或 JSON。
+- 当前 tracked source inventory：Rust 726，JS/TS 553，PowerShell-family 229（含 `.ps1xml`），Python 3，shell 4，cmd/batch 1，Swift 0，C# 0。文件数不是迁移率，本批没有删除 legacy/upstream 源码。
+- 验证：5 个修改 Rust 文件的 Rust 2021 `rustfmt --check` 和 `git diff --check` 通过；`cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 在 macOS host 通过，保留 app-integration/Homebrew dead-code 警告与 `block 0.1.6` future-incompatibility 提示。联合检查 app-cli 的 macOS host 尝试在 app-platform-windows 失败，因 Windows 专属 API/条件代码；没有 Windows/Linux target 编译证据。未运行测试、GUI、设备或实际跨平台运行验证。
