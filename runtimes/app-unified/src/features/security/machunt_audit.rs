@@ -52,6 +52,9 @@ mod process;
 #[path = "machunt_audit/quarantined_downloads.rs"]
 mod quarantined_downloads;
 #[cfg(target_os = "macos")]
+#[path = "machunt_audit/recent_configuration_files.rs"]
+mod recent_configuration_files;
+#[cfg(target_os = "macos")]
 #[path = "machunt_audit/running_processes.rs"]
 mod running_processes;
 #[cfg(target_os = "macos")]
@@ -149,6 +152,7 @@ fn scan_macos(include_deep_unified_log: bool) -> Result<Report, String> {
     merge_native_report(&mut report, network_neighborhood::scan());
     merge_native_report(&mut report, network_settings::scan());
     merge_native_report(&mut report, network_connections::scan());
+    merge_native_report(&mut report, recent_configuration_files::scan());
     merge_native_report(&mut report, security_updates::scan());
     merge_native_report(&mut report, environment_persistence::scan());
     merge_native_report(&mut report, trusted_certificates::scan());

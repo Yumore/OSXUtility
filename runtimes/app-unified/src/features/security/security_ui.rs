@@ -37,6 +37,9 @@ fn localized_machunt_note(language: crate::language::Language, note: &str) -> St
         return crate::language::text(language, "machunt_proxy_settings")
             .replace("{settings}", settings);
     }
+    if let Some(paths) = note.strip_prefix("Recently modified sensitive files: ") {
+        return crate::language::text(language, "machunt_recent_files").replace("{paths}", paths);
+    }
 
     for browser in ["Safari", "Chrome", "Brave", "Microsoft Edge"] {
         let prefix = format!("{browser} extension: ");
@@ -78,6 +81,18 @@ fn localized_machunt_note(language: crate::language::Language, note: &str) -> St
         }
         "The network proxy inventory reached a display limit; results may be incomplete." => {
             "machunt_proxy_capped"
+        }
+        "No recently modified files were reported in sensitive locations." => {
+            "machunt_recent_files_none"
+        }
+        "The recent sensitive-file scan reached a safety limit; results may be incomplete." => {
+            "machunt_recent_files_incomplete"
+        }
+        "Some sensitive locations or file metadata could not be inspected; results may be incomplete." => {
+            "machunt_recent_files_metadata_incomplete"
+        }
+        "The recent sensitive-file list reached its display limit; more paths may exist." => {
+            "machunt_recent_files_capped"
         }
         "No Safari extensions found." => "machunt_browser_extensions_empty",
         "The browser extension inventory reached its scan limit; results may be incomplete." => {
