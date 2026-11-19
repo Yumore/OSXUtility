@@ -1509,6 +1509,33 @@ fn render_device_check(
         crate::language::text(language, "android_lock_state"),
         lock_state_label(language, summary.lock_state)
     ));
+    let screen_details = summary.screen_size.map_or_else(
+        || crate::language::text(language, "android_unknown").to_owned(),
+        |screen| {
+            format!(
+                "{} × {} · {}",
+                screen.width,
+                screen.height,
+                crate::language::text(
+                    language,
+                    if screen.fold_open_likely() {
+                        "android_fold_open_likely"
+                    } else {
+                        "android_fold_not_open_likely"
+                    }
+                )
+            )
+        },
+    );
+    ui.label(format!(
+        "{}: {screen_details}",
+        crate::language::text(language, "android_fold_state_estimate")
+    ));
+    ui.label(format!(
+        "{}: {}",
+        crate::language::text(language, "android_input_injection_status"),
+        input_injection_status_label(language, summary.input_injection_status)
+    ));
     ui.label(format!(
         "{}: {} · {}: {}",
         crate::language::text(language, "android_developer_options"),
@@ -1563,6 +1590,27 @@ fn lock_state_label(
         }
         AndroidDeviceLockState::Unknown => crate::language::text(language, "android_unknown"),
     }
+}
+
+fn input_injection_status_label(
+    language: crate::language::Language,
+    status: app_core::android_diagnostics::AndroidInputInjectionStatus,
+) -> &'static str {
+    let key = match status {
+        app_core::android_diagnostics::AndroidInputInjectionStatus::NotApplicable => {
+            "android_input_injection_not_applicable"
+        }
+        app_core::android_diagnostics::AndroidInputInjectionStatus::NoDenialObserved => {
+            "android_input_injection_no_denial"
+        }
+        app_core::android_diagnostics::AndroidInputInjectionStatus::Blocked => {
+            "android_input_injection_blocked"
+        }
+        app_core::android_diagnostics::AndroidInputInjectionStatus::Unknown => {
+            "android_input_injection_unknown"
+        }
+    };
+    crate::language::text(language, key)
 }
 
 fn recipe_match_label(

@@ -657,6 +657,7 @@ fn is_legacy_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte) || byte == b'-')
 }
 
+#[cfg(windows)]
 fn unprotect_legacy_body(body: &str) -> Result<String, String> {
     let ciphertext = decode_base64(body)?;
     let plaintext = dpapi_unprotect(&ciphertext)?;

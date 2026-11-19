@@ -66,7 +66,10 @@ impl ExtensionCommandAutocomplete {
             ("name", "agent_chat_command_name_description"),
             ("compact", "agent_chat_compact_hint"),
             ("context", "agent_chat_command_context_description"),
+            ("fork", "agent_chat_fork_session_hint"),
+            ("clone", "agent_chat_fork_session_hint"),
             ("session", "agent_chat_command_session_description"),
+            ("tree", "agent_chat_tree_browse"),
         ] {
             push_suggestion(
                 &mut suggestions,

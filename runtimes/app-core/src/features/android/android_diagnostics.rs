@@ -1,6 +1,6 @@
 use crate::android_status::{
     AndroidStatusBuildMatch, AndroidStatusRecipeImplementation, AndroidStatusRecipeMatch,
-    AndroidStatusUnconfirmedField,
+    AndroidStatusScreenSize, AndroidStatusUnconfirmedField,
 };
 use std::fmt;
 
@@ -27,7 +27,8 @@ pub enum AndroidInputInjectionStatus {
 /// A bounded device and recipe summary for the read-only `android check` command.
 ///
 /// Device properties that could not be read are represented as `None`. Lock state is tri-state
-/// and comes only from explicit keyguard booleans; input-interception remains unconfirmed.
+/// and comes only from explicit keyguard booleans. Fold state is a screen-geometry estimate, not a
+/// hinge sensor. Xiaomi input permission is reported only from the bounded KEYCODE_UNKNOWN probe.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AndroidDeviceCheckSummary {
     pub brand: Option<String>,
@@ -36,6 +37,8 @@ pub struct AndroidDeviceCheckSummary {
     pub build: Option<String>,
     pub vendor_os_version: Option<String>,
     pub lock_state: AndroidDeviceLockState,
+    pub screen_size: Option<AndroidStatusScreenSize>,
+    pub input_injection_status: AndroidInputInjectionStatus,
     pub stay_on_while_plugged_in: Option<u8>,
     pub developer_options_enabled: Option<bool>,
     pub recipe_catalog_available: bool,
@@ -45,7 +48,7 @@ pub struct AndroidDeviceCheckSummary {
     pub source_step_count: usize,
     pub mapped_action_count: usize,
     pub safe_mode: bool,
-    pub unconfirmed_fields: [AndroidStatusUnconfirmedField; 1],
+    pub unconfirmed_fields: Vec<AndroidStatusUnconfirmedField>,
 }
 
 impl AndroidDeviceCheckSummary {
@@ -57,8 +60,18 @@ impl AndroidDeviceCheckSummary {
             || !valid_optional_text(&self.vendor_os_version, 256)
             || self.source_step_count > 32
             || self.mapped_action_count > 256
+            || self.screen_size.is_some_and(|screen| {
+                screen.width == 0
+                    || screen.height == 0
+                    || screen.width > 16_384
+                    || screen.height > 16_384
+            })
             || self.stay_on_while_plugged_in.is_some_and(|value| value > 7)
-            || self.unconfirmed_fields != [AndroidStatusUnconfirmedField::InputBlocked]
+            || self.unconfirmed_fields.len() > 1
+            || self
+                .unconfirmed_fields
+                .contains(&AndroidStatusUnconfirmedField::InputBlocked)
+                != (self.input_injection_status == AndroidInputInjectionStatus::Unknown)
             || (!self.recipe_catalog_available
                 && (self.recipe_match != AndroidStatusRecipeMatch::Unsupported
                     || self.build_match != AndroidStatusBuildMatch::DeviceVersionUnavailable

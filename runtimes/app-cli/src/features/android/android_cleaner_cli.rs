@@ -1554,18 +1554,7 @@ fn run_check(args: &[String]) -> Result<(), (u8, String)> {
     let summary = AndroidDiagnosticsProvider
         .check(&session, &device, &cancellation)
         .map_err(|error| map_device_error(error, serial, "读取 Android 设备检查信息失败"))?;
-    let input_injection_status = match summary.brand.as_deref().and_then(normalize_brand_family) {
-        Some("xiaomi") => match AndroidDiagnosticsProvider
-            .inspect_xiaomi_input_injection(&session, &cancellation)
-        {
-            Ok(status) => status,
-            Err(error) if cancellation.is_cancelled() => {
-                return Err(map_device_error(error, serial, "检查小米设备输入权限失败"));
-            }
-            Err(_) => AndroidInputInjectionStatus::Unknown,
-        },
-        _ => AndroidInputInjectionStatus::NotApplicable,
-    };
+    let input_injection_status = summary.input_injection_status;
     let blocked_package_summary = AndroidCleanupScanner
         .scan_blocked_package_summary(&session, &cancellation)
         .map_err(|error| map_device_error(error, serial, "读取 Android 保护包状态失败"))?;

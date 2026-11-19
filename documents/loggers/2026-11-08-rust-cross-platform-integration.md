@@ -742,3 +742,12 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - macOS Machunt 扫描 Safari/Chrome/Brave/Edge 扩展，并以有界、只读的 report notes 显示名称和位置；不计入风险分数。扫描最多 5 秒、4000 个目录项、200 条扩展记录，manifest 最多 128 KiB；使用 no-follow/nonblocking 打开及文件身份复核。参考本地 Machunt v2.0.0 MIT 源码，但未找到可记录的精确 commit。
 - Android CLI `android` 空参数和首参数 help 在初始化取消处理器前显示原帮助，避免仅查看帮助时访问 ADB/设备。
 - macOS host 锁定离线 `app-unified` Cargo check 通过；定向 rustfmt、25 个相关/新增三语键检查及 Machunt 占位符检查、`git diff --check` 和 planning validator 通过。完整 `security_ui.rs` rustfmt 只报未改区域既有格式差异。没有运行测试、Windows target build/UI、Android 目标 CLI 或真实 Machunt 扫描；Windows cfg 分支未由 macOS host check 覆盖。保留现有非 Rust 和上游源码，整体迁移未完成。
+
+## 2026-11-19 Batch 29
+
+- Android 设备检查 Material 卡现在展示屏幕尺寸与折叠屏比例估算，并展示小米系输入注入探测状态；后者沿用有界 `KEYCODE_UNKNOWN` 探测，其他品牌显示不适用。CLI 复用同一摘要以避免重复探测。8 个 UI 文案提供简中、繁中和英语。
+- Pi Material Agent 新增 `/tree`、`/fork`、`/clone` 及自动补全，复用既有 Rust 会话动作和 gate。固定 pi-rust commit `668d7d7b570954715f7781bf22e005ad83d51b2e`，MIT。
+- Windows Kudu MRU 审计结论：固定 Kudu v3.8.0 commit `f7fbe86ff8b604349ff91cb0c47ebdafb67f01a9`（MIT）的 HKCU MRU 行为需要分组身份快照、实时复核、排序列表和非提权恢复备份；现有 Rust cleaner/provider/UI 无此契约。本批未实现。
+- macOS quarantine SQLite 审计结论：上游清理会删除 `LSQuarantineEvent` 并截断 WAL checkpoint；现有 POSIX provider 只有锚定文件级截断/删除操作，缺 SQLite descriptor-anchored VFS、主库及 sidecar 身份管理和部分 checkpoint 结果。本批未实现。
+- tracked source inventory 按固定扩展名重新清点：Rust 728、JS/TS 552、PowerShell-family 229（含 `.ps1xml`）、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0；计数不代表迁移完成率。未清理旧语言/上游文件。
+- 定向 Rust 2021 `rustfmt --check`、8 键三语静态检查、`git diff --check` 和锁定离线 macOS `app-unified` Cargo check 通过，保留既有 dead-code 与 `block 0.1.6` future-incompatibility 警告。复核时为 `kudu_recovery.rs` DPAPI helper 补上 Windows 条件编译，避免非 Windows 下重复定义。额外 `app-ui` macOS host check 仍在 Windows-only provider 的 `std::os::windows` API 等平台符号处失败，不能代替 Windows target 编译；Windows target 标准库不可用。未运行测试、Android 设备、Windows/macOS target、GUI 或平台清理操作。

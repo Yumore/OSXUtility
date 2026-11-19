@@ -83,7 +83,9 @@ enum ChatSlashCommand {
     Name(String),
     Compact,
     Context,
+    Fork,
     Session,
+    Tree,
     Help,
     UnsupportedBuiltin,
     Skill {
@@ -136,7 +138,9 @@ fn chat_slash_command_invocation(
         "name" => return Some(ChatSlashCommand::Name(arguments.to_owned())),
         "compact" => return Some(ChatSlashCommand::Compact),
         "context" => return Some(ChatSlashCommand::Context),
+        "fork" | "clone" => return Some(ChatSlashCommand::Fork),
         "session" | "resume" => return Some(ChatSlashCommand::Session),
+        "tree" => return Some(ChatSlashCommand::Tree),
         // The Material app has no complete command catalog yet. Keep the
         // built-in name reserved so it cannot be mistaken for prompt text.
         "help" | "?" => return Some(ChatSlashCommand::Help),
@@ -3629,6 +3633,18 @@ impl AgentChatPanel {
                 }
                 true
             }
+            ChatSlashCommand::Fork => {
+                let has_turn = self
+                    .messages
+                    .iter()
+                    .any(|message| message.role == ChatRole::User);
+                if !self.can_manage_session() || self.is_ephemeral_session() || !has_turn {
+                    self.error = Some(ChatFailure::Runtime);
+                    return true;
+                }
+                self.request_fork_current_session();
+                true
+            }
             ChatSlashCommand::Session => {
                 if !self.can_manage_session() {
                     self.error = Some(ChatFailure::Runtime);
@@ -3639,6 +3655,18 @@ impl AgentChatPanel {
                     context.request_repaint();
                 }
                 self.error = None;
+                true
+            }
+            ChatSlashCommand::Tree => {
+                let has_turn = self
+                    .messages
+                    .iter()
+                    .any(|message| message.role == ChatRole::User);
+                if !self.can_manage_turn() || !has_turn {
+                    self.error = Some(ChatFailure::Runtime);
+                    return true;
+                }
+                self.request_tree_open();
                 true
             }
             ChatSlashCommand::Help => {
@@ -5098,7 +5126,9 @@ impl AgentChatPanel {
                         | ChatSlashCommand::Name(_)
                         | ChatSlashCommand::Compact
                         | ChatSlashCommand::Context
+                        | ChatSlashCommand::Fork
                         | ChatSlashCommand::Session
+                        | ChatSlashCommand::Tree
                         | ChatSlashCommand::Help
                         | ChatSlashCommand::UnsupportedBuiltin
                 );

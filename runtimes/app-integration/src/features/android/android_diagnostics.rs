@@ -1,3 +1,4 @@
+use app_core::android_adaptation::normalize_brand_family;
 use app_core::android_device::{AndroidConnectionState, AndroidDeviceInfo};
 use app_core::android_diagnostics::{
     parse_android_device_lock_state, AndroidDeviceCheckSummary, AndroidDeviceLockState,
@@ -11,7 +12,7 @@ use app_core::android_recipe::{
 use app_core::android_status::parse_stay_on_while_plugged_in;
 use app_core::android_status::{
     AndroidStatusBuildMatch, AndroidStatusRecipeImplementation, AndroidStatusRecipeMatch,
-    AndroidStatusUnconfirmedField,
+    AndroidStatusScreenSize, AndroidStatusUnconfirmedField,
 };
 use app_core::android_window_identity::{
     parse_android_window_identity, AndroidWindowIdentitySnapshot, AndroidWindowOwnerObservation,
@@ -172,6 +173,14 @@ impl AndroidDiagnosticsProvider {
                     Err(_error) if cancellation.is_cancelled() => return Err(cancelled()),
                     Err(_) => None,
                 };
+            let screen_size = match session.read_screen_size_locked() {
+                Ok(screen) => Some(AndroidStatusScreenSize {
+                    width: screen.width,
+                    height: screen.height,
+                }),
+                Err(_error) if cancellation.is_cancelled() => return Err(cancelled()),
+                Err(_) => None,
+            };
             Ok((
                 recipe_device,
                 brand,
@@ -182,6 +191,7 @@ impl AndroidDiagnosticsProvider {
                 lock_state,
                 stay_on_while_plugged_in,
                 developer_options_enabled,
+                screen_size,
             ))
         })?;
 
@@ -254,6 +264,22 @@ impl AndroidDiagnosticsProvider {
             ),
         };
 
+        let input_injection_status =
+            if normalize_brand_family(device.1.as_deref().unwrap_or("")) == Some("xiaomi") {
+                match self.inspect_xiaomi_input_injection(session, cancellation) {
+                    Ok(status) => status,
+                    Err(_error) if cancellation.is_cancelled() => return Err(cancelled()),
+                    Err(_) => AndroidInputInjectionStatus::Unknown,
+                }
+            } else {
+                AndroidInputInjectionStatus::NotApplicable
+            };
+        let unconfirmed_fields = if input_injection_status == AndroidInputInjectionStatus::Unknown {
+            vec![AndroidStatusUnconfirmedField::InputBlocked]
+        } else {
+            Vec::new()
+        };
+
         let summary = AndroidDeviceCheckSummary {
             brand: device.1,
             model: device.2,
@@ -261,6 +287,8 @@ impl AndroidDiagnosticsProvider {
             build: device.4,
             vendor_os_version: device.5,
             lock_state: device.6,
+            screen_size: device.9,
+            input_injection_status,
             recipe_catalog_available,
             recipe_match,
             build_match,
@@ -268,7 +296,7 @@ impl AndroidDiagnosticsProvider {
             source_step_count: step_count,
             mapped_action_count: action_count,
             safe_mode,
-            unconfirmed_fields: [AndroidStatusUnconfirmedField::InputBlocked],
+            unconfirmed_fields,
             stay_on_while_plugged_in: device.7,
             developer_options_enabled: device.8,
         };

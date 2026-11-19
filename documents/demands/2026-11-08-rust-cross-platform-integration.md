@@ -1702,3 +1702,11 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - macOS Machunt 报告新增 Safari、Chrome、Brave 和 Microsoft Edge 扩展清单，只作为报告备注，不影响风险评分或执行处置。目录项、扫描时间、条目数和 manifest 大小均有限额；manifest 使用 no-follow/nonblocking 打开并复核文件身份。参考随工程保留的 Machunt v2.0.0 脚本，MIT；该副本未提供可确认的精确上游 commit。
 - Android CLI 的 `android` 空参数及首参数 `-h/--help` 现在先返回既有帮助输出，再设置取消处理器，保持帮助路径不访问 ADB 或设备。该路径的 Windows target 编译仍未验证。
 - 验证：锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified`、定向 Rust 2021 rustfmt、25 个本批新增/沿用面板文案的三语和占位符静态核对、`git diff --check` 与 planning validator 通过。`security_ui.rs` 整文件 rustfmt 仍提示未改区域的既有格式差异，变更 hunk 已复核。无测试、Windows target 编译、Windows UI、Android CLI 运行或实际 Machunt 扫描证据；未删除 legacy/upstream 源码。全工程迁移与旧语言清理仍未完成。
+
+## 2026-11-19 Batch 29 Rust 迁移增量
+
+- Android 设备检查摘要现携带屏幕尺寸和输入注入检查状态；Material 检查卡显示分辨率、按长宽比推测的折叠屏展开状态，以及小米系 `KEYCODE_UNKNOWN` 探测结果。文案明确这是几何估算而非铰链传感器；非小米系显示不适用，未知结果保留 `InputBlocked` 未确认字段。`android check` CLI 复用摘要结果，不重复执行权限探测。
+- Pi Material Agent 新增可达的 `/tree`、`/fork`、`/clone` 命令与自动补全，复用固定上游 pi-rust commit `668d7d7b570954715f7781bf22e005ad83d51b2e` 的既有操作和会话限制；上游许可证为 MIT。没有复制实现或绕过临时会话/空会话保护。
+- Windows Kudu registry MRU 与 macOS `LSQuarantineEvent` SQLite 本批仅完成安全接口审计，没有新增代码。Kudu v3.8.0 commit `f7fbe86ff8b604349ff91cb0c47ebdafb67f01a9`（MIT）：Windows Rust cleaner 缺少 MRU 组快照与变更复核、排序值保留/部分失败语义及非提权可恢复备份；macOS Rust provider 缺少锚定主库及 WAL/SHM 的 SQLite VFS、checkpoint partial-result 契约。补齐前不应暴露对应清理入口。
+- 当前 Git tracked 文件清点（固定扩展名组，包含 `.ps1xml`）为 Rust 728、JS/TS 552、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。文件数量不是迁移率；旧语言与上游源码继续保留，须先完成全量功能和可达性复核。
+- 验证：变更 Rust 文件的 Rust 2021 `rustfmt --check`、8 个新增本地化键 × 3 种语言静态检查、`git diff --check` 与锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。复核时给 Windows DPAPI 恢复解码函数补了 `#[cfg(windows)]`，避免非 Windows 构建中的重复定义。`app-ui` macOS host check 仍不能作为有效目标构建：它会编译 Windows-only provider 源并因 `std::os::windows` API 等平台符号失败；未安装 Windows target 标准库，不能验证 Windows 编译。未运行测试、Android 设备、Windows/macOS 目标编译、注册表/SQLite 清理或 GUI 验收。整体迁移和 legacy 清理仍未完成。
