@@ -1687,3 +1687,10 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Cleaner Plus 计划页复核确认每天/每周/每小时/分钟/登录触发、卸载预设、创建/转换/刷新/运行/删除和日志查看已有 Rust Material 路由；横向侧栏继续由用户要求的左侧导航取代。Linux Kudu 防火墙状态上报依赖缺失的共享 HealthReport/schema/聚合接口，未新建不可达 provider。
 - tracked source inventory 仍为 Rust 726、JS/TS 553、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。计数包含上游/发行代码，不表示迁移率；旧语言源码未删除。
 - Rust 2021 `rustfmt --check`、`git diff --check` 和锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；Windows target 标准库未安装，因此 Windows provider 改动未做目标编译。未运行测试、Windows/Linux 运行时或 GUI 验收。
+
+## 2026-11-19 Batch 27 Rust 迁移增量
+
+- Windows Kudu 的 CPU/GPU 温度与磁盘健康数据已接入统一 egui + Material 监控页。温度异步采样成功间隔为 5 秒、失败退避 15 秒；磁盘健康在页面首次显示时异步读取，并可手动刷新。首次读取显示 loading，刷新期间显示 spinner，provider 错误详情保持原样。
+- 新增固定标题、说明、状态和字段标签的简中/繁中/英语文案。说明温度依赖已安装的 LibreHardwareMonitor/OpenHardwareMonitor WMI provider；应用不会安装或启动驱动。磁盘健康读取只读，不进行磁盘操作。新面板仅编译到 Windows。
+- 当前迁移仍未完成：Kudu 性能监控中的完整图表、进程树管理和持续 CPU 告警等功能尚未全部映射；Windows target、WMI 运行与 Material UI 仍待 Windows 环境验证。旧语言源码继续保留。
+- 验证：锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；新面板、监控 UI 与语言表定向 rustfmt、17 个键三语静态核对、`git diff --check` 和 planning validator 通过。Windows Rust target 标准库未安装且无 `rustup`，因此新 `cfg(windows)` 面板未被目标编译；未运行测试、GUI 或 Windows 实机验证。

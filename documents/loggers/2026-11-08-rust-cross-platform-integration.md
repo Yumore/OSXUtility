@@ -728,3 +728,9 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - Android `finalize finish` 仅在检测到开发者选项仍开启时显示安全收尾提醒、手机设置路径、改动保持说明和 Rust `dev-off --confirm` 命令；未改动确认、设备行为、退出码或 JSON。
 - 当前 tracked source inventory：Rust 726，JS/TS 553，PowerShell-family 229（含 `.ps1xml`），Python 3，shell 4，cmd/batch 1，Swift 0，C# 0。文件数不是迁移率，本批没有删除 legacy/upstream 源码。
 - 验证：5 个修改 Rust 文件的 Rust 2021 `rustfmt --check` 和 `git diff --check` 通过；`cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 在 macOS host 通过，保留 app-integration/Homebrew dead-code 警告与 `block 0.1.6` future-incompatibility 提示。联合检查 app-cli 的 macOS host 尝试在 app-platform-windows 失败，因 Windows 专属 API/条件代码；没有 Windows/Linux target 编译证据。未运行测试、GUI、设备或实际跨平台运行验证。
+
+## 2026-11-19 Batch 27
+
+- 统一 Material Monitoring 页新增 Windows-only Kudu 硬件卡片：CPU/GPU 温度后台采样按 5 秒成功间隔、失败后 15 秒退避；磁盘健康首次异步读取并可手动刷新。首屏加载和刷新等待有 loading/spinner 状态，错误、空数据及字段标签提供简中/繁中/英语。
+- 复用现有只读 Windows provider；没有安装/启动硬件驱动，也没有触发磁盘变更。温度 provider 依赖用户已安装的 LibreHardwareMonitor 或 OpenHardwareMonitor WMI provider。旧 Kudu 监控中的完整图表、进程树处置和持续 CPU 告警仍未迁入。
+- 锁定离线 macOS `app-unified` host Cargo check、三个变更 feature 文件定向 Rust 2021 rustfmt、17 键三语静态审计、`git diff --check` 和 planning validator 通过；保留已有 Android integration/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。host check 未编译 `cfg(windows)` 新面板；Windows 标准库目标未安装且无 `rustup`。未运行测试、Windows UI、WMI 或运行时验证。
