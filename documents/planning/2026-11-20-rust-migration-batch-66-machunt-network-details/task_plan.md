@@ -4,7 +4,12 @@
 Complete Machunt section 20's informational default-gateway, Wi-Fi SSID, and ARP-neighbor output in the native Rust Material audit while preserving duplicate-MAC scoring and bounded read-only behavior.
 
 ## Current Phase
-Phase 5 - Delivery
+Complete
+
+## Delivery
+- Feature commit `d03908d2` was pushed to `origin/main`.
+- Verified `HEAD == origin/main == d03908d2`; the worktree is clean.
+- Continue the project-wide Rust migration with the next audited parity gap.
 
 ## Phases
 
@@ -31,8 +36,8 @@ Phase 5 - Delivery
 - [x] Record platform/runtime validation limits.
 
 ### Phase 5: Delivery
-- [ ] Create one issue-scoped commit after review.
-- [ ] Push the authorized migration change and verify remote synchronization.
+- [x] Create one issue-scoped commit after review.
+- [x] Push the authorized migration change and verify remote synchronization.
 
 ## Decisions
 | Decision | Reason |
