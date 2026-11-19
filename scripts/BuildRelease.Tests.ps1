@@ -1,9 +1,8 @@
 $toolRoot = Split-Path -Parent $PSScriptRoot
 
 Describe 'Legacy maintenance static hygiene' {
-    It 'does not include Dism++ in active menu, build, or maintenance code' {
+    It 'does not include Dism++ in active build or CLI compatibility entry points' {
         $activeFiles = @(
-            (Join-Path $toolRoot 'scripts\StartDefenderMaintenanceMenu.ps1'),
             (Join-Path $toolRoot 'scripts\BuildDefenderExe.ps1'),
             (Join-Path $toolRoot 'scripts\InvokeDefenderMaintenance.ps1')
         )

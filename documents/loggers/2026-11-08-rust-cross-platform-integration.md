@@ -854,3 +854,10 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - Upstream: [WinUtil `config/tweaks.json`](https://github.com/ChrisTitusTech/winutil/blob/a94bf5d7008ddf87731a476f148c1334cca10ed2/config/tweaks.json#L106-L141), pinned commit `a94bf5d7008ddf87731a476f148c1334cca10ed2`, MIT.
 - Focused Rust 2021 formatting, an 11-key three-language localization audit, `git diff --check`, explicit planning validation, and locked offline macOS `app-unified` host check passed. The macOS host check does not compile Windows-only registry branches. A host check of `app-platform-windows` cannot succeed on macOS; neither Windows target is installed. No tests, Windows registry mutations, Windows runtime, or GUI validation were performed.
 - Tracked source-family inventory remains Rust 742, JS/TS 553, PowerShell 229, Python 3, shell 4, cmd/bat 1, Swift/C# 0. These counts include upstream, support, and build code and are not a migration percentage. Android device recipes, full Kudu/pi-rust parity, and legacy-source reachability/cleanup remain open.
+
+## 2026-11-20 Batch 58 Retired redundant PowerShell menu launcher
+
+- Removed `scripts/StartDefenderMaintenanceMenu.ps1` after reachability review confirmed its only behavior was starting the Rust root `AntiDefender.exe`; the Rust GUI remains the direct user entry point. No product or release code referenced this script.
+- Removed its obsolete SHA-256 manifest row and static hygiene test reference. Updated the current Windows status matrix; historical migration records were left intact.
+- Validation: repository reference audit now finds no active test, release, or source reference to the deleted path; `git diff --check` and explicit plan validation passed. Tests were not run. No Windows release or GUI launch was performed.
+- Tracked source-family count changed from PowerShell 229 to 228; Rust 742, JS/TS 553, Python 3, shell 4, cmd/bat 1, Swift/C# 0 remain. Counts include upstream, support, and build code and are not a migration percentage. Other first-party compatibility and build scripts remain under review.
