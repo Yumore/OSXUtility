@@ -24,6 +24,7 @@ pub struct ProcessManagementRow {
     pub cpu_percent: f64,
     pub memory_percent: f64,
     pub child_process_ids: Vec<u32>,
+    pub verified_parent_process_id: Option<u32>,
     pub protection_reason: String,
 }
 
@@ -117,6 +118,10 @@ pub fn build_process_management_snapshot(
         .iter()
         .map(|process| (process.process_id, process))
         .collect::<BTreeMap<_, _>>();
+    let after_by_id = after
+        .iter()
+        .map(|process| (process.process_id, process))
+        .collect::<BTreeMap<_, _>>();
     let protected_ids = descendant_ids(&[environment.current_process_id], after);
     let cpu_count = f64::from(environment.logical_processor_count.max(1));
     let mut children = BTreeMap::<u32, Vec<u32>>::new();
@@ -164,6 +169,7 @@ pub fn build_process_management_snapshot(
                 cpu_percent: (cpu_percent * 10.0).round() / 10.0,
                 memory_percent: (memory_percent * 100.0).round() / 100.0,
                 child_process_ids: process_children,
+                verified_parent_process_id: verified_parent_process_id(process, &after_by_id),
                 protection_reason: protection_reason(
                     process,
                     &protected_ids,
@@ -483,6 +489,23 @@ fn same_process_identity(left: &ProcessSnapshot, right: &ProcessSnapshot) -> boo
         })
 }
 
+fn verified_parent_process_id(
+    process: &ProcessSnapshot,
+    processes_by_id: &BTreeMap<u32, &ProcessSnapshot>,
+) -> Option<u32> {
+    let parent_id = process.parent_process_id?;
+    if parent_id == process.process_id {
+        return None;
+    }
+    let parent = processes_by_id.get(&parent_id)?;
+    match (parent.start_time_ticks, process.start_time_ticks) {
+        (Some(parent_start), Some(process_start)) if parent_start < process_start => {
+            Some(parent_id)
+        }
+        _ => None,
+    }
+}
+
 fn protection_reason(
     process: &ProcessSnapshot,
     protected_ids: &HashSet<u32>,
@@ -662,6 +685,7 @@ mod tests {
             cpu_percent: 0.0,
             memory_percent: 0.0,
             child_process_ids: Vec::new(),
+            verified_parent_process_id: None,
             protection_reason: String::new(),
         }
     }

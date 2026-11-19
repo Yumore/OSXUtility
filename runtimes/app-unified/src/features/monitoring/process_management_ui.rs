@@ -1,17 +1,17 @@
 use super::high_resource_process_ui::HighResourceProcessPanel;
 use app_core::cancellation::CancellationToken;
 use app_core::process_management::{
+    build_process_management_snapshot, search_process_management, stop_selected_process_trees,
     OpenResourceMatch, OpenResourceSearcher, ProcessActionStatus, ProcessManagementEnvironment,
     ProcessManagementProvider, ProcessManagementRow, ProcessManagementSearchResult,
-    StopProcessTreeResult, build_process_management_snapshot, search_process_management,
-    stop_selected_process_trees,
+    StopProcessTreeResult,
 };
 use app_core::status::OperationStatus;
-use app_material::{ThemeMode, palette};
+use app_material::{palette, ThemeMode};
 use eframe::egui;
 use std::collections::BTreeSet;
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -251,6 +251,7 @@ impl ProcessManagementPanel {
                     .replace("{processes}", &self.rows.len().to_string())
                     .replace("{resources}", &self.resources.len().to_string()),
             );
+            ui.small(text("process_management_parent_verification_note"));
             if self.rows.is_empty() {
                 ui.label(text("process_management_search_empty"));
             }
@@ -320,6 +321,12 @@ impl ProcessManagementPanel {
                 row.memory_percent
             ));
         });
+        if let Some(parent_id) = row.verified_parent_process_id {
+            ui.small(
+                crate::language::text(language, "process_management_verified_parent_pid")
+                    .replace("{}", &parent_id.to_string()),
+            );
+        }
         ui.label(
             crate::language::text(language, "process_management_image").replace(
                 "{}",

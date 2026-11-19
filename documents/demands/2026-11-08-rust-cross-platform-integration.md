@@ -1658,7 +1658,7 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 ## 2026-11-19 Batch 23 Rust 迁移增量
 
 - pi-rust Material Agent 的 `/thinking` 现无参数时打开当前模型支持级别的 selector；带参数时接受 `off/minimal/low/medium/high/xhigh/max`（不区分大小写）并通过现有 session setter 即时设置。`/think` 按上游隐藏别名可手动使用但不出现在建议列表。无效值、当前模型无可选级别等提示使用简中/繁中/英语。`/compact` 忽略参数并复用现有 `ChatClient::compact()`、会话/轮次 guard 与异步 compact 状态；extension/resource 冲突仍由完整 built-in 保留表处理。
-- Cleaner Plus 规则管理页增加临时视图排序：原始/保存顺序、名称、路径。排序不改 `rule_type_order`，仅原始顺序模式保留拖动和上下移动；名称/路径排序继续保留原有路径上下文操作。Python 还支持按大小排序，但 Rust 规则行没有关联的稳定大小估算；独立估算页尚未把估值关联到这些列表行，按大小排序仍是开放差异。
+- Cleaner Plus 规则管理页增加临时视图排序：原始/保存顺序、名称、路径。排序不改 `rule_type_order`，仅原始顺序模式保留拖动和上下移动；名称/路径排序继续保留原有路径上下文操作。Batch 23 当时还未把大小估值关联到规则行，因此将按大小排序列作开放差异；Batch 30 复核确认后续已接入共享估值并支持按大小及方向排序，该差异现已关闭。
 - Android Rust CLI `android finalize finish` 成功且 developer options 仍开启时，补充关闭建议、手机设置路径、已完成改动不会回滚的说明，并给出 Rust CLI `android finalize dev-off --serial <SERIAL> --confirm` 提示；既有精确交互确认、设备操作、退出码及 JSON 契约不变。
 - 当前 tracked source inventory：Rust 726、JS/TS 553、PowerShell-family 229（`.ps1/.psm1/.psd1/.ps1xml`）、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。计数包含上游/打包源码，只描述文件数量，不是迁移完成率。本批未删除旧语言源码。
 - 验证：5 个变更 Rust 文件的 Rust 2021 `rustfmt --check` 和 `git diff --check` 通过；锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。一次把 `app-cli` 也放在 macOS target 的联合检查在 `app-platform-windows` 失败（Windows 标准库 API 不可用，并报告该包条件定义的重复符号）；未尝试 Windows/Linux target 编译，因此 Android CLI 修改仍无目标平台编译证据。没有运行测试、GUI、设备或跨平台运行验证。
@@ -1710,3 +1710,12 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Windows Kudu registry MRU 与 macOS `LSQuarantineEvent` SQLite 本批仅完成安全接口审计，没有新增代码。Kudu v3.8.0 commit `f7fbe86ff8b604349ff91cb0c47ebdafb67f01a9`（MIT）：Windows Rust cleaner 缺少 MRU 组快照与变更复核、排序值保留/部分失败语义及非提权可恢复备份；macOS Rust provider 缺少锚定主库及 WAL/SHM 的 SQLite VFS、checkpoint partial-result 契约。补齐前不应暴露对应清理入口。
 - 当前 Git tracked 文件清点（固定扩展名组，包含 `.ps1xml`）为 Rust 728、JS/TS 552、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。文件数量不是迁移率；旧语言与上游源码继续保留，须先完成全量功能和可达性复核。
 - 验证：变更 Rust 文件的 Rust 2021 `rustfmt --check`、8 个新增本地化键 × 3 种语言静态检查、`git diff --check` 与锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。复核时给 Windows DPAPI 恢复解码函数补了 `#[cfg(windows)]`，避免非 Windows 构建中的重复定义。`app-ui` macOS host check 仍不能作为有效目标构建：它会编译 Windows-only provider 源并因 `std::os::windows` API 等平台符号失败；未安装 Windows target 标准库，不能验证 Windows 编译。未运行测试、Android 设备、Windows/macOS 目标编译、注册表/SQLite 清理或 GUI 验收。整体迁移和 legacy 清理仍未完成。
+
+## 2026-11-19 Batch 30 Rust 迁移增量
+
+- Android CLI `android check` 现从已有诊断摘要显示屏幕分辨率和折叠屏比例估算；输出说明不是铰链检测。读取失败时明确显示无法确认，不重复发起设备命令；`status-json` schema v6 未改动。
+- Pi Material Agent 新增只读 `/version` 与手动别名 `/v`，读取固定 pi-rust host 版本并通过信息提示显示；自动补全仅列出 `/version`，提示提供简中/繁中/英语。没有启动额外进程或更改会话。
+- Windows Kudu 进程搜索现在仅在快照同时包含父子进程、两者启动时间可用且父进程启动更早时显示已验证父 PID；缺少父项、时间未知、相同 PID 或 PID 复用风险时不显示关系。仅补充只读信息和三语说明，不改变进程选择/终止行为。参考 Kudu v3.8.0 commit `f7fbe86ff8b604349ff91cb0c47ebdafb67f01a9`（MIT）。Windows 目标未在本机编译或运行。
+- Cleaner Plus 页面对照未发现新的高置信度端到端缺口：旧 Clean、Rule Store、Schedule、Settings、Uninstall、Big File 页面均由 Rust 左侧导航下的 Cleanup/Automation/Settings/Uninstaller 路由覆盖。此前“规则按大小排序尚未迁移”的文档记录已经过时；当前 Rust 规则页使用共享估值支持按大小排序。未为旧横向侧栏添加与统一导航冲突的实现。
+- 当前受跟踪源文件数量仍按固定扩展名组清点为 Rust 728、JS/TS 552、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。计数仅为源码库存，不是迁移率；本批未删除旧语言/上游源码。
+- 验证：变更 Rust 文件定向 Rust 2021 `rustfmt --check`、新增本地化键三语/占位符静态检查、`git diff --check` 和锁定离线 macOS `app-unified` host Cargo check 通过。没有运行测试、Android 设备、GUI、Windows target 或真实进程操作；Android CLI 文件在当前环境仅经过格式/源码检查，未做其目标包编译。全工程迁移和 legacy 清理仍未完成。

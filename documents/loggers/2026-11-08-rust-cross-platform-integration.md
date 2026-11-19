@@ -724,7 +724,7 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 ## 2026-11-19 Batch 23
 
 - Pi Material Agent 新增 `/thinking`（隐藏上游别名 `/think` 仅手动可用）：无参数打开当前模型过滤后的级别选择器，参数接受七种上游级别并通过已有 setter 设置；错误/不可用提示三语本地化。新增 `/compact` 复用现有 compact action 和会话/轮次 gate，输入参数按上游忽略。
-- Cleaner Plus 规则页新增临时原始顺序/名称/路径排序，不修改保存的 interleaved order；只有原始模式允许拖动和上下移动，路径复制/打开/显示动作仍保留。大小排序因 Rust 规则列表没有关联的稳定估值而未迁移。
+- Cleaner Plus 规则页新增临时原始顺序/名称/路径排序，不修改保存的 interleaved order；只有原始模式允许拖动和上下移动，路径复制/打开/显示动作仍保留。Batch 23 当时大小估值尚未关联到规则行；后续实现已把共享估值接入，并支持按大小和方向排序（Batch 30 复核）。
 - Android `finalize finish` 仅在检测到开发者选项仍开启时显示安全收尾提醒、手机设置路径、改动保持说明和 Rust `dev-off --confirm` 命令；未改动确认、设备行为、退出码或 JSON。
 - 当前 tracked source inventory：Rust 726，JS/TS 553，PowerShell-family 229（含 `.ps1xml`），Python 3，shell 4，cmd/batch 1，Swift 0，C# 0。文件数不是迁移率，本批没有删除 legacy/upstream 源码。
 - 验证：5 个修改 Rust 文件的 Rust 2021 `rustfmt --check` 和 `git diff --check` 通过；`cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 在 macOS host 通过，保留 app-integration/Homebrew dead-code 警告与 `block 0.1.6` future-incompatibility 提示。联合检查 app-cli 的 macOS host 尝试在 app-platform-windows 失败，因 Windows 专属 API/条件代码；没有 Windows/Linux target 编译证据。未运行测试、GUI、设备或实际跨平台运行验证。
@@ -751,3 +751,12 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - macOS quarantine SQLite 审计结论：上游清理会删除 `LSQuarantineEvent` 并截断 WAL checkpoint；现有 POSIX provider 只有锚定文件级截断/删除操作，缺 SQLite descriptor-anchored VFS、主库及 sidecar 身份管理和部分 checkpoint 结果。本批未实现。
 - tracked source inventory 按固定扩展名重新清点：Rust 728、JS/TS 552、PowerShell-family 229（含 `.ps1xml`）、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0；计数不代表迁移完成率。未清理旧语言/上游文件。
 - 定向 Rust 2021 `rustfmt --check`、8 键三语静态检查、`git diff --check` 和锁定离线 macOS `app-unified` Cargo check 通过，保留既有 dead-code 与 `block 0.1.6` future-incompatibility 警告。复核时为 `kudu_recovery.rs` DPAPI helper 补上 Windows 条件编译，避免非 Windows 下重复定义。额外 `app-ui` macOS host check 仍在 Windows-only provider 的 `std::os::windows` API 等平台符号处失败，不能代替 Windows target 编译；Windows target 标准库不可用。未运行测试、Android 设备、Windows/macOS target、GUI 或平台清理操作。
+
+## 2026-11-19 Batch 30
+
+- Android CLI `android check` 显示现有摘要中的屏幕尺寸和折叠比例估算，明确不是铰链检测；status-json schema 无变化。
+- Pi Material 新增 `/version`、隐藏手动别名 `/v`，显示 pinned pi-rust host 版本；三语信息提示及 `/version` 补全已接入。
+- Windows Kudu 进程搜索增加安全验证后的父 PID：只有当前快照含父进程且父子启动时间均已知、父时间更早才显示。其余进程动作未改，三语说明强调缺少/未知/复用 PID 情况不建立关联。
+- Cleaner Plus 全部旧顶层页面路由复核未发现高置信度缺口；按大小排序已经基于规则估值实现，修正了早期日志中仍列开放项的状态。旧源码继续保留。
+- tracked 源库存仍为 Rust 728、JS/TS 552、PowerShell-family 229（含 `.ps1xml`）、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0；该统计不表示完成率。
+- 定向 Rust 2021 rustfmt、文案三语/占位符检查、`git diff --check` 和锁定离线 macOS `app-unified` host Cargo check 通过；没有运行测试、设备、GUI、Windows target 或真实进程终止操作。Android CLI 目标包未在此 host 编译。全工程迁移与 legacy 清理仍未完成。

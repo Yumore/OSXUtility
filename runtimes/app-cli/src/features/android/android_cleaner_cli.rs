@@ -1575,6 +1575,19 @@ fn run_check(args: &[String]) -> Result<(), (u8, String)> {
         summary.build.as_deref().unwrap_or("无法确认")
     );
     println!("锁屏状态：{}", lock_state_label(summary.lock_state));
+    match summary.screen_size {
+        Some(screen) => println!(
+            "屏幕尺寸：{} × {}；折叠屏展开状态估算（非铰链检测）：{}",
+            screen.width,
+            screen.height,
+            if screen.fold_open_likely() {
+                "很可能已展开"
+            } else {
+                "未显示展开屏幕比例特征"
+            }
+        ),
+        None => println!("屏幕尺寸与折叠屏展开状态：无法确认"),
+    }
     match input_injection_status {
         AndroidInputInjectionStatus::NotApplicable => {
             println!("电脑点击权限：此品牌不使用 Xiaomi 专用探测。")

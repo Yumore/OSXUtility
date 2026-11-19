@@ -83,6 +83,7 @@ enum ChatSlashCommand {
     Name(String),
     Compact,
     Context,
+    Version,
     Fork,
     Session,
     Tree,
@@ -138,6 +139,7 @@ fn chat_slash_command_invocation(
         "name" => return Some(ChatSlashCommand::Name(arguments.to_owned())),
         "compact" => return Some(ChatSlashCommand::Compact),
         "context" => return Some(ChatSlashCommand::Context),
+        "version" | "v" => return Some(ChatSlashCommand::Version),
         "fork" | "clone" => return Some(ChatSlashCommand::Fork),
         "session" | "resume" => return Some(ChatSlashCommand::Session),
         "tree" => return Some(ChatSlashCommand::Tree),
@@ -609,6 +611,7 @@ pub(crate) struct AgentChatPanel {
     input: String,
     last_editor_change_text: String,
     command_notice: Option<&'static str>,
+    command_notice_detail: Option<String>,
     prompt_editor: PromptEditor,
     prompt_autocomplete: PromptAutocomplete,
     extension_command_autocomplete: ExtensionCommandAutocomplete,
@@ -703,7 +706,15 @@ impl AgentChatPanel {
         ui.heading(language::text(language, "agent_chat_title"));
         ui.label(language::text(language, "agent_chat_description"));
         if let Some(key) = self.command_notice {
-            ui.colored_label(app_material::warning(), language::text(language, key));
+            let message = language::text(language, key);
+            if key == "agent_chat_command_version" {
+                ui.label(message);
+            } else {
+                ui.colored_label(app_material::warning(), message);
+            }
+        }
+        if let Some(detail) = self.command_notice_detail.as_deref() {
+            ui.weak(detail);
         }
         if !self.extension_status.is_empty() {
             ui.horizontal_wrapped(|ui| {
@@ -3433,6 +3444,7 @@ impl AgentChatPanel {
 
     fn dispatch_chat_slash_command(&mut self, command: ChatSlashCommand) -> bool {
         self.command_notice = None;
+        self.command_notice_detail = None;
         match command {
             ChatSlashCommand::Clear => {
                 self.switch_session(app_agent::ChatSessionTarget::New);
@@ -3667,6 +3679,11 @@ impl AgentChatPanel {
                     return true;
                 }
                 self.request_tree_open();
+                true
+            }
+            ChatSlashCommand::Version => {
+                self.command_notice = Some("agent_chat_command_version");
+                self.command_notice_detail = Some(format!("v{}", app_agent::cli::VERSION));
                 true
             }
             ChatSlashCommand::Help => {
@@ -5106,6 +5123,7 @@ impl AgentChatPanel {
             return;
         }
         self.command_notice = None;
+        self.command_notice_detail = None;
 
         if allow_extension_command {
             if let Some(command) = chat_slash_command_invocation(
@@ -5126,6 +5144,7 @@ impl AgentChatPanel {
                         | ChatSlashCommand::Name(_)
                         | ChatSlashCommand::Compact
                         | ChatSlashCommand::Context
+                        | ChatSlashCommand::Version
                         | ChatSlashCommand::Fork
                         | ChatSlashCommand::Session
                         | ChatSlashCommand::Tree
@@ -5555,6 +5574,7 @@ impl AgentChatPanel {
         self.resources_open_requested = false;
         self.usage_details_open_requested = false;
         self.command_notice = None;
+        self.command_notice_detail = None;
         self.current_session_id = None;
         self.messages.clear();
         self.attachments.clear();
