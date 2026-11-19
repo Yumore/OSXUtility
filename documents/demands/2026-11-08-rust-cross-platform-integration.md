@@ -1774,5 +1774,12 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 
 - Batch 42 `/hotkeys` 已映射当前 Material 实际支持的快捷键说明；运行中纯 `/tools`、`/images`、`/help`、`/hotkeys` 可直接打开本地 UI，附件仍保留既有队列路径。提交 `f121626e` 已推送。
 - Batch 43 接入 `/scoped-models` 与 Ctrl+P：复用 pinned pi-rust `settings.scoped_models`，Material 用 provider-qualified id 保存选择；运行中纯命令可打开范围选择器。Ctrl+P 仅在 composer 聚焦且可切换模型时处理；当前模型在范围外仍可循环回范围列表，不改全局默认模型。
-- 当前 tracked 源码家族约为 Rust 739、JS/TS 552、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift/C# 0。文件数包括发行、上游和兼容代码，不代表功能完成率。Kudu Jump Lists、macOS quarantine database 安全迁移、pi-rust 其余命令/TUI 组件和全工程 legacy 可达性审计仍开放；旧语言源码未清理。
+- 当前 tracked 源码家族约为 Rust 739、JS/TS 552、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift/C# 0。文件数包括发行、上游和兼容代码，不代表功能完成率。Kudu 全量扫描覆盖、macOS quarantine database 安全迁移、pi-rust 其余命令/TUI 组件和全工程 legacy 可达性审计仍开放；旧语言源码未清理。
 - Batch 43 验证：锁定离线 macOS host Cargo check、变更文件 rustfmt、13 个键三语静态审计、`git diff --check` 和 planning 格式检查通过；未运行测试、GUI、Windows/Linux target 或跨平台运行验收。
+
+## 2026-11-19 Rust 迁移总体快照（Batch 44）
+
+- 当前已完成 Batch 44 Pi Material `/history` 视口导航：命令只移动已加载当前分支的对话视口。详情、边界和验证范围见 Pi-rust 集成需求及 Batch 44 planning。
+- 重新清点 Git 跟踪文件：Rust 739、JS/TS 553、PowerShell-family 229（含 `.ps1xml`）、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。计数包括上游保留源码、构建/发行脚本和兼容入口；不是功能迁移百分比，也不代表运行时代码量。JS/TS 主要是 Kudu 上游，Python 主要是 Cleaner Plus 上游及其回归测试，PowerShell 包含 Win11Debloat 上游和仍被调用的兼容/引导脚本。
+- 尚未完成全功能 parity、旧语言引用/可达性门和跨平台运行验证；Kudu 全量扫描覆盖仍未达成，macOS quarantine SQLite 等安全数据操作须满足既有身份锚定与恢复契约。Windows 隐私痕迹的 8 组注册表 MRU 与 Recent/Office `.lnk` 行为已在 Rust 接入；Jump Lists 由 Kudu 上游明确排除，因为文件含用户固定项，不属于待补迁移项。旧源码按功能逐项审计，当前没有依据一次性清理全部语言目录。
+- 本快照对应的 macOS host Cargo check 和静态检查通过；没有运行测试、GUI、Windows/Linux target 构建或设备运行。全工程 Rust 迁移仍在进行。

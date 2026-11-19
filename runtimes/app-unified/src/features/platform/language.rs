@@ -2336,6 +2336,8 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "agent_chat_scoped_models_cleared" => ["范围已清除。Ctrl+P 将循环所有可用模型。", "範圍已清除。Ctrl+P 將循環所有可用模型。", "Scope cleared. Ctrl+P will cycle through all available models."],
         "agent_chat_model_cycle_shortcut_hint" => ["Ctrl+P 切换到范围内的下一个模型；当前模型不在范围时仍可返回范围列表。", "Ctrl+P 切換至範圍內的下一個模型；目前模型不在範圍時仍可返回範圍清單。", "Ctrl+P switches to the next model in scope; an out-of-scope current model can still cycle back into the list."],
         "agent_chat_model_cycle_unavailable" => ["没有其他可切换的模型。", "沒有其他可切換的模型。", "There is no other model to switch to."],
+        "agent_chat_command_history_description" => ["在完整对话中按一屏查看较旧或较新的内容，或跳到最新消息。", "在完整對話中按一個視窗檢視較舊或較新的內容，或跳至最新訊息。", "Scroll the full transcript by one viewport or jump to the latest message."],
+        "agent_chat_command_history_usage" => ["用法：/history [older|newer|latest]", "用法：/history [older|newer|latest]", "Usage: /history [older|newer|latest]"],
         "agent_chat_command_hotkeys_title" => ["键盘快捷键", "鍵盤快速鍵", "Keyboard shortcuts"],
         "agent_chat_command_provider_settings" => ["已打开 Provider 设置；新增或移除操作请在设置页中查看并确认。", "已開啟 Provider 設定；新增或移除操作請在設定頁檢視並確認。", "Provider settings opened. Review and confirm add or removal actions there."],
         "agent_chat_command_provider_unavailable" => ["当前会话没有此 Provider 的已加载模型：", "目前工作階段沒有此 Provider 的已載入模型：", "No model for this provider is loaded in the current session:"],

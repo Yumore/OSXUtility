@@ -795,3 +795,9 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - Batch 42 `/hotkeys` 以 Material Markdown 显示实际快捷键；运行中纯 `/tools`、`/images`、`/help`、`/hotkeys` 可通过队列控件打开本地 UI，带附件仍走既有队列逻辑。Batch 42 提交 `f121626e` 已推送。
 - Batch 43 `/scoped-models` 读取、编辑并保存 pi-rust `scoped_models` 设置；Ctrl+P 在 composer 聚焦且会话可切换模型时循环当前 authenticated catalog 的范围。活动模型不在范围时保留为循环锚点，切换不改默认模型。保存使用 `provider/model` 以区分跨 provider 同 ID，并保留当前目录未匹配的旧设置项。
 - Batch 43 的定向 Rust 2021 格式、13 个本地化键唯一性/三语检查、差异检查及 planning 格式检查通过。锁定离线 macOS `app-unified` host Cargo check 通过，含既有 Android recovery/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。没有运行测试、GUI、Windows/Linux target 或运行时验证；全工程 Rust 迁移及 legacy 清理仍未完成。
+
+## 2026-11-19 Batch 44 与迁移快照
+
+- Pi Material `/history [older|newer|latest]` 已把 pinned pi-rust 的转录浏览行为映射为当前分支消息列表的视口移动，不改变会话树/消息数据，支持纯命令在运行时本地处理；附件继续走原队列路径。
+- Git tracked 文件清点：Rust 739、JS/TS 553、PowerShell-family 229（含 `.ps1xml`）、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。语言文件数不是迁移率：其中包含上游源、构建与发行工具、测试和兼容入口。JS/TS 主要属于 Kudu 上游；Python 主要属于 Cleaner Plus 上游；PowerShell-family 包含 Win11Debloat 上游和仍在使用的兼容/引导脚本。
+- Batch 44 定向格式/本地化检查、差异与 planning 校验、锁定离线 macOS host Cargo check 通过。未运行测试、GUI、Windows/Linux target 构建或运行。Kudu 全量扫描覆盖、macOS quarantine SQLite 安全操作、其他 pi-rust CLI/TUI parity、legacy 可达性审计及清理继续开放；Windows 8 组注册表 MRU 与 Recent/Office `.lnk` 清理已有 Rust 实现，Jump Lists 由上游明确排除以保留固定项目。全工程 Rust 迁移尚未完成。

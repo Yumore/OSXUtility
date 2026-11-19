@@ -318,3 +318,9 @@
 - 输入框聚焦且会话可切换模型时，Ctrl+P 按目录顺序循环；若当前模型不在范围内，仍追加当前模型作为锚点，使下一次循环可以进入范围。切换沿用当前会话 `set_model`，不保存默认模型；设置读取或写入失败时不覆盖默认值。
 - 命令加入 Material `/help` 和自动补全；快捷键说明、选择器状态及成功/失败提示提供简中、繁中和英语。纯 `/scoped-models` 在运行期间经“转向/后续”打开本地选择器，带附件时保留原排队行为。
 - 锁定离线 macOS host Cargo check、定向 rustfmt、三语文案静态审计、`git diff --check` 通过。未运行测试、GUI 或交互验收；Windows/Linux 构建与运行未验证。
+
+## 2026-11-19 Batch 44 Material `/history`
+
+- Material 聊天新增 `/history [older|newer|latest]`：前两项按一个转录视口向上/向下移动，`latest` 跳至末尾；无参数等同 `older`，非法参数显示本地化用法。命令加入 `/help` 与补全，文案提供简中、繁中和英语。
+- Material 已加载当前分支的完整消息列表，因此该实现只调整 egui ScrollArea 偏移，不分页读取、不替换消息、不切换历史树。运行中提交纯命令也可滚动；带附件的输入仍走现有队列行为。
+- 定向 Rust 格式、本地化静态检查、`git diff --check`、planning 校验和锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；保留既有 dead-code 与依赖 future-incompatibility 警告。未运行测试、GUI、Windows/Linux target 或运行时验证。

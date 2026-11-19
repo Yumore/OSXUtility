@@ -44,6 +44,11 @@ const BUILTIN_COMMANDS: &[(&str, &str, &[&str])] = &[
     ),
     ("/hotkeys", "agent_chat_command_hotkeys_title", &["hotkeys"]),
     (
+        "/history [older|newer|latest]",
+        "agent_chat_command_history_description",
+        &["history"],
+    ),
+    (
         "/thinking, /think [level]",
         "agent_chat_command_thinking_description",
         &["thinking", "think"],

@@ -647,3 +647,9 @@
 - Ctrl+P 仅在聊天输入框聚焦且会话可切换模型时消费；按当前已认证模型目录顺序循环配置范围。当前模型若在范围外会追加到循环序列，确保下一次按键进入范围。切换沿用会话 `set_model`，不改写默认模型；空范围循环完整目录。
 - 纯 `/scoped-models` 在运行期间从“转向/后续”按钮进入本地选择器；带附件时不改变原有排队行为。帮助、自动补全、选择器与快捷键说明提供三语；读取/保存失败时保留原配置。
 - 验证：定向 Rust 2021 rustfmt、三语键静态审计、`git diff --check` 和锁定离线 macOS host Cargo check 通过；保留既有 Android recovery/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、GUI、Windows/Linux target 或交互验收。
+
+## 2026-11-19 Batch 44 Material `/history`
+
+- 新增 `/history [older|newer|latest]`：基于当前已加载分支移动转录视口；不修改消息列表、会话或树分支。运行中纯命令可本地执行，带附件仍沿用队列路径。加入帮助、自动补全和三语用法/描述。
+- 独立复核确认 egui 滚动偏移会按内容范围夹取；older/newer 请求暂时关闭 stick-to-bottom，用户离开底部后后续帧保持当前位置。会话/分支加载、新消息及清空会话仍请求跳到最新位置。
+- 定向 rustfmt、三语 key 检查、`git diff --check`、planning validator 和锁定离线 macOS `app-unified` host Cargo check 通过；无测试、GUI 或 Windows/Linux 验证。
