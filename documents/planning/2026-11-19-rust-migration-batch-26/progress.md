@@ -24,7 +24,10 @@
 | Runtime/UI/targets | Validate platform behavior | Windows target standard library unavailable; no tests, Windows/Linux target, UI, sensor, clipboard, or firewall operation run | not run |
 
 ### Delivery
-- Pending separate Pi and Windows feature commits, documentation commit, push, and post-push verification.
+- Feature commits: `dfe69625` (Pi `/name`) and `57aa6199` (Windows CPU temperature filter).
+- Migration record commit: `e9481350`; pushed to `origin/main` under the standing push authorization.
+- Post-push fetch confirmed `HEAD == origin/main == e94813509994745d838fbf7a5463507e3c0cc12e`; the worktree was clean at verification.
+- Batch 26 is complete. Project-wide Rust/Material migration remains active; the Kudu performance route and Linux firewall HealthReport remain open, and legacy sources stay pending full parity/reachability audits.
 
 ### Errors
 | Error | Resolution |

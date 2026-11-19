@@ -4,7 +4,7 @@
 Continue migrating product behavior into the Rust Material application and retain upstream/legacy sources until functional parity and reachability audits are complete.
 
 ## Next Step
-Run four source-disjoint reviews across Pi, Cleaner Plus, Windows and POSIX feature paths; implement source-proven gaps with existing safe contracts.
+Continue the project-wide migration with the remaining Kudu Material route, Linux health-report contract, Pi built-ins, and legacy-source reachability reviews.
 
 ## Current Phase
 Phase 5
@@ -34,8 +34,8 @@ Phase 5
 
 ### Phase 5: Delivery
 - [x] Update existing migration demand/logger and planning records.
-- [ ] Commit feature changes separately from documentation, push under standing authorization, and verify remote head/worktree.
-- **Status:** in_progress
+- [x] Commit feature changes separately from documentation, push under standing authorization, and verify remote head/worktree.
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |
