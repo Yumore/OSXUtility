@@ -80,6 +80,7 @@ pub enum ChatRole {
 pub struct ChatMessage {
     pub role: ChatRole,
     pub text: String,
+    pub thinking: String,
     pub images: Vec<ai::types::ImageContent>,
     pub extension_render: Option<ChatExtensionRenderRequest>,
 }
@@ -488,7 +489,10 @@ pub enum ChatEvent {
         request_id: u64,
         result: Result<ChatUsageDetails, ChatFailure>,
     },
-    Streaming(String),
+    Streaming {
+        text: String,
+        thinking: String,
+    },
     Finished {
         final_text: Option<String>,
         failed: bool,
@@ -2447,7 +2451,18 @@ async fn run_chat(
                     }
                     Ok(agent::AgentEvent::MessageUpdate { message, .. }) => {
                         let text = ai::types::Content::text_only(&message.content, "\n");
-                        let _ = events.send(ChatEvent::Streaming(text));
+                        let thinking = message
+                            .content
+                            .iter()
+                            .filter_map(|block| match block {
+                                ai::types::Content::Thinking(thinking) => {
+                                    Some(thinking.thinking.as_str())
+                                }
+                                _ => None,
+                            })
+                            .collect::<Vec<_>>()
+                            .join("\n\n");
+                        let _ = events.send(ChatEvent::Streaming { text, thinking });
                     }
                     Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => {
@@ -4198,12 +4213,24 @@ fn history_from_entries(
                         (!text.is_empty() || !images.is_empty()).then_some(ChatMessage {
                             role: ChatRole::User,
                             text,
+                            thinking: String::new(),
                             images,
                             extension_render: None,
                         })
                     }
                     agent::message::AgentMessage::Assistant(message) => {
                         let text = ai::types::Content::text_only(&message.content, "\n");
+                        let thinking = message
+                            .content
+                            .iter()
+                            .filter_map(|block| match block {
+                                ai::types::Content::Thinking(thinking) => {
+                                    Some(thinking.thinking.as_str())
+                                }
+                                _ => None,
+                            })
+                            .collect::<Vec<_>>()
+                            .join("\n\n");
                         let images: Vec<ai::types::ImageContent> = message
                             .content
                             .into_iter()
@@ -4212,16 +4239,19 @@ fn history_from_entries(
                                 _ => None,
                             })
                             .collect();
-                        (!text.is_empty() || !images.is_empty()).then_some(ChatMessage {
-                            role: ChatRole::Assistant,
-                            extension_render: Some(ChatExtensionRenderRequest {
-                                key: format!("{entry_id}:markdown"),
-                                kind: ChatExtensionRenderKind::Markdown,
-                                payload: serde_json::json!({ "markdown": text }),
-                            }),
-                            text,
-                            images,
-                        })
+                        (!text.is_empty() || !thinking.is_empty() || !images.is_empty()).then_some(
+                            ChatMessage {
+                                role: ChatRole::Assistant,
+                                extension_render: Some(ChatExtensionRenderRequest {
+                                    key: format!("{entry_id}:markdown"),
+                                    kind: ChatExtensionRenderKind::Markdown,
+                                    payload: serde_json::json!({ "markdown": text }),
+                                }),
+                                text,
+                                thinking,
+                                images,
+                            },
+                        )
                     }
                     agent::message::AgentMessage::Custom(message) => {
                         let text = custom_message_fallback(&message);
@@ -4233,6 +4263,7 @@ fn history_from_entries(
                         Some(ChatMessage {
                             role: ChatRole::Extension,
                             text,
+                            thinking: String::new(),
                             images: Vec::new(),
                             extension_render: Some(ChatExtensionRenderRequest {
                                 key: format!("{entry_id}:message"),
@@ -4258,6 +4289,7 @@ fn history_from_entries(
                     Some(ChatMessage {
                         role: ChatRole::Extension,
                         text,
+                        thinking: String::new(),
                         images: Vec::new(),
                         extension_render: Some(ChatExtensionRenderRequest {
                             key: format!("{entry_id}:entry"),

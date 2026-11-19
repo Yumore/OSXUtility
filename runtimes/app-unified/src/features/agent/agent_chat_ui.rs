@@ -651,6 +651,7 @@ pub(crate) struct AgentChatPanel {
     sessions: Vec<app_agent::ChatSessionInfo>,
     messages: Vec<ChatMessage>,
     rendered_messages: Vec<MarkdownMessage>,
+    rendered_thinking_messages: Vec<MarkdownMessage>,
     image_preview_cache: ImagePreviewCache,
     extension_render_results: HashMap<String, app_agent::ChatExtensionRenderResult>,
     extension_render_requests: Option<Vec<app_agent::ChatExtensionRenderRequest>>,
@@ -731,6 +732,8 @@ pub(crate) struct AgentChatPanel {
     theme_choice_selector_open: bool,
     theme_choice_requested: Option<crate::theme_choice::ThemeChoice>,
     thinking_picker_requested: bool,
+    thinking_blocks_visible: bool,
+    thinking_visibility_scope: Option<(Option<PathBuf>, bool)>,
     session_picker_requested: bool,
     resources_open_requested: bool,
     settings_view_requested: bool,
@@ -808,6 +811,7 @@ impl AgentChatPanel {
         self.appended_system_prompt = preferences.pi_system_prompt.clone();
         self.ensure_started();
         self.poll();
+        self.load_thinking_visibility_if_needed();
         self.sharing.show(ui.ctx(), language);
         self.sync_rendered_messages();
         if self.ready {
@@ -968,6 +972,7 @@ impl AgentChatPanel {
             }
             self.show_model_selector(ui, language);
             self.show_thinking_selector(ui, language);
+            self.show_thinking_visibility_toggle(ui, language);
             let has_turn = self
                 .messages
                 .iter()
@@ -1136,6 +1141,8 @@ impl AgentChatPanel {
             let transcript_height = (ui.available_height() - 164.0).max(160.0);
             let messages = &self.messages;
             let rendered_messages = &self.rendered_messages;
+            let rendered_thinking_messages = &self.rendered_thinking_messages;
+            let thinking_blocks_visible = self.thinking_blocks_visible;
             let current_session_id = self.current_session_id.as_deref();
             let extension_render_results = &self.extension_render_results;
             let streaming_index = self.streaming_index;
@@ -1195,6 +1202,19 @@ impl AgentChatPanel {
                                 }
                             } else {
                                 rendered.show(ui, language);
+                            }
+                            if message.role == ChatRole::Assistant
+                                && thinking_blocks_visible
+                                && !message.thinking.trim().is_empty()
+                            {
+                                ui.add_space(4.0);
+                                ui.weak(language::text(
+                                    language,
+                                    "agent_chat_thinking_blocks_title",
+                                ));
+                                if let Some(thinking) = rendered_thinking_messages.get(index) {
+                                    thinking.show(ui, language);
+                                }
                             }
                             if !message.images.is_empty() {
                                 ui.weak(
@@ -5792,10 +5812,11 @@ impl AgentChatPanel {
                     self.resources_reloading = false;
                     self.resource_reload_rejected = true;
                 }
-                Ok(ChatEvent::Streaming(text)) => {
+                Ok(ChatEvent::Streaming { text, thinking }) => {
                     if let Some(index) = self.streaming_index {
                         if let Some(message) = self.messages.get_mut(index) {
                             message.text = text;
+                            message.thinking = thinking;
                         }
                     }
                 }
@@ -5946,11 +5967,16 @@ impl AgentChatPanel {
         self.rendered_messages
             .resize_with(self.messages.len(), MarkdownMessage::new);
         self.rendered_messages.truncate(self.messages.len());
+        self.rendered_thinking_messages
+            .resize_with(self.messages.len(), MarkdownMessage::new);
+        self.rendered_thinking_messages
+            .truncate(self.messages.len());
         let streaming_index = self.streaming_index;
-        for (index, (message, rendered)) in self
+        for (index, ((message, rendered), thinking_rendered)) in self
             .messages
             .iter()
             .zip(&mut self.rendered_messages)
+            .zip(&mut self.rendered_thinking_messages)
             .enumerate()
         {
             let rendered_text = message
@@ -5966,6 +5992,8 @@ impl AgentChatPanel {
                 })
                 .unwrap_or(&message.text);
             rendered.set_content_with_link_scan(rendered_text, streaming_index != Some(index));
+            thinking_rendered
+                .set_content_with_link_scan(&message.thinking, streaming_index != Some(index));
         }
     }
 
@@ -6063,12 +6091,14 @@ impl AgentChatPanel {
             self.messages.push(ChatMessage {
                 role: ChatRole::User,
                 text: prompt,
+                thinking: String::new(),
                 images,
                 extension_render: None,
             });
             self.messages.push(ChatMessage {
                 role: ChatRole::Assistant,
                 text: String::new(),
+                thinking: String::new(),
                 images: Vec::new(),
                 extension_render: None,
             });
@@ -6159,6 +6189,7 @@ impl AgentChatPanel {
             self.messages.push(ChatMessage {
                 role: ChatRole::Assistant,
                 text: String::new(),
+                thinking: String::new(),
                 images: Vec::new(),
                 extension_render: None,
             });
@@ -6571,6 +6602,72 @@ impl AgentChatPanel {
                 self.error = None;
             } else {
                 self.error = Some(ChatFailure::Runtime);
+            }
+        }
+    }
+
+    fn load_thinking_visibility_if_needed(&mut self) {
+        let scope = (self.workspace.clone(), self.project_trusted);
+        if self.thinking_visibility_scope.as_ref() == Some(&scope) {
+            return;
+        }
+        let project_hidden = if self.project_trusted {
+            self.workspace.as_deref().and_then(|workspace| {
+                app_agent::cli::settings::load_project_settings(workspace)
+                    .into_iter()
+                    .find_map(|settings| settings.hide_thinking_block)
+            })
+        } else {
+            None
+        };
+        let global_hidden = app_agent::cli::settings::load_settings()
+            .ok()
+            .and_then(|settings| settings.hide_thinking_block);
+        self.thinking_blocks_visible = !project_hidden.or(global_hidden).unwrap_or(false);
+        self.thinking_visibility_scope = Some(scope);
+    }
+
+    fn save_thinking_visibility(&self, visible: bool) -> Result<(), String> {
+        if self.project_trusted {
+            if let Some(workspace) = self.workspace.as_deref() {
+                if let Some((_, mut settings)) =
+                    app_agent::cli::settings::load_active_project_settings(workspace)
+                        .map_err(|error| error.to_string())?
+                {
+                    if settings.hide_thinking_block.is_some() {
+                        settings.hide_thinking_block = Some(!visible);
+                        return app_agent::cli::settings::save_project_settings(
+                            workspace, &settings,
+                        );
+                    }
+                }
+            }
+        }
+        let mut settings =
+            app_agent::cli::settings::load_settings().map_err(|error| error.to_string())?;
+        settings.hide_thinking_block = Some(!visible);
+        app_agent::cli::settings::save_settings(&settings)
+    }
+
+    fn show_thinking_visibility_toggle(&mut self, ui: &mut egui::Ui, language: Language) {
+        let mut visible = self.thinking_blocks_visible;
+        if ui
+            .checkbox(
+                &mut visible,
+                language::text(language, "agent_chat_thinking_blocks_visible"),
+            )
+            .on_hover_text(language::text(
+                language,
+                "agent_chat_thinking_blocks_description",
+            ))
+            .changed()
+        {
+            match self.save_thinking_visibility(visible) {
+                Ok(()) => {
+                    self.thinking_blocks_visible = visible;
+                    self.error = None;
+                }
+                Err(_) => self.error = Some(ChatFailure::Configuration),
             }
         }
     }

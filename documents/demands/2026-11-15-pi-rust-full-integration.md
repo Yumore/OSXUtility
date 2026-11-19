@@ -1,6 +1,6 @@
 # pi-rust 全功能接入需求
 
-日期：2026-11-19
+日期：2026-11-20
 
 ## 来源与接入约束
 
@@ -356,3 +356,10 @@
 - The disclosure explains that the upload contains saved user/assistant text, including assistant thinking content and tool-call names; it excludes tool output, unsaved recovery copies, composer drafts, and pending attachments. It warns that GitHub Secret Gists are not private: anyone with the URL can view them. GitHub CLI creates Secret Gists by default unless `--public` is supplied; the app preserves this upstream default. Sources: pi-rust `668d7d7b570954715f7781bf22e005ad83d51b2e` (0.24.0, MIT), [GitHub CLI `gh gist create`](https://cli.github.com/manual/gh_gist_create), and [GitHub Docs on creating gists](https://docs.github.com/en/get-started/writing-on-github/editing-and-sharing-content-with-gists/creating-gists).
 - The worker builds Markdown from the persisted entry chain, using the same user/assistant text rules as upstream `/share`; it excludes recovery-copy messages and other entry/message variants. Gist creation is a bounded background `gh` process with fixed arguments, transcript-only stdin, capped and validated URL output, a 90-second timeout, and clipboard fallback. Process errors and stderr do not expose transcript content.
 - `/share` is blocked while chat operations are active and refuses pending composer attachments; help, autocomplete, and status text support Simplified Chinese, Traditional Chinese, and English. Validation limits are recorded in Batch 56 planning/logger. No real Gist upload or GUI run was performed.
+
+## 2026-11-20 Batch 59 Material thinking visibility
+
+- The Material `/thinking` and `/think` command already supports the model's thinking-level selector and direct valid-level changes. This batch fills a separate transcript display gap from the upstream `/settings` `hide-thinking` row.
+- app-agent history and streaming events now preserve assistant Thinking blocks independently from text and images; the Material transcript displays an explicitly labeled block and a three-language visibility control. Hiding affects display only; the persisted session entries are unchanged.
+- The control resolves a trusted project's `.rpi/settings.json` override before global Pi `hide_thinking_block`; absent values default to visible. It updates an existing trusted project override, or the global setting when there is no explicit project override, without creating a project settings file for this preference.
+- Focused Rust formatting, localization/static reference checks, `git diff --check`, and locked offline macOS host compilation passed. No tests, UI/runtime, or Windows/Linux target validation were performed; project-level malformed-setting and cross-process concurrent-save behavior remain unverified.

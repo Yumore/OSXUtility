@@ -688,3 +688,11 @@
 - The feature-local worker uses fixed arguments, a 90-second timeout, bounded stdout capture, URL-host validation, suppressed stderr, a hidden Windows console, and automatic clipboard fallback on failure. The transcript is not written to diagnostics. `gh` is absent on this host, so actual gist creation/fallback could not be exercised.
 - Validation: focused Rust 2021 formatting and `git diff --check` passed. The first Cargo command rejected Gradle-only `--no-parallel`; the corrected locked offline macOS host check is recorded in Batch 56 planning. No tests, GUI, network upload, Windows/Linux target build, or runtime verification were performed.
 - Current source-family inventory: 742 Rust, 553 JavaScript/TypeScript, 229 PowerShell, 3 Python, 4 shell, and 1 CMD/BAT source; Swift and C# are at zero. Counts include upstream and support code and are not a migration percentage; legacy parity and cleanup remain open.
+
+## 2026-11-20 Batch 59 Material thinking visibility
+
+- Reconciled an outdated command-gap note: Material already maps `/thinking` and `/think` to the supported-level selector/direct level setter. The missing parity was pi-rust's persisted `hide-thinking` display setting.
+- app-agent now keeps typed Thinking content when projecting JSONL history and live assistant updates. Material renders it in a separate labeled block and shows/hides it without changing assistant answer text or deleting session content; thinking-only assistant history is retained.
+- The localized checkbox reads trusted `.rpi/settings.json` before global Pi settings and defaults to visible when unset. Changes update an existing trusted project override; otherwise they save globally and do not create project settings just for this display preference.
+- Validation: focused Rust 2021 `rustfmt --check`, `git diff --check`, exact three-language key audit, constructor/event reference audit, and locked offline macOS host `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. Existing Android recovery/Homebrew dead-code warnings and the `block 0.1.6` future-incompatibility notice remain.
+- No tests, desktop GUI/runtime, Windows/Linux target build, or cross-platform behavior verification were performed.
