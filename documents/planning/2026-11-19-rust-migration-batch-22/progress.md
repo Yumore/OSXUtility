@@ -5,7 +5,7 @@
 ### Current Status
 - **Phase:** 5 - Delivery
 - **Started:** 2026-11-19
-- **Status:** Implementation and validation complete; documentation commit and authorized push pending.
+- **Status:** Batch 22 delivered. The project-wide Rust migration remains active.
 
 ### Actions Taken
 - Revalidated `HEAD == origin/main` at Batch 21 close commit `610b6748`; worktree is clean.
@@ -16,6 +16,8 @@
 - Root independent review found and fixed the unmapped built-in fall-through/extension-shadow risk, then reviewed changed routes for session, model, resources, attachments and extension routing.
 - A static comparison of the pinned registry against the Rust reservation set covered all 32 registered built-in types and 40 names/aliases with no omissions.
 - Updated existing Rust migration demand/logger, Pi integration logger, and Batch 22 plan/findings/progress under `documents/planning/`.
+- Committed Pi UI/localization as `2b49bdb7`, Android CLI guidance as `73c1d51e`, and Batch 22 docs as `d87e20b3`.
+- Pushed to `origin/main` and fetched again; post-push verification showed `HEAD == origin/main == d87e20b3` and a clean worktree. The first push attempt timed out at the unsupported Git LFS lock-verification endpoint; disabling optional lock verification in local Git config allowed the authorized push to succeed.
 
 ### Validation
 - Rust 2021 `rustfmt --check` passed on the four changed Rust files; `git diff --check` passed.
@@ -23,7 +25,7 @@
 - No tests, GUI/runtime, Windows/Linux target build, Android device, or pi-rust extension callback validation was run. The `app-cli` change was not included in the host build.
 
 ### Delivery
-- Feature commits are `2b49bdb7` (Pi Material slash routing) and `73c1d51e` (Android empty-device guidance). The documentation commit, authorized push, and clean `HEAD == origin/main` verification are pending.
+- Feature commits: `2b49bdb7` (Pi Material slash routing), `73c1d51e` (Android empty-device guidance). Docs commit: `d87e20b3`. Initial delivery push was verified at `d87e20b3`; this closing plan update is committed and pushed separately.
 
 ### Blockers
 - Full migration remains open. Windows registry MRU and macOS quarantine SQLite still lack safe provider contracts; Pi has additional built-in slash gaps; Cleaner sidebar style needs a broader icon/nav design; project-wide legacy reachability and cleanup gates remain open.

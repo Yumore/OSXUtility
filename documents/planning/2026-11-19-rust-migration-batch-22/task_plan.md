@@ -44,8 +44,9 @@ Continue the full Rust migration from the verified Batch 21 mainline. Preserve t
 ### Phase 5: Delivery
 - [x] Update the existing demand/logger documents and this plan.
 - [ ] Commit reviewed features separately and docs separately.
-- [ ] Push under standing authorization and verify `HEAD == origin/main` with a clean worktree.
-- **Status:** in_progress
+- [x] Commit reviewed features separately and docs separately.
+- [x] Push under standing authorization and verify `HEAD == origin/main` with a clean worktree.
+- **Status:** complete
 
 ## Decisions
 - Batch 21's Windows Registry MRU and macOS quarantine SQLite safety blockers remain open; Batch 22 chooses independent actionable slices.
