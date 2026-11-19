@@ -666,3 +666,9 @@
 - API keys are not accepted as slash arguments or written to command detail/session content. Multiword arguments show a safety message; unknown single-token provider values are not echoed. Bare `/login` opens Settings even before a model session is ready; provider-specific actions require an idle, ready session. Attachment-bearing queue submission does not enqueue `/login` as a model prompt.
 - Upstream: pi-rust `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT). Focused Rust 2021 formatting, seven three-language localization/placeholder checks, `git diff --check`, planning validation, and locked offline macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` passed. Existing Android integration/Homebrew dead-code warnings and the `block 0.1.6` future-incompatibility notice remain.
 - No tests, desktop GUI, actual OAuth authorization, or Windows/Linux target/runtime validation were run. The terminal's hidden `/login <api-key>` shortcut remains intentionally unavailable; API keys use the masked Settings field.
+
+## 2026-11-19 Batch 54 Material `/logout [provider]`
+
+- Bare `/logout` opens Agent Settings' existing credential selector and removes nothing by itself. A one-provider argument is matched case-insensitively. A connected OAuth provider opens the current revoke confirmation; a matching saved API credential uses the existing asynchronous credential-removal action after settings have loaded.
+- Unknown or unsaved provider targets are not echoed and receive a three-language warning. Multiword arguments show usage. Slash commands with attachments are handled locally and never enter the prompt queue.
+- Added three-language help and autocomplete. Upstream: pi-rust `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT). Validation is recorded in Batch 54 planning. Tests, GUI, OAuth network behavior, and Windows/Linux validation were not performed.

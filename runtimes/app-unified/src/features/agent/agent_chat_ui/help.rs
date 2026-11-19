@@ -97,6 +97,11 @@ const BUILTIN_COMMANDS: &[(&str, &str, &[&str])] = &[
         &["login"],
     ),
     (
+        "/logout [provider]",
+        "agent_chat_command_logout_description",
+        &["logout"],
+    ),
+    (
         "/skills [name] [instructions]",
         "agent_chat_command_skill_description",
         &["skills"],

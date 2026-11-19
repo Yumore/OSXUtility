@@ -110,6 +110,7 @@ enum ChatSlashCommand {
     Trust(Option<bool>),
     InvalidTrust,
     Login(String),
+    Logout(String),
     Skills,
     UnknownSkill(String),
     Fork,
@@ -216,6 +217,7 @@ fn chat_slash_command_invocation(
             });
         }
         "login" => return Some(ChatSlashCommand::Login(arguments.to_owned())),
+        "logout" => return Some(ChatSlashCommand::Logout(arguments.to_owned())),
         "skills" => {
             if arguments.is_empty() {
                 return Some(ChatSlashCommand::Skills);
@@ -726,6 +728,7 @@ pub(crate) struct AgentChatPanel {
     settings_view_requested: bool,
     settings_provider_target: Option<String>,
     settings_credential_provider_target: Option<String>,
+    settings_credential_removal_target: Option<String>,
     image_previews_visible: Option<bool>,
     image_preview_selector_open: bool,
     image_preview_selector_selection: bool,
@@ -769,6 +772,10 @@ impl AgentChatPanel {
 
     pub(crate) fn take_settings_credential_provider_target(&mut self) -> Option<String> {
         self.settings_credential_provider_target.take()
+    }
+
+    pub(crate) fn take_settings_credential_removal_target(&mut self) -> Option<String> {
+        self.settings_credential_removal_target.take()
     }
 
     pub(crate) fn show(
@@ -853,6 +860,7 @@ impl AgentChatPanel {
                     | "agent_chat_command_trust_disabled"
                     | "agent_chat_command_trust_cleared"
                     | "agent_chat_command_login_oauth_started"
+                    | "agent_chat_command_logout_oauth_confirm"
             ) {
                 ui.label(message);
             } else {
@@ -3055,11 +3063,13 @@ impl AgentChatPanel {
             return;
         }
         if !self.attachments.is_empty() || !self.text_attachments.is_empty() {
-            if let Some(command @ ChatSlashCommand::Login(_)) = chat_slash_command_invocation(
-                &self.input,
-                &self.extension_commands,
-                &self.resources,
-            ) {
+            if let Some(command @ (ChatSlashCommand::Login(_) | ChatSlashCommand::Logout(_))) =
+                chat_slash_command_invocation(
+                    &self.input,
+                    &self.extension_commands,
+                    &self.resources,
+                )
+            {
                 self.command_notice = None;
                 self.command_notice_detail = None;
                 self.command_markdown = None;
@@ -3079,6 +3089,7 @@ impl AgentChatPanel {
                 | ChatSlashCommand::Trust(_)
                 | ChatSlashCommand::InvalidTrust
                 | ChatSlashCommand::Login(_)
+                | ChatSlashCommand::Logout(_)
                 | ChatSlashCommand::Skills
                 | ChatSlashCommand::UnknownSkill(_)
                 | ChatSlashCommand::Skill { .. }
@@ -4226,6 +4237,7 @@ impl AgentChatPanel {
                 self.command_notice = None;
                 self.command_notice_detail = None;
                 self.oauth_login_requested = None;
+                self.settings_credential_removal_target = None;
                 let arguments = arguments.split_whitespace().collect::<Vec<_>>();
                 match arguments.as_slice() {
                     [] => {
@@ -4281,6 +4293,46 @@ impl AgentChatPanel {
                         } else {
                             self.command_notice =
                                 Some("agent_chat_command_login_provider_unavailable");
+                            self.error = None;
+                        }
+                    }
+                }
+                true
+            }
+            ChatSlashCommand::Logout(arguments) => {
+                self.command_notice = None;
+                self.command_notice_detail = None;
+                self.oauth_login_requested = None;
+                self.settings_credential_provider_target = None;
+                self.settings_credential_removal_target = None;
+                let arguments = arguments.split_whitespace().collect::<Vec<_>>();
+                match arguments.as_slice() {
+                    [] => {
+                        self.settings_view_requested = true;
+                        self.settings_credential_provider_target = None;
+                        self.settings_credential_removal_target = None;
+                        self.error = None;
+                    }
+                    [_, _, ..] => {
+                        self.command_notice = Some("agent_chat_command_logout_usage");
+                        self.error = None;
+                    }
+                    [requested] => {
+                        if !self.can_manage_turn() || self.oauth_prompt.is_some() {
+                            self.command_notice = Some("agent_chat_command_logout_busy");
+                            self.error = None;
+                            return true;
+                        }
+                        if let Some(provider) = self.oauth_providers.iter().find(|provider| {
+                            provider.connected && provider.id.eq_ignore_ascii_case(requested)
+                        }) {
+                            self.oauth_revoke_confirmation = Some(provider.id.clone());
+                            self.command_notice = Some("agent_chat_command_logout_oauth_confirm");
+                            self.error = None;
+                        } else {
+                            self.settings_view_requested = true;
+                            self.settings_credential_provider_target = None;
+                            self.settings_credential_removal_target = Some((*requested).to_owned());
                             self.error = None;
                         }
                     }
@@ -5837,6 +5889,7 @@ impl AgentChatPanel {
                         | ChatSlashCommand::Trust(_)
                         | ChatSlashCommand::InvalidTrust
                         | ChatSlashCommand::Login(_)
+                        | ChatSlashCommand::Logout(_)
                         | ChatSlashCommand::Tools
                         | ChatSlashCommand::Skills
                         | ChatSlashCommand::UnknownSkill(_)
@@ -6546,6 +6599,7 @@ impl AgentChatPanel {
         self.settings_view_requested = false;
         self.settings_provider_target = None;
         self.settings_credential_provider_target = None;
+        self.settings_credential_removal_target = None;
         self.oauth_login_requested = None;
         self.tools_selector.reset();
         self.scoped_models_selector.reset();

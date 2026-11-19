@@ -343,3 +343,9 @@
 - Multiword arguments show a security message; unknown provider arguments are not echoed and direct users to the credential settings. API keys are not accepted as slash arguments, preventing them from entering the chat/model-message path. Bare `/login` opens Settings even before a model session is ready; provider-specific OAuth/catalog actions require an idle, ready session. The attachment-bearing queue path also intercepts `/login` instead of adding it to the model prompt.
 - The command appears in Material help and autocomplete, with Simplified Chinese, Traditional Chinese, and English descriptions and status messages. Upstream reference: pi-rust commit `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT). The terminal's hidden inline-key shortcut is intentionally replaced by the masked Settings field.
 - Validation and runtime limits are recorded in Batch 53 planning/logger; tests, GUI, actual OAuth authorization, and Windows/Linux target or runtime validation were not performed.
+
+## 2026-11-19 Batch 54 Material `/logout [provider]`
+
+- Bare `/logout` opens Agent Settings' credential list without deleting anything. `/logout <provider-id>` uses case-insensitive provider matching: a connected OAuth provider opens the existing explicit revoke confirmation; a saved API credential is removed through the existing asynchronous Settings action after the target is resolved against the loaded credential list.
+- Unknown providers and providers without saved API credentials are not echoed and show a localized Settings warning. Multiword arguments show localized usage. Attachment-bearing submissions route locally and are not added to model prompts.
+- Help and autocomplete include the command in Simplified Chinese, Traditional Chinese, and English. Upstream reference: pi-rust commit `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT). Validation and runtime limits are recorded in Batch 54 planning/logger.
