@@ -40,6 +40,9 @@ mod persistence_misc;
 #[path = "machunt_audit/process.rs"]
 mod process;
 #[cfg(target_os = "macos")]
+#[path = "machunt_audit/quarantined_downloads.rs"]
+mod quarantined_downloads;
+#[cfg(target_os = "macos")]
 #[path = "machunt_audit/running_processes.rs"]
 mod running_processes;
 #[cfg(target_os = "macos")]
@@ -111,6 +114,7 @@ fn scan_macos() -> Result<Report, String> {
     merge_native_report(&mut report, system_posture::scan());
     merge_native_report(&mut report, persistence::scan());
     merge_native_report(&mut report, background_items::scan());
+    merge_native_report(&mut report, quarantined_downloads::scan());
     merge_native_report(&mut report, persistence_misc::scan());
     merge_native_report(&mut report, configuration_profiles::scan());
     merge_native_report(&mut report, kernel_extensions::scan());
