@@ -91,7 +91,7 @@ enum ChatSlashCommand {
     Tools,
     Hotkeys,
     ScopedModels,
-    History(TranscriptNavigation),
+    History(TranscriptPageDirection),
     InvalidHistoryArguments,
     Provider(String),
     Model(String),
@@ -139,11 +139,13 @@ enum ChatSlashCommand {
 }
 
 #[derive(Clone, Copy)]
-enum TranscriptNavigation {
+enum TranscriptPageDirection {
     Older,
     Newer,
     Latest,
 }
+
+const TRANSCRIPT_HISTORY_PAGE_SIZE: usize = 50;
 
 fn chat_slash_command_invocation(
     input: &str,
@@ -172,9 +174,9 @@ fn chat_slash_command_invocation(
         "scoped-models" => return Some(ChatSlashCommand::ScopedModels),
         "history" => {
             return Some(match arguments.to_ascii_lowercase().as_str() {
-                "" | "older" => ChatSlashCommand::History(TranscriptNavigation::Older),
-                "newer" => ChatSlashCommand::History(TranscriptNavigation::Newer),
-                "latest" => ChatSlashCommand::History(TranscriptNavigation::Latest),
+                "" | "older" => ChatSlashCommand::History(TranscriptPageDirection::Older),
+                "newer" => ChatSlashCommand::History(TranscriptPageDirection::Newer),
+                "latest" => ChatSlashCommand::History(TranscriptPageDirection::Latest),
                 _ => ChatSlashCommand::InvalidHistoryArguments,
             });
         }
@@ -714,9 +716,8 @@ pub(crate) struct AgentChatPanel {
     pending_queue_submission: Option<PendingQueueSubmission>,
     queue_clear_pending: bool,
     streaming_index: Option<usize>,
-    transcript_scroll_offset: f32,
-    transcript_viewport_height: f32,
-    transcript_navigation: Option<TranscriptNavigation>,
+    transcript_scroll_to_latest: bool,
+    transcript_history_page: usize,
     input: String,
     last_editor_change_text: String,
     command_notice: Option<&'static str>,
@@ -868,6 +869,10 @@ impl AgentChatPanel {
                     | "agent_chat_command_images_hidden"
                     | "agent_chat_command_tools_updated"
                     | "agent_chat_command_hotkeys_title"
+                    | "agent_chat_command_history_page"
+                    | "agent_chat_command_history_oldest"
+                    | "agent_chat_command_history_latest"
+                    | "agent_chat_history_page_empty"
                     | "agent_chat_scoped_models_saved"
                     | "agent_chat_scoped_models_cleared"
                     | "agent_chat_command_trust_enabled"
@@ -1140,6 +1145,27 @@ impl AgentChatPanel {
             self.show_resources(ui, theme, language, can_manage_turn);
             let transcript_height = (ui.available_height() - 164.0).max(160.0);
             let messages = &self.messages;
+            let transcript_message_count = messages.len();
+            let transcript_page_count = transcript_message_count
+                .saturating_add(TRANSCRIPT_HISTORY_PAGE_SIZE - 1)
+                / TRANSCRIPT_HISTORY_PAGE_SIZE;
+            let transcript_page = self
+                .transcript_history_page
+                .min(transcript_page_count.saturating_sub(1));
+            self.transcript_history_page = transcript_page;
+            let transcript_page_end = transcript_message_count
+                .saturating_sub(transcript_page.saturating_mul(TRANSCRIPT_HISTORY_PAGE_SIZE));
+            let transcript_page_start =
+                transcript_page_end.saturating_sub(TRANSCRIPT_HISTORY_PAGE_SIZE);
+            let transcript_page_status = if transcript_message_count == 0 {
+                language::text(language, "agent_chat_history_page_empty").to_owned()
+            } else {
+                language::text(language, "agent_chat_history_page_status")
+                    .replace("{start}", &(transcript_page_start + 1).to_string())
+                    .replace("{end}", &transcript_page_end.to_string())
+                    .replace("{total}", &transcript_message_count.to_string())
+            };
+            let history_navigation_enabled = self.can_manage_turn();
             let rendered_messages = &self.rendered_messages;
             let rendered_thinking_messages = &self.rendered_thinking_messages;
             let thinking_blocks_visible = self.thinking_blocks_visible;
@@ -1148,35 +1174,69 @@ impl AgentChatPanel {
             let streaming_index = self.streaming_index;
             let image_previews_visible = self.image_previews_visible.unwrap_or(true);
             let image_preview_cache = &mut self.image_preview_cache;
-            let transcript_navigation = self.transcript_navigation.take();
-            let navigation_viewport = self.transcript_viewport_height.max(transcript_height);
-            let requested_scroll_offset = match transcript_navigation {
-                Some(TranscriptNavigation::Older) => {
-                    Some((self.transcript_scroll_offset - navigation_viewport).max(0.0))
-                }
-                Some(TranscriptNavigation::Newer) => {
-                    Some(self.transcript_scroll_offset + navigation_viewport)
-                }
-                Some(TranscriptNavigation::Latest) => Some(f32::MAX),
-                None => None,
-            };
-            let stick_to_bottom = matches!(
-                transcript_navigation,
-                None | Some(TranscriptNavigation::Latest)
-            );
+            let scroll_to_latest = std::mem::take(&mut self.transcript_scroll_to_latest);
+            let mut requested_history_navigation = None;
             let mut show_transcript = |ui: &mut egui::Ui| {
+                ui.horizontal(|ui| {
+                    if transcript_message_count == 0 {
+                        ui.small(&transcript_page_status);
+                    } else {
+                        if ui
+                            .add_enabled(
+                                history_navigation_enabled
+                                    && transcript_page + 1 < transcript_page_count,
+                                egui::Button::new(language::text(
+                                    language,
+                                    "agent_chat_history_older",
+                                )),
+                            )
+                            .clicked()
+                        {
+                            requested_history_navigation = Some(TranscriptPageDirection::Older);
+                        }
+                        if ui
+                            .add_enabled(
+                                history_navigation_enabled && transcript_page > 0,
+                                egui::Button::new(language::text(
+                                    language,
+                                    "agent_chat_history_newer",
+                                )),
+                            )
+                            .clicked()
+                        {
+                            requested_history_navigation = Some(TranscriptPageDirection::Newer);
+                        }
+                        if ui
+                            .add_enabled(
+                                history_navigation_enabled && transcript_page > 0,
+                                egui::Button::new(language::text(
+                                    language,
+                                    "agent_chat_history_latest",
+                                )),
+                            )
+                            .clicked()
+                        {
+                            requested_history_navigation = Some(TranscriptPageDirection::Latest);
+                        }
+                        ui.small(&transcript_page_status);
+                    }
+                });
                 let mut scroll_area = egui::ScrollArea::vertical()
                     .id_salt("agent_chat_transcript")
                     .max_height(transcript_height);
-                if let Some(offset) = requested_scroll_offset {
-                    scroll_area = scroll_area.vertical_scroll_offset(offset);
+                if scroll_to_latest {
+                    scroll_area = scroll_area.vertical_scroll_offset(f32::MAX);
                 }
-                let output = scroll_area.stick_to_bottom(stick_to_bottom).show(ui, |ui| {
+                scroll_area.stick_to_bottom(true).show(ui, |ui| {
                     if messages.is_empty() {
                         ui.weak(language::text(language, "agent_chat_empty"));
                     }
-                    for (index, (message, rendered)) in
-                        messages.iter().zip(rendered_messages.iter()).enumerate()
+                    for (index, (message, rendered)) in messages
+                        .iter()
+                        .zip(rendered_messages.iter())
+                        .enumerate()
+                        .skip(transcript_page_start)
+                        .take(transcript_page_end.saturating_sub(transcript_page_start))
                     {
                         super::material_card(ui, theme, |ui| {
                             let role_key = match message.role {
@@ -1238,22 +1298,19 @@ impl AgentChatPanel {
                         ui.add_space(8.0);
                     }
                 });
-                (output.state.offset.y, output.inner_rect.height())
             };
-            let transcript_scroll_state = if pet_work_layout {
+            if pet_work_layout {
                 if let Some(pet) = &self.extension_pet_status {
                     let available_width = ui.available_width();
                     let gap = 12.0;
                     let pet_width = 260.0_f32.min(available_width * 0.34);
                     let transcript_width = (available_width - pet_width - gap).max(0.0);
-                    let mut scroll_state = None;
                     ui.horizontal_top(|ui| {
-                        let response = ui.allocate_ui_with_layout(
+                        ui.allocate_ui_with_layout(
                             egui::vec2(transcript_width, transcript_height),
                             egui::Layout::top_down(egui::Align::Min),
                             |ui| show_transcript(ui),
                         );
-                        scroll_state = Some(response.inner);
                         ui.add_space(gap);
                         ui.allocate_ui_with_layout(
                             egui::vec2(pet_width, transcript_height),
@@ -1261,16 +1318,15 @@ impl AgentChatPanel {
                             |ui| crate::agent_pet_status_ui::show(ui, theme, language, pet),
                         );
                     });
-                    scroll_state
                 } else {
-                    Some(show_transcript(ui))
+                    show_transcript(ui);
                 }
             } else {
-                Some(show_transcript(ui))
-            };
-            if let Some((offset, viewport_height)) = transcript_scroll_state {
-                self.transcript_scroll_offset = offset;
-                self.transcript_viewport_height = viewport_height;
+                show_transcript(ui);
+            }
+            drop(show_transcript);
+            if let Some(navigation) = requested_history_navigation {
+                self.navigate_transcript_history(navigation, language);
             }
 
             self.show_image_preview_selector(ui.ctx(), language);
@@ -3941,7 +3997,7 @@ impl AgentChatPanel {
                 true
             }
             ChatSlashCommand::History(navigation) => {
-                self.transcript_navigation = Some(navigation);
+                self.navigate_transcript_history(navigation, language);
                 if let Some(context) = self.egui_context.as_ref() {
                     context.request_repaint();
                 }
@@ -5289,7 +5345,7 @@ impl AgentChatPanel {
                     self.extension_command_markdown = None;
                     self.reset_prompt_history_navigation();
                     self.messages = history;
-                    self.transcript_navigation = Some(TranscriptNavigation::Latest);
+                    self.show_latest_transcript();
                     self.model = Some(model);
                     self.available_models = models;
                     self.pending_model = None;
@@ -5394,7 +5450,7 @@ impl AgentChatPanel {
                     self.clear_durable_views();
                     self.clear_usage_details();
                     self.messages = history;
-                    self.transcript_navigation = Some(TranscriptNavigation::Latest);
+                    self.show_latest_transcript();
                     self.sessions = sessions;
                     if usage.is_some() {
                         self.usage = usage;
@@ -5443,7 +5499,7 @@ impl AgentChatPanel {
                     self.clear_usage_details();
                     if let Some(history) = history {
                         self.messages = history;
-                        self.transcript_navigation = Some(TranscriptNavigation::Latest);
+                        self.show_latest_transcript();
                     }
                     self.current_tree_entry_id = current_entry_id.clone();
                     self.tree_selected = current_entry_id.clone();
@@ -5728,7 +5784,7 @@ impl AgentChatPanel {
                     self.usage_details_open_requested = false;
                     self.reset_prompt_history_navigation();
                     self.messages = history;
-                    self.transcript_navigation = Some(TranscriptNavigation::Latest);
+                    self.show_latest_transcript();
                     self.clear_durable_views();
                     self.clear_usage_details();
                     self.extension_dialog = None;
@@ -5828,6 +5884,7 @@ impl AgentChatPanel {
                 }) => {
                     if let Some(history) = history {
                         self.messages = history;
+                        self.show_latest_transcript();
                     } else if let (Some(index), Some(text)) = (self.streaming_index, final_text) {
                         if let Some(message) = self.messages.get_mut(index) {
                             message.text = text;
@@ -6102,7 +6159,7 @@ impl AgentChatPanel {
                 images: Vec::new(),
                 extension_render: None,
             });
-            self.transcript_navigation = Some(TranscriptNavigation::Latest);
+            self.show_latest_transcript();
             self.streaming_index = Some(self.messages.len() - 1);
             self.input.clear();
             self.sync_editor_change(true);
@@ -6116,6 +6173,63 @@ impl AgentChatPanel {
         } else {
             self.error = Some(ChatFailure::Runtime);
         }
+    }
+
+    fn show_latest_transcript(&mut self) {
+        self.transcript_history_page = 0;
+        self.transcript_scroll_to_latest = true;
+    }
+
+    fn navigate_transcript_history(
+        &mut self,
+        navigation: TranscriptPageDirection,
+        language: Language,
+    ) {
+        self.command_notice = None;
+        self.command_notice_detail = None;
+        self.error = None;
+        if !self.can_manage_turn() {
+            self.command_notice = Some("agent_chat_command_history_busy");
+            return;
+        }
+
+        let message_count = self.messages.len();
+        if message_count == 0 {
+            self.command_notice = Some("agent_chat_history_page_empty");
+            return;
+        }
+        let page_count = message_count.saturating_add(TRANSCRIPT_HISTORY_PAGE_SIZE - 1)
+            / TRANSCRIPT_HISTORY_PAGE_SIZE;
+        let current_page = self
+            .transcript_history_page
+            .min(page_count.saturating_sub(1));
+        let next_page = match navigation {
+            TranscriptPageDirection::Older => (current_page + 1).min(page_count - 1),
+            TranscriptPageDirection::Newer => current_page.saturating_sub(1),
+            TranscriptPageDirection::Latest => 0,
+        };
+        if next_page == current_page && !matches!(navigation, TranscriptPageDirection::Latest) {
+            self.command_notice = Some(match navigation {
+                TranscriptPageDirection::Older => "agent_chat_command_history_oldest",
+                TranscriptPageDirection::Newer => "agent_chat_command_history_latest",
+                TranscriptPageDirection::Latest => unreachable!(),
+            });
+            return;
+        }
+
+        self.transcript_history_page = next_page;
+        self.transcript_scroll_to_latest = true;
+        let page_end =
+            message_count.saturating_sub(next_page.saturating_mul(TRANSCRIPT_HISTORY_PAGE_SIZE));
+        let page_start = page_end.saturating_sub(TRANSCRIPT_HISTORY_PAGE_SIZE);
+        self.command_notice = Some("agent_chat_command_history_page");
+        self.command_notice_detail = Some(
+            language::text(language, "agent_chat_history_page_status")
+                .replace("{start}", &(page_start + 1).to_string())
+                .replace("{end}", &page_end.to_string())
+                .replace("{total}", &message_count.to_string()),
+        );
+        self.error = None;
     }
 
     fn reset_prompt_history_navigation(&mut self) {
@@ -6193,7 +6307,7 @@ impl AgentChatPanel {
                 images: Vec::new(),
                 extension_render: None,
             });
-            self.transcript_navigation = Some(TranscriptNavigation::Latest);
+            self.show_latest_transcript();
             self.streaming_index = Some(self.messages.len() - 1);
             self.running = true;
             self.retry_available = false;
@@ -6828,9 +6942,7 @@ impl AgentChatPanel {
         self.command_markdown = None;
         self.current_session_id = None;
         self.messages.clear();
-        self.transcript_scroll_offset = 0.0;
-        self.transcript_viewport_height = 0.0;
-        self.transcript_navigation = Some(TranscriptNavigation::Latest);
+        self.show_latest_transcript();
         self.attachments.clear();
         self.text_attachments.clear();
         self.text_attachment_error = false;
