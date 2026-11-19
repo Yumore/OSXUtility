@@ -61,6 +61,7 @@ impl ExtensionCommandAutocomplete {
             ("model", "agent_chat_command_model_description"),
             ("thinking", "agent_chat_command_thinking_description"),
             ("usage", "agent_chat_command_usage_description"),
+            ("copy", "agent_chat_command_copy_description"),
             ("compact", "agent_chat_compact_hint"),
             ("context", "agent_chat_command_context_description"),
             ("session", "agent_chat_command_session_description"),
