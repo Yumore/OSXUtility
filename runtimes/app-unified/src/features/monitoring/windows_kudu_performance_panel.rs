@@ -1,6 +1,7 @@
 use app_core::kudu_performance_monitor::{
     KuduGpuTemperature, KuduPerformanceDiskHealth, KuduPerformanceMonitorProvider,
-    KuduPerformanceQuickStats, KuduPerformanceTemperatures,
+    KuduPerformanceQuickStats, KuduPerformanceTemperatures, PERFORMANCE_CHART_MAX_POINTS,
+    PERFORMANCE_HISTORY_MAX_SAMPLES,
 };
 use app_platform_windows::WindowsKuduPerformanceMonitor;
 use eframe::egui;
@@ -23,10 +24,29 @@ pub(super) struct WindowsKuduPerformancePanel {
     pending_performance_stats: Option<Receiver<Result<KuduPerformanceQuickStats, String>>>,
     next_performance_sample: Option<Instant>,
     performance_sample_error: Option<ProviderError>,
+    performance_window: PerformanceWindow,
     high_cpu_alert_dismissed: bool,
     disk_health: Option<Result<Vec<KuduPerformanceDiskHealth>, ProviderError>>,
     pending_disk_health: Option<Receiver<Result<Vec<KuduPerformanceDiskHealth>, String>>>,
     disk_health_requested: bool,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum PerformanceWindow {
+    #[default]
+    Minute,
+    FiveMinutes,
+    FifteenMinutes,
+}
+
+impl PerformanceWindow {
+    fn duration_ms(self) -> u64 {
+        match self {
+            Self::Minute => 60_000,
+            Self::FiveMinutes => 5 * 60_000,
+            Self::FifteenMinutes => 15 * 60_000,
+        }
+    }
 }
 
 impl WindowsKuduPerformancePanel {
@@ -100,6 +120,100 @@ impl WindowsKuduPerformancePanel {
 
         ui.add_space(10.0);
         crate::material_card(ui, theme, |ui| {
+            ui.strong(crate::language::text(
+                language,
+                "windows_performance_history_title",
+            ));
+            ui.horizontal_wrapped(|ui| {
+                ui.selectable_value(
+                    &mut self.performance_window,
+                    PerformanceWindow::Minute,
+                    crate::language::text(language, "windows_performance_range_60s"),
+                );
+                ui.selectable_value(
+                    &mut self.performance_window,
+                    PerformanceWindow::FiveMinutes,
+                    crate::language::text(language, "windows_performance_range_5m"),
+                );
+                ui.selectable_value(
+                    &mut self.performance_window,
+                    PerformanceWindow::FifteenMinutes,
+                    crate::language::text(language, "windows_performance_range_15m"),
+                );
+            });
+
+            let samples = app_core::kudu_performance_monitor::select_history_window(
+                &self.performance_history,
+                self.performance_window.duration_ms(),
+                PERFORMANCE_CHART_MAX_POINTS,
+            );
+            if samples.is_empty() {
+                if self.pending_performance_stats.is_some()
+                    || self.performance_sample_error.is_none()
+                {
+                    crate::loading(
+                        ui,
+                        crate::language::text(language, "sampling_system_metrics"),
+                    );
+                }
+            } else {
+                ui.columns(2, |columns| {
+                    show_performance_chart(
+                        &mut columns[0],
+                        language,
+                        &samples,
+                        crate::language::text(language, "process_management_cpu"),
+                        "kudu-performance-cpu-chart",
+                        "%",
+                        Some(100.0),
+                        |sample| Some(sample.cpu_percent),
+                    );
+                    show_performance_chart(
+                        &mut columns[0],
+                        language,
+                        &samples,
+                        crate::language::text(language, "memory"),
+                        "kudu-performance-memory-chart",
+                        "%",
+                        Some(100.0),
+                        |sample| Some(sample.memory_percent),
+                    );
+                    show_performance_chart(
+                        &mut columns[1],
+                        language,
+                        &samples,
+                        crate::language::text(language, "windows_performance_chart_disk_io"),
+                        "kudu-performance-disk-chart",
+                        "MiB/s",
+                        None,
+                        |sample| {
+                            sample
+                                .disk_read_bytes_per_sec
+                                .zip(sample.disk_write_bytes_per_sec)
+                                .map(|(read, write)| (read + write) / 1_048_576.0)
+                        },
+                    );
+                    show_performance_chart(
+                        &mut columns[1],
+                        language,
+                        &samples,
+                        crate::language::text(language, "windows_performance_chart_network_io"),
+                        "kudu-performance-network-chart",
+                        "MiB/s",
+                        None,
+                        |sample| {
+                            sample
+                                .network_rx_bytes_per_sec
+                                .zip(sample.network_tx_bytes_per_sec)
+                                .map(|(receive, send)| (receive + send) / 1_048_576.0)
+                        },
+                    );
+                });
+            }
+        });
+
+        ui.add_space(10.0);
+        crate::material_card(ui, theme, |ui| {
             ui.horizontal(|ui| {
                 ui.strong(crate::language::text(language, "windows_disk_health_title"));
                 refresh_disk_health = ui
@@ -149,7 +263,7 @@ impl WindowsKuduPerformancePanel {
                 self.pending_performance_stats = None;
                 self.performance_sample_error = None;
                 self.performance_history.push_back(stats);
-                while self.performance_history.len() > 5 {
+                while self.performance_history.len() > PERFORMANCE_HISTORY_MAX_SAMPLES {
                     self.performance_history.pop_front();
                 }
                 self.next_performance_sample = Some(now + Duration::from_secs(1));
@@ -270,6 +384,124 @@ impl WindowsKuduPerformancePanel {
                 .get_or_insert_with(|| Arc::new(WindowsKuduPerformanceMonitor::default())),
         )
     }
+}
+
+fn show_performance_chart(
+    ui: &mut egui::Ui,
+    language: crate::language::Language,
+    samples: &[KuduPerformanceQuickStats],
+    title: &str,
+    id: &str,
+    unit: &str,
+    fixed_max: Option<f64>,
+    value_for: impl Fn(&KuduPerformanceQuickStats) -> Option<f64>,
+) {
+    let values = samples
+        .iter()
+        .map(|sample| value_for(sample).filter(|value| value.is_finite() && *value >= 0.0))
+        .collect::<Vec<_>>();
+    let latest = values.iter().rev().flatten().next().copied();
+    let latest_text = latest
+        .map(|value| format!("{value:.1} {unit}"))
+        .unwrap_or_else(|| unavailable(language));
+    ui.label(format!("{title} · {latest_text}"));
+
+    let width = ui.available_width().max(120.0);
+    let (response, painter) = ui
+        .push_id(id, |ui| {
+            ui.allocate_painter(egui::vec2(width, 112.0), egui::Sense::hover())
+        })
+        .inner;
+    let rect = response.rect.shrink(6.0);
+    let palette = app_material::palette(if ui.visuals().dark_mode {
+        app_material::ThemeMode::Dark
+    } else {
+        app_material::ThemeMode::Light
+    });
+    painter.rect_filled(rect, 6.0, palette.surface);
+
+    let color = match id {
+        "kudu-performance-cpu-chart" => palette.primary,
+        "kudu-performance-memory-chart" => app_material::success(),
+        "kudu-performance-disk-chart" => egui::Color32::from_rgb(25, 118, 210),
+        _ => egui::Color32::from_rgb(239, 108, 0),
+    };
+    let plot = egui::Rect::from_min_max(
+        egui::pos2(rect.left() + 34.0, rect.top() + 8.0),
+        egui::pos2(rect.right() - 8.0, rect.bottom() - 20.0),
+    );
+    let max_value = fixed_max.unwrap_or_else(|| {
+        values
+            .iter()
+            .flatten()
+            .copied()
+            .fold(1.0_f64, f64::max)
+            .max(1.0)
+    });
+    for fraction in [0.0_f32, 0.5, 1.0] {
+        let y = egui::lerp(plot.bottom()..=plot.top(), fraction);
+        painter.line_segment(
+            [egui::pos2(plot.left(), y), egui::pos2(plot.right(), y)],
+            egui::Stroke::new(1.0, palette.outline_variant),
+        );
+        painter.text(
+            egui::pos2(rect.left() + 2.0, y),
+            egui::Align2::LEFT_CENTER,
+            if fixed_max.is_some() {
+                format!("{:.0}%", max_value * f64::from(fraction))
+            } else {
+                format!("{:.1}", max_value * f64::from(fraction))
+            },
+            egui::FontId::proportional(9.0),
+            palette.text_secondary,
+        );
+    }
+
+    let first_timestamp = samples
+        .first()
+        .map(|sample| sample.sampled_at_unix_ms)
+        .unwrap_or(0);
+    let last_timestamp = samples
+        .last()
+        .map(|sample| sample.sampled_at_unix_ms)
+        .unwrap_or(0);
+    let elapsed = last_timestamp.saturating_sub(first_timestamp) as f64;
+    let mut previous = None;
+    for (index, (sample, value)) in samples.iter().zip(values).enumerate() {
+        let point = value.map(|value| {
+            let x_fraction = if elapsed > 0.0 {
+                sample.sampled_at_unix_ms.saturating_sub(first_timestamp) as f64 / elapsed
+            } else {
+                index as f64 / samples.len().saturating_sub(1).max(1) as f64
+            };
+            let y_fraction = (value / max_value).clamp(0.0, 1.0);
+            egui::pos2(
+                plot.left() + plot.width() * x_fraction as f32,
+                plot.bottom() - plot.height() * y_fraction as f32,
+            )
+        });
+        if let (Some(start), Some(end)) = (previous, point) {
+            painter.line_segment([start, end], egui::Stroke::new(2.0, color));
+        }
+        if let Some(point) = point {
+            painter.circle_filled(point, 1.8, color);
+        }
+        previous = point;
+    }
+    painter.text(
+        egui::pos2(plot.left(), rect.bottom() - 2.0),
+        egui::Align2::LEFT_BOTTOM,
+        crate::language::text(language, "oldest"),
+        egui::FontId::proportional(9.0),
+        palette.text_secondary,
+    );
+    painter.text(
+        egui::pos2(plot.right(), rect.bottom() - 2.0),
+        egui::Align2::RIGHT_BOTTOM,
+        crate::language::text(language, "latest"),
+        egui::FontId::proportional(9.0),
+        palette.text_secondary,
+    );
 }
 
 fn show_temperatures(
