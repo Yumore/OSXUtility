@@ -4,7 +4,7 @@
 Complete another bounded set of source-proven Rust feature gaps while preserving egui + Material, three-language localization, platform behavior, and legacy-source deletion gates.
 
 ## Next Step
-Record the verified Batch 24 result, commit feature slices and documentation separately, then verify the authorized push.
+Continue the project-wide migration with another source-proven parity slice; keep legacy deletion gated on full parity and reachability audits.
 
 ## Current Phase
 Phase 5
@@ -35,9 +35,9 @@ Phase 5
 
 ### Phase 5: Delivery
 - [x] Update existing migration demand/logger and this plan.
-- [ ] Commit features and docs separately; push under standing authorization.
-- [ ] Verify remote head and clean worktree.
-- **Status:** in_progress
+- [x] Commit Pi and Cleaner features separately from migration documentation; push under standing authorization.
+- [x] Verify remote head and clean worktree.
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |

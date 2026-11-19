@@ -26,6 +26,12 @@
 | Host compile | macOS host app-unified compiles | `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` passed; existing Android integration/Homebrew dead-code warnings and `block 0.1.6` future-incompatibility notice remain | passed |
 | UI/target/runtime | Confirm platform and UI behavior | Not run; Windows/Linux targets, desktop UI and runtime behavior remain unverified | not run |
 
+### Delivery
+- Feature commits: `c55d86b9` (Pi `/usage`) and `97b613f2` (Cleaner Plus estimated-size sorting).
+- Migration record commit: `3cafe6bf`; pushed to `origin/main` under the standing push authorization.
+- Post-push fetch confirmed `HEAD == origin/main == 3cafe6bfd46240b1d50e475cf976ed2e961336ef`; the worktree was clean at verification.
+- Batch 24 is complete. The project-wide Rust migration remains active; legacy source files remain pending parity and reachability audits.
+
 ### Errors
 | Error | Resolution |
 |-------|------------|
