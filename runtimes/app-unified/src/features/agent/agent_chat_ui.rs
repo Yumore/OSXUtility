@@ -76,6 +76,7 @@ enum ChatSlashCommand {
     Exit,
     Model(String),
     Thinking(String),
+    Usage,
     Compact,
     Context,
     Session,
@@ -117,6 +118,7 @@ fn chat_slash_command_invocation(
         "exit" | "quit" | "q" => return Some(ChatSlashCommand::Exit),
         "model" | "m" => return Some(ChatSlashCommand::Model(arguments.to_owned())),
         "thinking" | "think" => return Some(ChatSlashCommand::Thinking(arguments.to_owned())),
+        "usage" => return Some(ChatSlashCommand::Usage),
         "compact" => return Some(ChatSlashCommand::Compact),
         "context" => return Some(ChatSlashCommand::Context),
         "session" | "resume" => return Some(ChatSlashCommand::Session),
@@ -609,6 +611,7 @@ pub(crate) struct AgentChatPanel {
     error: Option<ChatFailure>,
     usage: Option<app_agent::ChatUsage>,
     usage_details: Option<app_agent::ChatUsageDetails>,
+    usage_details_open_requested: bool,
     usage_details_busy: bool,
     usage_details_error: bool,
     usage_details_generation: u64,
@@ -820,6 +823,8 @@ impl AgentChatPanel {
             self.show_export_controls(ui, language, can_manage_turn);
             self.show_tree_controls(ui, language, can_manage_turn && !self.exporting);
             let mut load_usage_details = false;
+            let usage_details_open_requested =
+                std::mem::take(&mut self.usage_details_open_requested);
             if let Some(usage) = &self.usage {
                 ui.small(
                     language::text(language, "agent_chat_usage")
@@ -828,7 +833,18 @@ impl AgentChatPanel {
                         .replace("{cost}", &format!("{:.4}", usage.cost_total)),
                 );
                 if !self.is_ephemeral_session() {
-                    ui.collapsing(language::text(language, "agent_chat_usage_details"), |ui| {
+                    egui::CollapsingHeader::new(language::text(
+                        language,
+                        "agent_chat_usage_details",
+                    ))
+                    .open(usage_details_open_requested.then_some(true))
+                    .show(ui, |ui| {
+                        if usage_details_open_requested
+                            && can_manage_turn
+                            && !self.usage_details_busy
+                        {
+                            load_usage_details = true;
+                        }
                         ui.small(
                             language::text(language, "agent_chat_usage_cached")
                                 .replace("{tokens}", &usage.cached_tokens.to_string()),
@@ -887,12 +903,13 @@ impl AgentChatPanel {
                                 language::text(language, "agent_chat_usage_lane")
                                     .replace("{lane}", &details.lane),
                             );
-                            if let Some(leaf_id) = details.leaf_id.as_deref() {
-                                ui.small(
-                                    language::text(language, "agent_chat_usage_leaf")
-                                        .replace("{leaf}", leaf_id),
-                                );
-                            }
+                            let leaf_id = details.leaf_id.as_deref().unwrap_or_else(|| {
+                                language::text(language, "agent_chat_usage_empty_leaf")
+                            });
+                            ui.small(
+                                language::text(language, "agent_chat_usage_leaf")
+                                    .replace("{leaf}", leaf_id),
+                            );
                             if let Some(operation) = details.active_operation.as_deref() {
                                 ui.small(
                                     language::text(language, "agent_chat_usage_active")
@@ -1427,6 +1444,7 @@ impl AgentChatPanel {
         self.oauth_revoke_confirmation = None;
         self.oauth_notice = None;
         self.queued_messages.clear();
+        self.usage_details_open_requested = false;
         self.clear_usage_details();
         self.pending_queue_submission = None;
         self.queue_clear_pending = false;
@@ -3487,6 +3505,20 @@ impl AgentChatPanel {
                 }
                 true
             }
+            ChatSlashCommand::Usage => {
+                self.error = None;
+                if self.usage.is_none() {
+                    self.command_notice = Some("agent_chat_command_usage_unavailable");
+                } else if self.is_ephemeral_session() {
+                    self.command_notice = Some("agent_chat_command_usage_ephemeral");
+                } else {
+                    self.usage_details_open_requested = true;
+                    if let Some(context) = self.egui_context.as_ref() {
+                        context.request_repaint();
+                    }
+                }
+                true
+            }
             ChatSlashCommand::Compact => {
                 let has_turn = self
                     .messages
@@ -4689,6 +4721,7 @@ impl AgentChatPanel {
                     theme_diagnostics,
                     oauth_providers,
                 }) => {
+                    self.usage_details_open_requested = false;
                     self.reset_prompt_history_navigation();
                     self.messages = history;
                     self.clear_durable_views();
@@ -4968,6 +5001,7 @@ impl AgentChatPanel {
                         | ChatSlashCommand::Exit
                         | ChatSlashCommand::Model(_)
                         | ChatSlashCommand::Thinking(_)
+                        | ChatSlashCommand::Usage
                         | ChatSlashCommand::Compact
                         | ChatSlashCommand::Context
                         | ChatSlashCommand::Session
@@ -5395,6 +5429,7 @@ impl AgentChatPanel {
         self.thinking_picker_requested = false;
         self.session_picker_requested = false;
         self.resources_open_requested = false;
+        self.usage_details_open_requested = false;
         self.command_notice = None;
         self.current_session_id = None;
         self.messages.clear();
