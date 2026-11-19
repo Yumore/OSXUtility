@@ -39,10 +39,10 @@ Phase 4
 - **Status:** complete
 
 ### Phase 5: Delivery
-- [ ] Commit the reviewed issue as one local commit.
-- [ ] Push under the user's standing authorization and verify remote state.
-- [ ] Complete this plan and summarize current migration status and validation limits.
-- **Status:** in_progress
+- [x] Commit the reviewed issue as one local commit.
+- [x] Push under the user's standing authorization and verify remote state.
+- [x] Complete this plan and summarize current migration status and validation limits.
+- **Status:** complete
 
 ## Key Questions
 
