@@ -1838,3 +1838,11 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Rust 直接以固定参数运行 `/usr/sbin/scutil --dns` 和 `--proxy`，每次最多 5 秒、每流 1 MiB；DNS 行按上游 selector 提取后去重排序，代理行按上游 `Enable|Proxy|HTTPS|HTTP ` 规则筛选。每类最多显示 24 行、每行最多 256 字符，并过滤控制字符。查询失败和达到显示限制有三语备注；这些信息不新增风险发现或扣分。
 - Machunt Bash 副本和 MIT 声明继续保留，尚有独立扫描模式和其他未迁移区段；本批没有达到删除源文件的 parity/可达性条件。
 - 验证结果、构建边界及未运行的测试/真实系统扫描见 Batch 60 planning 与 logger 记录。
+
+## 2026-11-20 Machunt TCP 套接字清单迁入 Rust
+
+- Machunt section 8 的 TCP LISTEN 与 ESTABLISHED 清单已接入原生 macOS Rust 审计和 Material 报告；不生成风险发现或改变评分。
+- Rust 直接调用 `/usr/sbin/lsof -nP -iTCP -sTCP:LISTEN` 与 `-sTCP:ESTABLISHED`。每条命令最多 5 秒、每流 1 MiB；每类报告最多 40 行、每行 384 字符并过滤控制字符。非零状态可显示已捕获部分结果，但附带“不完整”提示；启动、超时或输出错误也明确提示。
+- 普通用户运行不会请求提权，并说明其他用户套接字可能不可见；仅当进程本已 root 时，监听清单沿用源脚本排除 `rapportd`、`sharingd`、`ControlCe`、`launchd` 的规则。
+- 报告隐私说明新增进程与网络端点数据提醒；套接字行仅留在当前 Material 报告中，不进入自动化历史摘要。Machunt Bash 和许可证仍保留，直到其余独立行为完成迁移和可达性审查。
+- 验证结果和平台限制见 Batch 61 planning 与 logger 记录。

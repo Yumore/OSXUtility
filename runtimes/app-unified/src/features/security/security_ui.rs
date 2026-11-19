@@ -21,6 +21,14 @@ fn localized_launch_category(
 }
 
 fn localized_machunt_note(language: crate::language::Language, note: &str) -> String {
+    if let Some(rows) = note.strip_prefix("Listening TCP sockets: ") {
+        return crate::language::text(language, "machunt_network_listening")
+            .replace("{rows}", rows);
+    }
+    if let Some(rows) = note.strip_prefix("Established TCP connections: ") {
+        return crate::language::text(language, "machunt_network_established")
+            .replace("{rows}", rows);
+    }
     if let Some(servers) = note.strip_prefix("Configured DNS servers: ") {
         return crate::language::text(language, "machunt_dns_servers")
             .replace("{servers}", servers);
@@ -40,6 +48,23 @@ fn localized_machunt_note(language: crate::language::Language, note: &str) -> St
     }
 
     let key = match note {
+        "No TCP listening sockets were reported." => "machunt_network_listening_none",
+        "The TCP listening-socket query was unavailable or incomplete; results may be incomplete." => {
+            "machunt_network_listening_incomplete"
+        }
+        "The TCP listening-socket inventory reached a display limit; results may be incomplete." => {
+            "machunt_network_listening_capped"
+        }
+        "No established TCP connections were reported." => "machunt_network_established_none",
+        "The established TCP-connection query was unavailable or incomplete; results may be incomplete." => {
+            "machunt_network_established_incomplete"
+        }
+        "The established TCP-connection inventory reached a display limit; results may be incomplete." => {
+            "machunt_network_established_capped"
+        }
+        "The network audit ran without administrator privileges; sockets owned by other users may not be visible." => {
+            "machunt_network_visibility_limited"
+        }
         "No DNS nameserver rows were reported." => "machunt_dns_none",
         "The DNS server query failed or was incomplete; results may be incomplete." => {
             "machunt_dns_incomplete"

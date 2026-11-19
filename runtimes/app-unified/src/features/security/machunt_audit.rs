@@ -31,6 +31,9 @@ mod kernel_extensions;
 #[path = "machunt_audit/known_iocs.rs"]
 mod known_iocs;
 #[cfg(target_os = "macos")]
+#[path = "machunt_audit/network_connections.rs"]
+mod network_connections;
+#[cfg(target_os = "macos")]
 #[path = "machunt_audit/network_neighborhood.rs"]
 mod network_neighborhood;
 #[cfg(target_os = "macos")]
@@ -145,6 +148,7 @@ fn scan_macos(include_deep_unified_log: bool) -> Result<Report, String> {
     merge_native_report(&mut report, ssh_keys::scan());
     merge_native_report(&mut report, network_neighborhood::scan());
     merge_native_report(&mut report, network_settings::scan());
+    merge_native_report(&mut report, network_connections::scan());
     merge_native_report(&mut report, security_updates::scan());
     merge_native_report(&mut report, environment_persistence::scan());
     merge_native_report(&mut report, trusted_certificates::scan());

@@ -869,3 +869,11 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - Added Simplified Chinese, Traditional Chinese, and English summaries and explicit incomplete/display-limit notes. Query output remains informational, creates no finding or score penalty, and does not enter persistent automation details.
 - The retained Machunt Bash source and MIT notices are unchanged; standalone source still contains other behavior without native parity, so this partial audit did not justify cleanup.
 - Validation and limits are recorded in `documents/planning/2026-11-20-rust-migration-batch-60-macos-dns-proxy/`. No tests, desktop UI, live `scutil` scan, Windows/Linux target, or runtime verification was performed.
+
+## 2026-11-20 Batch 61 Machunt TCP socket inventory
+
+- Migrated Machunt section 8 into the native macOS Rust report using direct `/usr/sbin/lsof -nP -iTCP -sTCP:LISTEN` and `-sTCP:ESTABLISHED` queries. This source section is informational and does not create findings or change score.
+- Each query is bounded to 5 seconds and 1 MiB per output stream; each display retains up to 40 rows at 384 characters per row with control characters removed. Nonzero status or a cap is reported as incomplete; no-result notes are shown only for successful empty output.
+- The audit does not request elevated privileges. It warns that sockets owned by other users may not be visible; when already running as root, the listener output applies the source exclusions for `rapportd`, `sharingd`, `ControlCe`, and `launchd`. Established connection rows remain unfiltered.
+- Expanded the existing three-language privacy disclosure to cover process and network endpoint details. Socket rows stay in the transient report and are not written to automation history. The Machunt Bash source/license remain because standalone parity and reachability review are incomplete.
+- Validation and limitations are recorded in `documents/planning/2026-11-20-rust-migration-batch-61-macos-sockets/`; no tests, live socket scan, desktop UI, Windows/Linux target, or runtime check was run.
