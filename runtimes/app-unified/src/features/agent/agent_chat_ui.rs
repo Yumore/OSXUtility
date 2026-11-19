@@ -75,6 +75,8 @@ enum ChatSlashCommand {
     Clear,
     Exit,
     Model(String),
+    Thinking(String),
+    Compact,
     Context,
     Session,
     Help,
@@ -114,6 +116,8 @@ fn chat_slash_command_invocation(
         "clear" | "new" => return Some(ChatSlashCommand::Clear),
         "exit" | "quit" | "q" => return Some(ChatSlashCommand::Exit),
         "model" | "m" => return Some(ChatSlashCommand::Model(arguments.to_owned())),
+        "thinking" | "think" => return Some(ChatSlashCommand::Thinking(arguments.to_owned())),
+        "compact" => return Some(ChatSlashCommand::Compact),
         "context" => return Some(ChatSlashCommand::Context),
         "session" | "resume" => return Some(ChatSlashCommand::Session),
         // The Material app has no complete command catalog yet. Keep the
@@ -588,6 +592,7 @@ pub(crate) struct AgentChatPanel {
     prompt_autocomplete: PromptAutocomplete,
     extension_command_autocomplete: ExtensionCommandAutocomplete,
     model_picker_requested: bool,
+    thinking_picker_requested: bool,
     session_picker_requested: bool,
     resources_open_requested: bool,
     prompt_history_cursor: Option<usize>,
@@ -3443,6 +3448,66 @@ impl AgentChatPanel {
                 }
                 true
             }
+            ChatSlashCommand::Thinking(query) => {
+                if !self.can_manage_turn() {
+                    self.error = Some(ChatFailure::Runtime);
+                    return true;
+                }
+                if query.is_empty() {
+                    let has_supported_levels = self
+                        .model
+                        .as_ref()
+                        .is_some_and(|model| !model.supported_thinking_levels().is_empty());
+                    if !has_supported_levels {
+                        self.command_notice = Some("agent_chat_command_thinking_unavailable");
+                        self.error = None;
+                    } else {
+                        self.thinking_picker_requested = true;
+                        if let Some(context) = self.egui_context.as_ref() {
+                            context.request_repaint();
+                        }
+                        self.error = None;
+                    }
+                    return true;
+                }
+                let Some(level) = parse_chat_thinking_level(&query) else {
+                    self.command_notice = Some("agent_chat_command_thinking_unknown");
+                    self.error = None;
+                    return true;
+                };
+                if self
+                    .client
+                    .as_ref()
+                    .is_some_and(|client| client.set_thinking_level(level))
+                {
+                    self.pending_thinking_level = Some(level);
+                    self.error = None;
+                } else {
+                    self.error = Some(ChatFailure::Runtime);
+                }
+                true
+            }
+            ChatSlashCommand::Compact => {
+                let has_turn = self
+                    .messages
+                    .iter()
+                    .any(|message| message.role == ChatRole::User);
+                if !self.can_manage_turn() || !has_turn {
+                    self.error = Some(ChatFailure::Runtime);
+                    return true;
+                }
+                if self
+                    .client
+                    .as_ref()
+                    .is_some_and(app_agent::ChatClient::compact)
+                {
+                    self.compacting = true;
+                    self.error = None;
+                } else {
+                    self.error = Some(ChatFailure::Runtime);
+                }
+                true
+            }
             ChatSlashCommand::Context => {
                 self.resources_open_requested = true;
                 if let Some(context) = self.egui_context.as_ref() {
@@ -4902,6 +4967,8 @@ impl AgentChatPanel {
                     ChatSlashCommand::Clear
                         | ChatSlashCommand::Exit
                         | ChatSlashCommand::Model(_)
+                        | ChatSlashCommand::Thinking(_)
+                        | ChatSlashCommand::Compact
                         | ChatSlashCommand::Context
                         | ChatSlashCommand::Session
                         | ChatSlashCommand::Help
@@ -5121,10 +5188,12 @@ impl AgentChatPanel {
 
     fn show_thinking_selector(&mut self, ui: &mut egui::Ui, language: Language) {
         let Some(model) = self.model.as_ref() else {
+            self.thinking_picker_requested = false;
             return;
         };
         let levels = model.supported_thinking_levels();
         if levels.is_empty() {
+            self.thinking_picker_requested = false;
             return;
         }
         let displayed = self
@@ -5148,6 +5217,13 @@ impl AgentChatPanel {
                     && self.pending_queue_submission.is_none()
                     && !self.queue_clear_pending,
                 |ui| {
+                    if self.thinking_picker_requested {
+                        let popup_id = ui
+                            .make_persistent_id(egui::Id::new("agent_chat_thinking_level"))
+                            .with("popup");
+                        egui::Popup::open_id(ui.ctx(), popup_id);
+                        self.thinking_picker_requested = false;
+                    }
                     egui::ComboBox::from_id_salt("agent_chat_thinking_level")
                         .selected_text(thinking_level_label(displayed, language))
                         .show_ui(ui, |ui| {
@@ -5316,6 +5392,7 @@ impl AgentChatPanel {
         self.available_models.clear();
         self.pending_model = None;
         self.model_picker_requested = false;
+        self.thinking_picker_requested = false;
         self.session_picker_requested = false;
         self.resources_open_requested = false;
         self.command_notice = None;
@@ -5457,6 +5534,20 @@ fn resolve_chat_model<'a>(
         }
     }
     None
+}
+
+fn parse_chat_thinking_level(name: &str) -> Option<app_agent::ai::types::ThinkingLevel> {
+    use app_agent::ai::types::ThinkingLevel;
+    match name.to_ascii_lowercase().as_str() {
+        "off" => Some(ThinkingLevel::Off),
+        "minimal" => Some(ThinkingLevel::Minimal),
+        "low" => Some(ThinkingLevel::Low),
+        "medium" => Some(ThinkingLevel::Medium),
+        "high" => Some(ThinkingLevel::High),
+        "xhigh" => Some(ThinkingLevel::Xhigh),
+        "max" => Some(ThinkingLevel::Max),
+        _ => None,
+    }
 }
 
 fn model_label(model: &app_agent::ai::Model) -> String {

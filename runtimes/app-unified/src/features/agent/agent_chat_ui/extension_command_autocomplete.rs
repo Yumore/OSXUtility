@@ -59,6 +59,8 @@ impl ExtensionCommandAutocomplete {
             ("exit", "agent_chat_command_exit_description"),
             ("quit", "agent_chat_command_exit_description"),
             ("model", "agent_chat_command_model_description"),
+            ("thinking", "agent_chat_command_thinking_description"),
+            ("compact", "agent_chat_compact_hint"),
             ("context", "agent_chat_command_context_description"),
             ("session", "agent_chat_command_session_description"),
         ] {
