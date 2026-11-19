@@ -742,7 +742,7 @@ impl AgentChatPanel {
                 egui::ScrollArea::vertical()
                     .id_salt("agent_chat_command_output")
                     .max_height(320.0)
-                    .show(ui, |ui| markdown.show(ui));
+                    .show(ui, |ui| markdown.show(ui, language));
             });
         }
         if !self.extension_status.is_empty() {
@@ -1023,10 +1023,10 @@ impl AgentChatPanel {
                                     {
                                         ui.label(&result.text);
                                     } else {
-                                        rendered.show(ui);
+                                        rendered.show(ui, language);
                                     }
                                 } else {
-                                    rendered.show(ui);
+                                    rendered.show(ui, language);
                                 }
                                 if !message.images.is_empty() {
                                     ui.weak(
@@ -3476,7 +3476,7 @@ impl AgentChatPanel {
             });
         }
         if let Some(markdown) = self.extension_command_markdown.as_ref() {
-            super::material_card(ui, theme, |ui| markdown.show(ui));
+            super::material_card(ui, theme, |ui| markdown.show(ui, language));
         }
     }
 
@@ -5170,7 +5170,13 @@ impl AgentChatPanel {
         self.rendered_messages
             .resize_with(self.messages.len(), MarkdownMessage::new);
         self.rendered_messages.truncate(self.messages.len());
-        for (message, rendered) in self.messages.iter().zip(&mut self.rendered_messages) {
+        let streaming_index = self.streaming_index;
+        for (index, (message, rendered)) in self
+            .messages
+            .iter()
+            .zip(&mut self.rendered_messages)
+            .enumerate()
+        {
             let rendered_text = message
                 .extension_render
                 .as_ref()
@@ -5183,7 +5189,7 @@ impl AgentChatPanel {
                         .map(|result| result.text.as_str())
                 })
                 .unwrap_or(&message.text);
-            rendered.set_content(rendered_text);
+            rendered.set_content_with_link_scan(rendered_text, streaming_index != Some(index));
         }
     }
 

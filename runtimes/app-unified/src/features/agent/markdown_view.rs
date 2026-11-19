@@ -1,10 +1,25 @@
+use crate::language::{self, Language};
 use app_agent::tui::{Component, Markdown, Theme, ThemeColors};
 use app_material::{palette, ThemeMode};
 use eframe::egui::{self, text::LayoutJob, Color32, FontId, Stroke, TextFormat, TextStyle};
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+use std::collections::HashSet;
+
+const MAX_LINK_SCAN_BYTES: usize = 2 * 1024 * 1024;
+const MAX_LINKS_PER_MESSAGE: usize = 32;
+const MAX_LINK_URL_CHARS: usize = 2_048;
+const MAX_LINK_LABEL_CHARS: usize = 120;
 
 pub(crate) struct MarkdownMessage {
     source: String,
     renderer: Markdown,
+    links: Vec<MarkdownLink>,
+    links_scanned: bool,
+}
+
+struct MarkdownLink {
+    label: String,
+    url: String,
 }
 
 impl MarkdownMessage {
@@ -12,18 +27,37 @@ impl MarkdownMessage {
         Self {
             source: String::new(),
             renderer: Markdown::new(String::new(), 0, 0),
+            links: Vec::new(),
+            links_scanned: false,
         }
     }
 
     pub(crate) fn set_content(&mut self, content: &str) {
+        self.set_content_with_link_scan(content, true);
+    }
+
+    pub(crate) fn set_content_with_link_scan(&mut self, content: &str, scan_links: bool) {
         if self.source != content {
             self.source.clear();
             self.source.push_str(content);
             self.renderer.set_content(content.to_owned());
+            self.links.clear();
+            self.links_scanned = false;
+        }
+        if scan_links && !self.links_scanned {
+            self.links = extract_links(content);
+            self.links_scanned = true;
         }
     }
 
-    pub(crate) fn show(&self, ui: &mut egui::Ui) {
+    pub(crate) fn scan_links_if_needed(&mut self) {
+        if !self.links_scanned {
+            self.links = extract_links(&self.source);
+            self.links_scanned = true;
+        }
+    }
+
+    pub(crate) fn show(&self, ui: &mut egui::Ui, language: Language) {
         let width_columns = (ui.available_width() / 8.0).floor().max(1.0) as usize;
         let document = self.renderer.render_document(width_columns);
         for index in 0..document.len() {
@@ -39,7 +73,114 @@ impl MarkdownMessage {
                 ui.label(job);
             }
         }
+        if !self.links.is_empty() {
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.weak(language::text(language, "agent_chat_markdown_links"));
+                for link in &self.links {
+                    ui.hyperlink_to(format!("↗ {}", link.label), &link.url)
+                        .on_hover_text(&link.url);
+                }
+            });
+        }
     }
+}
+
+fn extract_links(source: &str) -> Vec<MarkdownLink> {
+    if source.len() > MAX_LINK_SCAN_BYTES {
+        return Vec::new();
+    }
+
+    let mut links = Vec::new();
+    let mut seen_urls = HashSet::new();
+    let mut stack: Vec<(String, String)> = Vec::new();
+    let mut options = Options::empty();
+    options.insert(Options::ENABLE_STRIKETHROUGH);
+    for event in Parser::new_ext(source, options) {
+        match event {
+            Event::Start(Tag::Link { dest_url, .. }) => {
+                stack.push((dest_url.to_string(), String::new()));
+            }
+            Event::Text(text) | Event::Code(text) => {
+                if let Some((_, label)) = stack.last_mut() {
+                    append_link_label(label, &text);
+                }
+            }
+            Event::SoftBreak | Event::HardBreak => {
+                if let Some((_, label)) = stack.last_mut() {
+                    append_link_label(label, " ");
+                }
+            }
+            Event::End(TagEnd::Link) => {
+                let Some((raw_url, label)) = stack.pop() else {
+                    continue;
+                };
+                if links.len() >= MAX_LINKS_PER_MESSAGE {
+                    continue;
+                }
+                let Some(url) = safe_web_url(&raw_url) else {
+                    continue;
+                };
+                if !seen_urls.insert(url.clone()) {
+                    continue;
+                }
+                let label = label.trim();
+                let label = if label.is_empty() {
+                    truncate_chars(&url, MAX_LINK_LABEL_CHARS)
+                } else {
+                    label.to_owned()
+                };
+                links.push(MarkdownLink { label, url });
+            }
+            _ => {}
+        }
+    }
+    links
+}
+
+fn append_link_label(label: &mut String, text: &str) {
+    let remaining = MAX_LINK_LABEL_CHARS.saturating_sub(label.chars().count());
+    let mut filtered = text.chars().filter(|character| !character.is_control());
+    for _ in 0..remaining {
+        let Some(character) = filtered.next() else {
+            return;
+        };
+        label.push(character);
+    }
+    if filtered.next().is_some() {
+        label.pop();
+        label.push('…');
+    }
+}
+
+fn truncate_chars(value: &str, limit: usize) -> String {
+    let mut characters = value.chars();
+    let mut truncated = characters.by_ref().take(limit).collect::<String>();
+    if characters.next().is_some() {
+        truncated.pop();
+        truncated.push('…');
+    }
+    truncated
+}
+
+fn safe_web_url(raw_url: &str) -> Option<String> {
+    if raw_url.chars().count() > MAX_LINK_URL_CHARS || raw_url.chars().any(char::is_control) {
+        return None;
+    }
+    let parsed = url::Url::parse(raw_url).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed
+            .as_str()
+            .split_once("://")
+            .and_then(|(_, rest)| rest.split(['/', '?', '#']).next())
+            .is_some_and(|authority| authority.contains('@'))
+    {
+        return None;
+    }
+    Some(parsed.to_string())
 }
 
 pub(crate) fn apply_material_theme(mode: ThemeMode) {

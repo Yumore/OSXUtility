@@ -150,8 +150,8 @@
 
 - 聊天转录不再以纯文本显示消息，用户和 assistant 消息均使用固定 pi-rust revision 的 `rpi-tui::Markdown` 解析和渲染。保留标题、列表、引用、表格、代码块语法高亮、链接标签/URL，以及上游支持的 Mermaid 流程图/时序图文本化展示。
 - 将 renderer ANSI SGR 前景色、背景色、斜体、下划线和删除线转换为 egui `LayoutJob`，使用当前 Material 浅色/深色调色板；egui 没有原生粗体字段，粗体标记改用轻微字号与字距强调。每条聊天消息持有 renderer 缓存，流式文本变更时更新对应 renderer；复用上游 `RenderedDocument` 行块，避免每帧复制完整行列表。
-- 链接以可读文本和 URL 展示，尚未接入点击跳转；终端编辑器、键盘操作及其它 TUI 专属组件仍待迁移。未改动会话存储、provider 或工具授权流程。
-- 验证：`cargo check --locked --offline --jobs 6 -p app-unified` 通过；本续片 `markdown_view.rs`、聊天 UI 的 rustfmt 检查与 `git diff --check` 通过。构建保留既有 Android recovery dead-code 警告及 `block 0.1.6` future-incompatibility 提示。未运行测试、真实模型请求或 GUI；Windows/Linux 构建与运行未验证。
+- Markdown 链接现在在消息下方显示可点击的 Material 链接项；使用已锁定的 `pulldown-cmark` 0.12.2 提取 CommonMark Link 事件，只打开有主机且不含凭据的 HTTP(S) URL。每条消息最多 32 个去重链接，源消息最多 2 MiB，地址最多 2,048 字符、显示标签最多 120 字符；消息流式更新期间暂不解析，完成后再生成链接项。原有上游 Markdown/ANSI 渲染保持不变。终端编辑器、键盘操作及其它 TUI 专属组件仍待迁移；没有改动会话存储、provider 或工具授权流程。
+- 验证：`cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；`markdown_view.rs`、`agent_chat_ui.rs`、`agent_remote_ui.rs` 和 `language.rs` 的 rustfmt 检查、三语链接标签核对与 `git diff --check` 通过。构建保留既有 Android recovery/Homebrew dead-code 警告及 `block 0.1.6` future-incompatibility 提示。未运行测试、真实模型请求或 GUI；Windows/Linux 构建与运行未验证。
 
 ## 工作区 write/edit 工具续片
 

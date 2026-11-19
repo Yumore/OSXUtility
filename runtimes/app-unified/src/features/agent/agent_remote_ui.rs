@@ -546,12 +546,12 @@ impl AgentRemotePanel {
             } => self.push_notice(&format!("retry {attempt}/{max_retries} in {delay_ms}ms")),
             UiEvent::AssistantStart { blocks } => {
                 self.push_entry(TranscriptEntry::Assistant {
-                    blocks: convert_blocks(blocks),
+                    blocks: convert_blocks(blocks, false),
                     streaming: true,
                 });
             }
             UiEvent::AssistantUpdate { blocks, .. } => {
-                let blocks = convert_blocks(blocks);
+                let blocks = convert_blocks(blocks, false);
                 if let Some(TranscriptEntry::Assistant {
                     blocks: current,
                     streaming,
@@ -574,7 +574,7 @@ impl AgentRemotePanel {
                 }
             }
             UiEvent::AssistantEnd { blocks } => {
-                let blocks = convert_blocks(blocks);
+                let blocks = convert_blocks(blocks, true);
                 if let Some(TranscriptEntry::Assistant {
                     blocks: current,
                     streaming,
@@ -838,6 +838,11 @@ impl AgentRemotePanel {
                             ui.label(text.as_str());
                         }
                         TranscriptEntry::Assistant { blocks, streaming } => {
+                            if !*streaming {
+                                for block in blocks.iter_mut() {
+                                    block.markdown.scan_links_if_needed();
+                                }
+                            }
                             ui.horizontal(|ui| {
                                 ui.strong(language::text(language, "agent_chat_assistant"));
                                 if *streaming {
@@ -846,11 +851,11 @@ impl AgentRemotePanel {
                             });
                             for block in blocks {
                                 match &block.content {
-                                    RemoteContentBlock::Text => block.markdown.show(ui),
+                                    RemoteContentBlock::Text => block.markdown.show(ui, language),
                                     RemoteContentBlock::Thinking => {
                                         ui.collapsing(
                                             language::text(language, "agent_remote_reasoning"),
-                                            |ui| block.markdown.show(ui),
+                                            |ui| block.markdown.show(ui, language),
                                         );
                                     }
                                     RemoteContentBlock::Image(bytes) => {
@@ -1022,7 +1027,7 @@ async fn run_remote_worker(
     let _ = events.send(exit_event);
 }
 
-fn convert_blocks(blocks: Vec<AssistantBlock>) -> Vec<RemoteAssistantBlock> {
+fn convert_blocks(blocks: Vec<AssistantBlock>, scan_links: bool) -> Vec<RemoteAssistantBlock> {
     let mut remaining = REMOTE_TEXT_LIMIT;
     blocks
         .into_iter()
@@ -1030,20 +1035,26 @@ fn convert_blocks(blocks: Vec<AssistantBlock>) -> Vec<RemoteAssistantBlock> {
         .map(|block| match block {
             AssistantBlock::Text(text) => {
                 let text = bounded_text_budget(&text, &mut remaining);
-                make_block(RemoteContentBlock::Text, &text)
+                make_block(RemoteContentBlock::Text, &text, scan_links)
             }
             AssistantBlock::Thinking(text) => {
                 let text = bounded_text_budget(&text, &mut remaining);
-                make_block(RemoteContentBlock::Thinking, &text)
+                make_block(RemoteContentBlock::Thinking, &text, scan_links)
             }
-            AssistantBlock::Image(bytes) => make_block(RemoteContentBlock::Image(bytes.len()), ""),
+            AssistantBlock::Image(bytes) => {
+                make_block(RemoteContentBlock::Image(bytes.len()), "", scan_links)
+            }
         })
         .collect()
 }
 
-fn make_block(content: RemoteContentBlock, markdown_source: &str) -> RemoteAssistantBlock {
+fn make_block(
+    content: RemoteContentBlock,
+    markdown_source: &str,
+    scan_links: bool,
+) -> RemoteAssistantBlock {
     let mut markdown = MarkdownMessage::new();
-    markdown.set_content(&bounded_text(markdown_source));
+    markdown.set_content_with_link_scan(&bounded_text(markdown_source), scan_links);
     RemoteAssistantBlock { content, markdown }
 }
 

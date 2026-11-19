@@ -2440,6 +2440,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "agent_chat_attach_text_files" => ["添加文本文件", "加入文字檔案", "Attach text files"],
         "agent_chat_image_filter" => ["支持的图片", "支援的圖片", "Supported images"],
         "agent_chat_image_count" => ["图片附件：{count}", "圖片附件：{count}", "Image attachments: {count}"],
+        "agent_chat_markdown_links" => ["打开链接：", "開啟連結：", "Open links:"],
         "agent_chat_attachment_chip" => ["{name} · {mime} · {size} MiB", "{name} · {mime} · {size} MiB", "{name} · {mime} · {size} MiB"],
         "agent_chat_attachment_limit" => ["最多 4 张图片，单张不超过 5 MiB，总计不超过 16 MiB。支持 PNG、JPEG、GIF、WebP、BMP。", "最多 4 張圖片，單張不超過 5 MiB，總計不超過 16 MiB。支援 PNG、JPEG、GIF、WebP、BMP。", "Up to 4 images; 5 MiB each and 16 MiB total. PNG, JPEG, GIF, WebP, and BMP are supported."],
         "agent_chat_attachment_error" => ["图片未能添加。请确认文件是受支持的图片，且未超过数量或大小限制。", "圖片未能加入。請確認檔案是支援的圖片，且未超過數量或大小限制。", "Some images could not be attached. Check the supported formats and size limits."],

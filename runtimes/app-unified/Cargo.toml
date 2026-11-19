@@ -34,6 +34,7 @@ zeroize.workspace = true
 hadris-iso.workspace = true
 burnout-wim.workspace = true
 url.workspace = true
+pulldown-cmark.workspace = true
 serde_json.workspace = true
 regex.workspace = true
 getrandom.workspace = true
