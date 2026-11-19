@@ -4,7 +4,7 @@
 Continue the full Rust migration across Kudu monitoring, pi-rust Material commands, Windows Defender maintenance CLI behavior, and macOS quarantine safety contracts. Implement end-to-end gaps only when an existing Rust route/provider can safely support them; preserve legacy and upstream source until parity and reachability reviews pass.
 
 ## Next Step
-Push the reviewed Batch 31 commits to the authorized remote, verify remote/worktree state, then begin the next focused migration pass.
+Start the next focused migration pass from the verified `origin/main` state.
 
 ## Current Phase
 Phase 5
@@ -35,8 +35,8 @@ Phase 5
 
 ### Phase 5: Delivery
 - [x] Close Batch 30 planning status and update the existing demand/logger plus this plan.
-- [ ] Commit each cohesive issue once, push under standing authorization, and verify remote/worktree state.
-- **Status:** in_progress
+- [x] Commit each cohesive issue once, push under standing authorization, and verify remote/worktree state.
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |

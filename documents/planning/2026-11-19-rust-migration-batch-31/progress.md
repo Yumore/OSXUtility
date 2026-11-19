@@ -32,4 +32,4 @@
 |-------|------------|
 
 ### Delivery
-- Code review and documentation are complete. Feature changes are split into three issue commits: `f3660d95` (Kudu charts), `1b51d304` (Pi changelog), and `2ad6b503` (Defender CLI value validation). Documentation/plan commit, push, and final remote/worktree verification remain pending.
+- Batch 31 was delivered in four commits: `f3660d95` (Kudu charts), `1b51d304` (Pi changelog), `2ad6b503` (Defender CLI value validation), and `563b8e0b` (migration docs). All were pushed to `origin/main`; `HEAD == origin/main` at `563b8e0bb83966cfa2522368e02c356efe09da4e`, and the worktree is clean.
