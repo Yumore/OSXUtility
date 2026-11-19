@@ -112,6 +112,17 @@ pub struct RegistryBackupTargets {
 pub trait KuduRegistryBackupProvider: Send + Sync {
     fn list_backups(&self) -> Result<Vec<RegistryBackup>, String>;
     fn is_elevated(&self) -> bool;
+    /// Export one allow-listed HKCU privacy-trace key to the shared recovery
+    /// store. Implementations must seal the exact published bytes and fail
+    /// closed before the caller mutates the registry.
+    fn create_privacy_trace_backup(
+        &self,
+        key: &str,
+        cancel: &crate::cancellation::CancellationToken,
+    ) -> Result<(), String> {
+        let _ = (key, cancel);
+        Err("Privacy trace registry backups are unavailable on this platform.".to_owned())
+    }
     /// Write every registry and task snapshot required by these cleaner fixes.
     /// Any cancellation, missing target, size/path violation, write error, or
     /// failed integrity seal must return `Err`; the caller must not mutate the

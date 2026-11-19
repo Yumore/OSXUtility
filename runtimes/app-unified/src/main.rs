@@ -69,7 +69,7 @@ mod cleanup;
 mod disk_scan_profile;
 #[path = "features/cleanup/cleanup_ui.rs"]
 mod cleanup_ui;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[path = "features/cleanup/kudu_privacy_traces_panel.rs"]
 mod kudu_privacy_traces_panel;
 #[path = "features/cleanup/file_context_actions.rs"]
@@ -838,7 +838,7 @@ struct UnifiedApp {
     full_disk_large_files_panel: cleanup_ui::FullDiskLargeFilesPanel,
     #[cfg(windows)]
     app_space: app_space::AppSpacePanel,
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     kudu_privacy_traces_panel: kudu_privacy_traces_panel::KuduPrivacyTracesPanel,
     #[cfg(windows)]
     windows_clear_panel: windows_clear_panel::WindowsClearPanel,
@@ -1803,7 +1803,7 @@ impl UnifiedApp {
         });
         #[cfg(windows)]
         let app_space = app_space::AppSpacePanel::new(activity_task_handle.clone());
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         let kudu_privacy_traces_panel =
             kudu_privacy_traces_panel::KuduPrivacyTracesPanel::default();
         #[cfg(windows)]
@@ -2512,7 +2512,7 @@ impl UnifiedApp {
             full_disk_large_files_panel: cleanup_ui::FullDiskLargeFilesPanel::default(),
             #[cfg(windows)]
             app_space,
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             kudu_privacy_traces_panel,
             #[cfg(windows)]
             windows_clear_panel,
@@ -4622,7 +4622,7 @@ impl UnifiedApp {
                         || self.uninstall_history_panel.busy()
                         || self.mac_app_uninstall_panel.busy();
                 }
-                #[cfg(unix)]
+                #[cfg(any(unix, windows))]
                 {
                     busy |= self.kudu_privacy_traces_panel.is_busy();
                 }
@@ -5781,7 +5781,7 @@ impl UnifiedApp {
         }
         #[cfg(windows)]
         self.app_space.poll(context, self.preferences.language);
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         self.kudu_privacy_traces_panel.poll(context);
         self.android_device_panel.poll(context);
         #[cfg(windows)]

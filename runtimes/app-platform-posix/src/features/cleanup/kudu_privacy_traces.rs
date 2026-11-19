@@ -1,4 +1,9 @@
 use app_core::cancellation::CancellationToken;
+pub use app_core::kudu_privacy_trace_candidate::KuduPrivacyTraceCandidate as PosixPrivacyTraceCandidate;
+pub use app_core::kudu_privacy_trace_clean_result::KuduPrivacyTraceCleanResult as PosixPrivacyTraceCleanResult;
+pub use app_core::kudu_privacy_trace_kind::KuduPrivacyTraceKind as PosixPrivacyTraceKind;
+use app_core::kudu_privacy_trace_provider::KuduPrivacyTraceProvider;
+pub use app_core::kudu_privacy_trace_scan::KuduPrivacyTraceScan as PosixPrivacyTraceScan;
 use app_core::operation_id::OperationId;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString, OsStr, OsString};
@@ -12,36 +17,6 @@ use std::sync::{Arc, Mutex};
 
 const MAX_TRACE_ITEMS: usize = 4_096;
 const MAX_NAME_BYTES: usize = 255;
-
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum PosixPrivacyTraceKind {
-    ShellHistory,
-    GtkRecentFiles,
-    KdeRecentDocuments,
-    MacRecentItems,
-    MacAppRecentDocuments,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct PosixPrivacyTraceCandidate {
-    pub id: String,
-    pub kind: PosixPrivacyTraceKind,
-    pub size_bytes: u64,
-}
-
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct PosixPrivacyTraceScan {
-    pub scan_id: String,
-    pub candidates: Vec<PosixPrivacyTraceCandidate>,
-}
-
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct PosixPrivacyTraceCleanResult {
-    pub removed_count: usize,
-    pub skipped_count: usize,
-    pub cancelled: bool,
-    pub removed_ids: Vec<String>,
-}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct FileIdentity {
@@ -152,6 +127,7 @@ impl PosixKuduPrivacyTraces {
                     id: id.clone(),
                     kind: trace.kind,
                     size_bytes: trace.identity.size,
+                    entry_count: None,
                 };
                 cached.insert(id, trace);
                 candidate
@@ -225,6 +201,36 @@ impl PosixKuduPrivacyTraces {
             }
         }
         Ok(result)
+    }
+}
+
+impl KuduPrivacyTraceProvider for PosixKuduPrivacyTraces {
+    fn is_supported(&self) -> bool {
+        Self::supported()
+    }
+
+    fn can_clean(&self) -> bool {
+        Self::supported()
+    }
+
+    fn scan(&self, cancellation: &CancellationToken) -> Result<PosixPrivacyTraceScan, String> {
+        PosixKuduPrivacyTraces::scan(self, cancellation)
+    }
+
+    fn clean_selected(
+        &self,
+        scan_id: &str,
+        ids: &[String],
+        explicitly_confirmed: bool,
+        cancellation: &CancellationToken,
+    ) -> Result<PosixPrivacyTraceCleanResult, String> {
+        PosixKuduPrivacyTraces::clean_selected(
+            self,
+            scan_id,
+            ids,
+            explicitly_confirmed,
+            cancellation,
+        )
     }
 }
 

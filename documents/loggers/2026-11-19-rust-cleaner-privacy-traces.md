@@ -1,4 +1,4 @@
-# Cleaner Plus Activity 日志、POSIX Privacy Traces 与 Rust 迁移（2026-11-19）
+# Cleaner Plus Activity 日志、POSIX/Windows Privacy Traces 与 Rust 迁移（更新于 2026-11-19）
 
 ## Cleaner Plus 页面操作日志
 
@@ -59,3 +59,11 @@
 - Windows Registry MRU remains unimplemented. Generic per-value cleanup has no grouped typed-value/subkey snapshot or order-metadata partial-failure contract. The existing Kudu backup provider requires elevation and writes integrity seals under HKLM; the Privacy Traces panel only owns the POSIX provider. A safe implementation needs a verifiable non-elevated HKCU backup path, exact list snapshots, revalidation after backup, a grouped clear action, and localized partial results. No admin-only behavior narrowing was introduced.
 - macOS `LSQuarantineEvent` remains unimplemented. Upstream validates the database by path and later opens it again through SQLite; `-nofollow` prevents a symlink but not replacement of a regular file between validation and open, and WAL/SHM identity is not snapshotted. A safe implementation needs a custom SQLite VFS constrained to the retained directory fd and `openat`/`O_NOFOLLOW`, with cancellable bounded transactions and explicit secure-delete/checkpoint partial status. No path-based subprocess mutation was introduced.
 - No tests or builds were run for these read-only contract audits. Legacy files remain pending parity and reachability review.
+
+## 2026-11-19 Batch 35 Windows registry MRU migration
+
+- The shared Material Privacy Traces panel now uses an app-core provider contract. POSIX keeps its descriptor-relative file identity checks; Windows adds the eight Kudu v3.8.0 HKCU registry lists: RecentDocs, RunMRU, TypedPaths, WordWheelQuery, OpenSavePidlMRU, LastVisitedPidlMRU, Map Network Drive MRU, and Remote Desktop Default MRU0–MRU9.
+- Registry candidates expose only an opaque ID, localized category, and entry count. The Windows provider keeps exact typed/raw value snapshots in memory, uses bounded value/key/byte counts, and refuses to mutate if the list changes before or after backup. Only matching name/type values and eligible leaf sublists are removed; ordering values are last and remain when an earlier deletion is incomplete.
+- Each selected list is exported to the existing Kudu backup folder and validated against the exact HKCU SOFTWARE list scope before cleanup. A SHA-256 seal is stored under the current user's HKCU Kudu key, so backup and cleanup can run without elevation. Recovery Centre retains its existing administrator requirement for registry import. The per-user seal detects accidental or mismatched-file changes; it does not protect against a compromised same-user account.
+- Simplified Chinese, Traditional Chinese, and English labels describe the Windows lists and registry-entry counts. No Jump Lists, ShellBags, UserAssist, Timeline, Recall, clipboard history, or first-party legacy source was added or removed.
+- Verification: targeted leaf-source Rust 2021 formatting, `git diff --check`, and locked offline macOS `app-unified` host `cargo check` passed. Direct host compilation of `app-platform-windows` is not a valid Windows check and fails on existing `std::os::windows`/Windows API references; the Windows GNU target library is absent. No tests, Windows target build, GUI, registry scan, or cleanup were run.

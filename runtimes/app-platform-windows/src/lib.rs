@@ -148,6 +148,8 @@ mod kudu_network_cleanup;
 mod kudu_performance_monitor;
 #[path = "features/security/kudu_privacy_shield.rs"]
 mod kudu_privacy_shield;
+#[path = "features/cleanup/kudu_privacy_traces.rs"]
+mod kudu_privacy_traces;
 #[path = "features/applications/kudu_programs.rs"]
 mod kudu_programs;
 #[path = "features/system/kudu_recovery.rs"]
@@ -379,6 +381,7 @@ pub use kudu_metrics::WindowsKuduMetrics;
 pub use kudu_network_cleanup::WindowsKuduNetworkCleanup;
 pub use kudu_performance_monitor::WindowsKuduPerformanceMonitor;
 pub use kudu_privacy_shield::WindowsKuduPrivacyShield;
+pub use kudu_privacy_traces::WindowsKuduPrivacyTraces;
 pub use kudu_programs::WindowsKuduPrograms;
 pub use kudu_recovery::WindowsKuduRecovery;
 pub use kudu_recycle_bin::WindowsKuduRecycleBinProvider;

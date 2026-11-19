@@ -1748,3 +1748,11 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Pi Material `/reload` 现复用既有资源重载 API 和状态面板；忙碌时保持 idle-only 拒绝，重载期间不会重复入队。slash 命令、autocomplete 和 `/help` 支持三语；重载仍由 pi-rust 后端验证已批准扩展并刷新资源。
 - 验证：锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified`、定向 Rust 2021 rustfmt、本地化/引用静态检查、`git diff --check` 与 planning validator 通过。没有运行测试或 GUI/实际扩展操作。
 - tracked 源文件计数维持 Rust 730、JS/TS 552、PowerShell-family 229（含 `.ps1xml`）、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0；此计数不代表迁移率，整体迁移和旧语言清理未完成。
+
+## 2026-11-19 Batch 35 Rust 迁移增量
+
+- Windows Kudu Privacy Traces 的 8 组注册表 MRU 已接入 Rust Material 页：RecentDocs、RunMRU、TypedPaths、WordWheelQuery、OpenSavePidlMRU、LastVisitedPidlMRU、Map Network Drive MRU、Remote Desktop Default（MRU0–MRU9）。扫描只处理当前用户 HKCU；候选不显示注册表路径或数据，只展示三语类别与条目数。
+- app-core 增加跨平台 Privacy Traces provider/candidate contract，POSIX provider 继续使用原文件描述符身份校验。Windows provider 对值名称、注册表类型和原始字节建立限额快照；每组先导出并验证现有 Kudu `.reg` 备份，写入当前用户 HKCU SHA-256 密封，再复核快照。只删除名称和类型均符合规则的值，以及无子项、无额外值的 MRU 子键；MRU 顺序值仅在前序删除完整成功后最后处理。
+- 非管理员用户可生成当前用户注册表备份并执行 HKCU 清理；Recovery Centre 的注册表导入仍沿用现有管理员权限要求。该密封不防御同一用户账户被攻陷。Jump Lists、ShellBags、UserAssist、Timeline、Recall 与剪贴板历史未加入。
+- 上游对照：Kudu v3.8.0，commit `f7fbe86ff8b604349ff91cb0c47ebdafb67f01a9`，MIT；没有复制或修改上游 TypeScript，也没有删除旧语言源码。
+- 验证：锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified`、变更叶文件格式检查与 `git diff --check` 通过。Windows GNU target 标准库缺失；直接在 macOS host 检查 Windows adapter 会因其 Windows 专属标准库/API 失败，不能作为 Windows 编译证据。未运行测试、GUI、Windows target、注册表扫描或实际清理；全工程 Rust 迁移和 legacy reachability 审计仍未完成。

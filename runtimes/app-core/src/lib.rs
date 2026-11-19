@@ -164,6 +164,16 @@ pub mod kudu_performance_apps;
 pub mod kudu_performance_monitor;
 #[path = "features/security/kudu_privacy_shield.rs"]
 pub mod kudu_privacy_shield;
+#[path = "features/cleanup/kudu_privacy_trace_candidate.rs"]
+pub mod kudu_privacy_trace_candidate;
+#[path = "features/cleanup/kudu_privacy_trace_clean_result.rs"]
+pub mod kudu_privacy_trace_clean_result;
+#[path = "features/cleanup/kudu_privacy_trace_kind.rs"]
+pub mod kudu_privacy_trace_kind;
+#[path = "features/cleanup/kudu_privacy_trace_provider.rs"]
+pub mod kudu_privacy_trace_provider;
+#[path = "features/cleanup/kudu_privacy_trace_scan.rs"]
+pub mod kudu_privacy_trace_scan;
 #[path = "features/applications/kudu_programs.rs"]
 pub mod kudu_programs;
 #[path = "features/system/kudu_recovery.rs"]

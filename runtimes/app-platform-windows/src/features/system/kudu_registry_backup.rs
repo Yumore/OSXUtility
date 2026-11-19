@@ -74,6 +74,25 @@ impl KuduRegistryBackupProvider for WindowsKuduRegistryBackup {
         }
     }
 
+    fn create_privacy_trace_backup(
+        &self,
+        key: &str,
+        cancel: &app_core::cancellation::CancellationToken,
+    ) -> Result<(), String> {
+        #[cfg(windows)]
+        {
+            let _guard = REGISTRY_BACKUP_LOCK
+                .lock()
+                .map_err(|_| "Kudu 注册表备份操作锁已损坏。".to_owned())?;
+            create_privacy_trace_backup(key, cancel)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (key, cancel);
+            Err("隐私痕迹注册表备份仅支持 Windows。".to_owned())
+        }
+    }
+
     fn is_elevated(&self) -> bool {
         #[cfg(windows)]
         {
@@ -232,6 +251,151 @@ fn create_cleaner_backup(
         return Err(error);
     }
     Ok(())
+}
+
+#[cfg(windows)]
+fn create_privacy_trace_backup(
+    key: &str,
+    cancellation: &app_core::cancellation::CancellationToken,
+) -> Result<(), String> {
+    if !super::kudu_privacy_traces::is_allowed_privacy_trace_key(key) {
+        return Err("Privacy trace backup target is not in the allowlist.".to_owned());
+    }
+    if !key
+        .get(.."HKEY_CURRENT_USER\\SOFTWARE\\".len())
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("HKEY_CURRENT_USER\\SOFTWARE\\"))
+    {
+        return Err("Privacy trace backup target is outside HKCU SOFTWARE.".to_owned());
+    }
+    let cancel = cancellation.shared_flag();
+    check_backup_cancelled(&cancel)?;
+    let directory = prepare_backup_directory(&backup_directory()?)?;
+    let mut random = [0u8; 16];
+    getrandom::fill(&mut random)
+        .map_err(|error| format!("Generate privacy trace backup id failed: {error}"))?;
+    let suffix = random
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    let staging_directory = directory.join(format!(".privacy-trace-stage-{suffix}"));
+    fs::create_dir(&staging_directory)
+        .map_err(|error| format!("Create privacy trace staging directory failed: {error}"))?;
+    let result = (|| {
+        let staging_metadata = fs::symlink_metadata(&staging_directory)
+            .map_err(|error| format!("Check privacy trace staging directory failed: {error}"))?;
+        let canonical_staging = fs::canonicalize(&staging_directory)
+            .map_err(|error| format!("Resolve privacy trace staging directory failed: {error}"))?;
+        if !staging_metadata.is_dir()
+            || staging_metadata.file_type().is_symlink()
+            || canonical_staging.parent() != Some(directory.as_path())
+        {
+            return Err(
+                "Privacy trace staging directory is not an ordinary child directory.".to_owned(),
+            );
+        }
+        let export_path = canonical_staging.join("privacy.reg");
+        let args = vec![
+            OsString::from("export"),
+            OsString::from(key),
+            export_path.as_os_str().to_os_string(),
+            OsString::from("/y"),
+        ];
+        run_reg_cancellable(&args, Duration::from_secs(60), Some(&cancel))?;
+        check_backup_cancelled(&cancel)?;
+        let metadata = fs::symlink_metadata(&export_path)
+            .map_err(|error| format!("Read privacy trace export status failed: {error}"))?;
+        let canonical_export = fs::canonicalize(&export_path)
+            .map_err(|error| format!("Resolve privacy trace export failed: {error}"))?;
+        if !metadata.is_file()
+            || metadata.file_type().is_symlink()
+            || canonical_export.parent() != Some(canonical_staging.as_path())
+        {
+            return Err(
+                "Privacy trace export is not a regular file in the private staging directory."
+                    .to_owned(),
+            );
+        }
+        let bytes = read_limited_file(&canonical_export, KUDU_REGISTRY_BACKUP_MAX_BYTES as u64)?;
+        let parsed = app_core::kudu_registry_backup::parse_registry_export(&bytes, false)
+            .map_err(|blocked| registry_block_message(blocked).to_owned())?;
+        let expected_key = key.to_ascii_uppercase();
+        if parsed.sections.is_empty()
+            || parsed.sections.iter().any(|section| {
+                let actual = section.key.to_ascii_uppercase();
+                actual != expected_key && !actual.starts_with(&(expected_key.clone() + "\\"))
+            })
+        {
+            return Err(
+                "Privacy trace export contains data outside the reviewed registry list.".to_owned(),
+            );
+        }
+        let timestamp = system_time_to_iso8601(SystemTime::now())
+            .ok_or_else(|| "Read system time failed while naming privacy trace backup.".to_owned())?
+            .replace([':', '.'], "-");
+        let category = super::kudu_privacy_traces::privacy_trace_backup_category(key)
+            .ok_or_else(|| "Privacy trace backup category is unknown.".to_owned())?;
+        let name = format!("privacy-traces-backup-{timestamp}-{category}-{suffix}.reg");
+        if !is_valid_registry_backup_name(&name) {
+            return Err("Privacy trace backup name exceeded the supported limit.".to_owned());
+        }
+        let assessment = assess_registry_backup(&name, &bytes, true);
+        if let Some(blocked) = assessment.blocked {
+            return Err(format!(
+                "Privacy trace backup was blocked: {}",
+                registry_block_message(blocked)
+            ));
+        }
+        if assessment.keys.len() != 1 || !assessment.keys[0].eq_ignore_ascii_case(key) {
+            return Err(
+                "Privacy trace backup root does not match the reviewed registry list.".to_owned(),
+            );
+        }
+        check_backup_cancelled(&cancel)?;
+        let destination = directory.join(&name);
+        write_new_file(&destination, &bytes)?;
+        let published = (|| {
+            let file_metadata = fs::symlink_metadata(&destination)
+                .map_err(|error| format!("Check published privacy trace backup failed: {error}"))?;
+            let canonical = fs::canonicalize(&destination).map_err(|error| {
+                format!("Resolve published privacy trace backup failed: {error}")
+            })?;
+            if !file_metadata.is_file()
+                || file_metadata.file_type().is_symlink()
+                || canonical.parent() != Some(directory.as_path())
+                || file_metadata.len() != bytes.len() as u64
+            {
+                return Err(
+                    "Published privacy trace backup is not a regular file in the backup directory."
+                        .to_owned(),
+                );
+            }
+            if read_limited_file(&canonical, KUDU_REGISTRY_BACKUP_MAX_BYTES as u64)? != bytes {
+                return Err("Published privacy trace backup changed after export.".to_owned());
+            }
+            check_backup_cancelled(&cancel)?;
+            write_privacy_trace_backup_seal(&directory, &name, &bytes)?;
+            let seals = read_backup_seals(&directory)?;
+            let expected =
+                crate::sha256::sha256_bytes(&bytes).map_err(|error| error.to_string())?;
+            if seals.get(&name.to_lowercase()) != Some(&expected)
+                || read_limited_file(&canonical, KUDU_REGISTRY_BACKUP_MAX_BYTES as u64)? != bytes
+            {
+                return Err(
+                    "Privacy trace backup integrity seal failed read-back verification.".to_owned(),
+                );
+            }
+            check_backup_cancelled(&cancel)
+        })();
+        if published.is_err() {
+            let _ = remove_backup_seal(&directory, &name);
+            let _ = fs::remove_file(&destination);
+        }
+        published?;
+        prune_privacy_trace_backups(&directory, &name, category);
+        Ok(())
+    })();
+    let _ = fs::remove_dir_all(&staging_directory);
+    result
 }
 
 #[cfg(windows)]
@@ -1257,10 +1421,23 @@ fn probe_registry_keys(
 
 #[cfg(windows)]
 fn read_backup_seals(directory: &Path) -> Result<HashMap<String, String>, String> {
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+
+    let mut seals = read_backup_seals_from_hive(directory, HKEY_CURRENT_USER).unwrap_or_default();
+    // A machine seal is authoritative if both stores contain the same name.
+    seals.extend(read_backup_seals_from_hive(directory, HKEY_LOCAL_MACHINE)?);
+    Ok(seals)
+}
+
+#[cfg(windows)]
+fn read_backup_seals_from_hive(
+    directory: &Path,
+    hive: windows::Win32::System::Registry::HKEY,
+) -> Result<HashMap<String, String>, String> {
     use windows::core::{PCWSTR, PWSTR};
     use windows::Win32::Foundation::{ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS};
     use windows::Win32::System::Registry::{
-        RegEnumValueW, RegOpenKeyExW, HKEY, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY, REG_SZ,
+        RegEnumValueW, RegOpenKeyExW, HKEY, KEY_READ, KEY_WOW64_64KEY, REG_SZ,
     };
 
     let seal_key = seal_key_for(directory)?;
@@ -1268,7 +1445,7 @@ fn read_backup_seals(directory: &Path) -> Result<HashMap<String, String>, String
     let mut key = HKEY(0);
     let status = unsafe {
         RegOpenKeyExW(
-            HKEY_LOCAL_MACHINE,
+            hive,
             PCWSTR::from_raw(wide_path.as_ptr()),
             0,
             KEY_READ | KEY_WOW64_64KEY,
@@ -1342,24 +1519,53 @@ fn read_backup_seals(directory: &Path) -> Result<HashMap<String, String>, String
 
 #[cfg(windows)]
 fn write_backup_seal(directory: &Path, name: &str, bytes: &[u8]) -> Result<(), String> {
+    if !unsafe { windows::Win32::UI::Shell::IsUserAnAdmin().as_bool() } {
+        return Err("写入注册表备份完整性密封需要管理员权限。".to_owned());
+    }
+    write_backup_seal_for_hive(
+        directory,
+        name,
+        bytes,
+        windows::Win32::System::Registry::HKEY_LOCAL_MACHINE,
+    )
+}
+
+#[cfg(windows)]
+fn write_privacy_trace_backup_seal(
+    directory: &Path,
+    name: &str,
+    bytes: &[u8],
+) -> Result<(), String> {
+    write_backup_seal_for_hive(
+        directory,
+        name,
+        bytes,
+        windows::Win32::System::Registry::HKEY_CURRENT_USER,
+    )
+}
+
+#[cfg(windows)]
+fn write_backup_seal_for_hive(
+    directory: &Path,
+    name: &str,
+    bytes: &[u8],
+    hive: windows::Win32::System::Registry::HKEY,
+) -> Result<(), String> {
     use windows::core::PCWSTR;
     use windows::Win32::System::Registry::{
-        RegCloseKey, RegCreateKeyExW, RegSetValueExW, HKEY, HKEY_LOCAL_MACHINE, KEY_WOW64_64KEY,
-        KEY_WRITE, REG_OPEN_CREATE_OPTIONS, REG_SZ,
+        RegCloseKey, RegCreateKeyExW, RegSetValueExW, HKEY, KEY_WOW64_64KEY, KEY_WRITE,
+        REG_OPEN_CREATE_OPTIONS, REG_SZ,
     };
 
     if !is_sealable_name(name) {
         return Err("注册表备份名称不符合密封规则。".to_owned());
-    }
-    if !unsafe { windows::Win32::UI::Shell::IsUserAnAdmin().as_bool() } {
-        return Err("写入注册表备份完整性密封需要管理员权限。".to_owned());
     }
     let digest = crate::sha256::sha256_bytes(bytes).map_err(|error| error.to_string())?;
     let subkey = to_wide(&seal_key_for(directory)?);
     let mut key = HKEY(0);
     let status = unsafe {
         RegCreateKeyExW(
-            HKEY_LOCAL_MACHINE,
+            hive,
             PCWSTR::from_raw(subkey.as_ptr()),
             0,
             PCWSTR::null(),
@@ -1401,20 +1607,40 @@ fn write_backup_seal(directory: &Path, name: &str, bytes: &[u8]) -> Result<(), S
 
 #[cfg(windows)]
 fn remove_backup_seal(directory: &Path, name: &str) -> Result<(), String> {
-    use windows::core::PCWSTR;
-    use windows::Win32::System::Registry::{
-        RegCloseKey, RegDeleteValueW, RegOpenKeyExW, HKEY, HKEY_LOCAL_MACHINE, KEY_WOW64_64KEY,
-        KEY_WRITE,
-    };
-
-    if !is_sealable_name(name) || !unsafe { windows::Win32::UI::Shell::IsUserAnAdmin().as_bool() } {
+    if !is_sealable_name(name) {
         return Ok(());
     }
+    remove_backup_seal_from_hive(
+        directory,
+        name,
+        windows::Win32::System::Registry::HKEY_CURRENT_USER,
+    )?;
+    if unsafe { windows::Win32::UI::Shell::IsUserAnAdmin().as_bool() } {
+        remove_backup_seal_from_hive(
+            directory,
+            name,
+            windows::Win32::System::Registry::HKEY_LOCAL_MACHINE,
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn remove_backup_seal_from_hive(
+    directory: &Path,
+    name: &str,
+    hive: windows::Win32::System::Registry::HKEY,
+) -> Result<(), String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegDeleteValueW, RegOpenKeyExW, HKEY, KEY_WOW64_64KEY, KEY_WRITE,
+    };
+
     let subkey = to_wide(&seal_key_for(directory)?);
     let mut key = HKEY(0);
     let status = unsafe {
         RegOpenKeyExW(
-            HKEY_LOCAL_MACHINE,
+            hive,
             PCWSTR::from_raw(subkey.as_ptr()),
             0,
             KEY_WRITE | KEY_WOW64_64KEY,
@@ -1446,7 +1672,7 @@ fn sweep_backup_seals(
     for (name, hash) in seals {
         if present.contains(&name) {
             kept.insert(name, hash);
-        } else if unsafe { windows::Win32::UI::Shell::IsUserAnAdmin().as_bool() } {
+        } else {
             let _ = remove_backup_seal(directory, &name);
         }
     }
@@ -1469,6 +1695,28 @@ fn prune_pre_restore_backups(directory: &Path, current: &str) {
         .collect::<Vec<_>>();
     older.sort_by(|left, right| right.cmp(left));
     for name in older.into_iter().skip(PRE_RESTORE_BACKUPS_KEPT - 1) {
+        if fs::remove_file(directory.join(&name)).is_ok() {
+            let _ = remove_backup_seal(directory, &name);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn prune_privacy_trace_backups(directory: &Path, current: &str, category: &str) {
+    let Ok(names) = backup_file_names(directory) else {
+        return;
+    };
+    let marker = format!("-{category}-").to_ascii_lowercase();
+    let mut older = names
+        .into_iter()
+        .filter(|name| {
+            name != &current.to_lowercase()
+                && name.starts_with("privacy-traces-backup-")
+                && name.contains(&marker)
+        })
+        .collect::<Vec<_>>();
+    older.sort_by(|left, right| right.cmp(left));
+    for name in older.into_iter().skip(2) {
         if fs::remove_file(directory.join(&name)).is_ok() {
             let _ = remove_backup_seal(directory, &name);
         }

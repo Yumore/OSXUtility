@@ -1,8 +1,10 @@
 use app_core::cancellation::CancellationToken;
-use app_platform_posix::{
-    PosixKuduPrivacyTraces, PosixPrivacyTraceCleanResult, PosixPrivacyTraceKind,
-    PosixPrivacyTraceScan,
-};
+use app_core::kudu_privacy_trace_clean_result::KuduPrivacyTraceCleanResult;
+use app_core::kudu_privacy_trace_kind::KuduPrivacyTraceKind;
+use app_core::kudu_privacy_trace_provider::KuduPrivacyTraceProvider;
+use app_core::kudu_privacy_trace_scan::KuduPrivacyTraceScan;
+#[cfg(unix)]
+use app_platform_posix::PosixKuduPrivacyTraces;
 use eframe::egui;
 use std::collections::HashSet;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -10,10 +12,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub(super) struct KuduPrivacyTracesPanel {
-    provider: Arc<PosixKuduPrivacyTraces>,
-    scan: Option<PosixPrivacyTraceScan>,
-    scan_receiver: Option<Receiver<Result<PosixPrivacyTraceScan, String>>>,
-    clean_receiver: Option<Receiver<Result<PosixPrivacyTraceCleanResult, String>>>,
+    provider: Arc<dyn KuduPrivacyTraceProvider>,
+    scan: Option<KuduPrivacyTraceScan>,
+    scan_receiver: Option<Receiver<Result<KuduPrivacyTraceScan, String>>>,
+    clean_receiver: Option<Receiver<Result<KuduPrivacyTraceCleanResult, String>>>,
     cancellation: CancellationToken,
     selected: HashSet<String>,
     confirmed: bool,
@@ -24,13 +26,18 @@ enum PanelMessage {
     ScanFailed,
     ScanCancelled,
     CleanFailed,
-    CleanFinished(PosixPrivacyTraceCleanResult),
+    CleanFinished(KuduPrivacyTraceCleanResult),
 }
 
 impl Default for KuduPrivacyTracesPanel {
     fn default() -> Self {
+        #[cfg(unix)]
+        let provider: Arc<dyn KuduPrivacyTraceProvider> = Arc::new(PosixKuduPrivacyTraces::new());
+        #[cfg(windows)]
+        let provider: Arc<dyn KuduPrivacyTraceProvider> =
+            Arc::new(app_platform_windows::WindowsKuduPrivacyTraces::new());
         Self {
-            provider: Arc::new(PosixKuduPrivacyTraces::new()),
+            provider,
             scan: None,
             scan_receiver: None,
             clean_receiver: None,
@@ -116,14 +123,18 @@ impl KuduPrivacyTracesPanel {
         language: crate::language::Language,
         other_operations_busy: bool,
     ) {
-        ui.label(crate::language::text(
-            language,
+        #[cfg(windows)]
+        let (description_key, limitations_key) = (
+            "kudu_privacy_trace_description_windows",
+            "kudu_privacy_trace_limitations_windows",
+        );
+        #[cfg(not(windows))]
+        let (description_key, limitations_key) = (
             "kudu_privacy_trace_description",
-        ));
-        ui.small(crate::language::text(
-            language,
             "kudu_privacy_trace_limitations",
-        ));
+        );
+        ui.label(crate::language::text(language, description_key));
+        ui.small(crate::language::text(language, limitations_key));
         ui.horizontal(|ui| {
             let scan_label = if self.scan.is_some() {
                 "kudu_privacy_trace_rescan"
@@ -132,9 +143,7 @@ impl KuduPrivacyTracesPanel {
             };
             if ui
                 .add_enabled(
-                    !self.is_busy()
-                        && !other_operations_busy
-                        && PosixKuduPrivacyTraces::supported(),
+                    !self.is_busy() && !other_operations_busy && self.provider.is_supported(),
                     egui::Button::new(crate::language::text(language, scan_label)),
                 )
                 .clicked()
@@ -152,13 +161,12 @@ impl KuduPrivacyTracesPanel {
             }
         });
 
-        if !PosixKuduPrivacyTraces::supported() {
+        if !self.provider.is_supported() {
             ui.colored_label(
                 app_material::warning(),
                 crate::language::text(language, "kudu_privacy_trace_unsupported_platform"),
             );
         }
-
         if self.scan_receiver.is_some() {
             crate::loading(
                 ui,
@@ -210,8 +218,17 @@ impl KuduPrivacyTracesPanel {
                     for (index, candidate) in scan.candidates.iter().enumerate() {
                         let kind = kind_language_key(candidate.kind);
                         let mut selected = self.selected.contains(&candidate.id);
-                        let response = ui.checkbox(
-                            &mut selected,
+                        let label = if let Some(entry_count) = candidate.entry_count {
+                            crate::language::text_with_values(
+                                language,
+                                "kudu_privacy_trace_registry_candidate",
+                                &[
+                                    ("index", (index + 1).to_string()),
+                                    ("kind", crate::language::text(language, kind).to_owned()),
+                                    ("count", entry_count.to_string()),
+                                ],
+                            )
+                        } else {
                             crate::language::text_with_values(
                                 language,
                                 "kudu_privacy_trace_candidate",
@@ -220,8 +237,9 @@ impl KuduPrivacyTracesPanel {
                                     ("kind", crate::language::text(language, kind).to_owned()),
                                     ("size", format_bytes(candidate.size_bytes)),
                                 ],
-                            ),
-                        );
+                            )
+                        };
+                        let response = ui.checkbox(&mut selected, label);
                         if response.changed() {
                             self.confirmed = false;
                             if selected {
@@ -247,7 +265,10 @@ impl KuduPrivacyTracesPanel {
             );
             if ui
                 .add_enabled(
-                    self.confirmed && !self.is_busy() && !other_operations_busy,
+                    self.confirmed
+                        && !self.is_busy()
+                        && !other_operations_busy
+                        && self.provider.can_clean(),
                     egui::Button::new(crate::language::text(
                         language,
                         "kudu_privacy_trace_clean_selected",
@@ -302,13 +323,29 @@ impl KuduPrivacyTracesPanel {
     }
 }
 
-fn kind_language_key(kind: PosixPrivacyTraceKind) -> &'static str {
+fn kind_language_key(kind: KuduPrivacyTraceKind) -> &'static str {
     match kind {
-        PosixPrivacyTraceKind::ShellHistory => "kudu_privacy_trace_kind_shell",
-        PosixPrivacyTraceKind::GtkRecentFiles => "kudu_privacy_trace_kind_gtk",
-        PosixPrivacyTraceKind::KdeRecentDocuments => "kudu_privacy_trace_kind_kde",
-        PosixPrivacyTraceKind::MacRecentItems => "kudu_privacy_trace_kind_macos_recent",
-        PosixPrivacyTraceKind::MacAppRecentDocuments => "kudu_privacy_trace_kind_macos_apps",
+        KuduPrivacyTraceKind::ShellHistory => "kudu_privacy_trace_kind_shell",
+        KuduPrivacyTraceKind::GtkRecentFiles => "kudu_privacy_trace_kind_gtk",
+        KuduPrivacyTraceKind::KdeRecentDocuments => "kudu_privacy_trace_kind_kde",
+        KuduPrivacyTraceKind::MacRecentItems => "kudu_privacy_trace_kind_macos_recent",
+        KuduPrivacyTraceKind::MacAppRecentDocuments => "kudu_privacy_trace_kind_macos_apps",
+        KuduPrivacyTraceKind::WindowsRecentDocuments => {
+            "kudu_privacy_trace_kind_windows_recent_documents"
+        }
+        KuduPrivacyTraceKind::WindowsRunHistory => "kudu_privacy_trace_kind_windows_run_history",
+        KuduPrivacyTraceKind::WindowsTypedPaths => "kudu_privacy_trace_kind_windows_typed_paths",
+        KuduPrivacyTraceKind::WindowsSearchHistory => {
+            "kudu_privacy_trace_kind_windows_search_history"
+        }
+        KuduPrivacyTraceKind::WindowsOpenSaveHistory => "kudu_privacy_trace_kind_windows_open_save",
+        KuduPrivacyTraceKind::WindowsOpenSaveFolders => {
+            "kudu_privacy_trace_kind_windows_open_save_folders"
+        }
+        KuduPrivacyTraceKind::WindowsNetworkDriveHistory => {
+            "kudu_privacy_trace_kind_windows_network_drive"
+        }
+        KuduPrivacyTraceKind::WindowsRemoteDesktopHistory => "kudu_privacy_trace_kind_windows_rdp",
     }
 }
 

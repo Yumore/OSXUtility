@@ -15,7 +15,7 @@ pub(super) enum CleanupTab {
     Duplicates,
     EmptyFolders,
     OrphanedLeftovers,
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     KuduPrivacyTraces,
     #[cfg(target_os = "macos")]
     MacOsCaches,
@@ -71,6 +71,10 @@ pub(super) enum CleanupTab {
 
 impl UnifiedApp {
     pub(super) fn show_cleanup(&mut self, ui: &mut egui::Ui) {
+        #[cfg(windows)]
+        let privacy_trace_description_key = "kudu_privacy_trace_description_windows";
+        #[cfg(not(windows))]
+        let privacy_trace_description_key = "kudu_privacy_trace_description";
         ui.heading(crate::language::text(
             self.preferences.language,
             "nav_cleanup",
@@ -268,6 +272,10 @@ impl UnifiedApp {
                 self.preferences.language,
                 "invalid_shortcuts_overview",
             )),
+            CleanupTab::KuduPrivacyTraces => ui.label(crate::language::text(
+                self.preferences.language,
+                privacy_trace_description_key,
+            )),
             CleanupTab::NetworkCleanup => ui.label(crate::language::text(
                 self.preferences.language,
                 "cleanup_overview_network",
@@ -315,10 +323,10 @@ impl UnifiedApp {
         };
         #[cfg(not(windows))]
         match self.cleanup_tab {
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             CleanupTab::KuduPrivacyTraces => ui.label(crate::language::text(
                 self.preferences.language,
-                "kudu_privacy_trace_description",
+                privacy_trace_description_key,
             )),
             #[cfg(target_os = "macos")]
             CleanupTab::MacOsCaches => ui.label(crate::language::text(
@@ -366,7 +374,7 @@ impl UnifiedApp {
                 CleanupTab::MacOsCaches,
                 crate::language::text(self.preferences.language, "cleanup_tab_macos_caches"),
             );
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             ui.selectable_value(
                 &mut self.cleanup_tab,
                 CleanupTab::KuduPrivacyTraces,
@@ -526,7 +534,7 @@ impl UnifiedApp {
         ui.add_space(10.0);
         let show_folder_path = self.cleanup_tab != CleanupTab::OrphanedLeftovers;
         let show_folder_path = show_folder_path && self.cleanup_tab != CleanupTab::Duplicates;
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         let show_folder_path =
             show_folder_path && self.cleanup_tab != CleanupTab::KuduPrivacyTraces;
         #[cfg(windows)]
@@ -827,7 +835,7 @@ impl UnifiedApp {
             CleanupTab::FileShredder => {}
             #[cfg(target_os = "macos")]
             CleanupTab::MacOsCaches => {}
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             CleanupTab::KuduPrivacyTraces => {}
         });
         if self.cleanup_tab == CleanupTab::LargeFiles {
@@ -849,7 +857,7 @@ impl UnifiedApp {
             });
         }
         match self.cleanup_tab {
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             CleanupTab::KuduPrivacyTraces => self.kudu_privacy_traces_panel.show(
                 ui,
                 self.preferences.language,

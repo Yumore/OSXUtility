@@ -386,3 +386,8 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - Pi `/name` 已接入统一 Material Agent。Windows 温度筛选只对齐既有 Rust provider；该 Kudu provider 尚未接入 app-unified 监控 UI，因此不据此关闭旧监控界面迁移。Cleaner 计划页主要流程已有 Rust Material 对应；Linux 防火墙 HealthReport 仍缺共享 contract。
 - Windows registry MRU、macOS quarantine SQLite、Linux firewall report、其它 Kudu/Pi/Cleaner 功能与 legacy reachability 仍开放；没有删除 JS/TS、PowerShell 或 Python 源码。tracked source counts：Rust 726、JS/TS-family 553、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。
 - macOS host Cargo check 与定向格式/差异检查通过；Windows target 标准库不可用，未运行测试、Windows/Linux target、UI 或运行时验证。
+## 2026-11-19 Batch 35 旧源码清理门复核
+
+- Windows Kudu 的 8 组 HKCU 注册表 MRU 已有 Rust provider、共享 Material 审核入口和现有 Kudu 备份接缝；macOS quarantine SQLite、其它 Kudu/Pi/Cleaner 功能及 legacy reachability 仍未全部闭环。
+- 本批没有删除 PowerShell、JS/TS、Python 或其它旧语言源码；须等待全工程 parity 与引用审查完成后再清理。
+- 锁定离线 macOS `app-unified` host Cargo check、定向格式检查和 `git diff --check` 通过。Windows target 标准库缺失，未运行测试、GUI、注册表扫描或实际清理。
