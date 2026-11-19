@@ -12,6 +12,7 @@
 - Compared Machunt output modes: the native Rust Material panel showed the report but did not export files. Selected this as the next bounded parity slice.
 - Added text, JSON, and self-contained HTML renderers; report output is capped at 2 MiB and dynamic HTML values are escaped.
 - Added native save dialogs, a localized disclosure and generic save status, and the batch note to the existing migration demand/logger.
+- Committed as `e12e50b0` (`feat(machunt): export native audit reports`) and pushed to `origin/main`; local and remote refs match.
 
 ### Verification
 | Check | Expected | Actual | Status |
@@ -28,4 +29,4 @@
 - Legacy Machunt script and license remain; standalone parity/reachability and whole-project migration are incomplete.
 
 ### Outstanding
-- Commit one scoped change set and push under the user's existing authorization after successful review.
+- Project-wide Rust parity, Android's diagnostic-only device recipes, and legacy-source reachability/cleanup remain in the broader migration goal.

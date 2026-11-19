@@ -33,10 +33,10 @@ Continue migrating the project to Rust and the unified egui + Material app. This
 - **Status:** complete
 
 ### Phase 5: Delivery
-- [ ] Create one scoped local commit after review.
-- [ ] Push under the user's existing explicit authorization and verify `HEAD == origin/main`.
-- [ ] Report validation limits and remaining project migration gaps.
-- **Status:** pending
+- [x] Create one scoped local commit after review (`e12e50b0`).
+- [x] Push under the user's existing explicit authorization and verify `HEAD == origin/main`.
+- [x] Report validation limits and remaining project migration gaps.
+- **Status:** complete
 
 ## Decisions
 - Keep the legacy Machunt script and MIT notice as upstream reference; standalone reachability and full parity are still under review.
