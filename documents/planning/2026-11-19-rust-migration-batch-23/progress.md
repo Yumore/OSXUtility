@@ -3,8 +3,9 @@
 ## Session: 2026-11-19
 
 ### Current Status
-- **Phase:** 4 - Testing & Verification
+- **Phase:** 5 - Delivery
 - **Started:** 2026-11-19
+- **Status:** Batch 23 implementation and evidence delivered; project-wide Rust migration remains active.
 
 ### Actions Taken
 - Verified clean `main` at `01361c1a` with `origin/main` matching; Batch 22 is complete and pushed.
@@ -21,6 +22,8 @@
 - Windows target enumeration was unavailable because `rustup` is not on the current shell PATH; no Windows/Linux target or app-cli compile evidence was produced. No tests, UI, device, or runtime validation was performed.
 - Updated the existing cross-platform migration demand/logger plus this batch plan to record the features, the open size-sort gap, source inventory, validation evidence, and target limitations.
 - Created separate reviewed feature commits: `20920aec` (Android finalize guidance), `d29ec26b` (Cleaner rule list sorting), and `b1331fc1` (Pi `/thinking` and `/compact`). No code commit contains another feature's locale keys.
+- Created initial documentation delivery commit `632488e9`; pushed it with all three feature commits, fetched after push, and verified `HEAD == origin/main == 632488e9d84b2d5aef8b67c7219a8e1b9a23c6bc` with a clean worktree.
+- Recorded the remaining work: Cleaner size sorting, unmapped Pi built-ins/full help, Windows CLI target compilation, other Windows/macOS safety gaps, and the project-wide legacy source reachability/removal gates.
 
 ### Test Results
 | Test | Expected | Actual | Status |

@@ -8,11 +8,11 @@ Deliver a bounded set of source-proven Rust feature migrations while preserving 
 
 ## Next Step
 
-Update the existing demand/logger with exact validation limits, create separate feature/docs commits, push, and verify the remote head.
+Batch 23 is delivered. Continue the still-active whole-project migration with the next source-proven parity gaps.
 
 ## Current Phase
 
-Phase 4 - Testing & Verification
+Phase 5 - Delivery
 
 ## Phases
 
@@ -48,8 +48,8 @@ Break the task into three to seven verifiable phases. Use only `pending`, `in_pr
 
 - [x] Update the existing demand/logger and this plan with evidence.
 - [x] Commit each reviewed feature separately: `20920aec`, `d29ec26b`, `b1331fc1`.
-- [ ] Commit documentation separately, push under standing authorization, and verify the remote head and clean worktree.
-- **Status:** in_progress
+- [x] Commit documentation separately, push under standing authorization, and verify the remote head and clean worktree.
+- **Status:** complete
 
 ## Key Questions
 
