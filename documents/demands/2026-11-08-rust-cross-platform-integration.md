@@ -1645,3 +1645,12 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - 固定 pi-rust `668d7d7b570954715f7781bf22e005ad83d51b2e` 的普通 session JSONL 已由 Material 会话列表 `JsonlSessionRepo` 和上游 session pipeline 共用；durable SQLite 是分离的 journal-frame capability，并非完整 JSONL 历史。本批没有创建第二套历史存储。Windows MRU 与 macOS `LSQuarantineEvent` SQLite 经复核仍缺安全实现接缝：前者需要非提权且可验证的 HKCU 备份、精确分组快照和部分失败契约；后者需要覆盖主库/WAL/SHM 的 descriptor-anchored SQLite VFS。
 - 当前 tracked source inventory：Rust 726、JS/TS 553、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。计数包含上游/打包代码，不能表示功能完成率。Windows/Mac 安全缺口、pi-rust 内建命令映射与其他 legacy 可达性审计仍开放，本批没有删除旧语言源码。
 - 定向 Rust 2021 rustfmt、`git diff --check` 和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；保留既存 Android integration/Homebrew dead-code 警告及 `block 0.1.6` future-incompatibility 提示。未运行测试、GUI/扩展运行、Windows/Linux target 构建或运行。
+
+## 2026-11-19 Batch 22 Rust 迁移增量
+
+- Pi Material Agent composer 为内建和资源 slash 命令接入现有 Rust actions：`/clear`/`/new` 新建会话，`/exit`/`/quit` 关闭窗口，`/model` 唯一 ID 精确切换或打开现有选择器，`/context` 展开资源区，`/session` 打开会话选择器；注册扩展命令复用原回调 JSON，提示模板/技能复用 `invoke_template`/`invoke_skill`。自动补全包含这些可派发命令、原生扩展、模板与技能，简中/繁中/英语文案已添加。
+- `/help`/`/?` 显示本地化“帮助清单未迁移”提示；其他尚未等价映射的 pinned pi-rust 内建命令会显示不可用提示，不再误发模型或由同名扩展覆盖。完整帮助、其余内建命令和模型选择器 query 预填仍未完成。
+- Android Rust CLI 的空设备列表新增数据线、USB 调试授权、无线调试和准备指南提示。没有改变退出码、设备操作、确认或 JSON 行为；Windows app-cli target 未在本机编译。
+- Cleaner Plus Settings 审计确认规则自动保存/保护/恢复、配置目录选择和重置、主题/语言/托盘、磁盘配置刷新、更新、诊断导出及自启动已在 Rust 对应流程覆盖。Python 的 `sidebar_style` 图文方向仍需全局导航与图标设计，本批未用占位图标实现。
+- 当前 Git tracked source inventory：Rust 726、JS/TS 553、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。计数包含上游和打包代码，不是完成率。Kudu Windows registry MRU、macOS quarantine SQLite、Pi 剩余内建命令/完整帮助、Cleaner 侧栏样式、其他 legacy 可达性和清理门仍开放；本批没有删除旧源码。
+- 验证：四个变更 Rust 文件的 Rust 2021 `rustfmt --check` 与 `git diff --check` 通过；锁定离线 macOS host `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过。没有运行测试、UI、Pi 扩展回调、Windows/Linux target、设备或跨平台运行验证。

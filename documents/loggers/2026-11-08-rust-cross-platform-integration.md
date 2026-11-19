@@ -714,3 +714,9 @@ macOS/Linux 统一 Automation 页接入 POSIX schedule store、使用本地时�
 - Windows Kudu registry MRU 需要独立分组快照、重验证、全量备份和部分失败处理契约，当前 Rust generic registry action 不足以安全实现；本批没有迁移 MRU。
 - tracked source count 为 Rust 725、JS/TS 553、PowerShell 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0；不作为完成率。无旧源码删除。
 - 验证：定向 Rustfmt 与 `git diff --check` 通过；`cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 在 macOS host 通过，保留既有 dead-code/future-incompatibility warnings。未运行测试、Windows/Linux target、设备、GUI 或实际 Machunt 扫描。
+
+## 2026-11-19 Batch 22
+
+Pi Material Agent 增加一组可映射到已有 Rust 路由的 slash 行为：新会话、关闭窗口、模型选择、展开资源区、打开会话选择器、注册扩展命令、提示模板和技能。补全包含 `/new`、`/quit` 两个可见别名；隐藏别名只接受手动输入。`/help` 以及未迁移的其它 pinned 内建命令展示三语提示，不进入模型 prompt，也不会被同名扩展/资源覆盖。其余 upstream 内建命令和完整帮助继续未迁移。
+
+Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更广泛导航与图标设计，本批不以占位 glyph 凑功能。Android `devices` 空列表提示补上数据线、USB 授权、无线调试和准备指南。tracked 源文件数量仍不是迁移率；本批未清理旧语言源码。Rust 2021 定向 rustfmt 与 `git diff --check` 通过；锁定离线 macOS `app-unified` host Cargo check 通过并记录于 Batch 22 规划日志。没有运行测试、GUI、扩展回调、设备或 Windows/Linux target/运行验证。
