@@ -5,6 +5,7 @@ pub enum KuduPrivacyTraceKind {
     KdeRecentDocuments,
     MacRecentItems,
     MacAppRecentDocuments,
+    MacQuarantineEventHistory,
     WindowsRecentDocuments,
     WindowsRunHistory,
     WindowsTypedPaths,

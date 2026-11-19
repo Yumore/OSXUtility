@@ -174,6 +174,8 @@ pub mod kudu_privacy_trace_kind;
 pub mod kudu_privacy_trace_provider;
 #[path = "features/cleanup/kudu_privacy_trace_scan.rs"]
 pub mod kudu_privacy_trace_scan;
+#[path = "features/cleanup/kudu_privacy_trace_summary.rs"]
+pub mod kudu_privacy_trace_summary;
 #[path = "features/applications/kudu_programs.rs"]
 pub mod kudu_programs;
 #[path = "features/system/kudu_recovery.rs"]

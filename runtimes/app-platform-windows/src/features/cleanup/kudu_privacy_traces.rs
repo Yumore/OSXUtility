@@ -271,6 +271,7 @@ fn scan_registry_lists(
     Ok(KuduPrivacyTraceScan {
         scan_id,
         candidates,
+        read_only_summaries: Vec::new(),
     })
 }
 

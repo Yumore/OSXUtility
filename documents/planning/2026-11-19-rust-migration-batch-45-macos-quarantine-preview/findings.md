@@ -1,0 +1,8 @@
+# Findings
+
+- Pinned Kudu v3.8.0 (`f7fbe86ff8b604349ff91cb0c47ebdafb67f01a9`, MIT; see `scripts/kudu/SourceManifest.json`) defines the download-history DB at `~/Library/Preferences/com.apple.LaunchServices.QuarantineEventsV2` and displays `COUNT(*)` from `LSQuarantineEvent` only when nonzero.
+- Current Rust POSIX privacy traces retain no-follow directory descriptors for macOS recent-item lists and shell histories. The quarantine DB was not represented in `KuduPrivacyTraceKind`.
+- The shared scan result now carries a separate `read_only_summaries` list. The Material panel displays those summaries outside the candidate checkbox list, so no selected cleanup ID can refer to the DB count. The POSIX clean cache continues to contain only file candidates.
+- The preview opens `Library/Preferences` component-by-component without following symlinks, opens the DB read-only/no-follow, caps DB size at 128 MiB, sets a 2-second SQLite progress deadline and cancellation callback, and returns only a positive row count. Missing, locked, oversized, empty, bad-schema, sidecar-present, canceled, timed-out, or identity-changed DBs are skipped without failing other trace scanning.
+- SQLite immutable mode is used only while `-wal`, `-shm`, and `-journal` sidecars are absent. The implementation checks sidecar absence and the retained directory/file identity before and after the query. SQLite documents that immutable mode is read-only and bypasses locking/change detection, so concurrent file or sidecar changes must remain a skip condition.
+- Upstream cleanup uses `secure_delete`, deletes rows, and checkpoints WAL. This batch deliberately does not perform those mutations; full cleanup still needs a descriptor-anchored SQLite/VFS and recovery contract.

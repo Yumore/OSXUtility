@@ -4,6 +4,7 @@ pub use app_core::kudu_privacy_trace_clean_result::KuduPrivacyTraceCleanResult a
 pub use app_core::kudu_privacy_trace_kind::KuduPrivacyTraceKind as PosixPrivacyTraceKind;
 use app_core::kudu_privacy_trace_provider::KuduPrivacyTraceProvider;
 pub use app_core::kudu_privacy_trace_scan::KuduPrivacyTraceScan as PosixPrivacyTraceScan;
+use app_core::kudu_privacy_trace_summary::KuduPrivacyTraceSummary;
 use app_core::operation_id::OperationId;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString, OsStr, OsString};
@@ -17,6 +18,8 @@ use std::sync::{Arc, Mutex};
 
 const MAX_TRACE_ITEMS: usize = 4_096;
 const MAX_NAME_BYTES: usize = 255;
+#[cfg(target_os = "macos")]
+const MAX_QUARANTINE_DATABASE_BYTES: u64 = 128 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct FileIdentity {
@@ -105,9 +108,16 @@ impl PosixKuduPrivacyTraces {
 
         let mut traces = Vec::new();
         #[cfg(target_os = "linux")]
-        scan_linux_traces(cancellation, &mut traces)?;
+        let read_only_summaries = {
+            scan_linux_traces(cancellation, &mut traces)?;
+            Vec::new()
+        };
         #[cfg(target_os = "macos")]
-        scan_macos_traces(cancellation, &mut traces)?;
+        let read_only_summaries = scan_macos_traces(cancellation, &mut traces)?
+            .into_iter()
+            .collect();
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        let read_only_summaries = Vec::new();
 
         let mut seen = HashSet::new();
         traces.retain(|trace| seen.insert((trace.identity.device, trace.identity.inode)));
@@ -146,6 +156,7 @@ impl PosixKuduPrivacyTraces {
         Ok(PosixPrivacyTraceScan {
             scan_id,
             candidates,
+            read_only_summaries,
         })
     }
 
@@ -294,7 +305,7 @@ fn scan_linux_traces(
 fn scan_macos_traces(
     cancellation: &CancellationToken,
     traces: &mut Vec<CachedTrace>,
-) -> Result<(), String> {
+) -> Result<Option<KuduPrivacyTraceSummary>, String> {
     let home_path = home_path()?;
     let home = open_absolute_directory(&home_path)
         .map_err(|_| "The home directory is unavailable.".to_owned())?;
@@ -309,11 +320,16 @@ fn scan_macos_traces(
     let data_root = data_root.ok();
     scan_shell_history_directories(&home, data_root.as_ref(), cancellation, traces)?;
 
+    let quarantine_summary = scan_macos_quarantine_history(&home, cancellation);
+    if cancellation.is_cancelled() {
+        return Err("Privacy trace scan was cancelled.".to_owned());
+    }
+
     let Ok(shared_lists) = open_child_directories(
         &home,
         &["Library", "Application Support", "com.apple.sharedfilelist"],
     ) else {
-        return Ok(());
+        return Ok(quarantine_summary);
     };
     for name in list_directory_names(&shared_lists) {
         if cancellation.is_cancelled() {
@@ -333,7 +349,7 @@ fn scan_macos_traces(
         &shared_lists,
         &["com.apple.LSSharedFileList.ApplicationRecentDocuments"],
     ) else {
-        return Ok(());
+        return Ok(quarantine_summary);
     };
     for name in list_directory_names(&app_lists) {
         if cancellation.is_cancelled() {
@@ -349,7 +365,134 @@ fn scan_macos_traces(
             );
         }
     }
-    Ok(())
+    Ok(quarantine_summary)
+}
+
+/// Read only the aggregate number of quarantine events from the existing LaunchServices DB.
+/// The database path is rooted at a retained Preferences directory descriptor, opened read-only
+/// with SQLite's no-follow flag, and checked against the original file identity after the query.
+#[cfg(target_os = "macos")]
+fn scan_macos_quarantine_history(
+    home: &Arc<File>,
+    cancellation: &CancellationToken,
+) -> Option<KuduPrivacyTraceSummary> {
+    use rusqlite::{Connection, OpenFlags};
+    use std::time::{Duration, Instant};
+
+    if cancellation.is_cancelled() {
+        return None;
+    }
+    let preferences = open_child_directories(home, &["Library", "Preferences"]).ok()?;
+    let name = OsStr::new("com.apple.LaunchServices.QuarantineEventsV2");
+    let name_c = CString::new(name.as_bytes()).ok()?;
+    let fd = unsafe {
+        libc::openat(
+            preferences.as_raw_fd(),
+            name_c.as_ptr(),
+            libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_NONBLOCK,
+        )
+    };
+    if fd < 0 {
+        return None;
+    }
+    let database_file = unsafe { File::from_raw_fd(fd) };
+    let identity = FileIdentity::from_metadata(&database_file.metadata().ok()?)?;
+    if identity.size == 0 || identity.size > MAX_QUARANTINE_DATABASE_BYTES {
+        return None;
+    }
+    if !quarantine_sidecars_absent(&preferences, name.as_bytes()) {
+        return None;
+    }
+    let directory_stamp = directory_change_stamp(&preferences).ok()?;
+    if cancellation.is_cancelled() {
+        return None;
+    }
+
+    // The parent path resolves through a live directory descriptor, so a replaced HOME or
+    // Library/Preferences path cannot redirect SQLite outside the directory opened above.
+    // Immutable mode prevents SQLite from creating locks or sidecars; existing sidecars make
+    // the snapshot ambiguous, so they are rejected both before and after the count query.
+    let database_uri = format!(
+        "file:/dev/fd/{}/{}?mode=ro&immutable=1",
+        preferences.as_raw_fd(),
+        name.to_string_lossy()
+    );
+    let connection = Connection::open_with_flags(
+        &database_uri,
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+            | OpenFlags::SQLITE_OPEN_URI
+            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )
+    .ok()?;
+    connection.busy_timeout(Duration::from_secs(2)).ok()?;
+    let query_deadline = Instant::now() + Duration::from_secs(2);
+    let query_cancellation = cancellation.clone();
+    connection
+        .progress_handler(
+            1_000,
+            Some(move || query_cancellation.is_cancelled() || Instant::now() >= query_deadline),
+        )
+        .ok()?;
+    let count: i64 = connection
+        .query_row("SELECT COUNT(*) FROM LSQuarantineEvent", [], |row| {
+            row.get(0)
+        })
+        .ok()?;
+    if cancellation.is_cancelled() || count <= 0 {
+        return None;
+    }
+    let current_identity = metadata_at(preferences.as_raw_fd(), &name_c).ok()?;
+    let opened_identity = database_file.metadata().ok()?;
+    if !identity.matches(&current_identity)
+        || !identity.matches(&opened_identity)
+        || !quarantine_sidecars_absent(&preferences, name.as_bytes())
+        || directory_change_stamp(&preferences).ok()? != directory_stamp
+    {
+        return None;
+    }
+    Some(KuduPrivacyTraceSummary {
+        kind: PosixPrivacyTraceKind::MacQuarantineEventHistory,
+        entry_count: usize::try_from(count).ok()?,
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn quarantine_sidecars_absent(directory: &File, database_name: &[u8]) -> bool {
+    for suffix in [b"-wal".as_slice(), b"-shm", b"-journal"] {
+        let mut sidecar_name = database_name.to_vec();
+        sidecar_name.extend_from_slice(suffix);
+        let Ok(sidecar_name) = CString::new(sidecar_name) else {
+            return false;
+        };
+        let fd = unsafe {
+            libc::openat(
+                directory.as_raw_fd(),
+                sidecar_name.as_ptr(),
+                libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_NONBLOCK,
+            )
+        };
+        if fd >= 0 {
+            unsafe { libc::close(fd) };
+            return false;
+        }
+        if io::Error::last_os_error().kind() != io::ErrorKind::NotFound {
+            return false;
+        }
+    }
+    true
+}
+
+#[cfg(target_os = "macos")]
+fn directory_change_stamp(directory: &File) -> io::Result<(u64, u64, i64, i64, i64, i64)> {
+    let metadata = directory.metadata()?;
+    Ok((
+        metadata.dev(),
+        metadata.ino(),
+        metadata.mtime(),
+        metadata.mtime_nsec(),
+        metadata.ctime(),
+        metadata.ctime_nsec(),
+    ))
 }
 
 fn scan_top_level_shell_history(home: &Arc<File>, traces: &mut Vec<CachedTrace>) {

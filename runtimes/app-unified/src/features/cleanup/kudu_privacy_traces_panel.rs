@@ -206,6 +206,20 @@ impl KuduPrivacyTracesPanel {
         }
 
         if let Some(scan) = &self.scan {
+            for summary in &scan.read_only_summaries {
+                ui.label(crate::language::text_with_values(
+                    language,
+                    "kudu_privacy_trace_read_only_summary",
+                    &[
+                        (
+                            "kind",
+                            crate::language::text(language, kind_language_key(summary.kind))
+                                .to_owned(),
+                        ),
+                        ("count", summary.entry_count.to_string()),
+                    ],
+                ));
+            }
             ui.label(crate::language::text_with_values(
                 language,
                 "kudu_privacy_trace_scan_count",
@@ -330,6 +344,9 @@ fn kind_language_key(kind: KuduPrivacyTraceKind) -> &'static str {
         KuduPrivacyTraceKind::KdeRecentDocuments => "kudu_privacy_trace_kind_kde",
         KuduPrivacyTraceKind::MacRecentItems => "kudu_privacy_trace_kind_macos_recent",
         KuduPrivacyTraceKind::MacAppRecentDocuments => "kudu_privacy_trace_kind_macos_apps",
+        KuduPrivacyTraceKind::MacQuarantineEventHistory => {
+            "kudu_privacy_trace_kind_macos_quarantine"
+        }
         KuduPrivacyTraceKind::WindowsRecentDocuments => {
             "kudu_privacy_trace_kind_windows_recent_documents"
         }

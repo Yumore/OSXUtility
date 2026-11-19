@@ -801,3 +801,11 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - Pi Material `/history [older|newer|latest]` 已把 pinned pi-rust 的转录浏览行为映射为当前分支消息列表的视口移动，不改变会话树/消息数据，支持纯命令在运行时本地处理；附件继续走原队列路径。
 - Git tracked 文件清点：Rust 739、JS/TS 553、PowerShell-family 229（含 `.ps1xml`）、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。语言文件数不是迁移率：其中包含上游源、构建与发行工具、测试和兼容入口。JS/TS 主要属于 Kudu 上游；Python 主要属于 Cleaner Plus 上游；PowerShell-family 包含 Win11Debloat 上游和仍在使用的兼容/引导脚本。
 - Batch 44 定向格式/本地化检查、差异与 planning 校验、锁定离线 macOS host Cargo check 通过。未运行测试、GUI、Windows/Linux target 构建或运行。Kudu 全量扫描覆盖、macOS quarantine SQLite 安全操作、其他 pi-rust CLI/TUI parity、legacy 可达性审计及清理继续开放；Windows 8 组注册表 MRU 与 Recent/Office `.lnk` 清理已有 Rust 实现，Jump Lists 由上游明确排除以保留固定项目。全工程 Rust 迁移尚未完成。
+
+## 2026-11-19 Batch 45 macOS quarantine preview
+
+- Added a macOS-only aggregate preview for `LSQuarantineEvent` in the pinned Kudu `QuarantineEventsV2` database. The Rust panel displays only the positive row count, does not show event data, and stores the result in a non-selectable `read_only_summaries` field separate from deletable candidates.
+- SQLite opens read-only/no-follow/immutable through the retained `Library/Preferences` directory descriptor. DB size is capped at 128 MiB; query work has a 2-second progress deadline and cancellation hook. Existing WAL/SHM/journal sidecars, an unreadable or busy database, empty count, query/schema error, cancellation/timeout or changed file/directory identity suppress the preview. These failures do not discard other trace candidates.
+- No DB writes, row deletion, secure deletion or WAL checkpoint were added. The complete destructive action remains deferred until POSIX has a descriptor-anchored SQLite/VFS and sidecar recovery contract. Upstream is Kudu v3.8.0, commit `f7fbe86ff8b604349ff91cb0c47ebdafb67f01a9`, MIT.
+- Focused Rustfmt, three-language localization audit, diff/planning checks and locked offline macOS `app-unified` host Cargo check passed. No tests, GUI or real system DB query; Windows/Linux target build and runtime remain unverified.
+- Git tracked file counts: Rust 740, JS/TS 553, PowerShell-family 229, Python 3, shell 4, cmd/batch 1, Swift/C# 0. Counts include upstream and support code and do not equal migration completion.

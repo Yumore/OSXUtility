@@ -8380,6 +8380,8 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "kudu_privacy_trace_kind_kde" => ["KDE 最近记录", "KDE 最近記錄", "KDE recent items"],
         "kudu_privacy_trace_kind_macos_recent" => ["macOS 最近项目", "macOS 最近項目", "macOS recent items"],
         "kudu_privacy_trace_kind_macos_apps" => ["macOS 最近应用", "macOS 最近 App", "macOS recent applications"],
+        "kudu_privacy_trace_kind_macos_quarantine" => ["macOS 下载历史", "macOS 下載歷史", "macOS download history"],
+        "kudu_privacy_trace_read_only_summary" => ["{kind}：{count} 条记录（只读预览）", "{kind}：{count} 筆記錄（唯讀預覽）", "{kind}: {count} entries (read-only preview)"],
         "kudu_privacy_trace_kind_windows_recent_documents" => ["Windows 最近文档", "Windows 最近文件", "Windows recent documents"],
         "kudu_privacy_trace_kind_windows_run_history" => ["运行框历史", "執行視窗歷史", "Run dialog history"],
         "kudu_privacy_trace_kind_windows_typed_paths" => ["资源管理器地址历史", "檔案總管位址歷史", "File Explorer address history"],
