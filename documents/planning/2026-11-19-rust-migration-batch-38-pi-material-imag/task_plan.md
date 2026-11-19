@@ -36,9 +36,9 @@ Phase 5
 
 ### Phase 5: Delivery
 - [x] Update the existing Pi integration demand/logger records and this progress log.
-- [ ] Commit and push under standing authorization; verify remote and worktree.
-- [ ] Continue project-wide migration and do not claim completion.
-- **Status:** in_progress
+- [x] Commit and push under standing authorization; verify remote and worktree.
+- [x] Record that the project-wide migration remains active and this bounded batch is not the overall completion.
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |

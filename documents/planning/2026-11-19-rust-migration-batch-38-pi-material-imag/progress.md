@@ -18,6 +18,7 @@
 - Connected remote assistant image blocks and limited retained raw image sources to 16 MiB per transcript. Streaming updates keep only the byte count; preview data is retained only from the completed assistant event.
 - Reused the existing `image_capture` alias to image 0.25.10 after Cargo rejected a second direct alias for the same package. `app-unified` now uses that already direct alias for its embedded app icons; workspace `image` 0.24.9 remains available to other consumers.
 - Updated the Pi integration demand and logger to replace the stale no-thumbnail status with the delivered behavior and bounds.
+- Committed as `2e242a66` and pushed to `origin/main`; verified the push succeeded from the previously synchronized main branch.
 
 ### Test Results
 | Test | Expected | Actual | Status |
