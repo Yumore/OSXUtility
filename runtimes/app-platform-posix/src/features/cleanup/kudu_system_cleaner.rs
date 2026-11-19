@@ -14,6 +14,9 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use sysinfo::{
+    Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, Signal, System, UpdateKind,
+};
 
 const MAX_SCAN_TARGETS: usize = 128;
 const MAX_CHILD_SCAN_ROOTS: usize = 10_000;
@@ -26,6 +29,56 @@ const DEFAULT_SKIP_RECENT_MINUTES: u64 = 60;
 const MAX_RESULT_PATH_BYTES: usize = 32 * 1024;
 const MAX_CACHED_CLEANUP_RETRIES: usize = 100;
 const CLEANUP_RETRY_LIFETIME: Duration = Duration::from_secs(30 * 60);
+const BROWSER_TERMINATION_TIMEOUT: Duration = Duration::from_secs(5);
+const BROWSER_TERMINATION_POLL_INTERVAL: Duration = Duration::from_millis(50);
+
+#[cfg(target_os = "macos")]
+const KUDU_BROWSER_PROCESS_NAMES: &[&str] = &[
+    "Google Chrome",
+    "Microsoft Edge",
+    "Brave Browser",
+    "Vivaldi",
+    "Opera",
+    "firefox",
+    "Arc",
+    "Chromium",
+    "Thorium",
+    "Supermium",
+    "Helium",
+    "Cromite",
+    "CatsXP",
+    "LibreWolf",
+    "Waterfox",
+    "Floorp",
+    "Zen Browser",
+    "Safari",
+];
+
+#[cfg(target_os = "linux")]
+const KUDU_BROWSER_PROCESS_NAMES: &[&str] = &[
+    "google-chrome",
+    "google-chrome-stable",
+    "chromium",
+    "chromium-browser",
+    "msedge",
+    "brave-browser",
+    "vivaldi-bin",
+    "opera",
+    "firefox",
+    "firefox-esr",
+    "thorium",
+    "thorium-browser",
+    "supermium",
+    "helium",
+    "cromite",
+    "catsxp",
+    "librewolf",
+    "waterfox",
+    "floorp",
+    "zen",
+];
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+const KUDU_BROWSER_PROCESS_NAMES: &[&str] = &[];
 
 #[cfg(target_os = "macos")]
 const SYSTEM_RULES: &str =
@@ -137,6 +190,13 @@ struct CleanupRetryRun {
     expires_at: Instant,
 }
 
+#[derive(Clone)]
+struct BrowserProcessSnapshot {
+    pid: Pid,
+    name: String,
+    start_time: u64,
+}
+
 impl PosixKuduSystemCleaner {
     pub fn new(settings: Arc<dyn KuduSettingsProvider>) -> Self {
         Self {
@@ -146,7 +206,7 @@ impl PosixKuduSystemCleaner {
         }
     }
 
-    fn cleanup_settings(&self) -> Result<(Duration, Vec<String>), String> {
+    fn cleanup_settings(&self) -> Result<(Duration, Vec<String>, bool), String> {
         let config = self.settings.read_config()?;
         let settings =
             resolve_settings_for_locale(config, self.settings.system_locale().as_deref())?;
@@ -155,6 +215,9 @@ impl PosixKuduSystemCleaner {
             .filter(|minutes| minutes.is_finite() && *minutes >= 0.0)
             .map(|minutes| minutes.min(MAX_SKIP_RECENT_MINUTES))
             .unwrap_or(DEFAULT_SKIP_RECENT_MINUTES as f64);
+        let close_browsers = setting_at_path(&settings, "cleaner.closeBrowsersBeforeClean")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
         let exclusions = setting_at_path(&settings, "exclusions")
             .and_then(serde_json::Value::as_array)
             .ok_or_else(|| "Kudu 设置 exclusions 必须是字符串数组。".to_owned())?
@@ -170,6 +233,7 @@ impl PosixKuduSystemCleaner {
         Ok((
             Duration::from_secs_f64(minutes * 60.0),
             expand_exclusions(&exclusions),
+            close_browsers,
         ))
     }
 }
@@ -213,7 +277,7 @@ impl KuduSystemCleanerProvider for PosixKuduSystemCleaner {
                 return Err("Kudu POSIX 系统清理规则包含无效目标名称。".to_owned());
             }
 
-            let (skip_recent_duration, exclusions) = self.cleanup_settings()?;
+            let (skip_recent_duration, exclusions, _) = self.cleanup_settings()?;
             *self
                 .scan
                 .lock()
@@ -360,9 +424,6 @@ impl KuduSystemCleanerProvider for PosixKuduSystemCleaner {
         close_browsers_before_clean: bool,
     ) -> Result<KuduSystemCleanExecutionResult, String> {
         validate_system_clean_request(scan_id, ids, confirmation)?;
-        if close_browsers_before_clean {
-            return Err("POSIX Kudu 清理尚不支持自动关闭浏览器；请取消该选项后重试。".to_owned());
-        }
         let session = self
             .scan
             .lock()
@@ -372,7 +433,7 @@ impl KuduSystemCleanerProvider for PosixKuduSystemCleaner {
         if session.scan_id != scan_id {
             return Err("Kudu POSIX 系统清理扫描会话已过期，请重新扫描。".to_owned());
         }
-        let (skip_recent_duration, exclusions) = self.cleanup_settings()?;
+        let (skip_recent_duration, exclusions, _) = self.cleanup_settings()?;
         let current_cutoff = SystemTime::now()
             .checked_sub(skip_recent_duration)
             .unwrap_or(UNIX_EPOCH);
@@ -390,6 +451,11 @@ impl KuduSystemCleanerProvider for PosixKuduSystemCleaner {
         }
 
         let mut result = KuduSystemCleanExecutionResult::default();
+        if close_browsers_before_clean {
+            let (terminated, failures) = close_posix_browser_processes();
+            result.browser_processes_terminated = terminated;
+            result.browser_process_termination_failures = failures;
+        }
         for candidate in selected {
             let path = PathBuf::from(&candidate.item.path);
             let scan_cutoff = system_time_from_unix_ms(candidate.item.recency_cutoff_unix_ms);
@@ -536,11 +602,15 @@ impl KuduSystemCleanerProvider for PosixKuduSystemCleaner {
             .iter()
             .map(|candidate| candidate.item.id.clone())
             .collect::<Vec<_>>();
+        let close_browsers = self
+            .cleanup_settings()
+            .map(|(_, _, close_browsers)| close_browsers)
+            .unwrap_or(false);
         let execution = self.recycle_selected(
             &scan_id,
             &ids,
             KUDU_SYSTEM_CLEANER_DELETE_CONFIRMATION,
-            false,
+            close_browsers,
         )?;
         Ok(KuduSystemCleanRetryResult {
             scan_id,
@@ -554,6 +624,138 @@ impl KuduSystemCleanerProvider for PosixKuduSystemCleaner {
             runs.clear();
         }
     }
+}
+
+fn close_posix_browser_processes() -> (Vec<String>, Vec<(String, String)>) {
+    let refresh_kind = ProcessRefreshKind::nothing()
+        .with_user(UpdateKind::Always)
+        .without_tasks();
+    let current_user = unsafe { libc::getuid() };
+    let mut system = match System::new() {
+        Ok(system) => system,
+        Err(error) => {
+            return (
+                Vec::new(),
+                vec![(
+                    "浏览器进程列表".to_owned(),
+                    format!("读取进程列表失败：{error}"),
+                )],
+            );
+        }
+    };
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, refresh_kind);
+
+    let mut terminated = Vec::new();
+    let mut failures = Vec::new();
+    let mut candidates = Vec::new();
+    for (pid, process) in system.processes() {
+        let name = process.name().to_string_lossy().into_owned();
+        if !KUDU_BROWSER_PROCESS_NAMES.contains(&name.as_str()) {
+            continue;
+        }
+        let display_name = format!("{name} (PID {pid})");
+        if !process
+            .user_id()
+            .is_some_and(|user_id| **user_id == current_user)
+        {
+            failures.push((
+                display_name,
+                "无法验证该浏览器属于当前用户，已跳过。".to_owned(),
+            ));
+            continue;
+        }
+        if process.start_time() == 0 {
+            failures.push((
+                display_name,
+                "无法验证浏览器进程启动时间，已跳过。".to_owned(),
+            ));
+            continue;
+        }
+        candidates.push(BrowserProcessSnapshot {
+            pid: *pid,
+            name,
+            start_time: process.start_time(),
+        });
+    }
+
+    let mut pending = Vec::new();
+    for candidate in candidates {
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[candidate.pid]),
+            true,
+            refresh_kind,
+        );
+        let display_name = browser_process_display_name(&candidate);
+        let Some(process) = system.process(candidate.pid) else {
+            terminated.push(display_name);
+            continue;
+        };
+        if process.start_time() != candidate.start_time {
+            terminated.push(display_name);
+            continue;
+        }
+        if !browser_process_matches(process, &candidate, current_user) {
+            failures.push((display_name, "浏览器进程身份已变化，已跳过。".to_owned()));
+            continue;
+        }
+        match process.kill_with(Signal::Term) {
+            Some(true) => pending.push(candidate),
+            Some(false) => failures.push((display_name, "发送浏览器终止信号失败。".to_owned())),
+            None => failures.push((display_name, "当前平台不支持浏览器终止信号。".to_owned())),
+        }
+    }
+
+    let deadline = Instant::now() + BROWSER_TERMINATION_TIMEOUT;
+    while !pending.is_empty() && Instant::now() < deadline {
+        let pids = pending
+            .iter()
+            .map(|candidate| candidate.pid)
+            .collect::<Vec<_>>();
+        system.refresh_processes_specifics(ProcessesToUpdate::Some(&pids), true, refresh_kind);
+        let mut remaining = Vec::new();
+        for candidate in pending {
+            match system.process(candidate.pid) {
+                None => terminated.push(browser_process_display_name(&candidate)),
+                Some(process)
+                    if process.start_time() != candidate.start_time
+                        || matches!(
+                            process.status(),
+                            ProcessStatus::Zombie | ProcessStatus::Dead
+                        ) =>
+                {
+                    terminated.push(browser_process_display_name(&candidate));
+                }
+                Some(_) => remaining.push(candidate),
+            }
+        }
+        pending = remaining;
+        if !pending.is_empty() {
+            std::thread::sleep(BROWSER_TERMINATION_POLL_INTERVAL);
+        }
+    }
+    for candidate in pending {
+        failures.push((
+            browser_process_display_name(&candidate),
+            "浏览器进程未在 5 秒内退出。".to_owned(),
+        ));
+    }
+    (terminated, failures)
+}
+
+fn browser_process_matches(
+    process: &sysinfo::Process,
+    candidate: &BrowserProcessSnapshot,
+    current_user: libc::uid_t,
+) -> bool {
+    process.start_time() == candidate.start_time
+        && process.name().to_string_lossy() == candidate.name
+        && process
+            .user_id()
+            .is_some_and(|user_id| **user_id == current_user)
+}
+
+fn browser_process_display_name(candidate: &BrowserProcessSnapshot) -> String {
+    format!("{} (PID {})", candidate.name, candidate.pid)
 }
 
 struct ScanContext<'a> {

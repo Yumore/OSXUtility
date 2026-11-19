@@ -821,3 +821,9 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - POSIX Kudu selected cleanup now binds opaque IDs to the active scan and cached regular-file identity, validates exact confirmation, and refreshes exclusions and recent-file protection before action.
 - Before calling Trash on the original path, the provider keeps a private same-parent hard-link recovery copy so the OS retains the correct restore location. Failure paths restore without overwriting a new path; uncertain outcomes preserve and report the recovery copy. POSIX browser-termination requests fail clearly until that behavior is implemented. Receipt retries are bounded to 100 entries and 30 minutes.
 - Focused Rust 2021 rustfmt and `git diff --check` passed. Locked offline macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` passed with existing Android integration/Homebrew dead-code warnings and `block 0.1.6` future-incompatibility notice. No tests, GUI, live Trash operation, Linux target build, or cross-platform runtime validation were performed. The workspace migration and legacy cleanup remain incomplete.
+
+## 2026-11-19 Batch 49 POSIX Kudu browser close
+
+- Replaced the Batch 48 temporary refusal with POSIX browser termination when the App Space checkbox is selected. It uses Kudu's exact Darwin/Linux allowlists, limits targets to the launching user, rechecks PID/start time/name before SIGTERM, waits at most five seconds, and never escalates to SIGKILL. Results flow through the existing execution/receipt fields; receipt retries read the saved Kudu setting.
+- Upstream reference: Kudu v3.8.0 commit `f7fbe86ff8b604349ff91cb0c47ebdafb67f01a9`, MIT.
+- Focused Rust 2021 rustfmt, `git diff --check`, plan validation, and locked offline macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` passed. No tests, GUI, live process closure, Linux target build, or runtime validation were performed.
