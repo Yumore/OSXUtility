@@ -26,6 +26,12 @@
 - Pi Material 已有扩展能力摘要及 `UiComponent` 面板；loader 启动警告仍被固定版本 `rpi-cli` 的 `NullDiagnostics` 丢弃，应用没有可传入 diagnostics sink 的公开 `prepare_extensions` 参数。本批未新增代码，后续需要上游接口或本地 loader 接缝。
 - 本批四项均为接口审计，没有清理用户数据、没有修改 Rust 源码，也没有运行测试或 Cargo 构建；这些条目仍是未迁移功能，不作为完成证明。
 
+## 2026-11-19 macOS quarantine SQLite 可行性审计
+
+- 对照 Kudu v3.8.0 的 SQLite 查询、`secure_delete`、`LSQuarantineEvent` 删除和 WAL checkpoint 行为，并检查 POSIX provider、rusqlite 0.39.0 与 bundled SQLite Unix VFS。直接按路径打开仍有身份复核后的普通文件替换竞态。
+- 同目录硬链接工作区不能单独保留 rollback journal 的原路径恢复语义；WAL 模式还要求 SQLite 与其它进程对同一个 SHM inode 协调。当前没有经 ABI 审核并能约束 xOpen/xDelete/xAccess/xFullPathname 及 Unix VFS 内部 xShmMap 的安全实现。
+- 决定暂缓 macOS quarantine 数据库清理；保留 Rust UI 的不支持说明，不执行数据库扫描/更改，不声称完成此项迁移。重新启动实现前须解决主库、WAL/SHM/journal 身份、锁、取消、崩溃恢复和 checkpoint partial result 的端到端契约。
+
 ## Batch 13 增量
 
 - Cleaner Plus 重复文件扫描现支持最多 32 个独立扫描根，跨根分组并保留每个副本的根索引和元数据；统一限制 200,000 个目录项/30 秒，处置前检查扫描根、路径、身份、修改时间和 SHA-256。零字节文件被排除。Windows 系统盘仍可扫描，但系统盘候选不能移入回收站，和 Python 隐藏 C 盘选择器存在差异。
