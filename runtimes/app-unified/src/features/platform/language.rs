@@ -2332,6 +2332,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "agent_chat_command_help_skills" => ["当前会话技能", "目前工作階段技能", "Skills in this session"],
         "agent_chat_command_help_templates" => ["当前会话提示模板", "目前工作階段提示範本", "Prompt templates in this session"],
         "agent_chat_command_help_truncated" => ["还有其他项目未显示。", "還有其他項目未顯示。", "Additional entries were omitted."],
+        "agent_chat_command_reload_description" => ["在会话空闲时重新加载当前会话资源和已批准扩展。", "在工作階段閒置時重新載入目前工作階段資源和已核准擴充功能。", "Reload the current session's resources and approved extensions while the session is idle."],
         "agent_chat_command_unavailable" => ["此 pi-rust 命令尚未迁入 Material 界面。", "此 pi-rust 命令尚未遷入 Material 介面。", "This pi-rust command has not been migrated to the Material UI."],
         "agent_chat_extension_capabilities_title" => ["当前会话扩展能力", "目前工作階段擴充能力", "Current session extension capabilities"],
         "agent_chat_extension_status_title" => ["扩展状态", "擴充功能狀態", "Extension status"],

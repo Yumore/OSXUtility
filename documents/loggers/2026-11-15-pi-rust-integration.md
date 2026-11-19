@@ -601,3 +601,8 @@
 
 - Pi Material `/help` 和 `/?` 现在列出已接入的本地命令以及当前会话中的扩展、提示模板和技能；支持简中、繁中、英语。动态命令名限制为白名单字符、80 字符，单类最多 32 项；只显示名称，不渲染插件描述。未接入 Material 的 pi-rust 命令不列为可用项。
 - 锁定离线 macOS host Cargo check、定向 Rustfmt、8 键三语静态检查、差异及 planning 校验通过；未运行测试或 GUI。
+
+## 2026-11-19 Batch 34 Material `/reload`
+
+- Pi Material `/reload` 接入既有 `reload_resources` 请求并展开 Resources 状态面板；空闲条件复用 `can_manage_turn`，忙碌时显示现有 idle-only 提示，已有重载时只显示 spinner。Resources 按钮和 slash 命令共用启动函数。
+- 定向 rustfmt、本地化静态检查、差异及 planning 校验通过；锁定离线 macOS host Cargo check 通过并保留既有警告。未运行测试、GUI 或实际扩展重载。

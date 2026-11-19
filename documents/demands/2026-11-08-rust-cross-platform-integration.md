@@ -1742,3 +1742,9 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Pi Material `/help` 和 `/?` 现列出统一界面已接入的斜杠命令及活动会话扩展、提示模板、技能命令；动态项经过字符白名单和长度/数量限制。帮助明确排除尚未接入 Material 的 pi-rust CLI 命令。
 - 验证：锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified`、定向 Rust 2021 rustfmt、8 个新增三语键静态检查、`git diff --check` 与 planning validator 通过。未运行测试或 GUI。
 - 提交后 tracked 源库存为 Rust 730、JS/TS 552、PowerShell-family 229（含 `.ps1xml`）、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0；文件数量不是迁移率，pi-rust 其他 CLI 功能和全工程 Rust 迁移仍未完成。
+
+## 2026-11-19 Batch 34 Rust 迁移增量
+
+- Pi Material `/reload` 现复用既有资源重载 API 和状态面板；忙碌时保持 idle-only 拒绝，重载期间不会重复入队。slash 命令、autocomplete 和 `/help` 支持三语；重载仍由 pi-rust 后端验证已批准扩展并刷新资源。
+- 验证：锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified`、定向 Rust 2021 rustfmt、本地化/引用静态检查、`git diff --check` 与 planning validator 通过。没有运行测试或 GUI/实际扩展操作。
+- tracked 源文件计数维持 Rust 730、JS/TS 552、PowerShell-family 229（含 `.ps1xml`）、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0；此计数不代表迁移率，整体迁移和旧语言清理未完成。

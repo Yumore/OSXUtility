@@ -276,3 +276,9 @@
 
 - 暂未加入可点击 Markdown 链接。固定版本 `rpi-tui::Markdown::render_document` 只暴露 ANSI 文本行，不提供链接目标及对应文本范围；其标题也使用下划线样式，且链接标题等于 URL 时不输出目标后缀。
 - 按当前 API 仅从 ANSI 颜色/下划线反推链接会把普通标题或代码文本误判为链接。可靠接入需上游提供语义链接范围与解析后的 URL，再由 Material 点击控件只打开经过校验的 HTTP(S) 链接；在此之前继续显示链接文本/URL，不执行打开操作。
+
+## 2026-11-19 Batch 34 Material `/reload`
+
+- Pi Material 聊天现在支持 `/reload`，复用 `ChatClient::reload_resources` 和现有 Resources 面板的加载/结果状态；命令会展开该面板。会话忙碌时沿用 idle-only 警告，已有重载运行时不重复排队。
+- 资源面板按钮与 slash 命令共用同一启动路径；后端继续按 pinned pi-rust commit `668d7d7b570954715f7781bf22e005ad83d51b2e`（MIT）的重载流程验证已批准扩展并更新当前资源。命令说明、autocomplete 和 `/help` 已加入简中、繁中、英语。
+- 验证：锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified`、定向 Rust 2021 rustfmt、本地化静态检查、`git diff --check` 与 planning validator 通过。未运行测试或 GUI/实际扩展重载。

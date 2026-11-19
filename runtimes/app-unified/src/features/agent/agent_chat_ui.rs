@@ -94,6 +94,7 @@ enum ChatSlashCommand {
     Session,
     Tree,
     Help,
+    Reload,
     UnsupportedBuiltin,
     Skill {
         name: String,
@@ -156,8 +157,8 @@ fn chat_slash_command_invocation(
         "fork" | "clone" => return Some(ChatSlashCommand::Fork),
         "session" | "resume" => return Some(ChatSlashCommand::Session),
         "tree" => return Some(ChatSlashCommand::Tree),
-        // The Material app has no complete command catalog yet. Keep the
-        // built-in name reserved so it cannot be mistaken for prompt text.
+        "reload" => return Some(ChatSlashCommand::Reload),
+        // Keep built-ins reserved even though Material exposes only a mapped subset.
         "help" | "?" => return Some(ChatSlashCommand::Help),
         _ => {}
     }
@@ -2072,18 +2073,7 @@ impl AgentChatPanel {
                 }
             });
         if reload_resources {
-            if self
-                .client
-                .as_ref()
-                .is_some_and(app_agent::ChatClient::reload_resources)
-            {
-                self.resources_reloading = true;
-                self.resource_reload_rejected = false;
-                self.resource_reload_result = None;
-                self.error = None;
-            } else {
-                self.error = Some(ChatFailure::Runtime);
-            }
+            self.request_resource_reload();
         }
         match invocation {
             Some(ResourceInvocation::Skill(name)) => {
@@ -2121,6 +2111,26 @@ impl AgentChatPanel {
                 }
             }
             None => {}
+        }
+    }
+
+    fn request_resource_reload(&mut self) {
+        if !self.can_manage_turn() {
+            self.resource_reload_rejected = true;
+            self.error = None;
+            return;
+        }
+        if self
+            .client
+            .as_ref()
+            .is_some_and(app_agent::ChatClient::reload_resources)
+        {
+            self.resources_reloading = true;
+            self.resource_reload_rejected = false;
+            self.resource_reload_result = None;
+            self.error = None;
+        } else {
+            self.error = Some(ChatFailure::Runtime);
         }
     }
 
@@ -3751,6 +3761,19 @@ impl AgentChatPanel {
                 self.error = None;
                 true
             }
+            ChatSlashCommand::Reload => {
+                self.resources_open_requested = true;
+                if self.resources_reloading {
+                    self.resource_reload_rejected = false;
+                    self.error = None;
+                } else {
+                    self.request_resource_reload();
+                }
+                if let Some(context) = self.egui_context.as_ref() {
+                    context.request_repaint();
+                }
+                true
+            }
             ChatSlashCommand::UnsupportedBuiltin => {
                 self.command_notice = Some("agent_chat_command_unavailable");
                 self.error = None;
@@ -5212,6 +5235,7 @@ impl AgentChatPanel {
                         | ChatSlashCommand::Session
                         | ChatSlashCommand::Tree
                         | ChatSlashCommand::Help
+                        | ChatSlashCommand::Reload
                         | ChatSlashCommand::UnsupportedBuiltin
                 );
                 if command_accepts_attachments

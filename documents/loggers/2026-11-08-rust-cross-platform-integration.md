@@ -771,3 +771,4 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - macOS quarantine SQLite 与 Windows 注册表 MRU 本批保持为安全契约待迁项；本批没有清理 Python、PowerShell、JS/TS 或上游文件。
 - 验证：macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过，含既有 dead-code 与 `block 0.1.6` future-incompatibility 警告；统一 UI 变更文件 Rust 2021 `rustfmt --check` 通过；10 个新增三语键唯一且无占位符不匹配；`git diff --check` 通过。`app-cli/main.rs` 整文件 rustfmt 检查报告两个未改动区域的历史格式差异，新增代码未出现格式差异。该 macOS host 检查不编译 `cfg(windows)` 性能面板，CLI 与 Windows UI 均未在 Windows target 编译；无测试、设备、GUI 或运行时验证。
 - 2026-11-19 Batch 33：Pi Material `/help`、`/?` 输出三语命令目录，按当前 Material 已映射功能列出内置命令和活动会话动态命令；动态名称经白名单、80 字符和每类 32 项限制，不渲染插件描述。host Cargo check、定向 rustfmt、本地化、diff 和 planning 校验通过；未运行测试或 GUI。tracked Rust 源文件提交后为 730，整体迁移继续进行。
+- 2026-11-19 Batch 34：Pi Material `/reload` 复用既有 Rust 资源重载和状态卡；保留 idle-only 门槛、避免重入，并在 `/help`/autocomplete 中列出。macOS host Cargo check、定向格式/本地化、diff 和 planning 检查通过；未运行测试或 GUI。

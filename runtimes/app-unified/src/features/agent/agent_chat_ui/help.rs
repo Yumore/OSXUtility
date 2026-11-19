@@ -70,6 +70,11 @@ const BUILTIN_COMMANDS: &[(&str, &str, &[&str])] = &[
         "agent_chat_command_help_description",
         &["help", "?"],
     ),
+    (
+        "/reload",
+        "agent_chat_command_reload_description",
+        &["reload"],
+    ),
 ];
 
 pub(super) fn build_help_markdown(
