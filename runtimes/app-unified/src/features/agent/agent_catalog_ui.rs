@@ -107,6 +107,9 @@ impl AgentCatalogPanel {
         if self.view == AgentView::Chat {
             self.chat.show(ui, theme, language, preferences);
             if self.chat.take_settings_view_requested() {
+                if let Some(provider_id) = self.chat.take_settings_provider_target() {
+                    self.settings.request_provider_removal(provider_id);
+                }
                 self.view = AgentView::Settings;
                 ui.ctx().request_repaint();
             }

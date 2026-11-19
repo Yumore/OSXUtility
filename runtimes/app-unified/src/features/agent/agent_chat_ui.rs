@@ -678,6 +678,7 @@ pub(crate) struct AgentChatPanel {
     session_picker_requested: bool,
     resources_open_requested: bool,
     settings_view_requested: bool,
+    settings_provider_target: Option<String>,
     image_previews_visible: Option<bool>,
     image_preview_selector_open: bool,
     image_preview_selector_selection: bool,
@@ -713,6 +714,10 @@ impl AgentChatPanel {
 
     pub(crate) fn take_settings_view_requested(&mut self) -> bool {
         std::mem::take(&mut self.settings_view_requested)
+    }
+
+    pub(crate) fn take_settings_provider_target(&mut self) -> Option<String> {
+        self.settings_provider_target.take()
     }
 
     pub(crate) fn show(
@@ -3672,6 +3677,8 @@ impl AgentChatPanel {
         };
         if open_settings {
             self.settings_view_requested = true;
+            self.settings_provider_target =
+                (action_lowercase == "remove").then(|| argument.to_owned());
             self.command_notice = Some("agent_chat_command_provider_settings");
             self.command_notice_detail = None;
             self.provider_switch_persist = false;
@@ -6241,6 +6248,7 @@ impl AgentChatPanel {
         self.session_picker_requested = false;
         self.resources_open_requested = false;
         self.settings_view_requested = false;
+        self.settings_provider_target = None;
         self.tools_selector.reset();
         self.scoped_models_selector.reset();
         self.usage_details_open_requested = false;

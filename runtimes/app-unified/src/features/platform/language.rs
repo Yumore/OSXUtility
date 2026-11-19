@@ -2645,6 +2645,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "agent_settings_provider_limit_error" => ["token 限制必须是正整数，或留空。", "token 限制必須是正整數，或留白。", "Token limits must be positive integers or left blank."],
         "agent_settings_provider_required_error" => ["Provider ID、基础 URL 和模型 ID 不能为空。", "Provider ID、基礎 URL 和模型 ID 不可留白。", "Provider ID, base URL, and model ID are required."],
         "agent_settings_provider_exists_error" => ["该 Provider ID 已存在；请选择它进行编辑。", "此 Provider ID 已存在；請選取它進行編輯。", "That provider ID already exists. Select it to edit."],
+        "agent_settings_provider_remove_target_unavailable" => ["找不到唯一匹配的已配置 provider「{provider}」，未选择任何 provider。", "找不到唯一符合的已設定 provider「{provider}」，未選取任何 provider。", "No unique configured provider matches “{provider}”; no provider was selected."],
         "agent_settings_description" => ["默认模型和凭据与 pi-rust CLI 共用。密钥写入本地 auth.json（Unix 权限为 0600；文件未加密），且不会显示在页面、日志或任务记录中。", "預設模型和憑據與 pi-rust CLI 共用。密鑰寫入本機 auth.json（Unix 權限為 0600；檔案未加密），且不會顯示在頁面、記錄或任務歷史中。", "The default model and credentials are shared with the pi-rust CLI. Keys are saved in local auth.json (mode 0600 on Unix; the file is not encrypted) and are not shown in this page, logs, or activity history."],
         "agent_settings_default_model" => ["默认 provider / 模型", "預設 provider / 模型", "Default provider / model"],
         "agent_settings_no_default" => ["选择默认模型", "選擇預設模型", "Choose a default model"],

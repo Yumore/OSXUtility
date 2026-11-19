@@ -103,6 +103,7 @@ pub(crate) struct AgentSettingsPanel {
     configured_providers: Vec<app_agent::ConfiguredProvider>,
     selected_configured_provider: Option<String>,
     pending_provider_selection: Option<String>,
+    pending_provider_removal_target: Option<String>,
     pending_provider_removal: Option<String>,
     provider_form: app_agent::ConfiguredProvider,
     provider_context_window: String,
@@ -380,6 +381,11 @@ fn package_action_summary(action: &PendingExtensionPackageAction, language: Lang
 }
 
 impl AgentSettingsPanel {
+    pub(crate) fn request_provider_removal(&mut self, provider_id: String) {
+        self.pending_provider_removal_target = Some(provider_id);
+        self.notice = None;
+    }
+
     pub(crate) fn take_session_errors(&mut self) -> Vec<(&'static str, String)> {
         std::mem::take(&mut self.session_errors)
     }
@@ -416,6 +422,7 @@ impl AgentSettingsPanel {
         }
         self.poll();
         self.poll_provider_probe();
+        self.apply_pending_provider_removal_target(language);
         if self.package_update_check.is_some() {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
@@ -514,15 +521,22 @@ impl AgentSettingsPanel {
                     self.select_configured_provider(selected_id);
                     self.loading = None;
                     self.loaded = true;
+                    self.apply_pending_provider_removal_target(language);
                 }
                 Ok(Err(error)) => {
                     self.loading = None;
                     self.loaded = true;
+                    if self.pending_provider_removal_target.take().is_some() {
+                        self.select_configured_provider(None);
+                    }
                     self.notice = Some(Err(error));
                 }
                 Err(TryRecvError::Disconnected) => {
                     self.loading = None;
                     self.loaded = true;
+                    if self.pending_provider_removal_target.take().is_some() {
+                        self.select_configured_provider(None);
+                    }
                     self.notice = Some(Err("Settings worker stopped unexpectedly.".to_owned()));
                 }
                 Err(TryRecvError::Empty) => {}
@@ -2906,6 +2920,41 @@ impl AgentSettingsPanel {
             self.run_action(Action::RevokeExtension, move || {
                 app_agent::set_native_extension_approval(&path, &sha256, false)
             });
+        }
+    }
+
+    fn apply_pending_provider_removal_target(&mut self, language: Language) {
+        if !self.loaded {
+            return;
+        }
+        let Some(target) = self.pending_provider_removal_target.take() else {
+            return;
+        };
+        let exact = self
+            .configured_providers
+            .iter()
+            .find(|provider| provider.id == target)
+            .map(|provider| provider.id.clone());
+        let case_insensitive_matches: Vec<String> = self
+            .configured_providers
+            .iter()
+            .filter(|provider| provider.id.eq_ignore_ascii_case(&target))
+            .map(|provider| provider.id.clone())
+            .collect();
+        let selected = exact.or_else(|| match case_insensitive_matches.as_slice() {
+            [provider_id] => Some(provider_id.clone()),
+            _ => None,
+        });
+        if let Some(provider_id) = selected {
+            self.select_configured_provider(Some(provider_id.clone()));
+            self.pending_provider_removal = Some(provider_id);
+        } else {
+            self.select_configured_provider(None);
+            self.notice = Some(Err(language::text(
+                language,
+                "agent_settings_provider_remove_target_unavailable",
+            )
+            .replace("{provider}", &target)));
         }
     }
 
