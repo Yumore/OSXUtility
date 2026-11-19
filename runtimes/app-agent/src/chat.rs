@@ -444,6 +444,7 @@ pub enum ChatEvent {
     Exported {
         path: PathBuf,
     },
+    ShareTranscript(Result<String, ChatFailure>),
     SessionImported(String),
     ToolsLoaded(Result<ChatToolState, ChatFailure>),
     ToolsUpdated(Result<ChatToolState, ChatFailure>),
@@ -535,6 +536,7 @@ enum ChatCommand {
     ForkSession,
     SetSessionName(Option<String>),
     Export(ChatExportFormat, PathBuf),
+    PrepareShare,
     ImportSession(PathBuf),
     LoadActiveTools,
     SetActiveTools(Vec<String>),
@@ -764,6 +766,10 @@ impl ChatClient {
         self.commands
             .send(ChatCommand::Export(format, path))
             .is_ok()
+    }
+
+    pub fn prepare_share(&self) -> bool {
+        self.commands.send(ChatCommand::PrepareShare).is_ok()
     }
 
     pub fn import_session(&self, path: PathBuf) -> bool {
@@ -2382,6 +2388,9 @@ async fn run_chat(
                     Some(ChatCommand::EditorChange { chars, empty, from_extension }) => {
                         dispatch_editor_change(&reload_context, chars, empty, from_extension);
                     }
+                    Some(ChatCommand::PrepareShare) => {
+                        let _ = events.send(ChatEvent::ShareTranscript(Err(ChatFailure::Runtime)));
+                    }
                     Some(
                         ChatCommand::Prompt(_, _)
                         | ChatCommand::InvokeSkill(_, _)
@@ -2510,6 +2519,9 @@ async fn run_chat(
                     }
                     Some(ChatCommand::ReloadResources) => {
                         let _ = events.send(ChatEvent::ResourceReloadRejected);
+                    }
+                    Some(ChatCommand::PrepareShare) => {
+                        let _ = events.send(ChatEvent::ShareTranscript(Err(ChatFailure::Runtime)));
                     }
                     Some(ChatCommand::Abort) => {
                         extension_dialog_host.cancel_local_requests();
@@ -3233,6 +3245,21 @@ async fn run_chat(
                                 let _ = events.send(ChatEvent::Failed(ChatFailure::Export));
                             }
                         }
+                    }
+                    Some(ChatCommand::PrepareShare) => {
+                        let result = async {
+                            let entries = session
+                                .entries()
+                                .await
+                                .map_err(|_| ChatFailure::Export)?;
+                            let tip = session
+                                .tip_id()
+                                .await
+                                .map_err(|_| ChatFailure::Export)?;
+                            Ok(share_markdown_from_entries(entries, tip.as_deref()))
+                        }
+                        .await;
+                        let _ = events.send(ChatEvent::ShareTranscript(result));
                     }
                     Some(ChatCommand::ImportSession(path)) => {
                         match crate::session_import::import_session_file(
@@ -4243,6 +4270,77 @@ fn history_from_entries(
             }
         })
         .collect()
+}
+
+fn share_markdown_from_entries(
+    entries: Vec<crate::harness::session::types::Entry>,
+    tip: Option<&str>,
+) -> String {
+    use crate::harness::session::types::Entry;
+
+    let mut by_id: HashMap<String, Entry> = entries
+        .into_iter()
+        .map(|entry| (entry.id().to_owned(), entry))
+        .collect();
+    let mut path = Vec::new();
+    let mut current = tip.map(str::to_owned);
+    let mut visited = HashSet::new();
+    while let Some(id) = current {
+        if !visited.insert(id.clone()) {
+            break;
+        }
+        let Some(entry) = by_id.get(&id) else {
+            break;
+        };
+        current = entry.base().parent_id.clone();
+        path.push(id);
+    }
+
+    let mut markdown = String::from("# Session\n\n");
+    for id in path.into_iter().rev() {
+        let Some(Entry::Message(entry)) = by_id.remove(&id) else {
+            continue;
+        };
+        match &entry.message {
+            agent::message::AgentMessage::User(message) => {
+                let text = match &message.content {
+                    ai::types::UserContent::Text(text) => text.clone(),
+                    ai::types::UserContent::Blocks(blocks) => blocks
+                        .iter()
+                        .filter_map(|block| match block {
+                            ai::types::Content::Text(text) => Some(text.text.clone()),
+                            ai::types::Content::Image(_) => Some("[Image]".to_owned()),
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                };
+                markdown.push_str(&format!("## User\n\n{text}\n\n"));
+            }
+            agent::message::AgentMessage::Assistant(message) => {
+                let text = message
+                    .content
+                    .iter()
+                    .filter_map(|block| match block {
+                        ai::types::Content::Text(text) => Some(text.text.clone()),
+                        ai::types::Content::Thinking(thinking) => {
+                            Some(format!("<thinking>{}</thinking>", thinking.thinking))
+                        }
+                        ai::types::Content::ToolCall(tool_call) => {
+                            Some(format!("[Tool Call: {}]", tool_call.name))
+                        }
+                        ai::types::Content::Image(_) => Some("[Image]".to_owned()),
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n\n");
+                if !text.is_empty() {
+                    markdown.push_str(&format!("## Assistant\n\n{text}\n\n"));
+                }
+            }
+            _ => {}
+        }
+    }
+    markdown
 }
 
 fn custom_message_fallback(message: &agent::message::CustomMessage) -> String {

@@ -73,6 +73,7 @@ impl ExtensionCommandAutocomplete {
             ("copy", "agent_chat_command_copy_description"),
             ("export", "agent_chat_export"),
             ("import", "agent_chat_command_import_description"),
+            ("share", "agent_chat_command_share_description"),
             ("name", "agent_chat_command_name_description"),
             ("compact", "agent_chat_compact_hint"),
             ("context", "agent_chat_command_context_description"),

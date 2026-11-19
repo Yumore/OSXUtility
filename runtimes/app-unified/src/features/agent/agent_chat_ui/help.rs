@@ -65,6 +65,7 @@ const BUILTIN_COMMANDS: &[(&str, &str, &[&str])] = &[
         "agent_chat_command_import_description",
         &["import"],
     ),
+    ("/share", "agent_chat_command_share_description", &["share"]),
     (
         "/name <name>",
         "agent_chat_command_name_description",

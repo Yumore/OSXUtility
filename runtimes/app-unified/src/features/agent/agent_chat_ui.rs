@@ -25,6 +25,9 @@ use self::tools_selector::{ToolsSelector, ToolsSelectorAction};
 #[path = "agent_chat_ui/scoped_models_selector.rs"]
 mod scoped_models_selector;
 use self::scoped_models_selector::{scoped_model_key, ScopedModelsAction, ScopedModelsSelector};
+#[path = "agent_chat_ui/share_dialog.rs"]
+mod share_dialog;
+use self::share_dialog::ShareDialog;
 
 const MAX_CHAT_IMAGES: usize = 4;
 const MAX_CHAT_IMAGE_BYTES: usize = 5 * 1024 * 1024;
@@ -95,6 +98,7 @@ enum ChatSlashCommand {
     Thinking(String),
     Usage,
     Copy,
+    Share,
     Export(app_agent::ChatExportFormat),
     InvalidExportFormat,
     Import(String),
@@ -179,6 +183,7 @@ fn chat_slash_command_invocation(
         "thinking" | "think" => return Some(ChatSlashCommand::Thinking(arguments.to_owned())),
         "usage" => return Some(ChatSlashCommand::Usage),
         "copy" => return Some(ChatSlashCommand::Copy),
+        "share" => return Some(ChatSlashCommand::Share),
         "export" => {
             let format = match arguments.to_ascii_lowercase().as_str() {
                 "" | "md" | "markdown" => app_agent::ChatExportFormat::Markdown,
@@ -758,6 +763,7 @@ pub(crate) struct AgentChatPanel {
     export_format: app_agent::ChatExportFormat,
     export_picker_requested: bool,
     exported_path: Option<String>,
+    sharing: ShareDialog,
 }
 
 impl AgentChatPanel {
@@ -802,6 +808,7 @@ impl AgentChatPanel {
         self.appended_system_prompt = preferences.pi_system_prompt.clone();
         self.ensure_started();
         self.poll();
+        self.sharing.show(ui.ctx(), language);
         self.sync_rendered_messages();
         if self.ready {
             if let Some(saved) = preferences.pi_markdown_theme.as_ref() {
@@ -4036,6 +4043,40 @@ impl AgentChatPanel {
                 self.error = None;
                 true
             }
+            ChatSlashCommand::Share => {
+                if !self.ready {
+                    self.command_notice = Some("agent_chat_share_not_ready");
+                    self.error = None;
+                    return true;
+                }
+                if !self.can_manage_turn()
+                    || self.oauth_prompt.is_some()
+                    || self.extension_dialog.is_some()
+                    || self.extension_command_flow.is_some()
+                    || !self.tool_approvals.is_empty()
+                    || self.sharing.is_busy()
+                {
+                    self.command_notice = Some("agent_chat_share_busy");
+                    self.error = None;
+                    return true;
+                }
+                if !self.attachments.is_empty() || !self.text_attachments.is_empty() {
+                    self.command_notice = Some("agent_chat_share_attachments");
+                    self.error = None;
+                    return true;
+                }
+                let started = self
+                    .client
+                    .as_ref()
+                    .is_some_and(|client| self.sharing.begin(client));
+                if started {
+                    self.command_notice = None;
+                    self.error = None;
+                } else {
+                    self.error = Some(ChatFailure::Runtime);
+                }
+                true
+            }
             ChatSlashCommand::Import(arguments) => {
                 if !self.can_manage_turn()
                     || self.extension_dialog.is_some()
@@ -5404,6 +5445,9 @@ impl AgentChatPanel {
                     self.exported_path = Some(path.to_string_lossy().into_owned());
                     self.error = None;
                 }
+                Ok(ChatEvent::ShareTranscript(result)) => {
+                    self.sharing.set_transcript(result);
+                }
                 Ok(ChatEvent::ToolsLoaded(result)) => match result {
                     Ok(state) => self.tools_selector.loaded(state),
                     Err(_) => self.tools_selector.load_failed(),
@@ -5838,6 +5882,7 @@ impl AgentChatPanel {
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
+                    self.sharing.client_disconnected();
                     self.running = false;
                     self.resources_reloading = false;
                     self.resource_reload_rejected = false;
@@ -5974,6 +6019,7 @@ impl AgentChatPanel {
                         | ChatSlashCommand::Thinking(_)
                         | ChatSlashCommand::Usage
                         | ChatSlashCommand::Copy
+                        | ChatSlashCommand::Share
                         | ChatSlashCommand::Export(_)
                         | ChatSlashCommand::InvalidExportFormat
                         | ChatSlashCommand::Import(_)
@@ -6724,6 +6770,7 @@ impl AgentChatPanel {
     }
 
     fn stop_client(&mut self) {
+        self.sharing.clear_if_idle();
         self.extension_dialog = None;
         self.extension_status.clear();
         self.extension_pet_status = None;
