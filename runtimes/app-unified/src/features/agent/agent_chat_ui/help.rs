@@ -27,6 +27,16 @@ const BUILTIN_COMMANDS: &[(&str, &str, &[&str])] = &[
         &["provider"],
     ),
     (
+        "/settings",
+        "agent_chat_command_settings_description",
+        &["settings"],
+    ),
+    (
+        "/images",
+        "agent_chat_command_images_description",
+        &["images"],
+    ),
+    (
         "/thinking, /think [level]",
         "agent_chat_command_thinking_description",
         &["thinking", "think"],

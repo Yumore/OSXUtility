@@ -621,3 +621,9 @@
 - `/provider add|new` 与 `/provider remove <id>` 转到现有 Provider 设置页，继续沿用设置页的变更和移除确认流程，不从聊天命令直接修改配置。
 - 限制：不识别显示名/别名；remove 目标没有预选。三语文案和设置页导航均已接入。
 - 验证：定向 Rust 2021 rustfmt、三语文案键静态检查、`git diff --check`、planning validator 及锁定离线 macOS `cargo check --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI、真实 Provider 切换或 Windows/Linux target 构建。
+
+## 2026-11-19 Batch 40 Material `/settings` 与 `/images`
+
+- `/settings` 路由到现有 Agent Settings 页，不直接改配置；`/images` 提供默认可见、当前聊天面板级的缩略图显示开关。取消不改变状态，应用后显示当前可见/隐藏结果。
+- 隐藏预览时保留 transcript 图片数量及原始附件，不调用 `ImagePreviewCache::show`，因此不会新排队缩略图解码。新增帮助、自动补全和三语界面文案。
+- 验证：定向 Rustfmt、9 键三语静态检查、差异与 planning 检查、锁定离线 macOS host `app-unified` Cargo check 通过，保留既有 dead-code 与 `block 0.1.6` 警告。未运行测试、GUI、Windows/Linux 构建或交互验证。

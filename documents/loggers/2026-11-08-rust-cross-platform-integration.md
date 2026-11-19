@@ -777,3 +777,9 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 
 - Pi Material 聊天增加 `/provider`：无参数打开当前模型选择器；Provider ID 仅匹配活动会话的已加载模型；add/new 和 remove 导航到现有设置及移除确认流程。成功切换后保存默认 Provider/模型，失败时给出三语提示。显示名别名与移除目标预选仍未实现。
 - 锁定离线 macOS host `app-unified` Cargo check、定向 Rustfmt、三语键审计、差异检查与 planning 校验通过。未运行测试、GUI、Windows/Linux target 构建或跨平台运行。
+
+## 2026-11-19 Batch 40 Pi Material 设置与图片显示
+
+- Material Agent `/settings` 导航至既有 Agent Settings，`/images` 为当前聊天面板提供三语缩略图显示/隐藏选择。隐藏预览保留消息图片计数和模型请求附件，不调用缩略图解码入口；选择后显示三语结果。
+- 当前 Git tracked 源家族清点为 Rust 737、JS/TS 552、PowerShell 系列 220、Python 3、shell 4、cmd 1、Swift/C# 0；文件数不代表功能迁移率，旧源码继续保留。
+- 锁定离线 macOS host Cargo check、定向 Rustfmt、9 键三语静态审计、差异检查与 planning 校验通过。未运行测试、GUI 或 Windows/Linux target 编译/运行；全工程迁移仍未完成。

@@ -290,3 +290,10 @@
 - `/provider add`、`/provider new` 和 `/provider remove <id>` 导航至现有设置页。添加和移除继续由设置 UI 展示并确认，命令本身不直接改配置。
 - 当前直接切换不解析 Provider 显示名或别名，只支持活动会话模型目录中的 ID；移除命令导航到设置页但不自动选中目标 Provider。三种语言均有帮助、补全和结果文案。
 - 验证：定向 Rust 2021 rustfmt、三语键静态检查、`git diff --check`、planning validator 和锁定离线 macOS host Cargo check 通过。未运行测试、GUI、交互式 Provider 切换或 Windows/Linux target 验证。
+
+## 2026-11-19 Batch 40 Material `/settings` 与 `/images`
+
+- `/settings` 现在直接导航到既有 Agent Settings 页面，不会因输入命令而写入配置。命令在聊天运行期间仍可用于查看设置。
+- `/images` 打开 Material 对话框，提供显示/隐藏聊天图片预览及完成/取消。默认显示，选择仅保存在当前 Agent 聊天面板；隐藏时仍显示消息图片数量，但不请求缩略图解码，也不改变发送给模型的附件或消息记录。应用选择后显示三语状态提示。
+- 两个命令均加入 Material `/help` 与自动补全，支持简中、繁中和英语。
+- 验证：四个 Rust 文件定向 Rust 2021 rustfmt、9 个新增文案键唯一/三语检查、`git diff --check`、planning validator 和锁定离线 macOS host Cargo check 通过。未运行测试、GUI、Windows/Linux target 或交互式图片预览验证。

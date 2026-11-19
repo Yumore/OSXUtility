@@ -77,6 +77,8 @@ fn extension_command_invocation(
 enum ChatSlashCommand {
     Clear,
     Exit,
+    Settings,
+    Images,
     Provider(String),
     Model(String),
     Thinking(String),
@@ -132,6 +134,8 @@ fn chat_slash_command_invocation(
     match typed_name {
         "clear" | "new" => return Some(ChatSlashCommand::Clear),
         "exit" | "quit" | "q" => return Some(ChatSlashCommand::Exit),
+        "settings" => return Some(ChatSlashCommand::Settings),
+        "images" => return Some(ChatSlashCommand::Images),
         "provider" => return Some(ChatSlashCommand::Provider(arguments.to_owned())),
         "model" | "m" => return Some(ChatSlashCommand::Model(arguments.to_owned())),
         "thinking" | "think" => return Some(ChatSlashCommand::Thinking(arguments.to_owned())),
@@ -641,6 +645,9 @@ pub(crate) struct AgentChatPanel {
     session_picker_requested: bool,
     resources_open_requested: bool,
     settings_view_requested: bool,
+    image_previews_visible: Option<bool>,
+    image_preview_selector_open: bool,
+    image_preview_selector_selection: bool,
     prompt_history_cursor: Option<usize>,
     prompt_history_draft: Option<String>,
     double_escape_action: String,
@@ -741,6 +748,8 @@ impl AgentChatPanel {
                     | "agent_chat_command_help"
                     | "agent_chat_command_provider_settings"
                     | "agent_chat_command_provider_switched"
+                    | "agent_chat_command_images_enabled"
+                    | "agent_chat_command_images_hidden"
             ) {
                 ui.label(message);
             } else {
@@ -1005,6 +1014,7 @@ impl AgentChatPanel {
             let current_session_id = self.current_session_id.as_deref();
             let extension_render_results = &self.extension_render_results;
             let streaming_index = self.streaming_index;
+            let image_previews_visible = self.image_previews_visible.unwrap_or(true);
             let image_preview_cache = &mut self.image_preview_cache;
             let mut show_transcript = |ui: &mut egui::Ui| {
                 egui::ScrollArea::vertical()
@@ -1050,7 +1060,7 @@ impl AgentChatPanel {
                                         language::text(language, "agent_chat_image_count")
                                             .replace("{count}", &message.images.len().to_string()),
                                     );
-                                    if streaming_index != Some(index) {
+                                    if image_previews_visible && streaming_index != Some(index) {
                                         for image in &message.images {
                                             image_preview_cache.show(
                                                 ui,
@@ -1093,6 +1103,8 @@ impl AgentChatPanel {
             } else {
                 show_transcript(ui);
             }
+
+            self.show_image_preview_selector(ui.ctx(), language);
 
             self.show_queue_panel(ui, theme, language);
             let composer_enabled =
@@ -3625,6 +3637,21 @@ impl AgentChatPanel {
                 context.send_viewport_cmd(egui::ViewportCommand::Close);
                 true
             }
+            ChatSlashCommand::Settings => {
+                self.settings_view_requested = true;
+                if let Some(context) = self.egui_context.as_ref() {
+                    context.request_repaint();
+                }
+                true
+            }
+            ChatSlashCommand::Images => {
+                self.image_preview_selector_selection = self.image_previews_visible.unwrap_or(true);
+                self.image_preview_selector_open = true;
+                if let Some(context) = self.egui_context.as_ref() {
+                    context.request_repaint();
+                }
+                true
+            }
             ChatSlashCommand::Provider(query) => self.dispatch_provider_command(query),
             ChatSlashCommand::Model(query) => {
                 if !self.can_manage_turn() {
@@ -5366,6 +5393,8 @@ impl AgentChatPanel {
                     command,
                     ChatSlashCommand::Clear
                         | ChatSlashCommand::Exit
+                        | ChatSlashCommand::Settings
+                        | ChatSlashCommand::Images
                         | ChatSlashCommand::Provider(_)
                         | ChatSlashCommand::Model(_)
                         | ChatSlashCommand::Thinking(_)
@@ -5518,6 +5547,66 @@ impl AgentChatPanel {
         } else {
             self.error = Some(ChatFailure::Runtime);
         }
+    }
+
+    fn show_image_preview_selector(&mut self, context: &egui::Context, language: Language) {
+        if !self.image_preview_selector_open {
+            return;
+        }
+
+        let mut open = true;
+        let mut selected = self.image_preview_selector_selection;
+        let mut apply = false;
+        let mut cancel = false;
+        egui::Window::new(language::text(language, "agent_chat_command_images_title"))
+            .id(egui::Id::new("agent_chat_images_selector"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .open(&mut open)
+            .show(context, |ui| {
+                ui.label(language::text(
+                    language,
+                    "agent_chat_command_images_description",
+                ));
+                ui.radio_value(
+                    &mut selected,
+                    true,
+                    language::text(language, "agent_chat_command_images_show"),
+                );
+                ui.radio_value(
+                    &mut selected,
+                    false,
+                    language::text(language, "agent_chat_command_images_hide"),
+                );
+                ui.horizontal(|ui| {
+                    if ui
+                        .button(language::text(language, "agent_chat_command_images_apply"))
+                        .clicked()
+                    {
+                        apply = true;
+                    }
+                    if ui
+                        .button(language::text(language, "agent_chat_command_images_cancel"))
+                        .clicked()
+                    {
+                        cancel = true;
+                    }
+                });
+            });
+
+        self.image_preview_selector_selection = selected;
+        if apply {
+            self.image_previews_visible = Some(selected);
+            self.command_notice = Some(if selected {
+                "agent_chat_command_images_enabled"
+            } else {
+                "agent_chat_command_images_hidden"
+            });
+            self.command_notice_detail = None;
+            open = false;
+        }
+        self.image_preview_selector_open = open && !cancel;
     }
 
     fn show_model_selector(&mut self, ui: &mut egui::Ui, language: Language) {
