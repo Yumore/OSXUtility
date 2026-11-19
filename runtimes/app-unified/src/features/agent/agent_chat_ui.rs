@@ -105,6 +105,8 @@ enum ChatSlashCommand {
         all: bool,
     },
     InvalidChangelogArguments,
+    Theme(Option<crate::theme_choice::ThemeChoice>),
+    UnknownTheme(String),
     Skills,
     UnknownSkill(String),
     Fork,
@@ -190,6 +192,16 @@ fn chat_slash_command_invocation(
                 "" => ChatSlashCommand::Changelog { all: false },
                 "all" => ChatSlashCommand::Changelog { all: true },
                 _ => ChatSlashCommand::InvalidChangelogArguments,
+            });
+        }
+        "theme" => {
+            let requested = arguments.to_ascii_lowercase();
+            return Some(match requested.as_str() {
+                "" => ChatSlashCommand::Theme(None),
+                "system" => ChatSlashCommand::Theme(Some(crate::theme_choice::ThemeChoice::System)),
+                "light" => ChatSlashCommand::Theme(Some(crate::theme_choice::ThemeChoice::Light)),
+                "dark" => ChatSlashCommand::Theme(Some(crate::theme_choice::ThemeChoice::Dark)),
+                _ => ChatSlashCommand::UnknownTheme(arguments.to_owned()),
             });
         }
         "skills" => {
@@ -693,6 +705,8 @@ pub(crate) struct AgentChatPanel {
     model_picker_requested: bool,
     provider_selection_mode: bool,
     provider_switch_persist: bool,
+    theme_choice_selector_open: bool,
+    theme_choice_requested: Option<crate::theme_choice::ThemeChoice>,
     thinking_picker_requested: bool,
     session_picker_requested: bool,
     resources_open_requested: bool,
@@ -747,6 +761,10 @@ impl AgentChatPanel {
         preferences: &mut crate::user_preferences::UserPreferences,
     ) {
         self.egui_context = Some(ui.ctx().clone());
+        if let Some(theme_choice) = self.theme_choice_requested.take() {
+            preferences.theme = theme_choice;
+            ui.ctx().request_repaint();
+        }
         self.request_timeout_seconds = preferences.pi_request_timeout_seconds;
         self.no_skills = preferences.pi_no_skills;
         self.no_prompt_templates = preferences.pi_no_prompt_templates;
@@ -1192,6 +1210,7 @@ impl AgentChatPanel {
             }
 
             self.show_image_preview_selector(ui.ctx(), language);
+            self.show_theme_choice_selector(ui.ctx(), language, preferences);
             self.show_tools_selector(ui.ctx(), language);
             self.show_scoped_models_selector(ui.ctx(), language);
 
@@ -3017,6 +3036,8 @@ impl AgentChatPanel {
             if let Some(
                 command @ (ChatSlashCommand::Tools
                 | ChatSlashCommand::Images
+                | ChatSlashCommand::Theme(_)
+                | ChatSlashCommand::UnknownTheme(_)
                 | ChatSlashCommand::Skills
                 | ChatSlashCommand::UnknownSkill(_)
                 | ChatSlashCommand::Skill { .. }
@@ -4094,6 +4115,32 @@ impl AgentChatPanel {
             }
             ChatSlashCommand::InvalidChangelogArguments => {
                 self.command_notice = Some("agent_chat_command_changelog_usage");
+                true
+            }
+            ChatSlashCommand::Theme(choice) => {
+                if let Some(choice) = choice {
+                    self.theme_choice_requested = Some(choice);
+                } else {
+                    self.theme_choice_selector_open = true;
+                }
+                if let Some(context) = self.egui_context.as_ref() {
+                    context.request_repaint();
+                }
+                self.error = None;
+                true
+            }
+            ChatSlashCommand::UnknownTheme(name) => {
+                let name = name
+                    .chars()
+                    .filter(|character| !character.is_control())
+                    .take(128)
+                    .collect::<String>();
+                self.command_notice = Some("agent_chat_command_theme_unknown");
+                self.command_notice_detail = Some(
+                    language::text(language, "agent_chat_command_theme_unknown_detail")
+                        .replace("{name}", &name),
+                );
+                self.error = None;
                 true
             }
             ChatSlashCommand::Skills => {
@@ -5631,6 +5678,8 @@ impl AgentChatPanel {
                         | ChatSlashCommand::Exit
                         | ChatSlashCommand::Settings
                         | ChatSlashCommand::Images
+                        | ChatSlashCommand::Theme(_)
+                        | ChatSlashCommand::UnknownTheme(_)
                         | ChatSlashCommand::Tools
                         | ChatSlashCommand::Skills
                         | ChatSlashCommand::UnknownSkill(_)
@@ -5789,6 +5838,49 @@ impl AgentChatPanel {
             self.error = None;
         } else {
             self.error = Some(ChatFailure::Runtime);
+        }
+    }
+
+    fn show_theme_choice_selector(
+        &mut self,
+        context: &egui::Context,
+        language: Language,
+        preferences: &mut crate::user_preferences::UserPreferences,
+    ) {
+        if !self.theme_choice_selector_open {
+            return;
+        }
+
+        let mut open = true;
+        let mut selected = false;
+        egui::Window::new(language::text(language, "agent_chat_command_theme_title"))
+            .id(egui::Id::new("agent_chat_theme_selector"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .open(&mut open)
+            .show(context, |ui| {
+                ui.label(language::text(
+                    language,
+                    "agent_chat_command_theme_description",
+                ));
+                for (choice, key) in [
+                    (crate::theme_choice::ThemeChoice::System, "theme_system"),
+                    (crate::theme_choice::ThemeChoice::Light, "theme_light"),
+                    (crate::theme_choice::ThemeChoice::Dark, "theme_dark"),
+                ] {
+                    selected |= ui
+                        .selectable_value(
+                            &mut preferences.theme,
+                            choice,
+                            language::text(language, key),
+                        )
+                        .changed();
+                }
+            });
+        self.theme_choice_selector_open = open && !selected;
+        if selected {
+            context.request_repaint();
         }
     }
 

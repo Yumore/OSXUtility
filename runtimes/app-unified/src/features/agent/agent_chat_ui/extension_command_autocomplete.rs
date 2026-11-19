@@ -75,6 +75,7 @@ impl ExtensionCommandAutocomplete {
             ("name", "agent_chat_command_name_description"),
             ("compact", "agent_chat_compact_hint"),
             ("context", "agent_chat_command_context_description"),
+            ("theme", "agent_chat_command_theme_description"),
             ("skills", "agent_chat_command_skill_description"),
             ("version", "agent_chat_command_version_description"),
             ("changelog", "agent_chat_command_changelog_description"),

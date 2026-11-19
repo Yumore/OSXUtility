@@ -833,3 +833,9 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - Bare `/skills` opens the existing current-session resource section. `/skills <name> [instructions]` resolves an exact loaded skill and invokes it via the existing pi-rust `ChatClient::invoke_skill` path. Unknown names are localized; busy turns are rejected and do not become queued prompts.
 - Added the built-in to Material help/autocomplete and three-language descriptions/outcomes. Upstream reference: pi-rust commit `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT).
 - Focused Rust 2021 `rustfmt --check`, three-language localization inspection, `git diff --check`, planning validation, and locked offline macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` passed. Existing Android integration/Homebrew dead-code warnings and the `block 0.1.6` future-incompatibility notice remain. No tests or GUI/session runtime validation were run.
+
+## 2026-11-19 Batch 51 Pi Material theme command
+
+- `/theme` now opens a Material selector for System/Light/Dark, and direct values update the existing application preference consumed by the main theme lifecycle. The command appears in Material help and autocomplete; invalid values receive localized guidance.
+- Upstream reference: pi-rust commit `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT). Terminal-only monochrome/custom Pi palettes are not added to the app's required three-mode theme contract.
+- Focused Rust 2021 `rustfmt --check`, three-language localization inspection, `git diff --check`, and planning validation passed. Locked offline macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` passed with existing Android integration/Homebrew dead-code warnings and the `block 0.1.6` future-incompatibility notice. No tests or interactive GUI theme changes were run.

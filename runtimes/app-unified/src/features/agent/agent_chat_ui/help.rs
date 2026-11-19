@@ -82,6 +82,11 @@ const BUILTIN_COMMANDS: &[(&str, &str, &[&str])] = &[
         &["changelog"],
     ),
     (
+        "/theme [system|light|dark]",
+        "agent_chat_command_theme_description",
+        &["theme"],
+    ),
+    (
         "/skills [name] [instructions]",
         "agent_chat_command_skill_description",
         &["skills"],

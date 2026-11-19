@@ -1812,3 +1812,9 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - The command is listed in Material help and slash autocomplete. User-facing descriptions and unavailable/busy outcomes support Simplified Chinese, Traditional Chinese, and English. Skill discovery/trust/reload policy is unchanged.
 - Upstream reference: pi-rust commit `668d7d7b570954715f7781bf22e005ad83d51b2e`, MIT.
 - Full project migration and legacy-source reachability/cleanup remain incomplete; see this batch's planning and logger record for validation limits.
+
+## 2026-11-19 Batch 51 Pi Material theme command
+
+- Pi Material maps `/theme` to the application's persisted Material appearance preference. Bare `/theme` opens a selector; `/theme system`, `/theme light`, and `/theme dark` set the same preferences that the global settings panel uses. Unknown values are reported in Simplified Chinese, Traditional Chinese, and English.
+- The command stays within the unified Material theme contract of System/Light/Dark; terminal-only monochrome or custom TUI palettes are not introduced as a second app theme system. Upstream reference is pi-rust commit `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT).
+- Full project migration and legacy-source reachability/cleanup remain incomplete; build and static verification details are in this batch's planning/logger record.
