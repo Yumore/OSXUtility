@@ -8,7 +8,7 @@ Continue the whole-project migration to Rust while preserving the shared egui + 
 
 ## Next Step
 
-Commit the reviewed feature changes and their documentation separately, push the batch, then verify the remote head and clean worktree.
+Continue the whole-project parity audit in a subsequent migration batch; unresolved contracts remain documented in `findings.md`.
 
 ## Current Phase
 
@@ -48,9 +48,9 @@ Break the task into three to seven verifiable phases. Use only `pending`, `in_pr
 ### Phase 5: Delivery
 
 - [x] Update engineering demand/log documents and planning records.
-- [ ] Commit features and documentation separately; push under standing authorization.
-- [ ] Verify remote head and worktree.
-- **Status:** in_progress
+- [x] Commit features and documentation separately; push under standing authorization.
+- [x] Verify remote head and worktree.
+- **Status:** complete
 
 ## Key Questions
 

@@ -50,11 +50,13 @@ Use the same status values as `task_plan.md`: `pending`, `in_progress`, or `comp
 
 ### Phase 5: Delivery
 
-- **Status:** in_progress
+- **Status:** complete
 - Actions taken:
   - Updated the cross-platform demand/log, legacy-source cleanup log, Pi integration log, Android upstream map, localized CLI help, and Batch 18/20 planning records.
   - Feature code commits are `f5cac4e5` (Machunt), `597ee458` (Pi activity), and `e049149c` (Android status JSON v6).
-- Next: commit the updated planning/demand/logger records separately, push all Batch 20 commits, and verify `origin/main` and a clean worktree.
+  - The Batch 20 content commit `a8968950` was pushed after fetching `origin/main`; the refreshed remote ref matched the local head and the worktree was clean.
+  - This closure entry records the post-push state in a separate documentation commit; it does not rewrite the already-pushed batch commit.
+- Outcome: Batch 20 is delivered. The whole-project Rust migration remains active; continue from unresolved items in `findings.md`.
 
 ## Test Results
 
@@ -86,8 +88,8 @@ Use this table when resuming to confirm the current phase, destination, goal, fi
 
 | Question | Answer |
 |----------|--------|
-| Where am I? | Phase 5: Delivery |
-| Where am I going? | Commit the remaining feature/docs changes, push, and verify the remote head/worktree. |
+| Where am I? | Batch 20 delivery complete; whole-project goal remains active. |
+| Where am I going? | Continue source-backed parity work in a subsequent batch. |
 | What's the goal? | Complete the whole-project migration to Rust while preserving UI and cross-platform parity. |
 | What have I learned? | See findings.md |
 | What have I done? | See above |
