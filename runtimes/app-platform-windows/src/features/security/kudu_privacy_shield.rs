@@ -1,9 +1,11 @@
+#[cfg(test)]
+use app_core::kudu_privacy_shield::KUDU_PRIVACY_SETTINGS;
 use app_core::kudu_privacy_shield::{
-    build_kudu_privacy_setting, build_kudu_privacy_state, build_unknown_kudu_privacy_setting,
-    run_kudu_privacy_operation, KuduPrivacyApplicability, KuduPrivacyApplyResult,
-    KuduPrivacyOperation, KuduPrivacyRegistryRevert, KuduPrivacyScanProgress, KuduPrivacySetting,
-    KuduPrivacySettingAction, KuduPrivacyShieldProvider, KuduPrivacyShieldState,
-    KUDU_PRIVACY_SETTINGS,
+    all_windows_privacy_settings, build_kudu_privacy_setting, build_kudu_privacy_state,
+    build_unknown_kudu_privacy_setting, run_kudu_privacy_operation, KuduPrivacyApplicability,
+    KuduPrivacyApplyResult, KuduPrivacyOperation, KuduPrivacyRegistryRevert,
+    KuduPrivacyScanProgress, KuduPrivacySetting, KuduPrivacySettingAction,
+    KuduPrivacyShieldProvider, KuduPrivacyShieldState,
 };
 use app_core::kudu_recovery::{KuduRecoveryProvider, KuduRecoveryTarget};
 use serde_json::json;
@@ -14,7 +16,7 @@ use std::sync::Arc;
 const SERVICE_CACHE_FILE: &str = "service-start-types.json";
 const MAX_SERVICE_CACHE_BYTES: u64 = 64 * 1024;
 
-/// Windows implementation for the migrated Kudu Privacy Shield settings tab.
+/// Windows implementation for the unified Windows privacy settings provider.
 /// The data directory must be the Kudu user-data directory used by the host.
 pub struct WindowsKuduPrivacyShield {
     recovery: Arc<dyn KuduRecoveryProvider>,
@@ -56,10 +58,16 @@ impl WindowsKuduPrivacyShield {
                 read_registry_dword(key, name),
                 enabled_value,
             )),
+            KuduPrivacySettingAction::RegistryString {
+                key,
+                name,
+                enabled_value,
+                ..
+            } => registry_string_setting_enabled(read_registry_string(key, name), enabled_value),
             KuduPrivacySettingAction::TaskEnabled { path } => {
                 Ok(task_setting_enabled(read_task_enabled(path)))
             }
-            KuduPrivacySettingAction::ServiceStart { name } => {
+            KuduPrivacySettingAction::ServiceStart { name, .. } => {
                 service_setting_enabled(read_registry_dword(&service_registry_key(name), "Start"))
             }
         };
@@ -70,7 +78,7 @@ impl WindowsKuduPrivacyShield {
                 _ => Ok(false),
             },
             KuduPrivacyApplicability::ServiceExists => match definition.action {
-                KuduPrivacySettingAction::ServiceStart { name } => service_exists(name),
+                KuduPrivacySettingAction::ServiceStart { name, .. } => service_exists(name),
                 _ => Ok(false),
             },
             KuduPrivacyApplicability::BrowserAppPath(key) => Ok(registry_key_exists(key)),
@@ -95,6 +103,9 @@ impl WindowsKuduPrivacyShield {
                     KuduPrivacyOperation::Revert => match revert {
                         KuduPrivacyRegistryRevert::DeleteValue => None,
                         KuduPrivacyRegistryRevert::SetDword(value) => Some(value),
+                        KuduPrivacyRegistryRevert::SetString(_) => {
+                            return Err("DWORD 隐私设置的撤销类型无效。".to_owned())
+                        }
                     },
                 };
                 let before = read_registry_dword(key, name)?;
@@ -107,6 +118,34 @@ impl WindowsKuduPrivacyShield {
                 let mut apply = || write_registry_dword(key, name, after);
                 self.recovery
                     .record_dword_change("privacy", name, key, name, before, after, &mut apply)
+            }
+            KuduPrivacySettingAction::RegistryString {
+                key,
+                name,
+                enabled_value,
+                revert,
+            } => {
+                let after = match operation {
+                    KuduPrivacyOperation::Apply => Some(enabled_value.to_owned()),
+                    KuduPrivacyOperation::Revert => match revert {
+                        KuduPrivacyRegistryRevert::DeleteValue => None,
+                        KuduPrivacyRegistryRevert::SetString(value) => Some(value.to_owned()),
+                        KuduPrivacyRegistryRevert::SetDword(_) => {
+                            return Err("REG_SZ 隐私设置的撤销类型无效。".to_owned())
+                        }
+                    },
+                };
+                let before = read_registry_string(key, name)?;
+                if operation == KuduPrivacyOperation::Revert
+                    && revert == KuduPrivacyRegistryRevert::DeleteValue
+                    && before.is_none()
+                {
+                    return Ok(());
+                }
+                let after_for_apply = after.clone();
+                let mut apply = || write_registry_string(key, name, after_for_apply.as_deref());
+                self.recovery
+                    .record_string_change("privacy", name, key, name, before, after, &mut apply)
             }
             KuduPrivacySettingAction::TaskEnabled { path } => {
                 let before = read_task_enabled(path)?;
@@ -124,25 +163,28 @@ impl WindowsKuduPrivacyShield {
                     &mut apply,
                 )
             }
-            KuduPrivacySettingAction::ServiceStart { name } => {
+            KuduPrivacySettingAction::ServiceStart { name, revert_start } => {
                 let key = service_registry_key(name);
                 let before = read_registry_dword(&key, "Start")?
                     .ok_or_else(|| format!("服务 {name} 的 Start 启动类型不存在。"))?;
                 let after = match operation {
                     KuduPrivacyOperation::Apply => {
-                        let mut cache = load_service_start_types(&self.user_data_directory)?;
-                        if before != 4 && !cache.contains_key(name) {
-                            cache.insert(name.to_owned(), before);
-                            save_service_start_types(&self.user_data_directory, &cache)?;
+                        if revert_start.is_none() {
+                            let mut cache = load_service_start_types(&self.user_data_directory)?;
+                            if before != 4 && !cache.contains_key(name) {
+                                cache.insert(name.to_owned(), before);
+                                save_service_start_types(&self.user_data_directory, &cache)?;
+                            }
                         }
                         4
                     }
-                    KuduPrivacyOperation::Revert => {
-                        load_service_start_types(&self.user_data_directory)?
+                    KuduPrivacyOperation::Revert => match revert_start {
+                        Some(value) => value,
+                        None => load_service_start_types(&self.user_data_directory)?
                             .get(name)
                             .copied()
-                            .unwrap_or(3)
-                    }
+                            .unwrap_or(3),
+                    },
                 };
                 let mut apply = || write_registry_dword(&key, "Start", Some(after));
                 self.recovery.record_dword_change(
@@ -154,7 +196,7 @@ impl WindowsKuduPrivacyShield {
                     Some(after),
                     &mut apply,
                 )?;
-                if operation == KuduPrivacyOperation::Revert {
+                if operation == KuduPrivacyOperation::Revert && revert_start.is_none() {
                     clear_service_start_type_cache(&self.user_data_directory, name)?;
                 }
                 Ok(())
@@ -175,9 +217,10 @@ impl KuduPrivacyShieldProvider for WindowsKuduPrivacyShield {
         }
         #[cfg(windows)]
         {
-            let total = KUDU_PRIVACY_SETTINGS.len();
+            let definitions = all_windows_privacy_settings().collect::<Vec<_>>();
+            let total = definitions.len();
             let mut settings = Vec::with_capacity(total);
-            for (index, definition) in KUDU_PRIVACY_SETTINGS.iter().enumerate() {
+            for (index, definition) in definitions.into_iter().enumerate() {
                 on_progress(KuduPrivacyScanProgress {
                     current: index + 1,
                     total,
@@ -348,6 +391,13 @@ fn known_service_name(name: &str) -> bool {
 
 fn registry_setting_enabled(value: Result<Option<u32>, String>, expected: u32) -> bool {
     matches!(value, Ok(Some(value)) if value == expected)
+}
+
+fn registry_string_setting_enabled(
+    value: Result<Option<String>, String>,
+    expected: &str,
+) -> Result<bool, String> {
+    value.map(|value| value.as_deref() == Some(expected))
 }
 
 fn task_setting_enabled(value: Result<bool, String>) -> bool {
@@ -650,6 +700,156 @@ fn write_registry_dword(key: &str, name: &str, value: Option<u32>) -> Result<(),
 
 #[cfg(not(windows))]
 fn write_registry_dword(_key: &str, _name: &str, _value: Option<u32>) -> Result<(), String> {
+    Err("仅支持 Windows。".to_owned())
+}
+
+#[cfg(windows)]
+fn read_registry_string(key: &str, name: &str) -> Result<Option<String>, String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::System::Registry::{
+        RegQueryValueExW, KEY_QUERY_VALUE, REG_SZ, REG_VALUE_TYPE,
+    };
+
+    let Some(opened) = open_registry_key(key, KEY_QUERY_VALUE)? else {
+        return Ok(None);
+    };
+    let value_name = wide(name);
+    let mut value_type = REG_VALUE_TYPE::default();
+    let mut length = 0u32;
+    let status = unsafe {
+        RegQueryValueExW(
+            opened.0,
+            PCWSTR::from_raw(value_name.as_ptr()),
+            None,
+            Some(&mut value_type),
+            None,
+            Some(&mut length),
+        )
+    };
+    if status.0 == 2 {
+        return Ok(None);
+    }
+    if status.0 != 0 {
+        return Err(format!("读取隐私设置 REG_SZ 失败：Win32 {}。", status.0));
+    }
+    if value_type != REG_SZ || length < 2 || length > 8_194 || length % 2 != 0 {
+        return Err("隐私设置注册表值不是有效且有界的 REG_SZ，已拒绝覆盖。".to_owned());
+    }
+    let mut bytes = vec![0u8; length as usize];
+    let status = unsafe {
+        RegQueryValueExW(
+            opened.0,
+            PCWSTR::from_raw(value_name.as_ptr()),
+            None,
+            Some(&mut value_type),
+            Some(bytes.as_mut_ptr()),
+            Some(&mut length),
+        )
+    };
+    if status.0 != 0 || value_type != REG_SZ || length as usize != bytes.len() {
+        return Err(format!(
+            "重新读取隐私设置 REG_SZ 失败：Win32 {}。",
+            status.0
+        ));
+    }
+    let mut units = bytes
+        .chunks_exact(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .collect::<Vec<_>>();
+    if units.pop() != Some(0) || units.contains(&0) {
+        return Err("隐私设置 REG_SZ 不是单一空终止字符串。".to_owned());
+    }
+    String::from_utf16(&units)
+        .map(Some)
+        .map_err(|_| "隐私设置 REG_SZ 含无效 UTF-16。".to_owned())
+}
+
+#[cfg(not(windows))]
+fn read_registry_string(_key: &str, _name: &str) -> Result<Option<String>, String> {
+    Ok(None)
+}
+
+#[cfg(windows)]
+fn write_registry_string(key: &str, name: &str, value: Option<&str>) -> Result<(), String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::System::Registry::{
+        RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegSetValueExW, HKEY, KEY_SET_VALUE,
+        REG_OPTION_NON_VOLATILE, REG_SZ,
+    };
+
+    let (root, subkey) = registry_root(key)?;
+    let subkey = wide(subkey);
+    let value_name = wide(name);
+    let Some(value) = value else {
+        let mut opened = HKEY::default();
+        let status = unsafe {
+            RegOpenKeyExW(
+                root,
+                PCWSTR::from_raw(subkey.as_ptr()),
+                0,
+                KEY_SET_VALUE,
+                &mut opened,
+            )
+        };
+        if status.0 == 2 || status.0 == 3 {
+            return Ok(());
+        }
+        if status.0 != 0 {
+            return Err(format!("打开隐私设置注册表项失败：Win32 {}。", status.0));
+        }
+        let _guard = RegistryKey(opened);
+        let status = unsafe { RegDeleteValueW(opened, PCWSTR::from_raw(value_name.as_ptr())) };
+        return if status.0 == 0 || status.0 == 2 {
+            Ok(())
+        } else {
+            Err(format!("删除隐私设置注册表值失败：Win32 {}。", status.0))
+        };
+    };
+    if value.encode_utf16().count() > 4_096 || value.contains('\0') {
+        return Err("隐私设置 REG_SZ 超出允许长度或含空字符。".to_owned());
+    }
+    let mut units = value.encode_utf16().collect::<Vec<_>>();
+    units.push(0);
+    let bytes = units
+        .iter()
+        .flat_map(|unit| unit.to_le_bytes())
+        .collect::<Vec<_>>();
+    let mut opened = HKEY::default();
+    let status = unsafe {
+        RegCreateKeyExW(
+            root,
+            PCWSTR::from_raw(subkey.as_ptr()),
+            0,
+            PCWSTR::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE,
+            None,
+            &mut opened,
+            None,
+        )
+    };
+    if status.0 != 0 {
+        return Err(format!("创建隐私设置注册表项失败：Win32 {}。", status.0));
+    }
+    let _guard = RegistryKey(opened);
+    let status = unsafe {
+        RegSetValueExW(
+            opened,
+            PCWSTR::from_raw(value_name.as_ptr()),
+            0,
+            REG_SZ,
+            Some(&bytes),
+        )
+    };
+    if status.0 == 0 {
+        Ok(())
+    } else {
+        Err(format!("写入隐私设置 REG_SZ 失败：Win32 {}。", status.0))
+    }
+}
+
+#[cfg(not(windows))]
+fn write_registry_string(_key: &str, _name: &str, _value: Option<&str>) -> Result<(), String> {
     Err("仅支持 Windows。".to_owned())
 }
 

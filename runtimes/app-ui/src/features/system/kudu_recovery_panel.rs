@@ -1073,6 +1073,9 @@ fn render_value(ui: &mut eframe::egui::Ui, label: &str, value: &serde_json::Valu
 fn target_label(target: &KuduRecoveryTarget) -> String {
     match target {
         KuduRecoveryTarget::RegistryDword { key, name } => format!("{key} / {name}"),
+        KuduRecoveryTarget::RegistryString { key, name } => {
+            format!("注册表字符串：{key} / {name}")
+        }
         KuduRecoveryTarget::TaskEnabled { name } => format!("计划任务：{name}"),
         KuduRecoveryTarget::ServiceStart { name } => format!("服务：{name}"),
     }

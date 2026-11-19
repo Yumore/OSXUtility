@@ -2,9 +2,9 @@ use app_core::kudu_history::{
     HistoryCategory, HistoryEntryType, KuduHistoryProvider, ScanHistoryEntry,
 };
 use app_core::kudu_privacy_shield::{
-    category_unprotected_ids, selected_unprotected_ids, KuduPrivacyApplyResult,
-    KuduPrivacyCategory, KuduPrivacyOperation, KuduPrivacyScanProgress, KuduPrivacySetting,
-    KuduPrivacyShieldProvider, KuduPrivacyShieldState,
+    category_unprotected_ids, find_windows_privacy_setting, selected_unprotected_ids,
+    KuduPrivacyApplyResult, KuduPrivacyCategory, KuduPrivacyOperation, KuduPrivacyScanProgress,
+    KuduPrivacySetting, KuduPrivacyShieldProvider, KuduPrivacyShieldState,
 };
 use app_material::ThemeMode;
 use eframe::egui::{self, Color32, RichText};
@@ -229,9 +229,7 @@ impl WindowsPrivacySettingsPanel {
                 } else {
                     progress.current as f32 / progress.total as f32
                 };
-                let current_label = app_core::kudu_privacy_shield::KUDU_PRIVACY_SETTINGS
-                    .iter()
-                    .find(|setting| setting.label == progress.current_label)
+                let current_label = find_windows_privacy_setting(progress.current_label)
                     .map(|setting| {
                         privacy_setting_text(language, setting.id, "label", setting.label)
                     })
@@ -460,6 +458,9 @@ impl WindowsPrivacySettingsPanel {
                     "description",
                     setting.description,
                 ));
+                if setting.category == KuduPrivacyCategory::Location {
+                    ui.small(text("privacy_source_winutil"));
+                }
                 if setting.requires_admin {
                     ui.small(
                         RichText::new(text("privacy_requires_admin"))
@@ -548,6 +549,9 @@ fn category_label(
         KuduPrivacyCategory::Tasks => crate::language::text(language, "privacy_category_tasks"),
         KuduPrivacyCategory::Ai => crate::language::text(language, "privacy_category_ai"),
         KuduPrivacyCategory::Browser => crate::language::text(language, "privacy_category_browser"),
+        KuduPrivacyCategory::Location => {
+            crate::language::text(language, "privacy_category_location")
+        }
     }
 }
 

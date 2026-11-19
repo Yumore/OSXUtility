@@ -1,6 +1,6 @@
-# Windows 功能现状与 GitHub 来源对照表（更新于 2026-11-19）
+# Windows 功能现状与 GitHub 来源对照表（更新于 2026-11-20）
 
-**日期：** 2026-11-19
+**日期：** 2026-11-20
 **状态：** 本次复核确认 Windows 激活 PowerShell 模块没有产品或发行调用点，已退役其模块、上游诊断脚本和专属 Pester 测试；Rust GUI/CLI、原生 WMI 状态读取、固定 `/ato` 确认流程继续保留。Hosts 写入旧 PowerShell 逻辑已迁至 Rust CLI 兼容入口，PowerShell 仅保留参数转发；仓库外调用者仍未知，未执行 Hosts 写入或实机验收。驱动库存/主动导出、PnPUtil XML 优先枚举、Kudu YARA 手动更新与 Tasks XML 只读 advisory 均已有源码实现；Win11Debloat 独立 1.0 `Settings` 分类导入现可加载随附默认配置且只更新本地 profile。Sandbox/WSL/VirtualMachinePlatform 状态查询已由 Rust DISM API 接管；管理员成功查询仍待实机验证。Rust 发行链改造的 PowerShell AST 与必需路径静态复核已通过，但未构建/准备资源/生成 ZIP；旧版 PnPUtil 文本回退、其他 Windows 版本验证和上游版本差异迁移仍未完成。POSIX Kudu 定时系统扫描现已加入 Rust 调度，但只覆盖应用运行时的 `cleaner:system` scan-only 流程，Linux/macOS 运行行为及完整 Kudu 迁移仍待验证。
 **范围：** 用户提出的 Windows 系统优化、系统精简、杀毒清理、系统激活、驱动管理
 
@@ -9,7 +9,7 @@
 - 不直接导入整套 PowerShell/XAML GUI 或第二套工具。AntiDefender 已有大量 Rust 页面和 provider，应先复用并按功能核对缺口。
 - 构建/发行入口现指向 Rust `-MainOnly` GUI/CLI 与 CLI `PrepareReleaseAssets`；发行 allowlist 排除旧 C# Engine、MaterialSkin、捆绑 PowerShell 7 及旧脚本，只保留 app 运行依赖和 Rust 消费的数据/规则。该结果是脚本静态复核，不是已验证 ZIP。
 - Windows 激活 Rust GUI/CLI 主链路已实现；本机 WMI 读取和 `/ato` 真实执行未验证。
-- 系统优化、精简、恶意软件清理和驱动管理都有 Rust 调用链，但功能覆盖并不完整。WinUtil Rust 能力映射见本表 L83–98；WinUtil 26.10.28 来源已固定到完整 commit，并记录 `tweaks.json`、`preset.json` 原始文件 SHA-256；68 个 tweak ID 已完成首轮逐项状态对照，其中 14 个目标/动作可匹配、35 个部分覆盖、15 个缺失，另有 4 个按边界不纳入。AppxDefault 的 18 个 ID 已独立映射并接入 Win11Debloat AppX 选择预设；这只完成来源映射与选择能力，不代表自动移除或全量 WinUtil 迁移。DNS provider/预设与通用系统更新仍未全量迁移。文件未 vendoring 到本仓库。其他已确认差异包括 Win11Debloat Windows App/OEM AppX 候选、Kudu 扫描覆盖与较新规则版本、PnPUtil 旧版文本回退及跨版本/语言兼容验证。
+- 系统优化、精简、恶意软件清理和驱动管理都有 Rust 调用链，但功能覆盖并不完整。WinUtil Rust 能力映射见本表 L83–98；WinUtil 26.10.28 来源已固定到完整 commit，并记录 `tweaks.json`、`preset.json` 原始文件 SHA-256；68 个 tweak ID 已完成首轮逐项状态对照，其中 15 个目标/动作可匹配、35 个部分覆盖、14 个缺失，另有 4 个按边界不纳入。AppxDefault 的 18 个 ID 已独立映射并接入 Win11Debloat AppX 选择预设；这只完成来源映射与选择能力，不代表自动移除或全量 WinUtil 迁移。DNS provider/预设与通用系统更新仍未全量迁移。文件未 vendoring 到本仓库。其他已确认差异包括 Win11Debloat Windows App/OEM AppX 候选、Kudu 扫描覆盖与较新规则版本、PnPUtil 旧版文本回退及跨版本/语言兼容验证。
 - 截至 2026-11-05 重新核对官方 release 页：WinUtil 最新为 26.10.28（`a94bf5d`），Win11Debloat 最新为 2026.10.30（`5d88bfe`），Kudu 最新为 v3.12.0（`0748de3`，2026-11-02）。本地 Win11Debloat 源脚本基线仍固定于 2026.08.24；Rust Chrome AI 策略及 24 个 2026.10.30 AppX 候选按独立数据补丁纳入。Kudu 业务源码仍固定 v3.8.0，而 Windows 清理规则数据已对齐 v3.12.0。其余版本差异需按稳定 ID、规则和实际 provider 继续复核。
 - RAPR 仓库标注 GPL-2.0，文档警告误删驱动可能导致设备失效或系统无法启动；只作行为与风险参考。
 - 所有激活能力限定正版授权；不检索或集成第三方激活器。
@@ -20,7 +20,7 @@
 
 | 用户功能 | GitHub 来源/许可证 | 来源主要功能 | 本工程静态实现 | 当前判断与整合方式 |
 |---|---|---|---|---|
-| 系统优化 | [ChrisTitusTech/winutil](https://github.com/ChrisTitusTech/winutil)，MIT；26.10.28 固定 commit `a94bf5d7008ddf87731a476f148c1334cca10ed2` | Tweaks/预设、隐私、性能/游戏、电源计划、服务、网络/DNS、Windows Update 与修复 | Rust 页面与 provider 按下方逐项表；本地仅保留 MIT 许可证和来源指针，不 vendoring 上游源码。固定配置：`config/tweaks.json` SHA-256 `01CBA2F0CDF31E3B8E8EABFF50DDC6BDD0A40EB26A3FFB226DA9864BFCB6BEA0`；`config/preset.json` SHA-256 `1A82437C16F0867137836E177990A7A993614132BCD9DD2607C03C3234DDEB73` | **部分覆盖，首轮逐 ID 对照完成但实现不完整。** 68 个 tweak ID：14 个目标/动作可匹配、35 个部分覆盖、15 个缺失、4 个不纳入。另有 18 个 AppxDefault ID 已按固定来源映射到本地精确 AppX 包 ID，并提供 Win11Debloat 选择预设；预设只更新本地选择，不执行移除，不能视为完整 WinUtil AppX 生命周期迁移。预设数量为 Standard 12、Minimal 4、Advanced 17、AppxDefault 18。DNS provider 与通用 Windows Update 工作流仍缺；未覆盖项必须另行审查恢复和系统影响，不执行 WinUtil 脚本 |
+| 系统优化 | [ChrisTitusTech/winutil](https://github.com/ChrisTitusTech/winutil)，MIT；26.10.28 固定 commit `a94bf5d7008ddf87731a476f148c1334cca10ed2` | Tweaks/预设、隐私、性能/游戏、电源计划、服务、网络/DNS、Windows Update 与修复 | Rust 页面与 provider 按下方逐项表；本地仅保留 MIT 许可证和来源指针，不 vendoring 上游源码。固定配置：`config/tweaks.json` SHA-256 `01CBA2F0CDF31E3B8E8EABFF50DDC6BDD0A40EB26A3FFB226DA9864BFCB6BEA0`；`config/preset.json` SHA-256 `1A82437C16F0867137836E177990A7A993614132BCD9DD2607C03C3234DDEB73` | **部分覆盖，首轮逐 ID 对照完成但实现不完整。** 68 个 tweak ID：15 个目标/动作可匹配、35 个部分覆盖、14 个缺失、4 个不纳入。另有 18 个 AppxDefault ID 已按固定来源映射到本地精确 AppX 包 ID，并提供 Win11Debloat 选择预设；预设只更新本地选择，不执行移除，不能视为完整 WinUtil AppX 生命周期迁移。预设数量为 Standard 12、Minimal 4、Advanced 17、AppxDefault 18。DNS provider 与通用 Windows Update 工作流仍缺；未覆盖项必须另行审查恢复和系统影响，不执行 WinUtil 脚本 |
 | 系统精简 | [Raphire/Win11Debloat](https://github.com/Raphire/Win11Debloat)，MIT；源脚本固定于 2026.08.24，Rust 配置另含 2026.10.30（`5d88bfe`）Chrome AI 策略与 AppX 数据 | 预装应用移除、隐私/遥测、界面配置、配置导入导出等 | `scripts/thirdParty/win11Debloat/Config/{Features.json,Apps.json,DefaultSettings.json}`；Rust 目录、AppX 适配、注册表快照/恢复和配置导入/导出 | **部分覆盖，存在具体版本差异**。Chrome AI 机器策略已作为独立、默认关闭的 Rust feature 纳入；Apps.json 含 166 个目录条目、167 个唯一 ID（其中 AppX 163 项/163 个 ID，WinGet 3 项/4 个 ID），包括 24 个新增默认关闭的候选和 1 个 WinUtil AppxDefault Copilot 条目。AppX provider 上限为 166。Rust 分类导入现接受独立的 Win11Debloat 1.0 `Settings` 文件（含随工程提供的 `DefaultSettings.json`），按应用、系统 tweaks 与部署字段归类；导入只更新本地 profile，不直接应用系统设置。原有 `Microsoft.News`、`EclipseManager` 保留。`DisableDriverUpdates` 现作为默认关闭的 Rust feature 接入常规质量更新驱动排除策略，并沿用预览、注册表备份、确认、状态检测及撤销流程；上游工具主题/语言选择属于其自身 UI，不视为 Windows 系统设置缺失 |
 | 杀毒清理 | [AdventDevInc/kudu](https://github.com/AdventDevInc/kudu)，MIT；Rust 业务代码基于 v3.8.0，本地 Windows 清理数据已同步至 [v3.12.0](https://github.com/AdventDevInc/kudu/releases) | Kudu 包含本地清理、安全扫描、隔离、隐私与系统维护 | `app-integration/kudu_malware_scan.rs`、`app-core/malware_scan_core.rs`、Windows/POSIX 恶意软件 provider、Windows 应用清理规则资源；另有 Defender/ClamAV/YARA-X 引擎 | **部分移植，不能称完整覆盖。** Kudu YARA 缓存已有手动更新、完整 bundle SHA-256 校验、平台规则筛选、YARA-X 编译验证、缓存切换与回退；SHA-256 不证明发布者身份。POSIX 现有手动云端规则更新和受限 YARA-X 扫描，并将摘要授权与允许名单接入共享隔离流程；范围仅为现有 Downloads、Desktop、Documents，仍缺上游扫描阶段。扫描器仍显式标记 partial（`KUDU_SCAN_FULL_COVERAGE_MIGRATED = false`）。Windows 应用清理规则现与 v3.12.0 的 152 个 Windows 条目逐项对齐；其他扫描算法和后续上游语义仍需独立核验。隔离/恢复已实现，不重复增加 AV 引擎 |
 | 系统激活 | 不选 GitHub 激活器；使用 [Microsoft Software Licensing WMI](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/sppwmi/software-license-provider-) 和 [Slmgr 官方参数](https://learn.microsoft.com/en-us/windows-server/get-started/activation-slmgr-vbs-options) | Windows 自身提供授权状态与激活尝试能力 | `runtimes/app-core/src/windows_activation.rs` 定义状态/许可确认；`app-platform-windows/src/windows_activation.rs` 读取 WMI 并固定系统 `cscript.exe`/`slmgr.vbs /ato`；`app-integration/src/windows_activation.rs` 封装受控调用；GUI `windows_activation_panel.rs` 与 CLI `windows_activation_cli.rs` 已接入 | **Rust UI/CLI 主链路已实现，真实 WMI 与激活行为未验证。** Retail/OEM/MAK 和组织/KMS 通道均受许可条件及确认门控；只在通知状态显示可用的 `LicenseStatusReason` 十六进制码；不读、不展示、不保存产品密钥 |
@@ -88,7 +88,7 @@ README 示例中未发现缺少 Rust CLI 实现的安全只读功能：`RootkitD
 
 | 固定 ID | preset | 上游动作摘要 | Rust 对照与结论 |
 |---|---|---|---|
-| `WPFTweaksLocation` | Standard、Advanced | 将 `lfsvc` 设为 Disabled（撤销值固定写回 Manual），另写 3 个 HKLM 位置/传感器/地图值 | Rust 隐私页有 `find-my-device`（`LocationSyncEnabled`），语义是设备查找同步，与位置权限、`lfsvc` 及地图更新配置不同；没有等价的完整动作/恢复集合。**未迁移，不能以同名“位置”功能代替。** |
+| `WPFTweaksLocation` | Standard、Advanced | 将 `lfsvc` 设为 Disabled（撤销值固定写回 Manual），另写 HKLM `ConsentStore\location\Value=Deny` (REG_SZ)、传感器 `SensorPermissionState=0` 和 `SYSTEM\Maps\AutoUpdateEnabled=0` | Windows 隐私 Material 页新增独立 Location 分类，分别实现服务启动类型、REG_SZ 与两项 DWORD 设置；撤销值遵循固定来源的 Manual / Allow / 1 / 1。每次变更另把实际当前值和类型写入 Kudu 恢复日志；新行标注 WinUtil 来源。**四项动作已迁入，预设编排/一键 preset 工作流仍未迁移；未做 Windows 实机验证。** 来源：[WinUtil pinned config](https://github.com/ChrisTitusTech/winutil/blob/a94bf5d7008ddf87731a476f148c1334cca10ed2/config/tweaks.json#L106-L141)。 |
 | `WPFTweaksServices` | Standard、Minimal、Advanced | 五个服务的固定启动类型集合：CscService、DiagTrack、MapsBroker、StorSvc、SharedAccess | Rust 服务管理器提供单项安全分类和变更确认；隐私页另含 DiagTrack、MapsBroker 单项服务操作。缺少对这五项的同源 preset、完整状态快照及统一恢复契约。**部分能力重叠，不等价于该 preset。** |
 | `WPFTweaksTelemetry` | Standard、Minimal、Advanced | 多个 HKCU/HKLM 注册表值、DiagTrack/WerSvc 服务项及 `InvokeScript`/`UndoScript`；部分 `OriginalValue` 使用 `<RemoveEntry>` 哨兵 | Rust 隐私页按固定 setting 提供单项快照与回退；虽有遥测相关设置重叠，但路径、值、目标范围和撤销语义未全部一致，也不执行上游脚本。**部分覆盖；需逐动作绑定并定义安全恢复，不能直接载入 preset。** |
 
@@ -173,7 +173,7 @@ README 示例中未发现缺少 Rust CLI 实现的安全只读功能：`RootkitD
 | `WPFTweaksWindowsAI` | 部分 | 本地分散控制 Recall、Click to Do、服务和 Notepad AI，不等于上游 AI 包移除组合，且无包恢复闭环。 |
 | `WPFTweaksWPBT` | 缺失 | 无对应 Rust 项；设置会影响厂商启动时运行程序，需精确保留原值。 |
 
-**固定 commit 的 68 个 ID 初筛汇总（2026-11-07 更新）：** 14 个目标/动作可匹配、35 个部分覆盖、15 个缺失、4 个按已批准边界不纳入。目标/动作匹配不等于 WinUtil preset 或逐项撤销工作流完全一致；Win11Debloat profile 的整份快照恢复和 UI 行为差异见上方执行语义说明。不得直接导入整个 preset。
+**固定 commit 的 68 个 ID 初筛汇总（2026-11-20 更新）：** 15 个目标/动作可匹配、35 个部分覆盖、14 个缺失、4 个按已批准边界不纳入。目标/动作匹配不等于 WinUtil preset 或逐项撤销工作流完全一致；Win11Debloat profile 的整份快照恢复和 UI 行为差异见上方执行语义说明。不得直接导入整个 preset。
 
 **Preset 引用完整性（2026-11-07）：** 固定 `preset.json` 四个数组均无内部重复；Standard、Minimal、Advanced 的所有条目都能在 `tweaks.json` 找到。AppxDefault 的 18 个 `WPFAppx...` 条目不属于 `tweaks.json` 的键，已沿 pinned `appx.json` 映射为精确 PackageId，并加入 `scripts/thirdParty/win11Debloat/Config/Apps.json` 的 `WinUtil AppxDefault (18 apps)` 选择预设；18 个本地 ID 与固定来源映射完全一致。此预设只更新 profile 中的选择，移除流程会显示每项推荐等级和影响说明，并需单独勾选确认、输入 `REMOVE-WIN11-DEBLOAT-APP`；AppX 移除无自动重新安装回滚。预设会选中全部 18 项，其中 `Microsoft.GetHelp` 仍标记为 `unsafe`，Copilot、Bing Search、Start Experiences 和 Calculator 标记为 `optional`；本地风险级别不会被预设改写。
 
@@ -197,7 +197,7 @@ README 示例中未发现缺少 Rust CLI 实现的安全只读功能：`RootkitD
 **差异状态归类：**
 
 - **本地已有、但不等于 WinUtil 覆盖：** 隐私单项设置、服务管理、启动项盘点/管理、游戏模式和电源快照、性能监控、网络缓存清理、DNS 只读展示/连接测量、SFC/DISM/CHKDSK，以及 WUA 驱动更新。各项证据见表中相应 Rust 路由、契约和 provider 行号。
-- **本地缺失：** WinUtil `Standard/Minimal/Advanced` tweak preset schema/流程、DNS provider 配置/切换和通用 Windows Update 管理；68 个 tweak ID 的首轮对照已量化为 14 个目标/动作可匹配、35 个部分覆盖、15 个缺失、4 个不纳入，但这些分类还不证明上游交互、安全与回滚完全一致。
+- **本地缺失：** WinUtil `Standard/Minimal/Advanced` tweak preset schema/流程、DNS provider 配置/切换和通用 Windows Update 管理；68 个 tweak ID 的首轮对照已量化为 15 个目标/动作可匹配、35 个部分覆盖、14 个缺失、4 个不纳入，但这些分类还不证明上游交互、安全与回滚完全一致。
 - **明确排除：** 将上游管理员 PowerShell 启动器、远程下载执行脚本、PowerShell/XAML UI/运行时或第二套软件安装 catalog 直接带入 AntiDefender；Windows 安全更新禁用/延迟也不作为默认 tweak。项目既有边界、安装器差异和启动器排除说明分别见本文 L8–10、L98、L107。
 - **需单独审批后纳入实现范围：** DNS provider 写入/切换及恢复、完整 OS 更新工作流、WinUtil 未映射或高影响 tweaks/fixes 的批量 preset 应用。AppxDefault 只提供已映射 AppX 包的本地选择预设，移除仍按现有安全确认执行，不能据此扩展其他批量变更。候选须先固定上游版本与逐项操作定义，再单独审查影响、权限、备份/撤销和交互确认；游戏模式中既有的 `ServiceWuauserv` 不扩张为这些能力。
 

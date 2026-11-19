@@ -8,6 +8,7 @@ pub const KUDU_RECOVERY_MAX_ENTRIES: usize = 5_000;
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum KuduRecoveryTarget {
     RegistryDword { key: String, name: String },
+    RegistryString { key: String, name: String },
     TaskEnabled { name: String },
     ServiceStart { name: String },
 }
@@ -80,6 +81,31 @@ pub trait KuduRecoveryProvider: Send + Sync {
             source,
             label,
             KuduRecoveryTarget::RegistryDword {
+                key: key.to_owned(),
+                name: name.to_owned(),
+            },
+            serde_json::to_value(before).map_err(|error| error.to_string())?,
+            serde_json::to_value(after).map_err(|error| error.to_string())?,
+            apply,
+        )
+    }
+
+    /// Journal a REG_SZ mutation before calling `apply`. `None` means absent.
+    #[allow(clippy::too_many_arguments)]
+    fn record_string_change(
+        &self,
+        source: &str,
+        label: &str,
+        key: &str,
+        name: &str,
+        before: Option<String>,
+        after: Option<String>,
+        apply: &mut dyn FnMut() -> Result<(), String>,
+    ) -> Result<(), String> {
+        self.record_change(
+            source,
+            label,
+            KuduRecoveryTarget::RegistryString {
                 key: key.to_owned(),
                 name: name.to_owned(),
             },
@@ -170,6 +196,19 @@ pub fn validate_kudu_recovery_entry(entry: &KuduRecoveryEntry) -> bool {
                     .iter()
                     .all(|value| is_optional_dword(value))
         }
+        KuduRecoveryTarget::RegistryString { key, name } => {
+            let valid_root = key.starts_with("HKCU\\") || key.starts_with("HKLM\\");
+            let suffix = key.split_once('\\').map(|(_, suffix)| suffix);
+            valid_root
+                && suffix.is_some_and(|suffix| {
+                    (1..=512).contains(&suffix.len()) && suffix.bytes().all(is_registry_key_byte)
+                })
+                && (1..=128).contains(&name.len())
+                && name.bytes().all(is_registry_value_name_byte)
+                && [&entry.before, &entry.after]
+                    .iter()
+                    .all(|value| is_optional_registry_string(value))
+        }
         KuduRecoveryTarget::TaskEnabled { name } => {
             is_valid_task_path(name) && entry.before.is_boolean() && entry.after.is_boolean()
         }
@@ -230,7 +269,7 @@ fn is_iso_timestamp(value: &str) -> bool {
 }
 
 fn is_registry_key_byte(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || b"_ .()-\\".contains(&byte)
+    byte.is_ascii_alphanumeric() || b"_ .()-\\{}".contains(&byte)
 }
 
 fn is_registry_value_name_byte(byte: u8) -> bool {
@@ -259,6 +298,13 @@ fn is_optional_dword(value: &Value) -> bool {
         || value
             .as_u64()
             .is_some_and(|number| number <= u32::MAX as u64)
+}
+
+fn is_optional_registry_string(value: &Value) -> bool {
+    value.is_null()
+        || value
+            .as_str()
+            .is_some_and(|text| text.encode_utf16().count() <= 4_096 && !text.contains('\0'))
 }
 
 fn is_service_value(value: &Value) -> bool {

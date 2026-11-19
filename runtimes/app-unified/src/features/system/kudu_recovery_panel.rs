@@ -1097,6 +1097,11 @@ fn render_value(
 fn target_label(language: crate::language::Language, target: &KuduRecoveryTarget) -> String {
     match target {
         KuduRecoveryTarget::RegistryDword { key, name } => format!("{key} / {name}"),
+        KuduRecoveryTarget::RegistryString { key, name } => {
+            recovery_text(language, "recovery_target_registry_string")
+                .replace("{key}", key)
+                .replace("{name}", name)
+        }
         KuduRecoveryTarget::TaskEnabled { name } => {
             recovery_text(language, "recovery_target_task").replace("{name}", name)
         }

@@ -10,10 +10,11 @@ pub enum KuduPrivacyCategory {
     Tasks,
     Ai,
     Browser,
+    Location,
 }
 
 impl KuduPrivacyCategory {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Telemetry,
         Self::Ads,
         Self::Search,
@@ -22,6 +23,7 @@ impl KuduPrivacyCategory {
         Self::Tasks,
         Self::Ai,
         Self::Browser,
+        Self::Location,
     ];
 
     pub const fn key(self) -> &'static str {
@@ -34,6 +36,7 @@ impl KuduPrivacyCategory {
             Self::Tasks => "tasks",
             Self::Ai => "ai",
             Self::Browser => "browser",
+            Self::Location => "location",
         }
     }
 
@@ -47,6 +50,7 @@ impl KuduPrivacyCategory {
             Self::Tasks => "计划任务",
             Self::Ai => "人工智能功能",
             Self::Browser => "浏览器遥测",
+            Self::Location => "位置",
         }
     }
 }
@@ -55,6 +59,7 @@ impl KuduPrivacyCategory {
 pub enum KuduPrivacyRegistryRevert {
     DeleteValue,
     SetDword(u32),
+    SetString(&'static str),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -65,11 +70,19 @@ pub enum KuduPrivacySettingAction {
         enabled_value: u32,
         revert: KuduPrivacyRegistryRevert,
     },
+    RegistryString {
+        key: &'static str,
+        name: &'static str,
+        enabled_value: &'static str,
+        revert: KuduPrivacyRegistryRevert,
+    },
     TaskEnabled {
         path: &'static str,
     },
     ServiceStart {
         name: &'static str,
+        /// Overrides the cached prior type when the upstream defines a fixed inverse.
+        revert_start: Option<u32>,
     },
 }
 
@@ -193,7 +206,10 @@ macro_rules! service {
             description: $description,
             requires_admin: true,
             depends_on: None,
-            action: KuduPrivacySettingAction::ServiceStart { name: $name },
+            action: KuduPrivacySettingAction::ServiceStart {
+                name: $name,
+                revert_start: None,
+            },
             applicability: KuduPrivacyApplicability::ServiceExists,
         }
     };
@@ -792,6 +808,80 @@ pub const KUDU_PRIVACY_SETTINGS: &[KuduPrivacySettingDefinition] = &[
     },
 ];
 
+/// Fixed WinUtil privacy definition migrated from `WPFTweaksLocation`.
+/// The upstream source is pinned separately; these definitions are not part of Kudu's 57-item list.
+pub const WINUTIL_PRIVACY_SETTINGS: &[KuduPrivacySettingDefinition] = &[
+    KuduPrivacySettingDefinition {
+        id: "winutil-location-service",
+        category: KuduPrivacyCategory::Location,
+        label: "位置服务",
+        description: "禁用 Windows 定位服务；按 WinUtil 撤销语义恢复为手动启动。",
+        requires_admin: true,
+        depends_on: None,
+        action: KuduPrivacySettingAction::ServiceStart {
+            name: "lfsvc",
+            revert_start: Some(3),
+        },
+        applicability: KuduPrivacyApplicability::ServiceExists,
+    },
+    KuduPrivacySettingDefinition {
+        id: "winutil-location-consent",
+        category: KuduPrivacyCategory::Location,
+        label: "应用位置权限",
+        description: "将 Windows 位置权限设为拒绝；按 WinUtil 撤销语义恢复为允许。",
+        requires_admin: true,
+        depends_on: None,
+        action: KuduPrivacySettingAction::RegistryString {
+            key: r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location",
+            name: "Value",
+            enabled_value: "Deny",
+            revert: KuduPrivacyRegistryRevert::SetString("Allow"),
+        },
+        applicability: KuduPrivacyApplicability::Always,
+    },
+    KuduPrivacySettingDefinition {
+        id: "winutil-location-sensor",
+        category: KuduPrivacyCategory::Location,
+        label: "定位传感器权限",
+        description: "关闭 Windows 定位传感器权限；按 WinUtil 撤销语义恢复为启用。",
+        requires_admin: true,
+        depends_on: None,
+        action: KuduPrivacySettingAction::RegistryDword {
+            key: r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Sensor\Overrides\{BFA794E4-F964-4FDB-90F6-51056BFE4B44}",
+            name: "SensorPermissionState",
+            enabled_value: 0,
+            revert: KuduPrivacyRegistryRevert::SetDword(1),
+        },
+        applicability: KuduPrivacyApplicability::Always,
+    },
+    KuduPrivacySettingDefinition {
+        id: "winutil-location-maps-update",
+        category: KuduPrivacyCategory::Location,
+        label: "离线地图自动更新",
+        description: "关闭 Windows 地图自动更新；按 WinUtil 撤销语义恢复为启用。",
+        requires_admin: true,
+        depends_on: None,
+        action: KuduPrivacySettingAction::RegistryDword {
+            key: r"HKLM\SYSTEM\Maps",
+            name: "AutoUpdateEnabled",
+            enabled_value: 0,
+            revert: KuduPrivacyRegistryRevert::SetDword(1),
+        },
+        applicability: KuduPrivacyApplicability::Always,
+    },
+];
+
+pub fn all_windows_privacy_settings() -> impl Iterator<Item = &'static KuduPrivacySettingDefinition>
+{
+    KUDU_PRIVACY_SETTINGS
+        .iter()
+        .chain(WINUTIL_PRIVACY_SETTINGS.iter())
+}
+
+pub fn find_windows_privacy_setting(id: &str) -> Option<&'static KuduPrivacySettingDefinition> {
+    all_windows_privacy_settings().find(|setting| setting.id == id)
+}
+
 pub trait KuduPrivacyShieldProvider: Send + Sync {
     fn scan(
         &self,
@@ -902,10 +992,7 @@ where
     }
     let mut result = KuduPrivacyApplyResult::default();
     for id in ids {
-        let Some(definition) = KUDU_PRIVACY_SETTINGS
-            .iter()
-            .find(|setting| setting.id == id)
-        else {
+        let Some(definition) = find_windows_privacy_setting(id) else {
             if operation == KuduPrivacyOperation::Revert {
                 result.failed += 1;
                 result.errors.push(KuduPrivacyApplyError {

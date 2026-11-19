@@ -847,6 +847,7 @@ impl RecoveryTargetAccess for WindowsRecoveryTargetAccess {
     fn read(&mut self, target: &KuduRecoveryTarget) -> Result<serde_json::Value, String> {
         match target {
             KuduRecoveryTarget::RegistryDword { key, name } => read_registry_dword(key, name),
+            KuduRecoveryTarget::RegistryString { key, name } => read_registry_string(key, name),
             KuduRecoveryTarget::TaskEnabled { name } => read_task_enabled(name),
             KuduRecoveryTarget::ServiceStart { name } => read_service_target(name),
         }
@@ -860,6 +861,9 @@ impl RecoveryTargetAccess for WindowsRecoveryTargetAccess {
         match target {
             KuduRecoveryTarget::RegistryDword { key, name } => {
                 write_registry_dword(key, name, value)
+            }
+            KuduRecoveryTarget::RegistryString { key, name } => {
+                write_registry_string(key, name, value)
             }
             KuduRecoveryTarget::TaskEnabled { name } => write_task_enabled(name, value),
             KuduRecoveryTarget::ServiceStart { name } => write_service_target(name, value),
@@ -1294,6 +1298,164 @@ fn write_registry_dword(key: &str, name: &str, value: &serde_json::Value) -> Res
         Ok(())
     } else {
         Err(format!("写入恢复目标注册表值失败：Win32 {}。", status.0))
+    }
+}
+
+#[cfg(windows)]
+fn read_registry_string(key: &str, name: &str) -> Result<serde_json::Value, String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::System::Registry::{
+        RegOpenKeyExW, RegQueryValueExW, HKEY, KEY_QUERY_VALUE, REG_SZ, REG_VALUE_TYPE,
+    };
+
+    let (root, subkey) = recovery_registry_root(key)?;
+    let subkey = subkey.encode_utf16().chain(Some(0)).collect::<Vec<_>>();
+    let mut opened = HKEY::default();
+    let status = unsafe {
+        RegOpenKeyExW(
+            root,
+            PCWSTR::from_raw(subkey.as_ptr()),
+            0,
+            KEY_QUERY_VALUE,
+            &mut opened,
+        )
+    };
+    if status.0 == 2 || status.0 == 3 {
+        return Ok(serde_json::Value::Null);
+    }
+    if status.0 != 0 {
+        return Err(format!("打开恢复目标注册表项失败：Win32 {}。", status.0));
+    }
+    let _opened = RecoveryRegistryKey(opened);
+    let name = name.encode_utf16().chain(Some(0)).collect::<Vec<_>>();
+    let mut value_type = REG_VALUE_TYPE::default();
+    let mut length = 0u32;
+    let status = unsafe {
+        RegQueryValueExW(
+            opened,
+            PCWSTR::from_raw(name.as_ptr()),
+            None,
+            Some(&mut value_type),
+            None,
+            Some(&mut length),
+        )
+    };
+    if status.0 == 2 {
+        return Ok(serde_json::Value::Null);
+    }
+    if status.0 != 0 {
+        return Err(format!("读取恢复目标注册表值失败：Win32 {}。", status.0));
+    }
+    if value_type != REG_SZ || length < 2 || length > 8_194 || length % 2 != 0 {
+        return Err("恢复目标注册表值不是有效且有界的 REG_SZ。".to_owned());
+    }
+    let mut bytes = vec![0u8; length as usize];
+    let status = unsafe {
+        RegQueryValueExW(
+            opened,
+            PCWSTR::from_raw(name.as_ptr()),
+            None,
+            Some(&mut value_type),
+            Some(bytes.as_mut_ptr()),
+            Some(&mut length),
+        )
+    };
+    if status.0 != 0 || value_type != REG_SZ || length as usize != bytes.len() {
+        return Err(format!(
+            "重新读取恢复目标 REG_SZ 失败：Win32 {}。",
+            status.0
+        ));
+    }
+    let mut units = bytes
+        .chunks_exact(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .collect::<Vec<_>>();
+    if units.pop() != Some(0) || units.contains(&0) {
+        return Err("恢复目标 REG_SZ 不是单一空终止字符串。".to_owned());
+    }
+    let value =
+        String::from_utf16(&units).map_err(|_| "恢复目标 REG_SZ 含无效 UTF-16。".to_owned())?;
+    Ok(serde_json::json!(value))
+}
+
+#[cfg(windows)]
+fn write_registry_string(key: &str, name: &str, value: &serde_json::Value) -> Result<(), String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::System::Registry::{
+        RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegSetValueExW, HKEY, KEY_SET_VALUE,
+        REG_OPTION_NON_VOLATILE, REG_SZ,
+    };
+
+    let (root, subkey) = recovery_registry_root(key)?;
+    let subkey = subkey.encode_utf16().chain(Some(0)).collect::<Vec<_>>();
+    let name = name.encode_utf16().chain(Some(0)).collect::<Vec<_>>();
+    if value.is_null() {
+        let mut opened = HKEY::default();
+        let status = unsafe {
+            RegOpenKeyExW(
+                root,
+                PCWSTR::from_raw(subkey.as_ptr()),
+                0,
+                KEY_SET_VALUE,
+                &mut opened,
+            )
+        };
+        if status.0 == 2 || status.0 == 3 {
+            return Ok(());
+        }
+        if status.0 != 0 {
+            return Err(format!("打开恢复目标注册表项失败：Win32 {}。", status.0));
+        }
+        let _opened = RecoveryRegistryKey(opened);
+        let status = unsafe { RegDeleteValueW(opened, PCWSTR::from_raw(name.as_ptr())) };
+        return if status.0 == 0 || status.0 == 2 {
+            Ok(())
+        } else {
+            Err(format!("删除恢复目标注册表值失败：Win32 {}。", status.0))
+        };
+    }
+
+    let value = value
+        .as_str()
+        .filter(|value| value.encode_utf16().count() <= 4_096 && !value.contains('\0'))
+        .ok_or_else(|| "恢复目标 REG_SZ 值超出范围或含空字符。".to_owned())?;
+    let mut units = value.encode_utf16().collect::<Vec<_>>();
+    units.push(0);
+    let bytes = units
+        .iter()
+        .flat_map(|unit| unit.to_le_bytes())
+        .collect::<Vec<_>>();
+    let mut opened = HKEY::default();
+    let status = unsafe {
+        RegCreateKeyExW(
+            root,
+            PCWSTR::from_raw(subkey.as_ptr()),
+            0,
+            PCWSTR::null(),
+            REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE,
+            None,
+            &mut opened,
+            None,
+        )
+    };
+    if status.0 != 0 {
+        return Err(format!("打开恢复目标注册表项失败：Win32 {}。", status.0));
+    }
+    let _opened = RecoveryRegistryKey(opened);
+    let status = unsafe {
+        RegSetValueExW(
+            opened,
+            PCWSTR::from_raw(name.as_ptr()),
+            0,
+            REG_SZ,
+            Some(&bytes),
+        )
+    };
+    if status.0 == 0 {
+        Ok(())
+    } else {
+        Err(format!("写入恢复目标 REG_SZ 失败：Win32 {}。", status.0))
     }
 }
 
