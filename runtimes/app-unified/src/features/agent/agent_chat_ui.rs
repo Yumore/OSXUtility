@@ -84,6 +84,10 @@ enum ChatSlashCommand {
     Compact,
     Context,
     Version,
+    Changelog {
+        all: bool,
+    },
+    InvalidChangelogArguments,
     Fork,
     Session,
     Tree,
@@ -140,6 +144,13 @@ fn chat_slash_command_invocation(
         "compact" => return Some(ChatSlashCommand::Compact),
         "context" => return Some(ChatSlashCommand::Context),
         "version" | "v" => return Some(ChatSlashCommand::Version),
+        "changelog" => {
+            return Some(match arguments {
+                "" => ChatSlashCommand::Changelog { all: false },
+                "all" => ChatSlashCommand::Changelog { all: true },
+                _ => ChatSlashCommand::InvalidChangelogArguments,
+            });
+        }
         "fork" | "clone" => return Some(ChatSlashCommand::Fork),
         "session" | "resume" => return Some(ChatSlashCommand::Session),
         "tree" => return Some(ChatSlashCommand::Tree),
@@ -612,6 +623,7 @@ pub(crate) struct AgentChatPanel {
     last_editor_change_text: String,
     command_notice: Option<&'static str>,
     command_notice_detail: Option<String>,
+    command_markdown: Option<MarkdownMessage>,
     prompt_editor: PromptEditor,
     prompt_autocomplete: PromptAutocomplete,
     extension_command_autocomplete: ExtensionCommandAutocomplete,
@@ -707,7 +719,12 @@ impl AgentChatPanel {
         ui.label(language::text(language, "agent_chat_description"));
         if let Some(key) = self.command_notice {
             let message = language::text(language, key);
-            if key == "agent_chat_command_version" {
+            if matches!(
+                key,
+                "agent_chat_command_version"
+                    | "agent_chat_command_changelog"
+                    | "agent_chat_command_changelog_empty"
+            ) {
                 ui.label(message);
             } else {
                 ui.colored_label(app_material::warning(), message);
@@ -715,6 +732,14 @@ impl AgentChatPanel {
         }
         if let Some(detail) = self.command_notice_detail.as_deref() {
             ui.weak(detail);
+        }
+        if let Some(markdown) = self.command_markdown.as_ref() {
+            super::material_card(ui, theme, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("agent_chat_changelog")
+                    .max_height(320.0)
+                    .show(ui, |ui| markdown.show(ui));
+            });
         }
         if !self.extension_status.is_empty() {
             ui.horizontal_wrapped(|ui| {
@@ -3445,6 +3470,7 @@ impl AgentChatPanel {
     fn dispatch_chat_slash_command(&mut self, command: ChatSlashCommand) -> bool {
         self.command_notice = None;
         self.command_notice_detail = None;
+        self.command_markdown = None;
         match command {
             ChatSlashCommand::Clear => {
                 self.switch_session(app_agent::ChatSessionTarget::New);
@@ -3684,6 +3710,28 @@ impl AgentChatPanel {
             ChatSlashCommand::Version => {
                 self.command_notice = Some("agent_chat_command_version");
                 self.command_notice_detail = Some(format!("v{}", app_agent::cli::VERSION));
+                true
+            }
+            ChatSlashCommand::Changelog { all } => {
+                let entries = app_agent::cli::changelog::bundled_entries();
+                let entries = if all {
+                    entries
+                } else {
+                    app_agent::cli::changelog::latest_release(&entries, app_agent::cli::VERSION)
+                };
+                let markdown = app_agent::cli::changelog::format_entries(&entries);
+                if markdown.is_empty() {
+                    self.command_notice = Some("agent_chat_command_changelog_empty");
+                } else {
+                    let mut rendered = MarkdownMessage::new();
+                    rendered.set_content(&markdown);
+                    self.command_notice = Some("agent_chat_command_changelog");
+                    self.command_markdown = Some(rendered);
+                }
+                true
+            }
+            ChatSlashCommand::InvalidChangelogArguments => {
+                self.command_notice = Some("agent_chat_command_changelog_usage");
                 true
             }
             ChatSlashCommand::Help => {
@@ -5124,6 +5172,7 @@ impl AgentChatPanel {
         }
         self.command_notice = None;
         self.command_notice_detail = None;
+        self.command_markdown = None;
 
         if allow_extension_command {
             if let Some(command) = chat_slash_command_invocation(
@@ -5145,6 +5194,8 @@ impl AgentChatPanel {
                         | ChatSlashCommand::Compact
                         | ChatSlashCommand::Context
                         | ChatSlashCommand::Version
+                        | ChatSlashCommand::Changelog { .. }
+                        | ChatSlashCommand::InvalidChangelogArguments
                         | ChatSlashCommand::Fork
                         | ChatSlashCommand::Session
                         | ChatSlashCommand::Tree
@@ -5575,6 +5626,7 @@ impl AgentChatPanel {
         self.usage_details_open_requested = false;
         self.command_notice = None;
         self.command_notice_detail = None;
+        self.command_markdown = None;
         self.current_session_id = None;
         self.messages.clear();
         self.attachments.clear();

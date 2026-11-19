@@ -67,6 +67,7 @@ impl ExtensionCommandAutocomplete {
             ("compact", "agent_chat_compact_hint"),
             ("context", "agent_chat_command_context_description"),
             ("version", "agent_chat_command_version_description"),
+            ("changelog", "agent_chat_command_changelog_description"),
             ("fork", "agent_chat_fork_session_hint"),
             ("clone", "agent_chat_fork_session_hint"),
             ("session", "agent_chat_command_session_description"),
