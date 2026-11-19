@@ -25,6 +25,8 @@ impl ExtensionCommandAutocomplete {
         editor_id: egui::Id,
         text: &str,
         commands: &[ChatExtensionCommand],
+        resources: &app_agent::ChatResources,
+        locale: Language,
     ) {
         if !ui.memory(|memory| memory.has_focus(editor_id)) {
             self.clear();
@@ -49,23 +51,66 @@ impl ExtensionCommandAutocomplete {
             return;
         };
 
-        let suggestions = commands
-            .iter()
-            .filter_map(|command| {
-                let name = command.name.trim_start_matches('/');
-                if name.is_empty()
-                    || name.chars().any(char::is_whitespace)
-                    || !name.starts_with(prefix)
-                {
-                    return None;
-                }
-                Some(Suggestion {
-                    name: name.to_owned(),
-                    description: command.description.clone(),
-                })
-            })
-            .take(MAX_COMMAND_SUGGESTIONS)
-            .collect::<Vec<_>>();
+        let mut suggestions = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (name, key) in [
+            ("clear", "agent_chat_command_clear_description"),
+            ("new", "agent_chat_command_clear_description"),
+            ("exit", "agent_chat_command_exit_description"),
+            ("quit", "agent_chat_command_exit_description"),
+            ("model", "agent_chat_command_model_description"),
+            ("context", "agent_chat_command_context_description"),
+            ("session", "agent_chat_command_session_description"),
+        ] {
+            push_suggestion(
+                &mut suggestions,
+                &mut seen,
+                name,
+                language::text(locale, key),
+                prefix,
+            );
+        }
+        for command in commands {
+            let name = command.name.strip_prefix('/').unwrap_or(&command.name);
+            if super::is_reserved_pi_builtin(name) {
+                continue;
+            }
+            push_suggestion(
+                &mut suggestions,
+                &mut seen,
+                &command.name,
+                &command.description,
+                prefix,
+            );
+        }
+        for template in &resources.prompt_templates {
+            let name = template.name.strip_prefix('/').unwrap_or(&template.name);
+            if super::is_reserved_pi_builtin(name) {
+                continue;
+            }
+            push_suggestion(
+                &mut suggestions,
+                &mut seen,
+                &template.name,
+                template.description.as_deref().unwrap_or(""),
+                prefix,
+            );
+        }
+        for skill in &resources.skills {
+            let name = format!("skill:{}", skill.name);
+            push_suggestion(
+                &mut suggestions,
+                &mut seen,
+                &name,
+                if skill.description.trim().is_empty() {
+                    language::text(locale, "agent_chat_command_skill_description")
+                } else {
+                    &skill.description
+                },
+                prefix,
+            );
+        }
+        suggestions.truncate(MAX_COMMAND_SUGGESTIONS);
 
         if self.source_text != text || self.source_cursor_byte != cursor_byte {
             self.selected = 0;
@@ -203,6 +248,27 @@ impl ExtensionCommandAutocomplete {
         self.suggestions.clear();
         self.selected = 0;
     }
+}
+
+fn push_suggestion(
+    suggestions: &mut Vec<Suggestion>,
+    seen: &mut std::collections::BTreeSet<String>,
+    name: &str,
+    description: &str,
+    prefix: &str,
+) {
+    let name = name.strip_prefix('/').unwrap_or(name);
+    if name.is_empty()
+        || name.chars().any(char::is_whitespace)
+        || !name.starts_with(prefix)
+        || !seen.insert(name.to_owned())
+    {
+        return;
+    }
+    suggestions.push(Suggestion {
+        name: name.to_owned(),
+        description: description.to_owned(),
+    });
 }
 
 enum AutocompleteAction {

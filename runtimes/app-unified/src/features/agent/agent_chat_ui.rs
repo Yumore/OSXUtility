@@ -67,8 +67,89 @@ fn extension_command_invocation(
     }
     let command = commands
         .iter()
-        .find(|command| command.name.trim_start_matches('/') == typed_name)?;
+        .find(|command| command.name.strip_prefix('/').unwrap_or(&command.name) == typed_name)?;
     Some((command.name.clone(), input[command_end..].trim().to_owned()))
+}
+
+enum ChatSlashCommand {
+    Clear,
+    Exit,
+    Model(String),
+    Context,
+    Session,
+    Help,
+    UnsupportedBuiltin,
+    Skill {
+        name: String,
+        instructions: String,
+    },
+    Template {
+        name: String,
+        arguments: Vec<String>,
+    },
+    Extension {
+        name: String,
+        arguments: String,
+    },
+}
+
+fn chat_slash_command_invocation(
+    input: &str,
+    commands: &[app_agent::ChatExtensionCommand],
+    resources: &app_agent::ChatResources,
+) -> Option<ChatSlashCommand> {
+    if input.contains('\n') || input.contains('\r') || !input.starts_with('/') {
+        return None;
+    }
+    let command_end = input
+        .char_indices()
+        .find_map(|(index, character)| character.is_whitespace().then_some(index))
+        .unwrap_or(input.len());
+    let typed_name = input.get(1..command_end)?;
+    if typed_name.is_empty() {
+        return None;
+    }
+    let arguments = input[command_end..].trim();
+    match typed_name {
+        "clear" | "new" => return Some(ChatSlashCommand::Clear),
+        "exit" | "quit" | "q" => return Some(ChatSlashCommand::Exit),
+        "model" | "m" => return Some(ChatSlashCommand::Model(arguments.to_owned())),
+        "context" => return Some(ChatSlashCommand::Context),
+        "session" | "resume" => return Some(ChatSlashCommand::Session),
+        // The Material app has no complete command catalog yet. Keep the
+        // built-in name reserved so it cannot be mistaken for prompt text.
+        "help" | "?" => return Some(ChatSlashCommand::Help),
+        _ => {}
+    }
+    if is_reserved_pi_builtin(typed_name) {
+        return Some(ChatSlashCommand::UnsupportedBuiltin);
+    }
+    if let Some((name, arguments)) = extension_command_invocation(input, commands) {
+        return Some(ChatSlashCommand::Extension { name, arguments });
+    }
+
+    // pi-rust exposes prompt-template commands before generated skill commands
+    // and keeps the first resource with a duplicate slash name.
+    if let Some(template) = resources.prompt_templates.iter().find(|template| {
+        template.name.strip_prefix('/').unwrap_or(&template.name) == typed_name
+            && !typed_name.chars().any(char::is_whitespace)
+    }) {
+        return Some(ChatSlashCommand::Template {
+            name: template.name.clone(),
+            arguments: arguments.split_whitespace().map(str::to_owned).collect(),
+        });
+    }
+    if let Some(skill) = resources
+        .skills
+        .iter()
+        .find(|skill| format!("skill:{}", skill.name) == typed_name)
+    {
+        return Some(ChatSlashCommand::Skill {
+            name: skill.name.clone(),
+            instructions: arguments.to_owned(),
+        });
+    }
+    None
 }
 
 fn durable_status_label(language: Language, status: &str) -> String {
@@ -502,9 +583,13 @@ pub(crate) struct AgentChatPanel {
     streaming_index: Option<usize>,
     input: String,
     last_editor_change_text: String,
+    command_notice: Option<&'static str>,
     prompt_editor: PromptEditor,
     prompt_autocomplete: PromptAutocomplete,
     extension_command_autocomplete: ExtensionCommandAutocomplete,
+    model_picker_requested: bool,
+    session_picker_requested: bool,
+    resources_open_requested: bool,
     prompt_history_cursor: Option<usize>,
     prompt_history_draft: Option<String>,
     double_escape_action: String,
@@ -589,6 +674,9 @@ impl AgentChatPanel {
         let chat_content_rect = ui.available_rect_before_wrap();
         ui.heading(language::text(language, "agent_chat_title"));
         ui.label(language::text(language, "agent_chat_description"));
+        if let Some(key) = self.command_notice {
+            ui.colored_label(app_material::warning(), language::text(language, key));
+        }
         if !self.extension_status.is_empty() {
             ui.horizontal_wrapped(|ui| {
                 ui.weak(language::text(
@@ -911,6 +999,8 @@ impl AgentChatPanel {
                 composer_id,
                 &self.input,
                 &self.extension_commands,
+                &self.resources,
+                language,
             );
             if composer_enabled
                 && self.extension_command_autocomplete.handle_shortcuts(
@@ -1740,8 +1830,11 @@ impl AgentChatPanel {
         let resources = self.resources.clone();
         let mut invocation = None;
         let mut reload_resources = false;
+        let open_requested = std::mem::take(&mut self.resources_open_requested);
         egui::CollapsingHeader::new(language::text(language, "agent_chat_resources"))
+            .id_salt("agent_chat_resources")
             .default_open(false)
+            .open(open_requested.then_some(true))
             .show(ui, |ui| {
                 ui.small(language::text(language, "agent_chat_resources_description"));
                 if ui
@@ -3295,6 +3388,139 @@ impl AgentChatPanel {
         }
     }
 
+    fn dispatch_chat_slash_command(&mut self, command: ChatSlashCommand) -> bool {
+        self.command_notice = None;
+        match command {
+            ChatSlashCommand::Clear => {
+                self.switch_session(app_agent::ChatSessionTarget::New);
+                true
+            }
+            ChatSlashCommand::Exit => {
+                let Some(context) = self.egui_context.as_ref() else {
+                    return false;
+                };
+                context.send_viewport_cmd(egui::ViewportCommand::Close);
+                true
+            }
+            ChatSlashCommand::Model(query) => {
+                if !self.can_manage_turn() {
+                    self.error = Some(ChatFailure::Runtime);
+                    return true;
+                }
+                if query.is_empty() {
+                    if self.available_models.is_empty() {
+                        self.error = Some(ChatFailure::Runtime);
+                    } else {
+                        self.model_picker_requested = true;
+                        if let Some(context) = self.egui_context.as_ref() {
+                            context.request_repaint();
+                        }
+                        self.error = None;
+                    }
+                    return true;
+                }
+                let Some(model) = resolve_chat_model(&self.available_models, &query).cloned()
+                else {
+                    // pi-rust opens its searchable picker with the unmatched
+                    // query prefilled. The Material selector has no search
+                    // field, so still open the available-model picker.
+                    self.model_picker_requested = true;
+                    if let Some(context) = self.egui_context.as_ref() {
+                        context.request_repaint();
+                    }
+                    self.error = None;
+                    return true;
+                };
+                if self
+                    .client
+                    .as_ref()
+                    .is_some_and(|client| client.set_model(model.clone()))
+                {
+                    self.pending_model = Some(model_key(&model));
+                    self.error = None;
+                } else {
+                    self.error = Some(ChatFailure::Runtime);
+                }
+                true
+            }
+            ChatSlashCommand::Context => {
+                self.resources_open_requested = true;
+                if let Some(context) = self.egui_context.as_ref() {
+                    context.request_repaint();
+                }
+                true
+            }
+            ChatSlashCommand::Session => {
+                if !self.can_manage_session() {
+                    self.error = Some(ChatFailure::Runtime);
+                    return true;
+                }
+                self.session_picker_requested = true;
+                if let Some(context) = self.egui_context.as_ref() {
+                    context.request_repaint();
+                }
+                self.error = None;
+                true
+            }
+            ChatSlashCommand::Help => {
+                self.command_notice = Some("agent_chat_command_help_unavailable");
+                self.error = None;
+                true
+            }
+            ChatSlashCommand::UnsupportedBuiltin => {
+                self.command_notice = Some("agent_chat_command_unavailable");
+                self.error = None;
+                true
+            }
+            ChatSlashCommand::Skill { name, instructions } => {
+                if !self.can_manage_turn() {
+                    self.error = Some(ChatFailure::Runtime);
+                    return true;
+                }
+                if self
+                    .client
+                    .as_ref()
+                    .is_some_and(|client| client.invoke_skill(name, instructions))
+                {
+                    self.running = true;
+                    self.streaming_index = None;
+                    self.retry_available = false;
+                    self.error = None;
+                } else {
+                    self.error = Some(ChatFailure::Runtime);
+                }
+                true
+            }
+            ChatSlashCommand::Template { name, arguments } => {
+                if !self.can_manage_turn() {
+                    self.error = Some(ChatFailure::Runtime);
+                    return true;
+                }
+                if self
+                    .client
+                    .as_ref()
+                    .is_some_and(|client| client.invoke_template(name, arguments))
+                {
+                    self.running = true;
+                    self.streaming_index = None;
+                    self.retry_available = false;
+                    self.error = None;
+                } else {
+                    self.error = Some(ChatFailure::Runtime);
+                }
+                true
+            }
+            ChatSlashCommand::Extension { name, arguments } => {
+                let callback_args = serde_json::to_string(&serde_json::json!({
+                    "args": arguments,
+                    "command": &name,
+                }))
+                .unwrap_or_default();
+                self.dispatch_extension_command(name, callback_args)
+            }
+        }
+    }
+
     fn dispatch_extension_command(&mut self, name: String, callback_args: String) -> bool {
         let dispatched = self
             .client
@@ -4663,25 +4889,34 @@ impl AgentChatPanel {
         {
             return;
         }
+        self.command_notice = None;
 
-        if allow_extension_command
-            && self.attachments.is_empty()
-            && self.text_attachments.is_empty()
-        {
-            if let Some((name, arguments)) =
-                extension_command_invocation(&self.input, &self.extension_commands)
-            {
-                let callback_args = serde_json::to_string(&serde_json::json!({
-                    "args": arguments,
-                    "command": &name,
-                }))
-                .unwrap_or_default();
-                if self.dispatch_extension_command(name, callback_args) {
-                    self.input.clear();
-                    self.sync_editor_change(true);
-                    self.reset_prompt_history_navigation();
+        if allow_extension_command {
+            if let Some(command) = chat_slash_command_invocation(
+                &self.input,
+                &self.extension_commands,
+                &self.resources,
+            ) {
+                let command_accepts_attachments = matches!(
+                    command,
+                    ChatSlashCommand::Clear
+                        | ChatSlashCommand::Exit
+                        | ChatSlashCommand::Model(_)
+                        | ChatSlashCommand::Context
+                        | ChatSlashCommand::Session
+                        | ChatSlashCommand::Help
+                        | ChatSlashCommand::UnsupportedBuiltin
+                );
+                if command_accepts_attachments
+                    || (self.attachments.is_empty() && self.text_attachments.is_empty())
+                {
+                    if self.dispatch_chat_slash_command(command) {
+                        self.input.clear();
+                        self.sync_editor_change(true);
+                        self.reset_prompt_history_navigation();
+                    }
+                    return;
                 }
-                return;
             }
         }
 
@@ -4829,6 +5064,13 @@ impl AgentChatPanel {
                     && self.pending_queue_submission.is_none()
                     && !self.queue_clear_pending,
                 |ui| {
+                    if self.model_picker_requested {
+                        let popup_id = ui
+                            .make_persistent_id(egui::Id::new("agent_chat_model_selector"))
+                            .with("popup");
+                        egui::Popup::open_id(ui.ctx(), popup_id);
+                        self.model_picker_requested = false;
+                    }
                     egui::ComboBox::from_id_salt("agent_chat_model_selector")
                         .selected_text(
                             displayed
@@ -4959,6 +5201,13 @@ impl AgentChatPanel {
                             language::text(language, "agent_chat_session_unknown").to_owned()
                         })
                 };
+                if self.session_picker_requested {
+                    let popup_id = ui
+                        .make_persistent_id(egui::Id::new("agent_chat_session_selector"))
+                        .with("popup");
+                    egui::Popup::open_id(ui.ctx(), popup_id);
+                    self.session_picker_requested = false;
+                }
                 egui::ComboBox::from_id_salt("agent_chat_session_selector")
                     .selected_text(selected_text)
                     .show_ui(ui, |ui| {
@@ -5066,6 +5315,10 @@ impl AgentChatPanel {
         self.model = None;
         self.available_models.clear();
         self.pending_model = None;
+        self.model_picker_requested = false;
+        self.session_picker_requested = false;
+        self.resources_open_requested = false;
+        self.command_notice = None;
         self.current_session_id = None;
         self.messages.clear();
         self.attachments.clear();
@@ -5126,8 +5379,84 @@ impl AgentChatPanel {
     }
 }
 
+fn is_reserved_pi_builtin(name: &str) -> bool {
+    matches!(
+        name,
+        "help"
+            | "?"
+            | "clear"
+            | "new"
+            | "history"
+            | "exit"
+            | "quit"
+            | "q"
+            | "version"
+            | "v"
+            | "changelog"
+            | "model"
+            | "m"
+            | "provider"
+            | "thinking"
+            | "think"
+            | "tools"
+            | "images"
+            | "session"
+            | "resume"
+            | "theme"
+            | "compact"
+            | "copy"
+            | "hotkeys"
+            | "context"
+            | "skills"
+            | "usage"
+            | "name"
+            | "settings"
+            | "scoped-models"
+            | "export"
+            | "import"
+            | "share"
+            | "fork"
+            | "clone"
+            | "tree"
+            | "trust"
+            | "login"
+            | "logout"
+            | "reload"
+    )
+}
+
 fn model_key(model: &app_agent::ai::Model) -> (String, String) {
     (model.provider.clone(), model.id.clone())
+}
+
+fn resolve_chat_model<'a>(
+    models: &'a [app_agent::ai::Model],
+    query: &str,
+) -> Option<&'a app_agent::ai::Model> {
+    let (provider, id) = query
+        .split_once('/')
+        .filter(|(provider, id)| !provider.is_empty() && !id.is_empty())
+        .map_or((None, query), |(provider, id)| (Some(provider), id));
+    let mut matches = models.iter().filter(|model| {
+        model.id.eq_ignore_ascii_case(id)
+            && provider.map_or(true, |provider| {
+                model.provider.eq_ignore_ascii_case(provider)
+            })
+    });
+    let first = matches.next();
+    if matches.next().is_none() && first.is_some() {
+        return first;
+    }
+    if provider.is_some() {
+        let mut bare_matches = models
+            .iter()
+            .filter(|model| model.id.eq_ignore_ascii_case(query));
+        let first = bare_matches.next();
+        if bare_matches.next().is_none() {
+            return first;
+        }
+    }
+    None
 }
 
 fn model_label(model: &app_agent::ai::Model) -> String {
