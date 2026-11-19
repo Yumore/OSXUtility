@@ -21,6 +21,20 @@ fn localized_launch_category(
 }
 
 fn localized_machunt_note(language: crate::language::Language, note: &str) -> String {
+    if let Some(gateway) = note.strip_prefix("Default gateway: ") {
+        return crate::language::text(language, "machunt_network_gateway")
+            .replace("{gateway}", gateway);
+    }
+    if let Some(ssid) = note.strip_prefix("Current Wi-Fi network (en0): ") {
+        return crate::language::text(language, "machunt_network_wifi").replace("{ssid}", ssid);
+    }
+    if let Some(rows) = note.strip_prefix("ARP neighbors: ") {
+        return crate::language::text(language, "machunt_network_arp").replace("{rows}", rows);
+    }
+    if let Some(addresses) = note.strip_prefix("Same MAC appears for multiple IPs: ") {
+        return crate::language::text(language, "machunt_network_duplicate_mac")
+            .replace("{addresses}", addresses);
+    }
     if let Some(rows) = note.strip_prefix("Listening TCP sockets: ") {
         return crate::language::text(language, "machunt_network_listening")
             .replace("{rows}", rows);
@@ -55,6 +69,26 @@ fn localized_machunt_note(language: crate::language::Language, note: &str) -> St
     }
 
     let key = match note {
+        "No default gateway was reported." => "machunt_network_gateway_none",
+        "The default-gateway query was unavailable or incomplete." => {
+            "machunt_network_gateway_incomplete"
+        }
+        "The default-gateway value reached a display limit." => "machunt_network_gateway_capped",
+        "No Wi-Fi network name was reported for en0." => "machunt_network_wifi_none",
+        "The Wi-Fi network query was unavailable or incomplete." => {
+            "machunt_network_wifi_incomplete"
+        }
+        "The Wi-Fi network name reached a display limit." => "machunt_network_wifi_capped",
+        "No ARP neighbors were reported." => "machunt_network_arp_none",
+        "The ARP-neighbor query failed or was incomplete; results may be incomplete." => {
+            "machunt_network_arp_incomplete"
+        }
+        "The ARP-neighbor inventory reached a display limit; results may be incomplete." => {
+            "machunt_network_arp_capped"
+        }
+        "The duplicate-MAC list reached a display limit; results may be incomplete." => {
+            "machunt_network_duplicate_mac_capped"
+        }
         "No TCP listening sockets were reported." => "machunt_network_listening_none",
         "The TCP listening-socket query was unavailable or incomplete; results may be incomplete." => {
             "machunt_network_listening_incomplete"

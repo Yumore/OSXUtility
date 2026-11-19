@@ -1878,3 +1878,9 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - 当前 app 已将完整分支映射到 `ChatMessage`，因此本批按内存中的可见消息切页，未改底层读取和持久化，也不降低长会话的现有内存占用。上游以最多 50 条原始 session entries 和 4 MiB 读取预算分页，隐藏元数据不会计入 Material 的可见消息计数。
 - 当前非忽略源码族清单：Rust 746、JS/TS 553、PowerShell-family 228（含 `.ps1xml`）、Python 3、shell 4、CMD/BAT 1、Swift/C# 0。数量包含上游与支持代码，不是迁移百分比；整体功能迁移和旧语言清理仍未完成。
 - 验证结果和限制见 Batch 65 planning 与 logger 记录；本批未运行测试或 UI 实机验证。
+
+## 2026-11-20 Batch 66 Machunt 网络邻域详情
+
+- Machunt section 20 的默认网关、en0 Wi-Fi 网络名称、ARP 邻居行和重复 MAC 地址详情已接入原生 Rust Material 报告。重复 MAC 仍沿用既有 4 分扣分和一个 other finding；其余网络状态为信息项，不新增分数。
+- 使用固定参数调用 `route -n get default`、`ipconfig getsummary en0` 和一次 `arp -an`；网关/Wi-Fi 查询各限时 5 秒和 256 KiB，ARP 限时 8 秒和 1 MiB。报告最多显示 40 条 ARP 行、每行 384 字符；网关和 Wi-Fi 名称最多 128 字符，控制字符会过滤。信息只显示在当前报告，不进入自动化历史。
+- 三语隐私说明已补充网关、Wi-Fi 名称和 ARP 数据范围。验证和平台限制见 `documents/planning/2026-11-20-rust-migration-batch-66-machunt-network-details/`。
