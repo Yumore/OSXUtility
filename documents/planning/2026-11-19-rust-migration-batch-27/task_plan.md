@@ -4,7 +4,7 @@
 Expose the already implemented Windows Kudu temperature and disk-health providers from the unified Material Monitoring page, keeping the reads asynchronous, localized, and limited to Windows builds.
 
 ## Next Step
-Commit code and documentation separately, push under the standing authorization, and verify the final remote/worktree state. Continue the wider Rust migration afterward; Windows target and runtime/UI validation remain open.
+Continue the wider Rust migration after this batch; Windows target and runtime/UI validation remain open.
 
 ## Current Phase
 Phase 5
@@ -36,8 +36,8 @@ Phase 5
 
 ### Phase 5: Delivery
 - [x] Update the existing demand/logger and planning records.
-- [ ] Commit code and documentation separately, push under the standing authorization, and verify remote head/worktree.
-- **Status:** in_progress
+- [x] Commit code and documentation separately, push under the standing authorization, and verify remote head/worktree.
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |

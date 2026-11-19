@@ -30,6 +30,7 @@
 | Plan/whitespace | Valid plan and clean diff whitespace | Planning validator and `git diff --check` passed | passed |
 | Windows target | Windows-only panel target-compiles | Windows target standard libraries are not installed; `rustup` is unavailable | unavailable |
 | Runtime/UI | Windows WMI and rendered Material panel behavior | Not run; no Windows target/device/UI session | not_run |
+| Push | Code and batch docs reach origin/main | Push succeeded; fetched `origin/main` and confirmed it matched `HEAD` at `3fe509c5` | passed |
 
 ### Errors
 | Error | Resolution |
@@ -38,4 +39,7 @@
 | Recursive rustfmt surfaced unrelated existing files and module-order differences. | Focused formatter checks passed for the changed feature files; unrelated formatting was left untouched. |
 
 ### Delivery
-- Pending source and documentation commits, remote push, and final worktree verification.
+- Source commit: `49de3786` (`feat(monitoring): expose Windows Kudu sensors in Material`).
+- Documentation commit: `3fe509c5` (`docs: record Rust migration batch 27`).
+- Pushed to `origin/main`; fetched and verified `HEAD == origin/main == 3fe509c5`, with a clean worktree.
+- Batch 27 is complete. The overall Rust migration remains active; full Kudu performance parity and Windows target/runtime/UI validation are still open.
