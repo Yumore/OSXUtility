@@ -1679,3 +1679,11 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Windows registry MRU 与 macOS `LSQuarantineEvent` SQLite 的安全审计未找到可用的 Rust 集成契约：Windows 仍缺非提权 HKCU 可恢复备份、实时组快照校验和整组部分失败语义；macOS 仍缺锚定主库/WAL/SHM 的 SQLite VFS 与 checkpoint 部分结果契约。未更改这两项高风险路径。
 - tracked source inventory 仍为 Rust 726、JS/TS 553、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0；文件数包含上游/发行源码，不表示迁移率。旧源码继续保留。
 - 变更 Rust 文件的 Rust 2021 `rustfmt --check`、`git diff --check` 和锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；保留既存 Android integration/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、Windows/Linux target、GUI、剪贴板运行、注册表操作或数据库操作。
+
+## 2026-11-19 Batch 26 Rust 迁移增量
+
+- Pi Material Agent 新增 `/name <display name>`，复用已有会话命名 API、校验和异步保存事件；沿用会话操作限制，临时会话及空参数提供三语提示。命令接受附件但不把命令草稿发送为 prompt，也不丢弃待处理附件。
+- Windows Kudu 温度 provider 与上游对齐：拒绝 `0°C` 传感器值，避免把无效零值计入 CPU 温度平均值/最大值。该 provider 目前没有接入 `app-unified` Material 监控页，本改动是底层 Rust provider 对齐，不能算完整 UI 迁移。
+- Cleaner Plus 计划页复核确认每天/每周/每小时/分钟/登录触发、卸载预设、创建/转换/刷新/运行/删除和日志查看已有 Rust Material 路由；横向侧栏继续由用户要求的左侧导航取代。Linux Kudu 防火墙状态上报依赖缺失的共享 HealthReport/schema/聚合接口，未新建不可达 provider。
+- tracked source inventory 仍为 Rust 726、JS/TS 553、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。计数包含上游/发行代码，不表示迁移率；旧语言源码未删除。
+- Rust 2021 `rustfmt --check`、`git diff --check` 和锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；Windows target 标准库未安装，因此 Windows provider 改动未做目标编译。未运行测试、Windows/Linux 运行时或 GUI 验收。

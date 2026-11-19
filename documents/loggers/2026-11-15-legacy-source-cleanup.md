@@ -380,3 +380,9 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - Pi `/copy` 迁入 Rust Material 命令。Cleaner Plus 大文件操作已有对应的受保护 Rust 流程；旧 Python 默认永久删除和横向侧栏偏好不迁入。Windows HKCU MRU 缺少非提权备份、实时组身份复核和整组部分结果契约；macOS quarantine 缺少锚定 SQLite VFS/sidecar 与 checkpoint 部分状态。两项平台操作维持未迁状态。
 - 当前 tracked source inventory：Rust 726、JS/TS-family 553、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。没有删除 legacy/upstream 源码；完整 parity 与可达性审计仍未闭环。
 - macOS host `app-unified` Cargo check、定向 Rust 格式检查和差异检查通过。没有运行测试、目标平台构建、UI/剪贴板或平台数据操作。
+
+## 2026-11-19 Batch 26 旧源码清理门复核
+
+- Pi `/name` 已接入统一 Material Agent。Windows 温度筛选只对齐既有 Rust provider；该 Kudu provider 尚未接入 app-unified 监控 UI，因此不据此关闭旧监控界面迁移。Cleaner 计划页主要流程已有 Rust Material 对应；Linux 防火墙 HealthReport 仍缺共享 contract。
+- Windows registry MRU、macOS quarantine SQLite、Linux firewall report、其它 Kudu/Pi/Cleaner 功能与 legacy reachability 仍开放；没有删除 JS/TS、PowerShell 或 Python 源码。tracked source counts：Rust 726、JS/TS-family 553、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。
+- macOS host Cargo check 与定向格式/差异检查通过；Windows target 标准库不可用，未运行测试、Windows/Linux target、UI 或运行时验证。
