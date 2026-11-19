@@ -653,3 +653,9 @@
 - 新增 `/history [older|newer|latest]`：基于当前已加载分支移动转录视口；不修改消息列表、会话或树分支。运行中纯命令可本地执行，带附件仍沿用队列路径。加入帮助、自动补全和三语用法/描述。
 - 独立复核确认 egui 滚动偏移会按内容范围夹取；older/newer 请求暂时关闭 stick-to-bottom，用户离开底部后后续帧保持当前位置。会话/分支加载、新消息及清空会话仍请求跳到最新位置。
 - 定向 rustfmt、三语 key 检查、`git diff --check`、planning validator 和锁定离线 macOS `app-unified` host Cargo check 通过；无测试、GUI 或 Windows/Linux 验证。
+
+## 2026-11-19 Batch 46 Material model picker search
+
+- Added a filter field to the existing Material model popup. It matches the display label (`name · provider/id`) and has localized hint/no-result text. Slash help now shows `/model [provider/model|search query]`.
+- `/model` clears the filter and opens the popup; an unmatched or ambiguous query prefills it and focuses search. Unique exact model IDs retain the direct switch behavior. Provider picker entry clears stale search. Selecting any model uses the existing session setter and does not persist a new default.
+- Locked offline macOS host Cargo check, focused Rustfmt, three-language key audit, planning validation and diff check passed. No tests, GUI or Windows/Linux target verification were run.

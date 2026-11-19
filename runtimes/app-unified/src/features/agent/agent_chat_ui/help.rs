@@ -17,7 +17,7 @@ const BUILTIN_COMMANDS: &[(&str, &str, &[&str])] = &[
         &["exit", "quit", "q"],
     ),
     (
-        "/model, /m [provider/model]",
+        "/model, /m [provider/model|search query]",
         "agent_chat_command_model_description",
         &["model", "m"],
     ),

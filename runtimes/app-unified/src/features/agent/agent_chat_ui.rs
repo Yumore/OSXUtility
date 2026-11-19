@@ -670,6 +670,7 @@ pub(crate) struct AgentChatPanel {
     prompt_editor: PromptEditor,
     prompt_autocomplete: PromptAutocomplete,
     extension_command_autocomplete: ExtensionCommandAutocomplete,
+    model_picker_filter: String,
     model_picker_requested: bool,
     provider_selection_mode: bool,
     provider_switch_persist: bool,
@@ -3650,6 +3651,7 @@ impl AgentChatPanel {
             }
             self.provider_selection_mode = true;
             self.provider_switch_persist = false;
+            self.model_picker_filter.clear();
             self.model_picker_requested = true;
             if let Some(context) = self.egui_context.as_ref() {
                 context.request_repaint();
@@ -3821,6 +3823,7 @@ impl AgentChatPanel {
                     if self.available_models.is_empty() {
                         self.error = Some(ChatFailure::Runtime);
                     } else {
+                        self.model_picker_filter.clear();
                         self.model_picker_requested = true;
                         if let Some(context) = self.egui_context.as_ref() {
                             context.request_repaint();
@@ -3832,8 +3835,8 @@ impl AgentChatPanel {
                 let Some(model) = resolve_chat_model(&self.available_models, &query).cloned()
                 else {
                     // pi-rust opens its searchable picker with the unmatched
-                    // query prefilled. The Material selector has no search
-                    // field, so still open the available-model picker.
+                    // query prefilled; the Material popup applies the same query.
+                    self.model_picker_filter = query;
                     self.model_picker_requested = true;
                     if let Some(context) = self.egui_context.as_ref() {
                         context.request_repaint();
@@ -3841,6 +3844,7 @@ impl AgentChatPanel {
                     self.error = None;
                     return true;
                 };
+                self.model_picker_filter.clear();
                 if self
                     .client
                     .as_ref()
@@ -5922,6 +5926,7 @@ impl AgentChatPanel {
         let displayed = self.pending_model.clone().or_else(|| current.clone());
         let mut selected = displayed.clone();
         let mut provider_picker_open = false;
+        let focus_model_search = self.model_picker_requested;
         ui.horizontal(|ui| {
             ui.label(language::text(language, "agent_chat_model"));
             ui.add_enabled_ui(
@@ -5958,7 +5963,29 @@ impl AgentChatPanel {
                                 .unwrap_or_else(|| "—".to_owned()),
                         )
                         .show_ui(ui, |ui| {
-                            for model in &self.available_models {
+                            let search = ui.add(
+                                egui::TextEdit::singleline(&mut self.model_picker_filter)
+                                    .hint_text(language::text(
+                                        language,
+                                        "agent_chat_model_search_hint",
+                                    ))
+                                    .desired_width(260.0),
+                            );
+                            if focus_model_search {
+                                search.request_focus();
+                            }
+                            ui.separator();
+
+                            let query = self.model_picker_filter.trim().to_lowercase();
+                            let matching_models = self
+                                .available_models
+                                .iter()
+                                .filter(|model| chat_model_matches_search(model, &query))
+                                .collect::<Vec<_>>();
+                            if matching_models.is_empty() {
+                                ui.weak(language::text(language, "agent_chat_model_search_empty"));
+                            }
+                            for model in matching_models {
                                 ui.selectable_value(
                                     &mut selected,
                                     Some(model_key(model)),
@@ -5985,6 +6012,7 @@ impl AgentChatPanel {
                     .as_ref()
                     .is_some_and(|client| client.set_model(model.clone()))
                 {
+                    self.model_picker_filter.clear();
                     self.pending_model = selected;
                     self.provider_switch_persist = self.provider_selection_mode;
                     self.provider_selection_mode = false;
@@ -6205,6 +6233,7 @@ impl AgentChatPanel {
         self.model = None;
         self.available_models.clear();
         self.pending_model = None;
+        self.model_picker_filter.clear();
         self.model_picker_requested = false;
         self.provider_selection_mode = false;
         self.provider_switch_persist = false;
@@ -6464,6 +6493,10 @@ fn parse_chat_thinking_level(name: &str) -> Option<app_agent::ai::types::Thinkin
 
 fn model_label(model: &app_agent::ai::Model) -> String {
     format!("{} · {}/{}", model.name, model.provider, model.id)
+}
+
+fn chat_model_matches_search(model: &app_agent::ai::Model, query: &str) -> bool {
+    query.is_empty() || model_label(model).to_lowercase().contains(query)
 }
 
 fn short_session_label(id: &str) -> String {

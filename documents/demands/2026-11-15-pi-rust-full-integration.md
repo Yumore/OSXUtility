@@ -324,3 +324,9 @@
 - Material 聊天新增 `/history [older|newer|latest]`：前两项按一个转录视口向上/向下移动，`latest` 跳至末尾；无参数等同 `older`，非法参数显示本地化用法。命令加入 `/help` 与补全，文案提供简中、繁中和英语。
 - Material 已加载当前分支的完整消息列表，因此该实现只调整 egui ScrollArea 偏移，不分页读取、不替换消息、不切换历史树。运行中提交纯命令也可滚动；带附件的输入仍走现有队列行为。
 - 定向 Rust 格式、本地化静态检查、`git diff --check`、planning 校验和锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；保留既有 dead-code 与依赖 future-incompatibility 警告。未运行测试、GUI、Windows/Linux target 或运行时验证。
+
+## 2026-11-19 Batch 46 Material `/model` search
+
+- The Material model selector now searches the authenticated current-session catalog by model name, Provider, or ID. `/model <query>` and `/m <query>` keep the existing immediate switch for a unique exact ID or provider-qualified ID; unmatched or ambiguous queries open the selector with the query prefilled. `/model` opens with an empty search.
+- Choosing a model continues to call the active session's `set_model`; it does not update the saved default. The toolbar ComboBox uses the same filter. Search hint, no-result text, help syntax, and command description are available in Simplified Chinese, Traditional Chinese, and English.
+- Focused Rustfmt, three-language static audit, `git diff --check`, planning validation, and locked offline macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` passed. No tests, GUI, Windows/Linux target builds, or runtime interaction verification were run.
