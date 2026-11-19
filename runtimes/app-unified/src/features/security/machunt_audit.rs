@@ -13,6 +13,9 @@ mod accounts;
 #[path = "machunt_audit/background_items.rs"]
 mod background_items;
 #[cfg(target_os = "macos")]
+#[path = "machunt_audit/baseline.rs"]
+mod baseline;
+#[cfg(target_os = "macos")]
 #[path = "machunt_audit/browser_extensions.rs"]
 mod browser_extensions;
 #[cfg(target_os = "macos")]
@@ -100,6 +103,7 @@ pub struct Report {
     pub truncated: bool,
     pub deep_log_requested: bool,
     pub deep_log_incomplete: bool,
+    pub baseline_snapshot: Option<Vec<String>>,
     pub(crate) score_penalty: u16,
 }
 
@@ -117,6 +121,19 @@ pub fn scan_with_options(include_deep_unified_log: bool) -> Result<Report, Strin
     #[cfg(target_os = "macos")]
     {
         scan_macos(include_deep_unified_log)
+    }
+}
+
+pub fn accept_baseline(snapshot: &[String]) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        return baseline::accept_current(snapshot);
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = snapshot;
+        Err("Machunt baselines are available on macOS only.".to_owned())
     }
 }
 
@@ -156,6 +173,7 @@ fn scan_macos(include_deep_unified_log: bool) -> Result<Report, String> {
     merge_native_report(&mut report, security_updates::scan());
     merge_native_report(&mut report, environment_persistence::scan());
     merge_native_report(&mut report, trusted_certificates::scan());
+    merge_native_report(&mut report, baseline::scan());
     if include_deep_unified_log {
         merge_native_report(&mut report, unified_log::scan());
     }
@@ -176,6 +194,9 @@ fn merge_native_report(report: &mut Report, mut native: Report) {
     report.truncated |= native.truncated;
     report.deep_log_requested |= native.deep_log_requested;
     report.deep_log_incomplete |= native.deep_log_incomplete;
+    if native.baseline_snapshot.is_some() {
+        report.baseline_snapshot = native.baseline_snapshot.take();
+    }
     report.notes.extend(native.notes);
     if let Some(score) = report.score {
         let updated = score.saturating_sub(native.score_penalty.min(u8::MAX as u16) as u8);

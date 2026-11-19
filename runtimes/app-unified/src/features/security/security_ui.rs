@@ -40,6 +40,10 @@ fn localized_machunt_note(language: crate::language::Language, note: &str) -> St
     if let Some(paths) = note.strip_prefix("Recently modified sensitive files: ") {
         return crate::language::text(language, "machunt_recent_files").replace("{paths}", paths);
     }
+    if let Some(items) = note.strip_prefix("Machunt baseline items removed since the last scan: ") {
+        return crate::language::text(language, "machunt_baseline_removed")
+            .replace("{items}", items);
+    }
 
     for browser in ["Safari", "Chrome", "Brave", "Microsoft Edge"] {
         let prefix = format!("{browser} extension: ");
@@ -94,6 +98,33 @@ fn localized_machunt_note(language: crate::language::Language, note: &str) -> St
         "The recent sensitive-file list reached its display limit; more paths may exist." => {
             "machunt_recent_files_capped"
         }
+        "The current home directory is unavailable; the persistence baseline was skipped." => {
+            "machunt_baseline_home_missing"
+        }
+        "The current persistence or login-item inventory is incomplete; baseline comparison was skipped." => {
+            "machunt_baseline_scan_incomplete"
+        }
+        "The Machunt persistence and login-item baseline was created for future comparisons." => {
+            "machunt_baseline_created"
+        }
+        "The initial Machunt baseline could not be saved; use the action below to retry." => {
+            "machunt_baseline_initial_save_failed"
+        }
+        "The saved Machunt baseline could not be read safely; use the action below to replace it." => {
+            "machunt_baseline_unreadable"
+        }
+        "No new persistence or login items appeared since the Machunt baseline." => {
+            "machunt_baseline_no_additions"
+        }
+        "The Machunt baseline removal list reached its display limit." => {
+            "machunt_baseline_removed_capped"
+        }
+        "Current persistence and login-item state was saved as the new Machunt baseline." => {
+            "machunt_baseline_updated"
+        }
+        "The current persistence baseline could not be updated." => {
+            "machunt_baseline_update_failed"
+        }
         "No Safari extensions found." => "machunt_browser_extensions_empty",
         "The browser extension inventory reached its scan limit; results may be incomplete." => {
             "machunt_browser_extensions_limit"
@@ -128,6 +159,9 @@ fn localized_machunt_category(language: crate::language::Language, category: &st
     match category {
         "Unified log" => crate::language::text(language, "machunt_deep_log_category").to_owned(),
         "Known IOC" => crate::language::text(language, "machunt_known_ioc_category").to_owned(),
+        "Persistence baseline" => {
+            crate::language::text(language, "machunt_baseline_category").to_owned()
+        }
         _ => category.to_owned(),
     }
 }
@@ -143,11 +177,18 @@ fn localized_machunt_title(language: crate::language::Language, title: &str) -> 
         "Apple-named launch item targets a non-Apple-signed program" => {
             crate::language::text(language, "machunt_apple_masquerade_title").to_owned()
         }
+        "New persistence or login item appeared since baseline" => {
+            crate::language::text(language, "machunt_baseline_added_title").to_owned()
+        }
         _ => title.to_owned(),
     }
 }
 
 fn localized_machunt_detail(language: crate::language::Language, detail: &str) -> String {
+    if let Some(item) = detail.strip_prefix("Machunt baseline item: ") {
+        return crate::language::text(language, "machunt_baseline_added_detail")
+            .replace("{item}", item);
+    }
     if let Some(program) = detail.strip_prefix("Apple-masquerade target: ") {
         return crate::language::text(language, "machunt_apple_masquerade_detail")
             .replace("{program}", program);
@@ -756,6 +797,7 @@ impl UnifiedApp {
             if let Some(error) = &self.machunt_audit_error {
                 ui.colored_label(app_material::error(), error);
             }
+            let mut accept_machunt_baseline_clicked = false;
             if let Some(report) = &self.machunt_audit_report {
                 material_card(ui, self.theme, |ui| {
                     ui.label(
@@ -824,7 +866,16 @@ impl UnifiedApp {
                             });
                     }
                     ui.small(text("machunt_review_note"));
+                    if report.baseline_snapshot.is_some() {
+                        ui.small(text("machunt_baseline_privacy"));
+                        if ui.button(text("machunt_baseline_accept")).clicked() {
+                            accept_machunt_baseline_clicked = true;
+                        }
+                    }
                 });
+            }
+            if accept_machunt_baseline_clicked {
+                self.accept_machunt_baseline();
             }
             ui.add_space(12.0);
             ui.heading(text("beaglex_malware_path_title"));

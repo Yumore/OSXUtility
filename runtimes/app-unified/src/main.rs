@@ -3853,6 +3853,33 @@ impl UnifiedApp {
         self.pending_machunt_audit = Some(receiver);
     }
 
+    fn accept_machunt_baseline(&mut self) {
+        let Some(snapshot) = self
+            .machunt_audit_report
+            .as_ref()
+            .and_then(|report| report.baseline_snapshot.clone())
+        else {
+            return;
+        };
+        let message = if machunt_audit::accept_baseline(&snapshot).is_ok() {
+            "Current persistence and login-item state was saved as the new Machunt baseline."
+        } else {
+            "The current persistence baseline could not be updated."
+        };
+        if let Some(report) = self.machunt_audit_report.as_mut() {
+            report.notes.retain(|note| {
+                !matches!(
+                    note.as_str(),
+                    "The initial Machunt baseline could not be saved; use the action below to retry."
+                        | "The saved Machunt baseline could not be read safely; use the action below to replace it."
+                        | "Current persistence and login-item state was saved as the new Machunt baseline."
+                        | "The current persistence baseline could not be updated."
+                )
+            });
+            report.notes.push(message.to_owned());
+        }
+    }
+
     fn start_launch_item_audit(&mut self) {
         if self.defender_operations.is_running()
             || self.yara_operations.is_running()

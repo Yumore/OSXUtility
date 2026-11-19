@@ -1862,3 +1862,11 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - 分类、标题和说明支持简中、繁中与英语。路径/目标仍只在当前审计报告中展示，不新增持久化历史。
 - 当前非忽略源码族清单仍为 Rust 745、JS/TS 553、PowerShell-family 228、Python 3、shell 4、CMD/BAT 1、Swift/C# 0。数量包含上游与支持代码，不是迁移百分比；整体迁移与旧语言清理仍未完成。
 - 验证与平台限制见 Batch 63 planning 与 logger 记录。
+
+## 2026-11-20 Batch 64 Machunt 持久化基线
+
+- Machunt section 17 已接入 Rust：递归收集三个 LaunchAgents/LaunchDaemons 目录中的 `.plist` 路径，并通过有界 `osascript` 获取当前登录项名称；使用兼容的 `~/.machunt_baseline.txt` 逐行基线。
+- 首次完整审计创建基线；后续新增项目以 warning 发现显示、每项沿用 12 分扣分，移除项目仅提示。扫描或登录项查询不完整时不比较、不写入基线；新增和移除报告均有数量上限。
+- 报告提供“将当前状态设为新基线”操作；更新使用同目录原子替换和仅用户可读写的权限。扫描前已说明路径和登录项名称会持久保存在该文件；当前快照及差异明细不写入自动化历史。
+- 当前非忽略源码族清单仍为 Rust 746、JS/TS 553、PowerShell-family 228（含 `.ps1xml`）、Python 3、shell 4、CMD/BAT 1、Swift/C# 0。数量包含上游与支持代码，不是迁移百分比；整体迁移和旧语言清理仍未完成。
+- 验证结果和平台限制见 Batch 64 planning 与 logger 记录。
