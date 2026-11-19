@@ -1719,3 +1719,12 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Cleaner Plus 页面对照未发现新的高置信度端到端缺口：旧 Clean、Rule Store、Schedule、Settings、Uninstall、Big File 页面均由 Rust 左侧导航下的 Cleanup/Automation/Settings/Uninstaller 路由覆盖。此前“规则按大小排序尚未迁移”的文档记录已经过时；当前 Rust 规则页使用共享估值支持按大小排序。未为旧横向侧栏添加与统一导航冲突的实现。
 - 当前受跟踪源文件数量仍按固定扩展名组清点为 Rust 728、JS/TS 552、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0。计数仅为源码库存，不是迁移率；本批未删除旧语言/上游源码。
 - 验证：变更 Rust 文件定向 Rust 2021 `rustfmt --check`、新增本地化键三语/占位符静态检查、`git diff --check` 和锁定离线 macOS `app-unified` host Cargo check 通过。没有运行测试、Android 设备、GUI、Windows target 或真实进程操作；Android CLI 文件在当前环境仅经过格式/源码检查，未做其目标包编译。全工程迁移和 legacy 清理仍未完成。
+
+## 2026-11-19 Batch 31 Rust 迁移增量
+
+- Windows Kudu 性能页新增 1、5、15 分钟时间窗口，最多保留 901 个一秒采样并绘制 CPU、内存、磁盘 I/O 和网络 I/O 趋势；图表最多绘制 120 点。持续高 CPU 告警仍使用原有最近五次采样条件。
+- Pi Material Agent 新增 `/changelog` 查看当前发布说明、`/changelog all` 查看完整内置历史，复用 pinned pi-rust 的本地数据和 Markdown renderer，不联网；滚动卡片限制 320 px 高，三语文案和自动补全已接入。
+- Windows Defender Rust CLI 对原 PowerShell 入口 19 个模式统一校验五组 `ValidateSet` 参数值，保持大小写不敏感；无效或缺少值返回既有 CLI 错误码 2，不改变 Rust-only 模式。
+- macOS quarantine SQLite 本批仍未实现：POSIX provider 仍缺少以保留目录句柄锚定主库及 WAL/SHM 的 VFS/等价操作和部分 checkpoint 结果契约。Windows 注册表 MRU 也仍需分组快照、复核与可恢复备份。
+- 当前源码计数仍为 Rust 728、JS/TS 552、PowerShell-family 229、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0；文件数不是功能迁移率。本批没有删除 legacy 或上游源码。
+- 验证：统一 UI 的定向 Rust 2021 格式检查、本批 10 个新增本地化键唯一性/三语检查、`git diff --check` 和锁定离线 macOS `app-unified` host Cargo check 通过。CLI 整文件格式检查仅报告两个未改动旧区域的格式差异；Windows Kudu 面板和 CLI 均没有 Windows target 编译证据。未运行测试、Windows/Linux target、GUI 或运行时验证；整体迁移与 legacy 清理仍未完成。

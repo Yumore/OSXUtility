@@ -34,4 +34,4 @@
 |-------|------------|
 
 ### Delivery
-- Code review and documentation are complete; commit, push, and final remote/worktree verification remain in progress.
+- Batch 30 was delivered in commit `8c470070` (`feat(migration): extend reachable Rust parity (batch 30)`), pushed to `origin/main`, and verified with `HEAD == origin/main` and a clean worktree. Batch 31 started from that state; Batch 30 is closed.

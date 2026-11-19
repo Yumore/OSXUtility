@@ -7,7 +7,7 @@ Continue the full-project Rust migration by identifying and implementing exact, 
 Continue the next parity pass on documented open areas: pi-rust durable/canonical session history and remaining built-ins, Kudu Windows MRU/monitoring, macOS quarantine SQLite, Android CLI target builds, and a broader legacy reachability inventory.
 
 ## Current Phase
-Phase 4
+Phase 5
 
 ## Phases
 
@@ -35,8 +35,8 @@ Phase 4
 
 ### Phase 5: Delivery
 - [x] Update the existing demand/logger and this planning record.
-- [ ] Commit each cohesive issue once, push under standing authorization, and verify the remote/worktree.
-- **Status:** pending
+- [x] Commit each cohesive issue once, push under standing authorization, and verify the remote/worktree.
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |

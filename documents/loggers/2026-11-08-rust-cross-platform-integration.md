@@ -760,3 +760,11 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - Cleaner Plus 全部旧顶层页面路由复核未发现高置信度缺口；按大小排序已经基于规则估值实现，修正了早期日志中仍列开放项的状态。旧源码继续保留。
 - tracked 源库存仍为 Rust 728、JS/TS 552、PowerShell-family 229（含 `.ps1xml`）、Python 3、shell 4、cmd/batch 1、Swift 0、C# 0；该统计不表示完成率。
 - 定向 Rust 2021 rustfmt、文案三语/占位符检查、`git diff --check` 和锁定离线 macOS `app-unified` host Cargo check 通过；没有运行测试、设备、GUI、Windows target 或真实进程终止操作。Android CLI 目标包未在此 host 编译。全工程迁移与 legacy 清理仍未完成。
+
+## 2026-11-19 Batch 31
+
+- Kudu 性能历史页增加 1/5/15 分钟选择，保留最多 901 个一秒采样，并以最多 120 个图点展示 CPU、内存、磁盘读写及网络收发。图表首屏只在等待采样或尚无错误时显示加载状态；采样失败沿用现有错误卡片。高 CPU 告警仍取最近五个样本，不改变阈值语义。
+- Pi Material Agent 新增 `/changelog` 与 `/changelog all`，复用固定 pi-rust commit `668d7d7b570954715f7781bf22e005ad83d51b2e`（MIT）的 bundled changelog API，使用现有 Material Markdown 渲染，无网络访问；自动补全和简中、繁中、英语提示已接入。
+- Windows Defender CLI 新增五组 legacy PowerShell `ValidateSet` 值校验，覆盖入口的 19 个旧模式，大小写不敏感；非法值和缺值沿用 CLI 参数错误码 2。Rust-only 模式跳过此 legacy 验证。
+- macOS quarantine SQLite 与 Windows 注册表 MRU 本批保持为安全契约待迁项；本批没有清理 Python、PowerShell、JS/TS 或上游文件。
+- 验证：macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过，含既有 dead-code 与 `block 0.1.6` future-incompatibility 警告；统一 UI 变更文件 Rust 2021 `rustfmt --check` 通过；10 个新增三语键唯一且无占位符不匹配；`git diff --check` 通过。`app-cli/main.rs` 整文件 rustfmt 检查报告两个未改动区域的历史格式差异，新增代码未出现格式差异。该 macOS host 检查不编译 `cfg(windows)` 性能面板，CLI 与 Windows UI 均未在 Windows target 编译；无测试、设备、GUI 或运行时验证。
