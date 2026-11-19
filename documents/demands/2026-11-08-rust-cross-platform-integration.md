@@ -1694,3 +1694,11 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - 新增固定标题、说明、状态和字段标签的简中/繁中/英语文案。说明温度依赖已安装的 LibreHardwareMonitor/OpenHardwareMonitor WMI provider；应用不会安装或启动驱动。磁盘健康读取只读，不进行磁盘操作。新面板仅编译到 Windows。
 - 当前迁移仍未完成：Kudu 性能监控中的完整图表、进程树管理和持续 CPU 告警等功能尚未全部映射；Windows target、WMI 运行与 Material UI 仍待 Windows 环境验证。旧语言源码继续保留。
 - 验证：锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；新面板、监控 UI 与语言表定向 rustfmt、17 个键三语静态核对、`git diff --check` 和 planning validator 通过。Windows Rust target 标准库未安装且无 `rustup`，因此新 `cfg(windows)` 面板未被目标编译；未运行测试、GUI 或 Windows 实机验证。
+
+## 2026-11-19 Batch 28 Rust 迁移增量
+
+- 统一 Windows Material 监控面板补齐 Kudu 持续高 CPU 提醒：每秒异步采样，最近五个有效样本均严格高于 90% 时显示可关闭提醒；采样错误按两秒退避并显示三语错误。复用共享阈值函数，不重复迁移已有 CPU 历史、系统信息和进程 UI。
+- Pi Material Agent 新增 `/export [md|markdown|html|jsonl]`，无参数默认 Markdown，沿用固定 pi-rust 的 export API 和现有保存对话框。格式错误提示使用简中、繁中和英语。pi-rust 版本为 commit `668d7d7b570954715f7781bf22e005ad83d51b2e`，MIT；仍保留显式文件位置选择。
+- macOS Machunt 报告新增 Safari、Chrome、Brave 和 Microsoft Edge 扩展清单，只作为报告备注，不影响风险评分或执行处置。目录项、扫描时间、条目数和 manifest 大小均有限额；manifest 使用 no-follow/nonblocking 打开并复核文件身份。参考随工程保留的 Machunt v2.0.0 脚本，MIT；该副本未提供可确认的精确上游 commit。
+- Android CLI 的 `android` 空参数及首参数 `-h/--help` 现在先返回既有帮助输出，再设置取消处理器，保持帮助路径不访问 ADB 或设备。该路径的 Windows target 编译仍未验证。
+- 验证：锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified`、定向 Rust 2021 rustfmt、25 个本批新增/沿用面板文案的三语和占位符静态核对、`git diff --check` 与 planning validator 通过。`security_ui.rs` 整文件 rustfmt 仍提示未改区域的既有格式差异，变更 hunk 已复核。无测试、Windows target 编译、Windows UI、Android CLI 运行或实际 Machunt 扫描证据；未删除 legacy/upstream 源码。全工程迁移与旧语言清理仍未完成。

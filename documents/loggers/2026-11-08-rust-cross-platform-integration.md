@@ -734,3 +734,11 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - 统一 Material Monitoring 页新增 Windows-only Kudu 硬件卡片：CPU/GPU 温度后台采样按 5 秒成功间隔、失败后 15 秒退避；磁盘健康首次异步读取并可手动刷新。首屏加载和刷新等待有 loading/spinner 状态，错误、空数据及字段标签提供简中/繁中/英语。
 - 复用现有只读 Windows provider；没有安装/启动硬件驱动，也没有触发磁盘变更。温度 provider 依赖用户已安装的 LibreHardwareMonitor 或 OpenHardwareMonitor WMI provider。旧 Kudu 监控中的完整图表、进程树处置和持续 CPU 告警仍未迁入。
 - 锁定离线 macOS `app-unified` host Cargo check、三个变更 feature 文件定向 Rust 2021 rustfmt、17 键三语静态审计、`git diff --check` 和 planning validator 通过；保留已有 Android integration/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。host check 未编译 `cfg(windows)` 新面板；Windows 标准库目标未安装且无 `rustup`。未运行测试、Windows UI、WMI 或运行时验证。
+
+## 2026-11-19 Batch 28
+
+- Windows Kudu Material 面板增加严格沿用共享 `has_sustained_high_cpu` 条件的提醒：五个最近有效 quick-stats 样本都高于 90%，每秒异步采样，可关闭；采样错误显示三语提示并等待两秒重试。
+- Pi Material Agent 增加 `/export [md|markdown|html|jsonl]`，默认 Markdown，通过固定 pi-rust `668d7d7b570954715f7781bf22e005ad83d51b2e` 的 export API 和当前保存文件对话框导出。来源 MIT。
+- macOS Machunt 扫描 Safari/Chrome/Brave/Edge 扩展，并以有界、只读的 report notes 显示名称和位置；不计入风险分数。扫描最多 5 秒、4000 个目录项、200 条扩展记录，manifest 最多 128 KiB；使用 no-follow/nonblocking 打开及文件身份复核。参考本地 Machunt v2.0.0 MIT 源码，但未找到可记录的精确 commit。
+- Android CLI `android` 空参数和首参数 help 在初始化取消处理器前显示原帮助，避免仅查看帮助时访问 ADB/设备。
+- macOS host 锁定离线 `app-unified` Cargo check 通过；定向 rustfmt、25 个相关/新增三语键检查及 Machunt 占位符检查、`git diff --check` 和 planning validator 通过。完整 `security_ui.rs` rustfmt 只报未改区域既有格式差异。没有运行测试、Windows target build/UI、Android 目标 CLI 或真实 Machunt 扫描；Windows cfg 分支未由 macOS host check 覆盖。保留现有非 Rust 和上游源码，整体迁移未完成。
