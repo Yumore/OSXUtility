@@ -8640,6 +8640,10 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
             "The operation stopped unexpectedly; per-item results are unknown. Rescan and review the folders.",
         ],
         "rule_manager_filter" => ["筛选", "篩選", "Filter"],
+        "rule_manager_sort_label" => ["显示顺序", "顯示順序", "Display order"],
+        "rule_manager_sort_default" => ["默认顺序", "預設順序", "Original order"],
+        "rule_manager_sort_name" => ["按名称", "依名稱", "By name"],
+        "rule_manager_sort_path" => ["按路径", "依路徑", "By path"],
         "rule_manager_filter_hint" => [
             "名称、路径或备注",
             "名稱、路徑或備註",
