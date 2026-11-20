@@ -4,10 +4,10 @@
 Show a sanitized, bounded Bash command summary in the collapsed Rust Material tool card, with the full arguments retained in the expanded view.
 
 ## Next Step
-Stage only the Batch 89 Rust changes, demand, logger, and planning files; then commit, push, and verify origin/main.
+Continue the pi-rust Material migration with the next documented feature gap under a new plan.
 
 ## Current Phase
-Phase 5: Delivery
+Complete
 
 ## Phases
 
@@ -33,9 +33,9 @@ Phase 5: Delivery
 - **Status:** complete
 
 ### Phase 5: Delivery
-- [ ] Commit the focused code and documentation change
-- [ ] Push to origin/main and verify the remote tip
-- **Status:** in_progress
+- [x] Commit the focused code and documentation change
+- [x] Push to origin/main and verify the remote tip
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |

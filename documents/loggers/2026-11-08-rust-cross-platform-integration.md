@@ -1004,3 +1004,4 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - Added a bounded, sanitized Bash command preview to collapsed Rust Material tool cards; the expanded view still exposes complete arguments. This edits existing Rust files and does not change source-family counts.
 - Remaining migration gates include specialized pi-rust terminal controls and other TUI panels, Android CleanAD recipe execution/device evidence, Cleaner Plus workflows, Windows/Linux validation, and legacy-source reachability review. No legacy source was removed.
 - Focused formatting and locked offline macOS host Cargo check passed. No tests or GUI/runtime validation were run. Details: `documents/planning/2026-11-20-rust-migration-batch-89-bash-command-sum/`.
+- Implementation commit `16fbcd04` is pushed and verified on `origin/main`.

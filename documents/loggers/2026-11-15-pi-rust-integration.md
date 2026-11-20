@@ -792,3 +792,4 @@
 - The command label is localized in Simplified Chinese, Traditional Chinese, and English. Live updates preserve a previously parsed preview if a later argument snapshot is incomplete.
 - Focused rustfmt, planning validation, `git diff --check`, and locked offline macOS host app-unified Cargo check passed with existing Android/Homebrew dead-code and `block 0.1.6` future-incompatibility warnings. No tests, GUI/runtime, or Windows/Linux target validation were run.
 - Details: `documents/planning/2026-11-20-rust-migration-batch-89-bash-command-sum/`.
+- Batch 89 implementation commit `16fbcd04729b66354d7df613f4a84d4e9fbc4706` is pushed and verified on `origin/main`.
