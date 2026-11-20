@@ -379,3 +379,11 @@
 - The shortcut is consumed only with the composer focused, model switching available, no blocking selector/dialog open, and an idle chat. It reuses the normal model picker and provider safeguards. `/hotkeys` displays the resolved selection binding in Simplified Chinese, Traditional Chinese, and English.
 - Model selection is checked before model-cycle bindings if the user assigns the same shortcut to both. No separate popup or model-switch path was added.
 - Implementation and validation limits are recorded in `documents/planning/2026-11-20-rust-migration-batch-76-pi-model-select/`.
+
+
+## 2026-11-20 Batch 77 Material pi-rust thinking-level cycle keybinding
+
+- Material chat now honors pinned pi-rust `app.thinking.cycle` through `settings.keybindings`, defaulting to Shift+Tab. The active model's supported thinking levels cycle in provider order and wrap; if the current level is absent, the first supported level is selected. Empty supported-level lists and one-level no-op cases do not send a model update.
+- The shortcut is consumed only while the composer is focused and the existing chat state permits model changes. It reuses `ChatClient::set_thinking_level` and its pending/error flow. `/hotkeys` shows the resolved binding in Simplified Chinese, Traditional Chinese, and English; explicit null/empty bindings disable it and malformed non-empty values retain defaults.
+- Model selection and model cycling are checked first when configured shortcuts conflict. `app.thinking.toggle` remains a separate session-display metadata gap because its upstream persistence scope differs from Material's global/project visibility setting.
+- Implementation and validation limits are recorded in `documents/planning/2026-11-20-rust-migration-batch-77-pi-thinking-cycle/`.

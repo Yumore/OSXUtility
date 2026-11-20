@@ -2529,6 +2529,7 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "agent_chat_scoped_models_cleared" => ["模型轮换范围已清除。", "模型循環範圍已清除。", "Model cycle scope cleared."],
         "agent_chat_model_cycle_shortcut_hint" => ["模型轮换：下一个 {forward}；上一个 {backward}。当前模型在范围外时，仍可通过轮换进入范围。", "模型循環：下一個 {forward}；上一個 {backward}。目前模型在範圍外時，仍可透過循環進入範圍。", "Model cycling: next {forward}; previous {backward}. Cycling can enter the scope when the current model is outside it."],
         "agent_chat_model_select_shortcut_hint" => ["模型选择：{select}。", "模型選擇：{select}。", "Model selection: {select}."],
+        "agent_chat_thinking_cycle_shortcut_hint" => ["思考级别循环：{cycle}。", "思考級別循環：{cycle}。", "Cycle thinking level: {cycle}."],
         "agent_chat_model_cycle_binding_disabled" => ["已停用", "已停用", "Disabled"],
         "agent_chat_model_cycle_unavailable" => ["没有其他可切换的模型。", "沒有其他可切換的模型。", "There is no other model to switch to."],
         "agent_chat_command_history_description" => ["按页浏览较旧或较新的对话内容，或跳到最新一页。", "依頁瀏覽較舊或較新的對話內容，或跳至最新一頁。", "Browse older or newer transcript pages, or jump to the latest page."],

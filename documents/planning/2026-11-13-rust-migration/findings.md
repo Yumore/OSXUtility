@@ -1685,3 +1685,15 @@ cat >> .planning/2026-11-13-rust-migration/task_plan.md <<'EOF'
 ## 2026-11-20 Batch 76 Delivery
 - Added Material handling for pinned pi-rust `app.model.select` and corrected invalid non-empty keybinding arrays to fall back to defaults. Commit `ea62c80d` is pushed; local and remote `main` matched and the worktree was clean after delivery.
 - Current tracked extension inventory after Batch 76: 767 Rust, 553 JS/TS, 218 PowerShell scripts/modules/manifests plus 9 `.ps1xml`, 3 Python, 4 shell, 1 CMD/BAT, 0 Swift, and 0 C#. These counts include upstream/support files and are not feature parity or a migration percentage.
+
+
+## Next pi-rust Candidate: Thinking Visibility Shortcut
+- Pinned pi-rust defines `app.thinking.toggle` with Ctrl+T. Its TUI state toggles thinking-block visibility and applies the setting to transcript components.
+- Material already renders persisted `thinking_blocks_visible` state and exposes a localized visibility checkbox, but no keyboard mapping for `app.thinking.toggle` was found.
+- Before implementation, confirm whether upstream toggling is session-local or persistent, then reuse Material visibility state without changing model thinking level or deleting transcript content.
+- Upstream Ctrl+T toggles transcript thinking visibility and persists `display.hide_thinking` in the active session; it is distinct from the compiled global/project `hide_thinking_block` preference. A direct Material mapping needs to preserve this per-session scope or must not claim full parity.
+
+## Next pi-rust Candidate: Thinking-Level Cycle Shortcut
+- Pinned pi-rust defines `app.thinking.cycle` on Shift+Tab/BackTab. It cycles the current model's supported thinking levels, wraps around, and selects the first level if the current value is absent.
+- The Rust Material chat already exposes supported levels and `ChatClient::set_thinking_level`; its searchable settings UI can serve as the behavior reference. No keyboard mapping for `app.thinking.cycle` was found.
+- This is a cleaner next slice than `app.thinking.toggle`, whose upstream action persists per-session `display.hide_thinking`, while Material's current visibility preference is global/project scoped.

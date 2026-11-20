@@ -712,3 +712,11 @@
 - Selection runs only while the composer is focused, the session can change models, a model is available, and no blocking selector/dialog is open. The shortcut is consumed before model cycling when both settings conflict. `/hotkeys` displays selection and cycle bindings in all three UI languages.
 - Corrected an existing parser edge case: a non-empty array with no string entries no longer acts like an explicit unbinding.
 - Upstream: `bigfish1913/pi-rust` commit `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT), already recorded in `LICENSES/third-party/`. Focused Rust formatting, planning validation, `git diff --check`, and locked offline macOS host Cargo check passed with existing Android/Homebrew dead-code and `block 0.1.6` future-compatibility warnings. No tests or runtime/UI verification were performed.
+
+
+## 2026-11-20 Batch 77 Material pi-rust thinking-level cycle keybinding
+
+- Added `app.thinking.cycle` support to the chat keybinding loader, using upstream Shift+Tab by default and honoring configured string/array/null/empty behavior. The shortcut runs only in a focused, idle chat with blocking selectors closed.
+- Cycling follows the current model's supported thinking-level order, wraps to the first after the last, and selects the first when the current value is absent. Empty lists and unchanged single-level cycles do not issue a setter request. Successful requests use the existing pending indicator; failures use the current chat runtime error.
+- `/hotkeys` reports the selected thinking-cycle binding in all three UI languages. Shortcut conflicts resolve in the order model selection, model cycle, thinking cycle.
+- The upstream `app.thinking.toggle` action separately writes per-session `display.hide_thinking`; Material currently has global/project `hide_thinking_block`, so it remains open for session metadata migration. Upstream revision is the already recorded `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT). Focused Rust formatting, planning validation, `git diff --check`, and locked offline macOS host Cargo check passed with existing Android/Homebrew dead-code and `block 0.1.6` future-compatibility warnings. No tests or runtime/UI verification were performed.

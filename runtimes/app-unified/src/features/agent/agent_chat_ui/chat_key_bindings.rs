@@ -4,13 +4,14 @@ use serde_json::Value;
 use super::model_cycle_direction::ModelCycleDirection;
 
 #[derive(Clone, Debug)]
-pub(super) struct ModelShortcutBindings {
-    select: Vec<KeyboardShortcut>,
-    forward: Vec<KeyboardShortcut>,
-    backward: Vec<KeyboardShortcut>,
+pub(super) struct ChatKeyBindings {
+    model_select: Vec<KeyboardShortcut>,
+    model_forward: Vec<KeyboardShortcut>,
+    model_backward: Vec<KeyboardShortcut>,
+    thinking_cycle: Vec<KeyboardShortcut>,
 }
 
-impl ModelShortcutBindings {
+impl ChatKeyBindings {
     pub(super) fn load() -> Self {
         let mut bindings = Self::default();
         let Ok(settings) = app_agent::cli::settings::load_settings() else {
@@ -20,42 +21,60 @@ impl ModelShortcutBindings {
             return bindings;
         };
 
-        bindings.select = apply_override(overrides.get("app.model.select"), bindings.select);
-        bindings.forward =
-            apply_override(overrides.get("app.model.cycleForward"), bindings.forward);
-        bindings.backward =
-            apply_override(overrides.get("app.model.cycleBackward"), bindings.backward);
+        bindings.model_select =
+            apply_override(overrides.get("app.model.select"), bindings.model_select);
+        bindings.model_forward = apply_override(
+            overrides.get("app.model.cycleForward"),
+            bindings.model_forward,
+        );
+        bindings.model_backward = apply_override(
+            overrides.get("app.model.cycleBackward"),
+            bindings.model_backward,
+        );
+        bindings.thinking_cycle =
+            apply_override(overrides.get("app.thinking.cycle"), bindings.thinking_cycle);
         bindings
     }
 
     pub(super) fn consume_select(&self, input: &mut egui::InputState) -> bool {
-        consume_shortcuts(input, &self.select)
+        consume_shortcuts(input, &self.model_select)
     }
 
-    pub(super) fn consume(&self, input: &mut egui::InputState) -> Option<ModelCycleDirection> {
-        if consume_shortcuts(input, &self.backward) {
+    pub(super) fn consume_model_cycle(
+        &self,
+        input: &mut egui::InputState,
+    ) -> Option<ModelCycleDirection> {
+        if consume_shortcuts(input, &self.model_backward) {
             Some(ModelCycleDirection::Backward)
-        } else if consume_shortcuts(input, &self.forward) {
+        } else if consume_shortcuts(input, &self.model_forward) {
             Some(ModelCycleDirection::Forward)
         } else {
             None
         }
     }
 
-    pub(super) fn forward_label(&self) -> Option<String> {
-        format_shortcuts(&self.forward)
+    pub(super) fn model_forward_label(&self) -> Option<String> {
+        format_shortcuts(&self.model_forward)
     }
 
-    pub(super) fn select_label(&self) -> Option<String> {
-        format_shortcuts(&self.select)
+    pub(super) fn model_select_label(&self) -> Option<String> {
+        format_shortcuts(&self.model_select)
     }
 
-    pub(super) fn backward_label(&self) -> Option<String> {
-        format_shortcuts(&self.backward)
+    pub(super) fn model_backward_label(&self) -> Option<String> {
+        format_shortcuts(&self.model_backward)
+    }
+
+    pub(super) fn consume_thinking_cycle(&self, input: &mut egui::InputState) -> bool {
+        consume_shortcuts(input, &self.thinking_cycle)
+    }
+
+    pub(super) fn thinking_cycle_label(&self) -> Option<String> {
+        format_shortcuts(&self.thinking_cycle)
     }
 }
 
-impl Default for ModelShortcutBindings {
+impl Default for ChatKeyBindings {
     fn default() -> Self {
         let forward = KeyboardShortcut::new(Modifiers::CTRL, Key::P);
         let backward = if cfg!(windows) {
@@ -64,9 +83,10 @@ impl Default for ModelShortcutBindings {
             KeyboardShortcut::new(Modifiers::CTRL | Modifiers::SHIFT, Key::P)
         };
         Self {
-            select: vec![KeyboardShortcut::new(Modifiers::CTRL, Key::L)],
-            forward: vec![forward],
-            backward: vec![backward],
+            model_select: vec![KeyboardShortcut::new(Modifiers::CTRL, Key::L)],
+            model_forward: vec![forward],
+            model_backward: vec![backward],
+            thinking_cycle: vec![KeyboardShortcut::new(Modifiers::SHIFT, Key::Tab)],
         }
     }
 }
