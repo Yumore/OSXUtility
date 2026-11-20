@@ -1,5 +1,5 @@
 use super::process::run_bounded_output;
-use super::Report;
+use super::{CheckOutcome, CheckStatus, Report};
 use regex::Regex;
 use std::collections::HashMap;
 use std::time::Duration;
@@ -18,32 +18,47 @@ const MAC_ADDRESS: &str = r"([0-9a-f]{1,2}:){5}[0-9a-f]{1,2}";
 
 pub(super) fn scan() -> Report {
     let mut report = Report::default();
-    scan_default_gateway(&mut report);
-    scan_wifi_network(&mut report);
+    let gateway_incomplete = scan_default_gateway(&mut report);
+    push_check_status(
+        &mut report,
+        "Default gateway",
+        gateway_incomplete,
+        false,
+        "The gateway query completed; see scan notes for available details.",
+    );
+    let wifi_incomplete = scan_wifi_network(&mut report);
+    push_check_status(
+        &mut report,
+        "Wi-Fi network",
+        wifi_incomplete,
+        false,
+        "The Wi-Fi query completed; see scan notes for available details.",
+    );
 
     let output = match run_bounded_output(ARP, &["-an"], COMMAND_TIMEOUT, MAX_OUTPUT_BYTES) {
         Ok(output) => output,
-        Err("the system command is unavailable") => {
-            report.notes.push(
-                "The ARP-neighbor query failed or was incomplete; results may be incomplete."
-                    .to_owned(),
-            );
-            return report;
-        }
         Err(_) => {
-            report.notes.push(
-                "The ARP-neighbor query failed or was incomplete; results may be incomplete."
-                    .to_owned(),
+            mark_incomplete(
+                &mut report,
+                "The ARP-neighbor query failed or was incomplete; results may be incomplete.",
             );
-            report.truncated = true;
+            push_check_status(
+                &mut report,
+                "ARP duplicate MACs",
+                true,
+                false,
+                "No duplicate MAC addresses were found in the checked ARP table.",
+            );
             return report;
         }
     };
 
+    let valid_utf8 = std::str::from_utf8(&output.stdout).is_ok();
     let text = String::from_utf8_lossy(&output.stdout);
     append_arp_neighbors(&mut report, &text);
 
     let matcher = Regex::new(MAC_ADDRESS).expect("static ARP address matcher is valid");
+    let has_recognized_address = matcher.is_match(&text);
     let mut addresses = HashMap::<String, usize>::new();
     for address in matcher.find_iter(&text) {
         let count = addresses.entry(address.as_str().to_owned()).or_default();
@@ -74,16 +89,37 @@ pub(super) fn scan() -> Report {
             );
         }
     }
+    let arp_incomplete =
+        !output.success || !valid_utf8 || (!text.trim().is_empty() && !has_recognized_address);
     if !output.success {
-        report.notes.push(
-            "The ARP-neighbor query failed or was incomplete; results may be incomplete."
-                .to_owned(),
+        mark_incomplete(
+            &mut report,
+            "The ARP-neighbor query failed or was incomplete; results may be incomplete.",
         );
     }
+    if !valid_utf8 {
+        mark_incomplete(
+            &mut report,
+            "The ARP-neighbor query returned non-UTF-8 output; results may be incomplete.",
+        );
+    }
+    if !text.trim().is_empty() && !has_recognized_address {
+        mark_incomplete(
+            &mut report,
+            "The ARP-neighbor query returned no recognizable hardware addresses.",
+        );
+    }
+    push_check_status(
+        &mut report,
+        "ARP duplicate MACs",
+        arp_incomplete,
+        !duplicate_addresses.is_empty(),
+        "No duplicate MAC addresses were found in the checked ARP table.",
+    );
     report
 }
 
-fn scan_default_gateway(report: &mut Report) {
+fn scan_default_gateway(report: &mut Report) -> bool {
     let output = match run_bounded_output(
         ROUTE,
         &["-n", "get", "default"],
@@ -92,12 +128,14 @@ fn scan_default_gateway(report: &mut Report) {
     ) {
         Ok(output) => output,
         Err(_) => {
-            report
-                .notes
-                .push("The default-gateway query was unavailable or incomplete.".to_owned());
-            return;
+            mark_incomplete(
+                report,
+                "The default-gateway query was unavailable or incomplete.",
+            );
+            return true;
         }
     };
+    let valid_utf8 = std::str::from_utf8(&output.stdout).is_ok();
     let text = String::from_utf8_lossy(&output.stdout);
     let gateway = text.lines().find_map(|line| {
         let mut fields = line.split_whitespace();
@@ -120,14 +158,23 @@ fn scan_default_gateway(report: &mut Report) {
             .notes
             .push("No default gateway was reported.".to_owned());
     }
+    let incomplete = !output.success || !valid_utf8;
     if !output.success {
-        report
-            .notes
-            .push("The default-gateway query was unavailable or incomplete.".to_owned());
+        mark_incomplete(
+            report,
+            "The default-gateway query was unavailable or incomplete.",
+        );
     }
+    if !valid_utf8 {
+        mark_incomplete(
+            report,
+            "The default-gateway query returned non-UTF-8 output.",
+        );
+    }
+    incomplete
 }
 
-fn scan_wifi_network(report: &mut Report) {
+fn scan_wifi_network(report: &mut Report) -> bool {
     let output = match run_bounded_output(
         IP_CONFIG,
         &["getsummary", "en0"],
@@ -136,12 +183,14 @@ fn scan_wifi_network(report: &mut Report) {
     ) {
         Ok(output) => output,
         Err(_) => {
-            report
-                .notes
-                .push("The Wi-Fi network query was unavailable or incomplete.".to_owned());
-            return;
+            mark_incomplete(
+                report,
+                "The Wi-Fi network query was unavailable or incomplete.",
+            );
+            return true;
         }
     };
+    let valid_utf8 = std::str::from_utf8(&output.stdout).is_ok();
     let text = String::from_utf8_lossy(&output.stdout);
     let ssid = text
         .lines()
@@ -163,11 +212,17 @@ fn scan_wifi_network(report: &mut Report) {
             .notes
             .push("No Wi-Fi network name was reported for en0.".to_owned());
     }
+    let incomplete = !output.success || !valid_utf8;
     if !output.success {
-        report
-            .notes
-            .push("The Wi-Fi network query was unavailable or incomplete.".to_owned());
+        mark_incomplete(
+            report,
+            "The Wi-Fi network query was unavailable or incomplete.",
+        );
     }
+    if !valid_utf8 {
+        mark_incomplete(report, "The Wi-Fi network query returned non-UTF-8 output.");
+    }
+    incomplete
 }
 
 fn append_arp_neighbors(report: &mut Report, output: &str) {
@@ -215,4 +270,39 @@ fn sanitize_value(value: &str, max_chars: usize) -> (String, bool) {
         sanitized.push(character);
     }
     (sanitized, characters.next().is_some())
+}
+
+fn push_check_status(
+    report: &mut Report,
+    check: &'static str,
+    incomplete: bool,
+    finding: bool,
+    clear_summary: &'static str,
+) {
+    let (outcome, summary) = if incomplete {
+        (
+            CheckOutcome::Incomplete,
+            "Coverage could not be completed; see scan notes.",
+        )
+    } else if finding {
+        (
+            CheckOutcome::Finding,
+            "Repeated MAC addresses were reported; review the scan notes.",
+        )
+    } else {
+        (CheckOutcome::Clear, clear_summary)
+    };
+    report.check_statuses.push(CheckStatus {
+        section: "Network Neighborhood",
+        check,
+        outcome,
+        summary,
+    });
+}
+
+fn mark_incomplete(report: &mut Report, note: &str) {
+    report.truncated = true;
+    if !report.notes.iter().any(|existing| existing == note) {
+        report.notes.push(note.to_owned());
+    }
 }

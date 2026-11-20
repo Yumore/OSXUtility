@@ -2028,3 +2028,9 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Section 18 的 Rust CLI 现分别为隐藏登录账户和 sudoers drop-in 检查输出 CLEAR、REVIEW 或 INCOMPLETE。`dscl` 用户列表/属性查询失败、非 UTF-8 输出、未知 UID/shell 属性及扫描上限会标记不完整；仅 `IsHidden` 明确报告 `No such key` 且未返回属性值时按可选标记缺失处理。部分查询中已识别的隐藏账户仍保留原 critical/-30。
 - 非 root 时保留原 medium/-4 权限提示并将 sudoers 范围标记为 INCOMPLETE。root 扫描保留可见非 README 普通文件筛选、`NOPASSWD|ALL *= *\(ALL` 规则表达式及每个命中文件 critical/-30；目录/项/文件错误、UTF-8 不完整及安全上限均有扫描注记。文件以非阻塞方式打开。
 - 不展示管理员组/普通账户列表，不记录账户名、sudoers 路径或规则内容；状态仅由 standalone Rust CLI renderer 显示，不新增 Material/shared export schema 字段。锁定离线 macOS host Cargo check、定向 Rustfmt、`git diff --check` 和规划校验通过；未运行测试、真实 DSCL/sudoers 扫描、GUI 或 Windows/Linux target/runtime 验证。详见 `documents/planning/2026-11-21-rust-migration-batch-115-machunt-account-sudo-status/`。
+
+## 2026-11-21 Batch 116 Machunt 网络邻域覆盖状态
+
+- Section 20 的 Rust CLI 现分别为默认网关、Wi-Fi 网络名和 ARP 重复 MAC 检查输出 CLEAR、REVIEW 或 INCOMPLETE。成功但无网关/SSID 及空 ARP 表保持为正常信息状态；查询不可用、非零退出、非 UTF-8 输出或非空且无法识别 MAC 的 ARP 输出标记不完整。
+- 即使命令非零退出或含无效 UTF-8，仍解析可读 ARP 输出并保留重复 MAC 线索及原 medium/-4 评分；状态摘要不包含 IP、MAC、SSID 或网关值。已有网关/Wi-Fi/ARP notes、40 行展示上限、命令超时及输出上限保持不变，不新增共享 Material/export schema 字段。
+- 验证：定向 Rustfmt、`git diff --check`、规划校验与锁定离线 macOS host Cargo check。未运行测试、实际 route/ipconfig/arp 查询、GUI 或 Windows/Linux target/runtime 验证。详见 `documents/planning/2026-11-21-rust-migration-batch-116-machunt-network-neighborhood-status/`。
