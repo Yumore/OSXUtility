@@ -1928,3 +1928,12 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - 按上游 steering 后 follow-up 的顺序恢复消息，将队列文本置于当前草稿前并把队列图片完整恢复为附件。若附件超出 Material 的 4 张、单张 5 MiB、合计 16 MiB 限制，仍保留所有恢复的图片并禁用发送/排队，直到用户移除附件至限制内。
 - 定向 Rustfmt、git diff --check 和锁定离线 macOS host cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified 通过；保留已有 Android/Homebrew dead-code 警告和 block 0.1.6 future-incompatibility 提示。未运行测试、GUI/键盘交互或 Windows/Linux target/运行验证。
 - 本批不删除旧语言组件；整体 Rust 迁移、其余 pi-rust/Kudu/Android/旧语言可达性审查仍未完成。实现与边界记录：documents/planning/2026-11-20-rust-migration-batch-84-pi-dequeue/。
+
+## 2026-11-20 Batch 90–93 迁移续进
+
+- Batch 90 为 pi-rust Material 工具卡片增加折叠态参数摘要，覆盖 read/write/edit/ls/find/grep/bash；展开后仍可查看完整参数。Batch 91 将 `SKILL.md` 调用显示为本地化技能卡片，折叠态隐藏原始路径并有界显示摘要。Batch 92 为 edit 工具卡接入有界 diff 预览，并使用随主题切换的增删颜色。三批都通过定向 Rust 格式、差异检查和锁定离线 macOS app-agent/app-unified Cargo 检查；未运行测试、GUI 或键盘实机验证。提交分别为 `ea383709`、`626424f1`、`5137a496`。
+- Kudu POSIX 清理回执重试现会同步刷新候选与选择状态：成功回收项从当前视图移除，失败项保留供复核；此前已成功处理但重试后仍显示过期候选。定向格式、差异检查及锁定离线 macOS unified-app Cargo 检查通过；未运行测试、GUI 或 Linux 目标验证。提交 `13c527fc`。
+- Batch 93 为 Android 页面扫描增加 Rust 错误分类和简中/繁中/英语恢复说明，并提供用户主动触发的只读无障碍状态检查。检查固定使用当前选中设备，设备锁等待与两条 `settings get secure` 命令共用 3 秒上限；只在结果中显示总开关状态及服务数量，不保留或显示服务名称，也不写设备设置。定向格式、差异检查和锁定离线 macOS `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；未运行测试、Android 设备、APK、GUI 或 Windows/Linux 目标验证。提交 `e5f8c885`。
+- 本次跟踪源码族计数为 Rust 772、JS/TS 553、PowerShell 218 加 9 个 `.ps1xml`、Python 3、shell 4、CMD/BAT 1、Swift/C# 0。数量含上游、依赖和支持源码，不能当作迁移完成率。剩余源码可达性审计确认 Kudu 全扫描覆盖仍为 `false`；Android CleanAD 有 38 条配方、301 个未支持步骤、0 个可执行 Rust action；Cleaner Plus 的 Python 主程序/测试不在 Rust release 可执行负载中，但部分规则数据仍从上游目录打包；Machunt app 扫描和导出已迁 Rust，独立 Bash `--deep`/报告流程仍保留；Windows 构建入口仍通过 PowerShell wrapper 启动 Rust build orchestrator。
+- macOS Kudu quarantine SQLite 删除候选经安全审查后停止在设计门：当前 path-based SQLite API 无法排除数据库在 open 前被替换，也不能仅靠主库 FD 安全锚定 WAL/SHM/journal 锁与恢复语义。本轮未增加 destructive SQL 代码；需要先完成并审查身份锚定 VFS 设计。源码可达性及该安全边界记录见 Batch 95/96 planning 目录。
+- 本轮新增 Rust 实现仅 Batch 93 已编译验证；不代表 Android 真机界面、Windows/Linux 目标或完整功能已验收。pi-rust 计划/Todo 汇总面板仍在迁移中；全工程功能对等和非 Rust 源码清理均未完成。
