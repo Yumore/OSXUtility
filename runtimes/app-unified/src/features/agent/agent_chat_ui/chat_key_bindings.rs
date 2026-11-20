@@ -14,6 +14,7 @@ pub(super) struct ChatKeyBindings {
     external_editor: Vec<KeyboardShortcut>,
     message_follow_up: Vec<KeyboardShortcut>,
     message_dequeue: Vec<KeyboardShortcut>,
+    message_copy: Vec<KeyboardShortcut>,
 }
 
 impl ChatKeyBindings {
@@ -58,6 +59,8 @@ impl ChatKeyBindings {
             overrides.get("app.message.dequeue"),
             bindings.message_dequeue,
         );
+        bindings.message_copy =
+            apply_override(overrides.get("app.message.copy"), bindings.message_copy);
         bindings
     }
 
@@ -138,6 +141,34 @@ impl ChatKeyBindings {
         format_shortcuts(&self.message_dequeue)
     }
 
+    pub(super) fn consume_message_copy(&self, input: &mut egui::InputState) -> bool {
+        consume_shortcuts(input, &self.message_copy)
+    }
+
+    pub(super) fn matches_message_copy(&self, input: &egui::InputState) -> bool {
+        shortcuts_match(input, &self.message_copy)
+    }
+
+    pub(super) fn matches_other_shortcut(&self, input: &egui::InputState) -> bool {
+        [
+            &self.model_select,
+            &self.model_forward,
+            &self.model_backward,
+            &self.thinking_cycle,
+            &self.thinking_toggle,
+            &self.clipboard_paste_image,
+            &self.external_editor,
+            &self.message_follow_up,
+            &self.message_dequeue,
+        ]
+        .iter()
+        .any(|shortcuts| shortcuts_match(input, shortcuts))
+    }
+
+    pub(super) fn message_copy_label(&self) -> Option<String> {
+        format_shortcuts(&self.message_copy)
+    }
+
     pub(super) fn consume_paste_event(&self, input: &mut egui::InputState) -> Option<String> {
         let mut pasted_text = None;
         input.events.retain(|event| match event {
@@ -187,6 +218,7 @@ impl Default for ChatKeyBindings {
             } else {
                 vec![KeyboardShortcut::new(Modifiers::ALT, Key::ArrowUp)]
             },
+            message_copy: vec![KeyboardShortcut::new(Modifiers::CTRL, Key::X)],
         }
     }
 }
@@ -380,6 +412,23 @@ fn consume_shortcuts(input: &mut egui::InputState, shortcuts: &[KeyboardShortcut
         }
     }
     false
+}
+
+fn shortcuts_match(input: &egui::InputState, shortcuts: &[KeyboardShortcut]) -> bool {
+    shortcuts.iter().any(|shortcut| {
+        input.events.iter().any(|event| {
+            matches!(
+                event,
+                egui::Event::Key {
+                    key,
+                    modifiers,
+                    pressed: true,
+                    ..
+                } if *key == shortcut.logical_key
+                    && modifiers.matches_exact(shortcut.modifiers)
+            )
+        })
+    })
 }
 
 fn format_shortcuts(shortcuts: &[KeyboardShortcut]) -> Option<String> {

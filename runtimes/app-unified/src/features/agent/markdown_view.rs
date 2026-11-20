@@ -58,6 +58,14 @@ impl MarkdownMessage {
     }
 
     pub(crate) fn show(&self, ui: &mut egui::Ui, language: Language) {
+        self.show_with_selection(ui, language, None);
+    }
+
+    pub(crate) fn show_selectable(&self, ui: &mut egui::Ui, language: Language) {
+        self.show_with_selection(ui, language, Some(true));
+    }
+
+    fn show_with_selection(&self, ui: &mut egui::Ui, language: Language, selectable: Option<bool>) {
         let width_columns = (ui.available_width() / 8.0).floor().max(1.0) as usize;
         let document = self.renderer.render_document(width_columns);
         for index in 0..document.len() {
@@ -70,7 +78,12 @@ impl MarkdownMessage {
             }
             let job = ansi_layout_job(ui, &line);
             if !job.text.is_empty() {
-                ui.label(job);
+                let label = egui::Label::new(job);
+                if let Some(selectable) = selectable {
+                    ui.add(label.selectable(selectable));
+                } else {
+                    ui.add(label);
+                }
             }
         }
         if !self.links.is_empty() {

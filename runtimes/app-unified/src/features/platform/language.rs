@@ -2545,6 +2545,8 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "agent_chat_external_editor_shortcut_hint" => ["在外部编辑器编辑草稿：{edit}；返回后仅替换未更改的当前草稿，不会发送。", "在外部編輯器編輯草稿：{edit}；返回後僅取代未變更的目前草稿，不會傳送。", "Edit the draft externally with {edit}; on return, replace only the unchanged current draft. Nothing is sent."],
         "agent_chat_message_follow_up_shortcut_hint" => ["发送或排队后续消息：{follow_up}。", "傳送或排隊後續訊息：{follow_up}。", "Send while idle or queue a follow-up during a run: {follow_up}."],
         "agent_chat_message_dequeue_shortcut_hint" => ["将排队消息恢复到草稿：{dequeue}。", "將排隊訊息還原至草稿：{dequeue}。", "Restore queued messages to the draft: {dequeue}."],
+        "agent_chat_message_copy_shortcut_hint" => ["复制聊天记录或草稿选区；没有选区时复制最近一条助手回复：{copy}。", "複製聊天記錄或草稿選取範圍；沒有選取範圍時複製最近一則助理回覆：{copy}。", "Copy a transcript or draft selection; with no selection, copy the latest assistant reply: {copy}."],
+        "agent_chat_message_copy_selection_requested" => ["已处理复制快捷键请求。", "已處理複製快速鍵要求。", "Handled the copy shortcut request."],
         "agent_chat_external_editor_running" => ["正在外部编辑器中编辑草稿…", "正在外部編輯器中編輯草稿…", "Editing the draft in the external editor…"],
         "agent_chat_external_editor_applied" => ["已将外部编辑器内容放回草稿；尚未发送。", "已將外部編輯器內容放回草稿；尚未傳送。", "External editor changes are back in the draft; nothing has been sent."],
         "agent_chat_external_editor_stale" => ["编辑期间会话或草稿已更改，未覆盖当前草稿。", "編輯期間工作階段或草稿已變更，未覆蓋目前草稿。", "The session or draft changed while editing; the current draft was kept."],

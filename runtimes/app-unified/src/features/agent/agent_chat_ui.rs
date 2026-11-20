@@ -1225,6 +1225,74 @@ impl AgentChatPanel {
                 self.request_usage_details();
             }
             self.show_resources(ui, theme, language, can_manage_turn);
+            let composer_id = egui::Id::new("agent-chat-prompt-composer");
+            let composer_focused = ui.memory(|memory| memory.has_focus(composer_id));
+            let model_popup_id = ui
+                .make_persistent_id(egui::Id::new("agent_chat_model_selector"))
+                .with("popup");
+            let thinking_popup_id = ui
+                .make_persistent_id(egui::Id::new("agent_chat_thinking_level"))
+                .with("popup");
+            let chat_shortcut_overlays_closed = !self.scoped_models_selector.is_open()
+                && !self.tools_selector.is_open()
+                && !self.image_preview_selector_open
+                && self.extension_dialog.is_none()
+                && self.oauth_busy.is_none()
+                && self.oauth_prompt.is_none()
+                && !egui::Popup::is_id_open(ui.ctx(), model_popup_id)
+                && !egui::Popup::is_id_open(ui.ctx(), thinking_popup_id);
+            let mut transcript_copy_event_injected = false;
+            let transcript_selection_active = !ui.input(|input| input.pointer.any_pressed())
+                && ui
+                    .ctx()
+                    .with_plugin::<egui::text_selection::LabelSelectionState, _>(|selection| {
+                        selection.has_selection()
+                    })
+                    .unwrap_or(false);
+            let transcript_selection_copy_requested = transcript_selection_active
+                && chat_shortcut_overlays_closed
+                && !self.model_picker_requested
+                && !self.thinking_picker_requested
+                && self.external_editor_task.is_none()
+                && self.chat_key_bindings.as_ref().is_some_and(|bindings| {
+                    ui.input_mut(|input| {
+                        !bindings.matches_other_shortcut(input)
+                            && bindings.matches_message_copy(input)
+                            && bindings.consume_message_copy(input)
+                    })
+                });
+            if transcript_selection_copy_requested {
+                if let Some(reply) = self
+                    .messages
+                    .iter()
+                    .rev()
+                    .find(|message| message.role == ChatRole::Assistant && !message.text.is_empty())
+                    .map(|message| message.text.clone())
+                {
+                    ui.ctx().copy_text(reply);
+                }
+                let selected_draft = if composer_focused {
+                    egui::TextEdit::load_state(ui.ctx(), composer_id)
+                        .and_then(|state| state.cursor.char_range())
+                        .map(|range| range.as_sorted_char_range())
+                        .filter(|range| {
+                            range.start < range.end && range.end <= self.input.chars().count()
+                        })
+                        .map(|range| {
+                            use egui::TextBuffer as _;
+                            self.input.char_range(range).to_owned()
+                        })
+                } else {
+                    None
+                };
+                if let Some(selected_draft) = selected_draft {
+                    ui.ctx().copy_text(selected_draft);
+                }
+                ui.input_mut(|input| input.events.push(egui::Event::Copy));
+                transcript_copy_event_injected = true;
+                self.command_notice = Some("agent_chat_message_copy_selection_requested");
+                self.error = None;
+            }
             let transcript_height = (ui.available_height() - 164.0).max(160.0);
             let messages = &self.messages;
             let transcript_message_count = messages.len();
@@ -1338,12 +1406,12 @@ impl AgentChatPanel {
                                 if let Some(result) =
                                     extension_result.filter(|result| !result.markdown)
                                 {
-                                    ui.label(&result.text);
+                                    ui.add(egui::Label::new(&result.text).selectable(true));
                                 } else {
-                                    rendered.show(ui, language);
+                                    rendered.show_selectable(ui, language);
                                 }
                             } else {
-                                rendered.show(ui, language);
+                                rendered.show_selectable(ui, language);
                             }
                             if message.role == ChatRole::Assistant
                                 && thinking_blocks_visible
@@ -1355,7 +1423,7 @@ impl AgentChatPanel {
                                     "agent_chat_thinking_blocks_title",
                                 ));
                                 if let Some(thinking) = rendered_thinking_messages.get(index) {
-                                    thinking.show(ui, language);
+                                    thinking.show_selectable(ui, language);
                                 }
                             }
                             if !message.images.is_empty() {
@@ -1407,6 +1475,17 @@ impl AgentChatPanel {
                 show_transcript(ui);
             }
             drop(show_transcript);
+            if transcript_copy_event_injected {
+                ui.input_mut(|input| {
+                    if let Some(copy_event) = input
+                        .events
+                        .iter()
+                        .rposition(|event| matches!(event, egui::Event::Copy))
+                    {
+                        input.events.remove(copy_event);
+                    }
+                });
+            }
             if let Some(navigation) = requested_history_navigation {
                 self.navigate_transcript_history(navigation, language);
             }
@@ -1420,22 +1499,6 @@ impl AgentChatPanel {
             let mut composer_enabled = self.pending_queue_submission.is_none()
                 && self.oauth_busy.is_none()
                 && !self.queue_restore_pending;
-            let composer_id = egui::Id::new("agent-chat-prompt-composer");
-            let model_popup_id = ui
-                .make_persistent_id(egui::Id::new("agent_chat_model_selector"))
-                .with("popup");
-            let thinking_popup_id = ui
-                .make_persistent_id(egui::Id::new("agent_chat_thinking_level"))
-                .with("popup");
-            let composer_focused = ui.memory(|memory| memory.has_focus(composer_id));
-            let chat_shortcut_overlays_closed = !self.scoped_models_selector.is_open()
-                && !self.tools_selector.is_open()
-                && !self.image_preview_selector_open
-                && self.extension_dialog.is_none()
-                && self.oauth_busy.is_none()
-                && self.oauth_prompt.is_none()
-                && !egui::Popup::is_id_open(ui.ctx(), model_popup_id)
-                && !egui::Popup::is_id_open(ui.ctx(), thinking_popup_id);
             let dequeue_shortcut_requested = composer_enabled
                 && composer_focused
                 && chat_shortcut_overlays_closed
@@ -1573,6 +1636,45 @@ impl AgentChatPanel {
                 && self.chat_key_bindings.as_ref().is_some_and(|bindings| {
                     ui.input_mut(|input| bindings.consume_external_editor(input))
                 });
+            let message_copy_requested = chat_shortcut_overlays_closed
+                && !self.model_picker_requested
+                && !self.thinking_picker_requested
+                && self.external_editor_task.is_none()
+                && self.chat_key_bindings.as_ref().is_some_and(|bindings| {
+                    ui.input_mut(|input| bindings.consume_message_copy(input))
+                });
+            if message_copy_requested {
+                let selected_draft = if composer_focused {
+                    egui::TextEdit::load_state(ui.ctx(), composer_id)
+                        .and_then(|state| state.cursor.char_range())
+                        .map(|range| range.as_sorted_char_range())
+                        .filter(|range| {
+                            range.start < range.end && range.end <= self.input.chars().count()
+                        })
+                        .map(|range| {
+                            use egui::TextBuffer as _;
+                            self.input.char_range(range).to_owned()
+                        })
+                } else {
+                    None
+                };
+                if let Some(selected_draft) = selected_draft {
+                    ui.ctx().copy_text(selected_draft);
+                    self.command_notice = Some("agent_chat_message_copy_selection_requested");
+                } else if let Some(reply) = self
+                    .messages
+                    .iter()
+                    .rev()
+                    .find(|message| message.role == ChatRole::Assistant && !message.text.is_empty())
+                    .map(|message| message.text.clone())
+                {
+                    ui.ctx().copy_text(reply);
+                    self.command_notice = Some("agent_chat_command_copy_requested");
+                } else {
+                    self.command_notice = Some("agent_chat_command_copy_empty");
+                }
+                self.error = None;
+            }
             if external_editor_requested {
                 self.command_notice = None;
                 self.command_notice_detail = None;
@@ -4299,6 +4401,9 @@ impl AgentChatPanel {
                 let dequeue = bindings
                     .message_dequeue_label()
                     .unwrap_or_else(|| disabled.to_owned());
+                let copy = bindings
+                    .message_copy_label()
+                    .unwrap_or_else(|| disabled.to_owned());
                 let model_cycle_hint =
                     language::text(language, "agent_chat_model_cycle_shortcut_hint")
                         .replace("{forward}", &forward)
@@ -4324,8 +4429,10 @@ impl AgentChatPanel {
                 let dequeue_hint =
                     language::text(language, "agent_chat_message_dequeue_shortcut_hint")
                         .replace("{dequeue}", &dequeue);
+                let copy_hint = language::text(language, "agent_chat_message_copy_shortcut_hint")
+                    .replace("{copy}", &copy);
                 let markdown = format!(
-                    "- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}",
+                    "- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}",
                     language::text(language, "agent_chat_send_shortcut_hint"),
                     language::text(language, "agent_chat_editor_shortcut_hint"),
                     language::text(language, "agent_chat_command_autocomplete_hint"),
@@ -4337,7 +4444,8 @@ impl AgentChatPanel {
                     clipboard_paste_image_hint,
                     external_editor_hint,
                     follow_up_hint,
-                    dequeue_hint
+                    dequeue_hint,
+                    copy_hint
                 );
                 let mut rendered = MarkdownMessage::new();
                 rendered.set_content(&markdown);
