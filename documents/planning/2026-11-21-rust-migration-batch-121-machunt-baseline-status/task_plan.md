@@ -4,7 +4,7 @@
 Expose complete, changed, and incomplete outcomes for Machunt section 17 baseline scans through the existing Rust report, Material UI, and standalone CLI while preserving current baseline persistence behavior.
 
 ## Next Step
-Commit and push only Batch 121 files, then verify `origin/main` matches the local commit.
+Continue the project-wide migration with the next unresolved feature-parity gap; Batch 121 is delivered.
 
 ## Current Phase
 Phase 4: Testing & Verification
@@ -40,8 +40,8 @@ Phase 4: Testing & Verification
 ### Phase 5: Delivery
 - [x] Update migration demand document and batch planning log
 - [x] Review the final diff while preserving unrelated worktree changes
-- [ ] Create one local commit, push under existing authorization, and verify synchronization
-- **Status:** in_progress
+- [x] Create one local commit, push under existing authorization, and verify synchronization
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |
