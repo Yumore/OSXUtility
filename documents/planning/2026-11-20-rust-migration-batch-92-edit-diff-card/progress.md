@@ -23,6 +23,10 @@
 - Reviewed non-edit and malformed details, ANSI/control stripping, over-1-MiB rejection, 40-row storage, 300-character row cap, 6/40 visible-line limits, hidden counts, theme colors, and live event merging.
 - No tests or runtime UI validation were performed.
 
+### Delivery
+- Batch implementation commit `5137a496` was pushed to `origin/main`.
+- `git fetch origin` confirmed local HEAD and `origin/main` at `5137a496148e7d6cb7f77946af0ff9cb6ad968c1`; the working tree was clean.
+
 ### Errors
 | Error | Resolution |
 |-------|------------|
