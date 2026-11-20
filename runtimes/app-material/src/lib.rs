@@ -159,3 +159,17 @@ pub fn warning() -> Color32 {
 pub fn error() -> Color32 {
     Color32::from_rgb(179, 38, 30)
 }
+
+pub fn diff_added(mode: ThemeMode) -> Color32 {
+    match mode {
+        ThemeMode::Light => Color32::from_rgb(46, 125, 50),
+        ThemeMode::Dark => Color32::from_rgb(129, 199, 132),
+    }
+}
+
+pub fn diff_removed(mode: ThemeMode) -> Color32 {
+    match mode {
+        ThemeMode::Light => Color32::from_rgb(179, 38, 30),
+        ThemeMode::Dark => Color32::from_rgb(242, 184, 181),
+    }
+}

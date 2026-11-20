@@ -111,12 +111,19 @@ pub struct ChatBashToolDetails {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatEditDiff {
+    pub lines: Vec<String>,
+    pub total_lines: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChatToolExecution {
     pub call_id: String,
     pub name: String,
     pub arguments: String,
     pub arguments_summary: Option<String>,
     pub skill_name: Option<String>,
+    pub edit_diff: Option<ChatEditDiff>,
     pub output: String,
     pub images: Vec<ai::types::ImageContent>,
     pub output_markdown: bool,
@@ -2076,6 +2083,7 @@ fn chat_tool_execution(
         })
         .collect();
     let skill_name = chat_tool_skill_name(&name, &arguments);
+    let edit_diff = chat_tool_edit_diff(&name, details);
     let arguments_summary = skill_name
         .is_none()
         .then(|| chat_tool_arguments_summary(&name, &arguments))
@@ -2088,6 +2096,7 @@ fn chat_tool_execution(
         arguments_summary,
         output_markdown: output_markdown || skill_name.is_some(),
         skill_name,
+        edit_diff,
         output,
         images,
         bash_details,
@@ -2241,6 +2250,50 @@ fn chat_tool_skill_name(tool_name: &str, arguments_json: &str) -> Option<String>
         .collect::<String>();
     let sanitized = sanitized.trim();
     (!sanitized.is_empty()).then(|| sanitized.to_owned())
+}
+
+fn chat_tool_edit_diff(
+    tool_name: &str,
+    details: Option<&serde_json::Value>,
+) -> Option<ChatEditDiff> {
+    const MAX_DIFF_BYTES: usize = 1024 * 1024;
+    const MAX_DIFF_LINES: usize = 40;
+    const MAX_DIFF_LINE_CHARS: usize = 300;
+    if !tool_name.eq_ignore_ascii_case("edit") {
+        return None;
+    }
+    let diff = details?.get("diff")?.as_str()?;
+    if diff.is_empty() || diff.len() > MAX_DIFF_BYTES {
+        return None;
+    }
+    let sanitized = crate::tui::ansi::strip_ansi(diff)
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .replace('\t', "    ")
+        .chars()
+        .filter(|character| *character == '\n' || !character.is_control())
+        .collect::<String>();
+    if sanitized.trim().is_empty() {
+        return None;
+    }
+    let mut total_lines = 0usize;
+    let mut lines = Vec::with_capacity(MAX_DIFF_LINES);
+    for line in sanitized.split('\n') {
+        total_lines = total_lines.saturating_add(1);
+        if lines.len() == MAX_DIFF_LINES {
+            continue;
+        }
+        let mut characters = line.chars();
+        let mut line = characters
+            .by_ref()
+            .take(MAX_DIFF_LINE_CHARS)
+            .collect::<String>();
+        if characters.next().is_some() {
+            line.push('…');
+        }
+        lines.push(line);
+    }
+    Some(ChatEditDiff { lines, total_lines })
 }
 
 async fn run_chat(
@@ -2808,6 +2861,7 @@ async fn run_chat(
                             arguments,
                             arguments_summary,
                             skill_name,
+                            edit_diff: None,
                             output: String::new(),
                             images: Vec::new(),
                             output_markdown: is_skill,

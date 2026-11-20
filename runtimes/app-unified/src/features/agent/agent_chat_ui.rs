@@ -1579,6 +1579,40 @@ impl AgentChatPanel {
                                         ui.add(egui::Label::new(preview).selectable(true));
                                     }
                                 }
+                                if let Some(diff) = &execution.edit_diff {
+                                    const COLLAPSED_DIFF_LINES: usize = 6;
+                                    const EXPANDED_DIFF_LINES: usize = 40;
+                                    ui.weak(language::text(language, "agent_chat_tool_edit_diff"));
+                                    let limit = if tool_outputs_expanded {
+                                        EXPANDED_DIFF_LINES
+                                    } else {
+                                        COLLAPSED_DIFF_LINES
+                                    };
+                                    let shown = diff.lines.len().min(limit);
+                                    for line in diff.lines.iter().take(shown) {
+                                        let color = match line.chars().next() {
+                                            Some('+') => app_material::diff_added(theme),
+                                            Some('-') => app_material::diff_removed(theme),
+                                            _ => app_material::palette(theme).text_secondary,
+                                        };
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(line).monospace().color(color),
+                                            )
+                                            .selectable(true),
+                                        );
+                                    }
+                                    let hidden = diff.total_lines.saturating_sub(shown);
+                                    if hidden > 0 {
+                                        ui.weak(
+                                            language::text(
+                                                language,
+                                                "agent_chat_tool_edit_diff_more",
+                                            )
+                                            .replace("{count}", &hidden.to_string()),
+                                        );
+                                    }
+                                }
                             } else if message.role == ChatRole::Extension {
                                 if let Some(result) =
                                     extension_result.filter(|result| !result.markdown)
@@ -6770,6 +6804,9 @@ impl AgentChatPanel {
                             }
                             if execution.skill_name.is_none() {
                                 execution.skill_name.clone_from(&current.skill_name);
+                            }
+                            if execution.edit_diff.is_none() {
+                                execution.edit_diff.clone_from(&current.edit_diff);
                             }
                             if current.output_markdown {
                                 execution.output_markdown = true;
