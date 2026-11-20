@@ -2069,3 +2069,10 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Material 报告新增基线状态行及三语文案；上限提示也提供简中、繁中和英语。用户接受当前基线后，状态同步更新：成功替换不可读/无法写入的基线可转 CLEAR；既有新增 finding 仍保持 REVIEW，截断结果仍保持 INCOMPLETE。CLI 文本/HTML 通过已有状态 renderer 展示，JSON schema 不变。
 - 状态字段属于 macOS-only Machunt collector；跨平台 Material 显示与主界面接受操作中的状态访问均置于 macOS cfg guard。app-integration 扫描仍跳过独立脚本基线章节。
 - 验证：本机 `x86_64-apple-darwin` 锁定离线 Release 编译 `app-unified` 与 Finder 扩展通过，随后组装本机 `.app`，检查三个可执行文件均为 x86_64、plist 有效且 ad-hoc 签名验证通过；包内有 72 个 Cargo 依赖缺少许可证文件，因此仅本机预览。Rustfmt 对语言、基线和 Material 文件通过；`main.rs` 全文件存在既有排序/格式差异，本批修改区无 formatter diff。`git diff --check` 与规划格式校验通过。未运行测试、启动 GUI、实际基线文件读写或 Windows/Linux 目标构建/运行验证。实现和限制详见 `documents/planning/2026-11-21-rust-migration-batch-121-machunt-baseline-status/`。
+
+## 2026-11-21 Batch 122 Machunt LaunchAgents/LaunchDaemons 覆盖状态
+
+- Machunt Section 2 的 Rust 持久化扫描现以共享 `CheckStatus` 输出 CLEAR、REVIEW 或 INCOMPLETE。完整检查且没有签名/路径复核项为 CLEAR；发现可疑项或 Developer ID 发布者需确认时为 REVIEW；启动项清单警告或截断、无法分类的程序入口、签名/公证命令错误、路径上限或 finding 显示上限为 INCOMPLETE，并保留已识别 findings 与原评分扣分。
+- LaunchAgent 扫描保留 `RunAtLoad=true` 上下文，不新增评分；Machunt 专属扫描会报告无法安全表示或检查的候选 plist。空 `HOME` 被所有共享 macOS 启动扫描模式拒绝，避免意外以当前目录构造相对路径；常规启动扫描模式的跳过条目报告行为保持关闭。
+- Material 报告新增 LaunchAgents/Daemons 状态、警告说明及简中/繁中/英语文案。无 findings 时若结构化检查为 INCOMPLETE，现显示警告，不再显示绿色无发现；CLI 文本/HTML 使用已有状态 renderer，JSON schema 未改变。`machunt.sh` 与 MIT 声明继续保留；本批不代表 Machunt 整体功能对等或旧脚本可达性审查完成。
+- 验证：`cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 与 `cargo build --release --locked --offline --jobs 6 -p app-unified -p finder-uninstall-extension` 均通过；本机 Intel `x86_64-apple-darwin` Release 编译耗时 22 分 48 秒。`.app` 位于 `dist/OSXUtility-Unified-Release-0.1.0-x86_64-20261121-local-batch122.app`，大小 139 MiB；主 GUI、菜单栏 helper、Finder extension 均为 x86_64，三个 plist 校验通过，`codesign --verify --deep --strict` 通过且签名为 ad-hoc。打包器报告 72 个 Cargo 依赖缺少许可证文件，所以该包标记为本机预览、不可再分发。未运行测试、启动 GUI、执行真实启动项扫描或 Windows/Linux 目标构建/运行验证。实现与核验记录见 `documents/planning/2026-11-21-rust-migration-batch-122-machunt-launch-persistence-status/`。

@@ -1,4 +1,5 @@
 use sha2::{Digest, Sha256};
+use std::ffi::OsStr;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -32,6 +33,7 @@ struct ScanOptions {
     exclude_managed_login: bool,
     include_hidden_items: bool,
     follow_plist_symlinks: bool,
+    report_skipped_launch_items: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -98,6 +100,7 @@ pub fn scan() -> Result<MacStartupReport, String> {
         exclude_managed_login: true,
         include_hidden_items: true,
         follow_plist_symlinks: false,
+        report_skipped_launch_items: false,
     })
 }
 
@@ -113,6 +116,7 @@ pub fn scan_for_security_audit() -> Result<MacStartupReport, String> {
         exclude_managed_login: true,
         include_hidden_items: true,
         follow_plist_symlinks: false,
+        report_skipped_launch_items: false,
     })
 }
 
@@ -128,12 +132,14 @@ pub fn scan_for_machunt() -> Result<MacStartupReport, String> {
         exclude_managed_login: false,
         include_hidden_items: false,
         follow_plist_symlinks: true,
+        report_skipped_launch_items: true,
     })
 }
 
 #[cfg(target_os = "macos")]
 fn scan_with_options(options: ScanOptions) -> Result<MacStartupReport, String> {
     let home = std::env::var_os("HOME")
+        .filter(|home| !home.is_empty())
         .map(PathBuf::from)
         .ok_or("The current user's home directory is not available.")?;
     let mut directories = if options.include_system_directories {
@@ -222,13 +228,39 @@ fn scan_with_options(options: ScanOptions) -> Result<MacStartupReport, String> {
                 }
             };
             let path = entry.path();
-            let Some(filename) = path.file_name().and_then(|name| name.to_str()) else {
+            let file_name = path.file_name();
+            let plist_candidate = path
+                .extension()
+                .is_some_and(|extension| extension == OsStr::new("plist"));
+            let Some(filename) = file_name.and_then(|name| name.to_str()) else {
+                if plist_candidate {
+                    report_skipped_launch_item(
+                        &options,
+                        &mut report,
+                        "A launch-item path could not be represented safely; it was skipped.",
+                    );
+                }
                 continue;
             };
+            let plist_candidate = plist_candidate || filename.ends_with(".plist");
             let Some(path_string) = path.to_str() else {
+                if plist_candidate {
+                    report_skipped_launch_item(
+                        &options,
+                        &mut report,
+                        "A launch-item path could not be represented safely; it was skipped.",
+                    );
+                }
                 continue;
             };
             if path_string.chars().any(char::is_control) {
+                if plist_candidate {
+                    report_skipped_launch_item(
+                        &options,
+                        &mut report,
+                        "A launch-item path could not be represented safely; it was skipped.",
+                    );
+                }
                 continue;
             }
             if !options.include_hidden_items && filename.starts_with('.') {
@@ -252,9 +284,20 @@ fn scan_with_options(options: ScanOptions) -> Result<MacStartupReport, String> {
                 break 'directories;
             }
             candidate_files += 1;
-            if filename.chars().any(char::is_control)
-                || !is_regular_file_for_scan(&path, options.follow_plist_symlinks)
-            {
+            if filename.chars().any(char::is_control) {
+                report_skipped_launch_item(
+                    &options,
+                    &mut report,
+                    "A launch-item path could not be represented safely; it was skipped.",
+                );
+                continue;
+            }
+            if !is_regular_file_for_scan(&path, options.follow_plist_symlinks) {
+                report_skipped_launch_item(
+                    &options,
+                    &mut report,
+                    "A candidate launch item could not be inspected safely; it was skipped.",
+                );
                 continue;
             }
             let bytes = match read_startup_file_for_scan(&path, options.follow_plist_symlinks) {
@@ -351,6 +394,16 @@ fn scan_with_options(options: ScanOptions) -> Result<MacStartupReport, String> {
         .items
         .sort_by(|left, right| left.label.to_lowercase().cmp(&right.label.to_lowercase()));
     Ok(report)
+}
+
+#[cfg(target_os = "macos")]
+fn report_skipped_launch_item(options: &ScanOptions, report: &mut MacStartupReport, warning: &str) {
+    if !options.report_skipped_launch_items {
+        return;
+    }
+    if !report.warnings.iter().any(|existing| existing == warning) {
+        report.warnings.push(warning.to_owned());
+    }
 }
 
 #[cfg(target_os = "macos")]

@@ -55,6 +55,13 @@ fn localized_launch_category(
 }
 
 fn localized_machunt_note(language: crate::language::Language, note: &str) -> String {
+    if let Some(count) = note
+        .strip_prefix("The Rust LaunchAgent scan reported ")
+        .and_then(|value| value.strip_suffix(" warning(s)."))
+    {
+        return crate::language::text(language, "machunt_launch_persistence_warnings")
+            .replace("{count}", count);
+    }
     if let Some(entry) = note.strip_prefix("TCC grant: ") {
         let fields = entry.split('\t').collect::<Vec<_>>();
         if let [scope, service, client, authorization] = fields.as_slice() {
@@ -220,6 +227,33 @@ fn localized_machunt_note(language: crate::language::Language, note: &str) -> St
         "The Machunt baseline findings reached the display limit; additional new items are hidden." => {
             "machunt_baseline_findings_capped"
         }
+        "The Rust LaunchAgent and LaunchDaemon scan could not complete." => {
+            "machunt_launch_persistence_scan_failed"
+        }
+        "The Rust LaunchAgent inventory could not be fully inspected; some items may have been skipped." => {
+            "machunt_launch_persistence_scan_incomplete"
+        }
+        "The Rust LaunchAgent signature scan reached its time limit; some items may not have been inspected." => {
+            "machunt_launch_persistence_signature_limit"
+        }
+        "A LaunchAgent program path exceeded the command argument limit and was skipped." => {
+            "machunt_launch_persistence_program_limit"
+        }
+        "A Developer ID notarization check could not complete." => {
+            "machunt_launch_persistence_notarization_check"
+        }
+        "A code-signature check could not complete; that item was not classified." => {
+            "machunt_launch_persistence_signature_check"
+        }
+        "Some LaunchAgent or LaunchDaemon items had no Program or ProgramArguments path; their signatures could not be checked." => {
+            "machunt_launch_persistence_no_program"
+        }
+        "Developer ID launch items were found; confirm their publishers are known." => {
+            "machunt_launch_persistence_developer_id"
+        }
+        "The Machunt LaunchAgent findings reached the display limit; additional items are hidden." => {
+            "machunt_launch_persistence_findings_capped"
+        }
         "Current persistence and login-item state was saved as the new Machunt baseline." => {
             "machunt_baseline_updated"
         }
@@ -334,6 +368,21 @@ fn is_baseline_incomplete_note(note: &str) -> bool {
             | "The current persistence baseline could not be updated."
             | "The Machunt baseline findings reached the display limit; additional new items are hidden."
     )
+}
+
+fn is_launch_persistence_incomplete_note(note: &str) -> bool {
+    note.starts_with("The Rust LaunchAgent scan reported ") && note.ends_with(" warning(s).")
+        || matches!(
+            note,
+            "The Rust LaunchAgent and LaunchDaemon scan could not complete."
+                | "The Rust LaunchAgent inventory could not be fully inspected; some items may have been skipped."
+                | "The Rust LaunchAgent signature scan reached its time limit; some items may not have been inspected."
+                | "A LaunchAgent program path exceeded the command argument limit and was skipped."
+                | "A Developer ID notarization check could not complete."
+                | "A code-signature check could not complete; that item was not classified."
+                | "Some LaunchAgent or LaunchDaemon items had no Program or ProgramArguments path; their signatures could not be checked."
+                | "The Machunt LaunchAgent findings reached the display limit; additional items are hidden."
+        )
 }
 
 fn localized_machunt_category(language: crate::language::Language, category: &str) -> String {
@@ -1008,6 +1057,13 @@ impl UnifiedApp {
                     let tcc_coverage_incomplete =
                         report.notes.iter().any(|note| is_tcc_incomplete_note(note));
                     #[cfg(target_os = "macos")]
+                    let structured_coverage_incomplete = report
+                        .check_statuses
+                        .iter()
+                        .any(|status| status.outcome == machunt_audit::CheckOutcome::Incomplete);
+                    #[cfg(not(target_os = "macos"))]
+                    let structured_coverage_incomplete = false;
+                    #[cfg(target_os = "macos")]
                     {
                         for (check, clear_key, review_key, incomplete_key) in [
                             (
@@ -1021,6 +1077,12 @@ impl UnifiedApp {
                                 "machunt_baseline_status_clear",
                                 "machunt_baseline_status_review",
                                 "machunt_baseline_status_incomplete",
+                            ),
+                            (
+                                "LaunchAgents and LaunchDaemons",
+                                "machunt_launch_persistence_status_clear",
+                                "machunt_launch_persistence_status_review",
+                                "machunt_launch_persistence_status_incomplete",
                             ),
                         ] {
                             if let Some(status) = report
@@ -1050,6 +1112,7 @@ impl UnifiedApp {
                         } else if is_tcc_incomplete_note(note)
                             || is_recent_quarantine_incomplete_note(note)
                             || is_baseline_incomplete_note(note)
+                            || is_launch_persistence_incomplete_note(note)
                         {
                             ui.colored_label(
                                 app_material::warning(),
@@ -1097,6 +1160,11 @@ impl UnifiedApp {
                             ui.colored_label(
                                 app_material::warning(),
                                 text("machunt_tcc_incomplete_no_findings"),
+                            );
+                        } else if structured_coverage_incomplete {
+                            ui.colored_label(
+                                app_material::warning(),
+                                text("machunt_incomplete_no_findings"),
                             );
                         } else {
                             ui.colored_label(app_material::success(), text("machunt_no_findings"));
