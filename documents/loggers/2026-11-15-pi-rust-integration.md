@@ -735,3 +735,9 @@
 - Upstream is `bigfish1913/pi-rust` commit `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT), already recorded in `LICENSES/third-party/`.
 - Focused Rust 2021 rustfmt, planning validation, `git diff --check`, independent review, and locked offline macOS host `cargo check --jobs 6 -p app-unified --bin osxutility-unified` passed. The check retained pre-existing Android/Homebrew dead-code and `block 0.1.6` future-incompatibility warnings. No tests, GUI/runtime, or Windows/Linux target build or runtime validation was performed. Details: `documents/planning/2026-11-20-rust-migration-batch-79-pi-clipboard-image/`.
 - Implementation commit `e07561e5` was pushed to `origin/main` and confirmed present after a fresh fetch.
+
+## 2026-11-20 Batch 80 Material clipboard file images
+
+- Added bounded native macOS Finder alias and Windows CF_HDROP readers to the Batch 79 worker. Text clipboard paths follow the pinned pi-rust parser behavior for a single path, quoted/escaped multiple paths, and newline-separated paths; mixed or unsupported path lists are preserved as prompt text.
+- File-picker and clipboard image paths now use the same bounded reader. Whole image lists are attached only when every path is a supported image and the complete batch fits the current count/byte limits; otherwise the source paths remain text with the existing attachment warning. No new crate was added; app-unified enables the existing `windows` crate's `Win32_System_DataExchange` feature.
+- Focused Rust 2021 formatting, `git diff --check`, planning validation, and locked offline macOS host Cargo check passed. The Windows CF_HDROP call signatures/features passed an offline compile probe with the pinned `windows` 0.48 crate. Full Windows Cargo check could not run because `x86_64-pc-windows-msvc` std is not installed; Linux std is also absent. No tests, runtime clipboard access, or GUI validation were performed.

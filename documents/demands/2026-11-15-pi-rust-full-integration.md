@@ -401,3 +401,9 @@
 - A background clipboard read attaches a valid bitmap to the current draft under the existing 4-image, 5 MiB per-image, and 16 MiB aggregate limits. When no bitmap is present, clipboard text is inserted at the composer caret and is not sent automatically. Sending and queueing stay disabled until the clipboard read completes.
 - Remaining parity gap: macOS Finder aliases and Windows Explorer CF_HDROP file lists are not yet read by the Material clipboard path; pasted text that names image files is still inserted as text. This requires separate native clipboard handling.
 - Upstream reference: pi-rust commit `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT). Implementation and validation limits are recorded in `documents/planning/2026-11-20-rust-migration-batch-79-pi-clipboard-image/`.
+
+## 2026-11-20 Batch 80 Material clipboard file images
+
+- The paste-image worker now reads macOS Finder alias lists and Windows Explorer CF_HDROP lists before bitmap fallback. Pasted text containing one image path, quoted paths, escaped spaces, or newline-separated paths is also recognized. It stages a path list only when every selected path is a readable supported image; mixed/non-image lists remain prompt text.
+- The existing image picker now shares the bounded file-to-attachment reader. Clipboard and picker paths enforce 5 MiB per file; Material still enforces 4 images and 16 MiB aggregate. Native path lists are bounded to 64 entries; textual image-path parsing is bounded to 4 entries and 32 KiB per path.
+- The existing `windows` dependency enables `Win32_System_DataExchange` for CF_HDROP. Batch implementation details, including the unavailable Windows/Linux target libraries and the Windows API compile probe, are recorded in `documents/planning/2026-11-20-rust-migration-batch-80-pi-clipboard-files/`.

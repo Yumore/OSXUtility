@@ -2174,45 +2174,16 @@ impl AgentChatPanel {
             .map(|attachment| attachment.bytes_len)
             .sum::<usize>();
         for path in paths.into_iter().take(available_slots) {
-            let Ok(metadata) = std::fs::metadata(&path) else {
+            let Some(attachment) = clipboard_paste::image_attachment_from_path(&path) else {
                 rejected = true;
                 continue;
             };
-            if metadata.len() == 0 || metadata.len() > MAX_CHAT_IMAGE_BYTES as u64 {
+            if total_bytes.saturating_add(attachment.bytes_len) > MAX_CHAT_IMAGE_TOTAL_BYTES {
                 rejected = true;
                 continue;
             }
-            let Ok(bytes) = std::fs::read(&path) else {
-                rejected = true;
-                continue;
-            };
-            if bytes.len() > MAX_CHAT_IMAGE_BYTES
-                || total_bytes.saturating_add(bytes.len()) > MAX_CHAT_IMAGE_TOTAL_BYTES
-            {
-                rejected = true;
-                continue;
-            }
-            let Some(mime_type) = app_agent::tools::detect_supported_image_mime_type(&bytes) else {
-                rejected = true;
-                continue;
-            };
-            let Some(name) = path
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-            else {
-                rejected = true;
-                continue;
-            };
-            total_bytes += bytes.len();
-            self.attachments.push(ChatAttachment {
-                name,
-                image: app_agent::ai::types::ImageContent {
-                    kind: app_agent::ai::types::ImageContentType,
-                    data: app_agent::tools::encode_base64(&bytes).into(),
-                    mime_type: mime_type.to_owned(),
-                },
-                bytes_len: bytes.len(),
-            });
+            total_bytes += attachment.bytes_len;
+            self.attachments.push(attachment);
         }
         if rejected {
             self.error = Some(ChatFailure::Attachment);
@@ -5449,28 +5420,53 @@ impl AgentChatPanel {
         }
 
         let mut attachment_rejected = result.image_rejected;
-        if let Some(attachment) = result.attachment {
+        let fallback_text = result.text.or(fallback_text);
+        if result.attachments.is_empty() {
+            if let Some(text) = fallback_text {
+                let composer_id = egui::Id::new("agent-chat-prompt-composer");
+                if self.prompt_editor.insert_paste_at_cursor(
+                    ui,
+                    composer_id,
+                    &mut self.input,
+                    &text,
+                ) {
+                    self.reset_prompt_history_navigation();
+                    self.sync_editor_change(false);
+                }
+            }
+        } else {
             let existing_bytes = self
                 .attachments
                 .iter()
                 .map(|attachment| attachment.bytes_len)
                 .sum::<usize>();
-            if self.attachments.len() >= MAX_CHAT_IMAGES
-                || attachment.bytes_len > MAX_CHAT_IMAGE_BYTES
-                || existing_bytes.saturating_add(attachment.bytes_len) > MAX_CHAT_IMAGE_TOTAL_BYTES
-            {
-                attachment_rejected = true;
+            let incoming_bytes = result
+                .attachments
+                .iter()
+                .map(|attachment| attachment.bytes_len)
+                .sum::<usize>();
+            let fits = self.attachments.len() + result.attachments.len() <= MAX_CHAT_IMAGES
+                && result
+                    .attachments
+                    .iter()
+                    .all(|attachment| attachment.bytes_len <= MAX_CHAT_IMAGE_BYTES)
+                && existing_bytes.saturating_add(incoming_bytes) <= MAX_CHAT_IMAGE_TOTAL_BYTES;
+            if fits {
+                self.attachments.extend(result.attachments);
             } else {
-                self.attachments.push(attachment);
-            }
-        } else if let Some(text) = fallback_text.or(result.text) {
-            let composer_id = egui::Id::new("agent-chat-prompt-composer");
-            if self
-                .prompt_editor
-                .insert_paste_at_cursor(ui, composer_id, &mut self.input, &text)
-            {
-                self.reset_prompt_history_navigation();
-                self.sync_editor_change(false);
+                attachment_rejected = true;
+                if let Some(text) = fallback_text {
+                    let composer_id = egui::Id::new("agent-chat-prompt-composer");
+                    if self.prompt_editor.insert_paste_at_cursor(
+                        ui,
+                        composer_id,
+                        &mut self.input,
+                        &text,
+                    ) {
+                        self.reset_prompt_history_navigation();
+                        self.sync_editor_change(false);
+                    }
+                }
             }
         }
         if attachment_rejected {
