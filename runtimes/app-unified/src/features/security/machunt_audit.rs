@@ -101,6 +101,8 @@ const SIGKILL: i32 = 9;
 pub struct Report {
     pub findings: Vec<Finding>,
     pub notes: Vec<String>,
+    #[cfg(target_os = "macos")]
+    pub(crate) check_statuses: Vec<CheckStatus>,
     pub other_findings: usize,
     pub score: Option<u8>,
     pub grade: Option<String>,
@@ -109,6 +111,23 @@ pub struct Report {
     pub deep_log_incomplete: bool,
     pub baseline_snapshot: Option<Vec<String>>,
     pub(crate) score_penalty: u16,
+}
+
+#[cfg(target_os = "macos")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CheckOutcome {
+    Clear,
+    Finding,
+    Incomplete,
+}
+
+#[cfg(target_os = "macos")]
+#[derive(Clone, Debug)]
+pub(crate) struct CheckStatus {
+    pub section: &'static str,
+    pub check: &'static str,
+    pub outcome: CheckOutcome,
+    pub summary: &'static str,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -325,6 +344,7 @@ fn merge_native_report(report: &mut Report, mut native: Report) {
         report.baseline_snapshot = native.baseline_snapshot.take();
     }
     report.notes.extend(native.notes);
+    report.check_statuses.extend(native.check_statuses);
     if let Some(score) = report.score {
         let updated = score.saturating_sub(native.score_penalty.min(u8::MAX as u16) as u8);
         report.score = Some(updated);

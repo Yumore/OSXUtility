@@ -627,8 +627,9 @@ fn cli_text_report(
     } else {
         "Review mapped critical and high findings first; a finding is a review signal, not proof of compromise."
     };
+    let check_statuses = cli_check_status_text(scan);
     ensure_cli_report_bounded(format!(
-        "machunt v{MACHUNT_VERSION}\nHost: {}   User: {}   Date: {date}\nMapped severity counts: {} critical, {} high, {} medium, {} low; {} unclassified\nOther findings not shown: {}\n{completeness}\n{finding_status}\nNext steps:\n- Review unexpected items against software you trust.\n- Rerun with appropriate privileges if system-owned items may not have been visible.\n- Verify flagged binaries with a trusted reputation source before taking action.\n\n{report}",
+        "machunt v{MACHUNT_VERSION}\nHost: {}   User: {}   Date: {date}\nMapped severity counts: {} critical, {} high, {} medium, {} low; {} unclassified\nOther findings not shown: {}\n{completeness}\n{finding_status}\n{check_statuses}Next steps:\n- Review unexpected items against software you trust.\n- Rerun with appropriate privileges if system-owned items may not have been visible.\n- Verify flagged binaries with a trusted reputation source before taking action.\n\n{report}",
         identity.display_hostname(redact),
         identity.display_username(redact),
         counts.critical,
@@ -638,6 +639,37 @@ fn cli_text_report(
         counts.unclassified,
         scan.other_findings,
     ))
+}
+
+#[cfg(target_os = "macos")]
+fn cli_check_status_text(scan: &super::Report) -> String {
+    if scan.check_statuses.is_empty() {
+        return String::new();
+    }
+
+    let mut output = String::new();
+    let mut current_section = None;
+    for status in &scan.check_statuses {
+        if current_section != Some(status.section) {
+            if !output.is_empty() {
+                output.push('\n');
+            }
+            output.push_str(status.section);
+            output.push_str(" checks:\n");
+            current_section = Some(status.section);
+        }
+        let outcome = match status.outcome {
+            super::CheckOutcome::Clear => "CLEAR",
+            super::CheckOutcome::Finding => "REVIEW",
+            super::CheckOutcome::Incomplete => "INCOMPLETE",
+        };
+        output.push_str(&format!(
+            "- [{outcome}] {}: {}\n",
+            status.check, status.summary
+        ));
+    }
+    output.push('\n');
+    output
 }
 
 #[cfg(target_os = "macos")]
@@ -701,11 +733,43 @@ fn cli_html_metadata(
         "<section class=\"card\"><h2>Next steps</h2><ul><li>{}</li><li>Review unexpected items against software you trust.</li><li>Rerun with appropriate privileges if system-owned items may not have been visible.</li><li>Verify flagged binaries with a trusted reputation source before taking action.</li></ul></section>",
         escape_html(&format!("{completeness} {finding_status}"))
     );
+    let check_statuses = cli_check_status_html(scan);
+    let footer = output
+        .find("<footer>")
+        .ok_or_else(|| "Machunt HTML report is missing its footer boundary.".to_owned())?;
+    output.insert_str(footer, &check_statuses);
     let footer = output
         .find("<footer>")
         .ok_or_else(|| "Machunt HTML report is missing its footer boundary.".to_owned())?;
     output.insert_str(footer, &next_steps);
     ensure_cli_report_bounded(output)
+}
+
+#[cfg(target_os = "macos")]
+fn cli_check_status_html(scan: &super::Report) -> String {
+    if scan.check_statuses.is_empty() {
+        return String::new();
+    }
+
+    let mut output = String::from("<section class=\"card\"><h2>");
+    output.push_str(&escape_html(scan.check_statuses[0].section));
+    output.push_str(" checks</h2><ul>");
+    for status in &scan.check_statuses {
+        let outcome = match status.outcome {
+            super::CheckOutcome::Clear => "CLEAR",
+            super::CheckOutcome::Finding => "REVIEW",
+            super::CheckOutcome::Incomplete => "INCOMPLETE",
+        };
+        output.push_str("<li><strong>");
+        output.push_str(outcome);
+        output.push_str(" · ");
+        output.push_str(&escape_html(status.check));
+        output.push_str(":</strong> ");
+        output.push_str(&escape_html(status.summary));
+        output.push_str("</li>");
+    }
+    output.push_str("</ul></section>");
+    output
 }
 
 #[cfg(target_os = "macos")]

@@ -1,4 +1,4 @@
-use super::{Finding, Report};
+use super::{CheckOutcome, CheckStatus, Finding, Report};
 use std::time::Duration;
 
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(4);
@@ -12,6 +12,8 @@ pub(super) fn scan() -> Report {
         &["status"],
         &["system integrity protection status: enabled"],
         &["system integrity protection status: disabled"],
+        "SIP",
+        "System Integrity Protection (SIP): enabled",
         "critical",
         "System Integrity Protection (SIP) is disabled.",
     );
@@ -21,6 +23,8 @@ pub(super) fn scan() -> Report {
         &["status"],
         &["filevault is on"],
         &["filevault is off"],
+        "FileVault",
+        "FileVault disk encryption: On",
         "warning",
         "FileVault disk encryption is off.",
     );
@@ -30,6 +34,8 @@ pub(super) fn scan() -> Report {
         &["--getglobalstate"],
         &["firewall is enabled", "state = 1"],
         &["firewall is disabled", "state = 0"],
+        "Application Firewall",
+        "Application Firewall: enabled",
         "warning",
         "The macOS Application Firewall is disabled.",
     );
@@ -39,6 +45,8 @@ pub(super) fn scan() -> Report {
         &["--status"],
         &["assessments enabled"],
         &["assessments disabled"],
+        "Gatekeeper",
+        "Gatekeeper: enabled",
         "critical",
         "Gatekeeper assessments are disabled.",
     );
@@ -46,8 +54,10 @@ pub(super) fn scan() -> Report {
         &mut report,
         "/usr/sbin/systemsetup",
         &["-getremotelogin"],
-        &["remote login: on"],
         &["remote login: off"],
+        &["remote login: on"],
+        "Remote Login",
+        "Remote Login (SSH): off",
         "warning",
         "Remote Login (SSH) is on; confirm that you enabled it.",
     );
@@ -59,8 +69,10 @@ fn inspect_status(
     report: &mut Report,
     executable: &str,
     arguments: &[&str],
-    enabled_phrases: &[&str],
-    disabled_phrases: &[&str],
+    clear_phrases: &[&str],
+    finding_phrases: &[&str],
+    check: &'static str,
+    clear_summary: &'static str,
     severity: &'static str,
     finding_detail: &'static str,
 ) {
@@ -71,17 +83,21 @@ fn inspect_status(
                 "A Rust system posture check could not read {}: {reason}",
                 command_label(executable)
             ));
+            push_check_status(
+                report,
+                check,
+                CheckOutcome::Incomplete,
+                "Status could not be determined; see scan notes.",
+            );
             return;
         }
     };
     let output = output.to_ascii_lowercase();
-    if enabled_phrases.iter().any(|phrase| output.contains(phrase)) {
+    if clear_phrases.iter().any(|phrase| output.contains(phrase)) {
+        push_check_status(report, check, CheckOutcome::Clear, clear_summary);
         return;
     }
-    if disabled_phrases
-        .iter()
-        .any(|phrase| output.contains(phrase))
-    {
+    if finding_phrases.iter().any(|phrase| output.contains(phrase)) {
         report.findings.push(Finding {
             category: "System security posture",
             severity,
@@ -92,12 +108,19 @@ fn inspect_status(
         report.score_penalty = report
             .score_penalty
             .saturating_add(if severity == "critical" { 30 } else { 4 });
+        push_check_status(report, check, CheckOutcome::Finding, finding_detail);
         return;
     }
     report.notes.push(format!(
         "A Rust system posture check returned an unrecognized status for {}.",
         command_label(executable)
     ));
+    push_check_status(
+        report,
+        check,
+        CheckOutcome::Incomplete,
+        "Status could not be determined; see scan notes.",
+    );
 }
 
 fn inspect_remote_management(report: &mut Report) {
@@ -113,12 +136,47 @@ fn inspect_remote_management(report: &mut Report) {
                     path: None,
                 });
                 report.score_penalty = report.score_penalty.saturating_add(4);
+                push_check_status(
+                    report,
+                    "Remote Management",
+                    CheckOutcome::Finding,
+                    "A Screen Sharing or Remote Management agent is loaded.",
+                );
+            } else {
+                push_check_status(
+                    report,
+                    "Remote Management",
+                    CheckOutcome::Clear,
+                    "No remote management agent loaded",
+                );
             }
         }
-        Err(reason) => report.notes.push(format!(
-            "A Rust system posture check could not read launch services: {reason}"
-        )),
+        Err(reason) => {
+            report.notes.push(format!(
+                "A Rust system posture check could not read launch services: {reason}"
+            ));
+            push_check_status(
+                report,
+                "Remote Management",
+                CheckOutcome::Incomplete,
+                "Agent status could not be determined; see scan notes.",
+            );
+        }
     }
+}
+
+fn push_check_status(
+    report: &mut Report,
+    check: &'static str,
+    outcome: CheckOutcome,
+    summary: &'static str,
+) {
+    report.check_statuses.push(CheckStatus {
+        section: "System Security Posture",
+        check,
+        outcome,
+        summary,
+    });
 }
 
 fn run_bounded(executable: &str, arguments: &[&str]) -> Result<String, &'static str> {
