@@ -761,6 +761,7 @@ pub(crate) struct AgentChatPanel {
     markdown_theme: Option<ThemeMode>,
     extension_themes: Vec<app_agent::ChatExtensionTheme>,
     extension_theme_diagnostics: Vec<String>,
+    extension_loader_diagnostics: Vec<app_agent::ChatExtensionDiagnostic>,
     selected_extension_theme: Option<String>,
     extension_theme_dirty: bool,
     extension_theme_error: Option<String>,
@@ -971,6 +972,48 @@ impl AgentChatPanel {
         let chat_content_rect = ui.available_rect_before_wrap();
         ui.heading(language::text(language, "agent_chat_title"));
         ui.label(language::text(language, "agent_chat_description"));
+        if !self.extension_loader_diagnostics.is_empty() {
+            let mut dismiss_diagnostics = false;
+            super::material_card(ui, theme, |ui| {
+                ui.horizontal(|ui| {
+                    ui.colored_label(
+                        app_material::warning(),
+                        language::text(language, "agent_chat_extension_loader_diagnostics"),
+                    );
+                    if ui
+                        .small_button(language::text(
+                            language,
+                            "agent_chat_extension_diagnostics_hide",
+                        ))
+                        .clicked()
+                    {
+                        dismiss_diagnostics = true;
+                    }
+                });
+                ui.collapsing(
+                    language::text(language, "agent_chat_extension_diagnostics_details"),
+                    |ui| {
+                        for diagnostic in &self.extension_loader_diagnostics {
+                            let label_key = match diagnostic.kind {
+                                app_agent::ChatExtensionDiagnosticKind::Warning => {
+                                    "agent_chat_extension_diagnostic_warning"
+                                }
+                                app_agent::ChatExtensionDiagnosticKind::Unsupported => {
+                                    "agent_chat_extension_diagnostic_unsupported"
+                                }
+                            };
+                            ui.horizontal_wrapped(|ui| {
+                                ui.weak(language::text(language, label_key));
+                                ui.label(&diagnostic.message);
+                            });
+                        }
+                    },
+                );
+            });
+            if dismiss_diagnostics {
+                self.extension_loader_diagnostics.clear();
+            }
+        }
         if let Some(key) = self.command_notice {
             let message = language::text(language, key);
             if matches!(
@@ -2817,12 +2860,26 @@ impl AgentChatPanel {
                             .replace("{skills}", &result.skill_count.to_string())
                             .replace("{templates}", &result.template_count.to_string()),
                     );
-                    if !result.details.is_empty() {
+                    if !result.details.is_empty() || !result.loader_diagnostics.is_empty() {
                         ui.collapsing(
                             language::text(language, "agent_chat_resource_reload_details"),
                             |ui| {
                                 for detail in &result.details {
                                     ui.small(detail);
+                                }
+                                for diagnostic in &result.loader_diagnostics {
+                                    let label_key = match diagnostic.kind {
+                                        app_agent::ChatExtensionDiagnosticKind::Warning => {
+                                            "agent_chat_extension_diagnostic_warning"
+                                        }
+                                        app_agent::ChatExtensionDiagnosticKind::Unsupported => {
+                                            "agent_chat_extension_diagnostic_unsupported"
+                                        }
+                                    };
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.weak(language::text(language, label_key));
+                                        ui.label(&diagnostic.message);
+                                    });
                                 }
                             },
                         );
@@ -6152,6 +6209,7 @@ impl AgentChatPanel {
                     extension_capabilities,
                     themes,
                     theme_diagnostics,
+                    extension_diagnostics,
                     oauth_providers,
                 }) => {
                     self.clear_usage_details();
@@ -6165,6 +6223,7 @@ impl AgentChatPanel {
                     self.clear_durable_views();
                     self.extension_commands = extension_commands;
                     self.extension_capabilities = extension_capabilities;
+                    self.extension_loader_diagnostics = extension_diagnostics;
                     self.last_editor_change_text.clone_from(&self.input);
                     self.extension_tool_activity.clear();
                     self.extension_command_activity.clear();
@@ -6712,6 +6771,7 @@ impl AgentChatPanel {
                     extension_capabilities,
                     themes,
                     theme_diagnostics,
+                    extension_diagnostics,
                     oauth_providers,
                 }) => {
                     self.tools_selector.reset();
@@ -6731,6 +6791,7 @@ impl AgentChatPanel {
                     self.resource_reload_result = None;
                     self.extension_commands = extension_commands;
                     self.extension_capabilities = extension_capabilities;
+                    self.extension_loader_diagnostics = extension_diagnostics;
                     self.extension_tool_activity.clear();
                     self.extension_command_activity.clear();
                     self.extension_status.clear();
@@ -6805,6 +6866,9 @@ impl AgentChatPanel {
                     self.extension_command_markdown = None;
                     self.reset_extension_rendering();
                     self.error = None;
+                }
+                Ok(ChatEvent::ExtensionLoaderDiagnostics(diagnostics)) => {
+                    self.extension_loader_diagnostics = diagnostics;
                 }
                 Ok(ChatEvent::ResourceReloadRejected) => {
                     self.resources_reloading = false;

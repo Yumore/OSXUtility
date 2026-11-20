@@ -7,6 +7,8 @@
 //! be added without trusting the workspace. Native extensions require per-file
 //! approval and explicit workspace trust.
 
+use crate::extension_diagnostic::ChatExtensionDiagnostic;
+use crate::extension_diagnostic_buffer::ExtensionDiagnosticBuffer;
 use crate::native_renderers::{
     ChatExtensionRenderKind, ChatExtensionRenderRequest, ChatExtensionRenderResult,
 };
@@ -354,6 +356,7 @@ pub struct ChatResourceReloadResult {
     pub had_warnings: bool,
     pub had_errors: bool,
     pub details: Vec<String>,
+    pub loader_diagnostics: Vec<ChatExtensionDiagnostic>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -442,6 +445,7 @@ pub enum ChatEvent {
         extension_capabilities: ChatExtensionCapabilitySummary,
         themes: Vec<ChatExtensionTheme>,
         theme_diagnostics: Vec<String>,
+        extension_diagnostics: Vec<ChatExtensionDiagnostic>,
         oauth_providers: Vec<ChatOAuthProvider>,
     },
     ModelChanged {
@@ -497,6 +501,7 @@ pub enum ChatEvent {
         extension_capabilities: ChatExtensionCapabilitySummary,
         themes: Vec<ChatExtensionTheme>,
         theme_diagnostics: Vec<String>,
+        extension_diagnostics: Vec<ChatExtensionDiagnostic>,
         oauth_providers: Vec<ChatOAuthProvider>,
     },
     ResourcesReloaded {
@@ -511,6 +516,7 @@ pub enum ChatEvent {
         oauth_providers: Vec<ChatOAuthProvider>,
         result: ChatResourceReloadResult,
     },
+    ExtensionLoaderDiagnostics(Vec<ChatExtensionDiagnostic>),
     ResourceReloadRejected,
     DurableStatusResult {
         request_id: u64,
@@ -2387,9 +2393,19 @@ async fn run_chat(
     args.native_durable = !ephemeral;
     args.session_dir = Some(session_root.clone());
 
-    let prepared_extensions = match cli::session::prepare_extensions(&args, &cwd, project_trusted) {
+    let extension_diagnostics = Arc::new(ExtensionDiagnosticBuffer::default());
+    let prepared_extensions = match cli::session::prepare_extensions_with_diagnostics(
+        &args,
+        &cwd,
+        project_trusted,
+        extension_diagnostics.clone(),
+    ) {
         Ok(prepared) => prepared,
         Err(_) => {
+            let diagnostics = extension_diagnostics.snapshot();
+            if !diagnostics.is_empty() {
+                let _ = events.send(ChatEvent::ExtensionLoaderDiagnostics(diagnostics));
+            }
             let failure = if approved_extensions.is_empty() {
                 ChatFailure::Startup
             } else {
@@ -2399,6 +2415,10 @@ async fn run_chat(
             return;
         }
     };
+    let startup_diagnostics = extension_diagnostics.snapshot();
+    if !startup_diagnostics.is_empty() {
+        let _ = events.send(ChatEvent::ExtensionLoaderDiagnostics(startup_diagnostics));
+    }
     if validate_extension_session(&prepared_extensions.extension_session, &approved_extensions)
         .is_err()
     {
@@ -2558,6 +2578,7 @@ async fn run_chat(
             extension_capabilities: extension_capabilities.clone(),
             themes: themes.clone(),
             theme_diagnostics: theme_diagnostics.clone(),
+            extension_diagnostics: extension_diagnostics.snapshot(),
             oauth_providers: oauth_providers.clone(),
         })
         .is_err()
@@ -3178,11 +3199,14 @@ async fn run_chat(
                             continue;
                         }
 
-                        let outcome = cli::session::reload_extension_resources(
+                        let loader_diagnostics = Arc::new(ExtensionDiagnosticBuffer::default());
+                        let outcome = cli::session::reload_extension_resources_with_diagnostics(
                             session.harness(),
                             &reload_context,
+                            loader_diagnostics.clone(),
                         )
                         .await;
+                        let loader_diagnostics = loader_diagnostics.snapshot();
                         let resolved_project_trust =
                             outcome.project_trusted.unwrap_or(project_trusted);
                         if !outcome.had_errors {
@@ -3289,13 +3313,14 @@ async fn run_chat(
                             extension_count,
                             skill_count: resources.skills.len(),
                             template_count: resources.prompt_templates.len(),
-                            had_warnings: outcome.had_warnings,
+                            had_warnings: outcome.had_warnings || !loader_diagnostics.is_empty(),
                             had_errors: outcome.had_errors,
                             details: details
                                 .into_iter()
                                 .take(32)
                                 .map(|detail| bounded_extension_text(&detail, 512))
                                 .collect(),
+                            loader_diagnostics,
                         };
                         let _ = events.send(ChatEvent::ResourcesReloaded {
                             resources,
@@ -3627,10 +3652,23 @@ async fn run_chat(
                         configure_extension_args(&mut args, project_trusted, &approved_extensions);
                         args.native_durable = true;
                         args.session_dir = Some(session_root.clone());
+                        let next_extension_diagnostics =
+                            Arc::new(ExtensionDiagnosticBuffer::default());
                         let prepared_extensions =
-                            match cli::session::prepare_extensions(&args, &cwd, project_trusted) {
+                            match cli::session::prepare_extensions_with_diagnostics(
+                                &args,
+                                &cwd,
+                                project_trusted,
+                                next_extension_diagnostics.clone(),
+                            ) {
                                 Ok(prepared) => prepared,
                                 Err(_) => {
+                                    let diagnostics = next_extension_diagnostics.snapshot();
+                                    if !diagnostics.is_empty() {
+                                        let _ = events.send(
+                                            ChatEvent::ExtensionLoaderDiagnostics(diagnostics),
+                                        );
+                                    }
                                     let failure = if approved_extensions.is_empty() {
                                         ChatFailure::Fork
                                     } else {
@@ -3640,6 +3678,12 @@ async fn run_chat(
                                     continue;
                                 }
                             };
+                        let fork_diagnostics = next_extension_diagnostics.snapshot();
+                        if !fork_diagnostics.is_empty() {
+                            let _ = events.send(ChatEvent::ExtensionLoaderDiagnostics(
+                                fork_diagnostics,
+                            ));
+                        }
                         if validate_extension_session(
                             &prepared_extensions.extension_session,
                             &approved_extensions,
@@ -3842,6 +3886,7 @@ async fn run_chat(
                                     extension_capabilities,
                                     themes,
                                     theme_diagnostics,
+                                    extension_diagnostics: next_extension_diagnostics.snapshot(),
                                     oauth_providers: fork_oauth_providers.clone(),
                                 });
                                 oauth_providers = fork_oauth_providers;

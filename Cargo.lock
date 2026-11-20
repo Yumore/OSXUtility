@@ -6565,7 +6565,6 @@ dependencies = [
 [[package]]
 name = "rpi-cli"
 version = "0.24.0"
-source = "git+https://github.com/bigfish1913/pi-rust?rev=668d7d7b570954715f7781bf22e005ad83d51b2e#668d7d7b570954715f7781bf22e005ad83d51b2e"
 dependencies = [
  "async-trait",
  "base64 0.22.1",

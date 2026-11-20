@@ -22,6 +22,9 @@ mod chat_plan_todo_item;
 mod chat_plan_todo_plan;
 mod chat_plan_todo_state;
 mod chat_plan_todo_update;
+mod extension_diagnostic;
+mod extension_diagnostic_buffer;
+mod extension_diagnostic_kind;
 mod native_extension;
 mod native_extension_packages;
 mod native_extension_trust;
@@ -50,6 +53,8 @@ pub use chat_plan_todo_item::ChatPlanTodoItem;
 pub use chat_plan_todo_plan::ChatPlanTodoPlan;
 pub use chat_plan_todo_state::ChatPlanTodoState;
 pub use chat_plan_todo_update::ChatPlanTodoUpdate;
+pub use extension_diagnostic::ChatExtensionDiagnostic;
+pub use extension_diagnostic_kind::ChatExtensionDiagnosticKind;
 pub use native_extension::NativeExtension;
 pub use native_extension_packages::{
     canonicalize_native_extension_source_path, check_prebuilt_native_extension_update,
