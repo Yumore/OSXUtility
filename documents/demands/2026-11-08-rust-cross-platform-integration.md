@@ -1937,3 +1937,12 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - 本次跟踪源码族计数为 Rust 772、JS/TS 553、PowerShell 218 加 9 个 `.ps1xml`、Python 3、shell 4、CMD/BAT 1、Swift/C# 0。数量含上游、依赖和支持源码，不能当作迁移完成率。剩余源码可达性审计确认 Kudu 全扫描覆盖仍为 `false`；Android CleanAD 有 38 条配方、301 个未支持步骤、0 个可执行 Rust action；Cleaner Plus 的 Python 主程序/测试不在 Rust release 可执行负载中，但部分规则数据仍从上游目录打包；Machunt app 扫描和导出已迁 Rust，独立 Bash `--deep`/报告流程仍保留；Windows 构建入口仍通过 PowerShell wrapper 启动 Rust build orchestrator。
 - macOS Kudu quarantine SQLite 删除候选经安全审查后停止在设计门：当前 path-based SQLite API 无法排除数据库在 open 前被替换，也不能仅靠主库 FD 安全锚定 WAL/SHM/journal 锁与恢复语义。本轮未增加 destructive SQL 代码；需要先完成并审查身份锚定 VFS 设计。源码可达性及该安全边界记录见 Batch 95/96 planning 目录。
 - 本轮新增 Rust 实现仅 Batch 93 已编译验证；不代表 Android 真机界面、Windows/Linux 目标或完整功能已验收。pi-rust 计划/Todo 汇总面板仍在迁移中；全工程功能对等和非 Rust 源码清理均未完成。
+
+## 2026-11-20 Batch 94、98、101、102 迁移续进
+
+- Batch 94 将 pi-rust 计划/Todo 当前状态迁入统一 Material 面板：成功的 `plan_mode_start`、`plan_mode_complete`、`todo`、`/plan` 结果会更新单一面板；会话打开、压缩、历史导航与 fork 按当前分支恢复状态。计划/任务文本有界，失败或畸形工具结果继续显示普通工具卡片。简中、繁中、英语文案已加入。
+- Batch 98 在统一 Rust 可执行文件增加显式 `--machunt-report` 独立 CLI，覆盖 v2.0.0 标识、18 个 `--native-*` 参数、`--app-integration`、脱敏、文本/HTML/JSON 与桌面副本；Bash v2 JSON 字段由 CLI 专用适配器输出，未改变 Material 导出 schema。Batch 102 在 CLI 文本和 HTML 报告补充映射严重性计数、完整性提示和后续建议；计数只针对映射发现，隐藏/截断项仍明确说明。
+- Machunt Bash 报告还包含每个检查节的正向状态和叙述性内容，目前不全部存在于 Rust `Report`。因此独立 CLI 的扫描/文件输出入口已迁移，完整报告内容 parity 仍未达到；`OSXUtility/Resources/machunt.sh` 与 MIT 声明继续保留，不据此删除。
+- Batch 101 将已有更新卡接入 About 页面，macOS 的签名 Sparkle 检查与安装流程保持现状。Windows/Linux 自更新仍等待 OSXUtility 自身受支持的 HTTPS 发布源、channel 与制品契约；CleanerPlus Python 项目的 Gitee 更新地址不属于 OSXUtility，未被复用。
+- 当前父仓库 tracked 文件盘点：Rust 778、JS/TS 552、PowerShell `.ps1/.psm1/.psd1` 218 加 `.ps1xml` 9、Python 3、shell 4、CMD 1、Swift/C# 0。数量包括上游、测试、构建和支持文件，不是迁移百分比；Android CleanAD gitlink 的源码不计入父仓库文件数。
+- 三个已完成批次提交已推至 `origin/main`：`e097bfb2`、`69b9a846`、`63f38fb2`。当前新增实现经定向 Rustfmt、`git diff --check` 和锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 检查通过；存在既有 dead-code 与 `block 0.1.6` future-compatibility 警告。未运行测试、GUI/真实扫描、Windows/Linux 目标编译或跨平台运行验证；全工程 Rust parity 与 legacy 清理仍未完成。

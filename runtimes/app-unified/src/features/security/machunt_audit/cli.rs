@@ -2,6 +2,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 const MACHUNT_VERSION: &str = "2.0.0";
+const MAX_CLI_REPORT_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Default)]
 struct Options {
@@ -262,7 +263,13 @@ fn run_macos_with_identity(options: Options, identity: &MachineIdentity) -> Resu
         redact_report(&mut report, &identity.redaction_tokens);
     }
     let raw_text_report = super::export::text(&report)?;
-    let text_report = cli_text_report(&raw_text_report, identity, options.redact, &timestamp);
+    let text_report = cli_text_report(
+        &raw_text_report,
+        &report,
+        identity,
+        options.redact,
+        &timestamp,
+    )?;
     let text_name = format!("machunt_report_{timestamp}.txt");
     let report_path = output_directory.path.join(&text_name);
     let (json_report, json_error) = if options.json {
@@ -276,8 +283,9 @@ fn run_macos_with_identity(options: Options, identity: &MachineIdentity) -> Resu
     let html_report = options
         .html
         .then(|| {
-            super::export::html(&report)
-                .and_then(|html| cli_html_metadata(&html, identity, options.redact, &timestamp))
+            super::export::html(&report).and_then(|html| {
+                cli_html_metadata(&html, &report, identity, options.redact, &timestamp)
+            })
         })
         .transpose()?;
 
@@ -343,6 +351,33 @@ fn run_macos_with_identity(options: Options, identity: &MachineIdentity) -> Resu
         return Err(error);
     }
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+struct CliSeverityCounts {
+    critical: usize,
+    high: usize,
+    medium: usize,
+    low: usize,
+    unclassified: usize,
+}
+
+#[cfg(target_os = "macos")]
+impl CliSeverityCounts {
+    fn from_report(report: &super::Report) -> Self {
+        let mut counts = Self::default();
+        for finding in &report.findings {
+            match finding.severity {
+                "critical" => counts.critical += 1,
+                "high" => counts.high += 1,
+                "warning" => counts.medium += 1,
+                "info" => counts.low += 1,
+                _ => counts.unclassified += 1,
+            }
+        }
+        counts
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -575,16 +610,34 @@ fn safe_identity(value: &str) -> String {
 #[cfg(target_os = "macos")]
 fn cli_text_report(
     report: &str,
+    scan: &super::Report,
     identity: &MachineIdentity,
     redact: bool,
     timestamp: &str,
-) -> String {
+) -> Result<String, String> {
     let date = display_date(timestamp);
-    format!(
-        "machunt v{MACHUNT_VERSION}\nHost: {}   User: {}   Date: {date}\n\n{report}",
+    let counts = CliSeverityCounts::from_report(scan);
+    let completeness = if scan.truncated || scan.other_findings != 0 || scan.deep_log_incomplete {
+        "Severity counts cover mapped findings only; this scan is marked incomplete, truncated, or contains hidden findings. Review every scan note and the findings below."
+    } else {
+        "Severity counts cover mapped findings only. Review the scan notes for collector-specific visibility limits."
+    };
+    let finding_status = if counts.critical + counts.high == 0 {
+        "No mapped critical or high findings were recorded in this pass."
+    } else {
+        "Review mapped critical and high findings first; a finding is a review signal, not proof of compromise."
+    };
+    ensure_cli_report_bounded(format!(
+        "machunt v{MACHUNT_VERSION}\nHost: {}   User: {}   Date: {date}\nMapped severity counts: {} critical, {} high, {} medium, {} low; {} unclassified\nOther findings not shown: {}\n{completeness}\n{finding_status}\nNext steps:\n- Review unexpected items against software you trust.\n- Rerun with appropriate privileges if system-owned items may not have been visible.\n- Verify flagged binaries with a trusted reputation source before taking action.\n\n{report}",
         identity.display_hostname(redact),
-        identity.display_username(redact)
-    )
+        identity.display_username(redact),
+        counts.critical,
+        counts.high,
+        counts.medium,
+        counts.low,
+        counts.unclassified,
+        scan.other_findings,
+    ))
 }
 
 #[cfg(target_os = "macos")]
@@ -603,11 +656,13 @@ fn display_date(timestamp: &str) -> String {
 #[cfg(target_os = "macos")]
 fn cli_html_metadata(
     html: &str,
+    scan: &super::Report,
     identity: &MachineIdentity,
     redact: bool,
     timestamp: &str,
 ) -> Result<String, String> {
     let date = display_date(timestamp);
+    let counts = CliSeverityCounts::from_report(scan);
     let metadata = format!(
         "<p class=\"muted\">{} · {} · {}</p>",
         escape_html(identity.display_hostname(redact)),
@@ -621,7 +676,45 @@ fn cli_html_metadata(
     output.push_str(&html[..end]);
     output.push_str(&metadata);
     output.push_str(&html[end..]);
-    Ok(output)
+
+    let mapped_summary = format!(
+        "<section class=\"card\"><h2>Mapped severity counts</h2><div class=\"summary\"><span>{} critical</span><span>{} high</span><span>{} medium</span><span>{} low</span><span>{} unclassified</span></div></section>",
+        counts.critical, counts.high, counts.medium, counts.low, counts.unclassified
+    );
+    let header_end = output
+        .find("</header>")
+        .ok_or_else(|| "Machunt HTML report is missing its header boundary.".to_owned())?
+        + "</header>".len();
+    output.insert_str(header_end, &mapped_summary);
+
+    let completeness = if scan.truncated || scan.other_findings != 0 || scan.deep_log_incomplete {
+        "Severity counts cover mapped findings only; the scan is incomplete, truncated, or has hidden findings. Review all notes and visible findings."
+    } else {
+        "Severity counts cover mapped findings only. Review notes for collector-specific visibility limits."
+    };
+    let finding_status = if counts.critical + counts.high == 0 {
+        "No mapped critical or high findings were recorded in this pass."
+    } else {
+        "Review mapped critical and high findings first; a finding is a review signal, not proof of compromise."
+    };
+    let next_steps = format!(
+        "<section class=\"card\"><h2>Next steps</h2><ul><li>{}</li><li>Review unexpected items against software you trust.</li><li>Rerun with appropriate privileges if system-owned items may not have been visible.</li><li>Verify flagged binaries with a trusted reputation source before taking action.</li></ul></section>",
+        escape_html(&format!("{completeness} {finding_status}"))
+    );
+    let footer = output
+        .find("<footer>")
+        .ok_or_else(|| "Machunt HTML report is missing its footer boundary.".to_owned())?;
+    output.insert_str(footer, &next_steps);
+    ensure_cli_report_bounded(output)
+}
+
+#[cfg(target_os = "macos")]
+fn ensure_cli_report_bounded(output: String) -> Result<String, String> {
+    if output.len() > MAX_CLI_REPORT_BYTES {
+        Err("Machunt CLI report exceeds the 2 MiB output limit.".to_owned())
+    } else {
+        Ok(output)
+    }
 }
 
 #[cfg(target_os = "macos")]
