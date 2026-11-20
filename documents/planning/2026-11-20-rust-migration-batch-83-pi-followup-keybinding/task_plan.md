@@ -4,7 +4,7 @@
 Map the pinned pi-rust `app.message.followUp` binding to Material chat behavior: send while idle, queue a follow-up while a turn is running, and show the effective shortcut in `/hotkeys` in all three languages.
 
 ## Next Step
-Push the reviewed local commit to `origin/main` and verify the remote tip and worktree.
+Continue the full-project migration from the remaining audited gaps.
 
 ## Current Phase
 Phase 5
@@ -35,8 +35,8 @@ Phase 5
 ### Phase 5: Delivery
 - [x] Update Pi integration and overall migration records
 - [x] Commit the verified batch
-- [ ] Push and verify the remote tip
-- **Status:** in progress; push remains
+- [x] Push and verify the remote tip
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |

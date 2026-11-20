@@ -13,7 +13,8 @@
 - Added the shared configurable binding with pinned platform defaults, consuming it before the multiline editor and routing idle/running states through existing Material send/queue paths.
 - Added localized `/hotkeys` output for the effective binding.
 - Independently reviewed focus/overlay eligibility, event consumption, configured shortcut collisions, and idle/running dispatch against existing Material guards.
-- Committed the verified code, integration records, and planning files locally as `fdbd9f0c` (`feat: map pi follow-up shortcut in material chat`); push verification is pending.
+- Committed the verified code, integration records, and planning files as `26e70907` (`feat: map pi follow-up shortcut in material chat`).
+- Pushed to `origin/main`; after a fresh fetch, both `HEAD` and `origin/main` resolved to `26e70907a7d00252b448c754e620dc18783cf055` and the worktree was clean.
 
 ### Verification Results
 | Check | Expected | Actual | Status |
