@@ -198,9 +198,41 @@ pub fn preview_hosts_update_from_entries(
 pub fn download_kudu_yara_rule_bundle(
     cancellation: &CancellationToken,
 ) -> Result<Vec<u8>, AppError> {
+    match download_kudu_yara_rule_bundle_with_version(cancellation, None)? {
+        KuduYaraRuleBundleDownload::Body(payload) => Ok(payload),
+        KuduYaraRuleBundleDownload::NotModified => Err(AppError::new(
+            "Kudu YARA 规则来源在未发送版本条件时返回了 HTTP 304。",
+        )),
+    }
+}
+
+#[derive(Debug)]
+pub enum KuduYaraRuleBundleDownload {
+    NotModified,
+    Body(Vec<u8>),
+}
+
+/// Download the fixed Kudu YARA endpoint, optionally asking the server to
+/// return HTTP 304 when the supplied validated cache version is still current.
+pub fn download_kudu_yara_rule_bundle_with_version(
+    cancellation: &CancellationToken,
+    current_version: Option<&str>,
+) -> Result<KuduYaraRuleBundleDownload, AppError> {
     let url = validate_https_url(KUDU_YARA_RULES_URL)?;
     if url.host_str() != Some("cloud.usekudu.com") || url.path() != "/api/yara-rules" {
         return Err(AppError::new("Kudu YARA 规则来源与固定地址不匹配。"));
+    }
+    let mut request_headers = "Accept: application/json\r\n"
+        .encode_utf16()
+        .collect::<Vec<_>>();
+    if let Some(version) = current_version {
+        if version.is_empty()
+            || version.encode_utf16().count() > 100
+            || version.chars().any(char::is_control)
+        {
+            return Err(AppError::new("Kudu YARA 当前缓存版本无效。"));
+        }
+        request_headers.extend(format!("X-Kudu-Rules-Version: {version}\r\n").encode_utf16());
     }
     let started = std::time::Instant::now();
     let mut payload = Vec::new();
@@ -212,6 +244,7 @@ pub fn download_kudu_yara_rule_bundle(
         "Kudu YARA 规则",
         std::time::Duration::from_secs(60),
         DEFAULT_HTTP_USER_AGENT,
+        Some(&request_headers),
         &mut |chunk| {
             payload.extend_from_slice(chunk);
             Ok(())
@@ -224,12 +257,21 @@ pub fn download_kudu_yara_rule_bundle(
             error
         }
     })?;
+    if status == 304 {
+        return if current_version.is_some() {
+            Ok(KuduYaraRuleBundleDownload::NotModified)
+        } else {
+            Err(AppError::new(
+                "Kudu YARA 规则来源在未发送版本条件时返回了 HTTP 304。",
+            ))
+        };
+    }
     if !(200..300).contains(&status) {
         return Err(AppError::new(format!(
             "Kudu YARA 规则来源返回 HTTP {status}；已拒绝重定向或非成功响应。"
         )));
     }
-    Ok(payload)
+    Ok(KuduYaraRuleBundleDownload::Body(payload))
 }
 
 fn check_cancelled(cancellation: &CancellationToken) -> Result<(), AppError> {
@@ -678,6 +720,7 @@ fn download_https_stream(
             source_label,
             timeout,
             user_agent,
+            None,
             &mut write_chunk,
         )?;
         if matches!(status, 301 | 302 | 303 | 307 | 308) {
@@ -734,6 +777,7 @@ fn http_get(
     source_label: &str,
     timeout: std::time::Duration,
     user_agent: &str,
+    request_headers: Option<&[u16]>,
     write_chunk: &mut impl FnMut(&[u8]) -> Result<(), AppError>,
 ) -> Result<(u32, Option<String>), AppError> {
     use std::ffi::c_void;
@@ -832,7 +876,7 @@ fn http_get(
     }
     check_download_cancelled(cancellation, source_label)?;
     unsafe {
-        WinHttpSendRequest(request.0, None, None, 0, 0, 0)
+        WinHttpSendRequest(request.0, request_headers, None, 0, 0, 0)
             .ok()
             .map_err(|error| AppError::new(format!("发送{source_label}请求失败：{error}")))?;
         WinHttpReceiveResponse(request.0, std::ptr::null_mut())

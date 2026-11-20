@@ -341,8 +341,9 @@ pub use high_resource_process::{
 };
 pub use hosts_update::{
     download_https_to_writer_with_options, download_kudu_yara_rule_bundle,
-    preview_hosts_update_from_entries, read_local_hosts_file, validate_hosts_update_request_path,
-    validate_hosts_update_result_path, write_hosts_update_failure_report, WindowsHostsUpdater,
+    download_kudu_yara_rule_bundle_with_version, preview_hosts_update_from_entries,
+    read_local_hosts_file, validate_hosts_update_request_path, validate_hosts_update_result_path,
+    write_hosts_update_failure_report, KuduYaraRuleBundleDownload, WindowsHostsUpdater,
 };
 pub use installed_applications::WindowsInstalledApplications;
 pub use invalid_shortcut_scan::WindowsInvalidShortcutScanner;
