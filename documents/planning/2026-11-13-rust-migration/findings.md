@@ -1680,3 +1680,8 @@ cat >> .planning/2026-11-13-rust-migration/task_plan.md <<'EOF'
 - Pinned `rpi-tui` defines `app.model.select` with default `Ctrl+L`; Batch 72 already maps the forward/backward model-cycle settings.
 - Material already has a model popup, search filter, and `model_picker_requested` path. No direct `app.model.select` keyboard mapping was found in the unified chat panel.
 - Candidate slice: read `settings.keybindings["app.model.select"]`, preserve Ctrl+L when unset, honor null/empty unbinding and valid string/array overrides, consume only while the composer is focused and no conflicting dialog/popup is active, and expose the resolved binding in `/hotkeys`.
+
+
+## 2026-11-20 Batch 76 Delivery
+- Added Material handling for pinned pi-rust `app.model.select` and corrected invalid non-empty keybinding arrays to fall back to defaults. Commit `ea62c80d` is pushed; local and remote `main` matched and the worktree was clean after delivery.
+- Current tracked extension inventory after Batch 76: 767 Rust, 553 JS/TS, 218 PowerShell scripts/modules/manifests plus 9 `.ps1xml`, 3 Python, 4 shell, 1 CMD/BAT, 0 Swift, and 0 C#. These counts include upstream/support files and are not feature parity or a migration percentage.

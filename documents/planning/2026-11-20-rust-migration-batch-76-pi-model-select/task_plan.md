@@ -6,7 +6,7 @@ Map the pinned pi-rust `app.model.select` keyboard action to the existing egui M
 
 ## Next Step
 
-Complete the final independent diff review, then commit and push the reviewed Batch 76 changes.
+Continue with the next verified pi-rust or cross-platform Rust parity gap; full project migration remains open.
 
 ## Current Phase
 Phase 5
@@ -42,9 +42,9 @@ Phase 5
 
 ### Phase 5: Delivery
 - [x] Review the staged Batch 76 files and verify the scope is issue-specific.
-- [ ] Commit only the reviewed Batch 76 files.
-- [ ] Push under the user's existing authorization and verify remote/worktree state.
-- **Status:** in_progress
+- [x] Commit only the reviewed Batch 76 files (`ea62c80d`).
+- [x] Push under the user's existing authorization and verify remote/worktree state.
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |

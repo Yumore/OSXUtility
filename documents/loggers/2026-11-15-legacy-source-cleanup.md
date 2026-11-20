@@ -398,3 +398,9 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - 当前 Git 跟踪扩展名统计：Rust 766、JS/TS 553、PowerShell 脚本/模块/清单 218、`.ps1xml` 9、Python 3、shell 4、CMD/BAT 1、Swift 0、C# 0。计数含上游、第三方、打包或支持文件，且不含子模块内部文件；不能用作迁移百分比。
 - 尚未闭环的范围包括 Kudu 完整扫描覆盖、pi-rust 剩余 TUI 键位与扩展接缝、Cleaner Plus Python 工作流和源码可达性复核、Android CleanAD 子仓库的配方执行迁移及设备证据，以及 Windows/Linux 目标构建和运行验证。
 - Batch 75 的 macOS POSIX crate 与统一应用锁定离线 Cargo 检查通过；Linux target 因当前环境缺少标准库无法编译。未运行测试、release 打包、GUI/运行时或设备验证。
+
+
+## 2026-11-20 Batch 76 Rust migration status
+- Batch 76 `app.model.select` Material shortcut is committed and pushed as `ea62c80d`. Current tracked extension inventory: Rust 767, JS/TS 553, PowerShell scripts/modules/manifests 218 plus 9 `.ps1xml`, Python 3, shell 4, CMD/BAT 1, Swift/C# 0. Counts include upstream/support code and do not express migration percentage.
+- The project is not fully migrated. Remaining gates include Kudu scan coverage, pi-rust TUI/extension gaps, Cleaner Plus Python feature parity, Android CleanAD recipe migration/device evidence, cross-platform Windows/Linux checks, and legacy reachability review. No legacy source was deleted in Batch 76.
+- Batch 76 focused formatting, diff/planning checks, and locked offline macOS host Cargo check passed. No tests or GUI/runtime verification were performed.

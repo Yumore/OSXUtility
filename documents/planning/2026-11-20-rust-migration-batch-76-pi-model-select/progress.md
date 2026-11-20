@@ -8,4 +8,6 @@
 - Updated pi-rust integration demand/logger. Source review is underway; formatting and host compile remain pending.
 - Split `ModelCycleDirection` into its own Rust file to satisfy the project one-type-per-file rule.
 - Focused Rust formatting, `git diff --check`, and planning validation passed. Locked offline macOS host `cargo check --jobs 6 --target x86_64-apple-darwin -p app-unified --bin osxutility-unified` passed; only existing Android/Homebrew dead-code warnings and the `block 0.1.6` future-incompatibility warning remain.
-- No tests or GUI/runtime/platform behavior were exercised. Independent review and delivery remain.
+- No tests or GUI/runtime/platform behavior were exercised. Independent review and delivery are complete.
+- Independent review completed with no unresolved omissions or regressions. Batch 76 was committed as `ea62c80d` and pushed to `origin/main`; verified `main == origin/main` and a clean worktree.
+- Batch 76 is one UI parity slice only. Full pi-rust integration and whole-project Rust migration remain open.
