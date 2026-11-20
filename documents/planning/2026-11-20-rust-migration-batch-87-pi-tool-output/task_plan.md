@@ -4,7 +4,7 @@
 Preserve pi-rust tool results in chat history and render them in the Rust egui Material UI with a global expand/collapse control.
 
 ## Next Step
-Stage only the Batch 87 code, demand, logger, and planning records; commit and push the focused migration batch, then verify the remote tip.
+Start the next pi-rust TUI parity batch in its own planning directory.
 
 ## Current Phase
 Phase 5: Delivery
@@ -36,9 +36,9 @@ Phase 5: Delivery
 - **Status:** complete
 
 ### Phase 5: Delivery
-- [ ] Commit the focused code and documentation change
-- [ ] Push to origin/main and verify the remote commit
-- **Status:** in_progress
+- [x] Commit the focused code and documentation change
+- [x] Push to origin/main and verify the remote commit
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |

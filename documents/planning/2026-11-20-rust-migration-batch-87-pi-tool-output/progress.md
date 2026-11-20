@@ -3,7 +3,7 @@
 ## Session: 2026-11-20
 
 ### Current Status
-- **Phase:** 5 - Delivery
+- **Phase:** Complete
 - **Started:** 2026-11-20
 
 ### Actions Taken
@@ -18,6 +18,7 @@
 - Read the generated plan templates after an initial patch mismatch, then updated the plan against the exact file structure.
 - Independently reviewed chronological insertion around streamed assistant text, multiple tool IDs, restored history, session/fork preference loading, failed writes, localization placeholders, and snapshot updates. A post-push upstream-source audit found that Bash also sends full snapshots; corrected the handler to replace updates and recorded the correction in a follow-up commit without rewriting the pushed Batch 87 commit.
 - Updated the pi-rust integration demand matrix and the existing pi-rust and cross-platform migration logs; recorded specialized Bash terminal, edit diff, and plan/todo panels as remaining parity work.
+- Pushed feature commit `884ee301` and corrective commit `4b510438`; fetched `origin/main` and verified it points to `4b510438807aa1dcc7f4a25747214733d006b988`, equal to local `HEAD`. Working tree was clean at verification time.
 
 ### Test Results
 | Validation | Expected | Actual | Status |
@@ -35,3 +36,4 @@
 | A later plan update expected a different phase heading than the generated template uses. | Re-read the plan and updated each file with the exact existing structure. |
 | First Cargo check failed because the new public `ChatToolExecutionStatus` type was not re-exported by `app-agent`. | Added the missing public re-exports in `app-agent/src/lib.rs`; rerun the same focused check. |
 | Post-push review initially formatted the new Bash snapshot branch differently from rustfmt output. | Ran rustfmt on the changed UI file and reran formatting/diff/planning checks successfully. |
+| Post-push source audit found the Batch 87 Bash handler treated complete output snapshots as deltas. | Changed Bash updates to replace the latest snapshot, preserved streamed output at completion, recompiled the app, and pushed corrective commit `4b510438` without rewriting the earlier pushed commit. |
