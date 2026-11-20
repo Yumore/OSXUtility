@@ -4,10 +4,10 @@
 Classify remaining non-Rust source families by actual build/runtime reachability and identify bounded Rust migration or cleanup candidates.
 
 ## Next Step
-Commit and push the reviewed source-family reachability audit.
+Continue with the prioritized feature-parity gaps; this audit records prerequisites and does not authorize deleting retained sources.
 
 ## Current Phase
-Phase 1: Requirements & Discovery
+Completed
 
 ## Phases
 
@@ -25,11 +25,13 @@ Phase 1: Requirements & Discovery
 
 ### Phase 3: Verification
 - [x] Review evidence and confirm no source deletions are included
+- [x] Record the Kudu per-source compile gap, Windows/POSIX scope, include-path safety boundary, and remaining parity gates
 - **Status:** complete
 
 ### Phase 4: Delivery
-- [ ] Commit and push the audit record
-- **Status:** in_progress
+- [x] Review the audit record and run `git diff --check`
+- [x] Commit and push the audit record
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |
