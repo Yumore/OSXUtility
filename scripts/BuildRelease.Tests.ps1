@@ -1,10 +1,9 @@
 $toolRoot = Split-Path -Parent $PSScriptRoot
 
 Describe 'Legacy maintenance static hygiene' {
-    It 'does not include Dism++ in active build or CLI compatibility entry points' {
+    It 'does not include Dism++ in the active build entry point' {
         $activeFiles = @(
-            (Join-Path $toolRoot 'scripts\BuildDefenderExe.ps1'),
-            (Join-Path $toolRoot 'scripts\InvokeDefenderMaintenance.ps1')
+            (Join-Path $toolRoot 'scripts\BuildDefenderExe.ps1')
         )
         foreach ($path in $activeFiles) {
             (Get-Content -LiteralPath $path -Raw -Encoding UTF8) | Should Not Match 'DismPlusRuntime|Dism\+\+|dismPlus'

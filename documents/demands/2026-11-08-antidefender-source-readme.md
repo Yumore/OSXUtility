@@ -1,4 +1,4 @@
-# 2026-11-18 AntiDefender 原工程说明与 Rust 迁移状态
+# 2026-11-20 AntiDefender 原工程说明与 Rust 迁移状态
 
 来源：迁入前的 `~/workspace/Library/AntiDefender/README.md`。本文记录该来源的功能说明，并随 Rust 迁移同步修订当前实现状态。
 
@@ -50,15 +50,15 @@ Rust 主程序、维护 CLI 和每日计划任务都会把操作日志写入工�
 - 软件搬家先让用户选择非系统固定盘，再扫描并逐项给出建议目录；扫描不会自动创建目录或移动程序。
 - 旧隔离数据迁入 `runtimes/quarantine/`，运行日志统一保存在 `reports/YYYYMMDD/`。
 
-## 旧版 PowerShell 维护脚本（源码保留，不随 Rust 发行包提供）
+## Rust Defender CLI 维护入口
 
-以下命令仅用于迁移追溯和本地旧脚本兼容核对；当前产品功能请使用 Rust GUI 或 CLI。它们不代表发行包包含 PowerShell 维护引擎。
+以下命令直接调用仓库根目录的 Rust `antidefender-cli.exe`。先构建 AntiDefender CLI，再从仓库根目录或将 CLI 所在目录作为当前目录运行。
 
-`scripts/InvokeDefenderMaintenance.ps1` 现在只保留旧参数入口并转发到仓库根目录已构建的 `antidefender-cli.exe`；使用前需要先构建 CLI。原 PowerShell 维护实现已归档到 `runtimes/backups/legacy/scripts/`。`-SkipSignatureUpdate` 可用于 Rust CLI 支持该选项的扫描/定义更新模式；`CombinedScan` 的 `LocalScan` 模式会拒绝定义更新选项。
+旧版 `scripts/InvokeDefenderMaintenance.ps1` 参数转发器已删除，维护模式由 Rust CLI 直接提供。原 PowerShell 维护实现仍归档在 `runtimes/backups/legacy/scripts/` 供迁移追溯。`-SkipSignatureUpdate` 可用于 Rust CLI 支持该选项的扫描/定义更新模式；`CombinedScan` 的 `LocalScan` 模式会拒绝定义更新选项。
 
 `scripts/release/AntiDefenderEngineRelease.ps1` 也保留兼容入口，将原有维护模式和参数转发到 Rust CLI；原 PowerShell 实现已归档至 `runtimes/backups/legacy/scripts/release/`。
 
-Defender 引擎检查直接运行 `antidefender-cli.exe defender engine-check`。Rust 诊断按原顺序检查 Defender 平台目录、Program Files、Program Files (x86) 和 PATH，并读取 MpCmdRun 文件版本；扫描器执行时只从原有系统目录解析 MpCmdRun，不会执行 PATH 中的同名程序。完成替代与调用点审计后，活动 PowerShell 转发入口及归档实现均已删除。
+Defender 引擎检查直接运行 `antidefender-cli.exe defender engine-check`。Rust 诊断按原顺序检查 Defender 平台目录、Program Files、Program Files (x86) 和 PATH，并读取 MpCmdRun 文件版本；扫描器执行时只从原有系统目录解析 MpCmdRun，不会执行 PATH 中的同名程序。`scripts/release/AntiDefenderEngineRelease.ps1` 仍是单独的发行兼容入口；本节维护命令无需 PowerShell 转发器。
 
 ### Defender 扫描（旧版 `-Mode Scan`）
 
@@ -66,25 +66,25 @@ Defender 引擎检查直接运行 `antidefender-cli.exe defender engine-check`�
 
 ```powershell
 # 默认快速扫描（先更新签名再扫描）
-.\scripts\InvokeDefenderMaintenance.ps1 -Mode Scan
+.\antidefender-cli.exe -Mode Scan
 
 # 已有签名由管理员确认时，跳过本次扫描前的 Defender 签名更新
-.\scripts\InvokeDefenderMaintenance.ps1 -Mode Scan -SkipSignatureUpdate
+.\antidefender-cli.exe -Mode Scan -SkipSignatureUpdate
 
 # 完全扫描
-.\scripts\InvokeDefenderMaintenance.ps1 -Mode Scan -ScanLevel Full
+.\antidefender-cli.exe -Mode Scan -ScanLevel Full
 
 # 自定义扫描：扫描指定文件或目录
-.\scripts\InvokeDefenderMaintenance.ps1 -Mode Scan -ScanLevel Custom -CustomPath "C:\Users\me\Downloads"
+.\antidefender-cli.exe -Mode Scan -ScanLevel Custom -CustomPath "C:\Users\me\Downloads"
 
 # 自定义扫描 + 启动扇区扫描 + 检测后不执行清理
-.\scripts\InvokeDefenderMaintenance.ps1 -Mode Scan -ScanLevel Custom -CustomPath "D:\Data" -BootSectorScan -DisableRemediation
+.\antidefender-cli.exe -Mode Scan -ScanLevel Custom -CustomPath "D:\Data" -BootSectorScan -DisableRemediation
 
 # 限制 CPU 占用、设置扫描超时天数、返回实际 HRESULT
-.\scripts\InvokeDefenderMaintenance.ps1 -Mode Scan -ScanLevel Full -CpuThrottling 30 -TimeoutDays 2 -ReturnHR
+.\antidefender-cli.exe -Mode Scan -ScanLevel Full -CpuThrottling 30 -TimeoutDays 2 -ReturnHR
 
 # 取消正在进行的快速/完全扫描
-.\scripts\InvokeDefenderMaintenance.ps1 -Mode Scan -CancelScan
+.\antidefender-cli.exe -Mode Scan -CancelScan
 ```
 
 扫描参数：
@@ -108,35 +108,35 @@ Defender 引擎检查直接运行 `antidefender-cli.exe defender engine-check`�
 
 ```powershell
 # 只读：验证文件/目录是否被排除
-.\scripts\InvokeDefenderMaintenance.ps1 -Mode DefenderManage -DefenderCommand CheckExclusion -TargetPath "C:\Users\me\Downloads\app.exe"
+.\antidefender-cli.exe -Mode DefenderManage -DefenderCommand CheckExclusion -TargetPath "C:\Users\me\Downloads\app.exe"
 
 # 只读：验证云保护 (MAPS) 连接
-.\scripts\InvokeDefenderMaintenance.ps1 -Mode DefenderManage -DefenderCommand ValidateMapsConnection
+.\antidefender-cli.exe -Mode DefenderManage -DefenderCommand ValidateMapsConnection
 
 # 只读：检查文件信任状态
-.\scripts\InvokeDefenderMaintenance.ps1 -Mode DefenderManage -DefenderCommand TrustCheck -TargetPath "C:\Windows\System32\notepad.exe"
+.\antidefender-cli.exe -Mode DefenderManage -DefenderCommand TrustCheck -TargetPath "C:\Windows\System32\notepad.exe"
 
 # 只读：列出动态安全智能 / 自定义 ASR 规则 / ECS 连接 / 隔离项 / OSCA 状态
-.\scripts\InvokeDefenderMaintenance.ps1 -Mode DefenderManage -DefenderCommand ListDynamicSignatures
-.\scripts\InvokeDefenderMaintenance.ps1 -Mode DefenderManage -DefenderCommand ListCustomAsr
-.\scripts\InvokeDefenderMaintenance.ps1 -Mode DefenderManage -DefenderCommand DisplayEcsConnection
-.\scripts\InvokeDefenderMaintenance.ps1 -Mode DefenderManage -DefenderCommand ListQuarantine
-.\scripts\InvokeDefenderMaintenance.ps1 -Mode DefenderManage -DefenderCommand Osca
+.\antidefender-cli.exe -Mode DefenderManage -DefenderCommand ListDynamicSignatures
+.\antidefender-cli.exe -Mode DefenderManage -DefenderCommand ListCustomAsr
+.\antidefender-cli.exe -Mode DefenderManage -DefenderCommand DisplayEcsConnection
+.\antidefender-cli.exe -Mode DefenderManage -DefenderCommand ListQuarantine
+.\antidefender-cli.exe -Mode DefenderManage -DefenderCommand Osca
 
 # 写入：收集诊断日志（可选 -DlpTrace 与 -SupportLogLocation）
-.\scripts\InvokeDefenderMaintenance.ps1 -Mode DefenderManage -DefenderCommand CollectDiagnostics -Apply -ConfirmationPhrase "DEFENDER-MANAGE"
+.\antidefender-cli.exe -Mode DefenderManage -DefenderCommand CollectDiagnostics -Apply -ConfirmationPhrase "DEFENDER-MANAGE"
 
 # 写入：按威胁名还原隔离项（-RestoreAll 还原全部同名项）
-.\scripts\InvokeDefenderMaintenance.ps1 -Mode DefenderManage -DefenderCommand RestoreQuarantine -ThreatName "Trojan:Win32/Example" -Apply -ConfirmationPhrase "DEFENDER-MANAGE"
+.\antidefender-cli.exe -Mode DefenderManage -DefenderCommand RestoreQuarantine -ThreatName "Trojan:Win32/Example" -Apply -ConfirmationPhrase "DEFENDER-MANAGE"
 
 # 写入：按隔离文件路径还原隔离项
-.\scripts\InvokeDefenderMaintenance.ps1 -Mode DefenderManage -DefenderCommand RestoreQuarantine -TargetPath "C:\...\quarantined.exe" -Apply -ConfirmationPhrase "DEFENDER-MANAGE"
+.\antidefender-cli.exe -Mode DefenderManage -DefenderCommand RestoreQuarantine -TargetPath "C:\...\quarantined.exe" -Apply -ConfirmationPhrase "DEFENDER-MANAGE"
 
 # 写入：还原签名定义（-DefinitionAction All|DynamicSignatures|Engine）
-.\scripts\InvokeDefenderMaintenance.ps1 -Mode DefenderManage -DefenderCommand RemoveDefinitions -DefinitionAction All -Apply -ConfirmationPhrase "DEFENDER-MANAGE"
+.\antidefender-cli.exe -Mode DefenderManage -DefenderCommand RemoveDefinitions -DefinitionAction All -Apply -ConfirmationPhrase "DEFENDER-MANAGE"
 
 # 写入：重新启用 Defender
-.\scripts\InvokeDefenderMaintenance.ps1 -Mode DefenderManage -DefenderCommand EnableAntivirus -Apply -ConfirmationPhrase "DEFENDER-MANAGE"
+.\antidefender-cli.exe -Mode DefenderManage -DefenderCommand EnableAntivirus -Apply -ConfirmationPhrase "DEFENDER-MANAGE"
 ```
 
 只读命令：`CheckExclusion`、`ValidateMapsConnection`、`TrustCheck`、`ListDynamicSignatures`、`ListCustomAsr`、`DisplayEcsConnection`、`ListQuarantine`、`Osca`。
@@ -155,13 +155,13 @@ Defender 引擎检查直接运行 `antidefender-cli.exe defender engine-check`�
 
 ```powershell
 # 全盘扫描（递归扫描 C:\Users，对应 BaguetteAV 的“全盘扫描”）
-.\scripts\InvokeDefenderMaintenance.ps1 -Mode ClamScan
+.\antidefender-cli.exe -Mode ClamScan
 
 # 自定义扫描指定目录
-.\scripts\InvokeDefenderMaintenance.ps1 -Mode ClamScan -CustomPath "D:\Downloads"
+.\antidefender-cli.exe -Mode ClamScan -CustomPath "D:\Downloads"
 
 # 等价写法（显式声明自定义扫描）
-.\scripts\InvokeDefenderMaintenance.ps1 -Mode ClamScan -ScanLevel Custom -CustomPath "D:\Downloads"
+.\antidefender-cli.exe -Mode ClamScan -ScanLevel Custom -CustomPath "D:\Downloads"
 ```
 
 扫描结果按 ClamAV 退出码归类：`0` 无威胁（Success）、`1` 发现威胁（Partial）、其他为错误（Partial/Failure），并解析出病毒库签名数、扫描文件数与威胁明细。
@@ -185,7 +185,7 @@ Kudu 恶意软件扫描使用另一套云端 YARA bundle，不与 ReversingLabs 
 5. **可疑驱动**：运行中的驱动名称含 `hide`、`hook`、`stealth`、`rootkit`。
 
 ```powershell
-.\scripts\InvokeDefenderMaintenance.ps1 -Mode RootkitDetect
+.\antidefender-cli.exe -Mode RootkitDetect
 ```
 
 检测为只读，不修改任何内容；发现可疑项时状态为 `Partial`，否则为 `Success`。

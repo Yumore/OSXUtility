@@ -1900,3 +1900,10 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - 本批只展示 POSIX `history.json` 中已有的扫描记录；未新增 POSIX 手动扫描历史，也未迁移清理回执、删除记录或 Windows 专属 App Space 清理提供器。
 - collector 定向 Rustfmt、`git diff --check` 和锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。`main.rs` 全文件 rustfmt 检查报告大量无关的既有格式差异，本批未扩大格式化范围。编译仍有既有 dead-code 警告及 `block 0.1.6` future-incompatibility 提示。
 - 未运行测试、UI/运行验证或 Windows/Linux 目标构建。详细复核和边界见 `documents/planning/2026-11-20-rust-migration-batch-71-kudu-posix-dashboard-history/`；整体 Rust 迁移与旧语言清理仍在进行。
+
+## 2026-11-20 Batch 74 Defender CLI 入口与转发器清理
+
+- 删除只负责参数转换并调用 `antidefender-cli.exe` 的 `scripts/InvokeDefenderMaintenance.ps1`。现行 Windows 维护示例改为直接运行 Rust CLI；SHA-256 清单及静态卫生脚本不再引用已删除的转发器。历史迁移文档和归档脚本保留其当时的准确记录。
+- 源码对照确认原入口公开的 19 个模式都存在 Rust 大小写不敏感解析与 `run()` 分派分支；活动 Release 部署 Rust GUI/CLI，不调用该脚本。此项只移除冗余转发层，不代表 PowerShell 构建脚本、其他兼容入口、归档实现或上游非 Rust 代码已迁完。
+- 当前跟踪源码族计数：Rust 758、JS/TS 553、PowerShell-family 227、Python 3、shell 4、CMD/BAT 1、Swift 0、C# 0。计数包含上游和支持代码，不是功能迁移率。
+- `git diff --check`、模式解析/分派静态对照、SHA-256 清单顺序和失效路径检查通过。未运行测试、构建、Windows PowerShell 或 Windows 目标；Windows 运行和外部脚本调用者影响未实机验证。详细记录见 `documents/planning/2026-11-20-rust-migration-batch-74-defender-cli-entry/`。

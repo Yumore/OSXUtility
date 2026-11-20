@@ -6,6 +6,7 @@
 
 ## 结论摘要
 
+- 2026-11-20 Defender CLI 入口清理：旧 `InvokeDefenderMaintenance.ps1` 只转发参数到 Rust CLI，已删除；当前文档示例直接调用 `antidefender-cli.exe`。Rust 模式解析与运行分派静态对照覆盖原入口的 19 个模式。Windows 目标构建和运行未验证。
 - 不直接导入整套 PowerShell/XAML GUI 或第二套工具。AntiDefender 已有大量 Rust 页面和 provider，应先复用并按功能核对缺口。
 - 构建/发行入口现指向 Rust `-MainOnly` GUI/CLI 与 CLI `PrepareReleaseAssets`；发行 allowlist 排除旧 C# Engine、MaterialSkin、捆绑 PowerShell 7 及旧脚本，只保留 app 运行依赖和 Rust 消费的数据/规则。该结果是脚本静态复核，不是已验证 ZIP。
 - Windows 激活 Rust GUI/CLI 主链路已实现；本机 WMI 读取和 `/ato` 真实执行未验证。
@@ -14,7 +15,7 @@
 - RAPR 仓库标注 GPL-2.0，文档警告误删驱动可能导致设备失效或系统无法启动；只作行为与风险参考。
 - 所有激活能力限定正版授权；不检索或集成第三方激活器。
 - HTCondor 已由用户确认是笔误，因此不作为软件候选。
-- 旧维护引擎 `-ConfigDirectory` 配置根覆盖此前未在 Rust CLI 等价接通；当前源码已接入审计、迁移预检/执行/还原、软件目录扫描和清理，并对显式目录或必需配置文件缺失 fail closed。默认发现顺序保持不变；workspace `cargo check` 已通过，Windows 真实配置文件行为尚未验证。Win11 兼容性模式不纳入此适配：权威入口 `scripts/InvokeDefenderMaintenance.ps1` 虽将参数传给 `Get-DefenderWin11UpgradePreflight`，但活动模块 `scripts/modules/Win11UpgradeCompatibility.psm1` 的预检只读注册表、未读取配置；活动 Apply 函数也没有 `ConfigDirectory` 参数或配置读取。`scripts/archive/DefenderMaintenanceRelease.ps1` 中出现的旧策略读取属于 `BuildDefenderExe.ps1` 明确排除的归档副本，不代表当前可达行为。
+- 旧维护引擎 `-ConfigDirectory` 配置根覆盖此前未在 Rust CLI 等价接通；当前源码已接入审计、迁移预检/执行/还原、软件目录扫描和清理，并对显式目录或必需配置文件缺失 fail closed。默认发现顺序保持不变；workspace `cargo check` 已通过，Windows 真实配置文件行为尚未验证。Win11 兼容性模式不纳入此适配：历史入口曾将参数传给 `Get-DefenderWin11UpgradePreflight`，但旧模块 `scripts/modules/Win11UpgradeCompatibility.psm1` 的预检只读注册表、未读取配置；旧 Apply 函数也没有 `ConfigDirectory` 参数或配置读取。`scripts/archive/DefenderMaintenanceRelease.ps1` 中出现的旧策略读取属于 `BuildDefenderExe.ps1` 明确排除的归档副本，不代表当前可达行为。
 
 ## 来源与本地实现
 
