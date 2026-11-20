@@ -793,3 +793,11 @@
 - Focused rustfmt, planning validation, `git diff --check`, and locked offline macOS host app-unified Cargo check passed with existing Android/Homebrew dead-code and `block 0.1.6` future-incompatibility warnings. No tests, GUI/runtime, or Windows/Linux target validation were run.
 - Details: `documents/planning/2026-11-20-rust-migration-batch-89-bash-command-sum/`.
 - Batch 89 implementation commit `16fbcd04729b66354d7df613f4a84d4e9fbc4706` is pushed and verified on `origin/main`.
+
+## 2026-11-20 Batch 94 Material plan/todo summary
+
+- Added one current Material panel for plan and todo summaries. Successful `plan_mode_start`, `plan_mode_complete`, and `todo` results update it in place; failed or malformed tool results remain ordinary tool cards. Valid `/plan` extension messages update the same panel and suppress their duplicate command output.
+- Session startup, compaction, tree navigation, and fork restore the latest `plan-mode`, `todo`, and legacy `todo-state` records from the active tip ancestry, replayed by sequence. Successful plan/todo tool-result history is folded into the summary instead of rendering duplicate cards.
+- Plan text is limited to 32 KiB and 256 lines; todo lists are limited to 200 rows, 2 KiB per label, 32 bytes per status, and 64 KiB aggregate text. Plan details and todo rows scroll within capped Material areas. Labels are localized for Simplified Chinese, Traditional Chinese, and English.
+- Focused formatting, `git diff --check`, and locked offline macOS host `cargo check -p app-agent -p app-unified --locked --offline` passed. Existing Android/Homebrew dead-code and `block 0.1.6` future-compatibility warnings remain. No tests, GUI interaction, or Windows/Linux target/runtime validation were performed. No commit or push was created.
+- Upstream reference: `bigfish1913/pi-rust` commit `668d7d7b570954715f7781bf22e005ad83d51b2e` (MIT). Details: `documents/planning/2026-11-20-rust-migration-batch-94-pi-plan-todo/`.

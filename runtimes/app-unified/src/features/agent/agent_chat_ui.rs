@@ -43,6 +43,9 @@ use self::scoped_models_selector::{scoped_model_key, ScopedModelsAction, ScopedM
 #[path = "agent_chat_ui/share_dialog.rs"]
 mod share_dialog;
 use self::share_dialog::ShareDialog;
+#[path = "agent_chat_ui/plan_todo_panel.rs"]
+mod plan_todo_panel;
+use self::plan_todo_panel::PlanTodoPanel;
 
 const MAX_CHAT_IMAGES: usize = 4;
 const MAX_CHAT_IMAGE_BYTES: usize = 5 * 1024 * 1024;
@@ -813,6 +816,7 @@ pub(crate) struct AgentChatPanel {
     text_attachments: Vec<ChatTextAttachment>,
     text_attachment_error: bool,
     queued_messages: Vec<app_agent::ChatQueuedMessage>,
+    plan_todo_panel: PlanTodoPanel,
     pending_queue_submission: Option<PendingQueueSubmission>,
     queue_clear_pending: bool,
     queue_restore_pending: bool,
@@ -1706,6 +1710,7 @@ impl AgentChatPanel {
             self.show_tools_selector(ui.ctx(), language);
             self.show_scoped_models_selector(ui.ctx(), language);
 
+            self.plan_todo_panel.show(ui, theme, language);
             self.show_queue_panel(ui, theme, language);
             let mut composer_enabled = self.pending_queue_submission.is_none()
                 && self.oauth_busy.is_none()
@@ -6126,6 +6131,7 @@ impl AgentChatPanel {
                     usage,
                     retry_supported,
                     thinking_level,
+                    plan_todo_state,
                     queued_messages,
                     resources,
                     extension_commands,
@@ -6165,6 +6171,7 @@ impl AgentChatPanel {
                     self.reset_prompt_history_navigation();
                     self.messages = history;
                     self.tool_outputs_expanded = tool_outputs_expanded;
+                    self.plan_todo_panel.set_state(plan_todo_state);
                     self.tool_outputs_expansion_pending = None;
                     self.show_latest_transcript();
                     self.model = Some(model);
@@ -6347,10 +6354,12 @@ impl AgentChatPanel {
                     sessions,
                     usage,
                     retry_supported,
+                    plan_todo_state,
                 }) => {
                     self.clear_durable_views();
                     self.clear_usage_details();
                     self.messages = history;
+                    self.plan_todo_panel.set_state(plan_todo_state);
                     self.show_latest_transcript();
                     self.sessions = sessions;
                     if usage.is_some() {
@@ -6395,6 +6404,7 @@ impl AgentChatPanel {
                     current_entry_id,
                     usage,
                     retry_supported,
+                    plan_todo_state,
                 }) => {
                     self.clear_durable_views();
                     self.clear_usage_details();
@@ -6402,6 +6412,7 @@ impl AgentChatPanel {
                         self.messages = history;
                         self.show_latest_transcript();
                     }
+                    self.plan_todo_panel.set_state(plan_todo_state);
                     self.current_tree_entry_id = current_entry_id.clone();
                     self.tree_selected = current_entry_id.clone();
                     self.tree_label_entry_id = current_entry_id.clone();
@@ -6546,7 +6557,10 @@ impl AgentChatPanel {
                     name,
                     result,
                     execution_ms,
+                    plan_todo_state,
+                    plan_todo_updated,
                 }) => {
+                    self.plan_todo_panel.set_state(plan_todo_state);
                     self.extension_command_running = false;
                     self.extension_command_flow = None;
                     self.extension_command_output = None;
@@ -6563,6 +6577,9 @@ impl AgentChatPanel {
                         });
                     if self.extension_command_activity.len() > 64 {
                         self.extension_command_activity.remove(0);
+                    }
+                    if plan_todo_updated {
+                        continue;
                     }
                     match result {
                         Ok(Some(value)) if value.is_null() => {}
@@ -6674,6 +6691,7 @@ impl AgentChatPanel {
                     usage,
                     retry_supported,
                     thinking_level,
+                    plan_todo_state,
                     queued_messages,
                     resources,
                     extension_commands,
@@ -6688,6 +6706,7 @@ impl AgentChatPanel {
                     self.reset_prompt_history_navigation();
                     self.messages = history;
                     self.tool_outputs_expanded = tool_outputs_expanded;
+                    self.plan_todo_panel.set_state(plan_todo_state);
                     self.tool_outputs_expansion_pending = None;
                     self.show_latest_transcript();
                     self.clear_durable_views();
@@ -6844,12 +6863,19 @@ impl AgentChatPanel {
                         self.insert_tool_execution(execution);
                     }
                 }
+                Ok(ChatEvent::PlanTodoUpdated(state)) => {
+                    self.plan_todo_panel.set_state(state);
+                }
                 Ok(ChatEvent::Finished {
                     final_text,
                     failed,
                     history,
                     retry_supported,
+                    plan_todo_state,
                 }) => {
+                    if let Some(state) = plan_todo_state {
+                        self.plan_todo_panel.set_state(state);
+                    }
                     if let Some(history) = history {
                         self.messages = history;
                         self.show_latest_transcript();
@@ -8095,6 +8121,8 @@ impl AgentChatPanel {
         self.command_markdown = None;
         self.current_session_id = None;
         self.messages.clear();
+        self.plan_todo_panel
+            .set_state(app_agent::ChatPlanTodoState::default());
         self.show_latest_transcript();
         self.attachments.clear();
         self.text_attachments.clear();

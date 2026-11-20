@@ -18,6 +18,10 @@ pub use rpi_tools as tools;
 pub use rpi_tui as tui;
 
 mod chat;
+mod chat_plan_todo_item;
+mod chat_plan_todo_plan;
+mod chat_plan_todo_state;
+mod chat_plan_todo_update;
 mod native_extension;
 mod native_extension_packages;
 mod native_extension_trust;
@@ -42,6 +46,10 @@ pub use chat::{
     ChatSkill, ChatStartupOptions, ChatToolExecution, ChatToolExecutionStatus, ChatToolState,
     ChatTreeTarget, ChatUsage, ChatUsageDetails,
 };
+pub use chat_plan_todo_item::ChatPlanTodoItem;
+pub use chat_plan_todo_plan::ChatPlanTodoPlan;
+pub use chat_plan_todo_state::ChatPlanTodoState;
+pub use chat_plan_todo_update::ChatPlanTodoUpdate;
 pub use native_extension::NativeExtension;
 pub use native_extension_packages::{
     canonicalize_native_extension_source_path, check_prebuilt_native_extension_update,

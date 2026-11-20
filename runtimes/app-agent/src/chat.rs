@@ -10,7 +10,10 @@
 use crate::native_renderers::{
     ChatExtensionRenderKind, ChatExtensionRenderRequest, ChatExtensionRenderResult,
 };
-use crate::{agent, ai, cli, ChatOAuthFailure, ChatOAuthPrompt, ChatOAuthProvider};
+use crate::{
+    agent, ai, cli, ChatOAuthFailure, ChatOAuthPrompt, ChatOAuthProvider, ChatPlanTodoItem,
+    ChatPlanTodoState, ChatPlanTodoUpdate,
+};
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -42,6 +45,12 @@ const MAX_ACTIVE_TOOL_NAMES: usize = 1024;
 const MAX_ACTIVE_TOOL_NAME_BYTES: usize = 256 * 1024;
 const MAX_CHAT_THEMES: usize = 32;
 const MAX_CHAT_THEME_JSON_BYTES: usize = 128 * 1024;
+const MAX_PLAN_TEXT_BYTES: usize = 32 * 1024;
+const MAX_PLAN_LINES: usize = 256;
+const MAX_TODO_ITEMS: usize = 200;
+const MAX_TODO_TEXT_BYTES: usize = 2 * 1024;
+const MAX_TODO_STATUS_BYTES: usize = 32;
+const MAX_TODO_TOTAL_BYTES: usize = 64 * 1024;
 static ACTIVE_EXTENSION_RENDER_BATCHES: AtomicUsize = AtomicUsize::new(0);
 
 struct ExtensionRenderWorkerPermit;
@@ -423,6 +432,7 @@ pub enum ChatEvent {
         usage: Option<ChatUsage>,
         retry_supported: bool,
         thinking_level: ai::types::ThinkingLevel,
+        plan_todo_state: ChatPlanTodoState,
         queued_messages: Vec<ChatQueuedMessage>,
         resources: ChatResources,
         extension_commands: Vec<ChatExtensionCommand>,
@@ -439,6 +449,7 @@ pub enum ChatEvent {
     ThinkingVisibilityOverrideChanged(Result<Option<bool>, ChatFailure>),
     ToolOutputsExpanded(Result<bool, ChatFailure>),
     ToolExecutionUpdated(ChatToolExecution),
+    PlanTodoUpdated(ChatPlanTodoState),
     QueueUpdated(Vec<ChatQueuedMessage>),
     QueueRestored(Result<Vec<ChatQueueRestoreMessage>, ChatFailure>),
     QueueAccepted {
@@ -451,6 +462,7 @@ pub enum ChatEvent {
         sessions: Vec<ChatSessionInfo>,
         usage: Option<ChatUsage>,
         retry_supported: bool,
+        plan_todo_state: ChatPlanTodoState,
     },
     TreeLoaded {
         targets: Vec<ChatTreeTarget>,
@@ -461,6 +473,7 @@ pub enum ChatEvent {
         current_entry_id: Option<String>,
         usage: Option<ChatUsage>,
         retry_supported: bool,
+        plan_todo_state: ChatPlanTodoState,
     },
     SessionForked {
         history: Vec<ChatMessage>,
@@ -474,6 +487,7 @@ pub enum ChatEvent {
         usage: Option<ChatUsage>,
         retry_supported: bool,
         thinking_level: ai::types::ThinkingLevel,
+        plan_todo_state: ChatPlanTodoState,
         queued_messages: Vec<ChatQueuedMessage>,
         resources: ChatResources,
         extension_commands: Vec<ChatExtensionCommand>,
@@ -528,6 +542,8 @@ pub enum ChatEvent {
         name: String,
         result: Result<Option<serde_json::Value>, String>,
         execution_ms: u64,
+        plan_todo_state: ChatPlanTodoState,
+        plan_todo_updated: bool,
     },
     ExtensionRenderBatch {
         batch_id: u64,
@@ -559,6 +575,7 @@ pub enum ChatEvent {
         failed: bool,
         history: Option<Vec<ChatMessage>>,
         retry_supported: bool,
+        plan_todo_state: Option<ChatPlanTodoState>,
     },
     Failed(ChatFailure),
 }
@@ -2484,6 +2501,7 @@ async fn run_chat(
         }
     };
     let retry_supported = is_retry_supported(&entries, tip.as_deref());
+    let mut plan_todo_state = chat_plan_todo_state_from_entries(&entries, tip.as_deref());
     let history = history_from_entries(entries, tip.as_deref());
     let models = session.catalog().to_vec();
     let session_id = session.harness().session_id();
@@ -2529,6 +2547,7 @@ async fn run_chat(
             usage,
             retry_supported,
             thinking_level,
+            plan_todo_state: plan_todo_state.clone(),
             queued_messages,
             resources,
             extension_commands: extension_commands.clone(),
@@ -2804,20 +2823,38 @@ async fn run_chat(
                     let _ = events.send(ChatEvent::ExtensionDialogClosed);
                     match result {
                         Ok(Ok(result)) => {
-                            let (history, retry_supported) = match (session.entries().await, session.tip_id().await) {
+                            let (history, retry_supported, refreshed_plan_todo_state) = match (session.entries().await, session.tip_id().await) {
                                 (Ok(entries), Ok(tip)) => {
                                     let retry_supported = is_retry_supported(&entries, tip.as_deref());
-                                    (Some(history_from_entries(entries, tip.as_deref())), retry_supported)
+                                    let state = chat_plan_todo_state_from_entries(&entries, tip.as_deref());
+                                    (Some(history_from_entries(entries, tip.as_deref())), retry_supported, Some(state))
                                 }
-                                _ => (None, false),
+                                _ => (None, false, None),
                             };
-                            let _ = events.send(completion_event(result, history, retry_supported));
+                            if let Some(state) = &refreshed_plan_todo_state {
+                                plan_todo_state.clone_from(state);
+                            }
+                            let _ = events.send(completion_event(
+                                result,
+                                history,
+                                retry_supported,
+                                refreshed_plan_todo_state,
+                            ));
                             if let Ok(usage) = session.usage_stats().await {
                                 let _ = events.send(ChatEvent::Usage(usage_from_stats(usage)));
                             }
                             send_queue_update(&events, &session).await;
                         }
                         Ok(Err(())) | Err(_) => {
+                            if let (Ok(entries), Ok(tip)) =
+                                (session.entries().await, session.tip_id().await)
+                            {
+                                plan_todo_state =
+                                    chat_plan_todo_state_from_entries(&entries, tip.as_deref());
+                                let _ = events.send(ChatEvent::PlanTodoUpdated(
+                                    plan_todo_state.clone(),
+                                ));
+                            }
                             let _ = events.send(ChatEvent::Failed(ChatFailure::Request));
                         }
                     }
@@ -2846,6 +2883,9 @@ async fn run_chat(
                         tool_name,
                         args,
                     }) => {
+                        if is_plan_todo_tool(&tool_name) {
+                            continue;
+                        }
                         let arguments = serde_json::to_string(&args).unwrap_or_else(|_| "{}".into());
                         let skill_name = chat_tool_skill_name(&tool_name, &arguments);
                         let is_skill = skill_name.is_some();
@@ -2875,6 +2915,9 @@ async fn run_chat(
                         args,
                         partial_result,
                     }) => {
+                        if is_plan_todo_tool(&tool_name) {
+                            continue;
+                        }
                         let content = partial_result
                             .content
                             .iter()
@@ -2912,6 +2955,18 @@ async fn run_chat(
                         result,
                         is_error,
                     }) => {
+                        if !is_error {
+                            if let Some(update) = chat_plan_todo_update_from_tool_result(
+                                &tool_name,
+                                Some(&result.details),
+                            ) {
+                                update.apply_to(&mut plan_todo_state);
+                                let _ = events.send(ChatEvent::PlanTodoUpdated(
+                                    plan_todo_state.clone(),
+                                ));
+                                continue;
+                            }
+                        }
                         let status = if is_error {
                             ChatToolExecutionStatus::Failed
                         } else {
@@ -3031,10 +3086,22 @@ async fn run_chat(
                     let result = result.unwrap_or_else(|_| {
                         Err("native extension command worker stopped".to_owned())
                     });
+                    let update = result
+                        .as_ref()
+                        .ok()
+                        .and_then(Option::as_ref)
+                        .and_then(chat_plan_todo_update_from_extension_result);
+                    let plan_todo_updated = update.is_some();
+                    if let Some(update) = update {
+                        update.apply_to(&mut plan_todo_state);
+                    }
+                    let result = if plan_todo_updated { Ok(None) } else { result };
                     let _ = events.send(ChatEvent::ExtensionCommandResult {
                         name,
                         result,
                         execution_ms,
+                        plan_todo_state: plan_todo_state.clone(),
+                        plan_todo_updated,
                     });
                 },
                 event = upstream_events.recv() => match event {
@@ -3415,10 +3482,18 @@ async fn run_chat(
                             match (session.entries().await, session.tip_id().await) {
                                 (Ok(entries), Ok(tip)) => {
                                     let retry_supported = is_retry_supported(&entries, tip.as_deref());
+                                    plan_todo_state =
+                                        chat_plan_todo_state_from_entries(&entries, tip.as_deref());
                                     let history = history_from_entries(entries, tip.as_deref());
                                     let usage = session.usage_stats().await.ok().map(usage_from_stats);
                                     let sessions = list_sessions(&cwd, &session_root).await.unwrap_or_default();
-                                    let _ = events.send(ChatEvent::Compacted { history, sessions, usage, retry_supported });
+                                    let _ = events.send(ChatEvent::Compacted {
+                                        history,
+                                        sessions,
+                                        usage,
+                                        retry_supported,
+                                        plan_todo_state: plan_todo_state.clone(),
+                                    });
                                 }
                                 _ => {
                                     let _ = events.send(ChatEvent::Failed(ChatFailure::Compact));
@@ -3448,20 +3523,24 @@ async fn run_chat(
                                     new_leaf_id,
                                     ..
                                 } => {
-                                    let (history, retry_supported) = match (session.entries().await, session.tip_id().await) {
+                                    let (history, retry_supported, next_plan_todo_state) = match (session.entries().await, session.tip_id().await) {
                                         (Ok(entries), Ok(tip)) => {
                                             let retry_supported =
                                                 is_retry_supported(&entries, tip.as_deref());
-                                            (Some(history_from_entries(entries, tip.as_deref())), retry_supported)
+                                            let plan_todo_state =
+                                                chat_plan_todo_state_from_entries(&entries, tip.as_deref());
+                                            (Some(history_from_entries(entries, tip.as_deref())), retry_supported, plan_todo_state)
                                         }
-                                        _ => (None, false),
+                                        _ => (None, false, ChatPlanTodoState::default()),
                                     };
+                                    plan_todo_state = next_plan_todo_state.clone();
                                     let usage = session.usage_stats().await.ok().map(usage_from_stats);
                                     let _ = events.send(ChatEvent::Navigated {
                                         history,
                                         current_entry_id: new_leaf_id,
                                         usage,
                                         retry_supported,
+                                        plan_todo_state: next_plan_todo_state,
                                     });
                                 }
                                 _ => {
@@ -3662,6 +3741,8 @@ async fn run_chat(
                                 };
                                 let retry_supported =
                                     is_retry_supported(&entries, tip.as_deref());
+                                let next_plan_todo_state =
+                                    chat_plan_todo_state_from_entries(&entries, tip.as_deref());
                                 let history = history_from_entries(entries, tip.as_deref());
                                 let model = forked_session
                                     .model()
@@ -3708,6 +3789,7 @@ async fn run_chat(
                                     .ok()
                                     .map(usage_from_stats);
                                 session = forked_session;
+                                plan_todo_state = next_plan_todo_state.clone();
                                 upstream_events = fork_events;
                                 let previous_context =
                                     std::mem::replace(&mut reload_context, fork_reload_context);
@@ -3728,6 +3810,7 @@ async fn run_chat(
                                     usage,
                                     retry_supported,
                                     thinking_level,
+                                    plan_todo_state: next_plan_todo_state,
                                     queued_messages,
                                     resources,
                                     extension_commands,
@@ -4054,6 +4137,7 @@ fn completion_event(
     result: crate::harness::agent_harness::RunResult,
     history: Option<Vec<ChatMessage>>,
     retry_supported: bool,
+    plan_todo_state: Option<ChatPlanTodoState>,
 ) -> ChatEvent {
     use crate::harness::agent_harness::HarnessRunOutcome;
     let (final_message, failed) = match result.outcome {
@@ -4069,6 +4153,7 @@ fn completion_event(
         failed,
         history,
         retry_supported,
+        plan_todo_state,
     }
 }
 
@@ -4702,6 +4787,184 @@ fn start_usage_details_query(
     });
 }
 
+fn is_plan_todo_tool(name: &str) -> bool {
+    matches!(name, "plan_mode_start" | "plan_mode_complete" | "todo")
+}
+
+fn chat_plan_todo_update_from_tool_result(
+    tool_name: &str,
+    details: Option<&serde_json::Value>,
+) -> Option<ChatPlanTodoUpdate> {
+    if !is_plan_todo_tool(tool_name) {
+        return None;
+    }
+    let details = details?;
+    if details.get("error").is_some() {
+        return None;
+    }
+    match tool_name {
+        "plan_mode_start" | "plan_mode_complete" => parse_plan_update(details, true),
+        "todo" => parse_todo_update(details),
+        _ => None,
+    }
+}
+
+fn chat_plan_todo_update_from_extension_result(
+    result: &serde_json::Value,
+) -> Option<ChatPlanTodoUpdate> {
+    if !matches!(
+        result.get("kind").and_then(serde_json::Value::as_str),
+        None | Some("message")
+    ) {
+        return None;
+    }
+    let details = result.get("details")?;
+    if details.get("error").is_some() {
+        return None;
+    }
+    parse_plan_update(details, true)
+}
+
+fn chat_plan_todo_update_from_custom(
+    custom_type: &str,
+    data: Option<&serde_json::Value>,
+) -> Option<ChatPlanTodoUpdate> {
+    let data = data?;
+    match custom_type {
+        "plan-mode" => parse_plan_update(data, false),
+        "todo" | "todo-state" => parse_todo_update(data),
+        _ => None,
+    }
+}
+
+fn parse_plan_update(
+    details: &serde_json::Value,
+    require_kind: bool,
+) -> Option<ChatPlanTodoUpdate> {
+    if require_kind && details.get("kind").and_then(serde_json::Value::as_str) != Some("plan") {
+        return None;
+    }
+    if details.get("error").is_some() {
+        return None;
+    }
+    let active = details.get("active")?.as_bool()?;
+    let text = match details.get("plan") {
+        None | Some(serde_json::Value::Null) => String::new(),
+        Some(serde_json::Value::String(text)) => {
+            bounded_plan_todo_text(text, MAX_PLAN_TEXT_BYTES, MAX_PLAN_LINES)?
+        }
+        _ => return None,
+    };
+    Some(ChatPlanTodoUpdate::Plan {
+        text,
+        active,
+        expanded: details.get("expanded").and_then(serde_json::Value::as_bool),
+    })
+}
+
+fn parse_todo_update(details: &serde_json::Value) -> Option<ChatPlanTodoUpdate> {
+    if details.get("error").is_some() {
+        return None;
+    }
+    let rows = details.get("todos")?.as_array()?;
+    if rows.len() > MAX_TODO_ITEMS {
+        return None;
+    }
+    let mut total_bytes = 0usize;
+    let mut items = Vec::with_capacity(rows.len());
+    for row in rows {
+        let text = row.get("text")?.as_str()?;
+        if text.len() > MAX_TODO_TEXT_BYTES {
+            return None;
+        }
+        let text = bounded_plan_todo_text(text, MAX_TODO_TEXT_BYTES, MAX_PLAN_LINES)?;
+        let status = if row.get("done").and_then(serde_json::Value::as_bool) == Some(true) {
+            "completed"
+        } else {
+            row.get("status")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("pending")
+        };
+        if status.len() > MAX_TODO_STATUS_BYTES {
+            return None;
+        }
+        let status = bounded_plan_todo_text(status, MAX_TODO_STATUS_BYTES, 1)?;
+        total_bytes = total_bytes
+            .checked_add(text.len())?
+            .checked_add(status.len())?;
+        if total_bytes > MAX_TODO_TOTAL_BYTES {
+            return None;
+        }
+        items.push(ChatPlanTodoItem { text, status });
+    }
+    Some(ChatPlanTodoUpdate::Todos(items))
+}
+
+fn bounded_plan_todo_text(text: &str, max_bytes: usize, max_lines: usize) -> Option<String> {
+    if text.len() > max_bytes {
+        return None;
+    }
+    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+    if normalized.lines().count() > max_lines {
+        return None;
+    }
+    Some(
+        normalized
+            .chars()
+            .filter(|character| !character.is_control() || matches!(character, '\n' | '\t'))
+            .collect(),
+    )
+}
+
+fn chat_plan_todo_state_from_entries(
+    entries: &[crate::harness::session::types::Entry],
+    tip: Option<&str>,
+) -> ChatPlanTodoState {
+    use crate::harness::session::types::Entry;
+
+    let by_id: HashMap<&str, &Entry> = entries.iter().map(|entry| (entry.id(), entry)).collect();
+    let mut latest_plan = None;
+    let mut latest_todo = None;
+    let mut latest_todo_state = None;
+    let mut current = tip;
+    let mut visited = HashSet::new();
+    while let Some(id) = current {
+        if !visited.insert(id) {
+            break;
+        }
+        let Some(entry) = by_id.get(id).copied() else {
+            break;
+        };
+        if let Entry::Custom(custom) = entry {
+            match custom.custom_type.as_str() {
+                "plan-mode" if latest_plan.is_none() => latest_plan = Some(entry),
+                "todo" if latest_todo.is_none() => latest_todo = Some(entry),
+                "todo-state" if latest_todo_state.is_none() => latest_todo_state = Some(entry),
+                _ => {}
+            }
+        }
+        current = entry.base().parent_id.as_deref();
+    }
+
+    let mut candidates = [latest_plan, latest_todo, latest_todo_state]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
+    candidates.sort_by_key(|entry| entry.seq());
+    let mut state = ChatPlanTodoState::default();
+    for entry in candidates {
+        let Entry::Custom(custom) = entry else {
+            continue;
+        };
+        if let Some(update) =
+            chat_plan_todo_update_from_custom(&custom.custom_type, custom.data.as_ref())
+        {
+            update.apply_to(&mut state);
+        }
+    }
+    state
+}
+
 fn history_from_entries(
     entries: Vec<crate::harness::session::types::Entry>,
     tip: Option<&str>,
@@ -4819,6 +5082,16 @@ fn history_from_entries(
                         })
                     }
                     agent::message::AgentMessage::ToolResult(message) => {
+                        if !message.is_error
+                            && chat_plan_todo_update_from_tool_result(
+                                &message.tool_name,
+                                message.details.as_ref(),
+                            )
+                            .is_some()
+                        {
+                            tool_call_arguments.remove(&message.tool_call_id);
+                            return None;
+                        }
                         let arguments = tool_call_arguments
                             .remove(&message.tool_call_id)
                             .unwrap_or_else(|| "{}".to_owned());
