@@ -41,9 +41,9 @@ Phase 1 - Requirements & Discovery
 - **Status:** in_progress; Linux target check could not start because the installed Rust sysroot lacks `x86_64-unknown-linux-gnu` `core`.
 
 ### Phase 5: Delivery
-- [ ] Update migration demand and logger with parity/validation limits.
-- [ ] Commit one reviewed batch and push under the existing authorization.
-- **Status:** pending
+- [x] Update migration demand and logger with parity/validation limits.
+- [x] Commit the reviewed batch and push under the existing authorization (`24c1fa3d`).
+- **Status:** complete; Linux target verification remains pending under Phase 4.
 
 ## Scope Boundaries
 

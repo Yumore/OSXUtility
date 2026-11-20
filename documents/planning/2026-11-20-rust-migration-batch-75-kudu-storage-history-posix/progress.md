@@ -45,7 +45,7 @@
 - Validation completed after the final app wiring: `rustfmt --edition 2021` on the two new POSIX storage files; `git diff --check`; `cargo check --locked --offline --jobs 6 -p app-platform-posix`; and `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` all pass on `x86_64-apple-darwin`. Only existing dead-code and `block 0.1.6` future-compatibility warnings were emitted.
 - Linux check attempt: `cargo check --locked --offline --jobs 6 --target x86_64-unknown-linux-gnu -p app-platform-posix` failed because the installed sysroot has no target `core`; `rustup`, Docker, and Podman are unavailable. No Linux compilation or runtime claim is made.
 - No tests, release build, interactive UI validation, or device validation were run.
-- Delivery remains pending independent final diff review, migration demand/logger updates, and a single reviewed commit/push.
+- Initial delivery completed in `24c1fa3d` and pushed to `origin/main`; the Linux target check remains pending.
 - Follow-up review kept each new Rust source file to one struct/type and split the index, scan directory/outcome, mount info, Linux mount entry, and Core Foundation owner helpers into focused files.
 - The first compile after that split found a nested module import path error and a missing `StorageSnapshotSummary` import. Both were fixed; the final locked offline POSIX and unified-app checks then passed on macOS.
 - Final tracked-source inventory from `git ls-files`: 758 Rust, 553 JavaScript/TypeScript, 218 PowerShell-family, 3 Python, 4 shell, 1 CMD/BAT, and 0 Swift/C#. This includes upstream/support code and is not a migration percentage.
