@@ -191,6 +191,9 @@ fn localized_machunt_note(language: crate::language::Language, note: &str) -> St
         "Some sensitive locations or file metadata could not be inspected; results may be incomplete." => {
             "machunt_recent_files_metadata_incomplete"
         }
+        "The current home directory is unavailable; user-scoped sensitive locations were skipped." => {
+            "machunt_recent_files_home_unavailable"
+        }
         "The recent sensitive-file list reached its display limit; more paths may exist." => {
             "machunt_recent_files_capped"
         }
@@ -431,6 +434,16 @@ fn is_browser_extensions_incomplete_note(note: &str) -> bool {
         "The current home directory is unavailable; browser extension scanning was skipped."
             | "The browser extension inventory reached its scan limit; results may be incomplete."
             | "Some browser extension metadata could not be inspected safely; results may be incomplete."
+    )
+}
+
+fn is_recent_files_incomplete_note(note: &str) -> bool {
+    matches!(
+        note,
+        "The recent sensitive-file scan reached a safety limit; results may be incomplete."
+            | "Some sensitive locations or file metadata could not be inspected; results may be incomplete."
+            | "The current home directory is unavailable; user-scoped sensitive locations were skipped."
+            | "The recent sensitive-file list reached its display limit; more paths may exist."
     )
 }
 
@@ -1145,6 +1158,12 @@ impl UnifiedApp {
                                 "machunt_browser_extensions_status_review",
                                 "machunt_browser_extensions_status_incomplete",
                             ),
+                            (
+                                "Recently modified sensitive files",
+                                "machunt_recent_files_status_clear",
+                                "machunt_recent_files_status_review",
+                                "machunt_recent_files_status_incomplete",
+                            ),
                         ] {
                             if let Some(status) = report
                                 .check_statuses
@@ -1176,6 +1195,7 @@ impl UnifiedApp {
                             || is_launch_persistence_incomplete_note(note)
                             || is_running_processes_incomplete_note(note)
                             || is_browser_extensions_incomplete_note(note)
+                            || is_recent_files_incomplete_note(note)
                         {
                             ui.colored_label(
                                 app_material::warning(),

@@ -1,4 +1,4 @@
-use super::Report;
+use super::{CheckOutcome, CheckStatus, Report};
 use std::collections::BTreeSet;
 use std::fs::{self, DirEntry};
 use std::io;
@@ -18,16 +18,19 @@ pub(super) fn scan() -> Report {
     let home = std::env::var_os("HOME")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from);
+    let home_available = home.as_ref().is_some_and(|home| home.is_dir());
     let mut roots = vec![
         PathBuf::from("/Library/LaunchAgents"),
         PathBuf::from("/Library/LaunchDaemons"),
     ];
-    if let Some(home) = home.as_ref() {
+    if home_available {
+        let home = home.as_ref().expect("available home path was checked");
         roots.push(home.join("Library/LaunchAgents"));
     }
     roots.push(PathBuf::from("/etc"));
     roots.push(PathBuf::from("/Library/PrivilegedHelperTools"));
-    if let Some(home) = home.as_ref() {
+    if home_available {
+        let home = home.as_ref().expect("available home path was checked");
         roots.push(home.join("Library/Preferences"));
     }
 
@@ -35,7 +38,7 @@ pub(super) fn scan() -> Report {
     let now = SystemTime::now();
     let mut entries_seen = 0usize;
     let mut scan_limited = false;
-    let mut incomplete = home.is_none();
+    let mut incomplete = !home_available;
     let mut available_roots = 0usize;
     let mut displayed_paths = BTreeSet::new();
     let mut display_limited = false;
@@ -47,7 +50,10 @@ pub(super) fn scan() -> Report {
         }
         match fs::metadata(&root) {
             Ok(metadata) if metadata.is_dir() => {}
-            Ok(_) => continue,
+            Ok(_) => {
+                incomplete = true;
+                continue;
+            }
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(_) => {
                 incomplete = true;
@@ -64,7 +70,10 @@ pub(super) fn scan() -> Report {
             }
             let before = match directory_metadata(&directory, is_root) {
                 Ok(metadata) if metadata.is_dir() => metadata,
-                Ok(_) => continue,
+                Ok(_) => {
+                    incomplete = true;
+                    continue;
+                }
                 Err(_) => {
                     incomplete = true;
                     continue;
@@ -142,7 +151,8 @@ pub(super) fn scan() -> Report {
     if available_roots == 0 {
         incomplete = true;
     }
-    if !displayed_paths.is_empty() {
+    let has_recent_paths = !displayed_paths.is_empty();
+    if has_recent_paths {
         report.notes.push(format!(
             "Recently modified sensitive files: {}",
             displayed_paths.into_iter().collect::<Vec<_>>().join("\n")
@@ -164,12 +174,40 @@ pub(super) fn scan() -> Report {
                 .to_owned(),
         );
     }
+    if !home_available {
+        report.notes.push(
+            "The current home directory is unavailable; user-scoped sensitive locations were skipped."
+                .to_owned(),
+        );
+    }
     if display_limited {
         report.notes.push(
             "The recent sensitive-file list reached its display limit; more paths may exist."
                 .to_owned(),
         );
     }
+    let outcome = if incomplete || scan_limited || display_limited {
+        CheckOutcome::Incomplete
+    } else if has_recent_paths {
+        CheckOutcome::Finding
+    } else {
+        CheckOutcome::Clear
+    };
+    let summary = match outcome {
+        CheckOutcome::Clear => "No recently modified files were found in sensitive locations.",
+        CheckOutcome::Finding => {
+            "Recently modified sensitive files were found; review the reported paths."
+        }
+        CheckOutcome::Incomplete => {
+            "The recent sensitive-file inventory is incomplete; see scan notes and retained paths."
+        }
+    };
+    report.check_statuses.push(CheckStatus {
+        section: "Recent Configuration Files",
+        check: "Recently modified sensitive files",
+        outcome,
+        summary,
+    });
     report
 }
 
