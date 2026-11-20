@@ -4,10 +4,10 @@
 Port Kudu's conditional rule-bundle update behavior to the Rust Windows provider while preserving manual update policy, full-bundle integrity, cache rollback, and backward compatibility; POSIX already implements the version header and HTTP 304 handling.
 
 ## Next Step
-Commit only the reviewed Batch 105 implementation and planning/demand records, then push and verify `origin/main`.
+Batch 105 is complete; continue with the next verified project-wide Rust parity gap.
 
 ## Current Phase
-Phase 5
+Complete
 
 ## Phases
 
@@ -38,9 +38,9 @@ Phase 5
 - **Status:** complete
 
 ### Phase 5: Delivery
-- [ ] Commit only reviewed Batch 105 changes
-- [ ] Push to the previously requested remote and verify sync
-- **Status:** in_progress
+- [x] Commit only reviewed Batch 105 changes
+- [x] Push to the previously requested remote and verify sync
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |
