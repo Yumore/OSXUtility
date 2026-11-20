@@ -2082,3 +2082,9 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Machunt Section 7 的 Rust 运行进程扫描现通过共享 `CheckStatus` 输出 CLEAR、REVIEW 或 INCOMPLETE。无复核 finding 且进程列表与签名检查完整时为 CLEAR；未签名、ad-hoc、无效签名或可疑路径 finding 为 REVIEW；ps 命令失败/非零退出、输出含非 UTF-8 或无法解析的行、签名检查错误以及扫描/显示上限触发为 INCOMPLETE。可读取的部分进程记录和原有每项 12 分扣分继续保留。
 - 保留 legacy 的绝对可执行路径、普通文件、系统路径排除、签名类型和临时/共享/Trash 路径规则；Developer ID 不额外生成运行进程 finding。Material 状态与不完整说明新增简中/繁中/英语文案，CLI 文本/HTML 复用共享状态 renderer，JSON schema 未变。app-integration 的 native-host 跳过行为保持不变，Machunt Bash 源与 MIT 声明继续保留。
 - 验证：定向 Rustfmt、`git diff --check` 与锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；保留既有 Android/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、实际进程扫描、GUI 或 Windows/Linux 目标构建/运行验证。实现和限制见 `documents/planning/2026-11-21-rust-migration-batch-123-machunt-running-process-status/`。
+
+## 2026-11-21 Batch 124 Machunt 浏览器扩展覆盖状态
+
+- Machunt Section 10 的 Rust Safari、Chrome、Brave、Edge 清单扫描现通过共享 `CheckStatus` 输出 CLEAR、REVIEW 或 INCOMPLETE。HOME 未设置/为空/不可用、扩展目录或元数据无法安全检查、扫描时间/目录项/扩展显示上限触发时为 INCOMPLETE，并保留已扫描的扩展记录；浏览器配置目录不存在仍属于正常未安装状态。发现扩展但扫描完整时为 REVIEW，不发现扩展且扫描完整时为 CLEAR，不改变风险评分。
+- 与旧脚本对照后补齐有效 Chromium `manifest.json` 缺少 `name` 时被 Rust 静默省略的差异：报告改用扩展目录 ID 作为名称并保留清单路径。Safari 目录存在不安全候选项时不再同时显示“未发现 Safari 扩展”的完整性文案。Material 状态和 HOME 提示提供简中/繁中/英语，CLI 文本/HTML 使用现有共享状态 renderer，JSON schema 不变；扫描仍仅用于 standalone Machunt。
+- 验证：定向 Rustfmt、`git diff --check`、规划格式校验和锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；保留既有 Android/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、真实浏览器扩展清单扫描、GUI 或 Windows/Linux 目标构建/运行验证。详细记录见 `documents/planning/2026-11-21-rust-migration-batch-124-machunt-browser-extension-status/`。

@@ -1,4 +1,4 @@
-use super::Report;
+use super::{CheckOutcome, CheckStatus, Report};
 use std::fs::{self, DirEntry, OpenOptions, ReadDir};
 use std::io::Read;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -28,8 +28,21 @@ pub(super) fn scan() -> Report {
         .filter(|home| !home.is_empty())
         .map(PathBuf::from)
     else {
+        scanner.incomplete = true;
+        scanner.report.notes.push(
+            "The current home directory is unavailable; browser extension scanning was skipped."
+                .to_owned(),
+        );
         return scanner.finish();
     };
+    if !home.is_dir() {
+        scanner.incomplete = true;
+        scanner.report.notes.push(
+            "The current home directory is unavailable; browser extension scanning was skipped."
+                .to_owned(),
+        );
+        return scanner.finish();
+    }
 
     scan_safari(&home.join("Library/Safari/Extensions"), &mut scanner);
     for (browser, relative_root) in CHROMIUM_ROOTS {
@@ -141,11 +154,10 @@ impl Scanner {
     }
 
     fn finish(mut self) -> Report {
-        if self.limit_reached
-            || self
-                .started
-                .is_some_and(|started| started.elapsed() >= MAX_SCAN_TIME)
-        {
+        let timed_out = self
+            .started
+            .is_some_and(|started| started.elapsed() >= MAX_SCAN_TIME);
+        if self.limit_reached || timed_out {
             self.report.notes.push(
                 "The browser extension inventory reached its scan limit; results may be incomplete."
                     .to_owned(),
@@ -158,6 +170,28 @@ impl Scanner {
             );
         }
         self.report.notes.truncate(MAX_EXTENSION_ITEMS + 2);
+        let outcome = if self.incomplete || self.limit_reached || timed_out {
+            CheckOutcome::Incomplete
+        } else if self.extensions_seen > 0 {
+            CheckOutcome::Finding
+        } else {
+            CheckOutcome::Clear
+        };
+        let summary = match outcome {
+            CheckOutcome::Clear => {
+                "Browser extension inventory completed with no extensions found."
+            }
+            CheckOutcome::Finding => "Browser extensions were found; review the installed items.",
+            CheckOutcome::Incomplete => {
+                "Browser extension inventory is incomplete; see scan notes and retained items."
+            }
+        };
+        self.report.check_statuses.push(CheckStatus {
+            section: "Browser Extensions",
+            check: "Installed browser extensions",
+            outcome,
+            summary,
+        });
         self.report
     }
 }
@@ -197,7 +231,7 @@ fn scan_safari(root: &Path, scanner: &mut Scanner) {
         let name = entry.file_name().to_string_lossy().into_owned();
         scanner.note_extension("Safari", &name, &path);
     }
-    if !found && !scanner.stopped() {
+    if !found && !scanner.stopped() && !scanner.incomplete {
         scanner
             .report
             .notes
@@ -261,7 +295,7 @@ fn record_manifest(scanner: &mut Scanner, browser: &str, extension_id: &str, pat
     }
     match read_manifest(path) {
         Ok(Some(name)) => scanner.note_extension(browser, &name, path),
-        Ok(None) => {}
+        Ok(None) => scanner.note_extension(browser, extension_id, path),
         Err(()) => {
             if fs::symlink_metadata(path).is_ok() {
                 scanner.incomplete = true;

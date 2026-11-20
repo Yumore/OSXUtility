@@ -291,6 +291,9 @@ fn localized_machunt_note(language: crate::language::Language, note: &str) -> St
         "Some browser extension metadata could not be inspected safely; results may be incomplete." => {
             "machunt_browser_extensions_incomplete"
         }
+        "The current home directory is unavailable; browser extension scanning was skipped." => {
+            "machunt_browser_extensions_home_unavailable"
+        }
         "The unified-log query is unavailable; deep results are incomplete." => {
             "machunt_deep_log_unavailable"
         }
@@ -419,6 +422,15 @@ fn is_running_processes_incomplete_note(note: &str) -> bool {
             | "The Rust running-process query reached its 1,000-process safety limit."
             | "The Rust running-process signature scan reached its 45-second safety limit."
             | "Some Rust code-signature queries could not complete within their safety limits; process status may be incomplete."
+    )
+}
+
+fn is_browser_extensions_incomplete_note(note: &str) -> bool {
+    matches!(
+        note,
+        "The current home directory is unavailable; browser extension scanning was skipped."
+            | "The browser extension inventory reached its scan limit; results may be incomplete."
+            | "Some browser extension metadata could not be inspected safely; results may be incomplete."
     )
 }
 
@@ -1127,6 +1139,12 @@ impl UnifiedApp {
                                 "machunt_running_processes_status_review",
                                 "machunt_running_processes_status_incomplete",
                             ),
+                            (
+                                "Installed browser extensions",
+                                "machunt_browser_extensions_status_clear",
+                                "machunt_browser_extensions_status_review",
+                                "machunt_browser_extensions_status_incomplete",
+                            ),
                         ] {
                             if let Some(status) = report
                                 .check_statuses
@@ -1157,6 +1175,7 @@ impl UnifiedApp {
                             || is_baseline_incomplete_note(note)
                             || is_launch_persistence_incomplete_note(note)
                             || is_running_processes_incomplete_note(note)
+                            || is_browser_extensions_incomplete_note(note)
                         {
                             ui.colored_label(
                                 app_material::warning(),
