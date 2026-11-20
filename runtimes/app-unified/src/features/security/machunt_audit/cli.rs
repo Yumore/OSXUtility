@@ -751,10 +751,18 @@ fn cli_check_status_html(scan: &super::Report) -> String {
         return String::new();
     }
 
-    let mut output = String::from("<section class=\"card\"><h2>");
-    output.push_str(&escape_html(scan.check_statuses[0].section));
-    output.push_str(" checks</h2><ul>");
+    let mut output = String::new();
+    let mut current_section = None;
     for status in &scan.check_statuses {
+        if current_section != Some(status.section) {
+            if current_section.is_some() {
+                output.push_str("</ul></section>");
+            }
+            output.push_str("<section class=\"card\"><h2>");
+            output.push_str(&escape_html(status.section));
+            output.push_str(" checks</h2><ul>");
+            current_section = Some(status.section);
+        }
         let outcome = match status.outcome {
             super::CheckOutcome::Clear => "CLEAR",
             super::CheckOutcome::Finding => "REVIEW",

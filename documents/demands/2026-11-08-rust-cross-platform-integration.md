@@ -1962,3 +1962,14 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - POSIX manifest 与 Windows metadata 记录可选编译摘要，并兼容旧缓存。若没有有效源或最终合并失败，不激活新缓存；Windows/YARA 和 POSIX 活动扫描均将排除规则的结果标为部分覆盖。Material 更新摘要以简中、繁中和英语显示通过/排除数量及可展开的文件诊断。
 - 定向 `rustfmt --check`、`git diff --check` 和锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过。未运行测试、GUI、真实 YARA 下载/扫描或设备操作；本机未安装 Windows GNU 标准库目标，Windows 专属 worker 分支未目标编译，Windows/Linux 运行验证仍待完成。既有 Android/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告保留。
 - 本批只完成 Kudu 部分规则回退，不代表全工程 Rust parity 或旧语言清理完成。实现提交 `ddc1584b` 已推送到 `origin/main`。详细记录见 `documents/planning/2026-11-20-rust-migration-batch-104-kudu-yara-partial-fallback/`。
+
+## 2026-11-20 Batch 105 Windows Kudu 条件更新
+
+- Windows Kudu 规则更新现从已验证的活动缓存读取版本并发送 `X-Kudu-Rules-Version`；HTTP 304 重新获取缓存锁并校验元数据/源快照后才报告无变化，不写入或激活缓存暂存区。POSIX 已有相同行为，完整 bundle 摘要校验、旧缓存兼容和手动更新策略保持不变。
+- 定向 Rustfmt、`git diff --check` 与规划结构校验通过；未运行测试、Windows target 编译、真实 HTTPS 更新或运行验证。实现提交 `12a38ee3` 与 Batch 105 交付文档提交 `2e2b8c88` 已推送到 `origin/main`。全工程 Rust parity 与旧语言清理仍未完成。
+
+## 2026-11-20 Batch 106 Machunt 后台项目状态
+
+- Rust Machunt 对 macOS `sfltool dumpbtm` 结果增加结构化状态：命令成功且输出为空时标记 `CLEAR`；存在可识别的非空 `Name:` 项时标记 `REVIEW` 并保留逐项发现；命令缺失/失败、超时/超限、非 UTF-8 输出或非空但没有可识别名称时标记 `INCOMPLETE` 并留下扫描注记。超时与输出上限继续生效。
+- 独立 CLI 文本和 HTML 报告通过既有状态渲染展示结果；HTML 按检查章节分组，Material 导出 schema 与 Bash 兼容 JSON 不变。定向 Rustfmt、`git diff --check` 和锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过，保留既有 Android/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、真实 `sfltool` 扫描、GUI、Windows/Linux target 编译或跨平台运行验证。Bash 源码及 MIT 声明继续保留，全工程 parity 和 legacy 可达性清理仍未完成；详见对应 Batch 106 planning 记录。
+- 当前父仓库跟踪源码族计数：Rust 778、JS/TS 552、PowerShell `.ps1/.psm1/.psd1` 218 加 `.ps1xml` 9、Python 3、shell 4、CMD 1、Swift/C# 0。数量包含上游、测试、构建和支持文件，不代表迁移百分比；Android CleanAD gitlink 内部源码不计入。
