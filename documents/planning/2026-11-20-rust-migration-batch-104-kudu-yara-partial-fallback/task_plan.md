@@ -4,10 +4,10 @@
 Make Rust Kudu rule updates retain and activate individually valid platform rules when some sources fail compilation, matching upstream fallback behavior while preserving bundle integrity, private staging, cancellation, and last-known-good cache semantics on both POSIX and Windows.
 
 ## Next Step
-Commit and push the reviewed Batch 104 files, excluding the pre-existing release packaging edit.
+Batch 104 is complete; continue with the next parity gap.
 
 ## Current Phase
-Phase 5: Delivery
+Complete
 
 ## Phases
 
@@ -39,8 +39,8 @@ Phase 5: Delivery
 
 ### Phase 5: Delivery
 - [x] Update migration demand and planning record
-- [ ] Commit only Batch 104 changes and push to the previously requested remote
-- **Status:** in_progress
+- [x] Commit only Batch 104 changes and push to the previously requested remote
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |

@@ -19,6 +19,7 @@
 - Added cancellation checkpoints between POSIX bulk/per-file/final compile attempts, validated persisted summary counts against applicable platform sources, and revalidated filenames before Windows private staging.
 - Independently reviewed full-bundle digest preservation, platform filters, rejected-source bounds, empty/final-merge cache behavior, cancellation points, old metadata defaults, and partial scan reporting. No issue remains in the reviewed paths.
 - Re-ran the final locked offline macOS host Cargo check after the review fixes; it passed. Windows GNU target compilation remains unavailable because the target standard library is not installed.
+- Committed implementation and demand/planning records as `ddc1584b` and pushed `main` to `origin/main`. The pre-existing formatting-only `release_package.rs` change remained unstaged and untouched.
 
 ### Test Results
 | Test | Expected | Actual | Status |
