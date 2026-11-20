@@ -1907,3 +1907,11 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - 源码对照确认原入口公开的 19 个模式都存在 Rust 大小写不敏感解析与 `run()` 分派分支；活动 Release 部署 Rust GUI/CLI，不调用该脚本。此项只移除冗余转发层，不代表 PowerShell 构建脚本、其他兼容入口、归档实现或上游非 Rust 代码已迁完。
 - 当前跟踪源码族计数：Rust 758、JS/TS 553、PowerShell-family 227、Python 3、shell 4、CMD/BAT 1、Swift 0、C# 0。计数包含上游和支持代码，不是功能迁移率。
 - `git diff --check`、模式解析/分派静态对照、SHA-256 清单顺序和失效路径检查通过。未运行测试、构建、Windows PowerShell 或 Windows 目标；Windows 运行和外部脚本调用者影响未实机验证。详细记录见 `documents/planning/2026-11-20-rust-migration-batch-74-defender-cli-entry/`。
+
+## 2026-11-20 Batch 82 Kudu 手动计划运行历史分类
+
+- POSIX 与 Windows 的计划提供器此前已将“立即运行”识别为手动触发，但共享触发对象没有保留来源，两个扫描历史写入器因此一律记录 `scheduled=true`。
+- 共享 `KuduScheduleRunTrigger` 现在携带 `scheduled`；定时到期分派为 `true`，“立即运行”分派为 `false`。POSIX 和 Windows 历史记录均沿用该值。旧序列化触发对象缺少此字段时默认为 `true`，维持此前兼容行为。
+- 当前历史 schema 与文件存储未变化。本批不迁移 Windows 专属 App Space 手动扫描、清理回执或删除日志，也未删除任何 legacy/upstream 源码。
+- 定向 Rustfmt、`git diff --check` 和锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；编译保留已有 Android/Homebrew dead-code 警告及 `block 0.1.6` future-incompatibility 提示。未运行测试、GUI/运行时或设备验证；Windows/Linux target 及运行验证仍未覆盖。详见 `documents/planning/2026-11-20-rust-migration-batch-82-posix-manual-kud/`。
+- 整体 Rust 迁移、pi-rust/Cleaner Plus/Android 功能对等、跨平台 target 验收与旧语言可达性审查仍未完成。

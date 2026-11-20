@@ -133,7 +133,7 @@ impl RunSummary {
             } else {
                 1
             },
-            scheduled: Some(true),
+            scheduled: Some(trigger.scheduled),
             schedule_name: Some(trigger.schedule_name.clone()),
             cleaned_from: None,
             cleaned_to: None,
@@ -1388,6 +1388,7 @@ mod tests {
             schedule_id: "schedule-1".to_owned(),
             run_id: "run-1".to_owned(),
             schedule_name: "Scheduled driver updates".to_owned(),
+            scheduled: true,
             tasks: vec![Task::Drivers],
             auto_apply,
             cleaner_subcategories: None,
@@ -1399,6 +1400,7 @@ mod tests {
             schedule_id: "schedule-1".to_owned(),
             run_id: "run-1".to_owned(),
             schedule_name: "Scheduled recycle bin clean".to_owned(),
+            scheduled: true,
             tasks: vec![Task::CleanerRecycleBin],
             auto_apply,
             cleaner_subcategories: None,

@@ -531,7 +531,7 @@ impl WindowsKuduScheduleRuntimeProvider {
             if !self.store.claim_occurrence(&entry, &due_iso)? {
                 continue;
             }
-            self.dispatch(entry, run_id)?;
+            self.dispatch(entry, run_id, !is_manual)?;
         }
         Ok(())
     }
@@ -690,11 +690,17 @@ impl WindowsKuduScheduleRuntimeProvider {
         )
     }
 
-    fn dispatch(&self, entry: KuduScheduleEntry, run_id: String) -> Result<(), String> {
+    fn dispatch(
+        &self,
+        entry: KuduScheduleEntry,
+        run_id: String,
+        scheduled: bool,
+    ) -> Result<(), String> {
         let trigger = KuduScheduleRunTrigger {
             schedule_id: entry.id.clone(),
             run_id: run_id.clone(),
             schedule_name: entry.name.clone(),
+            scheduled,
             tasks: entry.tasks.clone(),
             auto_apply: entry.auto_apply,
             cleaner_subcategories: entry.cleaner_subcategories.clone(),

@@ -543,7 +543,7 @@ impl PosixKuduScheduleRuntimeProvider {
             if !self.store.claim_occurrence(&entry, &due_iso)? {
                 continue;
             }
-            if let Err(error) = self.dispatch(entry.clone(), run_id) {
+            if let Err(error) = self.dispatch(entry.clone(), run_id, !is_manual) {
                 self.restore_occurrence(&entry, &entry.last_due_at, &definition)?;
                 return Err(error);
             }
@@ -828,11 +828,17 @@ impl PosixKuduScheduleRuntimeProvider {
         )
     }
 
-    fn dispatch(&self, entry: KuduScheduleEntry, run_id: String) -> Result<(), String> {
+    fn dispatch(
+        &self,
+        entry: KuduScheduleEntry,
+        run_id: String,
+        scheduled: bool,
+    ) -> Result<(), String> {
         let trigger = KuduScheduleRunTrigger {
             schedule_id: entry.id.clone(),
             run_id: run_id.clone(),
             schedule_name: entry.name.clone(),
+            scheduled,
             tasks: entry.tasks.clone(),
             auto_apply: entry.auto_apply,
             cleaner_subcategories: entry.cleaner_subcategories.clone(),

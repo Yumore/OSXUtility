@@ -728,10 +728,16 @@ pub struct KuduScheduleRunTrigger {
     pub schedule_id: String,
     pub run_id: String,
     pub schedule_name: String,
+    #[serde(default = "default_scheduled_trigger")]
+    pub scheduled: bool,
     pub tasks: Vec<KuduScheduleTaskType>,
     pub auto_apply: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleaner_subcategories: Option<BTreeMap<KuduScheduleTaskType, Vec<String>>>,
+}
+
+fn default_scheduled_trigger() -> bool {
+    true
 }
 
 #[cfg(test)]

@@ -426,7 +426,7 @@ fn history_entry(
         } else {
             1
         },
-        scheduled: Some(true),
+        scheduled: Some(trigger.scheduled),
         schedule_name: Some(trigger.schedule_name.clone()),
         cleaned_from: None,
         cleaned_to: None,
