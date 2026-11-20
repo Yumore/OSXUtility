@@ -387,3 +387,10 @@
 - The shortcut is consumed only while the composer is focused and the existing chat state permits model changes. It reuses `ChatClient::set_thinking_level` and its pending/error flow. `/hotkeys` shows the resolved binding in Simplified Chinese, Traditional Chinese, and English; explicit null/empty bindings disable it and malformed non-empty values retain defaults.
 - Model selection and model cycling are checked first when configured shortcuts conflict. `app.thinking.toggle` remains a separate session-display metadata gap because its upstream persistence scope differs from Material's global/project visibility setting.
 - Implementation and validation limits are recorded in `documents/planning/2026-11-20-rust-migration-batch-77-pi-thinking-cycle/`.
+
+## 2026-11-20 Batch 78 Material pi-rust thinking visibility toggle
+
+- Material now honors `app.thinking.toggle` from `settings.keybindings`, default Ctrl+T. It writes the pinned upstream session value `display.hide_thinking` through pi-rust's durable session value contract; project/global visibility remains the fallback default, and the session override wins.
+- Resume and forked sessions load the stored override. The Material preference checkbox is explicitly labeled as the default; when an override exists, the UI identifies it and offers a reset action that appends the upstream tombstone so the session follows current defaults again.
+- The shortcut works while a response streams, only while the composer is focused and blocking overlays/OAuth are absent. Configured shortcut conflicts are consumed in model-select, model-cycle, thinking-cycle, then thinking-toggle order. `/hotkeys` includes the resolved binding in all three UI languages.
+- Batch 78 compile and review limits are recorded in `documents/planning/2026-11-20-rust-migration-batch-78-pi-thinking-toggle/`.

@@ -410,3 +410,9 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - Batch 77 is committed and pushed as `c4784aef`; verified `main == origin/main == c4784aef5c288ad1798d25376ef46b6ebbcd078b` and a clean worktree. Current tracked extension inventory: Rust 767, JS/TS 553, PowerShell scripts/modules/manifests 218 plus 9 `.ps1xml`, Python 3, shell 4, CMD/BAT 1, Swift 0, C# 0. Counts include upstream/support and packaging files and do not express migration percentage.
 - Remaining migration gates include Kudu full scanner coverage, pi-rust TUI and extension lifecycle gaps, Cleaner Plus Python workflow parity, Android CleanAD recipe execution and device evidence, Windows/Linux target validation, and whole-project legacy reachability review. Legacy source cleanup is not complete.
 - Focused formatting, diff/planning checks, independent review, and locked/offline macOS host `app-unified` Cargo check passed. No tests, GUI/runtime, or cross-platform checks were performed.
+
+## 2026-11-20 Batch 78 Rust migration status
+- Batch 78 closes the pi-rust per-session thinking visibility toggle gap in the egui Material chat. Tracked source-family counts remain Rust 767, JS/TS 553, PowerShell scripts/modules/manifests 218 plus 9 `.ps1xml`, Python 3, shell 4, CMD/BAT 1, Swift/C# 0. Counts include upstream/support/packaging sources, omit submodule contents, and do not represent migration percentage.
+- Remaining gates include Kudu scanner coverage, other pi-rust TUI/extension gaps, Cleaner Plus Python workflow parity, Android CleanAD recipe migration/device evidence, Windows/Linux target validation, and whole-project legacy reachability review. No legacy source was removed.
+- Locked/offline macOS host `app-unified` Cargo check, focused formatting, diff/planning checks, and independent review passed. No tests, GUI/runtime, Windows/Linux targets, or devices were checked.
+- Batch 78 is committed locally; push verification is pending.

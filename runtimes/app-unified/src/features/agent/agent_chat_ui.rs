@@ -741,6 +741,8 @@ pub(crate) struct AgentChatPanel {
     thinking_picker_requested: bool,
     thinking_blocks_visible: bool,
     thinking_visibility_scope: Option<(Option<PathBuf>, bool)>,
+    session_hide_thinking: Option<bool>,
+    thinking_visibility_override_pending: bool,
     session_picker_requested: bool,
     resources_open_requested: bool,
     settings_view_requested: bool,
@@ -1178,7 +1180,7 @@ impl AgentChatPanel {
             let history_navigation_enabled = self.can_manage_turn();
             let rendered_messages = &self.rendered_messages;
             let rendered_thinking_messages = &self.rendered_thinking_messages;
-            let thinking_blocks_visible = self.thinking_blocks_visible;
+            let thinking_blocks_visible = self.effective_thinking_blocks_visible();
             let current_session_id = self.current_session_id.as_deref();
             let extension_render_results = &self.extension_render_results;
             let streaming_index = self.streaming_index;
@@ -1392,15 +1394,17 @@ impl AgentChatPanel {
             let thinking_popup_id = ui
                 .make_persistent_id(egui::Id::new("agent_chat_thinking_level"))
                 .with("popup");
-            let can_handle_chat_shortcut = ui.memory(|memory| memory.has_focus(composer_id))
-                && self.can_manage_turn()
-                && !self.scoped_models_selector.is_open()
+            let composer_focused = ui.memory(|memory| memory.has_focus(composer_id));
+            let chat_shortcut_overlays_closed = !self.scoped_models_selector.is_open()
                 && !self.tools_selector.is_open()
                 && !self.image_preview_selector_open
                 && self.extension_dialog.is_none()
+                && self.oauth_busy.is_none()
                 && self.oauth_prompt.is_none()
                 && !egui::Popup::is_id_open(ui.ctx(), model_popup_id)
                 && !egui::Popup::is_id_open(ui.ctx(), thinking_popup_id);
+            let can_handle_chat_shortcut =
+                composer_focused && self.can_manage_turn() && chat_shortcut_overlays_closed;
             let select_model_requested = can_handle_chat_shortcut
                 && !self.available_models.is_empty()
                 && !self.model_picker_requested
@@ -1430,6 +1434,16 @@ impl AgentChatPanel {
                 });
             if thinking_cycle_requested {
                 self.cycle_thinking_level();
+            }
+            let thinking_toggle_requested = composer_focused
+                && chat_shortcut_overlays_closed
+                && !self.model_picker_requested
+                && !self.thinking_visibility_override_pending
+                && self.chat_key_bindings.as_ref().is_some_and(|bindings| {
+                    ui.input_mut(|input| bindings.consume_thinking_toggle(input))
+                });
+            if thinking_toggle_requested {
+                self.toggle_session_thinking_visibility();
             }
             self.extension_command_autocomplete.show(ui, language);
             self.prompt_autocomplete.show(ui, language);
@@ -4025,6 +4039,9 @@ impl AgentChatPanel {
                 let thinking_cycle = bindings
                     .thinking_cycle_label()
                     .unwrap_or_else(|| disabled.to_owned());
+                let thinking_toggle = bindings
+                    .thinking_toggle_label()
+                    .unwrap_or_else(|| disabled.to_owned());
                 let model_cycle_hint =
                     language::text(language, "agent_chat_model_cycle_shortcut_hint")
                         .replace("{forward}", &forward)
@@ -4035,15 +4052,19 @@ impl AgentChatPanel {
                 let thinking_cycle_hint =
                     language::text(language, "agent_chat_thinking_cycle_shortcut_hint")
                         .replace("{cycle}", &thinking_cycle);
+                let thinking_toggle_hint =
+                    language::text(language, "agent_chat_thinking_toggle_shortcut_hint")
+                        .replace("{toggle}", &thinking_toggle);
                 let markdown = format!(
-                    "- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}",
+                    "- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}",
                     language::text(language, "agent_chat_send_shortcut_hint"),
                     language::text(language, "agent_chat_editor_shortcut_hint"),
                     language::text(language, "agent_chat_command_autocomplete_hint"),
                     language::text(language, "agent_chat_autocomplete_hint"),
                     model_select_hint,
                     model_cycle_hint,
-                    thinking_cycle_hint
+                    thinking_cycle_hint,
+                    thinking_toggle_hint
                 );
                 let mut rendered = MarkdownMessage::new();
                 rendered.set_content(&markdown);
@@ -5366,6 +5387,7 @@ impl AgentChatPanel {
                     model,
                     models,
                     session_id,
+                    session_hide_thinking,
                     session_name,
                     sessions,
                     usage,
@@ -5417,6 +5439,8 @@ impl AgentChatPanel {
                     self.provider_switch_persist = false;
                     self.pending_thinking_level = None;
                     self.thinking_level = Some(thinking_level);
+                    self.session_hide_thinking = session_hide_thinking;
+                    self.thinking_visibility_override_pending = false;
                     self.clear_tree();
                     if !matches!(&self.target, app_agent::ChatSessionTarget::Ephemeral) {
                         self.target = app_agent::ChatSessionTarget::Resume(session_id.clone());
@@ -5460,6 +5484,16 @@ impl AgentChatPanel {
                     self.thinking_level = Some(level);
                     self.pending_thinking_level = None;
                     self.error = None;
+                }
+                Ok(ChatEvent::ThinkingVisibilityOverrideChanged(result)) => {
+                    self.thinking_visibility_override_pending = false;
+                    match result {
+                        Ok(hidden) => {
+                            self.session_hide_thinking = hidden;
+                            self.error = None;
+                        }
+                        Err(error) => self.error = Some(error),
+                    }
                 }
                 Ok(ChatEvent::QueueUpdated(messages)) => {
                     self.queued_messages = messages;
@@ -5830,6 +5864,7 @@ impl AgentChatPanel {
                     model,
                     models,
                     session_id,
+                    session_hide_thinking,
                     session_name,
                     sessions,
                     usage,
@@ -5878,6 +5913,8 @@ impl AgentChatPanel {
                     self.pending_model = None;
                     self.pending_thinking_level = None;
                     self.thinking_level = Some(thinking_level);
+                    self.session_hide_thinking = session_hide_thinking;
+                    self.thinking_visibility_override_pending = false;
                     self.target = app_agent::ChatSessionTarget::Resume(session_id.clone());
                     self.current_session_id = Some(session_id);
                     self.session_name = session_name.clone().unwrap_or_default();
@@ -6842,6 +6879,35 @@ impl AgentChatPanel {
         self.thinking_visibility_scope = Some(scope);
     }
 
+    fn effective_thinking_blocks_visible(&self) -> bool {
+        self.session_hide_thinking
+            .map(|hidden| !hidden)
+            .unwrap_or(self.thinking_blocks_visible)
+    }
+
+    fn set_session_thinking_visibility_override(&mut self, hidden: Option<bool>) {
+        if self.thinking_visibility_override_pending {
+            return;
+        }
+        if self
+            .client
+            .as_ref()
+            .is_some_and(|client| client.set_thinking_visibility_override(hidden))
+        {
+            self.thinking_visibility_override_pending = true;
+            self.error = None;
+        } else {
+            self.error = Some(ChatFailure::Runtime);
+        }
+    }
+
+    fn toggle_session_thinking_visibility(&mut self) {
+        let currently_hidden = self
+            .session_hide_thinking
+            .unwrap_or(!self.thinking_blocks_visible);
+        self.set_session_thinking_visibility_override(Some(!currently_hidden));
+    }
+
     fn save_thinking_visibility(&self, visible: bool) -> Result<(), String> {
         if self.project_trusted {
             if let Some(workspace) = self.workspace.as_deref() {
@@ -6866,24 +6932,55 @@ impl AgentChatPanel {
 
     fn show_thinking_visibility_toggle(&mut self, ui: &mut egui::Ui, language: Language) {
         let mut visible = self.thinking_blocks_visible;
-        if ui
-            .checkbox(
-                &mut visible,
-                language::text(language, "agent_chat_thinking_blocks_visible"),
-            )
-            .on_hover_text(language::text(
-                language,
-                "agent_chat_thinking_blocks_description",
-            ))
-            .changed()
-        {
-            match self.save_thinking_visibility(visible) {
-                Ok(()) => {
-                    self.thinking_blocks_visible = visible;
-                    self.error = None;
+        ui.horizontal(|ui| {
+            let response = ui
+                .add_enabled(
+                    !self.thinking_visibility_override_pending,
+                    egui::Checkbox::new(
+                        &mut visible,
+                        language::text(language, "agent_chat_thinking_blocks_default_visible"),
+                    ),
+                )
+                .on_hover_text(language::text(
+                    language,
+                    "agent_chat_thinking_blocks_description",
+                ));
+            if response.changed() {
+                match self.save_thinking_visibility(visible) {
+                    Ok(()) => {
+                        self.thinking_blocks_visible = visible;
+                        self.error = None;
+                    }
+                    Err(_) => self.error = Some(ChatFailure::Configuration),
                 }
-                Err(_) => self.error = Some(ChatFailure::Configuration),
             }
+            if self.session_hide_thinking.is_some() {
+                ui.small(language::text(
+                    language,
+                    "agent_chat_thinking_session_override",
+                ));
+                if ui
+                    .add_enabled(
+                        !self.thinking_visibility_override_pending && self.oauth_busy.is_none(),
+                        egui::Button::new(language::text(
+                            language,
+                            "agent_chat_thinking_reset_session_override",
+                        )),
+                    )
+                    .clicked()
+                {
+                    self.set_session_thinking_visibility_override(None);
+                }
+            }
+            if self.thinking_visibility_override_pending {
+                ui.spinner();
+            }
+        });
+        if self.session_hide_thinking.is_some() {
+            ui.weak(language::text(
+                language,
+                "agent_chat_thinking_session_override_hint",
+            ));
         }
     }
 

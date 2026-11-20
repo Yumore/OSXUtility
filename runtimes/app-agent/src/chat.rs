@@ -363,6 +363,7 @@ pub enum ChatEvent {
         model: ai::Model,
         models: Vec<ai::Model>,
         session_id: String,
+        session_hide_thinking: Option<bool>,
         session_name: Option<String>,
         sessions: Vec<ChatSessionInfo>,
         usage: Option<ChatUsage>,
@@ -381,6 +382,7 @@ pub enum ChatEvent {
         thinking_level: ai::types::ThinkingLevel,
     },
     ThinkingLevelChanged(ai::types::ThinkingLevel),
+    ThinkingVisibilityOverrideChanged(Result<Option<bool>, ChatFailure>),
     QueueUpdated(Vec<ChatQueuedMessage>),
     QueueAccepted {
         kind: ChatQueueKind,
@@ -408,6 +410,7 @@ pub enum ChatEvent {
         model: ai::Model,
         models: Vec<ai::Model>,
         session_id: String,
+        session_hide_thinking: Option<bool>,
         session_name: Option<String>,
         sessions: Vec<ChatSessionInfo>,
         usage: Option<ChatUsage>,
@@ -530,6 +533,7 @@ enum ChatCommand {
     Retry,
     SetModel(ai::Model),
     SetThinkingLevel(ai::types::ThinkingLevel),
+    SetThinkingVisibilityOverride(Option<bool>),
     Steer(String, Vec<ai::types::ImageContent>),
     FollowUp(String, Vec<ai::types::ImageContent>),
     ClearQueue,
@@ -709,6 +713,12 @@ impl ChatClient {
     pub fn set_thinking_level(&self, level: ai::types::ThinkingLevel) -> bool {
         self.commands
             .send(ChatCommand::SetThinkingLevel(level))
+            .is_ok()
+    }
+
+    pub fn set_thinking_visibility_override(&self, hide: Option<bool>) -> bool {
+        self.commands
+            .send(ChatCommand::SetThinkingVisibilityOverride(hide))
             .is_ok()
     }
 
@@ -1945,6 +1955,28 @@ fn validate_project_resource_group(
     Ok(validated)
 }
 
+async fn set_thinking_visibility_override(
+    session: &cli::agent_session::AgentSession,
+    hide: Option<bool>,
+) -> Result<Option<bool>, ChatFailure> {
+    match hide {
+        Some(hidden) => session
+            .set_value("display.hide_thinking", serde_json::json!(hidden))
+            .await
+            .map(|()| Some(hidden))
+            .map_err(|_| ChatFailure::Runtime),
+        None => {
+            let writer =
+                rpi_harness::session::SessionValueWriter::new(session.harness().session().clone());
+            writer
+                .delete("display.hide_thinking")
+                .await
+                .map(|_| None)
+                .map_err(|_| ChatFailure::Runtime)
+        }
+    }
+}
+
 async fn run_chat(
     mut commands: async_mpsc::UnboundedReceiver<ChatCommand>,
     events: mpsc::Sender<ChatEvent>,
@@ -2136,6 +2168,12 @@ async fn run_chat(
     let history = history_from_entries(entries, tip.as_deref());
     let models = session.catalog().to_vec();
     let session_id = session.harness().session_id();
+    let session_hide_thinking = session
+        .value("display.hide_thinking")
+        .await
+        .ok()
+        .flatten()
+        .and_then(|value| value.as_bool());
     let session_name = session.harness().get_name().await.ok().flatten();
     let sessions = list_sessions(&cwd, &session_root).await.unwrap_or_default();
     let usage = session.usage_stats().await.ok().map(usage_from_stats);
@@ -2158,6 +2196,7 @@ async fn run_chat(
             model,
             models,
             session_id,
+            session_hide_thinking,
             session_name,
             sessions,
             usage,
@@ -2356,6 +2395,10 @@ async fn run_chat(
                                 let _ = events.send(ChatEvent::Failed(ChatFailure::Queue));
                             }
                         }
+                    }
+                    Some(ChatCommand::SetThinkingVisibilityOverride(hide)) => {
+                        let result = set_thinking_visibility_override(&session, hide).await;
+                        let _ = events.send(ChatEvent::ThinkingVisibilityOverrideChanged(result));
                     }
                     Some(ChatCommand::ResolveToolApproval(id, approved)) => {
                         resolve_tool_approval(&approval_replies, &id, approved).await;
@@ -2899,6 +2942,10 @@ async fn run_chat(
                             }
                         }
                     }
+                    Some(ChatCommand::SetThinkingVisibilityOverride(hide)) => {
+                        let result = set_thinking_visibility_override(&session, hide).await;
+                        let _ = events.send(ChatEvent::ThinkingVisibilityOverrideChanged(result));
+                    }
                     Some(ChatCommand::Steer(text, images)) => {
                         submit_queue_message(&session, &events, ChatQueueKind::Steering, text, images).await;
                     }
@@ -3186,6 +3233,12 @@ async fn run_chat(
                                     .thinking_level()
                                     .await
                                     .unwrap_or_default();
+                                let session_hide_thinking = forked_session
+                                    .value("display.hide_thinking")
+                                    .await
+                                    .ok()
+                                    .flatten()
+                                    .and_then(|value| value.as_bool());
                                 let queued_messages =
                                     queue_snapshot(&forked_session).await.unwrap_or_default();
                                 let resources = match forked_session.harness().get_resources().await {
@@ -3222,6 +3275,7 @@ async fn run_chat(
                                     model,
                                     models,
                                     session_id,
+                                    session_hide_thinking,
                                     session_name,
                                     sessions,
                                     usage,

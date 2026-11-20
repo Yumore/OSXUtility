@@ -9,6 +9,7 @@ pub(super) struct ChatKeyBindings {
     model_forward: Vec<KeyboardShortcut>,
     model_backward: Vec<KeyboardShortcut>,
     thinking_cycle: Vec<KeyboardShortcut>,
+    thinking_toggle: Vec<KeyboardShortcut>,
 }
 
 impl ChatKeyBindings {
@@ -33,6 +34,10 @@ impl ChatKeyBindings {
         );
         bindings.thinking_cycle =
             apply_override(overrides.get("app.thinking.cycle"), bindings.thinking_cycle);
+        bindings.thinking_toggle = apply_override(
+            overrides.get("app.thinking.toggle"),
+            bindings.thinking_toggle,
+        );
         bindings
     }
 
@@ -72,6 +77,14 @@ impl ChatKeyBindings {
     pub(super) fn thinking_cycle_label(&self) -> Option<String> {
         format_shortcuts(&self.thinking_cycle)
     }
+
+    pub(super) fn consume_thinking_toggle(&self, input: &mut egui::InputState) -> bool {
+        consume_shortcuts(input, &self.thinking_toggle)
+    }
+
+    pub(super) fn thinking_toggle_label(&self) -> Option<String> {
+        format_shortcuts(&self.thinking_toggle)
+    }
 }
 
 impl Default for ChatKeyBindings {
@@ -87,6 +100,7 @@ impl Default for ChatKeyBindings {
             model_forward: vec![forward],
             model_backward: vec![backward],
             thinking_cycle: vec![KeyboardShortcut::new(Modifiers::SHIFT, Key::Tab)],
+            thinking_toggle: vec![KeyboardShortcut::new(Modifiers::CTRL, Key::T)],
         }
     }
 }
