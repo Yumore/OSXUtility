@@ -1978,3 +1978,10 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 
 - Rust Machunt 已知恶意路径检查现在只有在 HOME 可用、8 个固定路径查询均成功、Apple 命名启动项根目录可遍历、所有候选 PLIST/签名查询完成且未命中时才标记 `CLEAR`。存在 IOC/伪装项时保留原发现并标记 `REVIEW`；路径权限、遍历上限、PLIST 解析、命令或签名检查不完整时标记 `INCOMPLETE`，不因空发现推断通过。
 - `codesign` 不可用现作为未分类错误向 Machunt 调用方传播；已知 IOC 扫描报告不完整，现有 LaunchAgent 扫描增加未分类注记，而不再把无法启动命令称作确定的无效签名。原有发现、评分和 bounded scan 限制保留。验证结果、未执行的测试/运行/平台范围和提交交付见 Batch 107 planning 记录；Bash 源及 MIT 声明保留，整体功能 parity 与旧语言清理仍未完成。
+
+## 2026-11-20 Batch 108 Machunt 配置与扩展状态
+
+- Machunt sections 5/6 的 Rust CLI 报告增加独立 CLEAR/REVIEW/INCOMPLETE 状态。配置描述文件的 `profiles list -all` 与 `profiles show` 必须都成功才可能 CLEAR；profile marker 即使出现在失败命令输出中仍保留发现，但任何查询不完整都会使状态为 INCOMPLETE。
+- `kextstat` 现在要求成功退出和可识别的表头才能报告无第三方条目；`systemextensionsctl list` 要求成功且有输出。命令不可用、失败、超时、超限、空的 system-extension 输出或不可识别的 kext 输出均标记 INCOMPLETE，并保留能够从部分输出识别到的发现。
+- 现有 finding 文案、类别、严重度与评分维持不变；状态只进入 standalone Rust CLI 的文本/HTML 报告，Material/shared export schema 保持不变。Machunt Bash 源及 MIT 声明继续保留，完整报告 parity 和旧源可达性审查仍未完成。
+- 实现及验证范围记录于 `documents/planning/2026-11-20-rust-migration-batch-108-machunt-config-status/`。本批不代表全工程 Rust parity 或旧语言组件清理已完成。

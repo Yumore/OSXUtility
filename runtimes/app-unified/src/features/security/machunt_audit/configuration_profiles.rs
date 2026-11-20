@@ -1,5 +1,5 @@
 use super::process::run_bounded_output;
-use super::{Finding, Report};
+use super::{CheckOutcome, CheckStatus, Finding, Report};
 use std::time::Duration;
 
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(8);
@@ -17,11 +17,13 @@ pub(super) fn scan() -> Report {
             COMMAND_TIMEOUT,
             MAX_OUTPUT_BYTES,
         ) {
-            Ok(output) => {
-                let output = String::from_utf8_lossy(&output.stdout).to_ascii_lowercase();
-                has_profile_marker |= PROFILE_MARKERS.iter().any(|marker| output.contains(marker));
+            Ok(query) => {
+                let text = String::from_utf8_lossy(&query.stdout).to_ascii_lowercase();
+                has_profile_marker |= PROFILE_MARKERS.iter().any(|marker| text.contains(marker));
+                if !query.success {
+                    incomplete = true;
+                }
             }
-            Err("the system command is unavailable") => {}
             Err(_) => incomplete = true,
         }
     }
@@ -39,10 +41,30 @@ pub(super) fn scan() -> Report {
     }
     if incomplete {
         report.notes.push(
-            "A Rust configuration-profile query could not be completed; profile status may be incomplete."
+            "A configuration-profile query could not complete successfully; profile status is incomplete."
                 .to_owned(),
         );
         report.truncated = true;
     }
+    let outcome = if incomplete {
+        CheckOutcome::Incomplete
+    } else if has_profile_marker {
+        CheckOutcome::Finding
+    } else {
+        CheckOutcome::Clear
+    };
+    let summary = match outcome {
+        CheckOutcome::Clear => "No configuration-profile markers were returned.",
+        CheckOutcome::Finding => {
+            "Configuration-profile data was detected; review installed profiles."
+        }
+        CheckOutcome::Incomplete => "Profile status could not be determined; see scan notes.",
+    };
+    report.check_statuses.push(CheckStatus {
+        section: "Configuration Profiles",
+        check: "Installed profiles (profiles)",
+        outcome,
+        summary,
+    });
     report
 }
