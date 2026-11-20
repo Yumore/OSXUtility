@@ -6,7 +6,7 @@ Map pi-rust `app.thinking.cycle` to the existing Material thinking-level state a
 
 ## Next Step
 
-Complete the final independent diff review, then commit and push the reviewed Batch 77 changes.
+Continue with the next uncovered Rust feature slice; keep the per-feature parity and legacy reachability gates open until audited.
 
 ## Current Phase
 Phase 5
@@ -44,9 +44,9 @@ Phase 5
 
 ### Phase 5: Delivery
 - [x] Complete independent review and confirm all staged changes are Batch 77 scope.
-- [ ] Commit only the Batch 77 files.
-- [ ] Push under the user's existing authorization and verify remote/worktree state.
-- **Status:** in_progress
+- [x] Commit only the Batch 77 files (`c4784aef`).
+- [x] Push under the user's existing authorization and verify remote/worktree state (`main` and `origin/main` both at `c4784aef5c288ad1798d25376ef46b6ebbcd078b`; worktree clean).
+- **Status:** complete
 
 ## Decisions Made
 | Decision | Rationale |
