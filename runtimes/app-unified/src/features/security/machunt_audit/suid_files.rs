@@ -1,4 +1,6 @@
 use super::Report;
+use super::{CheckOutcome, CheckStatus};
+use std::collections::HashSet;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -20,22 +22,33 @@ pub(super) fn scan() -> Report {
     let started = Instant::now();
     let mut entries_seen = 0usize;
     let mut incomplete = false;
+    let mut has_finding = false;
+    let mut scanned_roots = HashSet::new();
 
     for root in ROOTS {
         if started.elapsed() >= MAX_SCAN_TIME || entries_seen >= MAX_ENTRIES {
+            incomplete = true;
             break;
         }
-        let root_path = Path::new(root);
-        let Ok(root_metadata) = fs::symlink_metadata(root_path) else {
+        let Some(root_path) = canonical_scan_root(root) else {
+            incomplete = true;
             continue;
         };
-        if !root_metadata.is_dir() {
+        if !scanned_roots.insert(root_path.clone()) {
             continue;
         }
+        let root_metadata = match fs::symlink_metadata(&root_path) {
+            Ok(metadata) if metadata.is_dir() => metadata,
+            _ => {
+                incomplete = true;
+                continue;
+            }
+        };
         let root_device = root_metadata.dev();
-        let mut directories = vec![PathBuf::from(root_path)];
+        let mut directories = vec![root_path];
         while let Some(directory) = directories.pop() {
             if started.elapsed() >= MAX_SCAN_TIME || entries_seen >= MAX_ENTRIES {
+                incomplete = true;
                 break;
             }
             let children = match fs::read_dir(&directory) {
@@ -74,6 +87,7 @@ pub(super) fn scan() -> Report {
                     && metadata.mode() & 0o6000 != 0
                     && !path.to_string_lossy().contains("/System/")
                 {
+                    has_finding = true;
                     report.score_penalty = report.score_penalty.saturating_add(12);
                     report.other_findings = report.other_findings.saturating_add(1);
                 }
@@ -81,7 +95,9 @@ pub(super) fn scan() -> Report {
         }
     }
 
-    if started.elapsed() >= MAX_SCAN_TIME || entries_seen >= MAX_ENTRIES {
+    let limit_reached = started.elapsed() >= MAX_SCAN_TIME || entries_seen >= MAX_ENTRIES;
+    if limit_reached {
+        incomplete = true;
         report.notes.push(
             "The Rust SUID/SGID file scan reached its safety limit; results may be incomplete."
                 .to_owned(),
@@ -95,5 +111,36 @@ pub(super) fn scan() -> Report {
         );
         report.truncated = true;
     }
+    let outcome = if incomplete {
+        CheckOutcome::Incomplete
+    } else if has_finding {
+        CheckOutcome::Finding
+    } else {
+        CheckOutcome::Clear
+    };
+    let summary = match outcome {
+        CheckOutcome::Clear => "No SUID/SGID files were found in the scanned locations.",
+        CheckOutcome::Finding => "SUID/SGID files were found; review the scan findings.",
+        CheckOutcome::Incomplete => "SUID/SGID coverage was incomplete; see scan notes.",
+    };
+    report.check_statuses.push(CheckStatus {
+        section: "SUID/SGID Files",
+        check: "Privileged files outside system paths",
+        outcome,
+        summary,
+    });
     report
+}
+
+fn canonical_scan_root(root: &str) -> Option<PathBuf> {
+    let requested = Path::new(root);
+    let canonical = fs::canonicalize(requested).ok()?;
+    let expected = match root {
+        "/tmp" => canonical == Path::new("/tmp") || canonical == Path::new("/private/tmp"),
+        "/var/tmp" => {
+            canonical == Path::new("/var/tmp") || canonical == Path::new("/private/var/tmp")
+        }
+        _ => canonical == requested,
+    };
+    expected.then_some(canonical)
 }

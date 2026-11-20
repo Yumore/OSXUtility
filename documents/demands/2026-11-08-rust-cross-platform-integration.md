@@ -1985,3 +1985,9 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - `kextstat` 现在要求成功退出和可识别的表头才能报告无第三方条目；`systemextensionsctl list` 要求成功且有输出。命令不可用、失败、超时、超限、空的 system-extension 输出或不可识别的 kext 输出均标记 INCOMPLETE，并保留能够从部分输出识别到的发现。
 - 现有 finding 文案、类别、严重度与评分维持不变；状态只进入 standalone Rust CLI 的文本/HTML 报告，Material/shared export schema 保持不变。Machunt Bash 源及 MIT 声明继续保留，完整报告 parity 和旧源可达性审查仍未完成。
 - 实现及验证范围记录于 `documents/planning/2026-11-20-rust-migration-batch-108-machunt-config-status/`。本批不代表全工程 Rust parity 或旧语言组件清理已完成。
+
+## 2026-11-20 Batch 109 Machunt SUID/SGID 覆盖状态
+
+- Machunt section 11 的 Rust 扫描现在为 SUID/SGID 检查输出 CLEAR、REVIEW 或 INCOMPLETE。六个固定扫描根会先解析为规范路径并去重；仅接受标准 `/tmp -> /private/tmp` 与 `/var/tmp -> /private/var/tmp` 别名，无法访问、不是目录或意外重定向的根会标记覆盖不完整。
+- 保留既有 `-xdev`、普通文件与 SUID/SGID 位筛选、`/System/` 排除、每个命中 12 分扣分、100,000 项/30 秒限制及路径不进入 UI 的行为。任一根或遍历达到不完整条件时，已找到的命中和评分仍保留，状态显示 INCOMPLETE。
+- Machunt Bash 来源及 MIT 声明继续保留；其他报告章节及独立源文件完整可达性审查仍未完成。详细实现与验证范围记录于 `documents/planning/2026-11-20-rust-migration-batch-109-machunt-suid-status/`。
