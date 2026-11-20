@@ -2550,6 +2550,8 @@ pub(crate) fn text(language: Language, key: &str) -> &'static str {
         "agent_chat_tool_running" => ["运行中", "執行中", "Running"],
         "agent_chat_tool_completed" => ["已完成", "已完成", "Completed"],
         "agent_chat_tool_failed" => ["失败", "失敗", "Failed"],
+        "agent_chat_tool_skill" => ["技能", "技能", "Skill"],
+        "agent_chat_tool_skill_content" => ["技能内容", "技能內容", "Skill content"],
         "agent_chat_tool_arguments" => ["参数", "參數", "Arguments"],
         "agent_chat_tool_output_label" => ["输出", "輸出", "Output"],
         "agent_chat_tool_output_save_failed" => ["无法保存工具输出显示状态。", "無法儲存工具輸出顯示狀態。", "Could not save the tool output display setting."],

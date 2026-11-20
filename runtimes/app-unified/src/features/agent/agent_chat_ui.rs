@@ -105,6 +105,17 @@ fn tool_output_preview(output: &str) -> String {
     preview
 }
 
+fn strip_skill_frontmatter(content: &str) -> &str {
+    let Some(rest) = content.strip_prefix("---\n") else {
+        return content;
+    };
+    let Some(end) = rest.find("\n---") else {
+        return content;
+    };
+    let after = &rest[end + 4..];
+    after.strip_prefix('\n').unwrap_or(after)
+}
+
 fn standard_base64_decoded_len(value: &str) -> Option<usize> {
     let bytes = value.as_bytes();
     if bytes.is_empty() || bytes.len() % 4 != 0 {
@@ -1443,10 +1454,19 @@ impl AgentChatPanel {
                                     ChatToolExecutionStatus::Failed => "agent_chat_tool_failed",
                                 };
                                 ui.horizontal(|ui| {
-                                    ui.label(RichText::new(&execution.name).strong());
+                                    if let Some(skill_name) = &execution.skill_name {
+                                        let skill_label =
+                                            language::text(language, "agent_chat_tool_skill");
+                                        ui.label(
+                                            RichText::new(format!("[{skill_label}] {skill_name}"))
+                                                .strong(),
+                                        );
+                                    } else {
+                                        ui.label(RichText::new(&execution.name).strong());
+                                    }
                                     ui.weak(language::text(language, status_key));
                                 });
-                                if !tool_outputs_expanded {
+                                if !tool_outputs_expanded && execution.skill_name.is_none() {
                                     if let Some(summary) = &execution.arguments_summary {
                                         let label = if execution.name.eq_ignore_ascii_case("bash") {
                                             "agent_chat_tool_bash_command"
@@ -1520,7 +1540,8 @@ impl AgentChatPanel {
                                     }
                                 }
                                 if tool_outputs_expanded {
-                                    if !execution.arguments.is_empty()
+                                    if execution.skill_name.is_none()
+                                        && !execution.arguments.is_empty()
                                         && execution.arguments != "{}"
                                     {
                                         ui.weak(language::text(
@@ -1535,10 +1556,12 @@ impl AgentChatPanel {
                                         );
                                     }
                                     if !execution.output.is_empty() {
-                                        ui.weak(language::text(
-                                            language,
-                                            "agent_chat_tool_output_label",
-                                        ));
+                                        let output_label = if execution.skill_name.is_some() {
+                                            "agent_chat_tool_skill_content"
+                                        } else {
+                                            "agent_chat_tool_output_label"
+                                        };
+                                        ui.weak(language::text(language, output_label));
                                         if execution.output_markdown {
                                             rendered.show_selectable(ui, language);
                                         } else {
@@ -1550,7 +1573,7 @@ impl AgentChatPanel {
                                             );
                                         }
                                     }
-                                } else {
+                                } else if execution.skill_name.is_none() {
                                     let preview = tool_output_preview(&execution.output);
                                     if !preview.is_empty() {
                                         ui.add(egui::Label::new(preview).selectable(true));
@@ -6745,6 +6768,9 @@ impl AgentChatPanel {
                                     .arguments_summary
                                     .clone_from(&current.arguments_summary);
                             }
+                            if execution.skill_name.is_none() {
+                                execution.skill_name.clone_from(&current.skill_name);
+                            }
                             if current.output_markdown {
                                 execution.output_markdown = true;
                             }
@@ -6946,7 +6972,11 @@ impl AgentChatPanel {
         {
             let rendered_text = if let Some(execution) = &message.tool_execution {
                 if self.tool_outputs_expanded {
-                    execution.output.as_str()
+                    if execution.skill_name.is_some() {
+                        strip_skill_frontmatter(&execution.output)
+                    } else {
+                        execution.output.as_str()
+                    }
                 } else {
                     ""
                 }

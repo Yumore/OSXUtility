@@ -116,6 +116,7 @@ pub struct ChatToolExecution {
     pub name: String,
     pub arguments: String,
     pub arguments_summary: Option<String>,
+    pub skill_name: Option<String>,
     pub output: String,
     pub images: Vec<ai::types::ImageContent>,
     pub output_markdown: bool,
@@ -2074,16 +2075,21 @@ fn chat_tool_execution(
             _ => None,
         })
         .collect();
-    let arguments_summary = chat_tool_arguments_summary(&name, &arguments);
+    let skill_name = chat_tool_skill_name(&name, &arguments);
+    let arguments_summary = skill_name
+        .is_none()
+        .then(|| chat_tool_arguments_summary(&name, &arguments))
+        .flatten();
     let bash_details = parse_bash_tool_details(&name, details);
     ChatToolExecution {
         call_id,
         name,
         arguments,
         arguments_summary,
+        output_markdown: output_markdown || skill_name.is_some(),
+        skill_name,
         output,
         images,
-        output_markdown,
         bash_details,
         status,
     }
@@ -2212,6 +2218,29 @@ fn chat_tool_arguments_summary(tool_name: &str, arguments_json: &str) -> Option<
     }
     let preview = preview.trim().to_owned();
     (!preview.is_empty()).then_some(preview)
+}
+
+fn chat_tool_skill_name(tool_name: &str, arguments_json: &str) -> Option<String> {
+    const MAX_ARGUMENT_BYTES: usize = 64 * 1024;
+    const MAX_SKILL_NAME_CHARS: usize = 128;
+    if !tool_name.eq_ignore_ascii_case("read") || arguments_json.len() > MAX_ARGUMENT_BYTES {
+        return None;
+    }
+    let arguments = serde_json::from_str::<serde_json::Value>(arguments_json).ok()?;
+    let path = arguments.get("path")?.as_str()?;
+    let normalized = path.replace('\\', "/");
+    let file_name = normalized.rsplit('/').next()?;
+    if !file_name.eq_ignore_ascii_case("SKILL.md") {
+        return None;
+    }
+    let parent = normalized.trim_end_matches('/').rsplit('/').nth(1)?;
+    let sanitized = crate::tui::ansi::strip_ansi(parent)
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(MAX_SKILL_NAME_CHARS)
+        .collect::<String>();
+    let sanitized = sanitized.trim();
+    (!sanitized.is_empty()).then(|| sanitized.to_owned())
 }
 
 async fn run_chat(
@@ -2765,17 +2794,23 @@ async fn run_chat(
                         args,
                     }) => {
                         let arguments = serde_json::to_string(&args).unwrap_or_else(|_| "{}".into());
-                        let arguments_summary =
-                            chat_tool_arguments_summary(&tool_name, &arguments);
+                        let skill_name = chat_tool_skill_name(&tool_name, &arguments);
+                        let is_skill = skill_name.is_some();
+                        let arguments_summary = if is_skill {
+                            None
+                        } else {
+                            chat_tool_arguments_summary(&tool_name, &arguments)
+                        };
                         let bash_details = parse_bash_tool_details(&tool_name, None);
                         let _ = events.send(ChatEvent::ToolExecutionUpdated(ChatToolExecution {
                             call_id: tool_call_id,
                             name: tool_name,
                             arguments,
                             arguments_summary,
+                            skill_name,
                             output: String::new(),
                             images: Vec::new(),
-                            output_markdown: false,
+                            output_markdown: is_skill,
                             bash_details,
                             status: ChatToolExecutionStatus::Running,
                         }));
