@@ -40,11 +40,12 @@ use app_core::android_status::{
 use app_core::android_window_identity::AndroidWindowOwnerObservation;
 use app_core::cancellation::CancellationToken;
 use app_integration::{
-    AndroidAdbProvider, AndroidAppVersionChecker, AndroidBackupProvider, AndroidBackupRequest,
-    AndroidCleanupScanner, AndroidDeviceSession, AndroidDiagnosticsProvider,
-    AndroidFinalizeProvider, AndroidModelExplorer, AndroidNotificationChannelScanner,
-    AndroidPageIdentityProvider, AndroidPlatformToolsInstaller, AndroidQuickAppServiceProvider,
-    AndroidRecipeCatalogProvider, AndroidStatusSnapshotProvider, AndroidWindowIdentityProvider,
+    AndroidAdaptationExplorationReport, AndroidAdaptationExplorer, AndroidAdbProvider,
+    AndroidAppVersionChecker, AndroidBackupProvider, AndroidBackupRequest, AndroidCleanupScanner,
+    AndroidDeviceSession, AndroidDiagnosticsProvider, AndroidFinalizeProvider,
+    AndroidModelExplorer, AndroidNotificationChannelScanner, AndroidPageIdentityProvider,
+    AndroidPlatformToolsInstaller, AndroidQuickAppServiceProvider, AndroidRecipeCatalogProvider,
+    AndroidStatusSnapshotProvider, AndroidWindowIdentityProvider,
 };
 use app_platform_windows::{WindowsAndroidAdaptationDraftStore, WindowsAndroidBackupStore};
 use std::collections::{HashMap, HashSet};
@@ -409,6 +410,7 @@ fn run_adapt(args: &[String]) -> Result<(), (u8, String)> {
         return Ok(());
     }
     match command.to_ascii_lowercase().as_str() {
+        "explore" => run_adaptation_explore(&args[1..]),
         "draft" => run_adaptation_draft(&args[1..]),
         "tsv-summary" => run_adaptation_tsv_summary(&args[1..]),
         // Upstream `adapt gen` emits executable Python. Keep the command shape while generating
@@ -422,7 +424,138 @@ fn run_adapt(args: &[String]) -> Result<(), (u8, String)> {
 }
 
 fn adaptation_usage() -> &'static str {
-    "新机型适配辅助（本机离线功能）：\n  antidefender-cli android adapt gen --report <JSON> --selections <JSON>\n  antidefender-cli android adapt gen --report <JSON> --input <TSV> --bindings <JSON> [--pick <TXT> ...]\n  antidefender-cli android adapt tsv-summary --input <TSV> [--pick <TXT> ...]\n  antidefender-cli android adapt check --id <DRAFT_ID>\n\n上游 explore 与设备自检需要连接手机；本 Rust CLI 不会通过此入口执行这些设备操作。草稿不可执行。"
+    "新机型适配辅助：\n  antidefender-cli android adapt explore --serial <SERIAL> [--package <PACKAGE> ...] [--output <TSV>]\n  antidefender-cli android adapt gen --report <JSON> --selections <JSON>\n  antidefender-cli android adapt gen --report <JSON> --input <TSV> --bindings <JSON> [--pick <TXT> ...]\n  antidefender-cli android adapt tsv-summary --input <TSV> [--pick <TXT> ...]\n  antidefender-cli android adapt check --id <DRAFT_ID>\n\nexplore 只导航和读取，不接受协议、不授予权限、不拨动开关；TSV 仅写入本机新文件，默认文件名按设备型号生成。草稿不可执行。"
+}
+
+fn run_adaptation_explore(args: &[String]) -> Result<(), (u8, String)> {
+    let (serial, packages, output_path) = parse_adaptation_explore_options(args)?;
+    let cancellation = cancellation_token();
+    let adb = adb_provider();
+    let session = AndroidDeviceSession::new(adb, serial.clone(), cancellation.clone())
+        .map_err(|error| map_device_error(error, &serial, "建立 Android 设备会话失败"))?;
+    let device = session
+        .read_device_info()
+        .map_err(|error| map_device_error(error, &serial, "读取指定 Android 设备信息失败"))?;
+    let report = AndroidAdaptationExplorer
+        .explore(&session, &device, &packages, &cancellation)
+        .map_err(|error| map_device_error(error, &serial, "Android 适配探路失败"))?;
+    let output_path =
+        output_path.unwrap_or_else(|| default_adaptation_exploration_path(&report.model));
+    write_adaptation_exploration_report(&output_path, &report)?;
+    let suspected_enabled = report
+        .rows
+        .iter()
+        .filter(|row| row.suspected_ad && row.state == "开")
+        .count();
+    let run_status = if report.stopped_early {
+        "因设备或页面状态未确认而提前停止"
+    } else {
+        "完成"
+    };
+    println!(
+        "Android 适配探路{run_status}：处理 {} / {} 个应用，记录 {} 个开关，其中 {} 个疑似推广项处于开启状态。",
+        report.attempted_packages,
+        report.candidate_packages,
+        report
+            .rows
+            .iter()
+            .filter(|row| !row.page.is_empty())
+            .count(),
+        suspected_enabled
+    );
+    println!(
+        "标签和页面路径仅写入本机 TSV；未输出到日志或上传。TSV 已使用新文件方式保存：{}",
+        output_path.display()
+    );
+    Ok(())
+}
+
+fn parse_adaptation_explore_options(
+    args: &[String],
+) -> Result<(String, Vec<String>, Option<PathBuf>), (u8, String)> {
+    let mut serial = None;
+    let mut output = None;
+    let mut packages = Vec::new();
+    let mut index = 0;
+    while index < args.len() {
+        let option = &args[index];
+        if !["--serial", "--package", "--output"]
+            .iter()
+            .any(|allowed| option.eq_ignore_ascii_case(allowed))
+        {
+            return Err((
+                2,
+                format!("adapt explore 参数无效。\n{}", adaptation_usage()),
+            ));
+        }
+        let value = args
+            .get(index + 1)
+            .filter(|value| !value.starts_with("--") && !value.trim().is_empty())
+            .ok_or_else(|| (2, format!("参数 {option} 缺少值。")))?;
+        if option.eq_ignore_ascii_case("--serial") {
+            if serial.replace(value.clone()).is_some() {
+                return Err((2, "参数 --serial 不能重复。".to_owned()));
+            }
+        } else if option.eq_ignore_ascii_case("--output") {
+            if output.replace(PathBuf::from(value)).is_some() {
+                return Err((2, "参数 --output 不能重复。".to_owned()));
+            }
+        } else {
+            packages.push(value.clone());
+            if packages.len() > 128 {
+                return Err((2, "参数 --package 最多可重复 128 次。".to_owned()));
+            }
+        }
+        index += 2;
+    }
+    let serial = serial.ok_or_else(|| (2, "缺少必需参数 --serial。".to_owned()))?;
+    Ok((serial, packages, output))
+}
+
+fn default_adaptation_exploration_path(model: &str) -> PathBuf {
+    let safe_model = model
+        .chars()
+        .take(64)
+        .map(|character| {
+            if character.is_alphanumeric() || matches!(character, '-' | '_') {
+                character
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>();
+    let safe_model = if safe_model.trim_matches('_').is_empty() {
+        "未知型号".to_owned()
+    } else {
+        safe_model
+    };
+    PathBuf::from(format!("探路-{safe_model}.tsv"))
+}
+
+fn write_adaptation_exploration_report(
+    path: &Path,
+    report: &AndroidAdaptationExplorationReport,
+) -> Result<(), (u8, String)> {
+    let bytes = report.to_tsv().map_err(|_| {
+        (
+            1,
+            "Android 探路 TSV 超过本机输出限制；没有写入文件。".to_owned(),
+        )
+    })?;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|_| (1, "无法创建指定 TSV；若文件已存在，不会覆盖。".to_owned()))?;
+    if file.write_all(&bytes).is_err() || file.sync_all().is_err() {
+        let _ = file.set_len(0);
+        let _ = file.sync_all();
+        return Err((
+            1,
+            "Android 探路 TSV 写入失败；已尝试清空新建文件。".to_owned(),
+        ));
+    }
+    Ok(())
 }
 
 fn run_adaptation_tsv_summary(args: &[String]) -> Result<(), (u8, String)> {
@@ -3945,7 +4078,7 @@ fn usage() -> String {
         let explore_end = explore_start + explore_line.len();
         text.insert_str(
             explore_end,
-            "\n  antidefender-cli android adapt tsv-summary --input <TSV> [--pick <TXT> ...]  # 本机离线计数与摘要，不连接手机\n  antidefender-cli android adapt gen --report <JSON> --selections <JSON>\n  antidefender-cli android adapt gen --report <JSON> --input <TSV> --bindings <JSON> [--pick <TXT> ...]\n  antidefender-cli android adapt check --id <DRAFT_ID>  # 本机离线自检，不连接手机\n  antidefender-cli android adapt draft check --id <DRAFT_ID>",
+            "\n  antidefender-cli android adapt explore --serial <SERIAL> [--package <PACKAGE> ...] [--output <TSV>]\n  antidefender-cli android adapt tsv-summary --input <TSV> [--pick <TXT> ...]  # 本机离线计数与摘要，不连接手机\n  antidefender-cli android adapt gen --report <JSON> --selections <JSON>\n  antidefender-cli android adapt gen --report <JSON> --input <TSV> --bindings <JSON> [--pick <TXT> ...]\n  antidefender-cli android adapt check --id <DRAFT_ID>  # 本机离线自检，不连接手机\n  antidefender-cli android adapt draft check --id <DRAFT_ID>",
         );
     }
     let insert_at = text.find("\n写操作").unwrap_or(text.len());

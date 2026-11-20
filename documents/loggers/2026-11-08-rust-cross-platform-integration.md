@@ -944,3 +944,10 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - This exposes only records already written by the POSIX scheduled scan runner. Manual POSIX scan recording and App Space cleanup receipts/deletion history were not migrated in this batch.
 - Focused collector rustfmt, `git diff --check`, and locked offline macOS host Cargo check passed. Whole-file rustfmt on `main.rs` reports pre-existing drift in unrelated code; no broad reformat was applied. Existing dead-code and dependency future-incompatibility warnings remain.
 - No tests, UI/runtime validation, or Windows/Linux target builds were run. See `documents/planning/2026-11-20-rust-migration-batch-71-kudu-posix-dashboard-history/`.
+
+## 2026-11-20 Batch 73 Android adaptation exploration CLI
+
+- Migrated Android CleanAD's `adapt explore` workflow into the Rust CLI: serial-bound vendor package discovery, app settings navigation, switch label/state collection, bounded scrolling and back/reopen recovery, plus the upstream six-column local TSV.
+- Navigation taps verify the current package/component/title and reject switch-like targets, clickable switch ancestors and containers with switch descendants. Consent/permission pages are skipped; settings are not changed. UI labels remain out of logs and the existing privacy-minimized JSON report.
+- The TSV has bounded rows/fields/bytes and uses `create_new`, retaining the user's manually reviewed selection column. The nested Python tree and build scripts remain pending Windows packaging and Android device parity.
+- Focused formatting and `git diff --check` passed; `cargo check --locked --offline --jobs 6 -p app-integration` passed with existing dead-code warnings. `app-cli`'s Windows-only dependency graph cannot be host-compiled with the macOS target, and the Windows standard library is not installed. No tests, Android device, GUI, release build, or Windows/Linux runtime validation were run. Android remains incomplete: 38 diagnostic-only recipes, 301 unsupported steps, 0 executable Rust actions. Detailed scope and limitations: `documents/planning/2026-11-20-rust-migration-batch-73-android-explore/`.

@@ -71,6 +71,144 @@ impl AndroidUiAutomation {
         })
     }
 
+    /// Taps an exact navigation entry after rechecking the page owner and unique visible title.
+    /// Unlike the general tap API, this path never waits for or wakes a locked device and rejects
+    /// switch-like controls and clickable containers that contain switches.
+    pub(crate) fn tap_navigation_entry(
+        &self,
+        expected: &AndroidUiNode,
+        page: &AndroidPageIdentityExpectation,
+        cancellation: &app_core::cancellation::CancellationToken,
+    ) -> Result<(), AppError> {
+        self.session.with_exclusive(|session| {
+            if cancellation.is_cancelled() {
+                return Err(AppError::new("Android 页面导航已取消；未点击。"));
+            }
+            let page_check =
+                super::android_page_identity::inspect_page_locked(session, page, cancellation)?;
+            if page_check.observation.outcome != AndroidPageIdentityOutcome::Matched {
+                return Err(page_identity_error(page_check.observation.outcome));
+            }
+            let hierarchy = page_check.hierarchy;
+            let mut matches = hierarchy
+                .nodes
+                .iter()
+                .enumerate()
+                .filter(|(_, node)| same_target(node, expected));
+            let (target_index, node) = matches
+                .next()
+                .ok_or_else(|| AppError::new("页面已变化，原导航目标不再存在；未点击。"))?;
+            if matches.next().is_some() {
+                return Err(AppError::new("页面中存在多个相同导航目标；未点击。"));
+            }
+            if node.package_name != page.owner_package()
+                || !node.visible
+                || !node.enabled
+                || !node.clickable
+                || node.checkable
+                || !node.bounds.within(hierarchy.screen)
+                || is_switch_control(node)
+                || has_switch_ancestor(&hierarchy, target_index)
+                || contains_switch_descendant(&hierarchy, target_index)
+            {
+                return Err(AppError::new(
+                    "导航目标不是当前应用内唯一、可见且非开关的控件；未点击。",
+                ));
+            }
+            if cancellation.is_cancelled() {
+                return Err(AppError::new("Android 页面导航已取消；未点击。"));
+            }
+            let (x, y) = node.bounds.center();
+            let output =
+                session.run_shell_locked(&["input", "tap", &x.to_string(), &y.to_string()])?;
+            ensure_action_succeeded(&output, "点击已核验的 Android 导航条目")
+        })
+    }
+
+    /// Scrolls only a verified page owned by the expected app. It never waits for or wakes a
+    /// locked device and only gestures inside a visible scrollable node from that app.
+    pub(crate) fn scroll_read_only_page(
+        &self,
+        page: &AndroidPageIdentityExpectation,
+        up: bool,
+        cancellation: &app_core::cancellation::CancellationToken,
+    ) -> Result<bool, AppError> {
+        self.session.with_exclusive(|session| {
+            if cancellation.is_cancelled() {
+                return Err(AppError::new("Android 页面滚动已取消；未执行。"));
+            }
+            let page_check =
+                super::android_page_identity::inspect_page_locked(session, page, cancellation)?;
+            if page_check.observation.outcome != AndroidPageIdentityOutcome::Matched {
+                return Err(page_identity_error(page_check.observation.outcome));
+            }
+            let hierarchy = page_check.hierarchy;
+            let Some(container) = hierarchy
+                .nodes
+                .iter()
+                .filter(|node| {
+                    node.package_name == page.owner_package()
+                        && node.visible
+                        && node.scrollable
+                        && node.bounds.within(hierarchy.screen)
+                })
+                .max_by_key(|node| {
+                    (node.bounds.right - node.bounds.left)
+                        .saturating_mul(node.bounds.bottom - node.bounds.top)
+                })
+            else {
+                return Ok(false);
+            };
+            let x = container.bounds.center().0;
+            let height = container.bounds.bottom - container.bounds.top;
+            if height < 120 {
+                return Ok(false);
+            }
+            let mut from_y = container.bounds.top + height * 4 / 5;
+            let mut to_y = container.bounds.top + height / 4;
+            if up {
+                std::mem::swap(&mut from_y, &mut to_y);
+            }
+            if cancellation.is_cancelled() {
+                return Err(AppError::new("Android 页面滚动已取消；未执行。"));
+            }
+            let output = session.run_shell_locked(&[
+                "input",
+                "swipe",
+                &x.to_string(),
+                &from_y.to_string(),
+                &x.to_string(),
+                &to_y.to_string(),
+                "450",
+            ])?;
+            ensure_action_succeeded(&output, "在已核验的 Android 滚动区域内翻页")?;
+            Ok(true)
+        })
+    }
+
+    /// Sends Back only while the exact expected page identity is still visible.
+    pub(crate) fn back_read_only_page(
+        &self,
+        page: &AndroidPageIdentityExpectation,
+        cancellation: &app_core::cancellation::CancellationToken,
+    ) -> Result<(), AppError> {
+        self.session.with_exclusive(|session| {
+            if cancellation.is_cancelled() {
+                return Err(AppError::new("Android 页面返回已取消；未执行。"));
+            }
+            let page_check =
+                super::android_page_identity::inspect_page_locked(session, page, cancellation)?;
+            if page_check.observation.outcome != AndroidPageIdentityOutcome::Matched {
+                return Err(page_identity_error(page_check.observation.outcome));
+            }
+            if cancellation.is_cancelled() {
+                return Err(AppError::new("Android 页面返回已取消；未执行。"));
+            }
+            let output = session.run_shell_locked(&["input", "keyevent", "4"])?;
+            ensure_action_succeeded(&output, "从已核验的 Android 页面返回")
+        })
+    }
+
     pub fn swipe(
         &self,
         from: AndroidPoint,
@@ -145,6 +283,64 @@ fn same_target(current: &AndroidUiNode, expected: &AndroidUiNode) -> bool {
         && current.visible == expected.visible
         && current.clickable == expected.clickable
         && current.scrollable == expected.scrollable
+}
+
+pub(crate) fn is_switch_control(node: &AndroidUiNode) -> bool {
+    let class_name = node.class_name.to_ascii_lowercase();
+    let resource_id = node.resource_id.to_ascii_lowercase();
+    node.checkable
+        || (class_name.contains("switch") && !class_name.contains("switcher"))
+        || class_name.contains("checkbox")
+        || class_name.contains("togglebutton")
+        || class_name.contains("compoundbutton")
+        || (resource_id.contains("switch") && !resource_id.contains("switcher"))
+}
+
+pub(crate) fn contains_switch_descendant(
+    hierarchy: &super::android_ui_hierarchy::AndroidUiHierarchy,
+    ancestor_index: usize,
+) -> bool {
+    hierarchy.nodes.iter().enumerate().any(|(index, node)| {
+        if index == ancestor_index || !is_switch_control(node) {
+            return false;
+        }
+        let mut parent_index = node.parent_index;
+        while let Some(parent) = parent_index {
+            if parent == ancestor_index {
+                return true;
+            }
+            parent_index = hierarchy
+                .nodes
+                .get(parent)
+                .and_then(|parent| parent.parent_index);
+        }
+        false
+    })
+}
+
+fn has_switch_ancestor(
+    hierarchy: &super::android_ui_hierarchy::AndroidUiHierarchy,
+    target_index: usize,
+) -> bool {
+    let mut parent_index = hierarchy
+        .nodes
+        .get(target_index)
+        .and_then(|node| node.parent_index);
+    let mut depth = 0;
+    while let Some(index) = parent_index {
+        let Some(parent) = hierarchy.nodes.get(index) else {
+            return true;
+        };
+        if is_switch_control(parent) {
+            return true;
+        }
+        if depth >= 64 {
+            return true;
+        }
+        parent_index = parent.parent_index;
+        depth += 1;
+    }
+    false
 }
 
 fn point_within(point: AndroidPoint, screen: AndroidScreenSize) -> bool {

@@ -2,6 +2,7 @@ use crate::android_adb::{AndroidAdbCommandOutput, AndroidAdbProvider};
 use crate::android_ui_hierarchy::{
     AndroidScreenSize, AndroidUiHierarchy, AndroidUiHierarchyReader,
 };
+use app_core::android_device::{AndroidConnectionState, AndroidDeviceInfo};
 use app_core::cancellation::CancellationToken;
 use app_core::error::AppError;
 use app_core::pause_token::PauseToken;
@@ -63,6 +64,33 @@ impl AndroidDeviceSession {
 
     pub fn read_hierarchy(&self) -> Result<AndroidUiHierarchy, AppError> {
         self.with_exclusive(Self::read_hierarchy_locked)
+    }
+
+    /// Reads only basic model properties from this explicitly selected serial.
+    pub fn read_device_info(&self) -> Result<AndroidDeviceInfo, AppError> {
+        self.with_exclusive(|session| {
+            if !session
+                .adb
+                .is_device_ready(&session.serial, &session.cancellation)?
+            {
+                return Err(AppError::new(
+                    "指定的 Android 设备未处于已连接状态；未读取设备信息。",
+                ));
+            }
+            let brand = read_device_property_locked(session, "ro.product.brand")?;
+            let model = read_device_property_locked(session, "ro.product.model")?;
+            let android_release = read_device_property_locked(session, "ro.build.version.release")?;
+            let build = read_device_property_locked(session, "ro.build.display.id")?;
+            Ok(AndroidDeviceInfo {
+                serial: session.serial.clone(),
+                brand,
+                model,
+                android_release,
+                build,
+                connection_state: AndroidConnectionState::Device,
+                ..AndroidDeviceInfo::default()
+            })
+        })
     }
 
     pub fn wait_unlocked(&self, timeout: Duration) -> Result<(), AppError> {
@@ -438,6 +466,18 @@ impl AndroidDeviceSession {
             Ok(())
         }
     }
+}
+
+fn read_device_property_locked(
+    session: &AndroidDeviceSession,
+    name: &str,
+) -> Result<String, AppError> {
+    let output = session.run_shell_locked(&["getprop", name])?;
+    ensure_process_succeeded(&output, "读取 Android 设备型号信息")?;
+    if output.stdout_truncated {
+        return Err(AppError::new("Android 设备型号信息输出超限；未继续探路。"));
+    }
+    Ok(output.stdout.trim().to_owned())
 }
 
 const ADB_TIMEOUT_SECONDS: u64 = 5;

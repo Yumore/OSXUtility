@@ -1,5 +1,7 @@
 #[path = "features/android/android_adaptation.rs"]
 mod android_adaptation;
+#[path = "features/android/android_adaptation_explorer.rs"]
+mod android_adaptation_explorer;
 #[path = "features/android/android_adb.rs"]
 mod android_adb;
 #[path = "features/android/android_app_update.rs"]
@@ -103,6 +105,9 @@ mod yara_maintenance;
 mod yara_scan;
 
 pub use android_adaptation::AndroidModelExplorer;
+pub use android_adaptation_explorer::{
+    AndroidAdaptationExplorationReport, AndroidAdaptationExplorationRow, AndroidAdaptationExplorer,
+};
 pub use android_adb::{
     validate_adb_path, validate_adb_path_with_cancellation, AndroidAdbCandidate,
     AndroidAdbCommandOutput, AndroidAdbProvider, AndroidAdbSource,
