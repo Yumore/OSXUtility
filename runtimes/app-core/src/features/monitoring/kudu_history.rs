@@ -284,6 +284,47 @@ pub trait KuduHistoryProvider: Send + Sync {
     fn reveal_deletion_log(&self) -> Result<String, String>;
 }
 
+/// Narrow persistent contract for cleanup receipts. Platforms that implement
+/// the full history provider inherit this adapter; platform-specific stores
+/// can implement receipt persistence without claiming cloud/deletion-log APIs.
+pub trait KuduCleanupReceiptStore: Send + Sync {
+    fn load_cleanup_receipts(&self) -> Result<Vec<CleanupReceipt>, String>;
+    fn load_cleanup_receipt_details(
+        &self,
+        id: &str,
+        page: usize,
+    ) -> Result<CleanupReceiptDetailsPage, String>;
+    fn clear_cleanup_receipts(&self, confirmed: bool) -> Result<(), String>;
+    fn record_cleanup_receipt(&self, receipt: CleanupReceipt) -> Result<CleanupReceipt, String>;
+    fn export_cleanup_receipt(&self, id: &str, destination: &Path) -> Result<(), String>;
+}
+
+impl<T: KuduHistoryProvider + ?Sized> KuduCleanupReceiptStore for T {
+    fn load_cleanup_receipts(&self) -> Result<Vec<CleanupReceipt>, String> {
+        KuduHistoryProvider::load_cleanup_receipts(self)
+    }
+
+    fn load_cleanup_receipt_details(
+        &self,
+        id: &str,
+        page: usize,
+    ) -> Result<CleanupReceiptDetailsPage, String> {
+        KuduHistoryProvider::load_cleanup_receipt_details(self, id, page)
+    }
+
+    fn clear_cleanup_receipts(&self, confirmed: bool) -> Result<(), String> {
+        KuduHistoryProvider::clear_cleanup_receipts(self, confirmed)
+    }
+
+    fn record_cleanup_receipt(&self, receipt: CleanupReceipt) -> Result<CleanupReceipt, String> {
+        KuduHistoryProvider::record_cleanup_receipt(self, receipt)
+    }
+
+    fn export_cleanup_receipt(&self, id: &str, destination: &Path) -> Result<(), String> {
+        KuduHistoryProvider::export_cleanup_receipt(self, id, destination)
+    }
+}
+
 /// Existing full-featured Kudu providers also satisfy the scan-only contract.
 /// This keeps platform implementations such as WindowsKuduHistory reusable by
 /// scan-only callers without making those callers depend on unrelated APIs.

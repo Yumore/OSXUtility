@@ -972,3 +972,11 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - Restored images beyond the ordinary draft cap remain in the draft; Material disables send/queue until the user removes enough attachments. This avoids data loss from a destructive queue drain.
 - Kudu POSIX manual cleanup/receipt parity, remaining pi-rust TUI/extensions, Android CleanAD recipes/device evidence, Cleaner Plus remaining workflows, Windows/Linux validation, and project-wide legacy reachability review remain open. No legacy source was removed.
 - Focused formatting, git diff --check, independent review, and locked offline macOS host Cargo check passed. No tests, GUI/keyboard interaction, or Windows/Linux target/runtime checks were run. Details: documents/planning/2026-11-20-rust-migration-batch-84-pi-dequeue/.
+
+## 2026-11-20 Batch 85 Rust migration status
+
+- Added the POSIX Kudu system cleanup Material flow for macOS/Linux: cancellable candidate scan, partial-coverage reporting, filtering/pagination, explicit selection and confirmation, optional browser close, and identity-checked move to system trash.
+- Added durable POSIX cleanup receipts and shared receipt history/retry/export/clear UI. Scheduled scan history remains separate. Receipt storage is bounded/private and follows `cleaner.keepDeletionLog` for newly saved/exported paths; the broad cloud-history sharing action remains unavailable on POSIX.
+- Source-family inventory: Rust 770, JS/TS 553, PowerShell scripts/modules/manifests 218 plus 9 `.ps1xml`, Python 3, shell 4, CMD/BAT 1, Swift/C# 0. Counts include upstream/support/packaging files and are not a migration percentage.
+- Focused rustfmt checks, `git diff --check`, independent review, and locked/offline macOS host Cargo check passed. No tests, GUI/runtime, Windows target, or Linux target checks were run; only the macOS Rust target is installed. No legacy source was removed.
+- Kudu POSIX manual cleanup is closed as a feature-parity gap. Remaining migration gates include pi-rust feature parity, Android CleanAD executable recipe coverage and device evidence, Cleaner Plus workflows, Windows/Linux validation, and project-wide legacy reachability review. Details: `documents/planning/2026-11-20-rust-migration-batch-85-posix-kudu-manual/`.

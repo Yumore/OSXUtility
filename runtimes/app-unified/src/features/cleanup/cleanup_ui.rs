@@ -43,8 +43,10 @@ pub(super) enum CleanupTab {
     CcleanerSoftlink,
     #[cfg(windows)]
     KuduLeftovers,
-    #[cfg(windows)]
+    #[cfg(any(unix, windows))]
     CleanupReceipts,
+    #[cfg(unix)]
+    KuduSystemCleanup,
     #[cfg(windows)]
     InvalidShortcuts,
     #[cfg(windows)]
@@ -329,6 +331,16 @@ impl UnifiedApp {
                 privacy_trace_description_key,
             )),
             #[cfg(unix)]
+            CleanupTab::KuduSystemCleanup => ui.label(crate::language::text(
+                self.preferences.language,
+                "kudu_system_cleanup_description",
+            )),
+            #[cfg(unix)]
+            CleanupTab::CleanupReceipts => ui.label(crate::language::text(
+                self.preferences.language,
+                "cleanup_receipts_overview",
+            )),
+            #[cfg(unix)]
             CleanupTab::StorageHistory => ui.label(crate::language::text(
                 self.preferences.language,
                 "storage_history_overview",
@@ -384,6 +396,18 @@ impl UnifiedApp {
                 &mut self.cleanup_tab,
                 CleanupTab::KuduPrivacyTraces,
                 crate::language::text(self.preferences.language, "kudu_privacy_trace_tab"),
+            );
+            #[cfg(unix)]
+            ui.selectable_value(
+                &mut self.cleanup_tab,
+                CleanupTab::KuduSystemCleanup,
+                crate::language::text(self.preferences.language, "kudu_system_cleanup_tab"),
+            );
+            #[cfg(any(unix, windows))]
+            ui.selectable_value(
+                &mut self.cleanup_tab,
+                CleanupTab::CleanupReceipts,
+                crate::language::text(self.preferences.language, "cleanup_receipts_tab"),
             );
             #[cfg(unix)]
             ui.selectable_value(
@@ -478,12 +502,6 @@ impl UnifiedApp {
             #[cfg(windows)]
             ui.selectable_value(
                 &mut self.cleanup_tab,
-                CleanupTab::CleanupReceipts,
-                crate::language::text(self.preferences.language, "cleanup_receipts_tab"),
-            );
-            #[cfg(windows)]
-            ui.selectable_value(
-                &mut self.cleanup_tab,
                 CleanupTab::InvalidShortcuts,
                 crate::language::text(self.preferences.language, "invalid_shortcuts_tab"),
             );
@@ -573,6 +591,11 @@ impl UnifiedApp {
             && self.cleanup_tab != CleanupTab::DownloadsReview
             && self.cleanup_tab != CleanupTab::StorageHistory
             && self.cleanup_tab != CleanupTab::FileShredder;
+        #[cfg(unix)]
+        let show_folder_path = show_folder_path
+            && self.cleanup_tab != CleanupTab::KuduSystemCleanup
+            && self.cleanup_tab != CleanupTab::CleanupReceipts
+            && self.cleanup_tab != CleanupTab::StorageHistory;
         #[cfg(windows)]
         let show_folder_path =
             show_folder_path && self.cleanup_tab != CleanupTab::FullDiskLargeFiles;
@@ -822,8 +845,10 @@ impl UnifiedApp {
             CleanupTab::CcleanerSoftlink => {}
             #[cfg(windows)]
             CleanupTab::KuduLeftovers => {}
-            #[cfg(windows)]
+            #[cfg(any(unix, windows))]
             CleanupTab::CleanupReceipts => {}
+            #[cfg(unix)]
+            CleanupTab::KuduSystemCleanup => {}
             #[cfg(windows)]
             CleanupTab::InvalidShortcuts => {}
             #[cfg(windows)]
@@ -1070,10 +1095,14 @@ impl UnifiedApp {
                 self.preferences.language,
                 cleanup_busy || self.security_operation_running(),
             ),
-            #[cfg(windows)]
+            #[cfg(any(unix, windows))]
             CleanupTab::CleanupReceipts => {
+                #[cfg(windows)]
                 let other_operations_busy =
                     self.app_space.busy() || self.security_operation_running();
+                #[cfg(unix)]
+                let other_operations_busy =
+                    self.posix_system_cleanup_panel.busy() || self.security_operation_running();
                 self.kudu_cleanup_receipts.show(
                     ui,
                     self.theme,
@@ -1089,11 +1118,31 @@ impl UnifiedApp {
                 while let Some((execution, receipt)) =
                     self.kudu_cleanup_receipts.take_retry_result()
                 {
+                    #[cfg(windows)]
                     self.app_space.apply_retry_result(
                         self.preferences.language,
                         execution,
                         receipt,
                     );
+                    #[cfg(unix)]
+                    let _ = (execution, receipt);
+                }
+            }
+            #[cfg(unix)]
+            CleanupTab::KuduSystemCleanup => {
+                self.posix_system_cleanup_panel.show(
+                    ui,
+                    self.theme,
+                    self.preferences.language,
+                    cleanup_busy || self.security_operation_running(),
+                );
+                while let Some((action, target, detail)) =
+                    self.posix_system_cleanup_panel.take_history_event()
+                {
+                    self.record_automation_action(&action, &target, &detail);
+                }
+                if self.posix_system_cleanup_panel.take_receipts_changed() {
+                    self.kudu_cleanup_receipts.invalidate();
                 }
             }
             #[cfg(windows)]

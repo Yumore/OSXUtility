@@ -1,6 +1,7 @@
 use crate::kudu_history_share_panel::KuduHistorySharePanel;
 use app_core::kudu_history::{
-    CleanupOutcome, CleanupReceipt, CleanupReceiptDetailsPage, KuduHistoryProvider,
+    CleanupOutcome, CleanupReceipt, CleanupReceiptDetailsPage, KuduCleanupReceiptStore,
+    KuduHistoryProvider,
 };
 use app_core::kudu_history_share::{share_cleanup_activity, CleanupShareData};
 use app_core::kudu_system_cleaner::{KuduSystemCleanExecutionResult, KuduSystemCleanerProvider};
@@ -29,8 +30,9 @@ type ExportResult = Receiver<Result<String, String>>;
 type ShareHistoryLoad = Receiver<Result<CleanupShareData, String>>;
 
 pub(super) struct KuduCleanupReceiptsPanel {
-    cleaner: Arc<app_platform_windows::WindowsKuduSystemCleaner>,
-    history: Arc<app_platform_windows::WindowsKuduHistory>,
+    cleaner: Arc<dyn KuduSystemCleanerProvider>,
+    history: Arc<dyn KuduCleanupReceiptStore>,
+    share_history_provider: Option<Arc<dyn KuduHistoryProvider>>,
     receipts: Vec<CleanupReceipt>,
     selected_id: Option<String>,
     details: CleanupReceiptDetailsPage,
@@ -58,12 +60,14 @@ pub(super) struct KuduCleanupReceiptsPanel {
 
 impl KuduCleanupReceiptsPanel {
     pub(super) fn new(
-        cleaner: Arc<app_platform_windows::WindowsKuduSystemCleaner>,
-        history: Arc<app_platform_windows::WindowsKuduHistory>,
+        cleaner: Arc<dyn KuduSystemCleanerProvider>,
+        history: Arc<dyn KuduCleanupReceiptStore>,
+        share_history_provider: Option<Arc<dyn KuduHistoryProvider>>,
     ) -> Self {
         Self {
             cleaner,
             history,
+            share_history_provider,
             receipts: Vec::new(),
             selected_id: None,
             details: CleanupReceiptDetailsPage::default(),
@@ -147,14 +151,16 @@ impl KuduCleanupReceiptsPanel {
                 self.loaded = false;
                 self.start_load();
             }
-            if ui
-                .add_enabled(
-                    !self.busy() && !other_busy,
-                    egui::Button::new(text("cleanup_receipts_share_history")),
-                )
-                .clicked()
-            {
-                self.start_share_history();
+            if self.share_history_provider.is_some() {
+                if ui
+                    .add_enabled(
+                        !self.busy() && !other_busy,
+                        egui::Button::new(text("cleanup_receipts_share_history")),
+                    )
+                    .clicked()
+                {
+                    self.start_share_history();
+                }
             }
             if ui
                 .add_enabled(
@@ -536,7 +542,9 @@ impl KuduCleanupReceiptsPanel {
         if self.busy() {
             return;
         }
-        let history = Arc::clone(&self.history);
+        let Some(history) = self.share_history_provider.as_ref().map(Arc::clone) else {
+            return;
+        };
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
             let result = history.load().and_then(|entries| {

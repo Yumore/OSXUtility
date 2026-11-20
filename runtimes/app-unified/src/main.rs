@@ -169,7 +169,7 @@ mod homebrew_cask_updates;
 #[cfg(target_os = "macos")]
 #[path = "features/applications/app_store_updates.rs"]
 mod app_store_updates;
-#[cfg(windows)]
+#[cfg(any(unix, windows))]
 #[path = "features/cleanup/kudu_cleanup_receipts.rs"]
 mod kudu_cleanup_receipts;
 #[cfg(target_os = "macos")]
@@ -202,6 +202,9 @@ mod kudu_schedule_runner;
 #[cfg(unix)]
 #[path = "features/automation/posix_kudu_schedule_runner.rs"]
 mod posix_kudu_schedule_runner;
+#[cfg(unix)]
+#[path = "features/cleanup/posix_system_cleanup_panel.rs"]
+mod posix_system_cleanup_panel;
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "features/system/kudu_context_menu_panel.rs"]
 mod kudu_context_menu_panel;
@@ -904,8 +907,10 @@ struct UnifiedApp {
     kudu_leftovers_panel: kudu_leftovers_panel::KuduLeftoversPanel,
     #[cfg(windows)]
     kudu_leftovers_tab_active: bool,
-    #[cfg(windows)]
+    #[cfg(any(unix, windows))]
     kudu_cleanup_receipts: kudu_cleanup_receipts::KuduCleanupReceiptsPanel,
+    #[cfg(unix)]
+    posix_system_cleanup_panel: posix_system_cleanup_panel::PosixSystemCleanupPanel,
     #[cfg(windows)]
     kudu_invalid_shortcuts_panel: invalid_shortcuts::KuduInvalidShortcutsPanel,
     #[cfg(windows)]
@@ -924,7 +929,7 @@ struct UnifiedApp {
     kudu_file_shredder_panel: file_shredder::KuduFileShredderPanel,
     #[cfg(windows)]
     kudu_downloads_review_panel: downloads_review::KuduDownloadsReviewPanel,
-    #[cfg(windows)]
+    #[cfg(any(unix, windows))]
     kudu_history_share_panel: kudu_history_share_panel::KuduHistorySharePanel,
     #[cfg(windows)]
     scheduled_cleanup_panel: scheduled_cleanup_ui::ScheduledCleanupPanel,
@@ -1947,6 +1952,31 @@ impl UnifiedApp {
             posix_schedule_system_cleaner,
             posix_schedule_history,
         );
+        #[cfg(unix)]
+        let posix_manual_system_cleaner: std::sync::Arc<
+            dyn app_core::kudu_system_cleaner::KuduSystemCleanerProvider,
+        > = std::sync::Arc::new(app_platform_posix::PosixKuduSystemCleaner::new(
+            std::sync::Arc::clone(&kudu_settings),
+        ));
+        #[cfg(unix)]
+        let posix_cleanup_history: std::sync::Arc<
+            dyn app_core::kudu_history::KuduCleanupReceiptStore,
+        > = std::sync::Arc::new(app_platform_posix::PosixKuduScanHistory::with_settings(
+            std::sync::Arc::clone(&kudu_settings),
+        ));
+        #[cfg(unix)]
+        let posix_system_cleanup_panel = posix_system_cleanup_panel::PosixSystemCleanupPanel::new(
+            activity_task_handle.clone(),
+            std::sync::Arc::clone(&posix_manual_system_cleaner),
+            std::sync::Arc::clone(&posix_cleanup_history),
+            std::sync::Arc::clone(&kudu_settings),
+        );
+        #[cfg(unix)]
+        let kudu_cleanup_receipts = kudu_cleanup_receipts::KuduCleanupReceiptsPanel::new(
+            posix_manual_system_cleaner,
+            posix_cleanup_history,
+            None,
+        );
         #[cfg(windows)]
         let schedule_registry_cleaner: std::sync::Arc<
             dyn app_core::kudu_registry_cleaner::KuduRegistryCleanerProvider,
@@ -2157,6 +2187,7 @@ impl UnifiedApp {
         let kudu_cleanup_receipts = kudu_cleanup_receipts::KuduCleanupReceiptsPanel::new(
             app_space.cleaner_provider(),
             app_space.history_provider(),
+            Some(app_space.history_provider()),
         );
         #[cfg(windows)]
         let kudu_invalid_shortcuts_panel =
@@ -2205,7 +2236,7 @@ impl UnifiedApp {
         let kudu_downloads_review_panel = downloads_review::KuduDownloadsReviewPanel::new(
             std::sync::Arc::new(app_platform_windows::WindowsDownloadsReview::default()),
         );
-        #[cfg(windows)]
+        #[cfg(any(unix, windows))]
         let kudu_history_share_panel = kudu_history_share_panel::KuduHistorySharePanel::default();
         #[cfg(target_os = "macos")]
         let (
@@ -2599,8 +2630,10 @@ impl UnifiedApp {
             kudu_leftovers_panel,
             #[cfg(windows)]
             kudu_leftovers_tab_active: false,
-            #[cfg(windows)]
+            #[cfg(any(unix, windows))]
             kudu_cleanup_receipts,
+            #[cfg(unix)]
+            posix_system_cleanup_panel,
             #[cfg(windows)]
             kudu_invalid_shortcuts_panel,
             #[cfg(windows)]
@@ -2619,7 +2652,7 @@ impl UnifiedApp {
             kudu_file_shredder_panel,
             #[cfg(windows)]
             kudu_downloads_review_panel,
-            #[cfg(windows)]
+            #[cfg(any(unix, windows))]
             kudu_history_share_panel,
             #[cfg(windows)]
             scheduled_cleanup_panel: scheduled_cleanup_ui::ScheduledCleanupPanel::new(
@@ -4724,6 +4757,11 @@ impl UnifiedApp {
                 #[cfg(any(unix, windows))]
                 {
                     busy |= self.kudu_privacy_traces_panel.is_busy();
+                }
+                #[cfg(unix)]
+                {
+                    busy |= self.posix_system_cleanup_panel.busy()
+                        || self.kudu_cleanup_receipts.busy();
                 }
                 busy
             }
