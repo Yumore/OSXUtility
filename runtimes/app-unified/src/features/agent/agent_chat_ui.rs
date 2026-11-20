@@ -1447,6 +1447,21 @@ impl AgentChatPanel {
                                     ui.weak(language::text(language, status_key));
                                 });
                                 if let Some(details) = &execution.bash_details {
+                                    if !tool_outputs_expanded {
+                                        if let Some(command) = &details.command_preview {
+                                            ui.weak(language::text(
+                                                language,
+                                                "agent_chat_tool_bash_command",
+                                            ));
+                                            ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(format!("$ {command}"))
+                                                        .monospace(),
+                                                )
+                                                .selectable(true),
+                                            );
+                                        }
+                                    }
                                     if let Some(failure_kind) = details.failure_kind {
                                         let failure_key = match failure_kind {
                                             ChatBashFailureKind::CommandFailed => {
@@ -6723,6 +6738,9 @@ impl AgentChatPanel {
                             if let (Some(current), Some(next)) =
                                 (&current.bash_details, &mut execution.bash_details)
                             {
+                                if next.command_preview.is_none() {
+                                    next.command_preview.clone_from(&current.command_preview);
+                                }
                                 if next.exit_code.is_none() {
                                     next.exit_code = current.exit_code;
                                 }

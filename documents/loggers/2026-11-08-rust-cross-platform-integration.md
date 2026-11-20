@@ -997,3 +997,10 @@ Cleaner Plus 设置审计确认仅有 `sidebar_style` 图文排列差异需更�
 - Specialized Bash controls, edit diff/plan/todo panels, Android CleanAD recipe execution/device evidence, Cleaner Plus workflows, Windows/Linux validation, and legacy-source reachability review remain open. No legacy sources were removed.
 - Focused formatting and locked offline macOS host Cargo check passed. No tests or GUI/runtime verification were run. Details: `documents/planning/2026-11-20-rust-migration-batch-88-bash-panel/`.
 - Implementation commit `d12358f3` is pushed and verified on `origin/main`.
+
+
+## 2026-11-20 Batch 89 Rust migration status
+
+- Added a bounded, sanitized Bash command preview to collapsed Rust Material tool cards; the expanded view still exposes complete arguments. This edits existing Rust files and does not change source-family counts.
+- Remaining migration gates include specialized pi-rust terminal controls and other TUI panels, Android CleanAD recipe execution/device evidence, Cleaner Plus workflows, Windows/Linux validation, and legacy-source reachability review. No legacy source was removed.
+- Focused formatting and locked offline macOS host Cargo check passed. No tests or GUI/runtime validation were run. Details: `documents/planning/2026-11-20-rust-migration-batch-89-bash-command-sum/`.

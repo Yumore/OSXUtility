@@ -104,6 +104,7 @@ pub enum ChatBashFailureKind {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChatBashToolDetails {
+    pub command_preview: Option<String>,
     pub exit_code: Option<i32>,
     pub failure_kind: Option<ChatBashFailureKind>,
     pub output_truncated: bool,
@@ -2073,7 +2074,7 @@ fn chat_tool_execution(
             _ => None,
         })
         .collect();
-    let bash_details = parse_bash_tool_details(&name, details);
+    let bash_details = parse_bash_tool_details(&name, &arguments, details);
     ChatToolExecution {
         call_id,
         name,
@@ -2088,6 +2089,7 @@ fn chat_tool_execution(
 
 fn parse_bash_tool_details(
     tool_name: &str,
+    arguments: &str,
     details: Option<&serde_json::Value>,
 ) -> Option<ChatBashToolDetails> {
     if !tool_name.eq_ignore_ascii_case("bash") {
@@ -2131,12 +2133,39 @@ fn parse_bash_tool_details(
     } else {
         None
     };
+    let command_preview = bash_command_preview(arguments);
     Some(ChatBashToolDetails {
+        command_preview,
         exit_code,
         failure_kind,
         output_truncated,
         full_output_path,
     })
+}
+
+fn bash_command_preview(arguments: &str) -> Option<String> {
+    const MAX_ARGUMENT_BYTES: usize = 64 * 1024;
+    const MAX_PREVIEW_CHARS: usize = 240;
+    if arguments.len() > MAX_ARGUMENT_BYTES {
+        return None;
+    }
+    let arguments = serde_json::from_str::<serde_json::Value>(arguments).ok()?;
+    let command = arguments.get("command")?.as_str()?;
+    let sanitized = crate::tui::ansi::strip_ansi(command)
+        .chars()
+        .filter(|character| !character.is_control())
+        .collect::<String>();
+    let compact = sanitized.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut characters = compact.chars();
+    let mut preview = characters
+        .by_ref()
+        .take(MAX_PREVIEW_CHARS)
+        .collect::<String>();
+    if characters.next().is_some() {
+        preview.push('…');
+    }
+    let preview = preview.trim().to_owned();
+    (!preview.is_empty()).then_some(preview)
 }
 
 async fn run_chat(
@@ -2690,7 +2719,7 @@ async fn run_chat(
                         args,
                     }) => {
                         let arguments = serde_json::to_string(&args).unwrap_or_else(|_| "{}".into());
-                        let bash_details = parse_bash_tool_details(&tool_name, None);
+                        let bash_details = parse_bash_tool_details(&tool_name, &arguments, None);
                         let _ = events.send(ChatEvent::ToolExecutionUpdated(ChatToolExecution {
                             call_id: tool_call_id,
                             name: tool_name,

@@ -784,3 +784,11 @@
 - Locked offline macOS host app-unified Cargo check, focused rustfmt, planning validation, and `git diff --check` passed. Existing Android/Homebrew dead-code and `block 0.1.6` future-incompatibility warnings remain. No tests, GUI/runtime, or Windows/Linux target validation were run.
 - Specialized Bash terminal controls, elapsed-time display, and output-file availability remain open parity work. Details: `documents/planning/2026-11-20-rust-migration-batch-88-bash-panel/`.
 - Batch 88 implementation commit `d12358f3d46aece2b9036c74fb8f1c5ad3289c70` is pushed and verified on `origin/main`.
+
+
+## 2026-11-20 Batch 89 Material Bash command summary
+
+- Collapsed Bash tool cards now show a selectable monospace command preview derived from the existing arguments. ANSI/control characters are removed, whitespace is collapsed to one line, argument JSON over 64 KiB is skipped, and the preview is capped at 240 Unicode characters. Expanded cards continue to show the full original argument JSON.
+- The command label is localized in Simplified Chinese, Traditional Chinese, and English. Live updates preserve a previously parsed preview if a later argument snapshot is incomplete.
+- Focused rustfmt, planning validation, `git diff --check`, and locked offline macOS host app-unified Cargo check passed with existing Android/Homebrew dead-code and `block 0.1.6` future-incompatibility warnings. No tests, GUI/runtime, or Windows/Linux target validation were run.
+- Details: `documents/planning/2026-11-20-rust-migration-batch-89-bash-command-sum/`.
