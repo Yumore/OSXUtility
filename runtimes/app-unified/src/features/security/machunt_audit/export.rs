@@ -27,7 +27,9 @@ pub fn text(report: &Report) -> Result<String, String> {
         ));
     }
     if report.truncated {
-        output.push_str("Note: the finding display limit was reached.\n");
+        output.push_str(
+            "Note: Some checks may be incomplete or the finding display limit may have been reached.\n",
+        );
     }
     output.push('\n');
     for note in &report.notes {
@@ -89,7 +91,7 @@ pub fn html(report: &Report) -> Result<String, String> {
         report.other_findings,
     );
     if report.truncated {
-        output.push_str("<p class=\"notice\">The finding display limit was reached; this report may omit findings.</p>");
+        output.push_str("<p class=\"notice\">Some checks may be incomplete or the finding display limit may have been reached; review the scan notes below.</p>");
     }
     if report.deep_log_requested {
         output.push_str(if report.deep_log_incomplete {

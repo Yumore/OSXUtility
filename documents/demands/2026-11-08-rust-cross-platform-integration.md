@@ -2009,3 +2009,10 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Section 13 的 Rust 扫描现对五个 HOME-relative 启动文件和两个系统级文件输出 CLEAR/REVIEW/INCOMPLETE。HOME 缺失时仍检查系统级文件，但整体覆盖为 INCOMPLETE；预期文件缺失和非普通文件继续跳过，其他 metadata/open/read 错误标记不完整。
 - 超过 1 MiB 或 UTF-8 无效的文件标记不完整，同时仍在可读文本中匹配现有可疑命令规则；命中仍保留每文件 4 分扣分。regex 与 `path_helper` 排除不变，文件内容不进入报告。状态仅由 standalone CLI text/HTML renderer 展示，不改变 Material/shared export schema。
 - 定向 Rustfmt、`git diff --check`、规划校验与锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；存在既有 Android/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、实际 startup-file 扫描、GUI、Windows/Linux target 编译或运行验证。Machunt Bash 与 MIT 声明保留，完整 parity 和旧源可达性审查仍未完成。详见 `documents/planning/2026-11-20-rust-migration-batch-112-machunt-shell-startup-status/`。
+
+## 2026-11-20 Batch 113 Machunt 持久化覆盖状态
+
+- Section 4 的 Rust CLI 现分别为 cron/at 路径、LoginHook 偏好和 emond 规则输出 CLEAR、REVIEW 或 INCOMPLETE。预期缺失路径及明确报告键不存在的 LoginHook 查询视为干净；意外 metadata/命令/解码/目录读取/迭代错误和扫描上限标为不完整。非 root 扫描明确标记未查询的全局 LoginHook 覆盖范围为不完整。
+- 保留既有 finding 标题、严重度、路径和扣分：cron/at 每项 4 分，LoginHook 每项 30 分，emond 命中 4 分；不完整状态不会丢弃已观测 finding。文本与 HTML 的通用截断提示现说明检查可能未完成或显示上限已触发。
+- 用户 crontab 内容、cron 文件内容和 `/etc/periodic` 清单仍不进入 app-integration 数据。状态通过独立 Rust CLI 现有 renderer 显示，不新增共享导出 schema 字段；Machunt Bash 源及 MIT 声明保留。
+- 定向 Rustfmt、`git diff --check`、规划校验及锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；存在既有 Android/Homebrew dead-code 和 `block 0.1.6` future-incompatibility 警告。未运行测试、defaults/cron/emond 实际查询、GUI 或 Windows/Linux target/runtime 验证。详见 `documents/planning/2026-11-20-rust-migration-batch-113-machunt-persistence-status/`。
