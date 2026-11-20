@@ -416,3 +416,8 @@ Windows Release 由 `scripts/BuildDefenderExe.ps1` 构建 `app-cli` 提供的 `a
 - Remaining gates include Kudu scanner coverage, other pi-rust TUI/extension gaps, Cleaner Plus Python workflow parity, Android CleanAD recipe migration/device evidence, Windows/Linux target validation, and whole-project legacy reachability review. No legacy source was removed.
 - Locked/offline macOS host `app-unified` Cargo check, focused formatting, diff/planning checks, and independent review passed. No tests, GUI/runtime, Windows/Linux targets, or devices were checked.
 - Batch 78 commit `a0f198f69638e9e1af8946595bf7ea78ab548a99` is pushed; verified `main == origin/main` and a clean worktree.
+
+## 2026-11-20 Batch 81 Rust migration status
+- Added the pinned pi-rust `app.editor.external` action to the Material composer with configurable shortcut, secure temporary Markdown editing, and protection against stale session/draft results. This is one additional feature slice; whole pi-rust, Cleaner Plus, Kudu, Android, and legacy reachability audits remain open.
+- Tracked source-family inventory after this implementation: Rust 769, JS/TS 553 (including `.mjs`), PowerShell 218 plus 9 `.ps1xml`, Python 3, shell 4, CMD/BAT 1, Swift/C# 0. Counts include upstream/support/packaging files, omit submodule contents, and are not a migration percentage.
+- Full migration remains open: Kudu scan coverage, pi-rust TUI/extension gaps, Cleaner Plus Python workflows, Android CleanAD recipe execution/device evidence, Windows/Linux target and runtime validation, and whole-project legacy reachability review.

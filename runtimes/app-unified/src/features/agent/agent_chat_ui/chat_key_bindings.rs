@@ -11,6 +11,7 @@ pub(super) struct ChatKeyBindings {
     thinking_cycle: Vec<KeyboardShortcut>,
     thinking_toggle: Vec<KeyboardShortcut>,
     clipboard_paste_image: Vec<KeyboardShortcut>,
+    external_editor: Vec<KeyboardShortcut>,
 }
 
 impl ChatKeyBindings {
@@ -42,6 +43,10 @@ impl ChatKeyBindings {
         bindings.clipboard_paste_image = apply_override(
             overrides.get("app.clipboard.pasteImage"),
             bindings.clipboard_paste_image,
+        );
+        bindings.external_editor = apply_override(
+            overrides.get("app.editor.external"),
+            bindings.external_editor,
         );
         bindings
     }
@@ -99,6 +104,14 @@ impl ChatKeyBindings {
         format_shortcuts(&self.clipboard_paste_image)
     }
 
+    pub(super) fn consume_external_editor(&self, input: &mut egui::InputState) -> bool {
+        consume_shortcuts(input, &self.external_editor)
+    }
+
+    pub(super) fn external_editor_label(&self) -> Option<String> {
+        format_shortcuts(&self.external_editor)
+    }
+
     pub(super) fn consume_paste_event(&self, input: &mut egui::InputState) -> Option<String> {
         let mut pasted_text = None;
         input.events.retain(|event| match event {
@@ -134,6 +147,7 @@ impl Default for ChatKeyBindings {
             } else {
                 vec![KeyboardShortcut::new(Modifiers::CTRL, Key::V)]
             },
+            external_editor: vec![KeyboardShortcut::new(Modifiers::CTRL, Key::G)],
         }
     }
 }

@@ -28,6 +28,9 @@ use self::chat_key_bindings::ChatKeyBindings;
 #[path = "agent_chat_ui/clipboard_paste.rs"]
 mod clipboard_paste;
 use self::clipboard_paste::ClipboardPasteResult;
+#[path = "agent_chat_ui/external_editor.rs"]
+mod external_editor;
+use self::external_editor::ExternalEditorTask;
 #[path = "agent_chat_ui/tools_selector.rs"]
 mod tools_selector;
 use self::tools_selector::{ToolsSelector, ToolsSelectorAction};
@@ -69,6 +72,19 @@ fn prompt_with_text_attachments(prompt: &str, attachments: &[ChatTextAttachment]
     }
     result.push_str(prompt);
     result
+}
+
+fn safe_external_editor_detail(detail: &str) -> String {
+    let sanitized: String = detail
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(512)
+        .collect();
+    if sanitized.is_empty() {
+        "External editor did not return details".to_owned()
+    } else {
+        sanitized
+    }
 }
 
 fn extension_command_invocation(
@@ -720,6 +736,7 @@ pub(crate) struct AgentChatPanel {
     template_arguments: String,
     attachments: Vec<ChatAttachment>,
     clipboard_paste_receiver: Option<std::sync::mpsc::Receiver<ClipboardPasteResult>>,
+    external_editor_task: Option<ExternalEditorTask>,
     clipboard_paste_fallback_text: Option<String>,
     clipboard_paste_session_id: Option<Option<String>>,
     text_attachments: Vec<ChatTextAttachment>,
@@ -831,6 +848,7 @@ impl AgentChatPanel {
         self.ensure_started();
         self.poll();
         self.poll_clipboard_paste(ui);
+        self.poll_external_editor();
         self.load_thinking_visibility_if_needed();
         self.sharing.show(ui.ctx(), language);
         self.sync_rendered_messages();
@@ -899,6 +917,7 @@ impl AgentChatPanel {
                     | "agent_chat_command_trust_cleared"
                     | "agent_chat_command_login_oauth_started"
                     | "agent_chat_command_logout_oauth_confirm"
+                    | "agent_chat_external_editor_applied"
             ) {
                 ui.label(message);
             } else {
@@ -1477,6 +1496,30 @@ impl AgentChatPanel {
                 self.clipboard_paste_session_id = Some(self.current_session_id.clone());
                 self.clipboard_paste_receiver = Some(clipboard_paste::start(ui.ctx()));
             }
+            let external_editor_requested = composer_enabled
+                && composer_focused
+                && self.ready
+                && self.external_editor_task.is_none()
+                && chat_shortcut_overlays_closed
+                && self.chat_key_bindings.as_ref().is_some_and(|bindings| {
+                    ui.input_mut(|input| bindings.consume_external_editor(input))
+                });
+            if external_editor_requested {
+                self.command_notice = None;
+                self.command_notice_detail = None;
+                self.error = None;
+                match ExternalEditorTask::start(
+                    ui.ctx().clone(),
+                    self.current_session_id.clone(),
+                    self.input.clone(),
+                ) {
+                    Ok(task) => self.external_editor_task = Some(task),
+                    Err(error) => {
+                        self.command_notice = Some("agent_chat_external_editor_failed");
+                        self.command_notice_detail = Some(safe_external_editor_detail(&error));
+                    }
+                }
+            }
             let clipboard_paste_pending = self.clipboard_paste_receiver.is_some();
             self.extension_command_autocomplete.show(ui, language);
             self.prompt_autocomplete.show(ui, language);
@@ -1500,6 +1543,15 @@ impl AgentChatPanel {
             let mut can_send = false;
             self.update_extension_auto_send(ui, language);
             self.sync_editor_change(false);
+            if self.external_editor_task.is_some() {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.weak(language::text(
+                        language,
+                        "agent_chat_external_editor_running",
+                    ));
+                });
+            }
             if let Some(key) = self.extension_editor_notice {
                 ui.weak(language::text(language, key));
             }
@@ -3234,7 +3286,7 @@ impl AgentChatPanel {
                 self.command_markdown = None;
                 self.dispatch_chat_slash_command(command, language);
                 self.input.clear();
-                self.sync_editor_change(true);
+                self.sync_editor_change(false);
                 self.reset_prompt_history_navigation();
                 return;
             }
@@ -4060,6 +4112,9 @@ impl AgentChatPanel {
                 let clipboard_paste_image = bindings
                     .clipboard_paste_image_label()
                     .unwrap_or_else(|| disabled.to_owned());
+                let external_editor = bindings
+                    .external_editor_label()
+                    .unwrap_or_else(|| disabled.to_owned());
                 let model_cycle_hint =
                     language::text(language, "agent_chat_model_cycle_shortcut_hint")
                         .replace("{forward}", &forward)
@@ -4076,8 +4131,11 @@ impl AgentChatPanel {
                 let clipboard_paste_image_hint =
                     language::text(language, "agent_chat_clipboard_paste_image_shortcut_hint")
                         .replace("{paste}", &clipboard_paste_image);
+                let external_editor_hint =
+                    language::text(language, "agent_chat_external_editor_shortcut_hint")
+                        .replace("{edit}", &external_editor);
                 let markdown = format!(
-                    "- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}",
+                    "- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}\n\n- {}",
                     language::text(language, "agent_chat_send_shortcut_hint"),
                     language::text(language, "agent_chat_editor_shortcut_hint"),
                     language::text(language, "agent_chat_command_autocomplete_hint"),
@@ -4086,7 +4144,8 @@ impl AgentChatPanel {
                     model_cycle_hint,
                     thinking_cycle_hint,
                     thinking_toggle_hint,
-                    clipboard_paste_image_hint
+                    clipboard_paste_image_hint,
+                    external_editor_hint
                 );
                 let mut rendered = MarkdownMessage::new();
                 rendered.set_content(&markdown);
@@ -5471,6 +5530,39 @@ impl AgentChatPanel {
         }
         if attachment_rejected {
             self.error = Some(ChatFailure::Attachment);
+        }
+    }
+
+    fn poll_external_editor(&mut self) {
+        let Some(result) = self
+            .external_editor_task
+            .as_ref()
+            .and_then(ExternalEditorTask::try_recv)
+        else {
+            return;
+        };
+        let Some(task) = self.external_editor_task.take() else {
+            return;
+        };
+        self.command_notice_detail = None;
+        self.error = None;
+        match result {
+            Ok(edited)
+                if task.session_id == self.current_session_id
+                    && task.original_draft == self.input =>
+            {
+                self.input = edited;
+                self.reset_prompt_history_navigation();
+                self.sync_editor_change(true);
+                self.command_notice = Some("agent_chat_external_editor_applied");
+            }
+            Ok(_) => {
+                self.command_notice = Some("agent_chat_external_editor_stale");
+            }
+            Err(error) => {
+                self.command_notice = Some("agent_chat_external_editor_failed");
+                self.command_notice_detail = Some(safe_external_editor_detail(&error));
+            }
         }
     }
 

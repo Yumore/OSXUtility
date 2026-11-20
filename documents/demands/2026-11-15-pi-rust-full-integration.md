@@ -407,3 +407,11 @@
 - The paste-image worker now reads macOS Finder alias lists and Windows Explorer CF_HDROP lists before bitmap fallback. Pasted text containing one image path, quoted paths, escaped spaces, or newline-separated paths is also recognized. It stages a path list only when every selected path is a readable supported image; mixed/non-image lists remain prompt text.
 - The existing image picker now shares the bounded file-to-attachment reader. Clipboard and picker paths enforce 5 MiB per file; Material still enforces 4 images and 16 MiB aggregate. Native path lists are bounded to 64 entries; textual image-path parsing is bounded to 4 entries and 32 KiB per path.
 - The existing `windows` dependency enables `Win32_System_DataExchange` for CF_HDROP. Batch implementation details, including the unavailable Windows/Linux target libraries and the Windows API compile probe, are recorded in `documents/planning/2026-11-20-rust-migration-batch-80-pi-clipboard-files/`.
+
+## 2026-11-20 Batch 81 Material external editor
+
+- Material chat now honors pi-rust `app.editor.external` with Ctrl+G by default; existing `settings.keybindings` string, string-array, null, and empty-array behavior applies, and `/hotkeys` displays the effective binding in Simplified Chinese, Traditional Chinese, and English.
+- The worker writes only the current text draft to a secure temporary Markdown file, launches the configured executable directly without a shell, waits for completion, and reads back at most 16 MiB of valid UTF-8. Resolution order is `RPI_EXTERNAL_EDITOR`, `VISUAL`, then `EDITOR`; fallbacks are Notepad on Windows, a new waiting TextEdit instance on macOS, and `nano` on Linux.
+- The composer remains available while editing. Edited text is applied only if the same session and original draft are still active; otherwise the current draft is kept. Attachments are untouched, and editor results are never sent automatically.
+- Linux's upstream `nano` fallback requires a terminal; users launching the app without one need a configured blocking editor executable. GUI editors that return before editing finishes need a waiting wrapper.
+- Validation details and limits are recorded in `documents/planning/2026-11-20-rust-migration-batch-81-pi-external-edit/`.
