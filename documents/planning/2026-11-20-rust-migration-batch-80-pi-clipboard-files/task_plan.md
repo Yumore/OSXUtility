@@ -4,7 +4,7 @@
 Complete pi-rust `app.clipboard.pasteImage` file-list and pasted-image-path behavior in the egui Material composer for macOS and Windows, retaining Linux text-path support and the app's attachment limits.
 
 ## Next Step
-Review the staged Batch 80 diff, commit the code and migration records, then push and confirm `origin/main`.
+Continue the project-wide Rust feature-parity audit; clipboard file-list behavior is now mapped in Material.
 
 ## Current Phase
 Phase 3
@@ -34,9 +34,11 @@ Phase 3
 - **Status:** complete
 
 ### Phase 5: Delivery
-- [ ] Commit only Batch 80 code and documentation.
-- [ ] Push under existing user authorization and verify remote/worktree state.
-- **Status:** in_progress
+- [x] Commit only Batch 80 code and documentation.
+- [x] Push under existing user authorization and verify remote/worktree state.
+- **Status:** complete
+
+Implementation commit: `60da6965` (`feat: support pi clipboard file images`), pushed to `origin/main` and confirmed after a fresh fetch.
 
 ## Decisions Made
 | Decision | Rationale |
