@@ -1,3 +1,5 @@
+#[path = "features/android/android_accessibility_service_summary.rs"]
+pub mod android_accessibility_service_summary;
 #[path = "features/android/android_adaptation.rs"]
 pub mod android_adaptation;
 #[path = "features/android/android_app_update.rs"]
@@ -24,6 +26,8 @@ pub mod android_recipe;
 pub mod android_recipe_runner;
 #[path = "features/android/android_status.rs"]
 pub mod android_status;
+#[path = "features/android/android_ui_scan_failure_kind.rs"]
+pub mod android_ui_scan_failure_kind;
 #[path = "features/android/android_window_identity.rs"]
 pub mod android_window_identity;
 #[path = "features/monitoring/audit_report.rs"]

@@ -1,3 +1,7 @@
+use app_core::android_accessibility_service_summary::{
+    parse_android_accessibility_service_summary, AndroidAccessibilityServiceSummary,
+    MAX_ANDROID_ACCESSIBILITY_SERVICE_SETTING_BYTES,
+};
 use app_core::android_adaptation::normalize_brand_family;
 use app_core::android_device::{AndroidConnectionState, AndroidDeviceInfo};
 use app_core::android_diagnostics::{
@@ -14,6 +18,7 @@ use app_core::android_status::{
     AndroidStatusBuildMatch, AndroidStatusRecipeImplementation, AndroidStatusRecipeMatch,
     AndroidStatusScreenSize, AndroidStatusUnconfirmedField,
 };
+use app_core::android_ui_scan_failure_kind::AndroidUiScanFailureKind;
 use app_core::android_window_identity::{
     parse_android_window_identity, AndroidWindowIdentitySnapshot, AndroidWindowOwnerObservation,
 };
@@ -21,7 +26,7 @@ use app_core::cancellation::CancellationToken;
 use app_core::error::AppError;
 use std::collections::HashSet;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::android_ui_hierarchy::{AndroidScreenSize, AndroidUiHierarchy, AndroidUiNode};
 use crate::{AndroidDeviceSession, AndroidRecipeCatalogProvider};
@@ -32,11 +37,55 @@ const MAX_UI_LIST_TEXT_BYTES: usize = 20 * 1024;
 const MAX_UI_LIST_TOGGLE_BYTES: usize = 12 * 1024;
 const UI_SCAN_SWIPE_DURATION_MS: &str = "450";
 const UI_SCAN_SETTLE_TIMEOUT: Duration = Duration::from_millis(350);
+const ACCESSIBILITY_SETTINGS_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+const MAX_ACCESSIBILITY_SETTINGS_STDOUT_BYTES: usize =
+    MAX_ANDROID_ACCESSIBILITY_SERVICE_SETTING_BYTES;
+const MAX_ACCESSIBILITY_SETTINGS_STDERR_BYTES: usize = 4 * 1024;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AndroidDiagnosticsProvider;
 
 impl AndroidDiagnosticsProvider {
+    /// Reads global accessibility state for the explicitly selected serial.
+    /// A single monotonic deadline covers the device lock wait and both settings commands.
+    /// Service component names are validated but only their unique count is returned.
+    pub fn inspect_accessibility_service_summary(
+        &self,
+        session: &AndroidDeviceSession,
+        selected_serial: &str,
+        cancellation: &CancellationToken,
+    ) -> Result<AndroidAccessibilityServiceSummary, AppError> {
+        if selected_serial.is_empty() || selected_serial != session.serial() {
+            return Err(AppError::new(
+                "Android 无障碍检查必须绑定当前明确选择的设备。",
+            ));
+        }
+        let deadline = Instant::now() + ACCESSIBILITY_SETTINGS_PROBE_TIMEOUT;
+        session.with_exclusive_until(deadline, |session| {
+            ensure_not_cancelled(cancellation)?;
+            let enabled_setting = read_accessibility_secure_setting(
+                session,
+                "accessibility_enabled",
+                deadline,
+                cancellation,
+            )?;
+            let services_setting = read_accessibility_secure_setting(
+                session,
+                "enabled_accessibility_services",
+                deadline,
+                cancellation,
+            )?;
+            let summary =
+                parse_android_accessibility_service_summary(&enabled_setting, &services_setting)
+                    .map_err(AppError::new)?;
+            ensure_not_cancelled(cancellation)?;
+            if Instant::now() >= deadline {
+                return Err(AppError::new("Android 无障碍状态检查超过三秒；状态未知。"));
+            }
+            Ok(summary)
+        })
+    }
+
     /// Probes Xiaomi-family ADB input permission with Android's KEYCODE_UNKNOWN, which does not
     /// activate a user-facing key action. This reports only the explicit INJECT_EVENTS denial.
     pub fn inspect_xiaomi_input_injection(
@@ -567,6 +616,74 @@ impl AndroidDiagnosticsProvider {
     }
 }
 
+/// Maps only known Rust page-scan errors to safe recovery categories.
+/// Raw ADB text and Python-specific uiautomator2 errors remain private and unclassified.
+pub fn classify_android_ui_scan_failure(error: &AppError) -> AndroidUiScanFailureKind {
+    let message = error.message.as_str();
+    if message.contains("取消") {
+        return AndroidUiScanFailureKind::Cancelled;
+    }
+    if message.contains("无法确认 Android 设备已解锁")
+        || message.contains("滚动后无法确认 Android 设备仍处于解锁状态")
+    {
+        return AndroidUiScanFailureKind::DeviceLockUnverified;
+    }
+    if message.contains("Android 设备已锁定") {
+        return AndroidUiScanFailureKind::DeviceLocked;
+    }
+    if message.contains("INJECT_EVENTS") {
+        return AndroidUiScanFailureKind::InputInjectionBlocked;
+    }
+    if message.contains("发生变化") || message.contains("已变化") {
+        return AndroidUiScanFailureKind::PageChanged;
+    }
+    if message.contains("窗口归属") || message.contains("页面归属") {
+        return AndroidUiScanFailureKind::PageOwnerUnverified;
+    }
+    if message.contains("可滚动区域")
+        || message.contains("滑块或可调节控件")
+        || message.contains("安全翻页")
+        || message.contains("翻页后未找到相同")
+    {
+        return AndroidUiScanFailureKind::UnsafeScrollRegion;
+    }
+    if matches!(
+        error.stage.as_deref(),
+        Some("读取 Android 页面结构" | "解析 Android 页面结构" | "读取 Android 屏幕尺寸")
+    ) || message.contains("Android 页面结构输出被截断")
+        || message.contains("无法安全识别 Android 屏幕尺寸")
+    {
+        return AndroidUiScanFailureKind::ScreenReaderUnavailable;
+    }
+    AndroidUiScanFailureKind::Other
+}
+
+fn read_accessibility_secure_setting(
+    session: &AndroidDeviceSession,
+    key: &str,
+    deadline: Instant,
+    cancellation: &CancellationToken,
+) -> Result<String, AppError> {
+    ensure_not_cancelled(cancellation)?;
+    let output = session.run_shell_locked_until(&["settings", "get", "secure", key], deadline)?;
+    ensure_not_cancelled(cancellation)?;
+    if output.cancelled {
+        return Err(AppError::new("Android 无障碍状态检查已取消。"));
+    }
+    if output.timed_out || Instant::now() >= deadline {
+        return Err(AppError::new("Android 无障碍状态检查超过三秒；状态未知。"));
+    }
+    if output.exit_code != Some(0)
+        || output.stdout_truncated
+        || output.stderr_truncated
+        || output.stdout.len() > MAX_ACCESSIBILITY_SETTINGS_STDOUT_BYTES
+        || output.stderr.len() > MAX_ACCESSIBILITY_SETTINGS_STDERR_BYTES
+    {
+        return Err(AppError::new("Android 无障碍状态输出无效；状态未知。"));
+    }
+    Ok(output.stdout)
+}
+
 fn read_ui_scan_window_identity(
     session: &AndroidDeviceSession,
     cancellation: &CancellationToken,
@@ -773,6 +890,11 @@ fn ensure_ui_scan_swipe_succeeded(
     }
     if output.timed_out {
         return Err(AppError::new("Android 页面滑动超时；已停止扫描。"));
+    }
+    if output.stdout.contains("INJECT_EVENTS") || output.stderr.contains("INJECT_EVENTS") {
+        return Err(AppError::new(
+            "Android 页面滑动被系统拒绝 INJECT_EVENTS；已停止扫描。",
+        ));
     }
     if output.exit_code != Some(0) {
         return Err(AppError::new("Android 页面滑动失败；已停止扫描。"));

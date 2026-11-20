@@ -119,7 +119,7 @@ pub use android_backup::{
 };
 pub use android_cleanup::AndroidCleanupScanner;
 pub use android_device_session::AndroidDeviceSession;
-pub use android_diagnostics::AndroidDiagnosticsProvider;
+pub use android_diagnostics::{classify_android_ui_scan_failure, AndroidDiagnosticsProvider};
 pub use android_finalize::AndroidFinalizeProvider;
 pub use android_notification_channels::AndroidNotificationChannelScanner;
 pub use android_page_identity::AndroidPageIdentityProvider;

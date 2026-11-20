@@ -8,6 +8,7 @@ use crate::android_quickapp_panel::{AndroidQuickAppPanel, AndroidQuickAppPanelAc
 use crate::android_stay_awake_restore_panel::{
     AndroidStayAwakeRestorePanel, AndroidStayAwakeRestorePanelAction,
 };
+use app_core::android_accessibility_service_summary::AndroidAccessibilityServiceSummary;
 use app_core::android_app_update::{
     AndroidAppUpdateCheckResult, AndroidAppUpdateStatus, ANDROID_APP_RELEASE_PAGE,
     ANDROID_UPSTREAM_MIGRATION_BASELINE_VERSION,
@@ -20,10 +21,12 @@ use app_core::android_diagnostics::{
 use app_core::android_status::{
     AndroidStatusBuildMatch, AndroidStatusRecipeImplementation, AndroidStatusRecipeMatch,
 };
+use app_core::android_ui_scan_failure_kind::AndroidUiScanFailureKind;
 use app_core::cancellation::CancellationToken;
 use app_integration::{
-    validate_adb_path_with_cancellation, AndroidAdbCandidate, AndroidAdbProvider, AndroidAdbSource,
-    AndroidAppVersionChecker, AndroidDeviceSession, AndroidDiagnosticsProvider,
+    classify_android_ui_scan_failure, validate_adb_path_with_cancellation, AndroidAdbCandidate,
+    AndroidAdbProvider, AndroidAdbSource, AndroidAppVersionChecker, AndroidDeviceSession,
+    AndroidDiagnosticsProvider,
 };
 use app_material::ThemeMode;
 use eframe::egui;
@@ -43,7 +46,8 @@ enum AndroidDeviceEvent {
     Candidates(Result<Vec<AndroidAdbCandidate>, String>),
     Devices(Result<AndroidDeviceList, String>),
     Status(Result<AndroidDeviceCheckSummary, String>),
-    UiScan(Result<AndroidUiScanSummary, String>),
+    UiScan(Result<AndroidUiScanSummary, AndroidUiScanFailureKind>),
+    AccessibilityServices(Result<AndroidAccessibilityServiceSummary, String>),
 }
 
 pub(super) enum AndroidUiScanOutcome {
@@ -98,9 +102,11 @@ pub(super) struct AndroidDevicePanel {
     platform_tools_panel: crate::android_platform_tools_panel::AndroidPlatformToolsPanel,
     #[cfg(windows)]
     usb_panel: crate::android_usb_panel::AndroidUsbPanel,
-    ui_scan_result: Option<Result<AndroidUiScanSummary, String>>,
+    ui_scan_result: Option<Result<AndroidUiScanSummary, AndroidUiScanFailureKind>>,
     ui_scan_history_event: Option<(AndroidUiScanOutcome, usize, usize)>,
     ui_scan_running: bool,
+    accessibility_services_result: Option<Result<AndroidAccessibilityServiceSummary, String>>,
+    accessibility_services_running: bool,
     page_visible: bool,
     notice: Option<Result<(), String>>,
     busy_message: Option<&'static str>,
@@ -278,11 +284,22 @@ impl AndroidDevicePanel {
                 self.active_cancellation = None;
                 self.busy_message = None;
             }
+            Ok(AndroidDeviceEvent::AccessibilityServices(result)) => {
+                self.accessibility_services_result = Some(result);
+                self.accessibility_services_running = false;
+                self.pending = None;
+                self.active_cancellation = None;
+                self.busy_message = None;
+            }
             Err(TryRecvError::Disconnected) => {
                 if self.ui_scan_running {
                     self.ui_scan_history_event = Some((AndroidUiScanOutcome::Failed, 0, 0));
-                    self.ui_scan_result = Some(Err("android_error_ui_scan".to_owned()));
+                    self.ui_scan_result = Some(Err(AndroidUiScanFailureKind::Other));
                     self.ui_scan_running = false;
+                } else if self.accessibility_services_running {
+                    self.accessibility_services_result =
+                        Some(Err("android_accessibility_probe_unavailable".to_owned()));
+                    self.accessibility_services_running = false;
                 } else {
                     self.notice = Some(Err("android_error_background".to_owned()));
                 }
@@ -318,6 +335,8 @@ impl AndroidDevicePanel {
         self.upstream_check = None;
         self.ui_scan_result = None;
         self.ui_scan_running = false;
+        self.accessibility_services_result = None;
+        self.accessibility_services_running = false;
         self.cleanup_panel.clear();
         self.backup_panel.clear();
         self.notification_panel.clear();
@@ -670,6 +689,8 @@ impl AndroidDevicePanel {
         if device_selection_changed {
             self.device_check = None;
             self.ui_scan_result = None;
+            self.accessibility_services_result = None;
+            self.accessibility_services_running = false;
             self.cleanup_panel.clear();
             self.backup_panel.clear();
             self.notification_panel.clear();
@@ -716,6 +737,7 @@ impl AndroidDevicePanel {
         {
             self.start_ui_scan();
         }
+        let mut request_accessibility_probe = false;
         if let Some(result) = &self.ui_scan_result {
             match result {
                 Ok(summary) => {
@@ -786,13 +808,67 @@ impl AndroidDevicePanel {
                             });
                     }
                 }
-                Err(_) => {
+                Err(failure) => {
                     ui.colored_label(
                         app_material::error(),
                         crate::language::text(language, "android_error_ui_scan"),
                     );
+                    if let Some(recovery_key) = ui_scan_recovery_key(*failure) {
+                        ui.small(crate::language::text(language, recovery_key));
+                    }
+                    if matches!(failure, AndroidUiScanFailureKind::ScreenReaderUnavailable) {
+                        if ui
+                            .add_enabled(
+                                self.pending.is_none() && !self.device_task_busy(),
+                                egui::Button::new(crate::language::text(
+                                    language,
+                                    "android_accessibility_probe_start",
+                                )),
+                            )
+                            .clicked()
+                        {
+                            request_accessibility_probe = true;
+                        }
+                        if self.accessibility_services_running {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.weak(crate::language::text(
+                                    language,
+                                    "android_accessibility_probe_busy",
+                                ));
+                            });
+                        }
+                        if let Some(result) = &self.accessibility_services_result {
+                            match result {
+                                Ok(summary) => {
+                                    let status_key = if summary.accessibility_enabled {
+                                        "android_accessibility_probe_enabled"
+                                    } else {
+                                        "android_accessibility_probe_disabled"
+                                    };
+                                    ui.small(crate::language::text(language, status_key).replace(
+                                        "{count}",
+                                        &summary.configured_service_count.to_string(),
+                                    ));
+                                    ui.small(crate::language::text(
+                                        language,
+                                        "android_accessibility_probe_privacy",
+                                    ));
+                                }
+                                Err(error) => {
+                                    ui.colored_label(
+                                        app_material::warning(),
+                                        crate::language::text(language, error),
+                                    );
+                                }
+                            }
+                        }
+                    }
                 }
             }
+        }
+        if request_accessibility_probe {
+            self.start_accessibility_service_probe();
         }
 
         let cleanup_actions_enabled = self.pending.is_none()
@@ -1221,6 +1297,8 @@ impl AndroidDevicePanel {
         self.device_check = None;
         self.ui_scan_result = None;
         self.ui_scan_running = false;
+        self.accessibility_services_result = None;
+        self.accessibility_services_running = false;
         self.cleanup_panel.clear();
         self.backup_panel.clear();
         self.notification_panel.clear();
@@ -1260,6 +1338,8 @@ impl AndroidDevicePanel {
         self.device_check = None;
         self.ui_scan_result = None;
         self.ui_scan_running = false;
+        self.accessibility_services_result = None;
+        self.accessibility_services_running = false;
         self.cleanup_panel.clear();
         self.backup_panel.clear();
         self.notification_panel.clear();
@@ -1319,6 +1399,8 @@ impl AndroidDevicePanel {
         self.device_check = None;
         self.ui_scan_result = None;
         self.ui_scan_running = false;
+        self.accessibility_services_result = None;
+        self.accessibility_services_running = false;
         self.cleanup_panel.clear();
         self.backup_panel.clear();
         self.notification_panel.clear();
@@ -1428,14 +1510,61 @@ impl AndroidDevicePanel {
                         MAX_ANDROID_UI_SCAN_PAGES,
                     )
                 })
-                .map_err(|_| "android_error_ui_scan".to_owned());
+                .map_err(|error| classify_android_ui_scan_failure(&error));
             let _ = sender.send(AndroidDeviceEvent::UiScan(result));
         });
         self.pending = Some(receiver);
         self.active_cancellation = Some(cancellation);
         self.ui_scan_result = None;
         self.ui_scan_running = true;
+        self.accessibility_services_result = None;
+        self.accessibility_services_running = false;
         self.busy_message = Some("android_busy_ui_scan");
+    }
+
+    fn start_accessibility_service_probe(&mut self) {
+        if self.pending.is_some() || self.device_task_busy() {
+            return;
+        }
+        let Some(candidate) = self
+            .selected_candidate
+            .and_then(|index| self.candidates.get(index))
+            .filter(|candidate| candidate.usable)
+            .cloned()
+        else {
+            return;
+        };
+        let Some(serial) = self
+            .selected_device
+            .and_then(|index| self.devices.get(index))
+            .filter(|device| device.connection_state == AndroidConnectionState::Device)
+            .and_then(|device| device.serial.clone())
+        else {
+            return;
+        };
+        let app_root = self.app_root.clone();
+        let cancellation = CancellationToken::default();
+        let worker_cancellation = cancellation.clone();
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || {
+            let adb = AndroidAdbProvider::new_with_explicit_path(app_root, candidate.path);
+            let result =
+                AndroidDeviceSession::new(adb, serial.clone(), worker_cancellation.clone())
+                    .and_then(|session| {
+                        AndroidDiagnosticsProvider.inspect_accessibility_service_summary(
+                            &session,
+                            &serial,
+                            &worker_cancellation,
+                        )
+                    })
+                    .map_err(|_| "android_accessibility_probe_unavailable".to_owned());
+            let _ = sender.send(AndroidDeviceEvent::AccessibilityServices(result));
+        });
+        self.pending = Some(receiver);
+        self.active_cancellation = Some(cancellation);
+        self.accessibility_services_result = None;
+        self.accessibility_services_running = true;
+        self.busy_message = Some("android_accessibility_probe_busy");
     }
 
     fn device_task_busy(&self) -> bool {
@@ -1611,6 +1740,25 @@ fn input_injection_status_label(
         }
     };
     crate::language::text(language, key)
+}
+
+fn ui_scan_recovery_key(failure: AndroidUiScanFailureKind) -> Option<&'static str> {
+    let key = match failure {
+        AndroidUiScanFailureKind::DeviceLocked => "android_ui_scan_recovery_locked",
+        AndroidUiScanFailureKind::DeviceLockUnverified => {
+            "android_ui_scan_recovery_lock_unverified"
+        }
+        AndroidUiScanFailureKind::PageOwnerUnverified => "android_ui_scan_recovery_page_owner",
+        AndroidUiScanFailureKind::PageChanged => "android_ui_scan_recovery_page_changed",
+        AndroidUiScanFailureKind::UnsafeScrollRegion => "android_ui_scan_recovery_scroll_region",
+        AndroidUiScanFailureKind::InputInjectionBlocked => "android_ui_scan_recovery_input_blocked",
+        AndroidUiScanFailureKind::ScreenReaderUnavailable => {
+            "android_ui_scan_recovery_screen_reader"
+        }
+        AndroidUiScanFailureKind::Cancelled => return None,
+        AndroidUiScanFailureKind::Other => "android_ui_scan_recovery_generic",
+    };
+    Some(key)
 }
 
 fn recipe_match_label(
