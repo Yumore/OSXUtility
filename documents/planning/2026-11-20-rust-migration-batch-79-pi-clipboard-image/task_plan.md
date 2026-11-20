@@ -4,7 +4,7 @@
 Map pinned pi-rust `app.clipboard.pasteImage` into the egui Material composer using safe existing clipboard and attachment paths where their behavior matches upstream.
 
 ## Next Step
-Stage the reviewed Batch 79 code and documentation, commit, then push and verify the remote branch.
+Continue the remaining pi-rust clipboard parity gap: native Finder/Explorer file-list formats and pasted image paths.
 
 ## Current Phase
 Phase 5
@@ -36,7 +36,11 @@ Phase 5
 ### Phase 5: Delivery
 - [ ] Independently review and commit only Batch 79 changes.
 - [ ] Push under existing user authorization and verify remote/worktree state.
-- **Status:** in_progress
+- [x] Independently review and commit only Batch 79 changes.
+- [x] Push under existing user authorization and verify remote/worktree state.
+- **Status:** complete
+
+Implementation commit: `e07561e5` (`feat: add pi clipboard image paste`), pushed to `origin/main`.
 
 ## Decisions Made
 | Decision | Rationale |

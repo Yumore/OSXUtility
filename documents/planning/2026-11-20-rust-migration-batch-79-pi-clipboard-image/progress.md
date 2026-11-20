@@ -13,6 +13,7 @@
 - Implemented configurable platform-default paste-image bindings, background bitmap conversion using the existing screenshot clipboard reader, insertion of ordinary clipboard text at the prompt caret, attachment limits, and localized pending/hotkey hints.
 - Kept Finder/Explorer native file-list formats as an explicit remaining parity gap for a later platform-specific slice.
 - Focused Rust 2021 formatting, locked offline macOS host Cargo check, `git diff --check`, plan validation, and independent review passed; tests and UI/runtime/platform validation remain unperformed.
+- Created implementation commit `e07561e5` and pushed it to `origin/main`; a fresh fetch confirmed the remote contains this commit before preparing the status-only documentation update.
 
 ### Test Results
 | Test | Expected | Actual | Status |
