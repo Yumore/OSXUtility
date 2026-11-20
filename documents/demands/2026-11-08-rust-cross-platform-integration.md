@@ -2055,3 +2055,10 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Material 报告将授权项放入默认展开的限高滚动列表，并本地化简中、繁中、英语的范围、说明和状态文案。CLI 文本/HTML 使用同一报告 notes 与结构化检查状态，CLI redaction 仍对 notes 生效；应用导出隐私提示补充说明报告可能包含 TCC 授权与应用标识。
 - 定向 Rustfmt、`git diff --check`、规划格式校验及锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；保留既有 Android/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、真实 TCC 数据库查询、GUI 或 Windows/Linux target/运行验证。
 - `OSXUtility/Resources/machunt.sh` 与 MIT 声明继续保留；本批只补齐 TCC grants parity，Machunt 其他报告差异、整体 Rust 功能对等与 legacy 可达性审查仍未完成。实现细节见 `documents/planning/2026-11-21-rust-migration-batch-119-machunt-tcc-grants/`。
+
+## 2026-11-21 Batch 120 Machunt 下载隔离覆盖状态
+
+- Machunt Section 16 的 Rust quarantine-xattr 扫描现报告 `CLEAR`、`REVIEW` 或 `INCOMPLETE`：完整扫描无 quarantine 项为 CLEAR，发现项为 REVIEW；缺失扫描根、权限/元数据/xattr 错误、文件系统不支持 xattr 或安全/显示上限时为 INCOMPLETE，并保留已读到的发现项。缺失 `com.apple.quarantine` 属性仍作为无命中处理，未改变 informational finding 的风险评分。
+- Material UI 展示本地化的 Section 16 状态、发现标题/类别/来源和不完整说明，覆盖简体中文、繁体中文、英语。通用截断提示改为说明报告可能不完整或达到安全/显示上限，避免把元数据错误误报为 300 条发现项上限。CLI 文本/HTML 复用结构化状态；JSON schema 未变，现有 INCOMPLETE 门控生效。
+- 扫描仍与上游脚本一致仅在非 `app-integration` 模式运行；`machunt.sh` 与 MIT 声明保留。Batch 120 补齐的是 Section 16 覆盖状态，不代表 Machunt 其余报告章节、整体 Rust 功能对等、旧语言可达性审查或 Windows/Linux 运行验证已完成。
+- 定向 Rustfmt、`git diff --check`、规划格式校验及锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过；保留既有 Android/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、真实下载目录扫描、GUI 或非 macOS 目标构建/运行验证。实现记录见 `documents/planning/2026-11-21-rust-migration-batch-120-machunt-quarantine-status/`。

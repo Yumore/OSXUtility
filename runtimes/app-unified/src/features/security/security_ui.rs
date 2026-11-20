@@ -181,6 +181,21 @@ fn localized_machunt_note(language: crate::language::Language, note: &str) -> St
         "The recent sensitive-file list reached its display limit; more paths may exist." => {
             "machunt_recent_files_capped"
         }
+        "The current home directory is unavailable; recent-download quarantine scanning was skipped." => {
+            "machunt_quarantine_home_missing"
+        }
+        "No Downloads or Desktop directory was available for the recent-download scan." => {
+            "machunt_quarantine_roots_missing"
+        }
+        "The Rust recent-download quarantine scan reached a safety limit; results may be incomplete." => {
+            "machunt_quarantine_scan_limit"
+        }
+        "The recent-download quarantine findings reached the display limit; additional items are hidden." => {
+            "machunt_quarantine_findings_capped"
+        }
+        "Some recent-download quarantine metadata could not be inspected safely." => {
+            "machunt_quarantine_metadata_incomplete"
+        }
         "The current home directory is unavailable; the persistence baseline was skipped." => {
             "machunt_baseline_home_missing"
         }
@@ -295,8 +310,20 @@ fn is_tcc_incomplete_note(note: &str) -> bool {
     )
 }
 
+fn is_recent_quarantine_incomplete_note(note: &str) -> bool {
+    matches!(
+        note,
+        "The current home directory is unavailable; recent-download quarantine scanning was skipped."
+            | "No Downloads or Desktop directory was available for the recent-download scan."
+            | "The Rust recent-download quarantine scan reached a safety limit; results may be incomplete."
+            | "The recent-download quarantine findings reached the display limit; additional items are hidden."
+            | "Some recent-download quarantine metadata could not be inspected safely."
+    )
+}
+
 fn localized_machunt_category(language: crate::language::Language, category: &str) -> String {
     match category {
+        "Download" => crate::language::text(language, "machunt_download_category").to_owned(),
         "Unified log" => crate::language::text(language, "machunt_deep_log_category").to_owned(),
         "Known IOC" => crate::language::text(language, "machunt_known_ioc_category").to_owned(),
         "Persistence baseline" => {
@@ -308,6 +335,9 @@ fn localized_machunt_category(language: crate::language::Language, category: &st
 
 fn localized_machunt_title(language: crate::language::Language, title: &str) -> String {
     match title {
+        "Recently downloaded executable" => {
+            crate::language::text(language, "machunt_download_title").to_owned()
+        }
         "Potentially suspicious recent log activity" => {
             crate::language::text(language, "machunt_deep_log_finding_title").to_owned()
         }
@@ -325,6 +355,10 @@ fn localized_machunt_title(language: crate::language::Language, title: &str) -> 
 }
 
 fn localized_machunt_detail(language: crate::language::Language, detail: &str) -> String {
+    if let Some(source) = detail.strip_prefix("Quarantine metadata source: ") {
+        return crate::language::text(language, "machunt_download_source")
+            .replace("{source}", source);
+    }
     if let Some(item) = detail.strip_prefix("Machunt baseline item: ") {
         return crate::language::text(language, "machunt_baseline_added_detail")
             .replace("{item}", item);
@@ -958,11 +992,32 @@ impl UnifiedApp {
                     );
                     let tcc_coverage_incomplete =
                         report.notes.iter().any(|note| is_tcc_incomplete_note(note));
+                    if let Some(status) = report
+                        .check_statuses
+                        .iter()
+                        .find(|status| status.check == "Quarantined executables")
+                    {
+                        let (key, color) = match status.outcome {
+                            machunt_audit::CheckOutcome::Clear => {
+                                ("machunt_quarantine_status_clear", app_material::success())
+                            }
+                            machunt_audit::CheckOutcome::Finding => {
+                                ("machunt_quarantine_status_review", app_material::warning())
+                            }
+                            machunt_audit::CheckOutcome::Incomplete => (
+                                "machunt_quarantine_status_incomplete",
+                                app_material::warning(),
+                            ),
+                        };
+                        ui.colored_label(color, text(key));
+                    }
                     let mut tcc_grant_notes = Vec::new();
                     for note in &report.notes {
                         if note.starts_with("TCC grant: ") {
                             tcc_grant_notes.push(note);
-                        } else if is_tcc_incomplete_note(note) {
+                        } else if is_tcc_incomplete_note(note)
+                            || is_recent_quarantine_incomplete_note(note)
+                        {
                             ui.colored_label(
                                 app_material::warning(),
                                 localized_machunt_note(language, note),
@@ -999,7 +1054,10 @@ impl UnifiedApp {
                         );
                     }
                     if report.truncated {
-                        ui.colored_label(app_material::warning(), text("machunt_findings_limit"));
+                        ui.colored_label(
+                            app_material::warning(),
+                            text("machunt_report_incomplete"),
+                        );
                     }
                     if report.findings.is_empty() && !report.truncated {
                         if tcc_coverage_incomplete {

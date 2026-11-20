@@ -1,4 +1,4 @@
-use super::{Finding, Report, MAX_FINDINGS};
+use super::{CheckOutcome, CheckStatus, Finding, Report, MAX_FINDINGS};
 use std::ffi::CString;
 use std::fs::{self, DirEntry, OpenOptions};
 use std::io;
@@ -21,6 +21,11 @@ pub(super) fn scan() -> Report {
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
     else {
+        report.notes.push(
+            "The current home directory is unavailable; recent-download quarantine scanning was skipped."
+                .to_owned(),
+        );
+        push_check_status(&mut report, CheckOutcome::Incomplete);
         return report;
     };
 
@@ -29,19 +34,27 @@ pub(super) fn scan() -> Report {
     let attribute_name = CString::new(QUARANTINE_ATTRIBUTE)
         .expect("the static quarantine attribute name contains no NUL");
     let mut entries_seen = 0usize;
+    let mut available_roots = 0usize;
     let mut reached_limit = false;
     let mut incomplete = false;
+    let mut found_quarantine = false;
 
     for root in [home.join("Downloads"), home.join("Desktop")] {
         if started.elapsed() >= MAX_SCAN_TIME || entries_seen >= MAX_ENTRIES {
             reached_limit = true;
             break;
         }
-        let Ok(metadata) = fs::symlink_metadata(&root) else {
-            continue;
-        };
-        if !metadata.is_dir() {
-            continue;
+        match fs::symlink_metadata(&root) {
+            Ok(metadata) if metadata.is_dir() => available_roots += 1,
+            Ok(_) => {
+                incomplete = true;
+                continue;
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(_) => {
+                incomplete = true;
+                continue;
+            }
         }
 
         let mut directories = vec![(root, 0usize)];
@@ -52,7 +65,10 @@ pub(super) fn scan() -> Report {
             }
             let before = match fs::symlink_metadata(&directory) {
                 Ok(metadata) if metadata.is_dir() => metadata,
-                Ok(_) => continue,
+                Ok(_) => {
+                    incomplete = true;
+                    continue;
+                }
                 Err(_) => {
                     incomplete = true;
                     continue;
@@ -100,15 +116,26 @@ pub(super) fn scan() -> Report {
                     }
                     continue;
                 }
-                if !metadata.is_file() || depth + 1 > MAX_DEPTH || !recent(&metadata, now) {
+                if !metadata.is_file() || depth + 1 > MAX_DEPTH {
                     continue;
+                }
+                match recent(&metadata, now) {
+                    Ok(true) => {}
+                    Ok(false) => continue,
+                    Err(()) => {
+                        incomplete = true;
+                        continue;
+                    }
                 }
                 if !is_download_candidate(&path, &metadata) {
                     continue;
                 }
 
                 match read_quarantine_attribute(&path, &metadata, &attribute_name, now) {
-                    Ok(Some(value)) => add_finding(&mut report, &path, &value),
+                    Ok(Some(value)) => {
+                        found_quarantine = true;
+                        add_finding(&mut report, &path, &value);
+                    }
                     Ok(None) => {}
                     Err(()) => incomplete = true,
                 }
@@ -116,6 +143,13 @@ pub(super) fn scan() -> Report {
         }
     }
 
+    if available_roots == 0 {
+        incomplete = true;
+        report.notes.push(
+            "No Downloads or Desktop directory was available for the recent-download scan."
+                .to_owned(),
+        );
+    }
     if reached_limit {
         report.truncated = true;
         report.notes.push(
@@ -129,6 +163,14 @@ pub(super) fn scan() -> Report {
             "Some recent-download quarantine metadata could not be inspected safely.".to_owned(),
         );
     }
+    let outcome = if reached_limit || incomplete || report.truncated {
+        CheckOutcome::Incomplete
+    } else if found_quarantine {
+        CheckOutcome::Finding
+    } else {
+        CheckOutcome::Clear
+    };
+    push_check_status(&mut report, outcome);
     report
 }
 
@@ -154,12 +196,12 @@ fn same_file(left: &fs::Metadata, right: &fs::Metadata) -> bool {
     left.dev() == right.dev() && left.ino() == right.ino()
 }
 
-fn recent(metadata: &fs::Metadata, now: SystemTime) -> bool {
-    metadata.modified().is_ok_and(|modified| {
-        now.duration_since(modified)
-            .map(|age| age < MAX_AGE)
-            .unwrap_or(true)
-    })
+fn recent(metadata: &fs::Metadata, now: SystemTime) -> Result<bool, ()> {
+    let modified = metadata.modified().map_err(|_| ())?;
+    Ok(now
+        .duration_since(modified)
+        .map(|age| age < MAX_AGE)
+        .unwrap_or(true))
 }
 
 fn is_download_candidate(path: &Path, metadata: &fs::Metadata) -> bool {
@@ -185,7 +227,7 @@ fn read_quarantine_attribute(
     if !opened.is_file() || !same_file(expected, &opened) {
         return Err(());
     }
-    if !recent(&opened, now) || !is_download_candidate(path, &opened) {
+    if !recent(&opened, now).map_err(|_| ())? || !is_download_candidate(path, &opened) {
         return Ok(None);
     }
 
@@ -200,7 +242,7 @@ fn read_quarantine_attribute(
         )
     };
     if length < 0 {
-        return if missing_or_unsupported_attribute() {
+        return if attribute_is_missing() {
             Ok(None)
         } else {
             Err(())
@@ -226,7 +268,7 @@ fn read_quarantine_attribute(
         )
     };
     if read < 0 {
-        return if missing_or_unsupported_attribute() {
+        return if attribute_is_missing() {
             Ok(None)
         } else {
             Err(())
@@ -240,18 +282,36 @@ fn read_quarantine_attribute(
     Ok((!value.is_empty()).then_some(value))
 }
 
-fn missing_or_unsupported_attribute() -> bool {
-    matches!(
-        io::Error::last_os_error().raw_os_error(),
-        Some(code)
-            if code == libc::ENOATTR
-                || code == libc::ENOTSUP
-                || code == libc::EOPNOTSUPP
-    )
+fn attribute_is_missing() -> bool {
+    io::Error::last_os_error().raw_os_error() == Some(libc::ENOATTR)
+}
+
+fn push_check_status(report: &mut Report, outcome: CheckOutcome) {
+    let summary = match outcome {
+        CheckOutcome::Clear => "No recently downloaded executable quarantine metadata was found.",
+        CheckOutcome::Finding => {
+            "Recently downloaded executable quarantine metadata needs manual review."
+        }
+        CheckOutcome::Incomplete => {
+            "Recent download quarantine coverage is incomplete; see scan notes."
+        }
+    };
+    report.check_statuses.push(CheckStatus {
+        section: "Recent downloads",
+        check: "Quarantined executables",
+        outcome,
+        summary,
+    });
 }
 
 fn add_finding(report: &mut Report, path: &Path, value: &[u8]) {
     if report.findings.len() >= MAX_FINDINGS {
+        if report.other_findings == 0 {
+            report.notes.push(
+                "The recent-download quarantine findings reached the display limit; additional items are hidden."
+                    .to_owned(),
+            );
+        }
         report.other_findings = report.other_findings.saturating_add(1);
         report.truncated = true;
         return;
