@@ -136,7 +136,6 @@ fn signature(program: &str) -> Result<Signature, &'static str> {
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         ),
-        Err("the system command is unavailable") => return Ok(Signature::Invalid),
         Err(reason) => return Err(reason),
     };
     if output.contains("Authority=Apple") {

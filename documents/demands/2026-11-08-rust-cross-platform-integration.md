@@ -1973,3 +1973,8 @@ Rust 磁盘空间页面的扫描、删除或定位 worker 发送端意外断连�
 - Rust Machunt 对 macOS `sfltool dumpbtm` 结果增加结构化状态：命令成功且输出为空时标记 `CLEAR`；存在可识别的非空 `Name:` 项时标记 `REVIEW` 并保留逐项发现；命令缺失/失败、超时/超限、非 UTF-8 输出或非空但没有可识别名称时标记 `INCOMPLETE` 并留下扫描注记。超时与输出上限继续生效。
 - 独立 CLI 文本和 HTML 报告通过既有状态渲染展示结果；HTML 按检查章节分组，Material 导出 schema 与 Bash 兼容 JSON 不变。定向 Rustfmt、`git diff --check` 和锁定离线 macOS host `cargo check --locked --offline --jobs 6 -p app-unified --bin osxutility-unified` 通过，保留既有 Android/Homebrew dead-code 与 `block 0.1.6` future-incompatibility 警告。未运行测试、真实 `sfltool` 扫描、GUI、Windows/Linux target 编译或跨平台运行验证。Bash 源码及 MIT 声明继续保留，全工程 parity 和 legacy 可达性清理仍未完成；详见对应 Batch 106 planning 记录。
 - 当前父仓库跟踪源码族计数：Rust 778、JS/TS 552、PowerShell `.ps1/.psm1/.psd1` 218 加 `.ps1xml` 9、Python 3、shell 4、CMD 1、Swift/C# 0。数量包含上游、测试、构建和支持文件，不代表迁移百分比；Android CleanAD gitlink 内部源码不计入。
+
+## 2026-11-20 Batch 107 Machunt 已知 IOC 状态
+
+- Rust Machunt 已知恶意路径检查现在只有在 HOME 可用、8 个固定路径查询均成功、Apple 命名启动项根目录可遍历、所有候选 PLIST/签名查询完成且未命中时才标记 `CLEAR`。存在 IOC/伪装项时保留原发现并标记 `REVIEW`；路径权限、遍历上限、PLIST 解析、命令或签名检查不完整时标记 `INCOMPLETE`，不因空发现推断通过。
+- `codesign` 不可用现作为未分类错误向 Machunt 调用方传播；已知 IOC 扫描报告不完整，现有 LaunchAgent 扫描增加未分类注记，而不再把无法启动命令称作确定的无效签名。原有发现、评分和 bounded scan 限制保留。验证结果、未执行的测试/运行/平台范围和提交交付见 Batch 107 planning 记录；Bash 源及 MIT 声明保留，整体功能 parity 与旧语言清理仍未完成。

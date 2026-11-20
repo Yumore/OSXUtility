@@ -1,7 +1,8 @@
 use super::persistence::is_apple_signed;
 use super::process::run_bounded_output;
-use super::{Finding, Report, MAX_DETAIL_CHARS, MAX_FINDINGS};
+use super::{CheckOutcome, CheckStatus, Finding, Report, MAX_DETAIL_CHARS, MAX_FINDINGS};
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -14,9 +15,18 @@ const MAX_SCAN_TIME: Duration = Duration::from_secs(45);
 
 pub(super) fn scan() -> Report {
     let mut report = Report::default();
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/"));
+    let mut incomplete = false;
+    let mut has_finding = false;
+    let home = match std::env::var_os("HOME") {
+        Some(home) if !home.is_empty() => PathBuf::from(home),
+        _ => {
+            report
+                .notes
+                .push("The Rust known-IOC scan could not determine the home directory.".to_owned());
+            incomplete = true;
+            PathBuf::from("/")
+        }
+    };
     let known_paths = [
         home.join("Library/._insu"),
         PathBuf::from("/tmp/agent.sh"),
@@ -28,8 +38,13 @@ pub(super) fn scan() -> Report {
         PathBuf::from("/usr/local/bin/xpcproxy"),
     ];
     for path in known_paths {
-        if path.exists() {
-            add_known_ioc_finding(&mut report, &path);
+        match path.try_exists() {
+            Ok(true) => {
+                has_finding = true;
+                add_known_ioc_finding(&mut report, &path);
+            }
+            Ok(false) => {}
+            Err(_) => incomplete = true,
         }
     }
 
@@ -41,13 +56,18 @@ pub(super) fn scan() -> Report {
     let started = Instant::now();
     let mut entries_seen = 0usize;
     let mut plist_count = 0usize;
-    let mut incomplete = false;
 
     'roots: for root in roots {
-        let Ok(metadata) = fs::symlink_metadata(&root) else {
-            continue;
+        let metadata = match fs::symlink_metadata(&root) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            Err(_) => {
+                incomplete = true;
+                continue;
+            }
         };
         if !metadata.is_dir() {
+            incomplete = true;
             continue;
         }
         let mut directories = vec![root];
@@ -107,7 +127,10 @@ pub(super) fn scan() -> Report {
                 };
                 match is_apple_signed(&program) {
                     Ok(true) => {}
-                    Ok(false) => add_apple_masquerade_finding(&mut report, &path, &program),
+                    Ok(false) => {
+                        has_finding = true;
+                        add_apple_masquerade_finding(&mut report, &path, &program);
+                    }
                     Err(_) => incomplete = true,
                 }
             }
@@ -121,6 +144,14 @@ pub(super) fn scan() -> Report {
         );
         report.truncated = true;
     }
+    let outcome = if incomplete {
+        CheckOutcome::Incomplete
+    } else if has_finding {
+        CheckOutcome::Finding
+    } else {
+        CheckOutcome::Clear
+    };
+    push_check_status(&mut report, outcome);
     report
 }
 
@@ -136,22 +167,47 @@ fn plist_program(path: &Path, incomplete: &mut bool) -> Option<String> {
             COMMAND_TIMEOUT,
             MAX_OUTPUT_BYTES,
         ) {
-            Ok(output) => {
-                let program = String::from_utf8_lossy(&output.stdout)
-                    .trim_end_matches('\n')
-                    .to_owned();
+            Ok(output) if output.success => {
+                let program = match String::from_utf8(output.stdout) {
+                    Ok(program) => program.trim_end_matches('\n').to_owned(),
+                    Err(_) => {
+                        *incomplete = true;
+                        return None;
+                    }
+                };
                 if !program.is_empty() {
                     return Some(program);
                 }
             }
-            Err("the system command is unavailable") => return None,
+            Ok(_) => {}
+            Err("the system command is unavailable") => {
+                *incomplete = true;
+                return None;
+            }
             Err(_) => {
                 *incomplete = true;
                 return None;
             }
         }
     }
+    *incomplete = true;
     None
+}
+
+fn push_check_status(report: &mut Report, outcome: CheckOutcome) {
+    let summary = match outcome {
+        CheckOutcome::Clear => "No known IOC paths or Apple-masquerading launch items matched.",
+        CheckOutcome::Finding => {
+            "Known IOC paths or Apple-masquerading launch items were found; review findings."
+        }
+        CheckOutcome::Incomplete => "Status could not be determined; see scan notes.",
+    };
+    report.check_statuses.push(CheckStatus {
+        section: "Known Malware Indicators",
+        check: "IOC paths and Apple-named launch items",
+        outcome,
+        summary,
+    });
 }
 
 fn add_known_ioc_finding(report: &mut Report, path: &Path) {
