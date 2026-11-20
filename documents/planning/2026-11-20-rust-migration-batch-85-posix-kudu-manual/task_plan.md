@@ -4,7 +4,7 @@
 Expose Kudu's POSIX system cleanup through the Rust Material UI, including manual scan, candidate review, explicit cleanup confirmation, and durable cleanup receipts for macOS/Linux.
 
 ## Next Step
-Commit the reviewed Batch 85 code and documentation, push it to `origin/main`, and verify the remote commit.
+Commit and push the focused retry-state correction as a follow-up to the already-pushed Batch 85 implementation, then verify the remote tip.
 
 ## Current Phase
 Phase 5
@@ -33,8 +33,10 @@ Phase 5
 - **Status:** complete
 
 ### Phase 5: Delivery
-- [ ] Commit the focused migration batch and push to origin
-- [ ] Verify the remote commit and clean worktree
+- [x] Original Batch 85 implementation is committed and present in `origin/main`
+- [x] Verify the remote includes `9554dceb`
+- [ ] Commit and push the retry-state correction without rewriting the pushed Batch 85 commit
+- [ ] Verify the correction on `origin/main`
 - **Status:** in_progress
 
 ## Decisions Made

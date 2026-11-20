@@ -1125,7 +1125,11 @@ impl UnifiedApp {
                         receipt,
                     );
                     #[cfg(unix)]
-                    let _ = (execution, receipt);
+                    self.posix_system_cleanup_panel.apply_retry_result(
+                        self.preferences.language,
+                        execution,
+                        receipt,
+                    );
                 }
             }
             #[cfg(unix)]

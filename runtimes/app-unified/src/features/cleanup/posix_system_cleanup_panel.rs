@@ -91,6 +91,53 @@ impl PosixSystemCleanupPanel {
         std::mem::take(&mut self.receipts_changed)
     }
 
+    pub(super) fn apply_retry_result(
+        &mut self,
+        language: crate::language::Language,
+        execution: KuduSystemCleanExecutionResult,
+        receipt: Result<CleanupReceipt, String>,
+    ) {
+        self.remove_recycled_items(&execution.recycled_ids);
+        self.confirmed = false;
+        self.notice = Some(
+            receipt
+                .map(|receipt| {
+                    crate::language::text_with_values(
+                        language,
+                        "app_space_retry_receipt_saved",
+                        &[("id", receipt.id)],
+                    )
+                })
+                .map_err(|error| {
+                    crate::language::text_with_values(
+                        language,
+                        "app_space_retry_receipt_failed",
+                        &[("error", error)],
+                    )
+                }),
+        );
+        if self.notice.as_ref().is_some_and(Result::is_ok) {
+            self.receipts_changed = true;
+        }
+    }
+
+    fn remove_recycled_items(&mut self, recycled_ids: &[String]) {
+        let recycled_ids = recycled_ids
+            .iter()
+            .map(String::as_str)
+            .collect::<HashSet<_>>();
+        if let Some(scan) = self.scan.as_mut() {
+            scan.targets.retain_mut(|target| {
+                target
+                    .items
+                    .retain(|item| !recycled_ids.contains(item.id.as_str()));
+                !target.items.is_empty()
+            });
+        }
+        self.selected
+            .retain(|id| !recycled_ids.contains(id.as_str()));
+    }
+
     pub(super) fn take_history_event(&mut self) -> Option<(String, String, String)> {
         if self.history_events.is_empty() {
             None
@@ -526,14 +573,7 @@ impl PosixSystemCleanupPanel {
                 self.execute_receiver = None;
                 self.confirmed = false;
                 self.selected.clear();
-                if let Some(scan) = self.scan.as_mut() {
-                    scan.targets.retain_mut(|target| {
-                        target
-                            .items
-                            .retain(|item| !execution.recycled_ids.contains(&item.id));
-                        !target.items.is_empty()
-                    });
-                }
+                self.remove_recycled_items(&execution.recycled_ids);
                 let total = execution.recycled_ids.len() + execution.failed.len();
                 let status = if execution.failed.is_empty() {
                     app_core::status::OperationStatus::Success

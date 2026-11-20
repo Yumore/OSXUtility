@@ -25,3 +25,12 @@
 - 后续仍需完成 pi-rust 功能对齐、Android CleanAD recipe 可执行覆盖与设备证据、Cleaner Plus 工作流、Windows/Linux 验证，以及全工程 legacy 可达性审查。
 
 详细计划和复核：`documents/planning/2026-11-20-rust-migration-batch-85-posix-kudu-manual/`。
+
+## 2026-11-20 已推送批次的回执重试状态复核
+
+- Batch 85 原始实现已存在于远端提交 `9554dceb`。复核发现 Unix 回执页虽然完成失败项重试并保存子回执，却把返回的执行结果丢弃；手动清理页因此仍展示已成功移入废纸篓的候选。
+- POSIX 手动清理面板现在接收重试结果：成功回收的候选从活动扫描和勾选集合移除，失败候选保留，确认状态重置；回执写入成功或失败会显示在面板中。
+- 初次清理和回执重试共用成功候选移除逻辑，并用集合查找，避免大扫描中逐候选线性搜索。
+- 定向新面板 `rustfmt --check`、`git diff --check` 和锁定离线 macOS host Cargo check 通过。Cargo check 保留已有 Android/Homebrew dead-code 警告和 `block 0.1.6` future-incompatibility 提示。
+- `cleanup_ui.rs` 全文件 rustfmt 仍报告两个未修改的既有格式差异，未扩大格式化范围。未运行测试、GUI/实际清理交互或 Linux target/运行验证。
+- 原 Batch 85 已推送，此处修正将作为后续提交推送，不改写已推送历史。

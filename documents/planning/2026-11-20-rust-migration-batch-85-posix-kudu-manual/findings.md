@@ -44,6 +44,13 @@
 - The shared receipt UI remains available on POSIX with retries, export, and clearing. POSIX does not show history sharing because it intentionally implements only the receipt store, not the full cloud/deletion-history contract.
 - Host compilation proves the macOS cfg path only. Linux and Windows cross-target compilation, runtime/UI interaction, and tests remain unverified.
 
+## Post-delivery Retry State Review
+- The original Batch 85 code was already committed and present on `origin/main` as `9554dceb` when this task resumed.
+- The Unix `CleanupReceipts` route retrieved retry results but discarded both the execution and receipt, unlike the Windows route that updates its cleanup panel. After a successful POSIX retry, the provider had removed those candidates from its session while the manual UI still displayed them.
+- The local correction routes retry results into `PosixSystemCleanupPanel::apply_retry_result`: only successfully recycled IDs leave the active scan/selection; failed IDs remain, and confirmation is reset so the user must reconfirm. Receipt errors are also surfaced.
+- The focused macOS host Cargo check validates this macOS cfg path. Linux target/runtime, tests, and GUI interaction remain unverified. The correction will be delivered as a follow-up because the original Batch 85 commit is already pushed and must not be rewritten.
+- Candidate removal now uses a `HashSet` of successful IDs, keeping reconciliation bounded for large scan results; both initial cleanup and receipt retry share this path.
+
 ## Resources
 - `runtimes/app-platform-posix/src/features/cleanup/kudu_system_cleaner.rs`
 - `runtimes/app-platform-posix/src/features/monitoring/kudu_scan_history.rs`
